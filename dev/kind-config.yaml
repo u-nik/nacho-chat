@@ -1,0 +1,13 @@
+# Lokaler Cluster für `task up`. Der Ingress-Controller hört im Cluster auf einem festen NodePort; kind
+# reicht ihn an den Laptop weiter. Port 8443 statt 443, weil 443 dort oft belegt ist.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: nacho
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.36.4
+    extraPortMappings:
+      - containerPort: 30443
+        hostPort: 8443
+        listenAddress: 127.0.0.1
+        protocol: TCP

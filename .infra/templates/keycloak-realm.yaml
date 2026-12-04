@@ -1,0 +1,125 @@
+{{- /*
+Der eine Realm für alle Accounts (docs/spezifikation.md 5.3), als Datei für keycloak-config-cli
+(templates/keycloak-config.yaml). `$(env:…)` setzt keycloak-config-cli beim Einspielen aus seiner Umgebung
+ein, damit kein Secret in dieser ConfigMap steht; `${…}` sind Keycloaks eigene Platzhalter für Texte.
+*/}}
+{{- $app := include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nacho-keycloak-realm
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
+data:
+  realm.yaml: |
+    realm: {{ .Values.keycloak.realm }}
+    enabled: true
+    displayName: Nacho
+    loginTheme: nacho
+
+    internationalizationEnabled: true
+    supportedLocales: [de, en]
+    defaultLocale: de
+
+    # Registrierung: Das Formular fragt nur die E-Mail-Adresse ab (userProfile unten); sie ist der
+    # Anmeldename. Das Passwort setzt die Person, nachdem sie die Adresse über den Link in der E-Mail
+    # bestätigt hat. So verhält sich Keycloak, sobald verifyEmail an ist: Niemand kann für eine fremde
+    # Adresse ein Passwort hinterlegen.
+    registrationAllowed: true
+    registrationEmailAsUsername: true
+    loginWithEmailAllowed: true
+    duplicateEmailsAllowed: false
+    verifyEmail: true
+    resetPasswordAllowed: true
+    editUsernameAllowed: false
+    rememberMe: false
+    passwordPolicy: length(10) and notEmail and notUsername
+    # Links aus E-Mails (Adresse bestätigen, Passwort zurücksetzen) gelten 30 Minuten statt Keycloaks 5:
+    # E-Mails kommen nicht immer sofort an.
+    actionTokenGeneratedByUserLifespan: 1800
+
+    # Nach zehn Fehlversuchen in Folge sperrt Keycloak den Login für eine Minute, dann je Fehlversuch
+    # länger, höchstens 15 Minuten.
+    bruteForceProtected: true
+    permanentLockout: false
+    failureFactor: 10
+    waitIncrementSeconds: 60
+    maxFailureWaitSeconds: 900
+    maxDeltaTimeSeconds: 43200
+
+    # Das Access-Token lebt kurz; api erneuert es und gleicht dabei die E-Mail-Adresse ab. Die Sitzung in
+    # Keycloak bestimmt, wie lange das geht, und damit die Lebensdauer einer Session in Nacho.
+    accessTokenLifespan: 300
+    ssoSessionIdleTimeout: {{ .Values.keycloak.session.idleSeconds }}
+    ssoSessionMaxLifespan: {{ .Values.keycloak.session.maxSeconds }}
+    # Mehrere Pods von api erneuern dieselbe Session; ein Refresh-Token muss deshalb mehrfach gelten
+    # (apps/server/internal/auth/sessions.go).
+    revokeRefreshToken: false
+
+    # Keycloak hält 30 Tage fest, wer sich wann von welcher Adresse angemeldet hat und was über die
+    # Admin-Konsole geändert wurde (docs/spezifikation.md 5.3).
+    eventsEnabled: true
+    eventsExpiration: 2592000
+    eventsListeners: [jboss-logging]
+    adminEventsEnabled: true
+    adminEventsDetailsEnabled: false
+
+    smtpServer:
+      host: {{ required "keycloak.smtp.host fehlt" .Values.keycloak.smtp.host | quote }}
+      port: {{ .Values.keycloak.smtp.port | quote }}
+      from: {{ .Values.keycloak.smtp.from | quote }}
+      fromDisplayName: Nacho
+      starttls: {{ .Values.keycloak.smtp.starttls | quote }}
+      auth: {{ .Values.keycloak.smtp.auth | quote }}
+      {{- if .Values.keycloak.smtp.auth }}
+      user: $(env:SMTP_USERNAME)
+      password: $(env:SMTP_PASSWORD)
+      {{- end }}
+
+    attributes:
+      # Ohne dieses Attribut übergeht keycloak-config-cli den Abschnitt userProfile.
+      userProfileEnabled: "true"
+      adminEventsExpiration: "2592000"
+    userProfile:
+      attributes:
+        - name: username
+          displayName: ${username}
+          validations:
+            length: { min: 3, max: 255 }
+            username-prohibited-characters: {}
+            up-username-not-idn-homograph: {}
+          permissions:
+            view: [admin, user]
+            edit: [admin, user]
+        - name: email
+          displayName: ${email}
+          required:
+            roles: [user]
+          validations:
+            email: {}
+            length: { max: 255 }
+          permissions:
+            view: [admin, user]
+            edit: [admin, user]
+
+    clients:
+      # Die Rolle api: vertraulicher Client, Authorization Code mit PKCE. Kein Token erreicht den Browser.
+      - clientId: {{ .Values.keycloak.clientId }}
+        name: Nacho
+        enabled: true
+        publicClient: false
+        clientAuthenticatorType: client-secret
+        secret: $(env:NACHO_OIDC_CLIENT_SECRET)
+        # Die Anwendung fragt Keycloak nur, wer jemand ist: Rollen des Realms gehören in kein Token.
+        fullScopeAllowed: false
+        standardFlowEnabled: true
+        implicitFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+        rootUrl: {{ $app | quote }}
+        baseUrl: /
+        redirectUris:
+          - {{ printf "%s/auth/callback" $app | quote }}
+        webOrigins: []
+        attributes:
+          pkce.code.challenge.method: S256

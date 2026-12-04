@@ -1,0 +1,81 @@
+{{- /*
+Bringt templates/keycloak-realm.yaml über die Admin-API auf den laufenden Keycloak: beim ersten Mal legt
+keycloak-config-cli den Realm an, danach ändert es ihn an Ort und Stelle (Clients behalten ihre IDs,
+Sitzungen bleiben) und überspringt eine unveränderte Datei. Es löscht nur, was es selbst angelegt hat.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nacho-keycloak-config
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak-config") | nindent 4 }}
+  annotations:
+    # ArgoCD: nach jedem Sync, sobald alles gesund ist; jedes Mal neu angelegt und nach Erfolg gelöscht.
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    # helm ohne ArgoCD (lokal): nach Installation und Upgrade, ebenso gelöscht. ArgoCD übergeht helm.sh/hook
+    # neben seiner eigenen Annotation.
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak-config") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        {{- include "nacho.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: config
+          image: "{{ .Values.image.keycloakConfigCli.repository }}:{{ .Values.image.keycloakConfigCli.tag }}"
+          env:
+            - name: KEYCLOAK_URL
+              value: http://nacho-keycloak:8080
+            - name: KEYCLOAK_USER
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: username }
+            - name: KEYCLOAK_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: password }
+            # Wartet auf Keycloak, etwa nach der ersten Installation.
+            - name: KEYCLOAK_AVAILABILITYCHECK_ENABLED
+              value: "true"
+            - name: KEYCLOAK_AVAILABILITYCHECK_TIMEOUT
+              value: 300s
+            - name: IMPORT_FILES_LOCATIONS
+              value: /config/realm.yaml
+            # Setzt $(env:…) in der Realm-Datei aus den folgenden Variablen ein.
+            - name: IMPORT_VARSUBSTITUTION_ENABLED
+              value: "true"
+            - name: NACHO_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.app }}, key: NACHO_OIDC_CLIENT_SECRET }
+            {{- if .Values.keycloak.smtp.auth }}
+            - name: SMTP_USERNAME
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.smtp }}, key: username }
+            - name: SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.smtp }}, key: password }
+            {{- end }}
+          securityContext:
+            {{- include "nacho.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - name: realm
+              mountPath: /config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: realm
+          configMap:
+            name: nacho-keycloak-realm
+        - name: tmp
+          emptyDir: {}

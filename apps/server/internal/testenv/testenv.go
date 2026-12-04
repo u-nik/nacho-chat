@@ -1,0 +1,135 @@
+//go:build integration
+
+// Package testenv gives integration tests a real PostgreSQL database with the schema of this build and a
+// connection to NATS. dev/scripts/integration.sh starts both and sets the variables read here; run the
+// tests with `task test:integration`.
+package testenv
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/config"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
+)
+
+const (
+	migrateRole = "nacho_migrate"
+	// The roles exist only in the throwaway server of the test run.
+	rolePassword = "nacho-test"
+	// roleLock serialises role creation: packages run in parallel and roles belong to the whole server.
+	roleLock = 7242001
+)
+
+func env(t *testing.T, name string) string {
+	t.Helper()
+	value := os.Getenv(name)
+	if value == "" {
+		t.Fatalf("%s is not set; run the integration tests with `task test:integration`", name)
+	}
+	return value
+}
+
+// Admin is the superuser of the test server. The application never runs with a login like this.
+func Admin(t *testing.T) config.Database {
+	t.Helper()
+	port, err := strconv.ParseUint(env(t, "NACHO_TEST_DB_PORT"), 10, 16)
+	if err != nil {
+		t.Fatalf("NACHO_TEST_DB_PORT: %v", err)
+	}
+	return config.Database{
+		Host:     env(t, "NACHO_TEST_DB_HOST"),
+		Port:     uint16(port),
+		Name:     "postgres",
+		User:     "postgres",
+		Password: env(t, "NACHO_TEST_DB_ADMIN_PASSWORD"),
+		SSLMode:  "disable",
+	}
+}
+
+// DB is a database of its own for one test, set up the way the chart does it: owned by the migration
+// role, migrated by it, used through the application role.
+type DB struct {
+	// Pool is connected as the application role.
+	Pool    *pgxpool.Pool
+	App     config.Database
+	Migrate config.Database
+}
+
+func Database(t *testing.T) *DB {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	admin := Admin(t)
+	conn, err := pgx.Connect(ctx, db.DSN(admin, "nacho-test"))
+	if err != nil {
+		t.Fatalf("connect to test server: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	exec("select pg_advisory_lock($1)", roleLock)
+	for _, role := range []string{migrateRole, db.AppRole} {
+		var exists bool
+		if err := conn.QueryRow(ctx, "select exists (select from pg_roles where rolname = $1)", role).Scan(&exists); err != nil {
+			t.Fatalf("look up role %s: %v", role, err)
+		}
+		if !exists {
+			exec("create role " + pgx.Identifier{role}.Sanitize() + " login password '" + rolePassword + "'")
+		}
+	}
+	exec("select pg_advisory_unlock($1)", roleLock)
+
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		t.Fatal(err)
+	}
+	name := pgx.Identifier{"nacho_test_" + hex.EncodeToString(suffix)}
+	exec("create database " + name.Sanitize() + " owner " + migrateRole)
+	t.Cleanup(func() {
+		if _, err := conn.Exec(context.Background(), "drop database if exists "+name.Sanitize()+" with (force)"); err != nil {
+			t.Errorf("drop test database: %v", err)
+		}
+	})
+
+	result := &DB{Migrate: admin, App: admin}
+	result.Migrate.Name, result.Migrate.User, result.Migrate.Password = name[0], migrateRole, rolePassword
+	result.App.Name, result.App.User, result.App.Password = name[0], db.AppRole, rolePassword
+
+	if err := migrate.Run(ctx, result.Migrate); err != nil {
+		t.Fatalf("migrate test database: %v", err)
+	}
+	result.Pool, err = db.Open(ctx, result.App, "nacho-test")
+	if err != nil {
+		t.Fatalf("open test database: %v", err)
+	}
+	t.Cleanup(result.Pool.Close)
+	return result
+}
+
+// NATS connects to the NATS server of the test run.
+func NATS(t *testing.T) *nats.Conn {
+	t.Helper()
+	conn, err := nats.Connect(env(t, "NACHO_TEST_NATS_URL"), nats.Name("nacho-test"))
+	if err != nil {
+		t.Fatalf("connect to NATS: %v", err)
+	}
+	t.Cleanup(conn.Close)
+	return conn
+}

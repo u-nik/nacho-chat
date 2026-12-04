@@ -2,8 +2,8 @@
 
 Leitfaden für KI-Agenten, die in diesem Repository arbeiten. Vorbild sind die Regeln aus `storelogix-v2-poc`.
 
-Stand: vor Meilenstein M0. Befehle und Pfade, die hier genannt sind, entstehen mit M0; bis dahin beschreiben sie das
-Ziel.
+Stand: Meilenstein M0 (Fundament) ist umgesetzt. Regeln zu Mandantendaten, Nachrichten und Dateien greifen mit dem
+Meilenstein, der sie einführt (`docs/spezifikation.md`, Abschnitt 9).
 
 ## Ziel und Architektur
 
@@ -19,15 +19,17 @@ Regeln für den Web-Client stehen in `apps/web/AGENTS.md` und sind für jede Än
 
 ## Verzeichnisse
 
-Im Root liegen nur diese Ordner und die Dateien, die von dort aus starten (`Taskfile.yml`, README, AGENTS.md). Neues
-kommt in den passenden Ordner, nicht in den Root.
+Im Root liegen nur diese Ordner und die Dateien, die von dort aus starten (`Taskfile.yml`, README, AGENTS.md,
+CLAUDE.md, `.dockerignore`). Neues kommt in den passenden Ordner, nicht in den Root.
 
 - `apps/`: alles, was ausgeliefert wird: `server`, `web`, `keycloak`.
 - `.infra/`: Helm-Chart. ArgoCD erwartet ihn unter diesem Pfad.
-- `dev/`: nur für die lokale Entwicklung, nie in Produktion: kind-Konfiguration, Tiltfile, Testdaten.
-- `tests/`: Tests gegen den ganzen laufenden Stack.
+- `dev/`: nur für die lokale Entwicklung, nie in Produktion: kind-Konfiguration, Werte und Skripte für den lokalen
+  Cluster. `dev/.local/` hält, was dabei entsteht (Kubeconfig, Zertifikate), und wird nicht committet.
+- `tests/`: Tests gegen den ganzen laufenden Stack; die Browser-Tests liegen in `tests/e2e/`.
 - `docs/`: Spezifikation und Fachdoku.
 - `.claude/skills/nacho-review/`: der Review-Skill dieses Repositorys.
+- `.github/`: CI.
 
 ## Konfiguration und Secrets
 
@@ -38,11 +40,17 @@ kommt in den passenden Ordner, nicht in den Root.
 
 ## Entwicklung und Verifikation
 
-- `task up` startet den lokalen Cluster, `task web` den Vite-Server mit Hot Reload dagegen, `task down` stoppt.
-- Vor jedem Abschluss `task check`; bei laufendem Cluster zusätzlich `task test:e2e`. Beides ist Teil der Definition
-  of Done.
-- Ändert sich die API, wird `apps/server/openapi/openapi.yaml` mit committet und `apps/web/src/lib/api/schema.ts` mit
-  `npm run api:generate` neu erzeugt.
+- `task up` startet den lokalen Cluster, `task deploy` baut und rollt eine Änderung dorthin aus, `task web` startet
+  den Vite-Server mit Hot Reload dagegen, `task down` löscht den Cluster. Alle Aufgaben zeigt `task --list`.
+- Vor jedem Abschluss `task check`; bei laufendem Cluster zusätzlich `task deploy` und `task test:e2e`. Wer Go-Code
+  ändert, der PostgreSQL oder NATS anspricht, lässt außerdem `task test:integration` laufen (braucht Docker). Alles
+  davon ist Teil der Definition of Done.
+- Go-Tests, die PostgreSQL oder NATS brauchen, tragen das Build-Tag `integration` und holen sich beides aus
+  `internal/testenv`; alle anderen laufen ohne Dienste mit `go test ./...`.
+- Ändert sich die API, wird `apps/server/openapi/openapi.yaml` mit committet und der erzeugte Code auf beiden Seiten
+  neu erzeugt: `task server:generate` und in `apps/web` `npm run api:generate`. Dasselbe gilt für SQL unter
+  `apps/server/internal/db/`: `task server:generate` erzeugt den Go-Code dazu. `task check` schlägt fehl, wenn
+  Erzeugtes nicht zur Quelle passt.
 - Cluster-Operationen außerhalb des lokalen kind-Clusters (`helm`, `kubectl delete` usw.) nur auf ausdrückliche
   Aufforderung.
 
@@ -77,7 +85,8 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
 - Committe immer mit `git commit --no-gpg-sign`. Signiert wird erst beim Review durch einen Menschen.
 - Dokumentation auf Deutsch; Code, Bezeichner und Commit-Typen englisch.
 - Bestehende Struktur und Versionen beibehalten; neue Abhängigkeiten und neue Bausteine im Cluster nur mit
-  Entscheidung in der Spezifikation.
+  Entscheidung in der Spezifikation (jede direkt eingebundene Bibliothek steht mit Begründung in Abschnitt 6 oder,
+  für den Web-Client, in 5.12).
 - Keine destruktiven Git-Befehle ohne ausdrückliche Aufforderung. Der lokale kind-Cluster und seine Daten sind
   wegwerfbar.
 - SQL verwendet Parameter. Benutzereingaben und Token-Inhalte stehen nie in SQL-Strings.
@@ -97,6 +106,7 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   aus, nur für freigegebene Dateien und nur nach Rechteprüfung (Spezifikation 5.10, 7.4).
 - Die Anwendung nutzt von PostgreSQL und Objektspeicher nur, was auch ein verwalteter Dienst bietet: keine
   Erweiterungen und keine Funktionen eines bestimmten S3-Servers ohne Absprache.
+- Migrationen bleiben kurz: Solange eine läuft, startet kein Pod. Was Minuten dauern kann, läuft als Job.
 - Rolling Updates lassen alte und neue Pods nebeneinander laufen. Schema- und Formatänderungen deshalb nach
   Expand/Contract: Das Release, das eine neue Form zuerst nutzt, darf die alte nicht brechen (kein DROP, kein NOT
   NULL ohne Default, keine Umbenennung); den Contract-Schritt macht erst das Folgerelease. Das gilt auch für

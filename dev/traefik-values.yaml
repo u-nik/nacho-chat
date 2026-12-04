@@ -1,0 +1,20 @@
+# Traefik im lokalen Cluster, in Produktion vorausgesetzt (docs/spezifikation.md 7.1).
+deployment:
+  replicas: 1
+service:
+  spec:
+    type: NodePort
+ports:
+  # Nur HTTPS: Cookies und OIDC sollen sich wie in Produktion verhalten.
+  web:
+    expose:
+      default: false
+  websecure:
+    # Derselbe Port wie auf dem Laptop, damit Pods Keycloak unter derselben URL erreichen wie der Browser.
+    exposedPort: 8443
+    nodePort: 30443
+# Das Zertifikat aus der lokalen Zertifizierungsstelle für alle Hostnamen (dev/scripts/certs.sh).
+tlsStore:
+  default:
+    defaultCertificate:
+      secretName: nacho-local-tls

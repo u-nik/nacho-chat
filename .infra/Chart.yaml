@@ -1,0 +1,12 @@
+apiVersion: v2
+name: nacho
+description: Nacho – mandantenfähige Chat-Plattform (api, realtime, worker, Keycloak, Datenspeicher)
+type: application
+version: 0.1.0
+# Wird beim Release gesetzt; der Tag des Server-Image folgt ihm, solange image.server.tag leer ist.
+appVersion: "0.1.0"
+dependencies:
+  - name: nats
+    version: 2.15.3
+    repository: https://nats-io.github.io/k8s/helm/charts/
+    condition: nats.enabled

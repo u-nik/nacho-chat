@@ -1,0 +1,8 @@
+# Der Build-Kontext von apps/server/Dockerfile braucht nur apps/server und apps/web.
+*
+!apps/server
+!apps/web
+**/node_modules
+apps/web/dist
+apps/web/tests
+apps/server/bin

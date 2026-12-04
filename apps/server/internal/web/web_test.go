@@ -1,0 +1,136 @@
+package web
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+)
+
+const document = `<!doctype html><html><head>
+<script id="public-config" type="application/json">"__NACHO_PUBLIC_CONFIG__"</script>
+<script type="module" nonce="__NACHO_CSP_NONCE__" src="/assets/index-abc123.js"></script>
+</head><body><div id="root"></div></body></html>`
+
+func newSite(t *testing.T, index string) (*Site, error) {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"index.html":             index,
+		"favicon.svg":            "<svg/>",
+		"assets/index-abc123.js": "console.log(1)",
+	}
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	origin, err := url.Parse("https://app.nacho.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewSite(dir, urls.New(origin))
+}
+
+func serve(site *Site, method, target string) *httptest.ResponseRecorder {
+	recorder := httptest.NewRecorder()
+	site.ServeHTTP(recorder, httptest.NewRequest(method, target, nil))
+	return recorder
+}
+
+var nonceInPolicy = regexp.MustCompile(`script-src 'self' 'nonce-([^']+)'`)
+
+func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
+	site, err := newSite(t, document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every path without a file extension is a route of the client.
+	for _, target := range []string{"/", "/s/acme/c/general", "/login-failed?reason=expired", "/index.html"} {
+		response := serve(site, http.MethodGet, target)
+		body := response.Body.String()
+		if response.Code != http.StatusOK || !strings.HasPrefix(response.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("%s: status %d, type %q", target, response.Code, response.Header().Get("Content-Type"))
+		}
+		if strings.Contains(body, "__NACHO_") {
+			t.Errorf("%s: a marker is left in the document", target)
+		}
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev"}</script>`) {
+			t.Errorf("%s: public configuration missing: %s", target, body)
+		}
+		policy := response.Header().Get("Content-Security-Policy")
+		match := nonceInPolicy.FindStringSubmatch(policy)
+		if match == nil || !strings.Contains(body, `nonce="`+match[1]+`"`) {
+			t.Errorf("%s: nonce of the policy is not the one in the document; policy %q", target, policy)
+		}
+		for _, directive := range []string{"default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "connect-src 'self' wss://app.nacho.example"} {
+			if !strings.Contains(policy, directive) {
+				t.Errorf("%s: policy lacks %q", target, directive)
+			}
+		}
+		if strings.Contains(policy, "unsafe") {
+			t.Errorf("%s: policy allows unsafe sources: %q", target, policy)
+		}
+		if response.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: the document may be cached, but its nonce is single-use", target)
+		}
+	}
+}
+
+func TestEveryDocumentGetsItsOwnNonce(t *testing.T) {
+	site, err := newSite(t, document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := nonceInPolicy.FindStringSubmatch(serve(site, http.MethodGet, "/").Header().Get("Content-Security-Policy"))
+	second := nonceInPolicy.FindStringSubmatch(serve(site, http.MethodGet, "/").Header().Get("Content-Security-Policy"))
+	if first == nil || second == nil || first[1] == second[1] {
+		t.Fatal("two documents share a nonce")
+	}
+}
+
+func TestStaticFiles(t *testing.T) {
+	site, err := newSite(t, document)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	asset := serve(site, http.MethodGet, "/assets/index-abc123.js")
+	if asset.Code != http.StatusOK || asset.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		t.Errorf("asset: status %d, cache %q", asset.Code, asset.Header().Get("Cache-Control"))
+	}
+	icon := serve(site, http.MethodGet, "/favicon.svg")
+	if icon.Code != http.StatusOK || icon.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("favicon: status %d, cache %q", icon.Code, icon.Header().Get("Cache-Control"))
+	}
+	// A missing file must not answer with the document: a broken script tag would load HTML.
+	for _, target := range []string{"/assets/gone-000.js", "/missing.png", "/assets/../../etc/passwd.txt"} {
+		if response := serve(site, http.MethodGet, target); response.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", target, response.Code)
+		}
+	}
+	if response := serve(site, http.MethodPost, "/"); response.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /: status %d, want 405", response.Code)
+	}
+}
+
+func TestNewSiteRefusesDocumentWithoutMarkers(t *testing.T) {
+	for name, index := range map[string]string{
+		"no nonce":  strings.ReplaceAll(document, "__NACHO_CSP_NONCE__", ""),
+		"no config": strings.ReplaceAll(document, `"__NACHO_PUBLIC_CONFIG__"`, "{}"),
+	} {
+		if _, err := newSite(t, index); err == nil {
+			t.Errorf("%s: NewSite accepted the document", name)
+		}
+	}
+}

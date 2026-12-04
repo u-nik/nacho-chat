@@ -1,0 +1,78 @@
+{{- define "nacho.labels" -}}
+app.kubernetes.io/part-of: nacho
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+{{- end }}
+
+{{/* Labels eines Bausteins: (dict "root" . "component" "api") */}}
+{{- define "nacho.componentLabels" -}}
+{{ include "nacho.selectorLabels" . }}
+{{ include "nacho.labels" .root }}
+{{- end }}
+
+{{- define "nacho.selectorLabels" -}}
+app.kubernetes.io/name: nacho
+app.kubernetes.io/component: {{ .component }}
+{{- end }}
+
+{{/*
+Öffentliche Origin eines Hostnamens, so wie ein Browser sie sendet, also ohne den Standardport:
+(dict "root" . "host" .Values.hosts.app)
+*/}}
+{{- define "nacho.origin" -}}
+{{- $port := toString .root.Values.publicPort -}}
+https://{{ .host | lower }}{{ if and $port (ne $port "443") }}:{{ $port }}{{ end }}
+{{- end }}
+
+{{- define "nacho.issuer" -}}
+{{ include "nacho.origin" (dict "root" . "host" .Values.hosts.auth) }}/realms/{{ .Values.keycloak.realm }}
+{{- end }}
+
+{{- define "nacho.serverImage" -}}
+{{ .Values.image.server.repository }}:{{ .Values.image.server.tag | default .Chart.AppVersion }}
+{{- end }}
+
+{{- define "nacho.keycloakImage" -}}
+{{ .Values.image.keycloak.repository }}:{{ .Values.image.keycloak.tag | default .Chart.AppVersion }}
+{{- end }}
+
+{{- define "nacho.dbHost" -}}
+{{- if .Values.postgres.enabled -}}
+nacho-postgres-rw
+{{- else -}}
+{{ required "postgres.external.host fehlt (postgres.enabled=false)" .Values.postgres.external.host }}
+{{- end -}}
+{{- end }}
+
+{{- define "nacho.natsURL" -}}
+{{- if .Values.nats.enabled -}}
+nats://{{ .Values.nats.fullnameOverride }}:4222
+{{- else -}}
+{{ required "externalNats.url fehlt (nats.enabled=false)" .Values.externalNats.url }}
+{{- end -}}
+{{- end }}
+
+{{/* Verbindung zur Datenbank der Anwendung, ohne Login. */}}
+{{- define "nacho.dbEnv" -}}
+- name: NACHO_DB_HOST
+  value: {{ include "nacho.dbHost" . | quote }}
+- name: NACHO_DB_PORT
+  value: {{ ternary 5432 .Values.postgres.external.port .Values.postgres.enabled | quote }}
+- name: NACHO_DB_NAME
+  value: {{ ternary "nacho" .Values.postgres.external.database .Values.postgres.enabled | quote }}
+- name: NACHO_DB_SSLMODE
+  value: {{ .Values.postgres.sslmode | quote }}
+{{- end }}
+
+{{- define "nacho.podSecurityContext" -}}
+runAsNonRoot: true
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{- define "nacho.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: [ALL]
+{{- end }}

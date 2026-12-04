@@ -1,0 +1,120 @@
+// Package web serves the built web client. The document is rendered per request: it gets a fresh nonce
+// for the content security policy and the public runtime configuration. Everything else is static.
+package web
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+)
+
+// The build of the web client leaves these two markers in index.html (apps/web/index.html, vite.config.ts).
+// The marker of the configuration is a JSON string, quotes included, so that the file is valid before the
+// replacement as well.
+const (
+	noncePlaceholder  = "__NACHO_CSP_NONCE__"
+	configPlaceholder = `"__NACHO_PUBLIC_CONFIG__"`
+)
+
+// PublicConfig is what the client may know at runtime. It is readable by everyone; no secrets.
+type PublicConfig struct {
+	Build string `json:"build"`
+}
+
+type Site struct {
+	index  []byte
+	files  http.Handler
+	root   fs.FS
+	public *urls.Public
+}
+
+func NewSite(dir string, public *urls.Public) (*Site, error) {
+	root := os.DirFS(dir)
+	index, err := fs.ReadFile(root, "index.html")
+	if err != nil {
+		return nil, fmt.Errorf("web client: %w", err)
+	}
+	if !bytes.Contains(index, []byte(noncePlaceholder)) || !bytes.Contains(index, []byte(configPlaceholder)) {
+		return nil, errors.New("web client: index.html lacks the markers for nonce and public configuration")
+	}
+	// encoding/json escapes <, > and & by default, so the value is safe inside a script element.
+	config, err := json.Marshal(PublicConfig{Build: buildinfo.Build})
+	if err != nil {
+		return nil, err
+	}
+	index = bytes.ReplaceAll(index, []byte(configPlaceholder), config)
+	return &Site{index: index, files: http.FileServerFS(root), root: root, public: public}, nil
+}
+
+func newNonce() string {
+	var raw [16]byte
+	// crypto/rand.Read never fails on supported platforms; it aborts the program instead.
+	_, _ = rand.Read(raw[:])
+	return base64.StdEncoding.EncodeToString(raw[:])
+}
+
+func (s *Site) policy(nonce string) string {
+	return strings.Join([]string{
+		"default-src 'self'",
+		"script-src 'self' 'nonce-" + nonce + "'",
+		"style-src 'self' 'nonce-" + nonce + "'",
+		"img-src 'self' data: blob:",
+		"font-src 'self'",
+		"connect-src 'self' " + s.public.WebSocketOrigin(),
+		"object-src 'none'",
+		"base-uri 'none'",
+		"form-action 'self'",
+		"frame-ancestors 'none'",
+	}, "; ")
+}
+
+func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if strings.HasPrefix(name, "assets/") {
+		// File names under assets/ carry a hash of their content.
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		s.files.ServeHTTP(w, r)
+		return
+	}
+	if name != "" && name != "index.html" && path.Ext(name) != "" {
+		if info, err := fs.Stat(s.root, name); err == nil && !info.IsDir() {
+			w.Header().Set("Cache-Control", "no-cache")
+			s.files.ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+
+	// Every other path is a route of the client.
+	nonce := newNonce()
+	header := w.Header()
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	header.Set("Cache-Control", "no-store")
+	header.Set("Content-Security-Policy", s.policy(nonce))
+	header.Set("Referrer-Policy", "same-origin")
+	header.Set("Cross-Origin-Opener-Policy", "same-origin")
+	if r.Method == http.MethodHead {
+		return
+	}
+	// A failed write means the browser is gone; there is nobody left to tell.
+	_, _ = w.Write(bytes.ReplaceAll(s.index, []byte(noncePlaceholder), []byte(nonce)))
+}
