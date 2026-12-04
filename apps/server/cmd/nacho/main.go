@@ -1,0 +1,59 @@
+// Command nacho is the one binary of the backend. Its first argument selects the role:
+//
+//	nacho api       REST API, sign-in, delivery of the web client
+//	nacho realtime  WebSocket connections
+//	nacho worker    jobs of the queue
+//	nacho migrate   bring the database to the schema of this build
+//	nacho version   print the build
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
+)
+
+const usage = "usage: nacho <api|realtime|worker|migrate|version>"
+
+func setupLogging(level slog.Level, role string) {
+	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
+	slog.SetDefault(slog.New(handler).With("role", role, "build", buildinfo.Build))
+}
+
+func main() {
+	if len(os.Args) != 2 {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	role := os.Args[1]
+	roles := map[string]func(context.Context) error{
+		"api":      runAPI,
+		"realtime": runRealtime,
+		"worker":   runWorker,
+		"migrate":  runMigrate,
+	}
+	if role == "version" {
+		fmt.Println(buildinfo.Build)
+		return
+	}
+	run, ok := roles[role]
+	if !ok {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+
+	setupLogging(slog.LevelInfo, role)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err := run(ctx)
+	stop()
+	if err != nil {
+		slog.Error("stopped with error", "error", err)
+		os.Exit(1)
+	}
+	slog.Info("stopped")
+}

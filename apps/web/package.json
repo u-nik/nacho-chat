@@ -1,0 +1,47 @@
+{
+  "name": "@nacho/web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "format": "biome format --write .",
+    "lint": "biome check . && node scripts/check-design.mjs",
+    "test:unit": "node --test \"tests/unit/*.mjs\"",
+    "api:generate": "openapi-typescript ../server/openapi/openapi.yaml -o src/lib/api/schema.ts && node scripts/api-error-codes.mjs",
+    "api:check": "node scripts/api-check.mjs"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-router": "1.170.46",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.87.0",
+    "openapi-fetch": "0.17.0",
+    "openapi-react-query": "0.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3",
+    "zod": "4.6.7",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@tailwindcss/vite": "4.3.5",
+    "@tanstack/router-plugin": "1.170.0",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "yaml": "2.9.1"
+  }
+}

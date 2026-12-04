@@ -2,11 +2,24 @@
 
 Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
 
-Status: v0.5, abgestimmt bis auf Abschnitt 10 · Stand: 2026-12-04
+Status: v0.6, abgestimmt bis auf Abschnitt 10; Meilenstein M0 umgesetzt · Stand: 2026-12-04
 
 Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Änderungen
+
+**v0.6** (Umsetzung von M0)
+
+- Registrierung: Keycloak fragt nur die E-Mail-Adresse ab; das Passwort wird nach der Bestätigung gesetzt (5.3).
+- Einstellungen des Realms festgelegt: Passwortlänge, Sitzungsdauer, Gültigkeit der Links, Aufbewahrung der Ereignisse (5.3). Vorschlag.
+- Abmelden: Die Abmeldung bei Keycloak ist ein Job in der Transaktion, die die Session löscht (5.3).
+- Der Login der Anwendung in PostgreSQL heißt immer `nacho_app` (7.4).
+- Migrationen sind kurz; lange Umbauten laufen als Job (6).
+- Neues Subject `sess.<session>.ended` (5.8).
+- Versionen und die Werkzeuge, die bei der Umsetzung dazukamen, stehen in 6.
+- Lokal: Hostnamen unter `nacho.localhost` auf Port 8443; `task deploy` statt Tilt (7.2).
+- Abschnitt 8 nennt die Ablageorte, wie sie umgesetzt sind.
+- Was M0 enthält und was bewusst später kommt, steht in 9.
 
 **v0.5**
 
@@ -56,10 +69,10 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 | 14 | Eingabefeld | Markdown-Textfeld | bestätigt |
 | 15 | Backend-Sprache | Go (Begründung in 6.1) | bestätigt |
 | 16 | Web-Client | React 19, TypeScript, Vite, TanStack Router/Query/Virtual/Hotkeys; kein Next.js (5.12) | bestätigt |
-| 17 | Datenhaltung | PostgreSQL, gemeinsames Schema, `space_id` plus Row-Level Security | Vorschlag |
+| 17 | Datenhaltung | PostgreSQL, gemeinsames Schema, `space_id` plus Row-Level Security | Vorschlag; greift mit den ersten Mandantentabellen in M1 |
 | 18 | Echtzeit | WebSocket-Dienst, Fan-out über NATS | bestätigt |
 | 19 | Web-Anmeldung | Go-Backend führt den Login, Browser bekommt nur ein Session-Cookie | bestätigt |
-| 20 | Zuschnitt | Modularer Monolith mit drei getrennt skalierbaren Rollen | Vorschlag |
+| 20 | Zuschnitt | Modularer Monolith mit drei getrennt skalierbaren Rollen | Vorschlag; in M0 so umgesetzt |
 | 21 | Virenscan | ClamAV, eingebaut in M5 vor dem ersten zahlenden Kunden (5.10) | bestätigt |
 | 22 | Captcha | Alternative aus der EU als fremde Erweiterung im Keycloak-Image; Produktauswahl in M1 | bestätigt |
 
@@ -334,6 +347,7 @@ flowchart LR
   W --> AV[ClamAV]
   W --> OUT[SMTP, Web Push]
   API -->|OIDC| KC
+  W -->|Abmelden| KC
   KC --> PG
   PG -.->|WAL, Vollsicherung| BK[(Backup-Objektspeicher)]
   S3 -.->|Abgleich| BK
@@ -348,7 +362,7 @@ Ein Go-Programm (`nacho`), ein Container-Image, drei Rollen, die als eigene Depl
 |---|---|---|
 | `api` | REST-API, Login-Fluss, Rechteprüfung, alle Schreibvorgänge, Auslieferung des Web-Clients | CPU, Anfragen pro Sekunde |
 | `realtime` | Hält WebSocket-Verbindungen, verteilt Events an Clients, verwaltet Presence und Tipp-Anzeige | Anzahl offener Verbindungen |
-| `worker` | Benachrichtigungen, E-Mails, Vorschaubilder, Dateiprüfung, Aufräumarbeiten | Rückstand der Job-Warteschlange |
+| `worker` | Benachrichtigungen, E-Mails, Vorschaubilder, Dateiprüfung, Abmelden bei Keycloak, Aufräumarbeiten | Rückstand der Job-Warteschlange |
 
 Keine Rolle hält Zustand, der einen Pod-Neustart überleben muss. Microservices mit eigenen Datenbanken sind bewusst nicht vorgesehen: Sie würden Mandantentrennung, Transaktionen und lokale Entwicklung erschweren, ohne dass bei dieser Größe ein Team- oder Lastproblem dadurch gelöst würde.
 
@@ -363,9 +377,9 @@ Keine Rolle hält Zustand, der einen Pod-Neustart überleben muss. Microservices
 | Keycloak | E-Mail-Adresse, Passwort, zweite Faktoren, Verknüpfungen zu Google und Microsoft, Sitzungen |
 | Anwendung | Alles andere: Name, Avatar, Sprache, Einstellungen, Mitgliedschaften. Je Account die Keycloak-ID und eine Kopie der E-Mail-Adresse |
 
-- Keycloak fragt bei der Registrierung nur E-Mail-Adresse und Passwort ab. Den Namen erfragt die Anwendung beim ersten Login; bei Google und Microsoft ist er vorbelegt.
+- Keycloak fragt bei der Registrierung nur die E-Mail-Adresse ab. Das Passwort setzt die Person, nachdem sie die Adresse über den Link in der E-Mail bestätigt hat. So verhält sich Keycloak ab 26.8, sobald die Bestätigung Pflicht ist: Niemand kann für eine fremde Adresse ein Passwort hinterlegen. Den Namen erfragt die Anwendung beim ersten Login; bei Google und Microsoft ist er vorbelegt.
 - Der Account in der Anwendung entsteht beim ersten Login aus den Angaben des ID-Tokens.
-- Die Kopie der E-Mail-Adresse gleicht `api` bei jeder Token-Erneuerung ab, also wenige Minuten nach einer Änderung. Gebraucht wird sie für Einladungen und Benachrichtigungen.
+- Die Kopie der E-Mail-Adresse gleicht `api` bei jeder Token-Erneuerung ab: wenige Minuten nach einer Änderung, solange die Person die Anwendung nutzt, sonst mit ihrer nächsten Anfrage. Gebraucht wird sie für Einladungen und Benachrichtigungen; wer seine Adresse bei Keycloak ändert und Nacho danach nicht öffnet, bekommt beides bis dahin an die alte. Der Abgleich ohne Zutun der Person kommt mit den Benachrichtigungen (M4).
 - E-Mail-Adresse, Passwort und zweite Faktoren ändert die Person auf Keycloaks Seiten, verlinkt aus den Einstellungen.
 - Account löschen ist ein wiederholbarer Job: erst den Nutzer in Keycloak über dessen Admin-API entfernen, dann den Account in der Anwendung anonymisieren. Bricht er ab, läuft er erneut.
 
@@ -392,6 +406,25 @@ Spätere native Clients melden sich als öffentliche OIDC-Clients an und senden 
 - Der Space hat ein leeres Feld für die zugehörige Organisation.
 
 **Konfiguration als Code.** Realm, Clients, Identity Provider und Flows liegen im Repository und werden mit keycloak-config-cli eingespielt; die Login-Seiten bekommen ein eigenes Theme. Beides wie in Storelogix.
+
+**Einstellungen des Realms** (Vorschlag, in M0 so umgesetzt; alle stehen in `.infra/templates/keycloak-realm.yaml`):
+
+| Einstellung | Wert |
+|---|---|
+| Passwort | Mindestens 10 Zeichen, nicht die E-Mail-Adresse |
+| Fehlversuche | Nach 10 in Folge eine Minute Sperre, dann steigend bis höchstens 15 Minuten |
+| Links in E-Mails (Adresse bestätigen, Passwort zurücksetzen) | 30 Minuten gültig. Eine begonnene Anmeldung bleibt in `api` eine Stunde offen, damit eine Registrierung samt E-Mail und Passwort hineinpasst |
+| Ereignisse | Keycloak hält 30 Tage fest, wer sich wann von welcher IP-Adresse angemeldet hat und was über die Admin-Konsole geändert wurde. Beides gehört zu Auskunft und Löschung (4.3) |
+| Tokens | Enthalten nur, wer jemand ist; Rollen des Realms stehen in keinem Token |
+| Sitzung | Endet nach 30 Tagen ohne Aktivität, spätestens nach 90 Tagen. Solange gilt auch die Session in Nacho |
+| Access-Token | 5 Minuten; bei der Erneuerung gleicht `api` die E-Mail-Adresse ab |
+| Refresh-Token | Mehrfach verwendbar: Mehrere Pods von `api` erneuern dieselbe Session |
+
+**Session in der Anwendung.** Das Cookie trägt ein Zufallstoken; in PostgreSQL steht davon nur der Hash, das Refresh-Token liegt verschlüsselt daneben. Die Schlüssel dafür lassen sich im laufenden Betrieb tauschen, in drei Releases, weil während eines Rollouts Pods zweier Releases nebeneinander laufen: Der neue Schlüssel kommt erst ans Ende der Liste, damit jeder Pod ihn lesen kann, rückt dann nach vorn und verschlüsselt, und zuletzt entfällt der alte. Der letzte Schritt wartet so lange, wie eine Sitzung ohne Aktivität lebt (30 Tage): Ein Refresh-Token wird erst bei seiner nächsten Erneuerung neu verschlüsselt. Wer den alten Schlüssel früher entfernt, meldet alle ab, deren Token noch mit ihm verschlüsselt ist, und ihre Sitzung bei Keycloak läuft erst dort aus.
+
+**Abmelden.** `api` löscht die Session und trägt in derselben Transaktion einen Job ein, der sie über den Rückkanal bei Keycloak beendet. `worker` führt ihn sofort aus und wiederholt ihn, bis Keycloak geantwortet hat. In Nacho ist die Person damit sofort abgemeldet, auch wenn Keycloak gerade nicht antwortet, und die Sitzung dort bleibt trotzdem nicht stehen.
+
+**Keycloak nicht erreichbar.** Kann `api` ein Token nicht erneuern, bleibt die Session gültig und der nächste Versuch folgt kurz darauf: Ein Ausfall von Keycloak meldet niemanden ab. Neue Anmeldungen gehen in dieser Zeit nicht.
 
 **Alternativen zu Keycloak**, geprüft und nicht gewählt:
 
@@ -465,6 +498,7 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 | `evt.<space>.space` | Space-weites: neue Mitglieder, neue öffentliche Channels, Einstellungen |
 | `typ.<space>.conv.<konversation>` | Tipp-Signale |
 | `pres.<space>` | Statuswechsel von Mitgliedern |
+| `sess.<session>.ended` | Die Session ist beendet. Jeder `realtime`-Pod schließt ihre Verbindungen mit dem Code 4401; der Client meldet sich dann nicht neu an, sondern zeigt die Abmeldung |
 
 Das ist einfaches Publish/Subscribe ohne Speicherung: Was niemand abonniert hat, verwirft NATS sofort. Dauerhaftes läuft nie über NATS, sondern über PostgreSQL und die Job-Warteschlange (5.9).
 
@@ -602,7 +636,40 @@ Was später dazukommt, ohne dass v1 es behindert:
 | Beobachtbarkeit | OpenTelemetry, Metriken, Alarmregeln, Dashboards | Der Stack selbst ist vorhanden (4.4) |
 | Aufgaben | Taskfile (`task up`, `task check`) | Wie in Storelogix |
 
-Versionen werden beim Start der Umsetzung festgelegt.
+**Versionen**, festgelegt mit M0. Die exakten Stände stehen in `apps/server/go.mod`, den `package-lock.json`, `.infra/Chart.yaml`, `.infra/values.yaml` und `Taskfile.yml`.
+
+| Baustein | Version |
+|---|---|
+| Go | 1.27 |
+| Node, TypeScript | 22 ab 22.18 (die Unit-Tests laden TypeScript direkt), 5.9 (TypeScript 7 verträgt sich noch nicht mit `openapi-typescript`) |
+| React, Vite, Tailwind CSS, Biome | 19, 8, 4, 2 |
+| PostgreSQL, CloudNativePG | 18, 1.30 |
+| NATS | 2.15 |
+| Keycloak, keycloak-config-cli | 26.8, 6.6 |
+| Traefik | 3.8 |
+| RustFS | 1.0 |
+
+**Bei der Umsetzung dazugekommen** und oben noch nicht genannt:
+
+| Aufgabe | Werkzeug | Begründung |
+|---|---|---|
+| Go-Schnittstellen aus der API-Beschreibung | oapi-codegen | Erzeugt Server-Schnittstelle und Typen für `net/http` der Standardbibliothek; kein Web-Framework |
+| Migrationen des Schemas | goose | SQL-Dateien, im Programm eingebettet; läuft als Befehl `migrate` vor jeder Rolle |
+| OIDC | go-oidc mit `x/oauth2` | Prüft ID-Tokens und Schlüssel; der Ablauf selbst bleibt eigener Code |
+| WebSocket | coder/websocket | Kontextbasiert, ohne weitere Abhängigkeiten |
+| Linting des Servers | golangci-lint | Sammelt die üblichen Prüfungen für Go |
+| Browser-Tests | Playwright | Wie in Storelogix |
+| Lokales Postfach | Mailpit | Nimmt jede E-Mail an und hat eine API für die Tests |
+| Metriken | prometheus/client_golang | Die Bibliothek zu dem Format, das der Observability-Stack einsammelt (4.4) |
+| IDs | google/uuid | UUIDv7, nach Zeit sortierbar, für Primärschlüssel |
+| Gleichzeitigkeit | `x/sync` | `errgroup` für die Server einer Rolle, `singleflight` für die Erneuerung eines Tokens |
+| YAML lesen, nur in Tests und Skripten | `go.yaml.in/yaml`, im Web-Client `yaml` | Prüfen, dass Code und API-Beschreibung dieselben Fehlercodes und offenen Operationen nennen |
+| Klassen der Bausteine im Web-Client | clsx, tailwind-merge, class-variance-authority | Kommen mit den shadcn-Bausteinen: `cn` setzt Klassen zusammen und löst Widersprüche auf, `cva` beschreibt die Varianten eines Bausteins |
+| Eingaben prüfen im Web-Client | zod | Für alles, was von außen kommt und keinen erzeugten Typ hat: Suchparameter der Adresse und die Konfiguration im HTML |
+
+Die Regel „neue Abhängigkeiten nur mit Entscheidung in der Spezifikation“ meint diese beiden Tabellen und für den Web-Client die Tabelle in 5.12: Was eine Rolle oder der Client direkt einbindet, steht an einer der drei Stellen.
+
+**Migrationen** laufen im Init-Container jedes Pods unter einer Sperre in der Datenbank; wer zuerst kommt, migriert, die anderen warten. Solange eine Migration läuft, startet deshalb kein neuer Pod, auch keiner des vorigen Release. Migrationen bleiben darum kurz: Was Minuten dauern kann (Index auf einer großen Tabelle, Daten umschreiben), läuft nicht dort, sondern als Job von `worker`.
 
 ### 6.1 Go oder Rust
 
@@ -644,13 +711,14 @@ Gegen kind spricht nichts. Es startet schnell, läuft in CI genauso wie auf dem 
 
 - Dasselbe Helm-Chart wie in Produktion mit eigener Values-Datei.
 - `task up` legt den Cluster an, installiert die vorausgesetzten Bausteine in schlanker Form und rollt alles aus; `task web` startet den Vite-Server auf dem Host mit Hot Reload gegen den laufenden Cluster, wie `task frontend` in Storelogix.
-- Tilt baut die Go-Rollen bei Änderungen neu und tauscht sie im Cluster aus.
+- `task deploy` baut die Images, lädt sie in den Cluster und rollt aus. Jedes Image trägt eine Kennung aus dem Inhalt seiner Quellen; was sich nicht geändert hat, wird weder neu gebaut noch neu gestartet. Tilt, das bei jeder Änderung von selbst neu baut, ist noch nicht eingerichtet (9).
 - Alle Datenspeicher laufen im Cluster, wie in Produktion, nur mit je einer Instanz. Sicherung und Wiederherstellung lassen sich deshalb lokal und in CI proben (`task test:restore`).
 - E-Mails landen in einem lokalen Postfach (Mailpit).
-- Lokale Hostnamen mit TLS aus einer lokalen Zertifizierungsstelle (mkcert), damit Cookies und OIDC sich wie in Produktion verhalten.
+- Lokale Hostnamen mit TLS aus einer lokalen Zertifizierungsstelle (mkcert), damit Cookies und OIDC sich wie in Produktion verhalten: `app.nacho.localhost`, `auth.nacho.localhost` und `mail.nacho.localhost`, alle auf Port 8443. Namen unter `localhost` löst jeder Browser ohne Eintrag in `/etc/hosts` auf den eigenen Rechner auf; Port 443 ist auf Entwicklungsrechnern oft belegt.
+- Alle Aufgaben arbeiten mit einem eigenen Kubeconfig unter `dev/.local/` und erreichen keinen anderen Cluster: `kubectl` und `helm` bekommen Datei und Kontext bei jedem Aufruf als Argument, unabhängig davon, worauf die Shell gerade zeigt.
 - Kein Observability-Stack und kein ClamAV im Standard; beides lässt sich bei Bedarf zuschalten.
 
-Bekannter Stolperstein: Keycloak muss für den Browser und für die Pods unter demselben Namen erreichbar sein, sonst stimmt der Aussteller im Token nicht. Das wird über einen DNS-Eintrag im Cluster gelöst und gehört zur Grundeinrichtung.
+Bekannter Stolperstein: Keycloak muss für den Browser und für die Pods unter demselben Namen erreichbar sein, sonst stimmt der Aussteller im Token nicht. Das wird über einen DNS-Eintrag im Cluster gelöst und gehört zur Grundeinrichtung: CoreDNS beantwortet `auth.nacho.localhost` mit der Adresse des Ingress-Controllers, der im Cluster auf demselben Port hört wie auf dem Laptop, und die Pods vertrauen der lokalen Zertifizierungsstelle.
 
 ### 7.3 Wo lokal und Produktion zwangsläufig abweichen
 
@@ -685,7 +753,7 @@ Storelogix betreibt PostgreSQL als einfaches StatefulSet und sichert per Dump. D
 
 **Die Wiederherstellung wird geprobt.** Ein wöchentlicher Job stellt die jüngste Sicherung in eine Wegwerf-Datenbank wieder her, prüft sie und misst die Dauer gegen das Ziel von einer Stunde. Schlägt er fehl oder bleibt eine Sicherung aus, gibt es einen Alarm.
 
-**Wechsel auf Managed Services bleibt offen.** Die Anwendung kennt nur eine PostgreSQL-Verbindung und einen S3-Endpunkt und nutzt nichts, was ein verwaltetes PostgreSQL oder ein S3-Dienst nicht bietet. Im Chart ist jeder Datenspeicher einzeln abschaltbar und durch eine externe Adresse ersetzbar. Ein Wechsel ist dann ein Datenumzug und eine Änderung der Values, keine Änderung am Code.
+**Wechsel auf Managed Services bleibt offen.** Die Anwendung kennt nur eine PostgreSQL-Verbindung und einen S3-Endpunkt und nutzt nichts, was ein verwaltetes PostgreSQL oder ein S3-Dienst nicht bietet. Im Chart ist jeder Datenspeicher einzeln abschaltbar und durch eine externe Adresse ersetzbar. Ein Wechsel ist dann ein Datenumzug und eine Änderung der Values, keine Änderung am Code. Fest ist dabei der Name des Logins der Anwendung, `nacho_app`: Die Migrationen vergeben ihre Rechte an ihn, und die Rollen starten mit keinem anderen. Sie starten auch nicht, wenn `nacho_app` Superuser ist, Row-Level Security umgehen darf, Tabellen besitzt oder einer Rolle angehört, für die eines davon gilt, etwa nach `grant nacho_migrate to nacho_app`: Für den Eigentümer einer Tabelle und alle, die ihm angehören, gilt Row-Level Security nicht.
 
 ### 7.5 CI/CD
 
@@ -702,13 +770,14 @@ Wie in Storelogix: Im Root liegen nur diese Ordner und die Dateien, die von dort
 ```
 apps/server/     Go: Rollen api, realtime, worker; Migrationen; openapi/openapi.yaml
 apps/web/        React-Client
-apps/keycloak/   Image mit Theme; Realm
-.infra/          Helm-Chart
-dev/             nur für lokal: kind-Konfiguration, Tiltfile, Testdaten
-tests/           Tests gegen den laufenden Stack
+apps/keycloak/   Image mit Theme
+.infra/          Helm-Chart, darin der Realm von Keycloak
+dev/             nur für lokal: kind-Konfiguration, Values und Skripte für den lokalen Cluster
+tests/           Tests gegen den laufenden Stack; Browser-Tests in tests/e2e/
 docs/            Spezifikation und Fachdoku
 .claude/skills/  nacho-review: Prüfung vor jedem PR, mit den bisher bemängelten Mustern
-Taskfile.yml  AGENTS.md  CLAUDE.md
+.github/         CI
+Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 ```
 
 ## 9. Meilensteine
@@ -721,6 +790,20 @@ Taskfile.yml  AGENTS.md  CLAUDE.md
 | M3 | Threads, Reactions, Mentions, Slash-Commands, Presence, Tipp-Anzeige | |
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
+
+**Stand M0.** Umgesetzt und getestet: Registrierung mit bestätigter E-Mail-Adresse, Anmeldung, Abmeldung in allen Tabs und bei Keycloak, die Echtzeit-Verbindung mit ihrem ersten Event, die Bereinigung abgelaufener Sessions als erster Job, CI mit Prüfung, Integrationstests und Browser-Tests im kind-Cluster.
+
+Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
+
+| Thema | Kommt mit |
+|---|---|
+| Google und Microsoft, Captcha, Name beim ersten Login, Texte der übrigen Keycloak-Seiten und E-Mails, Abmeldung durch Keycloak über den Rückkanal, Identity Provider an der Session (5.3) | M1 |
+| Row-Level Security und Tests der Mandantentrennung (5.5) | M1, mit den ersten Mandantentabellen |
+| Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2, sobald es Last gibt, nach der sich skalieren lässt |
+| Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
+| Bucket und Hostname für Dateien (5.10, 7.1) | M4; der Objektspeicher läuft bereits |
+| NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5 |
+| Tilt (7.2) | Offen; `task deploy` deckt den Bedarf bisher |
 
 ## 10. Offene Entscheidungen
 

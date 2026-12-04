@@ -1,0 +1,70 @@
+# Values für den lokalen kind-Cluster, über .infra/values.yaml gelegt (`task up`). Die Werte unter
+# devSecrets sind feste Entwicklungswerte: Sie gelten nur hier und schützen nichts.
+hosts:
+  app: app.nacho.localhost
+  auth: auth.nacho.localhost
+# Passend zu dev/kind-config.yaml und dev/traefik-values.yaml.
+publicPort: "8443"
+
+image:
+  server:
+    repository: nacho/server
+  keycloak:
+    repository: nacho/keycloak
+
+logLevel: debug
+
+api:
+  replicas: 1
+realtime:
+  replicas: 1
+worker:
+  replicas: 1
+
+postgres:
+  instances: 1
+  storage:
+    size: 2Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+keycloak:
+  replicas: 1
+  exposeAdmin: true
+  smtp:
+    host: nacho-mailpit
+    port: 1025
+    from: nacho@nacho.localhost
+    starttls: false
+    auth: false
+
+objectStore:
+  storage:
+    size: 2Gi
+
+nats:
+  config:
+    cluster:
+      enabled: false
+
+mailpit:
+  enabled: true
+  host: mail.nacho.localhost
+
+extraCA:
+  configMap: nacho-local-ca
+
+devSecrets:
+  enabled: true
+  secretKeys: k21eSD38EWIj0C3OvKSnaEdDKi9Fb+zG3pYKtg9oFn4=
+  oidcClientSecret: nacho-dev-oidc-client
+  dbAppPassword: nacho-dev-app
+  dbMigratePassword: nacho-dev-migrate
+  dbKeycloakPassword: nacho-dev-keycloak
+  keycloakAdmin:
+    username: admin
+    password: nacho-dev-admin
+  objectStore:
+    accessKey: nacho-dev
+    secretKey: nacho-dev-object-store

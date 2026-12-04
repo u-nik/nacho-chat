@@ -1,0 +1,73 @@
+{{- /*
+Ein Hostname für die Anwendung: /ws geht an realtime, alles andere an api (REST, Anmeldung, Web-Client).
+Keycloak hat seinen eigenen Hostnamen und zeigt nach außen nur, was Browser brauchen.
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nacho-app
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.hosts.app | quote }}]
+      {{- with .Values.ingress.tlsSecrets.app }}
+      secretName: {{ . }}
+      {{- end }}
+  rules:
+    - host: {{ .Values.hosts.app | quote }}
+      http:
+        paths:
+          # Prefix, nicht Exact: Traefik ordnet Regeln nach ihrer Länge und zöge sonst `/` vor. Unter zwei
+          # Präfixen gewinnt bei jedem Ingress-Controller das längere.
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: nacho-realtime
+                port: { name: http }
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nacho-api
+                port: { name: http }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nacho-auth
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.hosts.auth | quote }}]
+      {{- with .Values.ingress.tlsSecrets.auth }}
+      secretName: {{ . }}
+      {{- end }}
+  rules:
+    - host: {{ .Values.hosts.auth | quote }}
+      http:
+        paths:
+          {{- $paths := list "/realms/" "/resources/" }}
+          {{- if .Values.keycloak.exposeAdmin }}
+          {{- $paths = append $paths "/admin/" }}
+          {{- end }}
+          {{- range $paths }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: nacho-keycloak
+                port: { name: http }
+          {{- end }}

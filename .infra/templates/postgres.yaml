@@ -1,0 +1,55 @@
+{{- if .Values.postgres.enabled }}
+{{- /*
+PostgreSQL für alles Dauerhafte (CloudNativePG). Drei Logins, getrennt nach Aufgabe:
+  nacho_migrate  Eigentümer der Datenbank nacho; ändert das Schema, nur im Init-Container
+  nacho_app      Login der drei Rollen; kann Row-Level Security nicht umgehen
+  keycloak       Eigentümer der Datenbank keycloak
+Laufende Sicherung und Wiederherstellung kommen mit M5 (docs/spezifikation.md 7.4).
+*/}}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: nacho-postgres
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  instances: {{ .Values.postgres.instances }}
+  imageName: {{ .Values.image.postgres | quote }}
+  storage:
+    size: {{ .Values.postgres.storage.size }}
+    {{- with .Values.postgres.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  resources:
+    {{- toYaml .Values.postgres.resources | nindent 4 }}
+  bootstrap:
+    initdb:
+      database: nacho
+      owner: nacho_migrate
+      secret:
+        name: {{ .Values.secrets.dbMigrate }}
+  managed:
+    roles:
+      - name: nacho_app
+        ensure: present
+        login: true
+        passwordSecret:
+          name: {{ .Values.secrets.dbApp }}
+      - name: keycloak
+        ensure: present
+        login: true
+        passwordSecret:
+          name: {{ .Values.secrets.dbKeycloak }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: nacho-keycloak
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  cluster:
+    name: nacho-postgres
+  name: keycloak
+  owner: keycloak
+{{- end }}

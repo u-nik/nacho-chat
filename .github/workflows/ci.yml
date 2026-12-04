@@ -1,0 +1,123 @@
+# Dieselben Aufgaben wie lokal (README, „Prüfen“). Versionen der Werkzeuge stehen hier, die der Bibliotheken
+# in go.mod und den package-lock.json.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TASK_VERSION: 3.55.0
+  HELM_VERSION: v4.3.2
+  KIND_VERSION: v0.33.0
+  MKCERT_VERSION: v1.4.4
+
+jobs:
+  check:
+    name: Prüfung ohne Cluster
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            tests/e2e/package-lock.json
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: arduino/setup-task@v2
+        with:
+          version: ${{ env.TASK_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: task check
+
+  integration:
+    name: Integrationstests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - uses: arduino/setup-task@v2
+        with:
+          version: ${{ env.TASK_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: task test:integration
+
+  e2e:
+    name: Browser-Tests im Cluster
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            tests/e2e/package-lock.json
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: arduino/setup-task@v2
+        with:
+          version: ${{ env.TASK_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: kind und mkcert installieren
+        run: |
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          curl -fsSLo mkcert "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-linux-amd64"
+          sudo install -m 0755 kind mkcert /usr/local/bin/
+          rm kind mkcert
+          # Der Browser der Tests liest die lokale Zertifizierungsstelle aus der NSS-Datenbank des Nutzers.
+          # mkcert trägt sie dort nur ein, wenn es die Datenbank schon gibt. Eine vorhandene bleibt, wie sie
+          # ist: certutil fragte sonst ohne Ende nach ihrem Passwort.
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libnss3-tools
+          mkdir -p "$HOME/.pki/nssdb"
+          [ -e "$HOME/.pki/nssdb/cert9.db" ] || certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password
+          mkcert -install
+      - run: task up
+      - name: Browser-Abhängigkeiten installieren
+        working-directory: tests/e2e
+        run: npm ci && npx playwright install --with-deps chromium
+      - run: task test:e2e
+      - name: Zustand des Clusters bei Fehlschlag
+        if: failure()
+        run: |
+          task status || true
+          export KUBECONFIG=dev/.local/kubeconfig
+          kubectl --namespace nacho get events --sort-by=.lastTimestamp | tail -n 40 || true
+          for component in api realtime worker keycloak; do
+            echo "::group::Logs $component"
+            kubectl --namespace nacho logs --selector "app.kubernetes.io/component=$component" --all-containers --tail 200 || true
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: playwright
+          path: |
+            tests/e2e/test-results/
+            tests/e2e/playwright-report/
+          retention-days: 7

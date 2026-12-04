@@ -1,0 +1,73 @@
+// Package urls is the one place that knows under which address the application is reachable. Spaces are
+// meant to move to subdomains and customer domains later (docs/spezifikation.md 5.13); until then every
+// function here answers with the single public host.
+package urls
+
+import (
+	"net/url"
+	"path"
+	"strings"
+)
+
+type Public struct {
+	base *url.URL
+}
+
+func New(base *url.URL) *Public {
+	return &Public{base: base}
+}
+
+// Origin is scheme and host of the application as a browser reports it.
+func (p *Public) Origin() string {
+	return p.base.Scheme + "://" + p.base.Host
+}
+
+// AllowedOrigins lists the origins whose pages may send writing requests and open the WebSocket
+// connection.
+func (p *Public) AllowedOrigins() []string {
+	return []string{p.Origin()}
+}
+
+func (p *Public) OriginAllowed(origin string) bool {
+	for _, allowed := range p.AllowedOrigins() {
+		if origin == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+// WebSocketOrigin is the origin of the WebSocket endpoint, for the connect-src of the content security
+// policy.
+func (p *Public) WebSocketOrigin() string {
+	return "wss://" + p.base.Host
+}
+
+// Absolute turns a path of the application into a full URL, for redirects to and from Keycloak and later
+// for links in e-mails.
+func (p *Public) Absolute(path string) string {
+	return p.Origin() + path
+}
+
+// notPages are the paths under the public host that do not lead to a page of the web client.
+var notPages = []string{"/auth/", "/api/", "/ws/"}
+
+// LocalPath returns target if it is a page of the application and fallback otherwise. A return address
+// from a query parameter must never lead to another site.
+func LocalPath(target, fallback string) string {
+	if target == "" || !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || strings.Contains(target, "\\") {
+		return fallback
+	}
+	u, err := url.Parse(target)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		return fallback
+	}
+	// Browsers resolve dot segments before they follow a redirect, so the check uses the resolved path.
+	resolved := path.Clean(u.Path) + "/"
+	for _, prefix := range notPages {
+		if strings.HasPrefix(resolved, prefix) {
+			return fallback
+		}
+	}
+	return target
+}

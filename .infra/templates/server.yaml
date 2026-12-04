@@ -1,0 +1,181 @@
+{{- /*
+Die drei Rollen des Servers. Sie teilen sich Image, Datenbank-Login und Aufbau und unterscheiden sich im
+ersten Argument und in ihren Ports. Keycloak und die Schlüssel kennen api und worker: api meldet an und
+erneuert Tokens, worker beendet abgemeldete Sitzungen bei Keycloak.
+*/}}
+{{- range $role := list "api" "realtime" "worker" }}
+{{- $cfg := index $.Values $role }}
+{{- $serves := ne $role "worker" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nacho-{{ $role }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  # Der neue Pod ist bereit, bevor ein alter geht.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "nacho.podSecurityContext" $ | nindent 8 }}
+      # preStop, dann 20 s für laufende Anfragen (shutdownGrace im Server), mit Reserve.
+      terminationGracePeriodSeconds: 45
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 14 }}
+      initContainers:
+        # Bringt die Datenbank auf das Schema dieses Builds, unter einem eigenen Login. Jede Rolle tut das
+        # vor ihrem Start; starten mehrere Pods zugleich, migriert einer und die anderen warten
+        # (apps/server/internal/migrate).
+        - name: migrate
+          image: {{ include "nacho.serverImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.server.pullPolicy }}
+          args: [migrate]
+          env:
+            - name: NACHO_LOG_LEVEL
+              value: {{ $.Values.logLevel | quote }}
+            {{- include "nacho.dbEnv" $ | nindent 12 }}
+            - name: NACHO_MIGRATE_DB_USER
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.dbMigrate }}, key: username }
+            - name: NACHO_MIGRATE_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.dbMigrate }}, key: password }
+          securityContext:
+            {{- include "nacho.containerSecurityContext" $ | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      containers:
+        - name: {{ $role }}
+          image: {{ include "nacho.serverImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.server.pullPolicy }}
+          args: [{{ $role }}]
+          ports:
+            {{- if $serves }}
+            - name: http
+              containerPort: 8080
+            {{- end }}
+            # Health, Readiness und Metriken; nicht über den Ingress erreichbar.
+            - name: internal
+              containerPort: 9090
+          env:
+            - name: NACHO_LOG_LEVEL
+              value: {{ $.Values.logLevel | quote }}
+            {{- include "nacho.dbEnv" $ | nindent 12 }}
+            - name: NACHO_DB_USER
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.dbApp }}, key: username }
+            - name: NACHO_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.dbApp }}, key: password }
+            {{- if $serves }}
+            - name: NACHO_PUBLIC_URL
+              value: {{ include "nacho.origin" (dict "root" $ "host" $.Values.hosts.app) | quote }}
+            - name: NACHO_NATS_URL
+              value: {{ include "nacho.natsURL" $ | quote }}
+            {{- end }}
+            {{- if ne $role "realtime" }}
+            # api meldet an und hält Sessions; worker beendet abgemeldete Sessions bei Keycloak.
+            - name: NACHO_OIDC_ISSUER_URL
+              value: {{ include "nacho.issuer" $ | quote }}
+            - name: NACHO_OIDC_CLIENT_ID
+              value: {{ $.Values.keycloak.clientId | quote }}
+            - name: NACHO_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_OIDC_CLIENT_SECRET }
+            - name: NACHO_SECRET_KEYS
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_SECRET_KEYS }
+            {{- end }}
+            {{- if $.Values.extraCA.configMap }}
+            # Zusätzlich zu den Zertifizierungsstellen des Image.
+            - name: SSL_CERT_DIR
+              value: /etc/ssl/certs:/etc/nacho/ca
+            {{- end }}
+          # Bedient weiter, bis der Ingress den Pod aus seinen Zielen genommen hat.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          startupProbe:
+            httpGet: { path: /readyz, port: internal }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /readyz, port: internal }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: internal }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          securityContext:
+            {{- include "nacho.containerSecurityContext" $ | nindent 12 }}
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          {{- if $.Values.extraCA.configMap }}
+          volumeMounts:
+            - name: extra-ca
+              mountPath: /etc/nacho/ca
+              readOnly: true
+          {{- end }}
+      {{- if $.Values.extraCA.configMap }}
+      volumes:
+        - name: extra-ca
+          configMap:
+            name: {{ $.Values.extraCA.configMap }}
+      {{- end }}
+{{- if $serves }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nacho-{{ $role }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
+spec:
+  selector:
+    {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+{{- end }}
+{{- if gt (int $cfg.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nacho-{{ $role }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 6 }}
+{{- end }}
+{{- end }}

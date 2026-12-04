@@ -1,0 +1,65 @@
+/*
+ * Farben von Nacho auf den Login-Seiten. Die Werte entsprechen den Tokens des Web-Clients
+ * (apps/web/src/globals.css); Keycloak liefert seine Seiten selbst aus und kann sie nicht mitbenutzen.
+ */
+:root {
+  --nacho-background: #faf8f3;
+  --nacho-surface: #ffffff;
+  --nacho-foreground: #2a2118;
+  --nacho-border: #e4dfd3;
+  --nacho-accent: #f0b23e;
+  --nacho-accent-hover: #e3a022;
+  --nacho-accent-foreground: #2e1f08;
+  --nacho-focus: #2b5fc7;
+}
+
+html.login-pf,
+.login-pf body,
+.pf-v5-c-login {
+  background: var(--nacho-background);
+  background-image: none;
+  color: var(--nacho-foreground);
+}
+
+.pf-v5-c-login__main {
+  background: var(--nacho-surface);
+  border: 1px solid var(--nacho-border);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 8%);
+}
+
+/* Der Name über der Karte. Keycloak setzt ihn weiß und in Großbuchstaben, mit !important. */
+#kc-header-wrapper {
+  color: var(--nacho-foreground) !important;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-transform: none;
+}
+
+/* Die Linie am oberen Rand der Karte. */
+.pf-v5-c-login__main-header {
+  border-top-color: var(--nacho-accent);
+  border-radius: 14px 14px 0 0;
+}
+
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--nacho-accent);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--nacho-accent-hover);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--nacho-accent-hover);
+  --pf-v5-c-button--m-primary--active--BackgroundColor: var(--nacho-accent-hover);
+  --pf-v5-c-button--m-primary--Color: var(--nacho-accent-foreground);
+  --pf-v5-c-button--m-primary--hover--Color: var(--nacho-accent-foreground);
+  --pf-v5-c-button--m-primary--focus--Color: var(--nacho-accent-foreground);
+  --pf-v5-c-button--m-primary--active--Color: var(--nacho-accent-foreground);
+  font-weight: 600;
+}
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--focus--BorderBottomColor: var(--nacho-focus);
+}
+
+a,
+.pf-v5-c-button.pf-m-link {
+  --pf-v5-c-button--m-link--Color: var(--nacho-focus);
+  color: var(--nacho-focus);
+}

@@ -1,0 +1,154 @@
+openapi: 3.0.3
+info:
+  title: Nacho API
+  version: 0.1.0
+  description: |
+    REST-API von Nacho. Diese Datei ist die Quelle: Daraus entstehen die Go-Schnittstellen des Servers
+    (`task server:generate`) und die TypeScript-Typen des Web-Clients (`npm run api:generate`).
+
+    Fehler haben immer die Form des Schemas `Error`. Welche Codes eine Operation liefern kann, steht in
+    `x-error-codes`; `internal` ist bei jeder Operation möglich.
+
+    Die Anmeldung im Browser läuft nicht über diese API, sondern über die Routen `/auth/login`,
+    `/auth/register` und `/auth/callback` der Rolle `api`. Sie leiten den Browser weiter und setzen das
+    Session-Cookie. Schreibende Aufrufe brauchen zusätzlich den Header `X-Nacho-Csrf: 1` und eine erlaubte
+    `Origin`.
+
+    Die Schemas mit dem Suffix `Event` beschreiben die Nachrichten, die `realtime` über die
+    WebSocket-Verbindung unter `/ws` sendet. Die Verbindung authentifiziert sich über das Session-Cookie.
+    `realtime` schließt sie mit dem Code 4401, sobald die Session endet, und mit 1001, wenn der Pod
+    beendet wird; nur im zweiten Fall verbindet sich der Client neu.
+servers:
+  - url: /
+# Codes, die jede Route liefern kann, auch eine unbekannte.
+x-error-codes: [internal, invalid_request, not_found]
+security:
+  - session: []
+tags:
+  - name: system
+  - name: account
+  - name: session
+paths:
+  /api/version:
+    get:
+      operationId: getVersion
+      tags: [system]
+      summary: Build des antwortenden Servers
+      description: Der Web-Client vergleicht den Wert mit dem eigenen Build und lädt sich bei Abweichung neu.
+      security: []
+      x-error-codes: [internal]
+      responses:
+        "200":
+          description: Build des Servers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Version"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account:
+    get:
+      operationId: getAccount
+      tags: [account]
+      summary: Der angemeldete Account
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Der Account der Session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/session:
+    delete:
+      operationId: deleteSession
+      tags: [session]
+      summary: Abmelden
+      description: |
+        Beendet die Session dieses Browsers und die zugehörige Sitzung bei Keycloak. Alle Tabs und
+        WebSocket-Verbindungen der Session enden.
+      x-error-codes: [unauthenticated, origin_rejected, internal]
+      responses:
+        "204":
+          description: Die Session ist beendet, das Cookie gelöscht.
+          headers:
+            Set-Cookie:
+              description: Löscht das Session-Cookie.
+              required: true
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-nacho-session
+  responses:
+    Error:
+      description: Fehler im einheitlichen Format
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Version:
+      type: object
+      required: [build]
+      properties:
+        build:
+          type: string
+          description: Kennung des Builds, gleich für Server und Web-Client eines Image.
+    Account:
+      type: object
+      required: [id, email, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          description: Kopie der bei Keycloak bestätigten E-Mail-Adresse.
+        createdAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [code, error, requestId]
+      properties:
+        code:
+          type: string
+          description: Stabiler Code aus `x-error-codes` der Operation. Clients unterscheiden Fälle nur hieran.
+        error:
+          type: string
+          description: Kurze Beschreibung für Entwickler:innen, kein Anzeigetext.
+        requestId:
+          type: string
+          description: Unter dieser Kennung steht der Vorgang im Log des Servers.
+        fields:
+          type: array
+          description: Fehler einzelner Eingabefelder.
+          items:
+            $ref: "#/components/schemas/FieldError"
+    FieldError:
+      type: object
+      required: [field, code]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+    HelloEvent:
+      type: object
+      description: Erste Nachricht jeder WebSocket-Verbindung.
+      required: [type, build]
+      properties:
+        type:
+          type: string
+          enum: [hello]
+        build:
+          type: string
+          description: Build des `realtime`-Pods; wie `Version.build`.

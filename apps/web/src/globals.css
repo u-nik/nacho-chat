@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+/*
+ * Theme von Nacho. Beschreibung aller Tokens und Rollen: DESIGN.md.
+ * Dies ist die einzige Datei mit rohen Farbwerten; überall sonst gelten die semantischen Tokens.
+ * Hell und Dunkel stehen je Token nebeneinander (light-dark); html[data-theme] legt das Schema fest,
+ * ohne Attribut gilt die Einstellung des Systems.
+ */
+:root {
+  color-scheme: light dark;
+
+  --background: light-dark(oklch(0.985 0.006 85), oklch(0.185 0.008 75));
+  --surface: light-dark(oklch(1 0 0), oklch(0.225 0.009 75));
+  --surface-raised: light-dark(oklch(0.965 0.008 85), oklch(0.27 0.01 75));
+  --foreground: light-dark(oklch(0.24 0.02 60), oklch(0.95 0.008 85));
+  --muted: light-dark(oklch(0.48 0.02 65), oklch(0.72 0.012 80));
+  --border: light-dark(oklch(0.89 0.012 85), oklch(0.34 0.012 75));
+  --accent: light-dark(oklch(0.8 0.155 78), oklch(0.82 0.15 80));
+  --accent-hover: light-dark(oklch(0.75 0.16 75), oklch(0.87 0.14 82));
+  --accent-foreground: light-dark(oklch(0.25 0.05 65), oklch(0.22 0.04 65));
+  --danger: light-dark(oklch(0.52 0.19 27), oklch(0.72 0.16 25));
+  --success: light-dark(oklch(0.5 0.13 150), oklch(0.75 0.15 150));
+  --warning: light-dark(oklch(0.55 0.13 70), oklch(0.8 0.13 80));
+  --focus: light-dark(oklch(0.5 0.17 255), oklch(0.75 0.13 250));
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-focus: var(--focus);
+
+  --font-*: initial;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Schriftrollen: Größe, Zeilenhöhe, Gewicht und Laufweite gehören zusammen. */
+  --text-*: initial;
+  --text-display: 1.75rem;
+  --text-display--line-height: 2.25rem;
+  --text-display--font-weight: 700;
+  --text-display--letter-spacing: -0.015em;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.75rem;
+  --text-title--font-weight: 650;
+  --text-title--letter-spacing: -0.01em;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5rem;
+  --text-body--font-weight: 400;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.25rem;
+  --text-label--font-weight: 550;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.125rem;
+  --text-caption--font-weight: 400;
+  --text-code: 0.8125rem;
+  --text-code--line-height: 1.25rem;
+  --text-code--font-weight: 400;
+
+  --radius-*: initial;
+  --radius-control: 0.5rem;
+  --radius-surface: 0.875rem;
+  --radius-full: 9999px;
+
+  --shadow-*: initial;
+  --shadow-raised: 0 1px 2px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.08);
+}
+
+@layer base {
+  html {
+    height: 100%;
+  }
+
+  body {
+    min-height: 100%;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #root {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}

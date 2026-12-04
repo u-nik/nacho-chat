@@ -1,0 +1,163 @@
+# Values des Nacho-Charts. Vorausgesetzt und nicht Teil des Charts: Ingress-Controller (Traefik), der
+# Operator CloudNativePG und die Secrets unter `secrets` (docs/spezifikation.md 7.1). Lokal richtet
+# `task up` das alles ein und legt dev/values.local.yaml darüber.
+
+# Öffentliche Hostnamen. `nacho.example` ist Platzhalter, bis die Domain feststeht (Spezifikation 10).
+hosts:
+  app: app.nacho.example
+  auth: auth.nacho.example
+# Nur setzen, wenn der Ingress nicht auf 443 erreichbar ist (lokal). Der Wert geht in jede öffentliche URL.
+publicPort: ""
+
+image:
+  server:
+    repository: ghcr.io/u-nik/nacho-chat/server
+    # Leer: appVersion des Charts.
+    tag: ""
+    pullPolicy: IfNotPresent
+  keycloak:
+    repository: ghcr.io/u-nik/nacho-chat/keycloak
+    tag: ""
+    pullPolicy: IfNotPresent
+  keycloakConfigCli:
+    repository: docker.io/adorsys/keycloak-config-cli
+    tag: 6.6.0-26.8.1
+  postgres: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie
+  objectStore:
+    repository: docker.io/rustfs/rustfs
+    tag: 1.0.7
+  mailpit:
+    repository: docker.io/axllent/mailpit
+    tag: v1.34.1
+
+imagePullSecrets: []
+
+logLevel: info
+
+# Die drei Rollen des Servers. Jede läuft als eigenes Deployment aus demselben Image.
+api:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+realtime:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 1Gi }
+worker:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+ingress:
+  className: traefik
+  annotations: {}
+  # Secret mit dem Zertifikat je Hostname. Leer: Standardzertifikat des Ingress-Controllers.
+  tlsSecrets:
+    app: ""
+    auth: ""
+
+# PostgreSQL über CloudNativePG mit den Datenbanken nacho und keycloak. Abgeschaltet erwartet der Chart
+# einen fremden Server unter `external`, auf dem Rollen und Datenbanken bereits bestehen. Der Login der
+# Anwendung heißt in beiden Fällen `nacho_app`: Die Migrationen vergeben ihre Rechte an diesen Namen, und
+# die Rollen starten mit keinem anderen, und auch mit ihm nicht, wenn er dem Eigentümer der Tabellen angehört
+# (apps/server/internal/db).
+postgres:
+  enabled: true
+  instances: 2
+  storage:
+    size: 20Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }
+  sslmode: require
+  external:
+    host: ""
+    port: 5432
+    database: nacho
+
+keycloak:
+  replicas: 2
+  realm: nacho
+  clientId: nacho-web
+  # Die Admin-Konsole gehört nicht ins Internet; lokal ist sie über den Ingress erreichbar.
+  exposeAdmin: false
+  # Sitzungsdauer: ohne Aktivität und insgesamt. Solange gilt auch eine Session in Nacho.
+  session:
+    idleSeconds: 2592000
+    maxSeconds: 7776000
+  smtp:
+    host: ""
+    port: 587
+    from: nacho@nacho.example
+    starttls: true
+    # Mit Anmeldung liest keycloak-config-cli Benutzer und Passwort aus dem Secret secrets.smtp.
+    auth: true
+  database:
+    # Nur bei postgres.enabled=false.
+    url: ""
+  resources:
+    requests: { cpu: 250m, memory: 768Mi }
+    limits: { memory: 1536Mi }
+
+# Objektspeicher für Dateien (RustFS, S3-Schnittstelle). Die Anwendung nutzt ihn ab M4.
+objectStore:
+  enabled: true
+  storage:
+    size: 20Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# NATS (Subchart). Drei Knoten ohne Volumes; alles darauf ist flüchtig.
+nats:
+  enabled: true
+  fullnameOverride: nacho-nats
+  config:
+    cluster:
+      enabled: true
+      replicas: 3
+  natsBox:
+    enabled: false
+# Nur bei nats.enabled=false: Adresse eines NATS außerhalb des Charts, etwa nats://nats.example:4222.
+externalNats:
+  url: ""
+
+# Lokales Postfach für E-Mails; nie in Produktion.
+mailpit:
+  enabled: false
+  host: mail.nacho.example
+
+# Namen der Secrets, die vor der Installation bestehen müssen (Produktion: External Secrets mit OpenBao).
+#   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET
+#   dbApp, dbMigrate, dbKeycloak: username, password (Typ kubernetes.io/basic-auth). `username` ist in
+#                  dbApp immer nacho_app; mit CloudNativePG außerdem nacho_migrate und keycloak, weil der
+#                  Chart die Rollen unter diesen Namen anlegt.
+#   keycloakAdmin: username, password
+#   objectStore:   accessKey, secretKey
+#   smtp:          username, password
+secrets:
+  app: nacho-app
+  dbApp: nacho-db-app
+  dbMigrate: nacho-db-migrate
+  dbKeycloak: nacho-db-keycloak
+  keycloakAdmin: nacho-keycloak-admin
+  objectStore: nacho-object-store
+  smtp: nacho-smtp
+
+# Nur lokal: legt die Secrets oben aus festen Entwicklungswerten an (dev/values.local.yaml).
+devSecrets:
+  enabled: false
+
+# ConfigMap mit zusätzlichen Zertifizierungsstellen (Dateien *.pem), denen der Server vertraut. Lokal die
+# Stelle, die das Zertifikat des Ingress ausgestellt hat.
+extraCA:
+  configMap: ""
+
+# PodMonitor für den vorhandenen Observability-Stack (Spezifikation 4.4).
+podMonitor:
+  enabled: false

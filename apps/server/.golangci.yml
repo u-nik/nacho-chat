@@ -1,0 +1,31 @@
+# Regeln für `task server:check`. Erzeugter Code (openapi.gen.go, dbgen) ist am Kopfkommentar erkennbar
+# und bleibt außen vor.
+version: "2"
+
+run:
+  # Auch die Integrationstests und ihre Hilfspakete.
+  build-tags: [integration]
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - misspell
+    - nilerr
+    - noctx
+    - unconvert
+  exclusions:
+    rules:
+      # Tests bauen Anfragen ohne Kontext und lesen Antworten aus dem Recorder, der nichts offen hält.
+      - path: _test\.go$
+        linters: [bodyclose, noctx]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/u-nik/nacho-chat

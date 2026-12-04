@@ -1,0 +1,349 @@
+// Package auth signs people in through Keycloak and keeps their web sessions. The browser only ever
+// holds a cookie; tokens stay on the server (docs/spezifikation.md 5.3).
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+	"golang.org/x/sync/singleflight"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+)
+
+const (
+	// SessionCookie carries the __Host- prefix: browsers accept it only as Secure, for Path=/ and without
+	// Domain, so it is bound to exactly one host name (docs/spezifikation.md 5.13).
+	SessionCookie = "__Host-nacho-session"
+
+	// The cookie outlives every session at Keycloak; whether it is still valid is decided on the server.
+	sessionCookieLifetime = 180 * 24 * time.Hour
+
+	purposeRefreshToken = "refresh-token"
+	idpTimeout          = 10 * time.Second
+	// storeTimeout bounds the database work of a renewal, which runs detached from its request.
+	storeTimeout = 10 * time.Second
+	// refreshRetryDelay is how long a session goes on without renewal after Keycloak failed to answer.
+	refreshRetryDelay = 30 * time.Second
+)
+
+// ErrNoSession means the request carries no session that is still valid.
+var ErrNoSession = errors.New("auth: no valid session")
+
+type Identity struct {
+	SessionID uuid.UUID
+	AccountID uuid.UUID
+}
+
+type identityKey struct{}
+
+func WithIdentity(ctx context.Context, identity Identity) context.Context {
+	return context.WithValue(ctx, identityKey{}, identity)
+}
+
+// IdentityFrom returns who is signed in; ok is false outside of an authenticated request.
+func IdentityFrom(ctx context.Context) (Identity, bool) {
+	identity, ok := ctx.Value(identityKey{}).(Identity)
+	return identity, ok
+}
+
+// Store reads sessions. realtime uses it as it is; api uses Manager, which also renews and ends them.
+type Store struct {
+	queries *dbgen.Queries
+}
+
+func NewStore(pool *pgxpool.Pool) *Store {
+	return &Store{queries: dbgen.New(pool)}
+}
+
+func (s *Store) find(ctx context.Context, r *http.Request) (dbgen.GetSessionByTokenHashRow, []byte, error) {
+	cookie, err := r.Cookie(SessionCookie)
+	if err != nil {
+		return dbgen.GetSessionByTokenHashRow{}, nil, ErrNoSession
+	}
+	hash, ok := secret.HashToken(cookie.Value)
+	if !ok {
+		return dbgen.GetSessionByTokenHashRow{}, nil, ErrNoSession
+	}
+	row, err := s.queries.GetSessionByTokenHash(ctx, hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dbgen.GetSessionByTokenHashRow{}, nil, ErrNoSession
+	}
+	if err != nil {
+		return dbgen.GetSessionByTokenHashRow{}, nil, fmt.Errorf("load session: %w", err)
+	}
+	return row, hash, nil
+}
+
+// Lookup returns the identity behind the session cookie without renewing anything.
+func (s *Store) Lookup(ctx context.Context, r *http.Request) (Identity, error) {
+	row, _, err := s.find(ctx, r)
+	if err != nil {
+		return Identity{}, err
+	}
+	return Identity{SessionID: row.ID, AccountID: row.AccountID}, nil
+}
+
+func (s *Store) Active(ctx context.Context, sessionID uuid.UUID) (bool, error) {
+	return s.queries.SessionIsActive(ctx, sessionID)
+}
+
+// Publisher is the part of the NATS connection the manager needs.
+type Publisher interface {
+	Publish(subject string, data []byte) error
+}
+
+// Jobs is the part of the job client the manager needs.
+type Jobs interface {
+	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+}
+
+type Manager struct {
+	*Store
+	pool       *pgxpool.Pool
+	idp        IdentityProvider
+	box        *secret.Box
+	publisher  Publisher
+	jobs       Jobs
+	refreshes  singleflight.Group
+	now        func() time.Time
+	idpTimeout time.Duration
+}
+
+func NewManager(pool *pgxpool.Pool, idp IdentityProvider, box *secret.Box, publisher Publisher, jobs Jobs) *Manager {
+	return &Manager{
+		Store:      NewStore(pool),
+		pool:       pool,
+		idp:        idp,
+		box:        box,
+		publisher:  publisher,
+		jobs:       jobs,
+		now:        time.Now,
+		idpTimeout: idpTimeout,
+	}
+}
+
+// Authenticate returns the identity behind the session cookie. When the token of the session has run
+// out, it is renewed at Keycloak first; that is also the moment the session ends if Keycloak says so.
+func (m *Manager) Authenticate(ctx context.Context, r *http.Request) (Identity, error) {
+	row, hash, err := m.find(ctx, r)
+	if err != nil {
+		return Identity{}, err
+	}
+	identity := Identity{SessionID: row.ID, AccountID: row.AccountID}
+	if m.now().Before(row.TokenExpiresAt) {
+		return identity, nil
+	}
+	// Requests of one session that arrive together share one renewal; it finishes even if the request
+	// that started it is cancelled.
+	_, err, _ = m.refreshes.Do(row.ID.String(), func() (any, error) {
+		return nil, m.refresh(context.WithoutCancel(ctx), hash)
+	})
+	if err != nil {
+		return Identity{}, err
+	}
+	return identity, nil
+}
+
+// refresh renews the token of a session. Two pods may do this for the same session at once: both get
+// valid tokens and the later write wins. That holds only while the realm does not rotate refresh tokens
+// (revokeRefreshToken stays off, .infra/templates/keycloak-realm.yaml).
+func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
+	// Keycloak and the database each get their own time: a provider that used up its share must not take
+	// away the time to record that.
+	loadCtx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+
+	// Read again: a renewal that just finished has already stored a fresh token.
+	row, err := m.queries.GetSessionByTokenHash(loadCtx, tokenHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoSession
+	}
+	if err != nil {
+		return fmt.Errorf("load session: %w", err)
+	}
+	if m.now().Before(row.TokenExpiresAt) {
+		return nil
+	}
+
+	refreshToken, err := m.box.Open(purposeRefreshToken, row.RefreshToken)
+	if err != nil {
+		slog.ErrorContext(ctx, "refresh token of session cannot be opened; ending session", "sessionId", row.ID)
+		if err := m.remove(loadCtx, row.ID); err != nil {
+			return err
+		}
+		return ErrNoSession
+	}
+
+	idpCtx, cancel := context.WithTimeout(ctx, m.idpTimeout)
+	tokens, err := m.idp.Refresh(idpCtx, string(refreshToken))
+	cancel()
+
+	ctx, cancel = context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	if errors.Is(err, ErrSessionEnded) {
+		if err := m.remove(ctx, row.ID); err != nil {
+			return err
+		}
+		return ErrNoSession
+	}
+	if err != nil {
+		// Keycloak did not answer. The session stays valid so that a Keycloak outage does not sign
+		// everybody out; the next attempt follows shortly.
+		slog.WarnContext(ctx, "token renewal failed; session stays valid", "sessionId", row.ID, "error", err)
+		return m.queries.PostponeSessionRefresh(ctx, dbgen.PostponeSessionRefreshParams{
+			ID:             row.ID,
+			TokenExpiresAt: m.now().Add(refreshRetryDelay),
+		})
+	}
+
+	tx, err := m.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("store renewed session: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	queries := m.queries.WithTx(tx)
+	err = queries.UpdateSessionTokens(ctx, dbgen.UpdateSessionTokensParams{
+		ID:             row.ID,
+		RefreshToken:   m.box.Seal(purposeRefreshToken, []byte(tokens.RefreshToken)),
+		TokenExpiresAt: tokens.AccessExpiry,
+		ExpiresAt:      tokens.RefreshExpiry,
+	})
+	if err != nil {
+		return fmt.Errorf("store renewed session: %w", err)
+	}
+	// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified.
+	if tokens.Email != "" && tokens.EmailVerified && tokens.Email != row.Email {
+		err = queries.UpdateAccountEmail(ctx, dbgen.UpdateAccountEmailParams{ID: row.AccountID, Email: tokens.Email})
+		if err != nil {
+			return fmt.Errorf("store e-mail address: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store renewed session: %w", err)
+	}
+	return nil
+}
+
+// Start creates the account on first sign-in, opens a session and returns the token for the cookie.
+func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
+	accountID, err := uuid.NewV7()
+	if err != nil {
+		return "", err
+	}
+	sessionID, err := uuid.NewV7()
+	if err != nil {
+		return "", err
+	}
+	token, hash := secret.NewToken()
+
+	tx, err := m.pool.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("start session: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	queries := m.queries.WithTx(tx)
+	account, err := queries.UpsertAccount(ctx, dbgen.UpsertAccountParams{
+		ID:         accountID,
+		KeycloakID: tokens.Subject,
+		Email:      tokens.Email,
+	})
+	if err != nil {
+		return "", fmt.Errorf("store account: %w", err)
+	}
+	err = queries.CreateSession(ctx, dbgen.CreateSessionParams{
+		ID:             sessionID,
+		TokenHash:      hash,
+		AccountID:      account.ID,
+		RefreshToken:   m.box.Seal(purposeRefreshToken, []byte(tokens.RefreshToken)),
+		TokenExpiresAt: tokens.AccessExpiry,
+		ExpiresAt:      tokens.RefreshExpiry,
+	})
+	if err != nil {
+		return "", fmt.Errorf("store session: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("start session: %w", err)
+	}
+	return token, nil
+}
+
+// announceEnd tells realtime to close the connections of a session whose end is committed. A lost event
+// is caught by realtime, which re-checks the sessions of its connections.
+func (m *Manager) announceEnd(ctx context.Context, sessionID uuid.UUID) {
+	if err := m.publisher.Publish(events.SessionEnded(sessionID), nil); err != nil {
+		slog.WarnContext(ctx, "publish end of session", "sessionId", sessionID, "error", err)
+	}
+}
+
+// remove deletes a session that Keycloak has ended already or that is being replaced within the same
+// sign-in at Keycloak. A session that is gone already is not an error.
+func (m *Manager) remove(ctx context.Context, sessionID uuid.UUID) error {
+	_, err := m.queries.DeleteSession(ctx, sessionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+	m.announceEnd(ctx, sessionID)
+	return nil
+}
+
+// End signs the session out. Here it ends at once; the sign-out at Keycloak is a job in the same
+// transaction, so it is neither lost nor does it depend on Keycloak answering right now.
+func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
+	tx, err := m.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("end session: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	sealed, err := m.queries.WithTx(tx).DeleteSession(ctx, sessionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+	if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: sealed}, nil); err != nil {
+		return fmt.Errorf("queue sign-out at identity provider: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("end session: %w", err)
+	}
+	m.announceEnd(ctx, sessionID)
+	return nil
+}
+
+func sessionCookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     SessionCookie,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge,
+		Secure:   true,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+// NewSessionCookie returns the cookie for a token from Start.
+func NewSessionCookie(token string) *http.Cookie {
+	return sessionCookie(token, int(sessionCookieLifetime.Seconds()))
+}
+
+// ExpiredSessionCookie makes the browser drop the session cookie.
+func ExpiredSessionCookie() *http.Cookie {
+	return sessionCookie("", -1)
+}

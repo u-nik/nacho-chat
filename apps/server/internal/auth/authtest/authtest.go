@@ -1,0 +1,153 @@
+// Package authtest provides an identity provider for tests: it answers what the test tells it to and
+// records what the application asked for. Only tests import it.
+package authtest
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"sync"
+	"time"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+)
+
+// IdentityProvider stands in for Keycloak. The zero value signs nobody in; set the fields a test needs.
+type IdentityProvider struct {
+	mu sync.Mutex
+
+	// AuthURL is where AuthCodeURL sends the browser.
+	AuthURL string
+	// Codes maps an authorization code to the answer of Exchange.
+	Codes map[string]auth.Tokens
+	// OnRefresh answers Refresh; without it every refresh token has ended.
+	OnRefresh func(refreshToken string) (auth.Tokens, error)
+	// Fail makes every call fail the way an unreachable provider does.
+	Fail bool
+	// Hang makes Refresh wait until its caller gives up, the way a provider does that accepts the
+	// connection and never answers.
+	Hang bool
+
+	refreshed []string
+	loggedOut []string
+	lastAuth  AuthRequest
+}
+
+// AuthRequest is what the application put into the address of the sign-in page.
+type AuthRequest struct {
+	State, Nonce, Verifier string
+	Register               bool
+}
+
+var errUnreachable = errors.New("authtest: identity provider is unreachable")
+
+func (p *IdentityProvider) AuthCodeURL(_ context.Context, state, nonce, verifier string, register bool) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Fail {
+		return "", errUnreachable
+	}
+	p.lastAuth = AuthRequest{State: state, Nonce: nonce, Verifier: verifier, Register: register}
+	query := url.Values{"state": {state}}
+	if register {
+		query.Set("prompt", "create")
+	}
+	return p.AuthURL + "?" + query.Encode(), nil
+}
+
+func (p *IdentityProvider) Exchange(_ context.Context, code, verifier, nonce string) (auth.Tokens, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Fail {
+		return auth.Tokens{}, errUnreachable
+	}
+	tokens, ok := p.Codes[code]
+	if !ok || verifier != p.lastAuth.Verifier || nonce != p.lastAuth.Nonce {
+		return auth.Tokens{}, errors.New("authtest: code, verifier or nonce does not match the sign-in")
+	}
+	return tokens, nil
+}
+
+func (p *IdentityProvider) Refresh(ctx context.Context, refreshToken string) (auth.Tokens, error) {
+	p.mu.Lock()
+	hang := p.Hang
+	p.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refreshed = append(p.refreshed, refreshToken)
+	if hang {
+		return auth.Tokens{}, ctx.Err()
+	}
+	if p.Fail {
+		return auth.Tokens{}, errUnreachable
+	}
+	if p.OnRefresh == nil {
+		return auth.Tokens{}, auth.ErrSessionEnded
+	}
+	return p.OnRefresh(refreshToken)
+}
+
+func (p *IdentityProvider) Logout(_ context.Context, refreshToken string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Fail {
+		return errUnreachable
+	}
+	p.loggedOut = append(p.loggedOut, refreshToken)
+	return nil
+}
+
+// SetFail switches Fail. Unlike the field it may be called while requests or jobs run.
+func (p *IdentityProvider) SetFail(fail bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.Fail = fail
+}
+
+// AddCode makes Exchange answer code with tokens. Unlike the fields it may be called while requests run.
+func (p *IdentityProvider) AddCode(code string, tokens auth.Tokens) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Codes == nil {
+		p.Codes = map[string]auth.Tokens{}
+	}
+	p.Codes[code] = tokens
+}
+
+// LastAuth returns the most recent sign-in the application started.
+func (p *IdentityProvider) LastAuth() AuthRequest {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.lastAuth
+}
+
+// Refreshed lists the refresh tokens the application presented, in order.
+func (p *IdentityProvider) Refreshed() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.refreshed...)
+}
+
+// LoggedOut lists the refresh tokens whose sessions the application ended at the provider.
+func (p *IdentityProvider) LoggedOut() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.loggedOut...)
+}
+
+// Tokens returns an answer as Keycloak gives it for a verified account.
+func Tokens(subject, email, refreshToken string) auth.Tokens {
+	now := time.Now()
+	return auth.Tokens{
+		Subject:       subject,
+		Email:         email,
+		EmailVerified: true,
+		RefreshToken:  refreshToken,
+		AccessExpiry:  now.Add(5 * time.Minute),
+		RefreshExpiry: now.Add(30 * 24 * time.Hour),
+	}
+}

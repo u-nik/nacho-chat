@@ -1,0 +1,45 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { hasErrorCode } from "@/lib/api/errors";
+import { accountQueries } from "@/lib/queries/account";
+import { connectRealtime } from "./connection";
+import { useRealtimeStore } from "./store";
+
+// Die Verbindung läuft über dieselbe Origin wie die Anwendung; der Ingress leitet /ws an realtime.
+const SOCKET_PATH = "/ws";
+
+// Die einzige Stelle, an der Events gelesen und in Query-Cache und Stores übertragen werden.
+export function useRealtime(): void {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const setStatus = useRealtimeStore((state) => state.setStatus);
+  const setServerBuild = useRealtimeStore((state) => state.setServerBuild);
+
+  useEffect(() => {
+    const sessionEnded = () => {
+      queryClient.clear();
+      void navigate({ to: "/signed-out" });
+    };
+
+    return connectRealtime(SOCKET_PATH, {
+      onStatus: setStatus,
+      onEvent: (event) => {
+        if (event.type === "hello") {
+          setServerBuild(event.build);
+        }
+      },
+      onReconnected: () => {
+        void queryClient.invalidateQueries();
+      },
+      onRejected: () => {
+        queryClient.fetchQuery({ ...accountQueries.current(), staleTime: 0 }).catch((error: unknown) => {
+          if (hasErrorCode(error, "unauthenticated")) {
+            sessionEnded();
+          }
+        });
+      },
+      onSessionEnded: sessionEnded,
+    });
+  }, [queryClient, navigate, setStatus, setServerBuild]);
+}
