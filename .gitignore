@@ -1,0 +1,31 @@
+# Betriebssystem und Editoren
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Go
+apps/server/bin/
+*.test
+coverage.out
+
+# Web
+node_modules/
+apps/web/dist/
+apps/web/.vite/
+*.tsbuildinfo
+
+# Tests
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/.auth/
+
+# Lokale Entwicklung: Zertifikate und erzeugte Dateien bleiben auf dem Rechner
+dev/.local/
+.task/
+
+# Helm
+.infra/charts/*.tgz
+
+# Lokale Einstellungen von Claude Code
+.claude/settings.local.json

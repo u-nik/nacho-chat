@@ -1,0 +1,165 @@
+# Web-Client: AGENTS.md
+
+Dieser Leitfaden gilt für alle Änderungen unter `apps/web/`. Die Regeln in `../../AGENTS.md` gelten zusätzlich. Pfade
+in diesem Dokument sind relativ zu `apps/web/`, sofern nicht anders angegeben. Bestehende Versionen und Muster
+beibehalten; neue Bibliotheken nur einführen, wenn die vorhandenen und die Plattform den Bedarf nicht decken.
+
+Vorbild ist `apps/frontend/AGENTS.md` aus `storelogix-v2-poc`. Was hier anders ist und warum, steht in
+`../../docs/spezifikation.md`, Abschnitt 5.12.
+
+Stand: vor Meilenstein M0. Die genannten Dateien und Befehle entstehen mit der Umsetzung; bis dahin beschreiben sie
+das Ziel.
+
+## Komponenten
+
+Die Grundbausteine in `src/components/ui/` kommen aus shadcn (`npx shadcn@latest add <name>`) und gehören danach dem
+Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/utils.ts`.
+
+- Vorhandene Bausteine und ihre Varianten verwenden, statt gleichartige Controls neu zu bauen. Fehlt eine Variante,
+  wird sie am Baustein ergänzt, nicht an der Aufrufstelle nachgebaut.
+- Eine Änderung an einem Grundbaustein wirkt überall; der PR zeigt sie mit Screenshots vorher und nachher.
+- Fachliches (Rollen, Status, API-Typen, Texte) gehört nicht in `src/components/ui/`, sondern in einen Wrapper
+  außerhalb, der den Grundbaustein nutzt.
+- Es gibt keine eigene Registry, solange Nacho nur dieses eine Frontend hat. Mit dem zweiten ziehen Bausteine, Theme
+  und `cn` in eine Registry um, und dieser Abschnitt übernimmt die Regel aus Storelogix: Änderung zuerst dort.
+
+## Stack und Bibliotheken
+
+- React 19 und TypeScript im Strict-Modus, gebaut mit Vite zu statischen Dateien. Es gibt keinen Node-Server: Die
+  Go-Rolle `api` liefert `index.html` aus, meldet an, hält die Session und beantwortet alle Aufrufe.
+- Routen liegen als Dateien in `src/routes/` (TanStack Router). Suchparameter sind typisiert und werden nur über den
+  Router gelesen und gesetzt, nie über `window.location`.
+- Verlinkt wird nur über den Router (`Link`, `navigate` mit typisierten Routen). Kein Code setzt `/s/<slug>/…` oder
+  einen Hostnamen von Hand zusammen, und den aktuellen Space liefert genau ein Hook: Spaces sollen später unter
+  Subdomains oder eigenen Domains laufen können (`../../docs/spezifikation.md`, Abschnitt 5.13). Permalinks zum
+  Kopieren liefert die API.
+- Anmeldung: Der Browser hält kein Token. `api` setzt ein Session-Cookie; eine 401 führt einmal zu `/auth/login`.
+  Schreibende Aufrufe tragen den CSRF-Header, den der API-Client setzt. Kein `keycloak-js`, kein Token in
+  `localStorage` oder im Speicher. Die angemeldete Person kommt aus `useSignedInAccount`.
+- `@tanstack/react-query` verwaltet Serverdaten. Query-Client und Provider liegen in `src/lib/queries/client.ts` und
+  `src/components/layout/providers.tsx`.
+- Der Start lädt in einem Aufruf, was die Oberfläche zuerst braucht (Account, Spaces mit Zählern, Konversationen des
+  aktiven Space), und füllt damit den Cache unter denselben Query-Keys, die die Komponenten verwenden. Routen laden
+  ihre Daten im `loader` mit `ensureQueryData` vor.
+- Echtzeit: `src/lib/realtime/` hält die eine WebSocket-Verbindung des Tabs. Nur dort werden Events gelesen und in den
+  React-Query-Cache geschrieben (`setQueryData`, sonst invalidieren). Komponenten öffnen keine Verbindung, lesen keine
+  Frames und kennen keine Event-Namen. Unbekannte Event-Typen und zusätzliche Felder werden ignoriert, damit alte
+  Tabs neue Server überstehen.
+- Nach jedem Neuaufbau der Verbindung und bei einer Lücke in den Sequenznummern werden die Konversationsliste und der
+  sichtbare Verlauf neu geladen. Das ersetzt `refetchOnWindowFocus`, das für alle Abfragen aus ist.
+- Flüchtiger Zustand (Tipp-Anzeige, Presence, Verbindungsstatus) liegt in zustand-Stores unter `src/lib/realtime/`,
+  nicht im Query-Cache.
+- Der Verlauf ist eine `useInfiniteQuery` je Konversation, dargestellt mit `@tanstack/react-virtual`. Beim Nachladen
+  nach oben bleibt die Leseposition stehen; am unteren Ende folgt die Ansicht neuen Nachrichten, sonst erscheint ein
+  Hinweis „Neue Nachrichten“.
+- Senden ist optimistisch: Die Nachricht steht sofort mit ihrer Client-ID im Cache und wird durch Antwort oder Event
+  ersetzt, je nachdem, was zuerst eintrifft. Ein Fehlschlag bleibt sichtbar an der Nachricht, mit erneutem Versuch.
+- Tastenkürzel laufen über `@tanstack/react-hotkeys`: alle stehen mit Namen und Gruppe in `src/constants/hotkeys.ts`,
+  Komponenten binden sie mit `useHotkey(HOTKEYS.…)` und zeigen sie mit `useHotkeyLabel`. Kein eigener
+  `keydown`-Listener für Tastenkürzel; ausgenommen sind Pfeiltasten in Listen und die Tasten des Eingabefelds (Enter,
+  Umschalt+Enter, Auswahllisten). Der Kürzel-Dialog zeigt alle und nimmt eigene auf.
+- `openapi-typescript` erzeugt aus `../server/openapi/openapi.yaml` die Datei `src/lib/api/schema.ts`
+  (`npm run api:generate`), `scripts/api-error-codes.mjs` daneben `src/lib/api/error-codes.ts`. Beide werden nie von
+  Hand geändert, Biome ignoriert sie. `npm run api:check` schlägt fehl, sobald sie nicht mehr zur Beschreibung passen.
+  Die Typen der WebSocket-Events kommen aus derselben Datei.
+- `openapi-fetch` stellt in `src/lib/api/client.ts` den einzigen API-Client `api` bereit; `openapi-react-query` baut
+  darauf `$api` auf. Sein `fetch` setzt den CSRF-Header, bricht nach `REQUEST_TIMEOUT_MS` ab und macht aus jeder
+  Fehlerantwort einen `ApiError` (`code`, `error`, `requestId`, `fields`, `status`). Keine eigenen `fetch`-Aufrufe,
+  keine handgeschriebenen Pfade, Parameter- oder Antworttypen. Ausnahme ist der Upload an die signierte URL des
+  Objektspeichers in `src/lib/files.ts`.
+- Nachrichten rendert `react-markdown` mit `remark-gfm`, ohne HTML und nur mit den Elementen der erlaubten Teilmenge.
+  Mentions und Channel-Verweise sind IDs im Text und werden beim Rendern aufgelöst. Links öffnen in einem neuen Tab
+  mit `rel="noopener noreferrer"`. `shiki` wird erst geladen, wenn ein Codeblock sichtbar ist.
+- Das Eingabefeld ist ein Textfeld mit Markdown. `@`, `#`, `/` und `:` öffnen Auswahllisten (`cmdk`). Slash-Commands
+  kommen vom Server und werden über die API ausgeführt, nie im Client nachgebaut.
+- Texte stehen in `src/messages/<sprache>.ts` als typisierte Objekte; jede Sprache muss denselben Typ erfüllen, sonst
+  schlägt `typecheck` fehl. Komponenten enthalten keine festen Anzeigetexte. Mehrzahl, Zahlen, Datum und Listen
+  formatiert `Intl`. Keine i18n-Bibliothek, solange Übersetzungen im Repository gepflegt werden.
+- Tailwind CSS 4 und `src/globals.css` bilden das Styling. Icons kommen aus `lucide-react`, Benachrichtigungen aus
+  `sonner`, Validierung aus `zod` (immer `import * as z from "zod"`; Biome verbietet den benannten Export `z`).
+  `motion` nur über die Bausteine in `src/components/motion/`, `useReducedMotion` beachten.
+- `api` gibt jedem HTML-Dokument eine Nonce und die Content-Security-Policy. Der Browser verbindet sich nur mit der
+  eigenen Origin und dem Objektspeicher; ein neues Ziel wird im Server freigegeben, nicht durch Lockern der Policy.
+  eval ist verboten. Große Bibliotheken, die nur eine Ansicht braucht, werden mit `import()` nachgeladen.
+- Öffentliche Laufzeitwerte rendert `api` als JSON in `<script id="public-config" type="application/json">`.
+  `src/lib/public-config.ts` ist die einzige Lesestelle. Keine `VITE_*`-Variablen für Werte, die sich je Umgebung
+  unterscheiden: Ein Image dient jeder Instanz. Niemals Secrets dort ablegen.
+- Neue Versionen lädt der Browser selbst nach: Meldet die WebSocket-Verbindung oder `GET /api/version` einen anderen
+  Build, lädt die Seite neu, aber nie bei nicht leerem Eingabefeld, laufenden Mutationen oder Uploads, offenen
+  Dialogen oder fokussiertem Eingabefeld. Höchstens ein automatischer Reload in 30 Minuten, damit gemischte Pods im
+  Rollout keine Schleife auslösen.
+- Web Push läuft über einen Service Worker in `public/sw.js`. Er zeigt nur Benachrichtigungen an und öffnet die
+  Anwendung; er puffert keine Anwendungsdaten.
+- Biome formatiert und lintet nach `biome.json` (Regelsatz `recommended` inklusive React-Regeln). Ausnahmen stehen nur
+  als `overrides` in `biome.json`, nie als `biome-ignore` im Code. Effekte, die nur auf einen Auslöser reagieren und
+  dabei aktuelle Werte lesen, nutzen `useEffectEvent` statt unvollständiger Abhängigkeitslisten.
+
+## Dateistruktur
+
+- `src/routes/**`: Route und Zusammensetzung der Seite. Routen setzen ihren Inhalt direkt zusammen; keine zusätzlichen
+  `XyzPage`- oder `XyzView`-Komponenten unter `components/`.
+- Routen, URL-Segmente und Suchparameter sind immer englisch (`settings`, `members`, `?thread=`), auch wenn die
+  Beschriftung deutsch ist.
+- `src/components/<bereich>/`: sichtbare Komponenten nach Fachbereich, etwa `layout/`, `space/`, `sidebar/`,
+  `conversation/`, `message/`, `composer/`, `thread/`, `search/`, `files/`, `settings/`. Grundbausteine liegen in
+  `src/components/ui/`. Eine exportierte Komponente je Datei; Dateinamen sind kebab-case und passen zum
+  Komponentennamen. Zustand und Abläufe stehen daneben in `use-<name>.ts`-Hooks; die Hauptkomponente setzt Hooks und
+  Teilkomponenten zusammen.
+- `src/types/<bereich>.ts`: Fachbereichstypen, exportiert über `src/types/index.ts`. Typen für API-Daten werden aus
+  dem Schema abgeleitet (`Schema<"Name">`), nicht nachgebaut. `src/constants/<bereich>.ts`: Grenzwerte, Zuordnungen,
+  feste Werte. Reine Logik ohne React liegt in `src/lib/`.
+- `src/lib/api/`: `client.ts`, `errors.ts` (`ApiError`, Fehlerkatalog `ERROR_POLICIES`, `describeError`,
+  `errorMessage`, `hasErrorCode`), die generierten `schema.ts` und `error-codes.ts`. Lesende Aufrufe liegen in
+  `src/lib/queries/<bereich>.ts` als `<bereich>Queries` mit `queryOptions($api.queryOptions(methode, pfad, init))`.
+  `<bereich>Keys` gibt es nur für Präfix-Keys zum Invalidieren. Schreibende Aufrufe nutzen
+  `$api.useMutation(methode, pfad)` im Hook der Komponente. Komponenten verwenden keine selbst gebauten
+  Query-Key-Arrays.
+- `tests/`: Unit-Tests in `tests/unit/*.mjs` (`node --test`), Browser-Tests mit Playwright.
+
+## Datenfluss und Bedienung
+
+- Serverdaten laufen über React Query; keine eigenen Fetch-Effects, Promise-Caches oder Revisionszähler. Lade-,
+  Fehler- und Leerzustände sind in jeder Ansicht sichtbar; Fehler werden nicht verschluckt.
+- Fehler laufen über den Katalog `ERROR_POLICIES`: Er ordnet jedem Code Ton, Titel und Wiederholbarkeit zu.
+  Komponenten unterscheiden Fälle am `code`, nie mit `instanceof ApiError` oder am HTTP-Status. Ein neuer Code im
+  Backend braucht einen Eintrag im Katalog, sonst schlägt `typecheck` fehl. Bei API-Fehlern die `requestId` als
+  Referenz anzeigen.
+- `src/lib/queries/client.ts` regelt Fehler zentral: Queries wiederholen nur, was der Katalog als wiederholbar
+  kennzeichnet. Eine Mutation, deren Fehler nur gemeldet werden soll, setzt `meta: { errorToast: "…" }` statt eines
+  eigenen `onError`.
+- Ein Renderfehler legt nur seinen Bereich lahm: Seitenleiste, Verlauf, Eingabefeld, Thread und jede schwebende Ebene
+  haben eine eigene `ErrorBoundary`.
+- Der Verbindungsstatus ist sichtbar: Ohne Verbindung zeigt die Oberfläche einen Hinweis, das Eingabefeld bleibt
+  bedienbar, und Senden wird nach dem Neuverbinden nachgeholt oder als fehlgeschlagen markiert.
+- Menüs und Auswahl-Panels nutzen die Popover-Bausteine, modale Ebenen Dialog, AlertDialog oder Sheet. Keine nativen
+  `window.alert`, `window.confirm`, `window.prompt`; Rückfragen laufen über `alert(...)` aus `src/lib/alertdialog.ts`.
+- Einstellungen der Benutzer:in liegen in PostgreSQL und laufen über die API. `localStorage` (`nacho-*`, nur über
+  `src/lib/storage.ts`) hält nur, was am Gerät hängt: Entwürfe, zuletzt geöffneter Space und Konversation, Spaltenbreiten,
+  eigene Tastenkürzel, den Cache für das Theme. Schlüssel sind je Account getrennt und werden beim Abmelden gelöscht.
+- Formulare prüfen Eingaben vor dem Senden und zeigen Feldfehler aus `ApiError.fields` am betreffenden Feld. Solange
+  gespeichert wird, sind wiederholtes Absenden und konkurrierende Aktionen gesperrt.
+- Code-Kommentare nur bei komplexer Logik, die sich aus dem Code allein nicht erschließt, und dann kurz (eine Zeile,
+  das Warum statt des Was). Ausgenommen sind `ponytail:`-Markierungen.
+- Tastaturbedienung, sichtbarer Fokus, `label` für Formularfelder und ARIA-Live-Bereiche für Statusmeldungen sind
+  Pflicht. Neue Nachrichten werden Screenreadern angesagt, ohne den Fokus zu verschieben. Farbe allein trägt keine
+  Information. Escape schließt immer die oberste Ebene.
+
+## Design-System
+
+Die Style Reference mit allen Tokens, Rollen und Regeln steht in `DESIGN.md` neben dieser Datei.
+
+- Schrift nur über die dort festgelegten Rollen; keine `text-xs`, `text-sm`, `text-[13px]` und keine freien Werte für
+  `leading`, `tracking`, `font`, `rounded` oder `shadow`.
+- Abstände nur aus der dort festgelegten Skala.
+- Farben nur über semantische Tokens, keine `#hex`-, `rgb()`- oder `hsl()`-Werte. Das Theme steht auf
+  `html[data-theme]`; keine eigenen festen Hell-/Dunkel-Farben, kein `next-themes`.
+- `npm run lint` prüft das mit `scripts/check-design.mjs`; Ausnahmen nur als `ALLOW` im Skript.
+
+## Verifikation
+
+- Neue Bedienschritte erhalten einen Schritt im Browser-Test. Abläufe zwischen Personen (Senden, Tipp-Anzeige,
+  Lesestand, Mentions) prüft der Test mit zwei angemeldeten Browser-Kontexten.
+- Der Browser-Test greift nur über `data-testid`, Rollen, ARIA-Attribute und `data-*`-Zustände zu, nie über
+  CSS-Klassen.
+- Vor dem Commit `npm run format`. `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run lint` und
+  `npm run api:check` müssen grün sein (`task web:check` im Repository-Root). Kein `any`, kein `@ts-ignore`.

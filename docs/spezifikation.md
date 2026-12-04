@@ -1,0 +1,733 @@
+# Spezifikation: Nacho
+
+Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
+
+Status: v0.5, abgestimmt bis auf Abschnitt 10 · Stand: 2026-12-04
+
+Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
+
+## Änderungen
+
+**v0.5**
+
+- Bestätigt: Go, Vite statt Next.js, Login über das Go-Backend, Virenscan in M5, keine eigene Registry, Captcha aus der EU als fremde Keycloak-Erweiterung.
+- Offen bleibt nur, was in Abschnitt 10 steht.
+
+**v0.4**
+
+- NATS statt Valkey für die Verteilung von Events und für Presence (5.8); Rate Limits ohne eigenen Speicher (5.7).
+- Review-Skill `nacho-review`, übertragen aus `sl-review` von Storelogix (8).
+
+**v0.3**
+
+- Keycloak hält die Nutzer selbst; das SPI auf die Anwendungsdatenbank entfällt (5.3).
+- Alles läuft im Cluster, auch PostgreSQL und Objektspeicher; Sicherung und Wiederherstellung beschrieben (7.4).
+- Der Observability-Stack ist vorhanden und nicht Teil des Projekts (4.4).
+- URLs bleiben pfadbasiert, Subdomains und eigene Domains sind vorbereitet (5.13).
+- Virenscan technisch beschrieben (5.10).
+- Eigenes Design-System statt `@storelogix-v2` (5.12).
+- Bestätigt: Markdown-Eingabefeld, eingebaute Slash-Commands, Spaces für jeden, Google und Microsoft als Login, Verbleib von Nachrichten gelöschter Accounts, Zielwerte.
+- Produktname Nacho.
+
+**v0.2**
+
+- Slash-Commands, mehrere Owner, mehrere Standard-Channels, Tipp-Anzeige.
+- Web-Client und Infrastruktur am Referenzprojekt `storelogix-v2-poc` ausgerichtet.
+
+## Entscheidungsstand
+
+„Bestätigt“ heißt: von dir so vorgegeben oder ausgewählt. „Vorschlag“ heißt: meine Empfehlung, die du noch kippen kannst.
+
+| # | Thema | Entscheidung | Status |
+|---|---|---|---|
+| 1 | Produktart | Kommerzielles SaaS für viele fremde Mandanten | bestätigt |
+| 2 | Clients | Zunächst nur Web | bestätigt |
+| 3 | Identity Provider | Keycloak mit eigenem Nutzerspeicher, ohne SPI | bestätigt |
+| 4 | Login-Modell | Ein Realm, ein Account je E-Mail-Adresse, ein Login für alle Spaces; E-Mail und Passwort, Google, Microsoft | bestätigt |
+| 5 | Mandanten-SSO | Nicht in v1, aber vorbereitet | bestätigt |
+| 6 | Umfang v1 | Kern plus Threads/Reactions/Mentions, Dateien, Suche, Presence/Benachrichtigungen, eingebaute Slash-Commands | bestätigt |
+| 7 | Spaces anlegen | Jeder Account mit bestätigter E-Mail-Adresse | bestätigt |
+| 8 | Gelöschte Accounts | Nachrichten bleiben im Space, Verfasser wird „Gelöschter Nutzer“ | bestätigt |
+| 9 | Zielwerte | Wie in 4.1 | bestätigt |
+| 10 | URL-Schema | Pfadbasiert; Subdomains und eigene Domains vorbereitet | bestätigt |
+| 11 | Betrieb | Kubernetes, lokal kind, dieselben Helm-Charts; alle Datenspeicher zunächst im Cluster | bestätigt |
+| 12 | Observability | Vorhandener Stack wird genutzt, nicht mitgebaut | bestätigt |
+| 13 | Design-System | Eigenes, nach der Mechanik von Storelogix; keine eigene Registry, solange es nur ein Frontend gibt | bestätigt |
+| 14 | Eingabefeld | Markdown-Textfeld | bestätigt |
+| 15 | Backend-Sprache | Go (Begründung in 6.1) | bestätigt |
+| 16 | Web-Client | React 19, TypeScript, Vite, TanStack Router/Query/Virtual/Hotkeys; kein Next.js (5.12) | bestätigt |
+| 17 | Datenhaltung | PostgreSQL, gemeinsames Schema, `space_id` plus Row-Level Security | Vorschlag |
+| 18 | Echtzeit | WebSocket-Dienst, Fan-out über NATS | bestätigt |
+| 19 | Web-Anmeldung | Go-Backend führt den Login, Browser bekommt nur ein Session-Cookie | bestätigt |
+| 20 | Zuschnitt | Modularer Monolith mit drei getrennt skalierbaren Rollen | Vorschlag |
+| 21 | Virenscan | ClamAV, eingebaut in M5 vor dem ersten zahlenden Kunden (5.10) | bestätigt |
+| 22 | Captcha | Alternative aus der EU als fremde Erweiterung im Keycloak-Image; Produktauswahl in M1 | bestätigt |
+
+## 1. Ziel und Abgrenzung
+
+Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen eigenen Space mit eigenen Mitgliedern, Channels und Inhalten. Eine Person meldet sich einmal an und wechselt über einen Space-Switcher zwischen allen Spaces, in denen sie Mitglied ist.
+
+### 1.1 In v1 enthalten
+
+- Registrierung, Login, Account-Verwaltung
+- Spaces anlegen, Space-Switcher, Einladungen, Rollen
+- Öffentliche und private Channels, Direktnachrichten (1:1 und Gruppen)
+- Nachrichten in Echtzeit, Bearbeiten, Löschen
+- Threads, Reactions, Mentions
+- Slash-Commands (eingebaute)
+- Datei-Uploads mit Vorschaubildern
+- Volltextsuche
+- Presence, Tipp-Anzeige, Lesestand mit Ungelesen-Zählern
+- Benachrichtigungen im Browser, per Web Push und per E-Mail
+
+### 1.2 Nicht in v1
+
+- Audio- und Video-Calls, Screensharing
+- Bots, Webhooks, öffentliche API, eigene Slash-Commands der Mandanten (Erweiterungspunkt in 3.10)
+- Geteilte Channels zwischen Spaces
+- Native Desktop- und Mobil-Clients (Web-Client und API werden so gebaut, dass sie später andocken können)
+- Mandanteneigener Identity Provider (vorbereitet, siehe 5.3)
+- Subdomain oder eigene Domain je Space (vorbereitet, siehe 5.13)
+- Abrechnung (Plan-Feld und Limits je Space werden vorbereitet)
+- Ende-zu-Ende-Verschlüsselung (steht im Konflikt mit serverseitiger Suche und Benachrichtigungen)
+- Gastzugänge, Link-Vorschauen, Custom Emoji, Nutzergruppen, geplante Nachrichten, angepinnte Nachrichten
+
+## 2. Begriffe
+
+| Begriff | Bedeutung |
+|---|---|
+| Account | Globale Identität einer Person, eindeutig über die E-Mail-Adresse. |
+| Space | Ein Mandant. Abgeschlossener Bereich mit eigenen Mitgliedern, Channels, Nachrichten und Dateien. |
+| Mitgliedschaft | Verbindung zwischen einem Account und einem Space, mit Rolle und Space-spezifischem Profil. Innerhalb eines Space tritt eine Person immer als Mitglied auf, nie als Account. |
+| Konversation | Oberbegriff für alles, worin Nachrichten stehen: öffentlicher Channel, privater Channel, Direktnachricht, Gruppen-Direktnachricht. |
+| Thread | Antworten auf eine Nachricht, eine Ebene tief. |
+| Plattform-Admin | Betreiberrolle über allen Spaces. Kein Mitglied eines Space. |
+
+## 3. Funktionale Anforderungen
+
+### 3.1 Account und Anmeldung
+
+- Registrierung mit E-Mail und Passwort oder über Google oder Microsoft. Die E-Mail-Adresse muss bestätigt sein, bevor ein Space angelegt oder eine Einladung angenommen werden kann.
+- Die Registrierung ist gegen Missbrauch gesichert: Captcha, Rate Limit je IP-Adresse, Schutz gegen Passwort-Raten.
+- Passwort zurücksetzen, E-Mail-Adresse ändern und Zwei-Faktor-Anmeldung (TOTP, Passkeys) laufen über Keycloak.
+- Ein Login gilt für alle Spaces. Abmelden beendet die Sitzung in allen Spaces und allen Tabs.
+- Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login. Je Space lassen sich Anzeigename und Avatar überschreiben.
+- Mitglieder eines Space sehen nicht, in welchen anderen Spaces eine Person Mitglied ist.
+- Account löschen: entfernt alle Mitgliedschaften, das Profil und den Login. Nachrichten bleiben im Space; als Verfasser steht „Gelöschter Nutzer“. Ist die Person letzter Owner eines Space, muss sie vorher einen weiteren Owner ernennen oder den Space löschen.
+
+### 3.2 Spaces und Space-Switcher
+
+- Jeder Account mit bestätigter E-Mail-Adresse kann Spaces anlegen und wird deren erster Owner. Die Zahl neuer Spaces je Account und Tag ist begrenzt.
+- Ein Space hat Name, Icon und einen eindeutigen Slug für die URL. Der Slug ist ein gültiger DNS-Name (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 63 Zeichen) und keiner der reservierten Namen (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` und ähnliche), damit er später als Subdomain dienen kann.
+- Der Space-Switcher zeigt alle Spaces des Accounts mit Icon und einem Zähler für Ungelesenes und Mentions. Die Zähler aktualisieren sich live, auch für Spaces, die gerade nicht geöffnet sind.
+- Wechseln geschieht ohne erneute Anmeldung und ohne Neuladen der Seite. Der zuletzt geöffnete Space und die zuletzt geöffnete Konversation je Space werden gemerkt.
+- Aus dem Switcher heraus: neuen Space anlegen, offene Einladungen annehmen.
+- Space löschen: nur Owner, mit Bestätigung. 30 Tage Wiederherstellungsfrist, danach endgültige Löschung einschließlich Dateien.
+
+### 3.3 Rollen und Rechte
+
+| Aktion | Owner | Admin | Member |
+|---|---|---|---|
+| Space löschen | ja | nein | nein |
+| Owner ernennen und herabstufen | ja | nein | nein |
+| Space-Einstellungen ändern | ja | ja | nein |
+| Rollen Admin und Member vergeben, Mitglieder deaktivieren oder entfernen | ja | ja, außer bei Ownern | nein |
+| Mitglieder einladen | ja | ja | einstellbar je Space |
+| Channels anlegen | ja | ja | einstellbar je Space |
+| Standard-Channels festlegen | ja | ja | nein |
+| Öffentlichen Channels beitreten, Nachrichten schreiben | ja | ja | ja |
+| Channels archivieren oder löschen | ja | ja | nein |
+| Fremde Nachrichten löschen | ja | ja | nein |
+| `@channel` und `@here` verwenden | ja | ja | einstellbar je Space |
+
+**Mehrere Owner.** Ein Space hat einen oder mehrere gleichberechtigte Owner, damit bei Krankheit oder Ausfall jemand handlungsfähig bleibt.
+
+- Jeder Owner kann weitere Owner ernennen und Owner herabstufen, auch andere.
+- Ein Space hat immer mindestens einen Owner: Der letzte kann weder herabgestuft noch entfernt werden und kann den Space nicht verlassen.
+- Schutz vor Missbrauch unter gleichberechtigten Ownern: Ernennung, Herabstufung und Löschung des Space gehen als E-Mail an alle Owner und ins Audit-Protokoll; die Löschung lässt sich 30 Tage lang von jedem Owner rückgängig machen.
+
+Die Rolle „Gast“ (Zugriff nur auf ausdrücklich freigegebene Channels) ist im Datenmodell vorgesehen, aber nicht Teil von v1.
+
+### 3.4 Einladungen
+
+- Einladung per E-Mail: einmal gültiger Link, 7 Tage gültig, an die eingeladene Adresse gebunden. Angenommen werden kann sie nur von dem Account mit genau dieser bestätigten Adresse.
+- Einladungslink: mehrfach nutzbar, mit Ablaufdatum und optionaler Obergrenze, jederzeit widerrufbar. Je Space abschaltbar.
+- Wer noch keinen Account hat, wird zur Registrierung bei Keycloak geleitet (E-Mail-Adresse vorbelegt) und landet danach wieder bei der Einladung.
+- Admins sehen offene Einladungen und können sie zurückziehen oder erneut senden.
+
+### 3.5 Channels
+
+- Öffentliche Channels sind für alle Mitglieder des Space auffindbar und beitretbar. Private Channels sind nur für ihre Mitglieder sichtbar; Beitritt nur durch Hinzufügen.
+- Channel-Namen sind je Space eindeutig (Kleinbuchstaben, Ziffern, Bindestrich).
+- Anlegen, umbenennen, Thema und Beschreibung setzen, archivieren (bleibt lesbar und durchsuchbar, nimmt keine Nachrichten mehr an), löschen.
+- Channel-Übersicht zum Stöbern, Beitreten und Verlassen.
+- Ein privater Channel lässt sich nicht in einen öffentlichen umwandeln, umgekehrt schon.
+
+**Standard-Channels.** Owner und Admins können beliebig viele öffentliche Channels als Standard-Channel markieren.
+
+- Neue Mitglieder treten allen Standard-Channels automatisch bei.
+- Wird ein Channel nachträglich zum Standard-Channel, lässt sich wählen, ob auch die bestehenden Mitglieder hinzugefügt werden.
+- Genau einer der Standard-Channels ist der Haupt-Channel. Ihm gehören immer alle Mitglieder an, niemand kann ihn verlassen. Er wird beim Anlegen des Space erzeugt; Owner und Admins können einen anderen Standard-Channel zum Haupt-Channel machen.
+- Die übrigen Standard-Channels lassen sich verlassen.
+- Solange ein Channel Standard-Channel ist, kann er weder archiviert noch gelöscht noch privat gemacht werden.
+
+### 3.6 Direktnachrichten
+
+- 1:1 und Gruppen bis 8 Personen, immer innerhalb eines Space. Dieselben zwei Personen haben in zwei Spaces zwei getrennte Unterhaltungen.
+- Zwischen denselben Teilnehmern gibt es je Space genau eine Unterhaltung.
+
+### 3.7 Nachrichten
+
+- Senden, eigene Nachrichten bearbeiten (mit „bearbeitet“-Markierung) und löschen.
+- Eingabe als Markdown in einem Textfeld. Erlaubte Teilmenge: fett, kursiv, durchgestrichen, Inline-Code, Codeblock mit Syntaxhervorhebung, Zitat, Listen, Links. Kein HTML.
+- Unicode-Emoji mit Auswahl-Dialog.
+- Maximale Länge 10.000 Zeichen.
+- Verlauf wird rückwärts nachgeladen; jede Nachricht hat einen Permalink.
+- Ein Entwurf je Konversation bleibt im Browser erhalten.
+- Doppeltes Senden bei Netzwerkfehlern wird über eine vom Client vergebene ID verhindert.
+
+### 3.8 Threads
+
+- Antworten auf eine Nachricht bilden einen Thread, eine Ebene tief. Der Thread öffnet sich in einer Seitenleiste.
+- Die Ausgangsnachricht zeigt Anzahl der Antworten, Zeitpunkt der letzten Antwort und die Beteiligten.
+- Wer in einem Thread schreibt oder darin erwähnt wird, folgt ihm automatisch und wird über neue Antworten benachrichtigt. Folgen lässt sich je Thread ab- und anschalten.
+- Antworten in Threads zählen nicht zum Ungelesen-Zähler des Channels.
+
+### 3.9 Reactions und Mentions
+
+- Reactions: Unicode-Emoji, je Mitglied und Emoji einmal pro Nachricht, mit Zähler und Liste der Reagierenden.
+- Mentions: `@mitglied`, `@channel` (alle Mitglieder der Konversation), `@here` (alle, die gerade online sind). Autovervollständigung im Eingabefeld.
+- Verweise auf Channels mit `#channel`.
+- Mentions und Channel-Verweise werden als IDs gespeichert, damit Umbenennungen alte Nachrichten nicht brechen.
+
+### 3.10 Slash-Commands
+
+- Beginnt die Eingabe mit `/`, zeigt das Eingabefeld die verfügbaren Commands mit Beschreibung und erwarteten Argumenten. Auswahl per Pfeiltasten und Enter.
+- Ein Command wird nie als Nachricht gesendet. Ein unbekannter Command meldet einen Fehler am Eingabefeld, statt als Text im Channel zu landen. Ein Text, der mit `/` beginnen soll, wird mit `//` eingeleitet.
+- Das Ergebnis ist eines von dreien: eine Wirkung ohne Ausgabe (etwa Beitritt), eine Antwort, die nur die ausführende Person sieht und die nicht gespeichert wird, oder eine normale Nachricht.
+- Jeder Command prüft dieselben Rechte wie die entsprechende Aktion in der Oberfläche.
+
+Eingebaute Commands in v1:
+
+| Command | Wirkung |
+|---|---|
+| `/join #channel` | Öffentlichem Channel beitreten |
+| `/leave` | Aktuelle Konversation verlassen |
+| `/invite @mitglied` | Mitglied zur aktuellen Konversation hinzufügen |
+| `/remove @mitglied` | Mitglied aus der aktuellen Konversation entfernen |
+| `/topic Text` | Thema des Channels setzen |
+| `/rename name` | Channel umbenennen |
+| `/archive` | Channel archivieren |
+| `/dm @mitglied [Text]` | Direktnachricht öffnen, optional gleich senden |
+| `/mute`, `/unmute` | Benachrichtigungen der Konversation stumm oder laut |
+| `/away`, `/active` | Eigenen Status setzen |
+| `/who` | Mitglieder der Konversation anzeigen (nur für mich sichtbar) |
+| `/search Begriff` | Suche mit Begriff öffnen |
+| `/me Text`, `/shrug [Text]` | Nachricht in besonderer Form senden |
+| `/help` | Alle Commands anzeigen (nur für mich sichtbar) |
+
+Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine externe URL aufrufen. Das braucht ausgehende Aufrufe mit Signatur, Schutz gegen Aufrufe ins interne Netz und eine Identität für Antworten, also die Grundlage einer Integrationsplattform. Die Command-Liste kommt deshalb schon in v1 vom Server, damit eigene Commands später ohne Änderung am Client erscheinen.
+
+### 3.11 Dateien
+
+- Eine oder mehrere Dateien je Nachricht, per Auswahl, Drag-and-drop oder Einfügen aus der Zwischenablage.
+- Maximal 100 MB je Datei; Speicherkontingent je Space (später vom Plan abhängig).
+- Bilder werden mit Vorschaubild inline angezeigt, andere Dateien als Karte mit Name, Typ und Größe.
+- Zugriff auf eine Datei hat nur, wer die Konversation lesen darf, in der sie geteilt wurde.
+- Eine Datei ist erst abrufbar, wenn sie freigegeben ist. Bis dahin zeigt die Nachricht „wird geprüft“; eine blockierte Datei zeigt „blockiert“ und ist für niemanden abrufbar. Ablauf in 5.10.
+
+### 3.12 Suche
+
+- Volltextsuche über Nachrichten und Dateinamen eines Space.
+- Treffer nur aus Konversationen, die das suchende Mitglied lesen darf.
+- Filter: Konversation, Verfasser, Zeitraum, „hat Datei“.
+- Schnellwechsler (Cmd/Strg+K) für Channels, Personen und Spaces.
+
+### 3.13 Presence, Tipp-Anzeige, Lesestand
+
+- Status je Mitglied: online, abwesend (nach 10 Minuten ohne Aktivität oder von Hand), offline.
+- Tipp-Anzeige je Konversation und Thread: „Anna tippt …“, bei mehr als drei Personen „Mehrere Personen tippen …“. Technik in 5.8.
+- Lesestand je Mitglied und Konversation, synchron über alle Geräte und Tabs. Daraus ergeben sich Ungelesen-Markierung, Mention-Zähler und die Trennlinie „Neu“ im Verlauf.
+- Konversation als ungelesen markieren.
+
+### 3.14 Benachrichtigungen
+
+- Auslöser in der Voreinstellung: Direktnachrichten, Mentions, Antworten in Threads, denen man folgt. Sonstige Channel-Nachrichten erzeugen nur die Ungelesen-Markierung.
+- Je Konversation einstellbar: alles, nur Mentions, stumm.
+- Kanäle: Browser-Benachrichtigung bei offenem, aber nicht fokussiertem Tab; Web Push bei geschlossenem Tab; E-Mail, wenn etwas nach 15 Minuten noch ungelesen ist und kein Client aktiv war (gebündelt, nicht eine Mail je Nachricht).
+- Jeder Kanal lässt sich je Account abschalten.
+
+### 3.15 Space-Verwaltung
+
+- Mitgliederliste mit Rolle und Status, Rollen ändern, deaktivieren, entfernen.
+- Einstellungen: Name, Icon, Standard-Channels, wer einladen darf, wer Channels anlegen darf, wer `@channel` verwenden darf.
+- Audit-Ereignisse (Rollenwechsel, Einladungen, Löschungen, Einstellungsänderungen, blockierte Dateien) werden ab v1 aufgezeichnet. Eine Oberfläche dafür kommt später.
+
+### 3.16 Oberfläche
+
+- Aufbau: Space-Leiste links außen, daneben Seitenleiste mit Channels und Direktnachrichten, in der Mitte der Verlauf mit Eingabefeld, rechts bei Bedarf Thread oder Details. Die Breiten der Spalten sind verstellbar.
+- Deutsch und Englisch von Beginn an, Texte ausgelagert.
+- Helles und dunkles Farbschema.
+- Vollständig per Tastatur bedienbar, Tastenkürzel einsehbar und anpassbar; Ziel WCAG 2.1 AA.
+- Unterstützt werden die aktuellen Versionen von Chrome, Firefox, Safari und Edge. Nutzbar auf Tablet-Breite; für Smartphones nicht optimiert.
+
+## 4. Nichtfunktionale Anforderungen
+
+### 4.1 Lastannahmen und Zielwerte
+
+Die Werte sind bestätigt und bestimmen, worauf Lasttests und Betrieb ausgelegt werden.
+
+| Kenngröße | Zielwert v1 |
+|---|---|
+| Gleichzeitig verbundene Clients | 10.000; mehr durch zusätzliche Pods, ohne Umbau |
+| Mitglieder je Space | bis 10.000 |
+| Mitglieder je Channel | bis 10.000 |
+| Zustellzeit vom Senden bis zur Anzeige bei Empfängern (p95) | unter 300 ms |
+| Antwortzeit lesender API-Aufrufe (p95) | unter 200 ms |
+| Verfügbarkeit | 99,9 % im Monat |
+| Maximaler Datenverlust / Wiederanlaufzeit | 5 Minuten / 1 Stunde |
+| Rolling Update | ohne sichtbare Unterbrechung; Clients verbinden sich selbstständig neu |
+
+### 4.2 Sicherheit und Mandantentrennung
+
+- Kein Aufruf darf Daten eines Space liefern, in dem der Aufrufer nicht Mitglied ist. Das wird doppelt erzwungen: in der Anwendung und durch Row-Level Security in der Datenbank.
+- Für jeden Endpunkt gibt es automatisierte Tests, die den Zugriff über Mandantengrenzen hinweg versuchen.
+- Keine Tokens im Browser; Session-Cookie mit `HttpOnly`, `Secure`, `SameSite`, gebunden an genau einen Hostnamen.
+- Markdown wird ohne HTML gerendert; strikte Content Security Policy mit Nonce je Dokument.
+- Objektspeicher ist nie öffentlich; Zugriff nur über kurzlebige signierte URLs nach Rechteprüfung. Hochgeladene Dateien werden von einem anderen Hostnamen als die Anwendung ausgeliefert und außer bei unbedenklichen Bildformaten immer als Download, damit eine hochgeladene HTML- oder SVG-Datei nie im Kontext der Anwendung läuft.
+- Rate Limits je Account und Mitglied für Senden, Einladen, Suchen, Commands, Uploads und das Anlegen von Spaces.
+- TLS für jede Verbindung von außen; im Cluster NetworkPolicies und Pod Security Standard „restricted“.
+- Der Datenbanknutzer der Anwendung darf Row-Level Security nicht umgehen. Migrationen laufen unter einem eigenen Nutzer, Keycloak hat eine eigene Datenbank.
+
+### 4.3 Datenschutz
+
+- Hosting in der EU.
+- Auskunft und Export je Account und je Space; Löschung von Account und Space mit Fristen (siehe 3.1, 3.2).
+- Logs und Traces enthalten keine Nachrichteninhalte, Zugangsdaten oder personenbezogenen Daten.
+- Verschlüsselung der Daten im Ruhezustand auf Ebene von Datenbank-Volumes und Objektspeicher; Sicherungen sind verschlüsselt.
+- Für den Verkauf nötig, aber außerhalb dieses Dokuments: Auftragsverarbeitungsvertrag, Verzeichnis der Unterauftragnehmer, technische und organisatorische Maßnahmen.
+
+### 4.4 Betrieb
+
+- Der Observability-Stack (Prometheus, Grafana, Loki, Tempo) ist im Zielcluster vorhanden und nicht Teil dieses Projekts. Nacho liefert nur, was er einsammelt: Metriken unter `/metrics` mit PodMonitor, Alarmregeln und Dashboards im Chart, Traces per OpenTelemetry, Logs auf stdout.
+- Health- und Readiness-Endpunkte; geordnetes Herunterfahren aller Rollen.
+- Fällt NATS aus, bleiben Senden und Lesen möglich; die Live-Zustellung setzt aus, und Clients laden nach, sobald sie wieder verbunden sind.
+- Sicherung und geprobte Wiederherstellung aller dauerhaften Daten (7.4).
+- Schema- und Formatänderungen nach Expand/Contract, damit alte und neue Pods während eines Rollouts nebeneinander laufen.
+
+## 5. Architektur
+
+### 5.1 Überblick
+
+```mermaid
+flowchart LR
+  B[Browser<br/>React-SPA] -->|HTTPS| IN[Ingress]
+  IN -->|app: /, /api, /auth| API[api<br/>REST, Login, index.html]
+  IN -->|app: /ws| RT[realtime<br/>WebSocket]
+  IN -->|auth| KC[Keycloak]
+  API --> PG[(PostgreSQL<br/>Datenbanken nacho, keycloak)]
+  API -->|Events| NA[[NATS]]
+  NA --> RT
+  RT --> PG
+  W[worker] -->|Jobs| PG
+  W --> S3[(Objektspeicher)]
+  W --> AV[ClamAV]
+  W --> OUT[SMTP, Web Push]
+  API -->|OIDC| KC
+  KC --> PG
+  PG -.->|WAL, Vollsicherung| BK[(Backup-Objektspeicher)]
+  S3 -.->|Abgleich| BK
+  B -.->|signierte URLs| S3
+```
+
+### 5.2 Komponenten
+
+Ein Go-Programm (`nacho`), ein Container-Image, drei Rollen, die als eigene Deployments laufen und unabhängig skalieren:
+
+| Rolle | Aufgabe | Skaliert nach |
+|---|---|---|
+| `api` | REST-API, Login-Fluss, Rechteprüfung, alle Schreibvorgänge, Auslieferung des Web-Clients | CPU, Anfragen pro Sekunde |
+| `realtime` | Hält WebSocket-Verbindungen, verteilt Events an Clients, verwaltet Presence und Tipp-Anzeige | Anzahl offener Verbindungen |
+| `worker` | Benachrichtigungen, E-Mails, Vorschaubilder, Dateiprüfung, Aufräumarbeiten | Rückstand der Job-Warteschlange |
+
+Keine Rolle hält Zustand, der einen Pod-Neustart überleben muss. Microservices mit eigenen Datenbanken sind bewusst nicht vorgesehen: Sie würden Mandantentrennung, Transaktionen und lokale Entwicklung erschweren, ohne dass bei dieser Größe ein Team- oder Lastproblem dadurch gelöst würde.
+
+### 5.3 Identität und Anmeldung
+
+**Ein Realm für alle.** Ein Keycloak-Realm bedient alle Accounts. Keycloak beantwortet nur die Frage, wer jemand ist. Spaces, Mitgliedschaften und Rollen stehen nicht im Token, damit Einladungen, Rollenwechsel und Entfernungen sofort wirken.
+
+**Wer hält was.** Jedes Attribut hat genau einen Besitzer:
+
+| System | Hält |
+|---|---|
+| Keycloak | E-Mail-Adresse, Passwort, zweite Faktoren, Verknüpfungen zu Google und Microsoft, Sitzungen |
+| Anwendung | Alles andere: Name, Avatar, Sprache, Einstellungen, Mitgliedschaften. Je Account die Keycloak-ID und eine Kopie der E-Mail-Adresse |
+
+- Keycloak fragt bei der Registrierung nur E-Mail-Adresse und Passwort ab. Den Namen erfragt die Anwendung beim ersten Login; bei Google und Microsoft ist er vorbelegt.
+- Der Account in der Anwendung entsteht beim ersten Login aus den Angaben des ID-Tokens.
+- Die Kopie der E-Mail-Adresse gleicht `api` bei jeder Token-Erneuerung ab, also wenige Minuten nach einer Änderung. Gebraucht wird sie für Einladungen und Benachrichtigungen.
+- E-Mail-Adresse, Passwort und zweite Faktoren ändert die Person auf Keycloaks Seiten, verlinkt aus den Einstellungen.
+- Account löschen ist ein wiederholbarer Job: erst den Nutzer in Keycloak über dessen Admin-API entfernen, dann den Account in der Anwendung anonymisieren. Bricht er ab, läuft er erneut.
+
+Ein User-Storage-SPI auf die Anwendungsdatenbank, wie in Storelogix, ist verworfen: Ohne Altbestand an Nutzern brächte es nur zusätzlichen sicherheitskritischen Java-Code für Registrierung und Passwortwechsel, und Keycloak bräuchte für zweite Faktoren und Sitzungen trotzdem seine eigene Datenbank.
+
+**Google und Microsoft.** Beide sind als Identity Provider in Keycloak eingerichtet. Meldet sich jemand darüber an und es gibt bereits einen Account mit derselben E-Mail-Adresse, verknüpft Keycloak beide erst nach Bestätigung über einen Link an diese Adresse. Der E-Mail-Angabe eines externen Anbieters wird nicht ungeprüft vertraut.
+
+**Captcha.** Keycloak bringt nur reCAPTCHA von Google mit. Nacho nutzt stattdessen eine in der EU betriebene oder selbst gehostete Alternative, eingebunden als fremde Erweiterung im Keycloak-Image: auf eine Version festgeschrieben und vor der Übernahme geprüft. Das Verbot eigener Erweiterungen gilt nur dem User-Storage-SPI. Welches Produkt, entscheidet sich in M1.
+
+**Anmeldung im Web.** Die Rolle `api` ist bei Keycloak als vertraulicher Client registriert und führt den OIDC-Fluss (Authorization Code mit PKCE) selbst durch. Der Browser erhält nur ein Session-Cookie. In Storelogix übernimmt das der Next.js-Server, und der Browser bekommt das Access-Token; hier entfällt beides:
+
+- Tokens sind für Skripte im Browser nicht erreichbar.
+- Die WebSocket-Verbindung authentifiziert sich über dasselbe Cookie.
+- Bilder und Dateien lassen sich über normale URLs einbinden; `<img>` kann keinen Authorization-Header senden.
+
+Folgen: Schreibende Aufrufe brauchen einen CSRF-Schutz (Origin-Prüfung und Pflicht-Header), der WebSocket-Handshake prüft die Origin. Die Session liegt serverseitig in PostgreSQL. Meldet Keycloak eine Abmeldung oder scheitert die Token-Erneuerung, endet die Session und die WebSocket-Verbindung wird geschlossen.
+
+Spätere native Clients melden sich als öffentliche OIDC-Clients an und senden Bearer-Tokens; die API akzeptiert dann beide Wege.
+
+**Vorbereitung für Mandanten-SSO.** Später bekommt ein Space mit SSO eine Keycloak-Organisation mit E-Mail-Domain und eigenem Identity Provider. Damit das ohne Umbau geht, gilt ab v1:
+
+- Die Session merkt sich, über welchen Identity Provider die Anmeldung lief.
+- Der Zugriff auf einen Space läuft über eine zentrale Prüffunktion. Dort lässt sich später die Regel ergänzen „dieser Space verlangt Anmeldung über seinen IdP“, einschließlich erneuter Anmeldung beim Wechsel in einen solchen Space.
+- Der Space hat ein leeres Feld für die zugehörige Organisation.
+
+**Konfiguration als Code.** Realm, Clients, Identity Provider und Flows liegen im Repository und werden mit keycloak-config-cli eingespielt; die Login-Seiten bekommen ein eigenes Theme. Beides wie in Storelogix.
+
+**Alternativen zu Keycloak**, geprüft und nicht gewählt:
+
+| Produkt | Einordnung |
+|---|---|
+| Zitadel | In Go geschrieben, leichter zu betreiben, Organisationen mit eigenem IdP sind Kernfunktion. Lizenz laut aktuellen Quellen AGPL-3.0. Wäre die Wahl, wenn Keycloak neu zu lernen wäre. |
+| Ory Kratos und Hydra | Bausteine ohne Oberfläche; Organisationen und SSO je Mandant nur mit Enterprise-Lizenz. |
+| Login selbst gebaut | Ein Speicher und kein zusätzliches System, aber die gesamte Verantwortung für Kontosicherheit läge bei uns. |
+
+Für Keycloak sprechen Realm als Code, Theme, Betrieb im Cluster und Rollout ohne Abmeldung, die aus Storelogix vorhanden sind.
+
+### 5.4 Autorisierung
+
+Alle Rechteprüfungen laufen durch eine Schicht in der Anwendung: Darf dieses Mitglied diese Aktion an diesem Objekt ausführen? Eingaben sind die Rolle im Space, die Mitgliedschaft in der Konversation und die Einstellungen des Space. Keycloak Authorization Services werden nicht verwendet. Plattform-Admins erkennt die Anwendung an einer Realm-Rolle.
+
+### 5.5 Mandantentrennung in der Datenbank
+
+- Jede mandantenbezogene Tabelle hat eine Spalte `space_id`, die Teil der Schlüssel ist. Fremdschlüssel schließen `space_id` ein, sodass ein Datensatz nicht auf Daten eines anderen Space zeigen kann.
+- Jede Transaktion setzt zu Beginn den aktuellen Space und Account. Row-Level-Security-Regeln vergleichen dagegen. Vergisst eine Abfrage den Filter, liefert sie nichts statt fremder Daten.
+- Das Setzen geschieht je Transaktion und verträgt sich daher mit Connection-Pooling.
+- Mit `space_id` in allen Schlüsseln bleibt der Weg offen, große Tabellen später zu partitionieren oder einzelne Mandanten auf eine eigene Datenbank zu legen.
+
+### 5.6 Datenmodell (Kern)
+
+| Tabelle | Inhalt |
+|---|---|
+| `accounts` | Globale Identität: Keycloak-ID, Kopie der E-Mail-Adresse, Name, Avatar, Sprache |
+| `sessions` | Web-Sessions mit verschlüsseltem Refresh-Token und verwendetem IdP |
+| `spaces` | Slug, Name, Icon, Einstellungen, Plan, Feld für SSO-Organisation |
+| `memberships` | Account in Space: Rolle, Anzeigename, Status. Die ID ist die Mitglieds-ID, auf die alles andere im Space verweist |
+| `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen |
+| `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein |
+| `conversation_members` | Mitglied in Konversation: Lesestand, Benachrichtigungsstufe |
+| `messages` | Text, Verfasser, Thread-Wurzel, Sequenznummer, Bearbeitungs- und Löschzeitpunkt, Volltext-Index |
+| `reactions`, `mentions` | Je Nachricht |
+| `thread_subscriptions` | Wer welchem Thread folgt, mit Lesestand |
+| `files`, `message_attachments` | Metadaten, Speicherort, Prüfstatus, Vorschaubilder |
+| `notification_settings`, `push_subscriptions` | Einstellungen und Web-Push-Endpunkte |
+| `audit_events` | Wer hat wann was geändert |
+
+Die Tabellen der Job-Warteschlange (5.9) kommen dazu.
+
+Jede Nachricht bekommt eine global eindeutige, zeitlich sortierbare ID (UUIDv7) und eine je Konversation lückenlose Sequenznummer. Die Sequenznummer legt die Reihenfolge fest, dient als Cursor beim Nachladen und als Lesestand, und der Client erkennt an ihr, ob ihm Nachrichten fehlen.
+
+Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintrag ohne Bezug zum Account stehen, damit Nachrichten weiter einen Verfasser haben.
+
+### 5.7 API
+
+- REST mit JSON unter `/api/v1`. Mandantenbezogene Pfade beginnen mit `/api/v1/spaces/{spaceId}/…`; die API kennt Spaces nur über ihre ID, nie über Slug oder Hostname.
+- Die OpenAPI-Beschreibung liegt im Repository und ist die Quelle: Daraus entstehen die Go-Schnittstellen des Servers und, wie in Storelogix mit `openapi-typescript`, die TypeScript-Typen des Clients. Die Typen der WebSocket-Events stehen in derselben Datei.
+- Fehler haben ein einheitliches Format (`code`, `error`, `requestId`, `fields`); die möglichen Codes je Operation stehen als `x-error-codes` in der Beschreibung. Ebenfalls wie in Storelogix.
+- Alle Schreibvorgänge laufen über REST, auch das Senden von Nachrichten und das Ausführen von Slash-Commands. So gibt es genau einen Weg für Validierung, Rechteprüfung, Rate Limits und Idempotenz.
+- Listen blättern über Cursor, nicht über Seitenzahlen.
+
+**Rate Limits** kommen ohne eigenen Speicher aus:
+
+- Seltene Aktionen (Einladungen, neue Spaces, Uploads gegen das Kontingent) zählt `api` exakt in PostgreSQL, aus den Zeilen, die dabei ohnehin entstehen.
+- Häufige Aktionen (Senden, Commands, Suchen) begrenzt jeder Pod mit einem Zähler im eigenen Arbeitsspeicher. Das ist bewusst ungenau: Bei n Pods ist im ungünstigsten Fall das n-Fache möglich. Als Bremse gegen Missbrauch reicht das; verlangt ein Tarif später exakte Limits, kommt ein gemeinsamer Zähler dazu.
+- Unangemeldete Aufrufe (Login, Registrierung) begrenzt der Ingress je IP-Adresse.
+
+### 5.8 Echtzeit
+
+**Verbindung.** Jeder Tab öffnet eine WebSocket-Verbindung zu `realtime`. Sie gilt für alle Spaces des Accounts; dadurch aktualisieren sich die Zähler im Space-Switcher live. Über die Verbindung sendet der Server Events. Der Client sendet nur Flüchtiges: Lebenszeichen, welche Konversation im Vordergrund ist, Tipp-Signal, Aktivität.
+
+**Verteilung.** `api` speichert eine Änderung in PostgreSQL und veröffentlicht danach ein Event auf NATS. Jeder `realtime`-Pod abonniert genau die Subjects, für die er verbundene Empfänger hat:
+
+| Subject | Inhalt |
+|---|---|
+| `evt.<space>.conv.<konversation>` | Nachrichten, Reactions, Änderungen an der Konversation |
+| `evt.<space>.member.<mitglied>` | Persönliches: zu Konversation hinzugefügt, Lesestand von anderem Gerät, Benachrichtigung |
+| `evt.<space>.space` | Space-weites: neue Mitglieder, neue öffentliche Channels, Einstellungen |
+| `typ.<space>.conv.<konversation>` | Tipp-Signale |
+| `pres.<space>` | Statuswechsel von Mitgliedern |
+
+Das ist einfaches Publish/Subscribe ohne Speicherung: Was niemand abonniert hat, verwirft NATS sofort. Dauerhaftes läuft nie über NATS, sondern über PostgreSQL und die Job-Warteschlange (5.9).
+
+Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungsaufbau aus der Datenbank und hält es über die persönlichen Events aktuell. Wird ein Mitglied entfernt, kündigt der Pod dessen Abonnements sofort.
+
+**Zustellgarantie.** Events sind eine Beschleunigung, nicht die Quelle der Wahrheit. Geht eines verloren oder war der Client getrennt, erkennt er die Lücke an der Sequenznummer oder am Neuaufbau der Verbindung und lädt über REST nach: Konversationsliste mit Lesestand und den sichtbaren Ausschnitt des Verlaufs.
+
+**Tipp-Anzeige.** Rein flüchtig, ohne Datenbank und ohne REST-Aufruf:
+
+1. Solange jemand tippt, sendet der Client über die WebSocket-Verbindung höchstens alle 3 Sekunden ein Tipp-Signal mit Konversation und gegebenenfalls Thread.
+2. Der `realtime`-Pod prüft anhand der bereits geladenen Mitgliedschaften, ob das Mitglied dort schreiben darf, begrenzt die Rate und veröffentlicht das Signal auf `typ.<space>.conv.<konversation>`.
+3. Jeder Pod abonniert dieses Subject nur für Konversationen, die einer seiner Clients gerade im Vordergrund hat. Sieht niemand die Konversation, verwirft NATS das Signal ohne weitere Kosten.
+4. Der empfangende Client zeigt die Person als tippend und startet für sie einen Timer von 5 Sekunden. Jedes weitere Signal setzt ihn zurück. Läuft er ab oder trifft eine Nachricht der Person ein, verschwindet die Anzeige.
+5. Ein Stopp-Signal gibt es nur als Beschleunigung, wenn das Eingabefeld geleert wird. Verlassen kann sich darauf niemand, deshalb der Timer.
+
+Der Zustand liegt im Client in einem kleinen Store neben dem Daten-Cache, nicht in React Query, und überlebt keinen Seitenwechsel.
+
+**Presence.** Solange ein Account mindestens eine Verbindung hat, hält der `realtime`-Pod dessen Status in einem Schlüssel-Wert-Speicher von NATS frisch. Der Speicher liegt nur im Arbeitsspeicher und verwirft Einträge, die 60 Sekunden lang nicht aufgefrischt wurden. Wechsel zwischen online, abwesend und offline werden auf `pres.<space>` veröffentlicht. Clients melden, welche Mitglieder sie gerade sehen, bekommen nur deren Wechsel und fragen den Status dieser Mitglieder einmal je Minute ab; fällt ein Pod aus, verfällt der Status von selbst und fällt bei der nächsten Abfrage auf.
+
+**Rollouts.** Ein Pod, der beendet wird, nimmt keine neuen Verbindungen an und fordert seine Clients gestaffelt zum Neuverbinden auf. Clients verbinden sich mit zufälliger Verzögerung neu, damit nicht alle gleichzeitig auf die verbleibenden Pods treffen.
+
+### 5.9 Hintergrundverarbeitung
+
+Folgeaktionen einer Änderung (Benachrichtigungen berechnen, E-Mail senden, Datei prüfen, Vorschaubild erzeugen) sind Jobs in einer Warteschlange, die in PostgreSQL liegt (River). Der Job wird in derselben Transaktion wie die Änderung eingetragen: Entweder gibt es beides oder keines, ohne eigene Outbox-Tabelle und ohne zweites System für Warteschlangen. Worker verarbeiten Jobs mindestens einmal; jeder Job ist so gebaut, dass eine Wiederholung nichts doppelt auslöst.
+
+### 5.10 Dateien und Virenscan
+
+**Ablauf eines Uploads.**
+
+1. Der Client meldet Name, Größe und Typ an. `api` prüft Limits und Kontingent, legt die Datei mit Status „hochladen“ an und antwortet mit einer signierten URL, die nur das Hochladen genau dieses Objekts erlaubt.
+2. Der Client lädt direkt in den Objektspeicher und bestätigt. `api` prüft Größe und tatsächlichen Dateityp, setzt den Status auf „wird geprüft“ und trägt in derselben Transaktion den Prüf-Job ein.
+3. Ein Worker liest das Objekt als Datenstrom aus dem Objektspeicher und reicht ihn an ClamAV weiter (Dienst `clamd` im Cluster, Übergabe über dessen Netzwerkprotokoll). Die Datei liegt dabei nie auf der Platte des Workers.
+4. Ergebnis:
+   - *Unauffällig:* Status „freigegeben“. Bei Bildern erzeugt ein weiterer Job das Vorschaubild; erst jetzt, weil auch Bilddekoder eine Angriffsfläche sind.
+   - *Fund:* Das Objekt wird gelöscht, der Status wird „blockiert“. Die hochladende Person bekommt einen Hinweis, das Audit-Protokoll einen Eintrag.
+   - *Prüfung nicht möglich* (Scanner nicht erreichbar, Zeitüberschreitung): Der Job wiederholt sich mit wachsendem Abstand. Solange bleibt die Datei gesperrt; nach der letzten Wiederholung gibt es einen Alarm.
+   - *Nicht prüfbar* (verschlüsseltes Archiv): freigegeben mit dem sichtbaren Hinweis „nicht geprüft“.
+5. Jeder Statuswechsel geht als Event an die Clients der Konversation; die Anzeige wechselt ohne Neuladen.
+
+**Die Sperre.** Der Objektspeicher ist nie öffentlich. Eine Download-URL stellt ausschließlich `api` aus, und zwar nur für Dateien mit Status „freigegeben“ und nur nach Rechteprüfung. Eine ungeprüfte Datei ist deshalb für niemanden erreichbar, auch nicht für die hochladende Person. Die Nachricht selbst lässt sich sofort senden; der Anhang erscheint bei allen als „wird geprüft“, bei kleinen Dateien für ein bis zwei Sekunden.
+
+**Betrieb des Scanners.**
+
+- `clamd` läuft als eigenes Deployment mit mehreren Replikaten hinter einem Service und skaliert nach CPU. Er lädt alle Signaturen in den Arbeitsspeicher und braucht je Instanz 2 bis 4 GB.
+- Signaturen aktualisiert `freshclam` im selben Pod mehrmals täglich; eine Instanz mit Signaturen älter als zwei Tage meldet sich nicht mehr bereit.
+- Die Größengrenzen von `clamd` sind auf die maximale Dateigröße von 100 MB abgestimmt.
+- Nur `worker` darf `clamd` erreichen (NetworkPolicy); `clamd` selbst erreicht nur die Signatur-Server.
+
+**Was der Scan leistet und was nicht.** ClamAV erkennt bekannte Schadsoftware. Das ist Grundhygiene gegenüber den Empfängern, kein Schutz vor gezielten oder neuen Angriffen. Die Anwendung selbst schützt nicht der Scan, sondern die Auslieferung: Dateien kommen von einem anderen Hostnamen, außer bei unbedenklichen Bildformaten immer als Download und mit festem Inhaltstyp (4.2).
+
+**Zeitpunkt.** Status, Sperre und Job gehören von Anfang an zum Upload (M4); bis ClamAV angeschlossen ist, gibt der Prüf-Job jede Datei frei. Der Scanner selbst kommt in M5, vor dem ersten zahlenden Kunden. So ändert sich später weder Datenmodell noch Client.
+
+**Ablage.** Objekte liegen unter einem Präfix je Space, jedes unter einem zufälligen Namen. Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt (7.4).
+
+### 5.11 Suche
+
+In v1 PostgreSQL-Volltextsuche mit einem Index auf den Nachrichten. Die Suchsprache (Wortstämme für Deutsch oder Englisch) ist je Space einstellbar. OpenSearch, in Storelogix im Einsatz, kommt erst dazu, wenn Trefferqualität oder Datenmenge es verlangen.
+
+### 5.12 Web-Client
+
+Vorbild ist `apps/frontend` aus `storelogix-v2-poc`. Die vollständigen Regeln stehen in [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
+
+**Übernommen:**
+
+| Baustein | Einsatz im Chat |
+|---|---|
+| React 19, TypeScript strict, Tailwind 4, shadcn-Bausteine, lucide, sonner, motion | unverändert |
+| TanStack Query | Alle Serverdaten; Events der WebSocket-Verbindung schreiben an einer einzigen Stelle in denselben Cache |
+| `openapi-typescript`, `openapi-fetch`, `openapi-react-query` | Ein API-Client, generierte Typen, `api:check` in der CI |
+| Fehlerkatalog `ERROR_POLICIES` mit Codes aus der API-Beschreibung | unverändert |
+| TanStack Hotkeys mit zentraler Liste und anpassbaren Kürzeln | unverändert; ein Chat lebt von Tastenkürzeln |
+| zustand | Flüchtiger Zustand: Tipp-Anzeige, Presence, Verbindungsstatus, Entwürfe |
+| cmdk | Schnellwechsler und Auswahl der Slash-Commands |
+| react-markdown mit remark-gfm, shiki bei Bedarf nachgeladen | Darstellung der Nachrichten |
+| react-resizable-panels | Seitenleiste und Thread-Spalte |
+| Biome, Playwright, Unit-Tests mit `node --test` | unverändert |
+| Laufzeitkonfiguration im HTML statt Build-Variablen; ein Image für jede Umgebung | unverändert, `api` rendert sie in `index.html` |
+| CSP mit Nonce je Dokument | unverändert, die Nonce setzt `api` |
+| Automatisches Neuladen bei neuer Version, nur im Leerlauf | unverändert; zusätzlich meldet die WebSocket-Verbindung den Build |
+| Design-System über Rollen und Tokens mit Prüfskript | Mechanik übernommen, eigenes Erscheinungsbild |
+
+**Neu dazu:** TanStack Router für Routen und typisierte Suchparameter; TanStack Virtual für den Verlauf, der Tausende Nachrichten halten muss.
+
+**Abweichung: Vite statt Next.js.** In Storelogix ist der Next.js-Server ein eigenes Backend: Er meldet an, hält Sessions, speichert Einstellungen und rendert jede Seite mit ihren Daten. Für den Chat übernehme ich das nicht:
+
+- Diese Aufgaben hat hier bereits die Go-Rolle `api`. Ein Next.js-Server davor wäre eine zweite Stelle für Sessions und eine weitere Schicht, die betrieben und skaliert werden muss.
+- Ein Chat ist eine einzige langlebige Seite. Der Server würde sie einmal je Sitzung rendern; danach kommt alles über die WebSocket-Verbindung. Schon in Storelogix sind knapp zwei Drittel der Komponenten Client-Komponenten, im Chat wären es fast alle.
+- Ein statisch gebauter Client lässt sich später in eine Desktop-Hülle packen. Ein Client, der seinen Server braucht, nicht.
+
+Der Preis: Der erste Bildaufbau kommt nicht fertig vom Server. Stattdessen lädt der Client beim Start in einem Aufruf alles, was die Oberfläche zuerst braucht (Account, Spaces mit Zählern, Konversationen des aktiven Space).
+
+**Entfällt mit Next.js:** `proxy.ts`, `lib/server/`, eigene API-Routen, Drizzle, `server-only`, das Access-Token im Browser. Einstellungen der Benutzer:in liegen weiterhin in PostgreSQL, laufen aber über die normale API.
+
+**Abweichung: zwei Sprachen.** Storelogix ist einsprachig mit festen deutschen Texten. Hier stehen Texte in typisierten Katalogen je Sprache; Zahlen, Datum und Mehrzahl formatiert `Intl` des Browsers, ohne zusätzliche Bibliothek.
+
+**Design-System.** Nacho bekommt ein eigenes Erscheinungsbild mit derselben Mechanik wie Storelogix: semantische Farb-Tokens, feste Schriftrollen und Abstandsskala in `DESIGN.md`, ein Prüfskript im Lint. Abweichung: keine eigene Registry. In Storelogix hält die Registry zwei Frontends gleich; Nacho hat eines. Die Bausteine kommen aus shadcn und gehören danach dem Repository. Mit einem zweiten Frontend (Admin-Konsole, Desktop-Client) ziehen Theme und Bausteine in eine Registry um.
+
+**Eingabefeld.** Ein Textfeld mit Markdown und Auswahllisten für `@`, `#`, `/` und Emoji. Ein Editor mit formatierter Eingabe lässt sich später an derselben Stelle einsetzen.
+
+### 5.13 Vorbereitung für Subdomains und eigene Domains
+
+v1 hat genau einen Hostnamen für die Anwendung und Pfade der Form `/s/<slug>/…`. Später soll ein Space unter `<slug>.nacho.example` oder einer eigenen Domain wie `chat.kunde.de` erreichbar sein können. Damit das ein Ausbau wird und kein Umbau, gilt ab v1:
+
+1. **Der Slug ist ein DNS-Name** mit Liste reservierter Namen (3.2).
+2. **Eine Stelle bestimmt den Space einer Anfrage.** Im Server und im Client gibt es je genau eine Funktion dafür. Heute liest sie den Pfad, später zusätzlich den Hostnamen.
+3. **Niemand setzt URLs von Hand zusammen.** Der Server baut Links für E-Mails und Benachrichtigungen über eine einzige Funktion; der Client verlinkt nur über den Router. Wechselt ein Space seine Adresse, ändert sich eine Stelle.
+4. **Die API kennt nur Space-IDs** (5.7) und bleibt von der Adresse unberührt.
+5. **Das Session-Cookie gilt für genau einen Hostnamen**, nie für eine ganze Domain. Ein Cookie für `*.nacho.example` würde jedem Space das Cookie aller anderen ausliefern.
+6. **Erlaubte Origins kommen aus einer Funktion**, nicht aus einer Konstante: für CSRF-Prüfung, WebSocket-Handshake und CORS des Objektspeichers. Heute liefert sie einen Wert.
+
+Was später dazukommt, ohne dass v1 es behindert:
+
+- Eine Tabelle, die Hostnamen Spaces zuordnet, mit Nachweis des Domain-Besitzes über einen DNS-Eintrag.
+- Zertifikate: ein Wildcard-Zertifikat für Subdomains; für eigene Domains je Domain ein Zertifikat über cert-manager.
+- Anmeldung auf fremden Hostnamen: Keycloak kennt weiterhin nur den Haupt-Hostnamen. Ein Space unter eigener Domain schickt den Browser zur Anmeldung dorthin und bekommt einen einmal gültigen, kurzlebigen Code zurück, den er gegen ein eigenes Session-Cookie tauscht. Die Tabelle `sessions` trägt das bereits: mehrere Cookies je Account sind schon heute der Normalfall (mehrere Geräte).
+- Space-Wechsel zwischen Hostnamen ist dann ein Seitenwechsel statt eines Wechsels im Client. Die Zähler der anderen Spaces kommen weiter über die eine WebSocket-Verbindung.
+
+## 6. Technologieauswahl
+
+| Bereich | Wahl | Begründung |
+|---|---|---|
+| Backend | Go | Siehe 6.1 |
+| Datenbankzugriff | SQL mit generiertem, typisiertem Go-Code (sqlc auf pgx) | Ausgeschriebene Abfragen passen zu Row-Level Security; kein ORM, das Filter versteckt |
+| Web-Client | React, TypeScript, Vite, TanStack | Siehe 5.12 |
+| Datenbank | PostgreSQL, betrieben mit CloudNativePG | Row-Level Security, Volltextsuche, Job-Warteschlange: ein System für alles Dauerhafte. Der Operator liefert Replikat, laufende Sicherung und Wiederherstellung auf einen Zeitpunkt (7.4) |
+| Verteilung von Events, Presence | NATS | Für genau diese Aufgabe gebaut: Subjects mit Platzhaltern passen auf das Mandantenschema, und ein Cluster aus drei gleichberechtigten Knoten hat keinen Primärknoten als Engpass. Presence liegt im Schlüssel-Wert-Speicher von NATS, nur im Arbeitsspeicher; NATS braucht deshalb keine Volumes |
+| Rate Limits | PostgreSQL, Arbeitsspeicher der Pods, Ingress | Kein eigener Speicher; siehe 5.7 |
+| Jobs | River in PostgreSQL | Job und fachliche Änderung in einer Transaktion |
+| Objektspeicher | S3-Schnittstelle, im Cluster RustFS | Wie lokal in Storelogix; Eignung für Produktion wird in M5 geprüft (10) |
+| Virenscan | ClamAV | Verbreiteter freier Scanner mit Netzwerkdienst |
+| Identity Provider | Keycloak mit Theme und keycloak-config-cli | Wie in Storelogix, ohne SPI; siehe 5.3 |
+| Routing | Ingress mit Traefik | Storelogix nutzt Ingress mit ingress-nginx, ein Branch dort stellt auf Traefik um; WebSockets ohne Sonderkonfiguration |
+| Paketierung, Auslieferung | Helm-Chart unter `.infra/`, ArgoCD | Wie in Storelogix |
+| Secrets | External Secrets mit OpenBao | Wie in Storelogix |
+| Beobachtbarkeit | OpenTelemetry, Metriken, Alarmregeln, Dashboards | Der Stack selbst ist vorhanden (4.4) |
+| Aufgaben | Taskfile (`task up`, `task check`) | Wie in Storelogix |
+
+Versionen werden beim Start der Umsetzung festgelegt.
+
+### 6.1 Go oder Rust
+
+Entschieden: Go.
+
+Die Last dieses Systems besteht aus Warten: Verbindungen halten, Events weiterreichen, auf Datenbank und NATS warten. In diesem Profil bestimmen Datenbank und Fan-out-Entwurf den Durchsatz, nicht die Sprache.
+
+| | Go | Rust |
+|---|---|---|
+| Modell für viele Verbindungen | Eine Goroutine je Verbindung, einfach zu schreiben und zu lesen | async mit Tokio, leistungsfähig, aber mit mehr Fallstricken |
+| Speicher je Verbindung | Größenordnung einige zehn Kilobyte | Deutlich weniger |
+| Latenzspitzen | Kurze GC-Pausen, für Chat unkritisch | Keine GC-Pausen |
+| Build-Zeit | Sekunden; wichtig für die Schleife ändern, bauen, in kind ausrollen | Spürbar länger |
+| Umfeld | NATS und die Kubernetes-Werkzeuge sind in Go geschrieben; ausgereifte Bibliotheken für PostgreSQL, OIDC und Jobs | Gute Bibliotheken (axum, sqlx), kleineres Angebot |
+| Typsystem | Schlicht | Stärker, Events lassen sich als Enums exakt modellieren |
+| Tempo bei Geschäftslogik | Hoch | Niedriger; und Geschäftslogik ist der Großteil des Codes |
+
+Rust gewinnt dort, wo Speicher und Latenzspitzen des Verbindungsdienstes die Kosten bestimmen, also bei Hunderttausenden bis Millionen gleichzeitiger Verbindungen. Die Entscheidung ist umkehrbar: `realtime` hat nur zwei Schnittstellen, das WebSocket-Protokoll und die NATS-Subjects. Diese eine Rolle lässt sich später in Rust neu schreiben, ohne den Rest anzufassen.
+
+## 7. Deployment
+
+### 7.1 Bausteine im Cluster
+
+Alles läuft im Namespace `nacho`.
+
+- Anwendung: Deployments `api`, `realtime`, `worker`. Der Web-Client steckt als statische Dateien im selben Image und wird von `api` ausgeliefert.
+- Autoskalierung: `api` nach CPU, `realtime` nach Verbindungszahl, `worker` nach Rückstand der Jobs.
+- PodDisruptionBudgets, NetworkPolicies und Verteilung über Knoten für alle Rollen.
+- Datenspeicher, alle im Cluster: PostgreSQL (Datenbanken `nacho` und `keycloak`), Objektspeicher für Dateien, getrennter Objektspeicher für Sicherungen.
+- NATS mit drei Knoten, ohne Volumes.
+- Keycloak und ClamAV.
+- Hostnamen: `app.nacho.example` (Anwendung), `auth.nacho.example` (Keycloak), `files.nacho.example` (Objektspeicher für Uploads und Downloads). Die echte Domain ist offen (10).
+
+Vorausgesetzt und nicht Teil des Charts: Ingress-Controller, cert-manager, External Secrets mit OpenBao, ArgoCD, Observability-Stack, die Operatoren für PostgreSQL.
+
+### 7.2 Lokal mit kind
+
+Gegen kind spricht nichts. Es startet schnell, läuft in CI genauso wie auf dem Laptop und kann mehrere Knoten simulieren, was für Tests von Rollouts und Pod-Ausfällen nützt. Storelogix läuft lokal mit Docker Compose; für Nacho ist kind die bessere Wahl, weil Verbindungsabbau beim Rollout, Skalierung von `realtime` und NetworkPolicies zum Kern des Produkts gehören und sich nur in einem Cluster prüfen lassen.
+
+- Dasselbe Helm-Chart wie in Produktion mit eigener Values-Datei.
+- `task up` legt den Cluster an, installiert die vorausgesetzten Bausteine in schlanker Form und rollt alles aus; `task web` startet den Vite-Server auf dem Host mit Hot Reload gegen den laufenden Cluster, wie `task frontend` in Storelogix.
+- Tilt baut die Go-Rollen bei Änderungen neu und tauscht sie im Cluster aus.
+- Alle Datenspeicher laufen im Cluster, wie in Produktion, nur mit je einer Instanz. Sicherung und Wiederherstellung lassen sich deshalb lokal und in CI proben (`task test:restore`).
+- E-Mails landen in einem lokalen Postfach (Mailpit).
+- Lokale Hostnamen mit TLS aus einer lokalen Zertifizierungsstelle (mkcert), damit Cookies und OIDC sich wie in Produktion verhalten.
+- Kein Observability-Stack und kein ClamAV im Standard; beides lässt sich bei Bedarf zuschalten.
+
+Bekannter Stolperstein: Keycloak muss für den Browser und für die Pods unter demselben Namen erreichbar sein, sonst stimmt der Aussteller im Token nicht. Das wird über einen DNS-Eintrag im Cluster gelöst und gehört zur Grundeinrichtung.
+
+### 7.3 Wo lokal und Produktion zwangsläufig abweichen
+
+| Thema | Lokal (kind) | Produktion |
+|---|---|---|
+| Zugang von außen | Port-Weiterleitung auf den Laptop | Load Balancer des Anbieters |
+| Zertifikate | Lokale Zertifizierungsstelle | Let's Encrypt |
+| Speicher | Lokale Volumes, flüchtig | Replizierte Volumes |
+| Replikate | Je eins | Mindestens zwei je Rolle; PostgreSQL mit Replikat |
+| Secrets | Feste Entwicklungswerte | OpenBao über External Secrets |
+| E-Mail | Mailpit | SMTP-Anbieter |
+| Observability, Virenscan | aus | an |
+
+### 7.4 Datenhaltung im Cluster, Sicherung und Wiederherstellung
+
+**Was wo liegt.**
+
+| Daten | System | Sicherung |
+|---|---|---|
+| Daten der Anwendung; Logins, Passwörter und zweite Faktoren in Keycloak | PostgreSQL mit CloudNativePG: ein Primärknoten, ein Replikat, zwei Datenbanken | Write-Ahead-Log laufend, Vollsicherung täglich, beides in den Backup-Objektspeicher. Wiederherstellung auf jeden Zeitpunkt der letzten 30 Tage |
+| Hochgeladene Dateien | Objektspeicher | Täglicher Abgleich in den Backup-Objektspeicher; gelöschte Objekte bleiben 30 Tage erhalten |
+| Events, Presence | NATS, nur im Arbeitsspeicher | Keine. Ein Neustart leert es folgenlos |
+| Konfiguration und Secrets | Git und OpenBao | Außerhalb dieses Projekts |
+
+Storelogix betreibt PostgreSQL als einfaches StatefulSet und sichert per Dump. Das reicht hier nicht: Ein Dump verliert alles seit dem letzten Lauf, das Ziel sind höchstens 5 Minuten. Die laufende Sicherung des Write-Ahead-Logs erreicht das; alle 5 Minuten wird ein Abschnitt spätestens geschlossen und weggeschrieben.
+
+**Der Backup-Objektspeicher ist eine eigene Instanz** mit eigenen Volumes auf anderen Knoten als der Objektspeicher der Dateien und die Datenbank. So übersteht die Sicherung den Verlust der Datenbank-Volumes und den Verlust des Datei-Speichers.
+
+**Die Grenze dieses Aufbaus.** Daten und Sicherung liegen im selben Cluster. Ein Bedienfehler, eine defekte Datenbank oder ein verlorenes Volume sind abgedeckt; der Verlust des Clusters oder seines Speichersystems ist es nicht. Vor dem ersten zahlenden Kunden braucht es deshalb eine Kopie außerhalb. Sie ist derselbe Abgleich mit einem zweiten Ziel: ein beliebiger S3-Endpunkt, eingetragen im Chart. Was den Cluster verlässt, wird vorher verschlüsselt, wie in Storelogix. Wohin, ist offen (10).
+
+**Datenbank und Dateien passen nach einer Wiederherstellung zusammen.** Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt. Eine Datenbank, die auf einen Zeitpunkt der letzten 30 Tage zurückgesetzt wird, findet deshalb jede Datei, auf die sie verweist.
+
+**Die Wiederherstellung wird geprobt.** Ein wöchentlicher Job stellt die jüngste Sicherung in eine Wegwerf-Datenbank wieder her, prüft sie und misst die Dauer gegen das Ziel von einer Stunde. Schlägt er fehl oder bleibt eine Sicherung aus, gibt es einen Alarm.
+
+**Wechsel auf Managed Services bleibt offen.** Die Anwendung kennt nur eine PostgreSQL-Verbindung und einen S3-Endpunkt und nutzt nichts, was ein verwaltetes PostgreSQL oder ein S3-Dienst nicht bietet. Im Chart ist jeder Datenspeicher einzeln abschaltbar und durch eine externe Adresse ersetzbar. Ein Wechsel ist dann ein Datenumzug und eine Änderung der Values, keine Änderung am Code.
+
+### 7.5 CI/CD
+
+- Bei jedem Pull Request: `task check` (Formatierung, Linting, Typen, Unit-Tests, Abgleich der generierten API-Typen), Integrationstests gegen echtes PostgreSQL und NATS, Tests der Mandantentrennung.
+- Vor jedem PR läuft der Review-Skill `nacho-review` in drei Durchgängen (Logik, Kontext, Zuschnitt), ausgeführt von einem Subagenten mit frischem Kontext.
+- Die API-Beschreibung wird gegen das letzte Release verglichen; ein Breaking Change braucht einen entsprechend markierten Commit. Wie in Storelogix.
+- End-to-End-Tests im Browser gegen einen kind-Cluster in CI, mit zwei angemeldeten Personen in getrennten Browser-Kontexten.
+- Produktion über ArgoCD: Der gewünschte Zustand steht im Repository.
+
+## 8. Aufbau des Repositorys
+
+Wie in Storelogix: Im Root liegen nur diese Ordner und die Dateien, die von dort aus starten.
+
+```
+apps/server/     Go: Rollen api, realtime, worker; Migrationen; openapi/openapi.yaml
+apps/web/        React-Client
+apps/keycloak/   Image mit Theme; Realm
+.infra/          Helm-Chart
+dev/             nur für lokal: kind-Konfiguration, Tiltfile, Testdaten
+tests/           Tests gegen den laufenden Stack
+docs/            Spezifikation und Fachdoku
+.claude/skills/  nacho-review: Prüfung vor jedem PR, mit den bisher bemängelten Mustern
+Taskfile.yml  AGENTS.md  CLAUDE.md
+```
+
+## 9. Meilensteine
+
+| # | Inhalt | Ergebnis |
+|---|---|---|
+| M0 | Fundament: Repository, kind, Taskfile, Ingress, PostgreSQL mit CloudNativePG, NATS, Objektspeicher, Keycloak mit Realm und Theme, CI | Registrierung und Login funktionieren lokal von Anfang bis Ende |
+| M1 | Accounts, Google und Microsoft, Auswahl und Einbau des Captchas, Spaces, Space-Switcher, Einladungen, Rollen mit mehreren Ownern, Mandantentrennung mit Tests | Zwei Personen in zwei Spaces, sauber getrennt |
+| M2 | Channels mit Standard-Channels, Direktnachrichten, Nachrichten in Echtzeit, Lesestand | Benutzbarer Chat |
+| M3 | Threads, Reactions, Mentions, Slash-Commands, Presence, Tipp-Anzeige | |
+| M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
+| M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
+
+## 10. Offene Entscheidungen
+
+Keine dieser Fragen hält M0 bis M4 auf; alle drei müssen bis M5 beantwortet sein.
+
+| # | Frage | Meine Empfehlung |
+|---|---|---|
+| 1 | Wohin geht die Kopie der Sicherungen außerhalb des Clusters (7.4)? | Ein S3-Dienst bei einem anderen Anbieter oder an einem anderen Standort in der EU; spätestens zu M5 |
+| 2 | Ist RustFS für den Objektspeicher in Produktion reif genug (Betrieb über mehrere Knoten, Ausfall eines Knotens)? | In M5 mit Ausfalltest prüfen; Alternativen sind Garage, SeaweedFS und Ceph. Für die Anwendung ist es dieselbe S3-Schnittstelle |
+| 3 | Unter welcher Domain läuft Nacho? | Bis dahin der Platzhalter `nacho.example` |

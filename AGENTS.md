@@ -1,0 +1,125 @@
+# AGENTS.md
+
+Leitfaden für KI-Agenten, die in diesem Repository arbeiten. Vorbild sind die Regeln aus `storelogix-v2-poc`.
+
+Stand: vor Meilenstein M0. Befehle und Pfade, die hier genannt sind, entstehen mit M0; bis dahin beschreiben sie das
+Ziel.
+
+## Ziel und Architektur
+
+Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform, betrieben als kommerzielles SaaS. Was
+gebaut wird und wie, steht in `docs/spezifikation.md`; sie ist verbindlich. Weicht eine Änderung davon ab, wird die
+Spezifikation im selben Commit angepasst.
+
+Kurzfassung: ein Go-Programm mit den Rollen `api`, `realtime` und `worker`, ein React-Client, PostgreSQL für alles
+Dauerhafte, NATS für die Verteilung von Events, Keycloak für die Anmeldung, S3-Objektspeicher für Dateien. Lokal und in
+Produktion läuft dasselbe Helm-Chart auf Kubernetes.
+
+Regeln für den Web-Client stehen in `apps/web/AGENTS.md` und sind für jede Änderung dort verbindlich.
+
+## Verzeichnisse
+
+Im Root liegen nur diese Ordner und die Dateien, die von dort aus starten (`Taskfile.yml`, README, AGENTS.md). Neues
+kommt in den passenden Ordner, nicht in den Root.
+
+- `apps/`: alles, was ausgeliefert wird: `server`, `web`, `keycloak`.
+- `.infra/`: Helm-Chart. ArgoCD erwartet ihn unter diesem Pfad.
+- `dev/`: nur für die lokale Entwicklung, nie in Produktion: kind-Konfiguration, Tiltfile, Testdaten.
+- `tests/`: Tests gegen den ganzen laufenden Stack.
+- `docs/`: Spezifikation und Fachdoku.
+- `.claude/skills/nacho-review/`: der Review-Skill dieses Repositorys.
+
+## Konfiguration und Secrets
+
+- Zugangsdaten niemals in Code, Chart, Doku, Logs oder Tests eintragen oder ausgeben. Bei Prüfungen nur melden, ob
+  ein Wert gesetzt ist. Lokale Entwicklungswerte in `dev/` sind keine Zugangsdaten und gelten nur im kind-Cluster.
+- Jede Rolle liest ihre Konfiguration an genau einer Stelle und prüft sie beim Start.
+- Ein Image dient jeder Umgebung; Unterschiede stehen in Values-Dateien und Laufzeitkonfiguration, nie im Build.
+
+## Entwicklung und Verifikation
+
+- `task up` startet den lokalen Cluster, `task web` den Vite-Server mit Hot Reload dagegen, `task down` stoppt.
+- Vor jedem Abschluss `task check`; bei laufendem Cluster zusätzlich `task test:e2e`. Beides ist Teil der Definition
+  of Done.
+- Ändert sich die API, wird `apps/server/openapi/openapi.yaml` mit committet und `apps/web/src/lib/api/schema.ts` mit
+  `npm run api:generate` neu erzeugt.
+- Cluster-Operationen außerhalb des lokalen kind-Clusters (`helm`, `kubectl delete` usw.) nur auf ausdrückliche
+  Aufforderung.
+
+## Reifegrad
+
+Backend und Web-Client werden nach Produktionsmaßstab gebaut:
+
+- Eine Änderung ist fertig, wenn sie getestet, typsicher, fehlerbehandelt und dokumentiert ist. Eine Änderung ohne
+  Test ist unfertig, nicht schnell.
+- Fehler werden behandelt, nicht geschluckt: kein ignorierter `err`, kein leerer `catch`, kein `any`.
+- Eingaben an der HTTP- und WebSocket-Grenze werden auf Format, Länge und Wertebereich geprüft.
+- Logs und Traces enthalten keine Zugangsdaten, Tokens, Nachrichteninhalte oder personenbezogenen Daten.
+- Jeder Bugfix bringt einen Regressionstest mit.
+- Jeder Endpunkt, der Daten eines Space liest oder schreibt, bekommt einen Test, der den Zugriff aus einem fremden
+  Space versucht.
+
+## Review
+
+Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-review`
+(`.claude/skills/nacho-review/SKILL.md`), übertragen aus `sl-review` von Storelogix:
+
+- Drei Durchgänge nacheinander: Logik, Kontext, Zuschnitt.
+- Wer den Code geschrieben hat, prüft ihn nicht selbst: Ein Subagent mit frischem Kontext bekommt den Skill und die
+  Basis, nicht die eigene Einschätzung.
+- Ein Finding zählt nur mit Ort, Szenario und Beleg.
+- Bemängelt ein Mensch etwas Neues, kommt eine Zeile in `.claude/skills/nacho-review/muster.md`.
+
+## Arbeitsregeln
+
+- Commit-Messages nach Conventional Commits (`typ(scope): Beschreibung`). Ein Breaking Change der API braucht den
+  Footer `BREAKING CHANGE: …` oder `!` im Header.
+- Committe immer mit `git commit --no-gpg-sign`. Signiert wird erst beim Review durch einen Menschen.
+- Dokumentation auf Deutsch; Code, Bezeichner und Commit-Typen englisch.
+- Bestehende Struktur und Versionen beibehalten; neue Abhängigkeiten und neue Bausteine im Cluster nur mit
+  Entscheidung in der Spezifikation.
+- Keine destruktiven Git-Befehle ohne ausdrückliche Aufforderung. Der lokale kind-Cluster und seine Daten sind
+  wegwerfbar.
+- SQL verwendet Parameter. Benutzereingaben und Token-Inhalte stehen nie in SQL-Strings.
+- Jeder Datenbankzugriff auf Mandantendaten läuft in einer Transaktion, die Space und Account setzt. Der
+  Datenbanknutzer der Anwendung darf Row-Level Security nicht umgehen; Migrationen laufen unter einem eigenen Nutzer.
+- Jede mandantenbezogene Tabelle trägt `space_id` als Teil ihrer Schlüssel und Fremdschlüssel.
+- Events werden erst nach dem Commit veröffentlicht. Folgeaktionen sind Jobs, die in derselben Transaktion wie die
+  Änderung eingetragen werden.
+- Keycloak bekommt kein User-Storage-SPI und keinen eigenen Java-Code. Fremde Erweiterungen im Image nur mit
+  Entscheidung in der Spezifikation. Realm-Änderungen gehören in den Chart und werden von keycloak-config-cli
+  eingespielt. E-Mail-Adresse, Passwort und zweite Faktoren hält nur Keycloak; die Anwendung
+  speichert davon nur die Kopie der E-Mail-Adresse.
+- Den Space einer Anfrage bestimmt genau eine Funktion im Server, URLs für E-Mails und Benachrichtigungen baut genau
+  eine Funktion, erlaubte Origins liefert genau eine Funktion. Kein Code setzt Hostnamen oder `/s/<slug>` von Hand
+  zusammen. Das Session-Cookie gilt für genau einen Hostnamen, nie für eine Domain (Spezifikation 5.13).
+- Objekte im Objektspeicher werden nie überschrieben und nie sofort endgültig gelöscht. Download-URLs stellt nur `api`
+  aus, nur für freigegebene Dateien und nur nach Rechteprüfung (Spezifikation 5.10, 7.4).
+- Die Anwendung nutzt von PostgreSQL und Objektspeicher nur, was auch ein verwalteter Dienst bietet: keine
+  Erweiterungen und keine Funktionen eines bestimmten S3-Servers ohne Absprache.
+- Rolling Updates lassen alte und neue Pods nebeneinander laufen. Schema- und Formatänderungen deshalb nach
+  Expand/Contract: Das Release, das eine neue Form zuerst nutzt, darf die alte nicht brechen (kein DROP, kein NOT
+  NULL ohne Default, keine Umbenennung); den Contract-Schritt macht erst das Folgerelease. Das gilt auch für
+  REST-Verträge, WebSocket-Events, NATS-Subjects und ihre Nachrichten, Job-Argumente und das Session-Cookie: Jedes
+  Format bleibt eine Version zurück lesbar.
+- Ein PR mit sichtbarer Änderung am Web-Client zeigt in der Beschreibung Screenshots vorher und nachher.
+
+## API-Konventionen
+
+- Jede Ressource hat dedizierte Endpunkte; keine Sammelroute mit dem Ressourcentyp als Parameter.
+- Routen sind Nomen. Was etwas anlegt, ist `POST` auf die Sammlung des Neuen (`…/messages`, `…/invitations`,
+  `…/commands`), kein Verb.
+- Legt ein Aufruf eine lesbare Ressource an, antwortet er mit 201, `Location` auf ihre `GET`-Route und ihrer
+  Darstellung.
+- Zustand steht unter der Route seines Besitzers; die ID steht im Pfad, nicht im Body. `DELETE` entfernt die
+  Ressource, die `GET` unter derselben Route liefert; Teilzustände wie Mitgliedschaft oder Stummschaltung sind eigene
+  Unterressourcen.
+- Was die Fachlogik nicht kann, bekommt keine Route.
+- Fehler verlassen das Backend nur im einheitlichen Format (`code`, `error`, `requestId`, `fields`). Die Codes je
+  Operation stehen als `x-error-codes` in der API-Beschreibung. Interne Meldungen von Datenbank, NATS oder Keycloak
+  stehen nur im Log unter der `requestId`, nie in einer Antwort.
+- Listen blättern über Cursor; es gibt keine unbegrenzten Ergebnismengen.
+- Formulare, die einen ganzen Datensatz speichern (Einstellungen von Space, Channel, Profil), schicken den gelesenen
+  Stand als `If-Match` mit; der Server lehnt veraltete Stände ab.
+- Neue oder umgedeutete Routen und Events ruft der Web-Client erst im Folgerelease auf: Während eines Rollouts
+  erreicht er noch Pods des vorigen Release.
