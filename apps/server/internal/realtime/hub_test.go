@@ -415,6 +415,79 @@ func TestAConnectionAsksAgainSoonWhetherItsSessionExistsWhenTheDatabaseDidNotAns
 	}
 }
 
+// A check without an event finds two subjects that are new. The connection joins one, the bus refuses the
+// other, and before the bus would take it the account no longer belongs there. The browser has not loaded
+// since the connection joined the first: it is owed the word to load again.
+func TestABrowserIsToldToLoadAgainForWhatItsConnectionJoinedWhenTheRestCouldNotFollow(t *testing.T) {
+	h := newHarness(t, func(s *Server) {
+		s.checkInterval = 20 * time.Millisecond
+		s.retryInterval = 10 * time.Millisecond
+	})
+	h.audience.set(h.identity.AccountID, "member")
+	conn := h.connect(t)
+
+	h.bus.mu.Lock()
+	h.bus.failing["refused"] = true
+	h.bus.mu.Unlock()
+	h.audience.set(h.identity.AccountID, "member", "joined", "refused")
+	until(t, "the connection listens to what the bus took", func() bool {
+		now, _ := h.bus.listening("joined")
+		return now
+	})
+	h.audience.set(h.identity.AccountID, "member", "joined")
+	if got := next(t, conn); got != `{"type":"resync"}` {
+		t.Fatalf("received %q, want resync for the subject the connection joined without an event", got)
+	}
+	// The debt is paid once.
+	h.bus.publish("member", `{"type":"marker"}`)
+	if got := next(t, conn); got != `{"type":"marker"}` {
+		t.Errorf("received %q; the browser was told to load again twice", got)
+	}
+}
+
+// The database left open whether the session exists, and events that make the connection ask the database
+// keep arriving. Each of them asks for the session as well: they must not push the question further away.
+func TestAnEventThatAsksTheDatabaseAlsoAsksForASessionItLeftOpen(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.retryInterval = time.Hour })
+	h.audience.set(h.identity.AccountID, "member")
+	conn := h.connect(t)
+
+	h.sessions.end(h.identity.SessionID)
+	h.sessions.mu.Lock()
+	h.sessions.fail = errors.New("database is down")
+	h.sessions.mu.Unlock()
+	h.server.Resync()
+	if got := next(t, conn); got != `{"type":"resync"}` {
+		t.Fatalf("received %q, want resync while nobody knows of the session", got)
+	}
+
+	h.sessions.mu.Lock()
+	h.sessions.fail = nil
+	h.sessions.mu.Unlock()
+	h.bus.publish("member", `{"type":"conversations.changed"}`)
+	if status := closeStatus(t, conn); status != CloseSessionEnded {
+		t.Errorf("closed with %d, want %d", status, CloseSessionEnded)
+	}
+}
+
+// The session ends while its tab connects, and the database does not say so when the connection asks: it
+// asks again soon instead of staying open until the next check, minutes later.
+func TestAConnectionAsksAgainSoonWhetherItsSessionExistsWhenTheDatabaseDidNotAnswerTheHandshake(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.retryInterval = 10 * time.Millisecond })
+	h.sessions.afterLookup = func() {
+		h.sessions.ended[h.identity.SessionID] = true
+		h.sessions.fail = errors.New("database is down")
+	}
+	conn := h.connect(t)
+
+	h.sessions.mu.Lock()
+	h.sessions.fail = nil
+	h.sessions.mu.Unlock()
+	if status := closeStatus(t, conn); status != CloseSessionEnded {
+		t.Errorf("closed with %d, want %d", status, CloseSessionEnded)
+	}
+}
+
 // The event that ends a session is as easy to lose as any other.
 func TestAfterAGapAConnectionWhoseSessionEndedUnheardIsClosed(t *testing.T) {
 	h := newHarness(t, nil)

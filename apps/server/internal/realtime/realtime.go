@@ -302,6 +302,8 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		_ = conn.Close(CloseSessionEnded, "session ended")
 		return
 	}
+	// A database that did not answer here is asked again soon, like one that does not answer later.
+	unasked := err != nil
 
 	// Listening comes before the greeting: a browser loads its state when it is greeted, and whatever
 	// changes after that must reach it. If the database does not answer, the connection is refused rather
@@ -332,7 +334,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	defer ping.Stop()
 	check := time.NewTimer(s.nextCheck())
 	defer check.Stop()
-	// retry runs while the connection could not learn what it should listen to.
+	// retry runs while the database owes the connection an answer.
 	retry := time.NewTimer(time.Hour)
 	retry.Stop()
 	defer retry.Stop()
@@ -343,9 +345,10 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		_ = conn.Close(CloseTooSlow, "too far behind")
 	}
 	// What the connection still owes because the database did not answer: asking whether its session
-	// exists, and telling the browser to load again. An event came, the browser loaded on reading it, and
-	// the connection did not yet listen where that event sent it.
-	sessionUnknown, owesResync := false, false
+	// exists (sessionUnknown), learning what it should listen to (behind), and telling the browser to load
+	// again (owesResync): the browser loaded when it read an event, and the connection did not yet listen
+	// where that event sent it.
+	sessionUnknown, behind, owesResync := unasked, false, false
 	// If the database does not answer, the connection stays: an outage must not disconnect everybody.
 	sessionOver := func() bool {
 		checkCtx, cancel := context.WithTimeout(ctx, writeTimeout)
@@ -355,29 +358,42 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		return err == nil && !active
 	}
 	// A change is committed before its event goes out, so the database already knows it. If it does not
-	// answer, the connection keeps what it has and asks again soon. joined says that it listens to
-	// something it did not before.
-	regroup := func() (joined, ok bool) {
+	// answer, the connection keeps what it has. joined says that it listens to something it did not before.
+	regroup := func() (joined bool) {
 		joined, err := s.regroup(ctx, listener)
 		if err != nil {
 			slog.WarnContext(ctx, "connection keeps listening to what it knew", "error", err)
 		}
-		if err != nil || sessionUnknown {
-			retry.Reset(wait/2 + rand.N(wait))
-			wait = min(2*wait, regroupRetryMax)
-			return joined, err == nil
-		}
-		retry.Stop()
-		wait = s.retryInterval
-		return joined, true
+		behind = err != nil
+		return joined
 	}
+	// settle follows every time the database was asked. retry runs while something is open, at a pace of
+	// its own: fired says that it is the one that asked. An event that asks in between neither postpones
+	// it nor makes it rarer.
+	retrying := false
+	settle := func(fired bool) {
+		if !sessionUnknown && !behind {
+			retry.Stop()
+			retrying, wait = false, s.retryInterval
+			return
+		}
+		if fired || !retrying {
+			retry.Reset(wait/2 + rand.N(wait))
+			retrying, wait = true, min(2*wait, regroupRetryMax)
+		}
+	}
+	settle(false)
 	// catchUp is the regroup no event stands for: the event got lost, or the database did not answer when
 	// it came. Where the connection listens to something new, its browser has not loaded since and is told
-	// to. Where it only stopped listening, the browser is told nothing: mostly the channel or the space is
-	// gone, and of that it has heard (docs/spezifikation.md 5.8).
-	catchUp := func() error {
-		joined, ok := regroup()
-		if ok && (joined || owesResync) {
+	// to, once the connection listens to all it should. Where it only stopped listening, the browser is
+	// told nothing: mostly the channel or the space is gone, and of that it has heard
+	// (docs/spezifikation.md 5.8).
+	catchUp := func(fired bool) error {
+		if regroup() {
+			owesResync = true
+		}
+		settle(fired)
+		if owesResync && !behind {
 			owesResync = false
 			return write(resyncEvent())
 		}
@@ -399,16 +415,20 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 			resync := false
 			if event.regroup {
 				// What the pod itself says follows a gap, and the end of the session may be what it missed.
-				if event.subject == "" && sessionOver() {
+				// A question the database left open is asked again with whatever asks it anyway.
+				if (event.subject == "" || sessionUnknown) && sessionOver() {
 					_ = conn.Close(CloseSessionEnded, "session ended")
 					return
 				}
 				// An event that moves the account elsewhere is written once the connection listens there:
 				// the browser loads again when it reads it, and what happens after that must reach it.
-				if _, ok := regroup(); !ok {
+				regroup()
+				settle(false)
+				if behind {
 					owesResync = true
 				} else if owesResync {
-					// An earlier event went out before the connection could follow it.
+					// An earlier event went out before the connection could follow it. What the pod itself
+					// says is that word already.
 					owesResync = false
 					resync = event.subject != ""
 				}
@@ -434,7 +454,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 				_ = conn.Close(CloseSessionEnded, "session ended")
 				return
 			}
-			if err := catchUp(); err != nil {
+			if err := catchUp(true); err != nil {
 				return
 			}
 		case <-ping.C:
@@ -450,7 +470,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 				return
 			}
 			// An event that tells the connection to listen elsewhere can get lost as well.
-			if err := catchUp(); err != nil {
+			if err := catchUp(false); err != nil {
 				return
 			}
 			check.Reset(s.nextCheck())
