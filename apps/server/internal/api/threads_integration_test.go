@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -311,6 +312,51 @@ func TestWhoWritesInAThreadOrIsMentionedThereFollowsIt(t *testing.T) {
 
 // The routes below a message find it in its own conversation only: with the address of another
 // conversation one belongs to, a message of a private channel is not there.
+// Following a thread and answering in it both need the conversation and the message it began with: the new
+// row of who follows refers to both, and PostgreSQL locks them for it. Taken in different orders, the two
+// wait for each other until the database ends one of them, and that one fails for no reason of its own.
+func TestFollowingAndAnsweringAtTheSameTimeDoNotWaitForEachOther(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	team := a.channel(t, ada, acme, "team", nil)
+	a.joinChannel(t, bob, acme, team.Id, bobMember.Id)
+	root := a.say(t, ada, acme, team.Id, "plan?")
+	subscription := threadPath(acme, team.Id, root.Id, "/subscription")
+	replies := messagePath(acme, team.Id, root.Id) + "/replies"
+
+	for round := range 12 {
+		answers := make(chan answer, 64)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			// Only a new row takes the locks: bob follows and stops following in turn.
+			for range 8 {
+				answers <- a.call(t, bob, http.MethodPut, subscription, nil)
+				answers <- a.call(t, bob, http.MethodDelete, subscription, nil)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 8 {
+				answers <- a.call(t, ada, http.MethodPost, replies, object{"clientId": uuid.NewString(), "body": "soon"})
+			}
+		}()
+		wg.Wait()
+		close(answers)
+		for got := range answers {
+			if got.status >= http.StatusInternalServerError {
+				t.Fatalf("round %d: status %d, body %q", round, got.status, got.body)
+			}
+		}
+	}
+	if got := a.thread(t, ada, acme, team.Id, root.Id); got.Root.Thread == nil || got.Root.Thread.ReplyCount != 12*8 {
+		t.Fatalf("after all rounds the thread is %+v, want every answer in it", got.Root.Thread)
+	}
+}
+
 func TestThreadsAndReactionsOfAMessageAreOnlyUnderItsConversation(t *testing.T) {
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")

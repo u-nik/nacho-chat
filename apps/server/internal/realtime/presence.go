@@ -134,6 +134,8 @@ type served struct {
 type attached struct {
 	// activeUntil is until when somebody counts as being at the browser of the connection.
 	activeUntil time.Time
+	// signed is whether the browser has said before that somebody is at it.
+	signed bool
 	// members is who the account of the connection is, by space.
 	members map[uuid.UUID]uuid.UUID
 	// watching is the space whose members the connection is told about, uuid.Nil for none.
@@ -292,7 +294,9 @@ func (p *presence) leave(c *client, key memberKey, now time.Time) {
 }
 
 // active notes that somebody was at the browser of a connection idle ago: just now, or, where a browser
-// connects anew, when it was last used.
+// connects anew, when it was last used. Only the first sign of a connection tells of the past. One that
+// kept saying "used a while ago" would turn its member online and away with every sign, each time a write
+// to the store and a word to everybody who watches.
 func (p *presence) active(c *client, idle time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -300,6 +304,10 @@ func (p *presence) active(c *client, idle time.Duration) {
 	if conn == nil {
 		return
 	}
+	if conn.signed {
+		idle = 0
+	}
+	conn.signed = true
 	now := p.now()
 	until := now.Add(awayAfter - min(max(idle, 0), awayAfter))
 	if !until.After(conn.activeUntil) {
@@ -381,14 +389,17 @@ func (p *presence) pending() []memberKey {
 		return nil
 	}
 	var keys []memberKey
+	taken := make(map[memberKey]bool)
 	for key, at := range p.due {
 		if !at.After(now) {
 			keys = append(keys, key)
+			taken[key] = true
 			delete(p.due, key)
 		}
 	}
 	for key, entry := range p.served {
-		if _, waiting := p.due[key]; waiting || entry.written == "" {
+		// What is written now anyway is not written a second time for saying something else than it should.
+		if _, waiting := p.due[key]; waiting || taken[key] || entry.written == "" {
 			continue
 		}
 		// A part is written again when it grows old, and at once when it says something else than it

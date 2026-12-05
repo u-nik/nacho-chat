@@ -101,7 +101,10 @@ func Database(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	name := pgx.Identifier{"nacho_test_" + hex.EncodeToString(suffix)}
-	exec("create database " + name.Sanitize() + " owner " + migrateRole)
+	// The cluster of the chart sorts and folds case by code point (locale C, what CloudNativePG sets up).
+	// The image of the tests would otherwise bring a locale of its own, and what only fails in production,
+	// such as lower() leaving "Ö" as it is, would pass here.
+	exec("create database " + name.Sanitize() + " owner " + migrateRole + " template template0 locale 'C'")
 	t.Cleanup(func() {
 		if _, err := conn.Exec(context.Background(), "drop database if exists "+name.Sanitize()+" with (force)"); err != nil {
 			t.Errorf("drop test database: %v", err)

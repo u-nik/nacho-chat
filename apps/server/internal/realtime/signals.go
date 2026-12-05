@@ -120,7 +120,7 @@ type signalLimits struct {
 func (s *Server) heed(ctx context.Context, c *client, limits signalLimits, said signal) {
 	switch said.Type {
 	case signalActivity:
-		s.presence.active(c, time.Duration(said.IdleSeconds)*time.Second)
+		s.presence.active(c, idleFor(said.IdleSeconds))
 	case signalFocus:
 		s.focus(ctx, c, said)
 	case signalTyping:
@@ -132,6 +132,12 @@ func (s *Server) heed(ctx context.Context, c *client, limits signalLimits, said 
 			s.presence.watch(ctx, c, said.SpaceID, said.MemberIDs)
 		}
 	}
+}
+
+// idleFor reads how long ago a browser says it was last used. Nonsense counts as just now or as longer ago
+// than matters, before the seconds can overflow a duration.
+func idleFor(seconds int64) time.Duration {
+	return time.Duration(min(max(seconds, 0), int64(awayAfter/time.Second))) * time.Second
 }
 
 // focus notes which conversation the browser has in front: of that one alone the connection hears who is
