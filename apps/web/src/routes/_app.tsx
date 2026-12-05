@@ -1,8 +1,13 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { NameGate } from "@/components/account/name-gate";
+import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { useVersionReload } from "@/components/layout/use-version-reload";
+import { SpaceRail } from "@/components/space/space-rail";
 import { hasErrorCode } from "@/lib/api/errors";
 import { loginSucceeded, redirectToLogin } from "@/lib/auth";
 import { accountQueries } from "@/lib/queries/account";
+import { spaceQueries } from "@/lib/queries/spaces";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 
 // Alles unterhalb dieser Route setzt eine angemeldete Person voraus.
@@ -23,11 +28,32 @@ export const Route = createFileRoute("/_app")({
     }
     loginSucceeded();
   },
+  loader: async ({ context }) => {
+    // Was das Grundgerüst zuerst zeigt. Ein Fehler erscheint in dem Bereich, der die Daten braucht, nicht statt der ganzen Anwendung.
+    void context.queryClient.prefetchInfiniteQuery(accountQueries.invitations());
+    await context.queryClient.prefetchQuery(spaceQueries.list());
+  },
   component: AppLayout,
 });
 
 function AppLayout() {
   useRealtime();
   useVersionReload();
-  return <Outlet />;
+  const account = useSignedInAccount();
+  // Vor allem anderen: Ohne Namen kann die Person in keinem Space auftreten. Die Adresse bleibt, danach geht es dort weiter.
+  if (account.name === "") {
+    return <NameGate account={account} />;
+  }
+  return (
+    <div className="flex h-dvh min-w-0" data-testid="app-shell">
+      <SpaceRail />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <ConnectionBanner />
+        {/* In einem schmalen Fenster steht die Seitenleiste eines Space über dem Inhalt statt daneben. */}
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <Outlet />
+        </div>
+      </div>
+    </div>
+  );
 }

@@ -1,0 +1,717 @@
+package spaces
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
+)
+
+const (
+	kindEmail = "email"
+	kindLink  = "link"
+
+	defaultLinkDays = 7
+	maxLinkDays     = 30
+	maxLinkUses     = 1000
+
+	// purposeInvitationToken seals the token of an invitation on its way through the job queue.
+	purposeInvitationToken = "invitation-token"
+)
+
+func invitationView(invitation dbgen.Invitation) openapi.Invitation {
+	view := openapi.Invitation{
+		Id:        invitation.ID,
+		Kind:      openapi.InvitationKind(invitation.Kind),
+		Email:     invitation.Email,
+		CreatedBy: invitation.CreatedBy,
+		CreatedAt: invitation.CreatedAt,
+		ExpiresAt: invitation.ExpiresAt,
+		Uses:      int(invitation.Uses),
+	}
+	if invitation.MaxUses != nil {
+		maxUses := int(*invitation.MaxUses)
+		view.MaxUses = &maxUses
+	}
+	return view
+}
+
+// open reports whether somebody can still join through the invitation.
+func (s *Service) open(invitation dbgen.Invitation, space dbgen.Space) bool {
+	switch {
+	case invitation.RevokedAt != nil, !invitation.ExpiresAt.After(s.now()):
+		return false
+	case invitation.MaxUses != nil && invitation.Uses >= *invitation.MaxUses:
+		return false
+	case space.DeletedAt != nil:
+		return false
+	case invitation.Kind == kindLink && !space.InvitationLinksEnabled:
+		return false
+	default:
+		return true
+	}
+}
+
+type invitationCursor struct {
+	CreatedAt time.Time `json:"c"`
+	ID        uuid.UUID `json:"i"`
+}
+
+// The list runs from the newest invitation down, so it starts above every entry there can be.
+var firstInvitation = invitationCursor{CreatedAt: time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC), ID: uuid.Max}
+
+// ListInvitations returns a page of the invitations of a space that somebody can still accept.
+func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.InvitationList, error) {
+	list := openapi.InvitationList{Items: []openapi.Invitation{}}
+	size, err := page.Limit(limit)
+	if err != nil {
+		return list, err
+	}
+	position := firstInvitation
+	if err := page.Decode(cursor, &position); err != nil {
+		return list, err
+	}
+	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if !scope.Member.Can(authz.Invite, scope.Settings()) {
+			return apierror.Forbidden()
+		}
+		rows, err := scope.Queries.ListOpenInvitations(ctx, dbgen.ListOpenInvitationsParams{
+			SpaceID:         spaceID,
+			BeforeCreatedAt: position.CreatedAt,
+			BeforeID:        position.ID,
+			MaxRows:         int32(size + 1),
+		})
+		if err != nil {
+			return fmt.Errorf("list invitations: %w", err)
+		}
+		rows, more := page.Next(rows, size)
+		for _, row := range rows {
+			list.Items = append(list.Items, invitationView(row))
+		}
+		if more {
+			last := rows[len(rows)-1]
+			if list.NextCursor, err = page.Encode(invitationCursor{CreatedAt: last.CreatedAt, ID: last.ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return list, err
+}
+
+// reserveInvitation counts one more invitation against the limit of the space. It takes the lock on the
+// space first, so that requests arriving together are counted one after the other; the audit entry the
+// caller writes afterwards is what the next one counts.
+func (s *Service) reserveInvitation(ctx context.Context, scope *tenant.Scope) error {
+	if _, err := scope.Queries.LockSpace(ctx, scope.Space.ID); err != nil {
+		return fmt.Errorf("lock space: %w", err)
+	}
+	count, err := scope.Queries.CountAuditEventsSince(ctx, dbgen.CountAuditEventsSinceParams{
+		SpaceID: scope.Space.ID,
+		Actions: []string{audit.InvitationCreated, audit.InvitationRenewed},
+		Since:   s.now().Add(-day),
+	})
+	if err != nil {
+		return fmt.Errorf("count invitations: %w", err)
+	}
+	if count >= MaxInvitationsPerSpaceAndDay {
+		return apierror.LimitReached("a space can send at most 200 invitations a day")
+	}
+	return nil
+}
+
+// inviterName is the name the acting member goes by, as invited people get to read it.
+func inviterName(ctx context.Context, scope *tenant.Scope) (string, error) {
+	row, err := scope.Queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: scope.Space.ID, ID: scope.Member.ID})
+	if err != nil {
+		return "", fmt.Errorf("load inviting member: %w", err)
+	}
+	return memberName(row.DisplayName, row.AccountName), nil
+}
+
+// queueInvitationEmail hands the e-mail of an invitation to worker, in the transaction that wrote the
+// invitation. The token travels sealed: the database, which also holds the queue, never sees it.
+func (s *Service) queueInvitationEmail(ctx context.Context, scope *tenant.Scope, invitationID uuid.UUID, token, language string) error {
+	_, err := s.jobs.InsertTx(ctx, scope.Tx, InvitationEmailArgs{
+		SpaceID:      scope.Space.ID,
+		InvitationID: invitationID,
+		Token:        s.box.Seal(purposeInvitationToken, []byte(token)),
+		Language:     language,
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("queue invitation e-mail: %w", err)
+	}
+	return nil
+}
+
+func recordInvitation(ctx context.Context, scope *tenant.Scope, action string, invitation dbgen.Invitation) error {
+	return audit.Record(ctx, scope.Queries, scope.Space.ID, audit.Event{
+		Action:     action,
+		Actor:      scope.Member.ID,
+		TargetType: audit.TargetInvitation,
+		Target:     invitation.ID,
+		Data:       map[string]any{"kind": invitation.Kind},
+	})
+}
+
+// CreateInvitation invites one address by e-mail or creates a link that many can use.
+func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uuid.UUID, body openapi.InvitationCreate) (openapi.Invitation, error) {
+	fields := &validate.Fields{}
+	var email string
+	days := defaultLinkDays
+	var maxUses *int32
+	switch body.Kind {
+	case openapi.Email:
+		if body.Email == nil {
+			fields.Add("email", apierror.FieldRequired)
+		} else {
+			email = fields.Email("email", *body.Email)
+		}
+		if body.ExpiresInDays != nil {
+			fields.Add("expiresInDays", apierror.FieldNotAllowed)
+		}
+		if body.MaxUses != nil {
+			fields.Add("maxUses", apierror.FieldNotAllowed)
+		}
+	case openapi.Link:
+		if body.Email != nil {
+			fields.Add("email", apierror.FieldNotAllowed)
+		}
+		if body.ExpiresInDays != nil {
+			if days = *body.ExpiresInDays; days < 1 || days > maxLinkDays {
+				fields.Add("expiresInDays", apierror.FieldInvalid)
+			}
+		}
+		if body.MaxUses != nil {
+			if *body.MaxUses < 1 || *body.MaxUses > maxLinkUses {
+				fields.Add("maxUses", apierror.FieldInvalid)
+			} else {
+				value := int32(*body.MaxUses)
+				maxUses = &value
+			}
+		}
+	default:
+		fields.Add("kind", apierror.FieldInvalid)
+	}
+	if err := fields.Err(); err != nil {
+		return openapi.Invitation{}, err
+	}
+	invitationID, err := uuid.NewV7()
+	if err != nil {
+		return openapi.Invitation{}, err
+	}
+	token, hash := secret.NewToken()
+
+	var view openapi.Invitation
+	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if !scope.Member.Can(authz.Invite, scope.Settings()) {
+			return apierror.Forbidden()
+		}
+		if body.Kind == openapi.Link && !scope.Space.InvitationLinksEnabled {
+			return apierror.Forbidden()
+		}
+		if err := s.reserveInvitation(ctx, scope); err != nil {
+			return err
+		}
+		name, err := inviterName(ctx, scope)
+		if err != nil {
+			return err
+		}
+
+		if body.Kind == openapi.Link {
+			invitation, err := scope.Queries.CreateLinkInvitation(ctx, dbgen.CreateLinkInvitationParams{
+				SpaceID:       spaceID,
+				ID:            invitationID,
+				TokenHash:     hash,
+				CreatedBy:     scope.Member.ID,
+				InvitedByName: name,
+				ExpiresAt:     s.now().Add(time.Duration(days) * day),
+				MaxUses:       maxUses,
+			})
+			if err != nil {
+				return fmt.Errorf("create invitation link: %w", err)
+			}
+			if err := recordInvitation(ctx, scope, audit.InvitationCreated, invitation); err != nil {
+				return err
+			}
+			view = invitationView(invitation)
+			link := s.public.Invitation(token)
+			view.Url = &link
+			return nil
+		}
+
+		// An open invitation to the same address is renewed instead of joined by a second one: the old link
+		// stops working and the new one goes out.
+		invitation, err := scope.Queries.UpsertEmailInvitation(ctx, dbgen.UpsertEmailInvitationParams{
+			SpaceID:       spaceID,
+			ID:            invitationID,
+			Email:         &email,
+			TokenHash:     hash,
+			CreatedBy:     scope.Member.ID,
+			InvitedByName: name,
+			ExpiresAt:     s.now().Add(EmailInvitationDays * day),
+		})
+		if err != nil {
+			return fmt.Errorf("create invitation: %w", err)
+		}
+		action := audit.InvitationCreated
+		if invitation.ID != invitationID {
+			action = audit.InvitationRenewed
+		}
+		if err := recordInvitation(ctx, scope, action, invitation); err != nil {
+			return err
+		}
+		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor.Language); err != nil {
+			return err
+		}
+		view = invitationView(invitation)
+		return nil
+	})
+	return view, err
+}
+
+func openInvitation(ctx context.Context, scope *tenant.Scope, invitationID uuid.UUID) (dbgen.Invitation, error) {
+	invitation, err := scope.Queries.GetOpenInvitation(ctx, dbgen.GetOpenInvitationParams{SpaceID: scope.Space.ID, ID: invitationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dbgen.Invitation{}, apierror.NotFound()
+	}
+	if err != nil {
+		return dbgen.Invitation{}, fmt.Errorf("load invitation: %w", err)
+	}
+	return invitation, nil
+}
+
+// GetInvitation returns one open invitation of a space.
+func (s *Service) GetInvitation(ctx context.Context, actor Actor, spaceID, invitationID uuid.UUID) (openapi.Invitation, error) {
+	var view openapi.Invitation
+	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if !scope.Member.Can(authz.Invite, scope.Settings()) {
+			return apierror.Forbidden()
+		}
+		invitation, err := openInvitation(ctx, scope, invitationID)
+		if err != nil {
+			return err
+		}
+		view = invitationView(invitation)
+		return nil
+	})
+	return view, err
+}
+
+// RevokeInvitation ends an open invitation; its link stops working at once.
+func (s *Service) RevokeInvitation(ctx context.Context, actor Actor, spaceID, invitationID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if !scope.Member.Can(authz.Invite, scope.Settings()) {
+			return apierror.Forbidden()
+		}
+		revoked, err := scope.Queries.RevokeInvitation(ctx, dbgen.RevokeInvitationParams{SpaceID: spaceID, ID: invitationID})
+		if err != nil {
+			return fmt.Errorf("revoke invitation: %w", err)
+		}
+		if revoked == 0 {
+			return apierror.NotFound()
+		}
+		return audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+			Action:     audit.InvitationRevoked,
+			Actor:      scope.Member.ID,
+			TargetType: audit.TargetInvitation,
+			Target:     invitationID,
+		})
+	})
+}
+
+// ResendInvitation gives an e-mail invitation a new link and a new deadline and sends it again.
+func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, invitationID uuid.UUID) (openapi.Invitation, error) {
+	token, hash := secret.NewToken()
+	var view openapi.Invitation
+	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if !scope.Member.Can(authz.Invite, scope.Settings()) {
+			return apierror.Forbidden()
+		}
+		current, err := openInvitation(ctx, scope, invitationID)
+		if err != nil {
+			return err
+		}
+		if current.Kind != kindEmail {
+			return apierror.InvalidRequest("only an invitation by e-mail can be sent again")
+		}
+		if err := s.reserveInvitation(ctx, scope); err != nil {
+			return err
+		}
+		name, err := inviterName(ctx, scope)
+		if err != nil {
+			return err
+		}
+		invitation, err := scope.Queries.RenewEmailInvitation(ctx, dbgen.RenewEmailInvitationParams{
+			SpaceID:       spaceID,
+			ID:            invitationID,
+			TokenHash:     hash,
+			ExpiresAt:     s.now().Add(EmailInvitationDays * day),
+			CreatedBy:     scope.Member.ID,
+			InvitedByName: name,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Accepted or revoked between the read above and here.
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("renew invitation: %w", err)
+		}
+		if err := recordInvitation(ctx, scope, audit.InvitationRenewed, invitation); err != nil {
+			return err
+		}
+		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor.Language); err != nil {
+			return err
+		}
+		view = invitationView(invitation)
+		return nil
+	})
+	return view, err
+}
+
+// PreviewInvitation shows where the link with this token leads, before anybody accepts it.
+func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token string) (openapi.InvitationPreview, error) {
+	hash, ok := secret.HashToken(token)
+	if !ok {
+		return openapi.InvitationPreview{}, apierror.NotFound()
+	}
+	var preview openapi.InvitationPreview
+	err := s.tenants.AsAccount(ctx, actor.AccountID, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		account, err := queries.GetAccount(ctx, actor.AccountID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.Unauthenticated()
+		}
+		if err != nil {
+			return fmt.Errorf("load account: %w", err)
+		}
+		if err := tenant.PresentInvitationToken(ctx, tx, hash); err != nil {
+			return err
+		}
+		invitation, err := queries.GetInvitationByTokenHash(ctx, hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("load invitation: %w", err)
+		}
+		space, err := queries.GetSpace(ctx, invitation.SpaceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The schema shows the space of an invitation only while somebody can accept it.
+			return apierror.InvitationGone()
+		}
+		if err != nil {
+			return fmt.Errorf("load space of invitation: %w", err)
+		}
+		_, err = queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: space.ID, AccountID: &account.ID})
+		member := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("check membership: %w", err)
+		}
+		switch {
+		case member && space.DeletedAt != nil:
+			return apierror.InvitationGone()
+		case member:
+			// Nothing left to accept, but the link still leads somewhere: into the space.
+		case !s.open(invitation, space):
+			return apierror.InvitationGone()
+		case invitation.Kind == kindEmail:
+			forAccount, err := queries.InvitationIsFor(ctx, dbgen.InvitationIsForParams{SpaceID: space.ID, ID: invitation.ID, Email: account.Email})
+			if err != nil {
+				return fmt.Errorf("compare invited address: %w", err)
+			}
+			if !forAccount {
+				return apierror.InvitationNotForYou()
+			}
+		}
+		preview = openapi.InvitationPreview{
+			Space:         openapi.InvitedSpace{Name: space.Name, Icon: space.Icon},
+			Kind:          openapi.InvitationKind(invitation.Kind),
+			ExpiresAt:     invitation.ExpiresAt,
+			AlreadyMember: member,
+		}
+		return nil
+	})
+	return preview, err
+}
+
+// join makes the account a member of the space an invitation leads to. The transaction belongs to the
+// account, holds the lock on it and has entered the space. It reports whether a membership began; somebody
+// who is a member already gets the one they have, and the invitation stays unused.
+func (s *Service) join(ctx context.Context, queries *dbgen.Queries, account dbgen.LockAccountRow, spaceID, invitationID uuid.UUID) (openapi.InvitationAcceptance, bool, error) {
+	var none openapi.InvitationAcceptance
+	// The lock makes two people who use the last place of a link at once take turns.
+	invitation, err := queries.LockInvitation(ctx, dbgen.LockInvitationParams{SpaceID: spaceID, ID: invitationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return none, false, apierror.NotFound()
+	}
+	if err != nil {
+		return none, false, fmt.Errorf("lock invitation: %w", err)
+	}
+	space, err := queries.GetSpace(ctx, spaceID)
+	if err != nil {
+		return none, false, fmt.Errorf("load space of invitation: %w", err)
+	}
+	membership, err := queries.GetMembershipOfAccount(ctx, dbgen.GetMembershipOfAccountParams{SpaceID: spaceID, AccountID: &account.ID})
+	known := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return none, false, fmt.Errorf("load membership: %w", err)
+	}
+
+	viewer := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: account.ID, Role: authz.Role(membership.Role)}
+	if known && membership.Status == statusActive {
+		if space.DeletedAt != nil {
+			return none, false, apierror.InvitationGone()
+		}
+		member, err := loadMember(ctx, queries, viewer, spaceID, membership.ID)
+		if err != nil {
+			return none, false, err
+		}
+		return openapi.InvitationAcceptance{Space: spaceView(space, viewer.ID, viewer.Role), Member: member}, false, nil
+	}
+	if !s.open(invitation, space) {
+		return none, false, apierror.InvitationGone()
+	}
+	if invitation.Kind == kindEmail {
+		forAccount, err := queries.InvitationIsFor(ctx, dbgen.InvitationIsForParams{SpaceID: spaceID, ID: invitationID, Email: account.Email})
+		if err != nil {
+			return none, false, fmt.Errorf("compare invited address: %w", err)
+		}
+		if !forAccount {
+			return none, false, apierror.InvitationNotForYou()
+		}
+	}
+	if known && membership.Status == statusDeactivated {
+		return none, false, apierror.MemberDeactivated()
+	}
+	if err := checkMembershipLimit(ctx, queries, account.ID); err != nil {
+		return none, false, err
+	}
+
+	viewer.Role = authz.RoleMember
+	if known {
+		// Somebody who was removed comes back under the member id they had: what they wrote is theirs again.
+		previous, err := queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: spaceID, ID: membership.ID})
+		if err != nil {
+			return none, false, fmt.Errorf("lock former membership: %w", err)
+		}
+		err = queries.UpdateMembership(ctx, dbgen.UpdateMembershipParams{
+			SpaceID: spaceID, ID: membership.ID,
+			Role: string(authz.RoleMember), Status: statusActive, DisplayName: previous.DisplayName,
+		})
+		if err != nil {
+			return none, false, fmt.Errorf("restore membership: %w", err)
+		}
+	} else {
+		if viewer.ID, err = uuid.NewV7(); err != nil {
+			return none, false, err
+		}
+		err = queries.CreateMembership(ctx, dbgen.CreateMembershipParams{
+			SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(authz.RoleMember),
+		})
+		if err != nil {
+			return none, false, fmt.Errorf("create membership: %w", err)
+		}
+	}
+	if err := queries.CountInvitationUse(ctx, dbgen.CountInvitationUseParams{SpaceID: spaceID, ID: invitationID}); err != nil {
+		return none, false, fmt.Errorf("count use of invitation: %w", err)
+	}
+	err = audit.Record(ctx, queries, spaceID, audit.Event{
+		Action:     audit.MemberJoined,
+		Actor:      viewer.ID,
+		TargetType: audit.TargetMember,
+		Target:     viewer.ID,
+		Data:       map[string]any{"invitation": invitationID.String()},
+	})
+	if err != nil {
+		return none, false, err
+	}
+	member, err := loadMember(ctx, queries, viewer, spaceID, viewer.ID)
+	if err != nil {
+		return none, false, err
+	}
+	return openapi.InvitationAcceptance{Space: spaceView(space, viewer.ID, viewer.Role), Member: member}, true, nil
+}
+
+func lockAccount(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) (dbgen.LockAccountRow, error) {
+	account, err := queries.LockAccount(ctx, accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dbgen.LockAccountRow{}, apierror.Unauthenticated()
+	}
+	if err != nil {
+		return dbgen.LockAccountRow{}, fmt.Errorf("lock account: %w", err)
+	}
+	return account, nil
+}
+
+// AcceptInvitation makes the account a member through the link with this token.
+func (s *Service) AcceptInvitation(ctx context.Context, actor Actor, token string) (openapi.InvitationAcceptance, bool, error) {
+	hash, ok := secret.HashToken(token)
+	if !ok {
+		return openapi.InvitationAcceptance{}, false, apierror.NotFound()
+	}
+	var acceptance openapi.InvitationAcceptance
+	var created bool
+	err := s.tenants.AsAccount(ctx, actor.AccountID, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		account, err := lockAccount(ctx, queries, actor.AccountID)
+		if err != nil {
+			return err
+		}
+		if err := tenant.PresentInvitationToken(ctx, tx, hash); err != nil {
+			return err
+		}
+		// Read without a lock first: until the transaction stands in the space of the invitation, the
+		// schema lets it see the invitation but not lock it.
+		found, err := queries.GetInvitationByTokenHash(ctx, hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("load invitation: %w", err)
+		}
+		if err := tenant.Enter(ctx, tx, found.SpaceID); err != nil {
+			return err
+		}
+		acceptance, created, err = s.join(ctx, queries, account, found.SpaceID, found.ID)
+		return err
+	})
+	return acceptance, created, err
+}
+
+type accountInvitationCursor struct {
+	ExpiresAt time.Time `json:"e"`
+	ID        uuid.UUID `json:"i"`
+}
+
+// ListAccountInvitations returns a page of the open invitations to the address of the account, across
+// spaces. It is what the space switcher offers to accept.
+func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, cursor *string, limit *int) (openapi.AccountInvitationList, error) {
+	list := openapi.AccountInvitationList{Items: []openapi.AccountInvitation{}}
+	size, err := page.Limit(limit)
+	if err != nil {
+		return list, err
+	}
+	var position accountInvitationCursor
+	if err := page.Decode(cursor, &position); err != nil {
+		return list, err
+	}
+	err = s.tenants.AsAccount(ctx, actor.AccountID, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		account, err := queries.GetAccount(ctx, actor.AccountID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.Unauthenticated()
+		}
+		if err != nil {
+			return fmt.Errorf("load account: %w", err)
+		}
+		rows, err := queries.ListInvitationsForEmail(ctx, dbgen.ListInvitationsForEmailParams{
+			Email:          account.Email,
+			AccountID:      &account.ID,
+			AfterExpiresAt: position.ExpiresAt,
+			AfterID:        position.ID,
+			MaxRows:        int32(size + 1),
+		})
+		if err != nil {
+			return fmt.Errorf("list invitations of account: %w", err)
+		}
+		rows, more := page.Next(rows, size)
+		for _, row := range rows {
+			list.Items = append(list.Items, openapi.AccountInvitation{
+				Id:        row.ID,
+				Space:     openapi.InvitedSpace{Name: row.SpaceName, Icon: row.SpaceIcon},
+				InvitedBy: row.InvitedByName,
+				ExpiresAt: row.ExpiresAt,
+			})
+		}
+		if more {
+			last := rows[len(rows)-1]
+			if list.NextCursor, err = page.Encode(accountInvitationCursor{ExpiresAt: last.ExpiresAt, ID: last.ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return list, err
+}
+
+// AcceptAccountInvitation makes the account a member through an invitation sent to its address. No token
+// is needed: the address, which Keycloak has verified, is what the invitation is bound to.
+func (s *Service) AcceptAccountInvitation(ctx context.Context, actor Actor, invitationID uuid.UUID) (openapi.InvitationAcceptance, bool, error) {
+	var acceptance openapi.InvitationAcceptance
+	var created bool
+	err := s.tenants.AsAccount(ctx, actor.AccountID, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		account, err := lockAccount(ctx, queries, actor.AccountID)
+		if err != nil {
+			return err
+		}
+		found, err := queries.GetInvitationForEmail(ctx, dbgen.GetInvitationForEmailParams{ID: invitationID, Email: account.Email})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("load invitation: %w", err)
+		}
+		if err := tenant.Enter(ctx, tx, found.SpaceID); err != nil {
+			return err
+		}
+		acceptance, created, err = s.join(ctx, queries, account, found.SpaceID, found.ID)
+		return err
+	})
+	return acceptance, created, err
+}
+
+// InvitedAddress is what the sign-in needs to know about the invitation somebody arrives with.
+type InvitedAddress struct {
+	Email string
+	// Registered reports whether an account with this address exists; if not, the person registers first.
+	Registered bool
+}
+
+// AddressOf returns the address an open e-mail invitation is bound to. ok is false for a link invitation
+// and for anything that cannot be accepted any more. The caller is not signed in; the token is all it has.
+func (s *Service) AddressOf(ctx context.Context, token string) (address InvitedAddress, ok bool, err error) {
+	hash, valid := secret.HashToken(token)
+	if !valid {
+		return InvitedAddress{}, false, nil
+	}
+	err = s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		if err := tenant.PresentInvitationToken(ctx, tx, hash); err != nil {
+			return err
+		}
+		invitation, err := queries.GetInvitationByTokenHash(ctx, hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load invitation: %w", err)
+		}
+		space, err := queries.GetSpace(ctx, invitation.SpaceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load space of invitation: %w", err)
+		}
+		if invitation.Kind != kindEmail || invitation.Email == nil || !s.open(invitation, space) {
+			return nil
+		}
+		registered, err := queries.AccountExistsWithEmail(ctx, *invitation.Email)
+		if err != nil {
+			return fmt.Errorf("look up account of invited address: %w", err)
+		}
+		address, ok = InvitedAddress{Email: *invitation.Email, Registered: registered}, true
+		return nil
+	})
+	return address, ok, err
+}

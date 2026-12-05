@@ -27,6 +27,9 @@ type keycloak struct {
 	release func()
 	// forms are the bodies the token endpoint and the end of session received.
 	forms chan url.Values
+	// keys is the key set the provider publishes; a test that verifies signatures sets it before its first
+	// request.
+	keys string
 }
 
 type answer struct {
@@ -75,6 +78,10 @@ func newKeycloak(t *testing.T, token, endSession answer, holdDiscovery bool) *ke
 			"end_session_endpoint": "`+fake.URL+`/logout"
 		}`)
 	})
+	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, fake.keys)
+	})
 	mux.HandleFunc("POST /token", reply(token))
 	mux.HandleFunc("POST /logout", reply(endSession))
 	fake.Server = httptest.NewServer(mux)
@@ -103,7 +110,7 @@ func TestDiscoveryIsSharedAndWaitsNoLongerThanTheCaller(t *testing.T) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()
-			_, err := idp.AuthCodeURL(ctx, "state", "nonce", "verifier", false)
+			_, err := idp.AuthCodeURL(ctx, auth.AuthRequest{State: "state", Nonce: "nonce", Verifier: "verifier"})
 			results <- err
 		}()
 	}
@@ -131,7 +138,7 @@ func TestDiscoveryIsSharedAndWaitsNoLongerThanTheCaller(t *testing.T) {
 	fake.release()
 	for range 2 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		target, err := idp.AuthCodeURL(ctx, "state", "nonce", "verifier", false)
+		target, err := idp.AuthCodeURL(ctx, auth.AuthRequest{State: "state", Nonce: "nonce", Verifier: "verifier"})
 		cancel()
 		if err != nil {
 			t.Fatalf("sign-in after the provider answered: %v", err)

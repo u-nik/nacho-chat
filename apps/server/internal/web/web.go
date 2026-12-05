@@ -30,6 +30,8 @@ const (
 // PublicConfig is what the client may know at runtime. It is readable by everyone; no secrets.
 type PublicConfig struct {
 	Build string `json:"build"`
+	// AccountConsoleURL is where a person changes what Keycloak holds: address, password, second factors.
+	AccountConsoleURL string `json:"accountConsoleUrl"`
 }
 
 type Site struct {
@@ -39,7 +41,7 @@ type Site struct {
 	public *urls.Public
 }
 
-func NewSite(dir string, public *urls.Public) (*Site, error) {
+func NewSite(dir string, public *urls.Public, accountConsoleURL string) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
@@ -49,7 +51,7 @@ func NewSite(dir string, public *urls.Public) (*Site, error) {
 		return nil, errors.New("web client: index.html lacks the markers for nonce and public configuration")
 	}
 	// encoding/json escapes <, > and & by default, so the value is safe inside a script element.
-	config, err := json.Marshal(PublicConfig{Build: buildinfo.Build})
+	config, err := json.Marshal(PublicConfig{Build: buildinfo.Build, AccountConsoleURL: accountConsoleURL})
 	if err != nil {
 		return nil, err
 	}

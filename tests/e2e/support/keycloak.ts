@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
-import { latestMailTo, linkIn } from "./mailbox.ts";
+import { linkIn, mailWithLinkTo } from "./mailbox.ts";
+import { unique } from "./unique.ts";
 
 // Die Seiten von Keycloak gehören nicht zum Web-Client und tragen keine data-testid. Ihre Formularfelder
 // haben feste IDs, die Themes und Erweiterungen voraussetzen; nur darüber greifen die Tests zu, und nur in
@@ -13,29 +14,50 @@ const CLIENT_ID = "nacho-web";
 export interface Person {
   email: string;
   password: string;
+  /** Der Name, den die Person beim ersten Login angibt; je Person eindeutig, damit Tests sie in Listen finden. */
+  name: string;
 }
-
-let counter = 0;
 
 /** Eine Person, die es noch nicht gibt. */
 export function newPerson(): Person {
-  counter += 1;
-  const unique = `${Date.now().toString(36)}-${process.pid}-${counter}`;
-  return { email: `e2e-${unique}@example.com`, password: `nacho-e2e-${unique}` };
+  const id = unique();
+  return { email: `e2e-${id}@example.com`, password: `nacho-e2e-${id}`, name: `E2E ${id}` };
 }
 
 /**
  * Registriert die Person so, wie sie es selbst täte: Adresse angeben, Link aus der E-Mail öffnen, Passwort
- * festlegen. Danach ist sie angemeldet und zurück in der Anwendung.
+ * festlegen. Danach ist sie angemeldet und zurück in der Anwendung, die zuerst nach dem Namen fragt.
  */
 export async function register(page: Page, person: Person): Promise<void> {
   await page.goto("/auth/register");
-  await page.locator("#email").fill(person.email);
+  await completeRegistration(page, person);
+}
+
+/**
+ * Füllt die Registrierung von Keycloak aus, auf der die Seite bereits steht, etwa nach dem Link aus einer
+ * Einladung. Mit `prefilled` muss die Adresse der Person dort schon eingetragen sein.
+ */
+export async function completeRegistration(
+  page: Page,
+  person: Person,
+  { prefilled = false }: { prefilled?: boolean } = {},
+): Promise<void> {
+  await expect(page.locator("#kc-register-form")).toBeVisible();
+  if (prefilled) {
+    await expect(page.locator("#email")).toHaveValue(person.email);
+  } else {
+    await page.locator("#email").fill(person.email);
+  }
+  // Das Captcha rechnet im Browser, sobald die Seite steht; das Feld mit der Lösung legt das Widget erst
+  // danach an. Ohne Lösung weist Keycloak die Registrierung ab.
+  await expect(page.locator('#kc-register-form input[name="altcha"]')).toHaveValue(/.+/, { timeout: 30_000 });
   await page.locator("#kc-register-form input[type=submit]").click();
   await expect(page).toHaveURL(/execution=VERIFY_EMAIL/);
 
-  const mail = await latestMailTo(person.email);
-  await page.goto(linkIn(mail, `${AUTH_ORIGIN}/`));
+  // Im Postfach kann schon eine andere E-Mail an die Adresse liegen, etwa die Einladung.
+  const prefix = `${AUTH_ORIGIN}/`;
+  const mail = await mailWithLinkTo(person.email, prefix);
+  await page.goto(linkIn(mail, prefix));
 
   // Das Passwort gibt es erst nach der Bestätigung: Niemand kann eines für eine fremde Adresse setzen.
   await page.locator("#password-new").fill(person.password);
@@ -48,6 +70,16 @@ export async function signIn(page: Page, person: Person): Promise<void> {
   await page.locator("#username").fill(person.email);
   await page.locator("#password").fill(person.password);
   await page.locator("#kc-login").click();
+}
+
+/**
+ * Meldet die Person bei Keycloak ab, an Nacho vorbei: so, wie es die Kontoverwaltung von Keycloak tut oder
+ * ein Admin. Keycloak fragt nach und zeigt danach seine eigene Seite.
+ */
+export async function signOutAtKeycloak(page: Page): Promise<void> {
+  await page.goto(`${AUTH_ORIGIN}/realms/${REALM}/protocol/openid-connect/logout`);
+  await page.locator("#kc-logout").click();
+  await expect(page.locator("#kc-logout")).toBeHidden();
 }
 
 /** Wartet, bis die Anmeldeseite von Keycloak zu sehen ist. */

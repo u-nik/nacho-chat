@@ -7,13 +7,16 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
@@ -22,6 +25,7 @@ type fixture struct {
 	idp      *authtest.IdentityProvider
 	box      *secret.Box
 	manager  *auth.Manager
+	outbox   *mailtest.Outbox
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -41,13 +45,23 @@ func newFixture(t *testing.T) *fixture {
 		idp:      idp,
 		box:      box,
 		manager:  auth.NewManager(database.Pool, idp, box, testenv.NATS(t), jobs),
+		outbox:   &mailtest.Outbox{},
 	}
 }
 
 // run starts the worker role and returns the function that stops it and waits for the end.
 func (f *fixture) run(t *testing.T) (stop func()) {
 	t.Helper()
-	client, err := worker.NewClient(f.database.Pool, f.idp, f.box)
+	origin, err := url.Parse("https://app.nacho.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := worker.NewClient(f.database.Pool, worker.Dependencies{
+		IdentityProvider: f.idp,
+		Box:              f.box,
+		Public:           urls.New(origin),
+		Mail:             f.outbox,
+	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

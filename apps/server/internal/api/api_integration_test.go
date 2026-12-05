@@ -3,157 +3,16 @@
 package api_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/cookiejar"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
-	"github.com/prometheus/client_golang/prometheus"
-
-	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
-	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
-	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
-	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
-	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
-	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
-
-// app is the role api as cmd/nacho wires it, with a stand-in for Keycloak.
-type app struct {
-	origin   string
-	idp      *authtest.IdentityProvider
-	database *testenv.DB
-	server   *httptest.Server
-}
-
-func newApp(t *testing.T) *app {
-	t.Helper()
-	database := testenv.Database(t)
-	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
-
-	// The public origin is only known once the server listens; the session cookie needs HTTPS.
-	var handler http.Handler
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.ServeHTTP(w, r)
-	}))
-	server.StartTLS()
-	t.Cleanup(server.Close)
-
-	base, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	public := urls.New(base)
-	box, err := secret.NewBox([][]byte{bytes.Repeat([]byte{4}, 32)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	jobs, err := worker.NewInserter(database.Pool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions := auth.NewManager(database.Pool, idp, box, testenv.NATS(t), jobs)
-	mux := http.NewServeMux()
-	auth.NewHandlers(sessions, idp, box, public).Register(mux)
-	api.Register(mux, database.Pool, sessions, public)
-	handler = httpx.Wrap(mux, httpx.NewMetrics(prometheus.NewRegistry(), "api"), func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	})
-	return &app{origin: server.URL, idp: idp, database: database, server: server}
-}
-
-// browser returns a client that keeps cookies like a browser and shows redirects instead of following.
-func (a *app) browser(t *testing.T) *http.Client {
-	t.Helper()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The server hands out one client; every browser needs its own cookies and shares only the transport,
-	// which trusts the certificate of the test server.
-	return &http.Client{
-		Transport:     a.server.Client().Transport,
-		Jar:           jar,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-}
-
-type answer struct {
-	status int
-	header http.Header
-	body   []byte
-}
-
-func (a answer) errorCode(t *testing.T) string {
-	t.Helper()
-	var body struct {
-		Code      string `json:"code"`
-		Error     string `json:"error"`
-		RequestID string `json:"requestId"`
-	}
-	if err := json.Unmarshal(a.body, &body); err != nil {
-		t.Fatalf("error response is not JSON: %q", a.body)
-	}
-	if body.Error == "" || body.RequestID == "" || body.RequestID != a.header.Get("X-Request-Id") {
-		t.Errorf("error response %q lacks a message or the request id of the header", a.body)
-	}
-	return body.Code
-}
-
-func (a *app) do(t *testing.T, client *http.Client, method, path string, header map[string]string) answer {
-	t.Helper()
-	request, err := http.NewRequestWithContext(context.Background(), method, a.origin+path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, value := range header {
-		request.Header.Set(name, value)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return answer{status: response.StatusCode, header: response.Header, body: body}
-}
-
-// signIn takes the browser through /auth/login and the answer of the identity provider.
-func (a *app) signIn(t *testing.T, client *http.Client, subject, email string) answer {
-	t.Helper()
-	a.idp.AddCode("code-"+subject, authtest.Tokens(subject, email, "refresh-"+subject))
-	if started := a.do(t, client, http.MethodGet, "/auth/login", nil); started.status != http.StatusSeeOther {
-		t.Fatalf("/auth/login: status %d", started.status)
-	}
-	finished := a.do(t, client, http.MethodGet, "/auth/callback?code=code-"+subject+"&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
-	if finished.status != http.StatusSeeOther || finished.header.Get("Location") != "/" {
-		t.Fatalf("/auth/callback: status %d, Location %q", finished.status, finished.header.Get("Location"))
-	}
-	return finished
-}
-
-func (a *app) writing() map[string]string {
-	return map[string]string{"X-Nacho-Csrf": "1", "Origin": a.origin}
-}
-
-func (a *app) sessionCount(t *testing.T) (n int) {
-	t.Helper()
-	if err := a.database.Pool.QueryRow(context.Background(), "select count(*) from sessions").Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
 
 func TestOnlyTheVersionIsOpen(t *testing.T) {
 	a := newApp(t)

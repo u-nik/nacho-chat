@@ -1,0 +1,223 @@
+package mail
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"mime"
+	"mime/quotedprintable"
+	"net"
+	netmail "net/mail"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// server speaks just enough SMTP to take one message and records what it was told.
+type server struct {
+	listener net.Listener
+	done     chan struct{}
+	from     string
+	to       []string
+	data     string
+	// refuseRecipient answers RCPT with a permanent error.
+	refuseRecipient bool
+}
+
+func newServer(t *testing.T) *server {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &server{listener: listener, done: make(chan struct{})}
+	t.Cleanup(func() { _ = listener.Close() })
+	go s.serve()
+	return s
+}
+
+func (s *server) serve() {
+	defer close(s.done)
+	conn, err := s.listener.Accept()
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.Close() }()
+	reader := bufio.NewReader(conn)
+	say := func(line string) { _, _ = io.WriteString(conn, line+"\r\n") }
+	say("220 test")
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return
+		}
+		command := strings.ToUpper(strings.TrimSpace(line))
+		switch {
+		case strings.HasPrefix(command, "EHLO"):
+			say("250 test")
+		case strings.HasPrefix(command, "MAIL FROM:"):
+			s.from = strings.TrimSpace(line[len("MAIL FROM:"):])
+			say("250 ok")
+		case strings.HasPrefix(command, "RCPT TO:"):
+			if s.refuseRecipient {
+				say("550 no such user")
+				continue
+			}
+			s.to = append(s.to, strings.TrimSpace(line[len("RCPT TO:"):]))
+			say("250 ok")
+		case command == "DATA":
+			say("354 go ahead")
+			var data strings.Builder
+			for {
+				part, err := reader.ReadString('\n')
+				if err != nil {
+					return
+				}
+				if part == ".\r\n" {
+					break
+				}
+				// A client doubles a dot at the start of a line; the server takes it away again.
+				data.WriteString(strings.TrimPrefix(part, "."))
+			}
+			s.data = data.String()
+			say("250 queued")
+		case command == "QUIT":
+			say("221 bye")
+			return
+		default:
+			say("502 not implemented")
+		}
+	}
+}
+
+func (s *server) sender(t *testing.T) *SMTP {
+	t.Helper()
+	host, port, err := net.SplitHostPort(s.listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewSMTP(Config{Host: host, Port: uint16(number), Security: None, From: "no-reply@nacho.example", FromName: "Nacho"})
+}
+
+func (s *server) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-s.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the conversation with the mail server did not end")
+	}
+}
+
+func TestSendDeliversSubjectAndBodyUnharmed(t *testing.T) {
+	fake := newServer(t)
+	body := "Hallo,\n\nÄnderungen im Space „Größe & Maß“.\n.Eine Zeile, die mit einem Punkt beginnt.\n" +
+		strings.Repeat("lang ", 40) + "\n"
+	err := fake.sender(t).Send(context.Background(), Message{
+		To:      "ada@example.com",
+		Subject: "Einladung in den Space „Größe & Maß“",
+		Body:    body,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.wait(t)
+
+	if fake.from != "<no-reply@nacho.example>" || len(fake.to) != 1 || fake.to[0] != "<ada@example.com>" {
+		t.Errorf("envelope: from %q to %q", fake.from, fake.to)
+	}
+	message, err := netmail.ReadMessage(strings.NewReader(fake.data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, err := new(mime.WordDecoder).DecodeHeader(message.Header.Get("Subject"))
+	if err != nil || subject != "Einladung in den Space „Größe & Maß“" {
+		t.Errorf("subject = %q (%v)", subject, err)
+	}
+	if got := message.Header.Get("From"); got != `"Nacho" <no-reply@nacho.example>` {
+		t.Errorf("From = %q", got)
+	}
+	if got := message.Header.Get("To"); got != "ada@example.com" {
+		t.Errorf("To = %q", got)
+	}
+	for _, name := range []string{"Date", "Message-Id", "Auto-Submitted"} {
+		if message.Header.Get(name) == "" {
+			t.Errorf("header %s is missing", name)
+		}
+	}
+	decoded, err := io.ReadAll(quotedprintable.NewReader(message.Body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.ReplaceAll(string(decoded), "\r\n", "\n"); got != body {
+		t.Errorf("body arrived as\n%q\nwant\n%q", got, body)
+	}
+}
+
+// Names of spaces end up in the subject. One with a line break must not become a header of its own.
+func TestSendRefusesWhatWouldForgeHeaders(t *testing.T) {
+	sender := NewSMTP(Config{Host: "127.0.0.1", Port: 1, Security: None, From: "no-reply@nacho.example", FromName: "Nacho"})
+	for name, message := range map[string]Message{
+		"subject with line break": {To: "ada@example.com", Subject: "Hi\r\nBcc: eve@example.com", Body: "x"},
+		"recipient with name":     {To: "Ada <ada@example.com>", Subject: "Hi", Body: "x"},
+		"recipient with header":   {To: "ada@example.com\r\nBcc: eve@example.com", Subject: "Hi", Body: "x"},
+		"two recipients":          {To: "ada@example.com, eve@example.com", Subject: "Hi", Body: "x"},
+		"no recipient":            {To: "", Subject: "Hi", Body: "x"},
+	} {
+		// Port 1 answers nobody: a message that got past the check would fail with a connection error instead.
+		if err := sender.Send(context.Background(), message); err == nil || strings.Contains(err.Error(), "connect") {
+			t.Errorf("%s: error = %v, want a refusal before any connection", name, err)
+		}
+	}
+}
+
+func TestSendReportsARefusedRecipient(t *testing.T) {
+	fake := newServer(t)
+	fake.refuseRecipient = true
+	err := fake.sender(t).Send(context.Background(), Message{To: "ada@example.com", Subject: "Hi", Body: "x"})
+	if err == nil || !strings.Contains(err.Error(), "recipient refused") {
+		t.Fatalf("error = %v, want the refusal of the recipient", err)
+	}
+}
+
+// A server that accepts the connection and then says nothing must not hold a job forever.
+func TestSendGivesUpOnASilentServer(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	host, port, _ := net.SplitHostPort(listener.Addr().String())
+	number, _ := strconv.Atoi(port)
+	sender := NewSMTP(Config{Host: host, Port: uint16(number), Security: None, From: "no-reply@nacho.example"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() { finished <- sender.Send(ctx, Message{To: "ada@example.com", Subject: "Hi", Body: "x"}) }()
+	select {
+	case err := <-finished:
+		if err == nil {
+			t.Fatal("sending to a silent server succeeded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("sending did not stop at the deadline of its context")
+	}
+}
+
+// StartTLS is a promise: a server that does not offer it gets no message in the clear.
+func TestSendDoesNotFallBackToPlainText(t *testing.T) {
+	fake := newServer(t)
+	sender := fake.sender(t)
+	sender.config.Security = StartTLS
+	if err := sender.Send(context.Background(), Message{To: "ada@example.com", Subject: "Hi", Body: "x"}); err == nil {
+		t.Fatal("message was sent although the server offers no TLS")
+	}
+	if fake.data != "" {
+		t.Error("the server received the message in the clear")
+	}
+}

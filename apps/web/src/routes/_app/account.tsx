@@ -1,0 +1,22 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { AccountSecurity } from "@/components/account/account-security";
+import { ProfileForm } from "@/components/account/profile-form";
+import { ContentPage } from "@/components/layout/content-page";
+import { Section } from "@/components/layout/section";
+import { useMessages } from "@/messages";
+
+export const Route = createFileRoute("/_app/account")({
+  component: Profile,
+});
+
+function Profile() {
+  const messages = useMessages();
+  return (
+    <ContentPage title={messages.profile.title} description={messages.profile.description} testId="profile">
+      <ProfileForm />
+      <Section title={messages.profile.security.title} description={messages.profile.security.text}>
+        <AccountSecurity />
+      </Section>
+    </ContentPage>
+  );
+}

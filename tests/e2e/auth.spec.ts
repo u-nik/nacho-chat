@@ -1,15 +1,20 @@
 import { expect, test } from "@playwright/test";
-import { expectHome } from "./support/app.ts";
-import { expectSignedOutAtKeycloak, expectSignInPage, newPerson, register, signIn } from "./support/keycloak.ts";
+import { expectShell, signOut, signUp } from "./support/app.ts";
+import {
+  expectSignedOutAtKeycloak,
+  expectSignInPage,
+  newPerson,
+  signIn,
+  signOutAtKeycloak,
+} from "./support/keycloak.ts";
 
 test("Registrierung mit bestätigter E-Mail-Adresse führt in die Anwendung", async ({ page }) => {
   const person = newPerson();
-  await register(page, person);
+  await signUp(page, person);
 
-  await expectHome(page, person);
   // Die Session hängt am Cookie, nicht an der Seite.
   await page.reload();
-  await expectHome(page, person);
+  await expectShell(page, person);
 });
 
 test("ohne Session führt die Anwendung zur Anmeldung", async ({ page }) => {
@@ -19,15 +24,13 @@ test("ohne Session führt die Anwendung zur Anmeldung", async ({ page }) => {
 
 test("Abmelden beendet die Session in jedem Tab und bei Keycloak", async ({ context, page }) => {
   const person = newPerson();
-  await register(page, person);
-  await expectHome(page, person);
+  await signUp(page, person);
 
   const secondTab = await context.newPage();
   await secondTab.goto("/");
-  await expectHome(secondTab, person);
+  await expectShell(secondTab, person);
 
-  await page.getByTestId("sign-out").click();
-  await expect(page.getByTestId("signed-out")).toBeVisible();
+  await signOut(page);
   // Der zweite Tab erfährt es über seine Echtzeit-Verbindung, ohne dass dort jemand etwas tut.
   await expect(secondTab.getByTestId("signed-out")).toBeVisible();
 
@@ -36,7 +39,22 @@ test("Abmelden beendet die Session in jedem Tab und bei Keycloak", async ({ cont
   await secondTab.getByTestId("sign-in").click();
   await expectSignInPage(secondTab);
   await signIn(secondTab, person);
-  await expectHome(secondTab, person);
+  // Der Name ist angegeben; die Frage danach kommt nicht noch einmal.
+  await expectShell(secondTab, person);
+});
+
+test("meldet Keycloak die Person ab, endet die Session auch in Nacho", async ({ context, page }) => {
+  const person = newPerson();
+  await signUp(page, person);
+
+  // Die Abmeldung geschieht bei Keycloak, in einem anderen Tab; Nacho erfährt sie über den Rückkanal.
+  const keycloakTab = await context.newPage();
+  await signOutAtKeycloak(keycloakTab);
+
+  await expect(page.getByTestId("signed-out")).toBeVisible();
+  // Die Session ist beendet, nicht nur die Anzeige: Ein neuer Aufruf führt zur Anmeldung.
+  await keycloakTab.goto("/");
+  await expectSignInPage(keycloakTab);
 });
 
 test("eine Antwort von Keycloak ohne begonnene Anmeldung zeigt die Fehlerseite", async ({ page }) => {
@@ -75,19 +93,19 @@ test("ein Link wird vorgeladen, ohne dass der Mauszeiger darüber zur Anmeldung 
   await expect(page.getByTestId("not-found")).toBeVisible();
 });
 
-test("scheitert das Abmelden, nennt die Seite den Fehler und seine Referenz", async ({ page }) => {
+test("scheitert das Abmelden, nennt das Konto-Menü den Fehler und seine Referenz", async ({ page }) => {
   const person = newPerson();
-  await register(page, person);
-  await expectHome(page, person);
+  await signUp(page, person);
   await page.route("**/api/v1/session", (route) =>
     route.fulfill({
       status: 500,
       contentType: "application/json",
       headers: { "X-Request-Id": "e2e-reference" },
-      body: JSON.stringify({ code: "internal", error: "internal error", requestId: "e2e-reference" }),
+      body: JSON.stringify({ code: "internal", error: "internal error", requestId: "e2e-reference", fields: [] }),
     }),
   );
 
+  await page.getByTestId("account-menu").click();
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("sign-out-error")).toContainText("e2e-reference");
   // Die Session besteht weiter, und der Versuch lässt sich wiederholen.

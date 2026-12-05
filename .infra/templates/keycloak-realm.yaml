@@ -4,6 +4,15 @@ Der eine Realm für alle Accounts (docs/spezifikation.md 5.3), als Datei für ke
 ein, damit kein Secret in dieser ConfigMap steht; `${…}` sind Keycloaks eigene Platzhalter für Texte.
 */}}
 {{- $app := include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
+{{- $smtp := .Values.smtp }}
+{{- $captcha := .Values.keycloak.captcha }}
+{{- $idps := .Values.keycloak.identityProviders }}
+{{- if not (has $smtp.security (list "starttls" "tls" "none")) }}
+{{- fail "smtp.security: starttls, tls oder none" }}
+{{- end }}
+{{- if and $smtp.auth (eq $smtp.security "none") }}
+{{- fail "smtp.auth verlangt TLS: smtp.security auf starttls oder tls setzen" }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -16,6 +25,7 @@ data:
     enabled: true
     displayName: Nacho
     loginTheme: nacho
+    emailTheme: nacho
 
     internationalizationEnabled: true
     supportedLocales: [de, en]
@@ -65,16 +75,124 @@ data:
     adminEventsDetailsEnabled: false
 
     smtpServer:
-      host: {{ required "keycloak.smtp.host fehlt" .Values.keycloak.smtp.host | quote }}
-      port: {{ .Values.keycloak.smtp.port | quote }}
-      from: {{ .Values.keycloak.smtp.from | quote }}
-      fromDisplayName: Nacho
-      starttls: {{ .Values.keycloak.smtp.starttls | quote }}
-      auth: {{ .Values.keycloak.smtp.auth | quote }}
-      {{- if .Values.keycloak.smtp.auth }}
+      host: {{ required "smtp.host fehlt" $smtp.host | quote }}
+      port: {{ $smtp.port | quote }}
+      from: {{ $smtp.from | quote }}
+      fromDisplayName: {{ $smtp.fromName | quote }}
+      starttls: {{ eq $smtp.security "starttls" | quote }}
+      ssl: {{ eq $smtp.security "tls" | quote }}
+      auth: {{ $smtp.auth | quote }}
+      {{- if $smtp.auth }}
       user: $(env:SMTP_USERNAME)
       password: $(env:SMTP_PASSWORD)
       {{- end }}
+
+    {{- if $captcha.enabled }}
+
+    # Registrierung mit Captcha: Keycloaks eigener Ablauf, in dem ALTCHA an der Stelle von reCAPTCHA steht.
+    # Eingebaute Abläufe lassen sich nicht umbauen, deshalb ist es eine Kopie. Die Erweiterung liest alle
+    # Werte ihrer Konfiguration ungeprüft; fehlt einer, zeigt die Registrierung einen Fehler.
+    registrationFlow: nacho registration
+    authenticationFlows:
+      - alias: nacho registration
+        description: Registrierung mit Captcha
+        providerId: basic-flow
+        topLevel: true
+        builtIn: false
+        authenticationExecutions:
+          - authenticator: registration-page-form
+            authenticatorFlow: true
+            flowAlias: nacho registration form
+            requirement: REQUIRED
+            priority: 10
+            userSetupAllowed: false
+      - alias: nacho registration form
+        description: Formular der Registrierung
+        providerId: form-flow
+        topLevel: false
+        builtIn: false
+        authenticationExecutions:
+          - authenticator: registration-user-creation
+            authenticatorFlow: false
+            requirement: REQUIRED
+            priority: 20
+            userSetupAllowed: false
+          - authenticator: registration-password-action
+            authenticatorFlow: false
+            requirement: REQUIRED
+            priority: 50
+            userSetupAllowed: false
+          - authenticator: registration-altcha-action
+            authenticatorConfig: nacho captcha
+            authenticatorFlow: false
+            requirement: REQUIRED
+            priority: 60
+            userSetupAllowed: false
+          - authenticator: registration-terms-and-conditions
+            authenticatorFlow: false
+            requirement: DISABLED
+            priority: 70
+            userSetupAllowed: false
+    authenticatorConfig:
+      - alias: nacho captcha
+        config:
+          secret: $(env:CAPTCHA_HMAC_KEY)
+          complexity: {{ $captcha.complexity | int64 | quote }}
+          expireDelay: {{ $captcha.expireSeconds | int64 | quote }}
+          # Die Aufgabe rechnet los, sobald die Seite steht, und ist fertig, bevor die Adresse getippt ist.
+          auto: onload
+          display: standard
+          minDuration: "500"
+          hideFooter: "false"
+    {{- else }}
+    registrationFlow: registration
+    {{- end }}
+
+    {{- if or $idps.google.enabled $idps.microsoft.enabled }}
+
+    # Anmeldung über Google und Microsoft. Keycloak legt beim ersten Mal den Account an; gibt es zur Adresse
+    # schon einen, verbindet es die Anmeldung erst, nachdem die Person ihn bestätigt hat (Ablauf "first
+    # broker login": Link per E-Mail oder Anmeldung mit Passwort). Tokens der Anbieter speichert Keycloak
+    # nicht.
+    identityProviders:
+      {{- if $idps.google.enabled }}
+      # Google bestätigt die Adressen seiner Konten selbst; Keycloak fragt deshalb nicht noch einmal nach.
+      - alias: google
+        displayName: Google
+        providerId: google
+        enabled: true
+        trustEmail: true
+        storeToken: false
+        firstBrokerLoginFlowAlias: first broker login
+        config:
+          clientId: {{ required "keycloak.identityProviders.google.clientId fehlt" $idps.google.clientId | quote }}
+          clientSecret: $(env:GOOGLE_CLIENT_SECRET)
+          defaultScope: openid email profile
+          syncMode: IMPORT
+      {{- end }}
+      {{- if $idps.microsoft.enabled }}
+      # Bei Microsoft legt der Verwalter eines Mandanten die Adresse eines Kontos fest, ohne dass sie jemand
+      # prüft. Keycloak vertraut ihr deshalb nicht und lässt sie wie bei einer Registrierung bestätigen.
+      - alias: microsoft
+        displayName: Microsoft
+        providerId: microsoft
+        enabled: true
+        trustEmail: false
+        storeToken: false
+        firstBrokerLoginFlowAlias: first broker login
+        config:
+          clientId: {{ required "keycloak.identityProviders.microsoft.clientId fehlt" $idps.microsoft.clientId | quote }}
+          clientSecret: $(env:MICROSOFT_CLIENT_SECRET)
+          {{- with $idps.microsoft.tenant }}
+          tenantId: {{ . | quote }}
+          {{- end }}
+          syncMode: IMPORT
+      {{- end }}
+    {{- else }}
+
+    # Ausdrücklich leer: Nur so entfernt keycloak-config-cli einen Anbieter, der abgeschaltet wurde.
+    identityProviders: []
+    {{- end }}
 
     attributes:
       # Ohne dieses Attribut übergeht keycloak-config-cli den Abschnitt userProfile.
@@ -123,3 +241,22 @@ data:
         webOrigins: []
         attributes:
           pkce.code.challenge.method: S256
+          # Endet eine Sitzung bei Keycloak (Abmeldung in der Account-Konsole, durch einen Admin, Ablauf),
+          # meldet Keycloak das der Rolle api, und die Session in Nacho endet mit. Der Aufruf bleibt im
+          # Cluster: Die Route gibt es nur auf dem internen Port von api (templates/server.yaml).
+          backchannel.logout.url: http://nacho-api:9090/auth/backchannel-logout
+          backchannel.logout.session.required: "true"
+          backchannel.logout.revoke.offline.tokens: "false"
+        protocolMappers:
+          # Über welchen Anbieter die Anmeldung lief (google, microsoft); fehlt bei Anmeldung mit Passwort.
+          # api merkt es sich an der Session.
+          - name: identity provider
+            protocol: openid-connect
+            protocolMapper: oidc-usersessionmodel-note-mapper
+            config:
+              user.session.note: identity_provider
+              claim.name: idp
+              jsonType.label: String
+              id.token.claim: "true"
+              access.token.claim: "false"
+              userinfo.token.claim: "false"

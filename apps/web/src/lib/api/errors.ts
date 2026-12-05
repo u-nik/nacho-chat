@@ -17,10 +17,19 @@ interface ErrorPolicy {
 
 // Ein Code ohne Eintrag lässt `typecheck` scheitern; die Titel stehen unter `errors` in den Textkatalogen.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
+  forbidden: { tone: "warning", retryable: false },
   internal: { tone: "error", retryable: true },
   invalid_request: { tone: "error", retryable: false },
+  invitation_gone: { tone: "warning", retryable: false },
+  invitation_not_for_you: { tone: "warning", retryable: false },
+  last_owner: { tone: "warning", retryable: false },
+  limit_reached: { tone: "warning", retryable: false },
+  member_deactivated: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },
+  precondition_failed: { tone: "warning", retryable: false },
+  precondition_required: { tone: "error", retryable: false },
+  slug_taken: { tone: "warning", retryable: false },
   unauthenticated: { tone: "info", retryable: false },
   network: { tone: "warning", retryable: true },
   timeout: { tone: "warning", retryable: true },
@@ -110,6 +119,37 @@ export function hasErrorCode(error: unknown, code: KnownErrorCode): boolean {
   return error instanceof ApiError && error.code === code;
 }
 
+export function errorCode(error: unknown): KnownErrorCode {
+  return asApiError(error).code;
+}
+
+// Was an einem Feld nicht stimmt (Schema `FieldError`); `invalid_request` nennt die Felder in `fields`.
+export const FIELD_ERROR_CODES = ["required", "too_short", "too_long", "invalid", "reserved", "not_allowed"] as const;
+export type FieldErrorCode = (typeof FIELD_ERROR_CODES)[number];
+
+const KNOWN_FIELD_CODES: ReadonlySet<string> = new Set(FIELD_ERROR_CODES);
+
+function isFieldErrorCode(code: string): code is FieldErrorCode {
+  return KNOWN_FIELD_CODES.has(code);
+}
+
+// Der Fehler des Servers zu einem Feld; einen unbekannten Code behandelt der Client wie `invalid`.
+export function fieldErrorCode(error: unknown, field: string): FieldErrorCode | null {
+  if (!(error instanceof ApiError)) {
+    return null;
+  }
+  const entry = error.fields.find((candidate) => candidate.field === field);
+  if (entry === undefined) {
+    return null;
+  }
+  return isFieldErrorCode(entry.code) ? entry.code : "invalid";
+}
+
+// Wahr, wenn der Server Felder nennt, die das Formular nicht zeigt: Dann gehört der Fehler über das ganze Formular.
+export function hasOtherFieldErrors(error: unknown, shown: readonly string[]): boolean {
+  return error instanceof ApiError && error.fields.some((entry) => !shown.includes(entry.field));
+}
+
 export function isRetryable(error: unknown): boolean {
   return ERROR_POLICIES[asApiError(error).code].retryable;
 }
@@ -121,6 +161,11 @@ export interface ErrorDescription {
   retryable: boolean;
   // Leer, wenn der Server nicht geantwortet hat.
   requestId: string;
+}
+
+// Der Text zu einem Fehler für Stellen, die nur eine Zeile zeigen (Toast).
+export function errorMessage(error: unknown, titles: Record<KnownErrorCode, string>): string {
+  return titles[asApiError(error).code];
 }
 
 export function describeError(error: unknown, titles: Record<KnownErrorCode, string>): ErrorDescription {

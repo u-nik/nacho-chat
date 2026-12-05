@@ -28,31 +28,44 @@ type IdentityProvider struct {
 	// connection and never answers.
 	Hang bool
 
+	// LogoutTokens maps a logout token to what it says; any other token is refused.
+	LogoutTokens map[string]auth.LogoutToken
+
 	refreshed []string
 	loggedOut []string
-	lastAuth  AuthRequest
-}
-
-// AuthRequest is what the application put into the address of the sign-in page.
-type AuthRequest struct {
-	State, Nonce, Verifier string
-	Register               bool
+	lastAuth  auth.AuthRequest
 }
 
 var errUnreachable = errors.New("authtest: identity provider is unreachable")
 
-func (p *IdentityProvider) AuthCodeURL(_ context.Context, state, nonce, verifier string, register bool) (string, error) {
+func (p *IdentityProvider) AuthCodeURL(_ context.Context, request auth.AuthRequest) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.Fail {
 		return "", errUnreachable
 	}
-	p.lastAuth = AuthRequest{State: state, Nonce: nonce, Verifier: verifier, Register: register}
-	query := url.Values{"state": {state}}
-	if register {
+	p.lastAuth = request
+	query := url.Values{"state": {request.State}}
+	if request.Register {
 		query.Set("prompt", "create")
 	}
+	if request.LoginHint != "" {
+		query.Set("login_hint", request.LoginHint)
+	}
 	return p.AuthURL + "?" + query.Encode(), nil
+}
+
+func (p *IdentityProvider) VerifyLogoutToken(_ context.Context, raw string) (auth.LogoutToken, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Fail {
+		return auth.LogoutToken{}, errUnreachable
+	}
+	token, ok := p.LogoutTokens[raw]
+	if !ok {
+		return auth.LogoutToken{}, errors.New("authtest: logout token is not one of the provider")
+	}
+	return token, nil
 }
 
 func (p *IdentityProvider) Exchange(_ context.Context, code, verifier, nonce string) (auth.Tokens, error) {
@@ -119,7 +132,7 @@ func (p *IdentityProvider) AddCode(code string, tokens auth.Tokens) {
 }
 
 // LastAuth returns the most recent sign-in the application started.
-func (p *IdentityProvider) LastAuth() AuthRequest {
+func (p *IdentityProvider) LastAuth() auth.AuthRequest {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.lastAuth

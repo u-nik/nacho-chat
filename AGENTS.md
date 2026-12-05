@@ -2,8 +2,9 @@
 
 Leitfaden für KI-Agenten, die in diesem Repository arbeiten. Vorbild sind die Regeln aus `storelogix-v2-poc`.
 
-Stand: Meilenstein M0 (Fundament) ist umgesetzt. Regeln zu Mandantendaten, Nachrichten und Dateien greifen mit dem
-Meilenstein, der sie einführt (`docs/spezifikation.md`, Abschnitt 9).
+Stand: Die Meilensteine M0 (Fundament) und M1 (Accounts, Spaces, Einladungen, Mandantentrennung) sind umgesetzt. Die
+Regeln zu Mandantendaten gelten damit; die zu Nachrichten und Dateien greifen mit dem Meilenstein, der sie einführt
+(`docs/spezifikation.md`, Abschnitt 9).
 
 ## Ziel und Architektur
 
@@ -96,9 +97,10 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
 - Events werden erst nach dem Commit veröffentlicht. Folgeaktionen sind Jobs, die in derselben Transaktion wie die
   Änderung eingetragen werden.
 - Keycloak bekommt kein User-Storage-SPI und keinen eigenen Java-Code. Fremde Erweiterungen im Image nur mit
-  Entscheidung in der Spezifikation. Realm-Änderungen gehören in den Chart und werden von keycloak-config-cli
-  eingespielt. E-Mail-Adresse, Passwort und zweite Faktoren hält nur Keycloak; die Anwendung
-  speichert davon nur die Kopie der E-Mail-Adresse.
+  Entscheidung in der Spezifikation, mit fester Version und Prüfsumme im Dockerfile. Das Theme setzt Farben und
+  Texte; eine Vorlage von Keycloak kopiert es nur, wenn die Spezifikation sie nennt (5.3). Realm-Änderungen gehören
+  in den Chart und werden von keycloak-config-cli eingespielt. E-Mail-Adresse, Passwort und zweite Faktoren hält nur
+  Keycloak; die Anwendung speichert davon nur die Kopie der E-Mail-Adresse.
 - Den Space einer Anfrage bestimmt genau eine Funktion im Server, URLs für E-Mails und Benachrichtigungen baut genau
   eine Funktion, erlaubte Origins liefert genau eine Funktion. Kein Code setzt Hostnamen oder `/s/<slug>` von Hand
   zusammen. Das Session-Cookie gilt für genau einen Hostnamen, nie für eine Domain (Spezifikation 5.13).

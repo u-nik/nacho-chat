@@ -1,0 +1,70 @@
+import { Link } from "@tanstack/react-router";
+import { LogOut, UserRound } from "lucide-react";
+import { ErrorNote } from "@/components/layout/error-note";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useMessages } from "@/messages";
+import { Avatar } from "./avatar";
+import { useSignOut } from "./use-sign-out";
+import { useSignedInAccount } from "./use-signed-in-account";
+
+// Das Konto-Menü am Fuß der Space-Leiste: Profil und Abmelden.
+export function AccountMenu() {
+  const messages = useMessages();
+  const account = useSignedInAccount();
+  const { signOut, busy, error } = useSignOut();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={messages.shell.account}
+        title={messages.shell.account}
+        className="rounded-full"
+        data-testid="account-menu"
+        data-email={account.email}
+      >
+        <Avatar name={account.name} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="right" align="end" className="w-64" data-testid="account-menu-content">
+        <DropdownMenuLabel className="flex flex-col">
+          <span>{messages.accountMenu.signedInAs}</span>
+          <span className="truncate text-label text-foreground" data-testid="account-name">
+            {account.name}
+          </span>
+          <span className="truncate" data-testid="account-email" data-email={account.email}>
+            {account.email}
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/account" data-testid="account-profile">
+            <UserRound aria-hidden="true" />
+            {messages.accountMenu.profile}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={busy}
+          // Das Menü bleibt offen: Es zeigt den Fortschritt und, wenn das Abmelden scheitert, den Fehler.
+          onSelect={(event) => {
+            event.preventDefault();
+            signOut();
+          }}
+          data-testid="sign-out"
+        >
+          <LogOut aria-hidden="true" />
+          {busy ? messages.accountMenu.signingOut : messages.accountMenu.signOut}
+        </DropdownMenuItem>
+        {error !== null && (
+          <div className="p-2">
+            <ErrorNote error={error} testId="sign-out-error" />
+          </div>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

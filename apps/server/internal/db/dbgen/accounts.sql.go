@@ -12,8 +12,19 @@ import (
 	"github.com/google/uuid"
 )
 
+const accountExistsWithEmail = `-- name: AccountExistsWithEmail :one
+select exists (select 1 from accounts where lower(email) = lower($1::text))
+`
+
+func (q *Queries) AccountExistsWithEmail(ctx context.Context, email string) (bool, error) {
+	row := q.db.QueryRow(ctx, accountExistsWithEmail, email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getAccount = `-- name: GetAccount :one
-select id, email, created_at
+select id, email, name, locale, version, created_at
 from accounts
 where id = $1
 `
@@ -21,19 +32,73 @@ where id = $1
 type GetAccountRow struct {
 	ID        uuid.UUID
 	Email     string
+	Name      string
+	Locale    string
+	Version   int32
 	CreatedAt time.Time
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
 	row := q.db.QueryRow(ctx, getAccount, id)
 	var i GetAccountRow
-	err := row.Scan(&i.ID, &i.Email, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Locale,
+		&i.Version,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getLocaleByEmail = `-- name: GetLocaleByEmail :one
+select locale
+from accounts
+where lower(email) = lower($1::text)
+order by id
+limit 1
+`
+
+// Die Sprache, in der jemand E-Mails lesen will, soweit ein Account mit dieser Adresse es festlegt.
+func (q *Queries) GetLocaleByEmail(ctx context.Context, email string) (string, error) {
+	row := q.db.QueryRow(ctx, getLocaleByEmail, email)
+	var locale string
+	err := row.Scan(&locale)
+	return locale, err
+}
+
+const lockAccount = `-- name: LockAccount :one
+select id, email, name, locale
+from accounts
+where id = $1
+for update
+`
+
+type LockAccountRow struct {
+	ID     uuid.UUID
+	Email  string
+	Name   string
+	Locale string
+}
+
+// Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten).
+func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) (LockAccountRow, error) {
+	row := q.db.QueryRow(ctx, lockAccount, id)
+	var i LockAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Locale,
+	)
 	return i, err
 }
 
 const updateAccountEmail = `-- name: UpdateAccountEmail :exec
 update accounts
 set email      = $1,
+    version    = version + 1,
     updated_at = now()
 where id = $2
   and email is distinct from $1
@@ -49,30 +114,84 @@ func (q *Queries) UpdateAccountEmail(ctx context.Context, arg UpdateAccountEmail
 	return err
 }
 
+const updateAccountProfile = `-- name: UpdateAccountProfile :one
+update accounts
+set name       = coalesce($1, name),
+    locale     = coalesce($2, locale),
+    version    = version + 1,
+    updated_at = now()
+where id = $3
+  and version = $4
+returning id, email, name, locale, version, created_at
+`
+
+type UpdateAccountProfileParams struct {
+	Name    *string
+	Locale  *string
+	ID      uuid.UUID
+	Version int32
+}
+
+type UpdateAccountProfileRow struct {
+	ID        uuid.UUID
+	Email     string
+	Name      string
+	Locale    string
+	Version   int32
+	CreatedAt time.Time
+}
+
+// Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.
+func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountProfileParams) (UpdateAccountProfileRow, error) {
+	row := q.db.QueryRow(ctx, updateAccountProfile,
+		arg.Name,
+		arg.Locale,
+		arg.ID,
+		arg.Version,
+	)
+	var i UpdateAccountProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Locale,
+		&i.Version,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const upsertAccount = `-- name: UpsertAccount :one
-insert into accounts (id, keycloak_id, email)
-values ($1, $2, $3)
+insert into accounts (id, keycloak_id, email, name)
+values ($1, $2, $3, $4)
 on conflict (keycloak_id) do update
     set email      = excluded.email,
-        updated_at = case when accounts.email is distinct from excluded.email then now() else accounts.updated_at end
-returning id, email, created_at
+        name       = case when accounts.name = '' then excluded.name else accounts.name end,
+        version    = accounts.version
+            + case when accounts.email is distinct from excluded.email
+                       or (accounts.name = '' and excluded.name <> '') then 1 else 0 end,
+        updated_at = case when accounts.email is distinct from excluded.email
+                              or (accounts.name = '' and excluded.name <> '') then now() else accounts.updated_at end
+returning id
 `
 
 type UpsertAccountParams struct {
 	ID         uuid.UUID
 	KeycloakID string
 	Email      string
+	Name       string
 }
 
-type UpsertAccountRow struct {
-	ID        uuid.UUID
-	Email     string
-	CreatedAt time.Time
-}
-
-func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (UpsertAccountRow, error) {
-	row := q.db.QueryRow(ctx, upsertAccount, arg.ID, arg.KeycloakID, arg.Email)
-	var i UpsertAccountRow
-	err := row.Scan(&i.ID, &i.Email, &i.CreatedAt)
-	return i, err
+// Der erste Login legt den Account an; jeder weitere gleicht die Adresse ab. Den Namen aus dem ID-Token
+// übernimmt nur ein Account, der noch keinen hat.
+func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, upsertAccount,
+		arg.ID,
+		arg.KeycloakID,
+		arg.Email,
+		arg.Name,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }

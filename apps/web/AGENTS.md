@@ -7,12 +7,14 @@ beibehalten; neue Bibliotheken nur einführen, wenn die vorhandenen und die Plat
 Vorbild ist `apps/frontend/AGENTS.md` aus `storelogix-v2-poc`. Was hier anders ist und warum, steht in
 `../../docs/spezifikation.md`, Abschnitt 5.12.
 
-Stand: Meilenstein M0 ist umgesetzt: Anmeldung, Startseite, API-Client, Echtzeit-Verbindung und Design-System stehen.
-Dieses Dokument beschreibt das Ziel. Was es nennt, aber M0 noch nicht braucht, fehlt im Code und kommt mit dem
-Meilenstein, der es braucht (`../../docs/spezifikation.md`, Abschnitt 9): alles zu Nachrichten, Eingabefeld,
-Tastenkürzeln, Dateien und Web Push, außerdem `sonner` mit `meta.errorToast`, `errorMessage`, `src/lib/alertdialog.ts`,
-`src/components/motion/` und die Popover- und Dialog-Bausteine. Wer eines davon als Erster braucht, führt es ein und
-verlässt sich nicht darauf, dass es schon wirkt.
+Stand: Die Meilensteine M0 und M1 sind umgesetzt: Anmeldung, API-Client, Echtzeit-Verbindung und Design-System,
+dazu das Grundgerüst mit Space-Leiste und Seitenleiste, Spaces, Mitglieder, Einladungen, Einstellungen und Profil.
+Es gibt `sonner` mit `meta.errorToast`, `errorMessage`, `alert(...)` aus `src/lib/alertdialog.ts` und die Bausteine
+Dialog, AlertDialog und DropdownMenu. Dieses Dokument beschreibt das Ziel. Was es nennt, aber bis M1 niemand
+braucht, fehlt im Code und kommt mit dem Meilenstein, der es braucht (`../../docs/spezifikation.md`, Abschnitt 9):
+alles zu Nachrichten, Eingabefeld, Tastenkürzeln, Dateien und Web Push, außerdem der eine Aufruf beim Start,
+`src/components/motion/` sowie Popover und Sheet. Wer eines davon als Erster braucht, führt es ein und verlässt sich
+nicht darauf, dass es schon wirkt.
 
 ## Komponenten
 
@@ -119,8 +121,8 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   `$api.useMutation(methode, pfad)` im Hook der Komponente. Komponenten verwenden keine selbst gebauten
   Query-Key-Arrays.
 - `tests/unit/*.mjs`: Unit-Tests mit `node --test`. Node lädt dafür die TypeScript-Module direkt, ohne Bundler:
-  Was ein Unit-Test lädt, liegt in `src/lib/`, kommt ohne React, ohne `@/`-Alias und ohne Browser-Globals beim Laden
-  aus und importiert seine Nachbarn relativ mit der Endung `.ts`.
+  Was ein Unit-Test lädt, liegt in `src/lib/` oder `src/constants/`, kommt ohne React, ohne `@/`-Alias und ohne
+  Browser-Globals beim Laden aus und importiert seine Nachbarn relativ mit der Endung `.ts`.
 - Browser-Tests mit Playwright liegen in `../../tests/e2e/` und laufen gegen den lokalen Cluster (`task test:e2e` im
   Repository-Root).
 

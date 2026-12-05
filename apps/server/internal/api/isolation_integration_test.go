@@ -1,0 +1,261 @@
+//go:build integration
+
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api"
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+)
+
+// world is a space with everything an operation can be aimed at.
+type world struct {
+	space      openapi.Space
+	owner      *person
+	member     uuid.UUID
+	invitation uuid.UUID
+	token      string
+}
+
+func (a *app) world(t *testing.T) world {
+	t.Helper()
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, mia, "member")
+	invitation := a.invite(t, ada, acme, "invited@example.com")
+	_, token := a.link(t, ada, acme, nil)
+	current := into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK)
+	return world{space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token}
+}
+
+// bodies are requests the owner of the space could send with success, one for every operation of the
+// description that takes a body. Whoever is refused is refused for who they are, not for what they sent.
+func (w world) bodies() map[string]struct {
+	body   object
+	header map[string]string
+} {
+	type request = struct {
+		body   object
+		header map[string]string
+	}
+	return map[string]request{
+		"updateAccount":    {object{"name": "Somebody"}, ifMatch(`"1"`)},
+		"createSpace":      {object{"name": "Another", "slug": "another"}, nil},
+		"updateSpace":      {object{"name": "Taken over"}, ifMatch(w.space.Etag)},
+		"putSpaceDeletion": {object{"slug": w.space.Slug}, nil},
+		"updateMember":     {object{"role": "admin"}, nil},
+		"createInvitation": {object{"kind": "link"}, nil},
+	}
+}
+
+// path fills the placeholders of a path of the description.
+func (w world) path(pattern string, space, member uuid.UUID) string {
+	return strings.NewReplacer(
+		"{spaceId}", space.String(),
+		"{memberId}", member.String(),
+		"{invitationId}", w.invitation.String(),
+		"{token}", w.token,
+	).Replace(pattern)
+}
+
+// send sends the operation the way the web client does, with or without the marks of a writing request.
+func (a *app) send(t *testing.T, client *http.Client, w world, op api.Operation, space, member uuid.UUID, header map[string]string) answer {
+	t.Helper()
+	path := w.path(op.Path, space, member)
+	if strings.ContainsAny(path, "{}") {
+		t.Fatalf("%s: the path %s has a placeholder this test does not fill", op.ID, op.Path)
+	}
+	all := map[string]string{}
+	for name, value := range header {
+		all[name] = value
+	}
+	var payload *strings.Reader
+	request := w.bodies()[op.ID]
+	for name, value := range request.header {
+		all[name] = value
+	}
+	if request.body == nil {
+		return a.request(t, client, op.Method, path, all, nil)
+	}
+	encoded, err := json.Marshal(request.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload = strings.NewReader(string(encoded))
+	all["Content-Type"] = "application/json"
+	return a.request(t, client, op.Method, path, all, payload)
+}
+
+// fingerprint is everything the database holds about the spaces, their members and invitations, the audit
+// log and the queue: equal before and after means nothing was written.
+func (a *app) fingerprint(t *testing.T) string {
+	t.Helper()
+	if a.owner == nil {
+		a.owner = a.database.Owner(t)
+	}
+	var sum string
+	err := a.owner.QueryRow(context.Background(), `
+		select md5(string_agg(row, '|' order by row)) from (
+			select 'space ' || t::text as row from spaces t
+			union all select 'membership ' || t::text from memberships t
+			union all select 'invitation ' || t::text from invitations t
+			union all select 'audit ' || t::text from audit_events t
+			union all select 'account ' || t::text from accounts t
+			union all select 'job ' || kind || ' ' || args::text from river.river_job
+		) rows`).Scan(&sum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+func withoutRequestID(t *testing.T, body []byte) string {
+	t.Helper()
+	var decoded map[string]any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("body is not JSON: %q", body)
+	}
+	delete(decoded, "requestId")
+	encoded, err := json.Marshal(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
+}
+
+// The rule of AGENTS.md, for every operation the description has: whoever is no active member of a space
+// gets the answer of a space that does not exist, and changes nothing. A new operation under
+// /spaces/{spaceId} is covered the moment it enters the description.
+func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
+	a := newApp(t)
+	w := a.world(t)
+	ada := w.owner
+
+	// Outsiders of every kind, each with a space of their own, so that being somewhere does not help.
+	eve := a.person(t, "eve")
+	a.space(t, eve, "globex")
+	rex, dee, gus := a.person(t, "rex"), a.person(t, "dee"), a.person(t, "gus")
+	rexMember := a.join(t, ada, w.space, rex, "admin").Id
+	deeMember := a.join(t, ada, w.space, dee, "admin").Id
+	a.invite(t, ada, w.space, gus.email)
+	if got := a.call(t, ada, http.MethodDelete, memberPath(w.space, rexMember), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodPatch, memberPath(w.space, deeMember), object{"status": "deactivated"}); got.status != http.StatusOK {
+		t.Fatalf("deactivate: status %d, body %q", got.status, got.body)
+	}
+	// The etag moved with nothing; the outsiders get the current one, the best case for them.
+	w.space = into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(w.space), nil), http.StatusOK)
+	outsiders := []struct {
+		name string
+		who  *person
+		// members are the member ids the outsider aims at: somebody else's and, if they had one, their own.
+		members []uuid.UUID
+	}{
+		{"somebody who never was a member", eve, []uuid.UUID{w.member}},
+		{"somebody who was removed", rex, []uuid.UUID{w.member, rexMember}},
+		{"somebody who is deactivated", dee, []uuid.UUID{w.member, deeMember}},
+		{"somebody who is invited but has not accepted", gus, []uuid.UUID{w.member}},
+	}
+
+	before := a.fingerprint(t)
+	covered := 0
+	for _, op := range api.LoadDescription(t).Operations {
+		if !strings.Contains(op.Path, "{spaceId}") {
+			continue
+		}
+		covered++
+		header := map[string]string{}
+		if op.Method != http.MethodGet {
+			header = a.writing()
+		}
+		// What a space that does not exist answers; an outsider must not be able to tell the difference.
+		nowhere := a.send(t, ada.client, w, op, uuid.New(), w.member, header)
+		if !nowhere.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s on a space that does not exist: status %d, body %q", op.ID, nowhere.status, nowhere.body)
+			continue
+		}
+		for _, outsider := range outsiders {
+			for _, member := range outsider.members {
+				got := a.send(t, outsider.who.client, w, op, w.space.Id, member, header)
+				if !got.failed(t, http.StatusNotFound, "not_found") {
+					t.Errorf("%s by %s: status %d, body %q, want 404 not_found", op.ID, outsider.name, got.status, got.body)
+					continue
+				}
+				if withoutRequestID(t, got.body) != withoutRequestID(t, nowhere.body) {
+					t.Errorf("%s by %s answers %q, a space that does not exist answers %q", op.ID, outsider.name, got.body, nowhere.body)
+				}
+			}
+		}
+	}
+	if covered < 13 {
+		t.Errorf("only %d operations are bound to a space; the description lost some or the test does not find them", covered)
+	}
+	if after := a.fingerprint(t); after != before {
+		t.Error("requests of outsiders changed something in the database")
+	}
+	// The owner can do with the same requests what the outsiders could not.
+	renamed := a.send(t, ada.client, w, api.Operation{ID: "updateSpace", Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}"}, w.space.Id, w.member, a.writing())
+	if renamed.status != http.StatusOK {
+		t.Errorf("the request the outsiders sent, sent by the owner: status %d, body %q", renamed.status, renamed.body)
+	}
+}
+
+// Every operation except the open ones needs a session, and every writing one the header and the origin
+// of the web client (docs/spezifikation.md 5.3), whatever else it checks.
+func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing.T) {
+	a := newApp(t)
+	w := a.world(t)
+	anonymous := a.browser(t)
+	operations := api.LoadDescription(t).Operations
+	before := a.fingerprint(t)
+
+	for _, op := range operations {
+		got := a.send(t, anonymous, w, op, w.space.Id, w.member, a.writing())
+		if op.Public {
+			if got.status != http.StatusOK {
+				t.Errorf("%s is open, but answers without a session with status %d", op.ID, got.status)
+			}
+			continue
+		}
+		if !got.failed(t, http.StatusUnauthorized, "unauthenticated") {
+			t.Errorf("%s without a session: status %d, body %q", op.ID, got.status, got.body)
+		}
+	}
+
+	rejected := map[string]map[string]string{
+		"nothing":        {},
+		"header only":    {"X-Nacho-Csrf": "1"},
+		"origin only":    {"Origin": a.origin},
+		"foreign origin": {"X-Nacho-Csrf": "1", "Origin": "https://evil.example"},
+	}
+	writing := 0
+	for _, op := range operations {
+		if op.Method == http.MethodGet {
+			continue
+		}
+		writing++
+		for name, header := range rejected {
+			got := a.send(t, w.owner.client, w, op, w.space.Id, w.member, header)
+			if !got.failed(t, http.StatusForbidden, "origin_rejected") {
+				t.Errorf("%s with %s: status %d, body %q", op.ID, name, got.status, got.body)
+			}
+		}
+	}
+	if writing < 10 {
+		t.Errorf("only %d writing operations; the description lost some or the test does not find them", writing)
+	}
+	if after := a.fingerprint(t); after != before {
+		t.Error("rejected requests changed something in the database")
+	}
+	if got := a.call(t, w.owner, http.MethodGet, "/api/v1/account", nil); got.status != http.StatusOK {
+		t.Errorf("rejected requests ended the session: status %d", got.status)
+	}
+}

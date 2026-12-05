@@ -4,9 +4,15 @@ import { ERROR_CODES } from "../../src/lib/api/error-codes.ts";
 import {
   ApiError,
   CLIENT_ERROR_CODES,
+  clientError,
   describeError,
   ERROR_POLICIES,
+  errorCode,
+  errorMessage,
+  FIELD_ERROR_CODES,
+  fieldErrorCode,
   hasErrorCode,
+  hasOtherFieldErrors,
   isRetryable,
   toApiError,
 } from "../../src/lib/api/errors.ts";
@@ -64,4 +70,38 @@ test("ein fremder Fehler ist nie wiederholbar und bekommt den Titel von unknown"
   assert.equal(description.title, "Titel unknown");
   assert.equal(description.retryable, false);
   assert.equal(isRetryable(new TypeError("boom")), false);
+});
+
+function invalid(fields) {
+  return new ApiError({ code: "invalid_request", message: "x", status: 400, requestId: "r", fields });
+}
+
+test("der Fehler zu einem Feld kommt aus fields; ein unbekannter Code gilt als invalid", () => {
+  const error = invalid([
+    { field: "slug", code: "reserved" },
+    { field: "name", code: "brandneu" },
+  ]);
+  assert.equal(fieldErrorCode(error, "slug"), "reserved");
+  assert.equal(fieldErrorCode(error, "name"), "invalid");
+  assert.equal(fieldErrorCode(error, "icon"), null);
+  assert.equal(fieldErrorCode(new TypeError("boom"), "slug"), null);
+  for (const code of FIELD_ERROR_CODES) {
+    assert.equal(fieldErrorCode(invalid([{ field: "f", code }]), "f"), code);
+  }
+});
+
+test("nennt der Server ein Feld, das das Formular nicht zeigt, gehört der Fehler über das Formular", () => {
+  const error = invalid([{ field: "slug", code: "invalid" }]);
+  assert.equal(hasOtherFieldErrors(error, ["name", "slug"]), false);
+  assert.equal(hasOtherFieldErrors(error, ["name"]), true);
+  assert.equal(hasOtherFieldErrors(invalid([]), ["name"]), false);
+  assert.equal(hasOtherFieldErrors(new TypeError("boom"), []), false);
+});
+
+test("Code und Text eines Fehlers für Stellen mit einer Zeile", () => {
+  const titles = Object.fromEntries(Object.keys(ERROR_POLICIES).map((code) => [code, `Titel ${code}`]));
+  assert.equal(errorCode(clientError("network", "x")), "network");
+  assert.equal(errorCode("irgendwas"), "unknown");
+  assert.equal(errorMessage(invalid([]), titles), "Titel invalid_request");
+  assert.equal(errorMessage(new TypeError("boom"), titles), "Titel unknown");
 });

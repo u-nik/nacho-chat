@@ -1,0 +1,176 @@
+// Package tenant is the one place that decides in which space a piece of work happens. Every access to
+// tenant data runs in a transaction opened here: it tells PostgreSQL who acts and in which space, and the
+// row-level security rules of the schema compare against that. A query that forgets its filter therefore
+// returns nothing instead of rows of another space (docs/spezifikation.md 5.5).
+package tenant
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+)
+
+// Scope is a transaction bound to one space.
+type Scope struct {
+	Tx      pgx.Tx
+	Queries *dbgen.Queries
+	// Member is who acts. It is the zero value when the system acts (InSpaceAsSystem).
+	Member authz.Member
+	Space  dbgen.Space
+}
+
+// Settings returns what the space allows its plain members.
+func (s *Scope) Settings() authz.Settings {
+	return authz.Settings{
+		MembersMayInvite:         s.Space.MembersMayInvite,
+		MembersMayCreateChannels: s.Space.MembersMayCreateChannels,
+		MembersMayMentionChannel: s.Space.MembersMayMentionChannel,
+	}
+}
+
+type Tenants struct {
+	pool *pgxpool.Pool
+}
+
+func New(pool *pgxpool.Pool) *Tenants {
+	return &Tenants{pool: pool}
+}
+
+func (t *Tenants) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	tx, err := t.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
+}
+
+// The settings end with the transaction (third argument), so a connection goes back to the pool without them.
+func setAccount(ctx context.Context, tx pgx.Tx, accountID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "select set_config('nacho.account_id', $1, true)", accountID.String()); err != nil {
+		return fmt.Errorf("bind transaction to account: %w", err)
+	}
+	return nil
+}
+
+func setSpace(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "select set_config('nacho.space_id', $1, true)", spaceID.String()); err != nil {
+		return fmt.Errorf("bind transaction to space: %w", err)
+	}
+	return nil
+}
+
+// AsAccount runs fn in a transaction that knows who acts, but no space: for what an account sees across
+// spaces (its memberships, invitations addressed to it) and for the steps that lead into a space (Enter).
+func (t *Tenants) AsAccount(ctx context.Context, accountID uuid.UUID, fn func(tx pgx.Tx, queries *dbgen.Queries) error) error {
+	return t.inTx(ctx, func(tx pgx.Tx) error {
+		if err := setAccount(ctx, tx, accountID); err != nil {
+			return err
+		}
+		return fn(tx, dbgen.New(tx))
+	})
+}
+
+// Enter binds a transaction of AsAccount to a space the account is about to join or has just created.
+// Everything else goes through InSpace, which checks the membership first.
+func Enter(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	return setSpace(ctx, tx, spaceID)
+}
+
+// PresentInvitationToken lets the transaction see the invitation with this token and the space it leads to.
+func PresentInvitationToken(ctx context.Context, tx pgx.Tx, tokenHash []byte) error {
+	if _, err := tx.Exec(ctx, "select set_config('nacho.invitation_token', encode($1, 'hex'), true)", tokenHash); err != nil {
+		return fmt.Errorf("present invitation token: %w", err)
+	}
+	return nil
+}
+
+// Access says which spaces InSpace lets a member into.
+type Access int
+
+const (
+	// Live is the normal case: the space exists and is not deleted.
+	Live Access = iota
+	// IncludingDeleted also admits owners of a space that is deleted but can still be restored. Nothing but
+	// looking at the deletion and taking it back uses this.
+	IncludingDeleted
+)
+
+// InSpace runs fn in a transaction bound to the space, after it has made sure that the account is an
+// active member. Whoever is not gets the same answer as for a space that does not exist: nothing reveals
+// that the space is there. This is the central check for access to a space (docs/spezifikation.md 5.3).
+func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, access Access, fn func(scope *Scope) error) error {
+	return t.inTx(ctx, func(tx pgx.Tx) error {
+		if err := setAccount(ctx, tx, accountID); err != nil {
+			return err
+		}
+		if err := setSpace(ctx, tx, spaceID); err != nil {
+			return err
+		}
+		queries := dbgen.New(tx)
+		membership, err := queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: spaceID, AccountID: &accountID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("check membership: %w", err)
+		}
+		space, err := queries.GetSpace(ctx, spaceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("load space: %w", err)
+		}
+		member := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: accountID, Role: authz.Role(membership.Role)}
+		if space.DeletedAt != nil && (access != IncludingDeleted || member.Role != authz.RoleOwner) {
+			return apierror.NotFound()
+		}
+		return fn(&Scope{Tx: tx, Queries: queries, Member: member, Space: space})
+	})
+}
+
+// ErrSpaceGone means the space a job was queued for no longer exists.
+var ErrSpaceGone = errors.New("tenant: space does not exist")
+
+// InSpaceAsSystem runs fn bound to the space without a member: for jobs, which act on behalf of the system.
+// A deleted space is included; the job decides what that means for it.
+func (t *Tenants) InSpaceAsSystem(ctx context.Context, spaceID uuid.UUID, fn func(scope *Scope) error) error {
+	return t.inTx(ctx, func(tx pgx.Tx) error {
+		if err := setSpace(ctx, tx, spaceID); err != nil {
+			return err
+		}
+		queries := dbgen.New(tx)
+		space, err := queries.GetSpace(ctx, spaceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSpaceGone
+		}
+		if err != nil {
+			return fmt.Errorf("load space: %w", err)
+		}
+		return fn(&Scope{Tx: tx, Queries: queries, Space: space})
+	})
+}
+
+// Unbound runs fn in a transaction that is bound to nothing. On its own it sees no tenant data at all; it
+// is for the few questions across spaces that the schema answers through functions of their own, and for
+// looking at an invitation whose token somebody presents before signing in (PresentInvitationToken).
+func (t *Tenants) Unbound(ctx context.Context, fn func(tx pgx.Tx, queries *dbgen.Queries) error) error {
+	return t.inTx(ctx, func(tx pgx.Tx) error {
+		return fn(tx, dbgen.New(tx))
+	})
+}

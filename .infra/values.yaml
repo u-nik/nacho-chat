@@ -89,19 +89,47 @@ keycloak:
   session:
     idleSeconds: 2592000
     maxSeconds: 7776000
-  smtp:
-    host: ""
-    port: 587
-    from: nacho@nacho.example
-    starttls: true
-    # Mit Anmeldung liest keycloak-config-cli Benutzer und Passwort aus dem Secret secrets.smtp.
-    auth: true
+  # Captcha der Registrierung: ALTCHA, im Browser gelöste Rechenaufgabe ohne Dienst von Dritten
+  # (docs/spezifikation.md 5.3). Der Schlüssel, mit dem Keycloak die Aufgaben signiert, steht im Secret
+  # secrets.captcha.
+  captcha:
+    enabled: true
+    # Aufwand je Aufgabe (Runden PBKDF2). Mehr kostet Bots mehr und Menschen mit alten Geräten Wartezeit.
+    complexity: 100000
+    # So lange gilt eine Aufgabe, in Sekunden. Kurz halten: Eine gelöste Aufgabe merkt sich nur der Pod, der
+    # sie geprüft hat.
+    expireSeconds: 900
+  # Anmeldung über Google und Microsoft. Abgeschaltet erscheint der Knopf nicht. Die Client-Secrets stehen
+  # im Secret secrets.identityProviders.
+  identityProviders:
+    google:
+      enabled: false
+      clientId: ""
+    microsoft:
+      enabled: false
+      clientId: ""
+      # Leer: Konten aller Organisationen und private Konten. Sonst die ID eines Mandanten in Entra ID,
+      # `organizations` (nur Organisationen) oder `consumers` (nur private Konten).
+      tenant: ""
   database:
     # Nur bei postgres.enabled=false.
     url: ""
   resources:
     requests: { cpu: 250m, memory: 768Mi }
     limits: { memory: 1536Mi }
+
+# Der SMTP-Server, über den Keycloak (Anmeldung, Passwort) und die Rolle worker (Einladungen, Hinweise an
+# Owner) E-Mails senden.
+smtp:
+  host: ""
+  port: 587
+  from: nacho@nacho.example
+  fromName: Nacho
+  # starttls, tls oder none. `none` gibt es nur für das lokale Postfach: Ohne TLS geht kein Passwort über
+  # die Leitung, deshalb verträgt es sich nicht mit `auth`.
+  security: starttls
+  # Mit Anmeldung lesen keycloak-config-cli und worker Benutzer und Passwort aus dem Secret secrets.smtp.
+  auth: true
 
 # Objektspeicher für Dateien (RustFS, S3-Schnittstelle). Die Anwendung nutzt ihn ab M4.
 objectStore:
@@ -139,7 +167,9 @@ mailpit:
 #                  Chart die Rollen unter diesen Namen anlegt.
 #   keycloakAdmin: username, password
 #   objectStore:   accessKey, secretKey
-#   smtp:          username, password
+#   smtp:          username, password (nur mit smtp.auth)
+#   captcha:       hmacKey, eine lange zufällige Zeichenkette (nur mit keycloak.captcha.enabled)
+#   identityProviders: googleClientSecret, microsoftClientSecret (je nur, wenn der Anbieter eingeschaltet ist)
 secrets:
   app: nacho-app
   dbApp: nacho-db-app
@@ -148,6 +178,8 @@ secrets:
   keycloakAdmin: nacho-keycloak-admin
   objectStore: nacho-object-store
   smtp: nacho-smtp
+  captcha: nacho-captcha
+  identityProviders: nacho-identity-providers
 
 # Nur lokal: legt die Secrets oben aus festen Entwicklungswerten an (dev/values.local.yaml).
 devSecrets:

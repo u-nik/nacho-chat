@@ -1,0 +1,407 @@
+//go:build integration
+
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
+	"github.com/u-nik/nacho-chat/apps/server/internal/api"
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
+)
+
+// app is the role api as cmd/nacho wires it, with a stand-in for Keycloak. Tests that follow a change all
+// the way to an e-mail also start the role worker (startWorker), with an outbox instead of a mail server.
+type app struct {
+	origin   string
+	idp      *authtest.IdentityProvider
+	database *testenv.DB
+	server   *httptest.Server
+	// internal serves what api offers on its internal port.
+	internal http.Handler
+	outbox   *mailtest.Outbox
+	box      *secret.Box
+	public   *urls.Public
+	owner    *pgx.Conn
+}
+
+func newApp(t *testing.T) *app {
+	t.Helper()
+	database := testenv.Database(t)
+	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
+
+	// The public origin is only known once the server listens; the session cookie needs HTTPS.
+	var handler http.Handler
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r)
+	}))
+	server.StartTLS()
+	t.Cleanup(server.Close)
+
+	base, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := urls.New(base)
+	box, err := secret.NewBox([][]byte{bytes.Repeat([]byte{4}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := worker.NewInserter(database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := auth.NewManager(database.Pool, idp, box, testenv.NATS(t), jobs)
+	spaceService := spaces.NewService(tenant.New(database.Pool), jobs, box, public)
+	signIn := auth.NewHandlers(sessions, idp, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
+		address, ok, err := spaceService.AddressOf(ctx, token)
+		return address.Email, address.Registered, ok, err
+	})
+	mux := http.NewServeMux()
+	signIn.Register(mux)
+	api.Register(mux, sessions, public, accounts.NewService(database.Pool), spaceService)
+	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
+	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
+	handler = httpx.Wrap(mux, metrics, onPanic)
+
+	internal := http.NewServeMux()
+	internal.Handle("POST "+auth.BackchannelLogoutPath, httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic))
+	return &app{
+		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
+		outbox: &mailtest.Outbox{}, box: box, public: public,
+	}
+}
+
+// startWorker runs the role worker until the test ends. Jobs the API has queued are worked from then on.
+func (a *app) startWorker(t *testing.T) {
+	t.Helper()
+	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
+		IdentityProvider: a.idp, Box: a.box, Public: a.public, Mail: a.outbox,
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan error, 1)
+	go func() { stopped <- worker.Run(ctx, client) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-stopped:
+			if err != nil {
+				t.Errorf("worker: %v", err)
+			}
+		case <-time.After(40 * time.Second):
+			t.Error("the worker did not stop")
+		}
+	})
+}
+
+// sql runs a statement as the owner of the tables, past the rules that bind the application: to put a
+// state in place that would take days to come about, or to look at what a request left behind.
+func (a *app) sql(t *testing.T, statement string, args ...any) {
+	t.Helper()
+	if a.owner == nil {
+		a.owner = a.database.Owner(t)
+	}
+	if _, err := a.owner.Exec(context.Background(), statement, args...); err != nil {
+		t.Fatalf("%s: %v", statement, err)
+	}
+}
+
+func (a *app) count(t *testing.T, statement string, args ...any) (n int) {
+	t.Helper()
+	if a.owner == nil {
+		a.owner = a.database.Owner(t)
+	}
+	if err := a.owner.QueryRow(context.Background(), statement, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", statement, err)
+	}
+	return n
+}
+
+// eventually waits for something another goroutine brings about, such as a worked job.
+func eventually(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// mails waits until n e-mails to address have gone out and returns them.
+func (a *app) mails(t *testing.T, address string, n int) []mail.Message {
+	t.Helper()
+	eventually(t, "e-mail to "+address, func() bool { return len(a.outbox.To(address)) >= n })
+	messages := a.outbox.To(address)
+	if len(messages) != n {
+		t.Fatalf("%d e-mails to %s, want %d", len(messages), address, n)
+	}
+	return messages
+}
+
+var invitationLink = regexp.MustCompile(`https://\S+/invitations/([A-Za-z0-9_-]{43})`)
+
+// tokenIn returns the token of the invitation link in an e-mail.
+func (a *app) tokenIn(t *testing.T, message mail.Message) string {
+	t.Helper()
+	match := invitationLink.FindStringSubmatch(message.Body)
+	if match == nil || !strings.HasPrefix(match[0], a.origin+"/invitations/") {
+		t.Fatalf("e-mail carries no invitation link of this application:\n%s", message.Body)
+	}
+	return match[1]
+}
+
+// browser returns a client that keeps cookies like a browser and shows redirects instead of following.
+func (a *app) browser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The server hands out one client; every browser needs its own cookies and shares only the transport,
+	// which trusts the certificate of the test server.
+	return &http.Client{
+		Transport:     a.server.Client().Transport,
+		Jar:           jar,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+type answer struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+func (a answer) errorCode(t *testing.T) string {
+	t.Helper()
+	var body struct {
+		Code      string `json:"code"`
+		Error     string `json:"error"`
+		RequestID string `json:"requestId"`
+	}
+	if err := json.Unmarshal(a.body, &body); err != nil {
+		t.Fatalf("error response is not JSON: %q", a.body)
+	}
+	if body.Error == "" || body.RequestID == "" || body.RequestID != a.header.Get("X-Request-Id") {
+		t.Errorf("error response %q lacks a message or the request id of the header", a.body)
+	}
+	return body.Code
+}
+
+// fields returns the field errors of an invalid_request as "field: code".
+func (a answer) fields(t *testing.T) []string {
+	t.Helper()
+	var body struct {
+		Fields []struct{ Field, Code string } `json:"fields"`
+	}
+	if err := json.Unmarshal(a.body, &body); err != nil {
+		t.Fatalf("error response is not JSON: %q", a.body)
+	}
+	var fields []string
+	for _, field := range body.Fields {
+		fields = append(fields, field.Field+": "+field.Code)
+	}
+	return fields
+}
+
+// failed reports whether the answer is the error with this status and code.
+func (a answer) failed(t *testing.T, status int, code string) bool {
+	t.Helper()
+	return a.status == status && a.errorCode(t) == code
+}
+
+func (a *app) request(t *testing.T, client *http.Client, method, path string, header map[string]string, body io.Reader) answer {
+	t.Helper()
+	request, err := http.NewRequestWithContext(context.Background(), method, a.origin+path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range header {
+		request.Header.Set(name, value)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	payload, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return answer{status: response.StatusCode, header: response.Header, body: payload}
+}
+
+func (a *app) do(t *testing.T, client *http.Client, method, path string, header map[string]string) answer {
+	t.Helper()
+	return a.request(t, client, method, path, header, nil)
+}
+
+// signIn takes the browser through /auth/login and the answer of the identity provider.
+func (a *app) signIn(t *testing.T, client *http.Client, subject, email string) answer {
+	t.Helper()
+	return a.signInWith(t, client, authtest.Tokens(subject, email, "refresh-"+subject))
+}
+
+func (a *app) signInWith(t *testing.T, client *http.Client, tokens auth.Tokens) answer {
+	t.Helper()
+	code := "code-" + tokens.Subject + "-" + tokens.RefreshToken
+	a.idp.AddCode(code, tokens)
+	if started := a.do(t, client, http.MethodGet, "/auth/login", nil); started.status != http.StatusSeeOther {
+		t.Fatalf("/auth/login: status %d", started.status)
+	}
+	finished := a.do(t, client, http.MethodGet, "/auth/callback?code="+url.QueryEscape(code)+"&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
+	if finished.status != http.StatusSeeOther || finished.header.Get("Location") != "/" {
+		t.Fatalf("/auth/callback: status %d, Location %q", finished.status, finished.header.Get("Location"))
+	}
+	return finished
+}
+
+func (a *app) writing() map[string]string {
+	return map[string]string{"X-Nacho-Csrf": "1", "Origin": a.origin}
+}
+
+func (a *app) sessionCount(t *testing.T) (n int) {
+	t.Helper()
+	if err := a.database.Pool.QueryRow(context.Background(), "select count(*) from sessions").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// person is somebody with an account and a browser that is signed in.
+type person struct {
+	name   string
+	email  string
+	client *http.Client
+	id     uuid.UUID
+}
+
+// person signs somebody in whose account carries name, with the address <name>@example.com.
+func (a *app) person(t *testing.T, name string) *person {
+	t.Helper()
+	p := &person{name: name, email: name + "@example.com", client: a.browser(t)}
+	tokens := authtest.Tokens("kc-"+name, p.email, "refresh-"+name)
+	tokens.Name = strings.ToUpper(name[:1]) + name[1:]
+	a.signInWith(t, p.client, tokens)
+	p.id = into[openapi.Account](t, a.call(t, p, http.MethodGet, "/api/v1/account", nil), http.StatusOK).Id
+	return p
+}
+
+// call sends a request of the web client: a JSON body if there is one, and on writing requests the
+// header and origin the server demands. extra adds headers such as If-Match.
+func (a *app) call(t *testing.T, who *person, method, path string, body any, extra ...map[string]string) answer {
+	t.Helper()
+	header := map[string]string{}
+	if method != http.MethodGet {
+		header = a.writing()
+	}
+	var payload io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload = bytes.NewReader(encoded)
+		header["Content-Type"] = "application/json"
+	}
+	for _, more := range extra {
+		for name, value := range more {
+			header[name] = value
+		}
+	}
+	return a.request(t, who.client, method, path, header, payload)
+}
+
+// into decodes the body of an answer that must have the given status.
+func into[T any](t *testing.T, got answer, status int) T {
+	t.Helper()
+	var value T
+	if got.status != status {
+		t.Fatalf("status %d, want %d; body %q", got.status, status, got.body)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(got.body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		t.Fatalf("body %q does not fit %T: %v", got.body, value, err)
+	}
+	return value
+}
+
+func ifMatch(etag string) map[string]string {
+	return map[string]string{"If-Match": etag}
+}
+
+type object = map[string]any
+
+func spacePath(space openapi.Space, rest ...string) string {
+	return "/api/v1/spaces/" + space.Id.String() + strings.Join(rest, "")
+}
+
+// space creates a space owned by who.
+func (a *app) space(t *testing.T, who *person, slug string) openapi.Space {
+	t.Helper()
+	created := a.call(t, who, http.MethodPost, "/api/v1/spaces", object{"name": strings.ToUpper(slug[:1]) + slug[1:], "slug": slug})
+	return into[openapi.Space](t, created, http.StatusCreated)
+}
+
+// link creates an invitation link for the space and returns its token.
+func (a *app) link(t *testing.T, who *person, space openapi.Space, body object) (openapi.Invitation, string) {
+	t.Helper()
+	if body == nil {
+		body = object{}
+	}
+	body["kind"] = "link"
+	invitation := into[openapi.Invitation](t, a.call(t, who, http.MethodPost, spacePath(space, "/invitations"), body), http.StatusCreated)
+	if invitation.Url == nil || !strings.HasPrefix(*invitation.Url, a.origin+"/invitations/") {
+		t.Fatalf("link invitation carries the address %v", invitation.Url)
+	}
+	return invitation, strings.TrimPrefix(*invitation.Url, a.origin+"/invitations/")
+}
+
+// join makes who a member of the space through a fresh link of inviter, with the given role. The link is
+// for this one use, so that it leaves no open invitation behind.
+func (a *app) join(t *testing.T, inviter *person, space openapi.Space, who *person, role string) openapi.Member {
+	t.Helper()
+	_, token := a.link(t, inviter, space, object{"maxUses": 1})
+	accepted := into[openapi.InvitationAcceptance](t, a.call(t, who, http.MethodPut, "/api/v1/invitations/"+token+"/acceptance", nil), http.StatusCreated)
+	if role == "member" {
+		return accepted.Member
+	}
+	updated := a.call(t, inviter, http.MethodPatch, spacePath(space, "/members/", accepted.Member.Id.String()), object{"role": role})
+	return into[openapi.Member](t, updated, http.StatusOK)
+}
+
+func authTokens(subject, email string) auth.Tokens {
+	return authtest.Tokens(subject, email, "refresh-"+subject)
+}

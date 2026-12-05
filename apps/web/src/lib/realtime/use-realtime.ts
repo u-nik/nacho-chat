@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
 import { accountQueries } from "@/lib/queries/account";
+import { forgetSession } from "@/lib/queries/session";
 import { connectRealtime } from "./connection";
 import { useRealtimeStore } from "./store";
 
@@ -18,8 +19,8 @@ export function useRealtime(): void {
 
   useEffect(() => {
     const sessionEnded = () => {
-      queryClient.clear();
-      void navigate({ to: "/signed-out" });
+      forgetSession(queryClient);
+      void navigate({ to: "/signed-out", ignoreBlocker: true });
     };
 
     return connectRealtime(SOCKET_PATH, {

@@ -38,6 +38,48 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /**
+         * Profil ändern
+         * @description Ändert die angegebenen Felder des Profils. Die E-Mail-Adresse ändert die Person bei Keycloak.
+         */
+        patch: operations["updateAccount"];
+        trace?: never;
+    };
+    "/api/v1/account/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Offene Einladungen an die eigene E-Mail-Adresse */
+        get: operations["listAccountInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/invitations/{invitationId}/acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Einladung an die eigene Adresse annehmen
+         * @description Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
+         *     bestehende Mitgliedschaft.
+         */
+        put: operations["acceptAccountInvitation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -62,6 +104,268 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Die Spaces des Accounts
+         * @description Alle Spaces, in denen der Account aktives Mitglied ist, nach Namen sortiert. Die Liste ist durch die
+         *     Höchstzahl an Mitgliedschaften je Account begrenzt und hat deshalb keine Seiten. Ein gelöschter Space
+         *     erscheint nur noch bei seinen Ownern, mit `deletion`.
+         */
+        get: operations["listSpaces"];
+        put?: never;
+        /**
+         * Space anlegen
+         * @description Legt einen Space an; der Account wird sein erster Owner.
+         */
+        post: operations["createSpace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /** Ein Space mit seinen Einstellungen */
+        get: operations["getSpace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Name, Icon und Einstellungen ändern
+         * @description Owner und Admins. Der Slug steht nach dem Anlegen fest.
+         */
+        patch: operations["updateSpace"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Die laufende Löschung eines Space
+         * @description Nur Owner. `not_found`, solange der Space nicht gelöscht ist.
+         */
+        get: operations["getSpaceDeletion"];
+        /**
+         * Space löschen
+         * @description Nur Owner. Der Space ist danach für niemanden mehr nutzbar; 30 Tage lang kann jeder Owner die
+         *     Löschung zurücknehmen, danach wird er endgültig entfernt. Der Slug im Body bestätigt, dass dieser
+         *     Space gemeint ist. Alle Owner erfahren es per E-Mail.
+         */
+        put: operations["putSpaceDeletion"];
+        post?: never;
+        /**
+         * Löschung zurücknehmen
+         * @description Nur Owner, innerhalb der Frist. Der Space ist danach wieder für alle Mitglieder da.
+         */
+        delete: operations["deleteSpaceDeletion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Mitglieder eines Space
+         * @description Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht.
+         */
+        get: operations["listMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/members/{memberId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Ein Mitglied
+         * @description Liefert auch entfernte Mitglieder, damit ihre Nachrichten einen Verfasser behalten.
+         */
+        get: operations["getMember"];
+        put?: never;
+        post?: never;
+        /**
+         * Mitglied entfernen oder Space verlassen
+         * @description Mit der eigenen Mitglieds-ID verlässt die Person den Space; andere entfernen Owner und Admins nach
+         *     der Tabelle der Rechte. Der letzte Owner kann nicht gehen (`last_owner`).
+         */
+        delete: operations["deleteMember"];
+        options?: never;
+        head?: never;
+        /**
+         * Rolle, Status oder Anzeigename ändern
+         * @description `role` und `status` ändern Owner und Admins nach der Tabelle der Rechte: Admins nicht bei Ownern,
+         *     und nur Owner ernennen Owner oder stufen sie herab. `displayName` ändert nur das Mitglied selbst,
+         *     den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
+         *     das Recht dazu, auch wenn der Wert gleich bleibt. Der letzte Owner lässt sich weder herabstufen
+         *     noch deaktivieren (`last_owner`). Entfernte Mitglieder lassen sich nicht ändern (`not_found`).
+         *     `limit_reached`: Das Mitglied soll reaktiviert werden, ist aber schon in so vielen Spaces, wie ein
+         *     Account sein darf.
+         */
+        patch: operations["updateMember"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Offene Einladungen eines Space
+         * @description Wer einladen darf. Angenommene, zurückgezogene und abgelaufene erscheinen nicht.
+         */
+        get: operations["listInvitations"];
+        put?: never;
+        /**
+         * Einladen
+         * @description `kind: email` schickt einen einmal gültigen Link an die Adresse, 7 Tage gültig und an sie gebunden.
+         *     Gibt es für die Adresse schon eine offene Einladung, wird sie erneuert und erneut verschickt.
+         *     `kind: link` erzeugt einen mehrfach nutzbaren Link; seine Adresse steht nur in dieser Antwort.
+         */
+        post: operations["createInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        /** Eine offene Einladung */
+        get: operations["getSpaceInvitation"];
+        put?: never;
+        post?: never;
+        /** Einladung zurückziehen */
+        delete: operations["deleteInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Einladung erneut senden
+         * @description Nur für Einladungen per E-Mail. Die Einladung bekommt einen neuen Link und eine neue Frist; der
+         *     alte Link gilt nicht mehr.
+         */
+        post: operations["createInvitationDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Das Token aus dem Einladungslink. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Die Einladung hinter einem Link
+         * @description Zeigt, wohin ein Einladungslink führt, bevor ihn jemand annimmt. `invitation_gone`: abgelaufen,
+         *     zurückgezogen oder aufgebraucht. `invitation_not_for_you`: an eine andere E-Mail-Adresse gebunden.
+         */
+        get: operations["getInvitation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{token}/acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Das Token aus dem Einladungslink. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Einladung über ihren Link annehmen
+         * @description Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
+         *     bestehende Mitgliedschaft; die Einladung zählt dann nicht als genutzt.
+         */
+        put: operations["acceptInvitation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -73,10 +377,190 @@ export interface components {
         Account: {
             /** Format: uuid */
             id: string;
+            etag: components["schemas"]["ETag"];
             /** @description Kopie der bei Keycloak bestätigten E-Mail-Adresse. */
             email: string;
+            /** @description Leer, bis die Person ihn beim ersten Login angegeben hat. */
+            name: string;
+            locale: components["schemas"]["Locale"];
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
+         *     Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
+         */
+        ETag: string;
+        /**
+         * @description Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+         * @enum {string}
+         */
+        Locale: "auto" | "de" | "en";
+        AccountUpdate: {
+            name?: string;
+            locale?: components["schemas"]["Locale"];
+        };
+        /** @enum {string} */
+        Role: "owner" | "admin" | "member";
+        SpaceSettings: {
+            /** @description Auch Mitglieder ohne Admin-Rolle dürfen einladen. */
+            membersMayInvite: boolean;
+            membersMayCreateChannels: boolean;
+            /** @description Auch Mitglieder ohne Admin-Rolle dürfen `@channel` und `@here` verwenden. */
+            membersMayMentionChannel: boolean;
+            /** @description Abgeschaltet lassen sich Einladungslinks weder anlegen noch annehmen. */
+            invitationLinksEnabled: boolean;
+        };
+        SpaceSettingsUpdate: {
+            membersMayInvite?: boolean;
+            membersMayCreateChannels?: boolean;
+            membersMayMentionChannel?: boolean;
+            invitationLinksEnabled?: boolean;
+        };
+        /** @description Die eigene Mitgliedschaft im Space. */
+        SpaceMembership: {
+            /** Format: uuid */
+            memberId: string;
+            role: components["schemas"]["Role"];
+        };
+        SpaceDeletion: {
+            /** Format: date-time */
+            deletedAt: string;
+            /**
+             * Format: date-time
+             * @description Ab dann ist der Space endgültig entfernt.
+             */
+            purgeAt: string;
+        };
+        SpaceDeletionRequest: {
+            /** @description Der Slug des Space, als Bestätigung. */
+            slug: string;
+        };
+        Space: {
+            /** Format: uuid */
+            id: string;
+            etag: components["schemas"]["ETag"];
+            /** @description Teil der Adresse des Space; ein DNS-Name. */
+            slug: string;
+            name: string;
+            /** @description Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. */
+            icon: string;
+            settings: components["schemas"]["SpaceSettings"];
+            membership: components["schemas"]["SpaceMembership"];
+            /** @description Gesetzt, solange der Space gelöscht und noch wiederherstellbar ist. */
+            deletion?: components["schemas"]["SpaceDeletion"] | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SpaceList: {
+            items: components["schemas"]["Space"][];
+        };
+        SpaceCreate: {
+            name: string;
+            /** @description Kleinbuchstaben, Ziffern und Bindestrich; kein reservierter Name. */
+            slug: string;
+            icon?: string;
+        };
+        SpaceUpdate: {
+            name?: string;
+            icon?: string;
+            settings?: components["schemas"]["SpaceSettingsUpdate"];
+        };
+        /** @enum {string} */
+        MemberStatus: "active" | "deactivated" | "removed";
+        Member: {
+            /** Format: uuid */
+            id: string;
+            role: components["schemas"]["Role"];
+            status: components["schemas"]["MemberStatus"];
+            /**
+             * @description Der Name, unter dem das Mitglied im Space auftritt: `displayName`, sonst der Name des Accounts.
+             *     Leer bei einem gelöschten Account.
+             */
+            name: string;
+            /** @description Der für diesen Space gewählte Anzeigename; leer, wenn der Name des Accounts gilt. */
+            displayName: string;
+            /** @description Nur für Owner und Admins und beim eigenen Eintrag gesetzt. */
+            email?: string | null;
+            /** Format: date-time */
+            joinedAt: string;
+        };
+        MemberList: {
+            items: components["schemas"]["Member"][];
+            nextCursor: string | null;
+        };
+        MemberUpdate: {
+            role?: components["schemas"]["Role"];
+            /** @enum {string} */
+            status?: "active" | "deactivated";
+            /** @description Leer setzt auf den Namen des Accounts zurück. */
+            displayName?: string;
+        };
+        /** @enum {string} */
+        InvitationKind: "email" | "link";
+        Invitation: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["InvitationKind"];
+            /** @description Die eingeladene Adresse bei `kind: email`. */
+            email?: string | null;
+            /**
+             * Format: uuid
+             * @description Mitglieds-ID der einladenden Person.
+             */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description Obergrenze eines Einladungslinks; ohne Wert unbegrenzt. */
+            maxUses?: number | null;
+            uses: number;
+            /** @description Der Einladungslink; nur in der Antwort auf das Anlegen eines Links gesetzt. */
+            url?: string | null;
+        };
+        InvitationList: {
+            items: components["schemas"]["Invitation"][];
+            nextCursor: string | null;
+        };
+        InvitationCreate: {
+            kind: components["schemas"]["InvitationKind"];
+            /** @description Pflicht bei `kind: email`, sonst nicht erlaubt. */
+            email?: string;
+            /** @description Nur bei `kind: link`; ohne Wert 7 Tage. */
+            expiresInDays?: number;
+            /** @description Nur bei `kind: link`; ohne Wert unbegrenzt. */
+            maxUses?: number;
+        };
+        /** @description Was jemand von einem Space sieht, in den er eingeladen ist. */
+        InvitedSpace: {
+            name: string;
+            icon: string;
+        };
+        InvitationPreview: {
+            space: components["schemas"]["InvitedSpace"];
+            kind: components["schemas"]["InvitationKind"];
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description Der Account ist schon aktives Mitglied des Space. */
+            alreadyMember: boolean;
+        };
+        AccountInvitation: {
+            /** Format: uuid */
+            id: string;
+            space: components["schemas"]["InvitedSpace"];
+            /** @description Name der einladenden Person im Space. */
+            invitedBy: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        AccountInvitationList: {
+            items: components["schemas"]["AccountInvitation"][];
+            nextCursor: string | null;
+        };
+        InvitationAcceptance: {
+            space: components["schemas"]["Space"];
+            member: components["schemas"]["Member"];
         };
         Error: {
             /** @description Stabiler Code aus `x-error-codes` der Operation. Clients unterscheiden Fälle nur hieran. */
@@ -89,7 +573,13 @@ export interface components {
             fields?: components["schemas"]["FieldError"][];
         };
         FieldError: {
+            /** @description Name des Feldes im Körper der Anfrage; verschachtelte mit Punkt, etwa `settings.membersMayInvite`. */
             field: string;
+            /**
+             * @description Was an dem Feld nicht stimmt: `required`, `too_short`, `too_long`, `invalid` (Format oder
+             *     Wertebereich), `reserved` (reservierter Name) oder `not_allowed` (in dieser Kombination nicht
+             *     erlaubt). Clients behandeln einen unbekannten Wert wie `invalid`.
+             */
             code: string;
         };
         /** @description Erste Nachricht jeder WebSocket-Verbindung. */
@@ -110,10 +600,49 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description Der Account ist jetzt Mitglied. */
+        AcceptanceCreated: {
+            headers: {
+                Location: components["headers"]["Location"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["InvitationAcceptance"];
+            };
+        };
+        /** @description Der Account war schon Mitglied. */
+        AcceptanceExisting: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["InvitationAcceptance"];
+            };
+        };
     };
-    parameters: never;
+    parameters: {
+        SpaceId: string;
+        MemberId: string;
+        InvitationId: string;
+        /** @description Das Token aus dem Einladungslink. */
+        InvitationToken: string;
+        /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+        Cursor: string;
+        /** @description Höchstzahl der Einträge einer Seite. */
+        Limit: number;
+        /**
+         * @description Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
+         *     `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+         */
+        IfMatch: string;
+    };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description Kennung des Stands; als `If-Match` an die ändernde Operation zurückzugeben. */
+        ETag: string;
+        /** @description Adresse der angelegten Ressource. */
+        Location: string;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -151,12 +680,87 @@ export interface operations {
             /** @description Der Account der Session */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAccount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
+                 *     `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description Das geänderte Profil */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAccountInvitations: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Einladungen, die der Account annehmen kann, die zuerst ablaufende zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountInvitationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    acceptAccountInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AcceptanceExisting"];
+            201: components["responses"]["AcceptanceCreated"];
             default: components["responses"]["Error"];
         };
     };
@@ -178,6 +782,452 @@ export interface operations {
                 };
                 content?: never;
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    listSpaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Spaces des Accounts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceCreate"];
+            };
+        };
+        responses: {
+            /** @description Der neue Space */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Space"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Space */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Space"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateSpace: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
+                 *     `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Der geänderte Space */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Space"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpaceDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Seit wann der Space gelöscht ist und wann er endgültig entfernt wird */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDeletion"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceDeletionRequest"];
+            };
+        };
+        responses: {
+            /** @description Die Löschung; unverändert, wenn der Space schon gelöscht war */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDeletion"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteSpaceDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Space ist wiederhergestellt. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMembers: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Mitgliederliste */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Mitglied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Mitgliedschaft ist beendet. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberUpdate"];
+            };
+        };
+        responses: {
+            /** @description Das geänderte Mitglied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der offenen Einladungen, die neueste zuerst */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationCreate"];
+            };
+        };
+        responses: {
+            /** @description Die Einladung */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpaceInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Einladung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Einladung gilt nicht mehr. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createInvitationDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die erneuerte Einladung; die E-Mail ist unterwegs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Das Token aus dem Einladungslink. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Einladung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Das Token aus dem Einladungslink. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AcceptanceExisting"];
+            201: components["responses"]["AcceptanceCreated"];
             default: components["responses"]["Error"];
         };
     };

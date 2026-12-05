@@ -63,3 +63,13 @@ a,
   --pf-v5-c-button--m-link--Color: var(--nacho-focus);
   color: var(--nacho-focus);
 }
+
+/* Das Captcha der Registrierung (ALTCHA) in den Farben der Karte und so breit wie die Felder. */
+.nacho-captcha altcha-widget {
+  --altcha-color-base: var(--nacho-surface);
+  --altcha-color-base-content: var(--nacho-foreground);
+  --altcha-border-color: var(--nacho-border);
+  --altcha-color-primary: var(--nacho-focus);
+  --altcha-max-width: 100%;
+  display: block;
+}

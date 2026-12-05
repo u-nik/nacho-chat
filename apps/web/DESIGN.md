@@ -3,8 +3,9 @@
 Die Style Reference für alles unter `apps/web/`. Die Werte selbst stehen in `src/globals.css`; diese Datei erklärt,
 wofür sie da sind. `npm run lint` prüft die mechanisch prüfbaren Regeln mit `scripts/check-design.mjs`.
 
-Der Stand ist der von Meilenstein M0: eine Karte in der Mitte, ein Button, ein Statushinweis. Mit den Ansichten
-des Chats (M2) wächst das System; neue Tokens und Rollen kommen zuerst hierher und in `globals.css`, dann in die
+Der Stand ist der von Meilenstein M1: das Grundgerüst aus Space-Leiste, Seitenleiste und Inhalt, dazu Formulare,
+Listen, Dialoge, Menüs und Toasts für Spaces, Mitglieder, Einladungen und das Profil. Mit den Ansichten des Chats
+(M2) wächst das System weiter; neue Tokens und Rollen kommen zuerst hierher und in `globals.css`, dann in die
 Komponenten.
 
 ## Farben
@@ -17,12 +18,15 @@ stehen ausschließlich in `globals.css`, Palettenfarben von Tailwind (`bg-gray-1
 | `background`             | Grund der Seite                                                   |
 | `surface`                | Flächen auf dem Grund: Karten, Eingabefelder, sekundäre Buttons   |
 | `surface-raised`         | Hervorhebung auf einer Fläche: Hover, ausgewählte Zeile           |
+| `sunken`                 | Fläche unter dem Grund: die Space-Leiste                          |
+| `overlay`                | Abdunklung der Seite hinter einem Dialog                          |
 | `foreground`             | Text und Icons                                                    |
 | `muted`                  | Nebentext, Platzhalter, Zeitangaben                               |
 | `border`                 | Linien und Rahmen                                                 |
 | `accent`, `accent-hover` | Die eine Hauptaktion einer Ansicht; nie für Text auf `background` |
 | `accent-foreground`      | Text und Icons auf `accent`                                       |
-| `danger`                 | Fehler und unumkehrbare Aktionen                                  |
+| `danger`, `danger-hover` | Fehler und unumkehrbare Aktionen                                  |
+| `danger-foreground`      | Text und Icons auf `danger`                                       |
 | `success`                | Bestätigung, bestehende Verbindung                                |
 | `warning`                | Hinweis auf einen Zustand, der Aufmerksamkeit braucht             |
 | `focus`                  | Fokusrahmen                                                       |
@@ -31,8 +35,12 @@ stehen ausschließlich in `globals.css`, Palettenfarben von Tailwind (`bg-gray-1
   Einstellung des Systems; `data-theme="light"` oder `"dark"` legt das Schema fest. Keine `dark:`-Varianten und
   keine eigenen festen Hell-/Dunkel-Farben in Komponenten.
 - Farbe allein trägt keine Information: Ein Status hat immer auch ein Icon oder einen Text.
-- Text auf `background` und `surface` erreicht mit `foreground` und `muted` mindestens den Kontrast 4,5:1. Ein neues
-  Token wird in beiden Schemata geprüft, bevor es verwendet wird.
+- Text auf `background`, `surface`, `surface-raised` und `sunken` erreicht mit `foreground` und `muted` mindestens
+  den Kontrast 4,5:1, ebenso `accent-foreground` auf `accent` und `danger-foreground` auf `danger`. Ein neues Token
+  wird in beiden Schemata geprüft, bevor es verwendet wird.
+- Hinweise und Marken zu einem Zustand liegen auf einer getönten Fläche: `bg-warning/10` oder `bg-danger/10` mit
+  Rahmen in derselben Farbe. Der Text darauf bleibt `foreground` oder `muted`; die Statusfarbe tragen nur Rahmen und
+  Icon. Andere Deckkraftstufen gibt es nicht.
 - Die Login-Seiten liefert Keycloak aus. Ihr Theme (`../keycloak/themes/nacho/`) wiederholt die Farben von
   `background`, `surface`, `foreground`, `border`, `accent` und `focus` als feste Werte; ändert sich hier eines
   davon, zieht das Theme nach.
@@ -47,6 +55,7 @@ sind nicht erlaubt.
 | -------------- | --------------------------- | --------------------------------------------- |
 | `text-display` | 28 / 36 px, fett            | Überschrift einer Seite außerhalb des Chats   |
 | `text-title`   | 20 / 28 px, halbfett        | Titel einer Ansicht, eines Dialogs            |
+| `text-heading` | 16 / 24 px, halbfett        | Überschrift eines Abschnitts in einer Ansicht |
 | `text-body`    | 15 / 24 px                  | Fließtext, Nachrichten; Vorgabe des Dokuments |
 | `text-label`   | 14 / 20 px, mittel          | Buttons, Beschriftungen, Navigation           |
 | `text-caption` | 13 / 18 px                  | Nebenangaben, Status, Zeit                    |
@@ -73,8 +82,20 @@ Abstände (`p-*`, `m-*`, `gap-*`) kommen aus dem 4-Pixel-Raster mit diesen Stufe
 | `8`   | 32 px | Innenabstand einer Karte               |
 | `12`  | 48 px | Zwischen Bereichen einer Seite         |
 
-Bedienelemente sind 40 px hoch (`h-10`), in der großen Variante 48 px (`h-12`). Icons in Text und Buttons sind
-16 px (`size-4`). Zwischenwerte (`p-5`, `gap-7`) und freie Werte (`p-[18px]`) gibt es nicht.
+Zwischenwerte (`p-5`, `gap-7`) und freie Werte (`p-[18px]`) gibt es nicht.
+
+| Größe                     | Verwendung                                                                |
+| ------------------------- | ------------------------------------------------------------------------- |
+| 32 px (`h-8`, `size-8`)   | Kompakte Bedienelemente in Zeilen und Hinweisen; kleines Icon eines Space |
+| 36 px (`h-9`)             | Einträge der Navigation und von Menüs                                     |
+| 40 px (`h-10`, `size-10`) | Bedienelemente; Avatar und Icon eines Space                               |
+| 48 px (`h-12`, `size-12`) | Die große Variante eines Buttons; großes Icon eines Space                 |
+| 16 px (`size-4`)          | Icons in Text, Buttons und Menüs                                          |
+
+Das Grundgerüst hat feste Maße: Die Space-Leiste ist 64 px breit (`w-16`), die Seitenleiste eines Space 256 px
+(`w-64`), die Kopfzeile von Seitenleiste und Inhalt mindestens 64 px hoch (`min-h-16`). Inhalt steht in einer Spalte
+von höchstens `max-w-3xl`, eine Karte oder ein Dialog in `max-w-md`. Unter dem Breakpoint `md` steht die Seitenleiste
+über dem Inhalt statt daneben, ihre Navigation liegt dann in einer Zeile.
 
 ## Radien und Schatten
 
@@ -93,6 +114,9 @@ Andere Radien und Schatten von Tailwind sind abgeschaltet.
   und nicht je Komponente neu gestaltet.
 - Übergänge sind kurz und betreffen nur Farbe (`transition-colors`). Bewegte Bausteine kommen mit `motion` in
   `src/components/motion/` und beachten `useReducedMotion`.
+- Dialoge und Menüs erscheinen ohne Animation. Toasts bringen die Bewegung von `sonner` mit; sie entfällt mit
+  `prefers-reduced-motion`. Ihr Aussehen kommt aus den Tokens (`src/components/ui/sonner.tsx`), nicht aus dem Theme
+  der Bibliothek.
 
 ## Was `check-design.mjs` prüft
 

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
@@ -16,10 +17,13 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/web"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
@@ -91,26 +95,39 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	sessions := auth.NewManager(pool, idp, box, nats, jobs)
-	site, err := web.NewSite(cfg.WebDir, public)
+	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL))
 	if err != nil {
 		return err
 	}
+	spaceService := spaces.NewService(tenant.New(pool), jobs, box, public)
+	// The sign-in asks the invitation somebody arrives with whom it is for.
+	invited := func(ctx context.Context, token string) (string, bool, bool, error) {
+		address, ok, err := spaceService.AddressOf(ctx, token)
+		return address.Email, address.Registered, ok, err
+	}
+	signIn := auth.NewHandlers(sessions, idp, box, public, invited)
 
 	mux := http.NewServeMux()
-	auth.NewHandlers(sessions, idp, box, public).Register(mux)
-	api.Register(mux, pool, sessions, public)
+	signIn.Register(mux)
+	api.Register(mux, sessions, public, accounts.NewService(pool), spaceService)
 	mux.Handle("/", site)
 
+	metrics := httpx.NewMetrics(registry, "api")
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.Wrap(mux, httpx.NewMetrics(registry, "api"), onPanic),
+		Handler:           httpx.Wrap(mux, metrics, onPanic),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	// Keycloak reports ended sessions from inside the cluster; the route is not on the public port.
+	backchannel := ops.Route{
+		Pattern: "POST " + auth.BackchannelLogoutPath,
+		Handler: httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic),
+	}
 	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin())
-	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool))
+	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, backchannel))
 }
 
 func runRealtime(ctx context.Context) error {
@@ -185,7 +202,20 @@ func runWorker(ctx context.Context) error {
 	}
 	// The worker only ends sessions at Keycloak; it never sends a browser there, so it has no redirect URI.
 	idp := auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, "")
-	client, err := worker.NewClient(pool, idp, box)
+	client, err := worker.NewClient(pool, worker.Dependencies{
+		IdentityProvider: idp,
+		Box:              box,
+		Public:           urls.New(cfg.PublicURL),
+		Mail: mail.NewSMTP(mail.Config{
+			Host:     cfg.Mail.Host,
+			Port:     cfg.Mail.Port,
+			Security: mail.Security(cfg.Mail.Security),
+			User:     cfg.Mail.User,
+			Password: cfg.Mail.Password,
+			From:     cfg.Mail.From,
+			FromName: cfg.Mail.FromName,
+		}),
+	})
 	if err != nil {
 		return err
 	}

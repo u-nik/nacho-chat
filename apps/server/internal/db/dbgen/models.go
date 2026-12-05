@@ -16,14 +16,75 @@ type Account struct {
 	Email      string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	Name       string
+	Locale     string
+	Version    int32
+}
+
+type AuditEvent struct {
+	SpaceID    uuid.UUID
+	ID         uuid.UUID
+	ActorID    *uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   *uuid.UUID
+	Data       []byte
+	CreatedAt  time.Time
+}
+
+type Invitation struct {
+	SpaceID       uuid.UUID
+	ID            uuid.UUID
+	Kind          string
+	Email         *string
+	TokenHash     []byte
+	CreatedBy     uuid.UUID
+	InvitedByName string
+	ExpiresAt     time.Time
+	MaxUses       *int32
+	Uses          int32
+	RevokedAt     *time.Time
+	CreatedAt     time.Time
+}
+
+type Membership struct {
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	AccountID   *uuid.UUID
+	Role        string
+	Status      string
+	DisplayName string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type Session struct {
-	ID             uuid.UUID
-	TokenHash      []byte
-	AccountID      uuid.UUID
-	RefreshToken   []byte
-	TokenExpiresAt time.Time
-	ExpiresAt      time.Time
-	CreatedAt      time.Time
+	ID                uuid.UUID
+	TokenHash         []byte
+	AccountID         uuid.UUID
+	RefreshToken      []byte
+	TokenExpiresAt    time.Time
+	ExpiresAt         time.Time
+	CreatedAt         time.Time
+	IdentityProvider  string
+	KeycloakSessionID string
+}
+
+type Space struct {
+	ID                       uuid.UUID
+	Slug                     string
+	Name                     string
+	Icon                     string
+	Plan                     string
+	SsoOrganization          *string
+	MembersMayInvite         bool
+	MembersMayCreateChannels bool
+	MembersMayMentionChannel bool
+	InvitationLinksEnabled   bool
+	Version                  int32
+	CreatedBy                *uuid.UUID
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
+	DeletedAt                *time.Time
+	PurgeAt                  *time.Time
 }

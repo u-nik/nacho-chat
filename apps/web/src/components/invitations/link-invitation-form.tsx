@@ -1,0 +1,104 @@
+import { Link as RouterLink } from "@tanstack/react-router";
+import { Link2 } from "lucide-react";
+import { FormField } from "@/components/form/form-field";
+import { ErrorNote } from "@/components/layout/error-note";
+import { Notice } from "@/components/layout/notice";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { INVITATION_LINK_DAYS, INVITATION_LINK_USES, LIMITS } from "@/constants/limits";
+import { canEditSpaceSettings } from "@/lib/permissions";
+import { useMessages } from "@/messages";
+import type { Space } from "@/types";
+import { CreatedLink } from "./created-link";
+import { useLinkInvitationForm } from "./use-link-invitation-form";
+
+export function LinkInvitationForm({ space }: { space: Space }) {
+  const messages = useMessages();
+  const form = useLinkInvitationForm(space);
+  const texts = messages.invitations.link;
+
+  if (!space.settings.invitationLinksEnabled) {
+    return (
+      <Notice
+        testId="invitation-links-disabled"
+        actions={
+          canEditSpaceSettings(space.membership.role) ? (
+            <RouterLink
+              to="/s/$slug/settings"
+              params={{ slug: space.slug }}
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
+              {texts.enable}
+            </RouterLink>
+          ) : undefined
+        }
+      >
+        {texts.disabled}
+      </Notice>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <form onSubmit={form.submit} noValidate className="flex flex-col gap-3" data-testid="link-invitation-form">
+        <fieldset disabled={form.busy} className="flex flex-wrap items-start gap-4">
+          <FormField
+            label={texts.days}
+            error={form.daysInvalid ? texts.daysInvalid(INVITATION_LINK_DAYS.min, INVITATION_LINK_DAYS.max) : null}
+            testId="invite-link-days"
+          >
+            {(control) => (
+              <Input
+                {...control}
+                value={form.days}
+                onChange={(event) => form.setDays(event.target.value)}
+                inputMode="numeric"
+                autoComplete="off"
+                className="w-32"
+                data-testid="invite-link-days"
+              />
+            )}
+          </FormField>
+          <FormField
+            label={texts.uses}
+            note={messages.common.optional}
+            hint={texts.usesHint}
+            error={form.usesInvalid ? texts.usesInvalid(INVITATION_LINK_USES.min, INVITATION_LINK_USES.max) : null}
+            testId="invite-link-uses"
+          >
+            {(control) => (
+              <Input
+                {...control}
+                value={form.uses}
+                onChange={(event) => form.setUses(event.target.value)}
+                inputMode="numeric"
+                autoComplete="off"
+                className="w-32"
+                data-testid="invite-link-uses"
+              />
+            )}
+          </FormField>
+        </fieldset>
+        {form.error !== null && (
+          <ErrorNote
+            error={form.error}
+            testId="invite-link-error"
+            overrides={{ limit_reached: messages.invitations.limitReached(LIMITS.invitationsPerSpaceAndDay) }}
+          />
+        )}
+        <div>
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={form.busy}
+            aria-busy={form.busy}
+            data-testid="invite-link-submit"
+          >
+            <Link2 aria-hidden="true" />
+            {texts.submit}
+          </Button>
+        </div>
+      </form>
+      {form.created !== null && <CreatedLink invitation={form.created} onDone={form.dismiss} />}
+    </div>
+  );
+}

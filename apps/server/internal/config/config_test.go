@@ -22,8 +22,11 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_OIDC_CLIENT_SECRET": "client-secret-value",
 		"NACHO_SECRET_KEYS":        validKey,
 		"NACHO_WEB_DIR":            "/app/web",
+		"NACHO_SMTP_HOST":          "smtp.nacho.example",
+		"NACHO_MAIL_FROM":          "no-reply@nacho.example",
 		// Defaults apply when these are unset; an empty value counts as unset.
 		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
+		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -125,9 +128,10 @@ func TestSecretKeys(t *testing.T) {
 	}
 }
 
-// worker ends sessions at Keycloak: it needs the client and the keys, but no public address.
+// worker ends sessions at Keycloak and sends e-mails: it needs the client, the keys, the mail server and
+// the public address its links start at, but neither NATS nor the web client.
 func TestLoadWorker(t *testing.T) {
-	setAPIEnv(t, map[string]string{"NACHO_PUBLIC_URL": "", "NACHO_NATS_URL": "", "NACHO_WEB_DIR": ""})
+	setAPIEnv(t, map[string]string{"NACHO_NATS_URL": "", "NACHO_WEB_DIR": ""})
 	cfg, err := LoadWorker()
 	if err != nil {
 		t.Fatalf("LoadWorker: %v", err)
@@ -135,11 +139,57 @@ func TestLoadWorker(t *testing.T) {
 	if cfg.OIDC.ClientID != "nacho-web" || cfg.OIDC.IssuerURL == "" || cfg.OIDC.ClientSecret == "" || len(cfg.SecretKeys) != 1 {
 		t.Errorf("worker configuration lacks the identity provider or the keys")
 	}
+	if cfg.PublicURL == nil || cfg.PublicURL.String() != "https://app.nacho.example" {
+		t.Errorf("PublicURL = %v", cfg.PublicURL)
+	}
+	want := Mail{Host: "smtp.nacho.example", Port: 587, Security: "starttls", From: "no-reply@nacho.example", FromName: "Nacho"}
+	if cfg.Mail != want {
+		t.Errorf("Mail = %+v, want the defaults %+v", cfg.Mail, want)
+	}
 
-	setAPIEnv(t, map[string]string{"NACHO_OIDC_CLIENT_SECRET": "", "NACHO_SECRET_KEYS": ""})
+	setAPIEnv(t, map[string]string{"NACHO_OIDC_CLIENT_SECRET": "", "NACHO_SECRET_KEYS": "", "NACHO_SMTP_HOST": "", "NACHO_MAIL_FROM": ""})
 	_, err = LoadWorker()
-	if err == nil || !strings.Contains(err.Error(), "NACHO_OIDC_CLIENT_SECRET") || !strings.Contains(err.Error(), "NACHO_SECRET_KEYS") {
-		t.Errorf("err = %v, want both missing values named", err)
+	for _, name := range []string{"NACHO_OIDC_CLIENT_SECRET", "NACHO_SECRET_KEYS", "NACHO_SMTP_HOST", "NACHO_MAIL_FROM"} {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("err = %v, want the missing %s named", err, name)
+		}
+	}
+}
+
+func TestMailConfiguration(t *testing.T) {
+	setAPIEnv(t, map[string]string{
+		"NACHO_SMTP_PORT": "465", "NACHO_SMTP_SECURITY": "tls", "NACHO_SMTP_USER": "mailer",
+		"NACHO_SMTP_PASSWORD": "smtp-password", "NACHO_MAIL_FROM_NAME": "Nacho Test",
+	})
+	cfg, err := LoadWorker()
+	if err != nil {
+		t.Fatalf("LoadWorker: %v", err)
+	}
+	want := Mail{
+		Host: "smtp.nacho.example", Port: 465, Security: "tls", User: "mailer", Password: "smtp-password",
+		From: "no-reply@nacho.example", FromName: "Nacho Test",
+	}
+	if cfg.Mail != want {
+		t.Errorf("Mail = %+v, want %+v", cfg.Mail, want)
+	}
+
+	for name, overrides := range map[string]map[string]string{
+		"NACHO_SMTP_PORT":      {"NACHO_SMTP_PORT": "0"},
+		"NACHO_SMTP_SECURITY":  {"NACHO_SMTP_SECURITY": "ssl"},
+		"NACHO_SMTP_USER":      {"NACHO_SMTP_USER": "mailer"},
+		"NACHO_MAIL_FROM":      {"NACHO_MAIL_FROM": "Nacho <no-reply@nacho.example>"},
+		"NACHO_MAIL_FROM_NAME": {"NACHO_MAIL_FROM_NAME": "Nacho\r\nBcc: eve@example.com"},
+	} {
+		setAPIEnv(t, overrides)
+		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%v: err = %v, want %s rejected", overrides, err, name)
+		}
+	}
+	// A password over a connection without TLS is refused at start, not at the first e-mail.
+	setAPIEnv(t, map[string]string{"NACHO_SMTP_SECURITY": "none", "NACHO_SMTP_USER": "mailer", "NACHO_SMTP_PASSWORD": "smtp-password"})
+	_, err = LoadWorker()
+	if err == nil || !strings.Contains(err.Error(), "NACHO_SMTP_SECURITY") || strings.Contains(err.Error(), "smtp-password") {
+		t.Errorf("err = %v, want the unprotected password refused without printing it", err)
 	}
 }
 

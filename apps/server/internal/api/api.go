@@ -1,5 +1,7 @@
 // Package api implements the operations of openapi/openapi.yaml. The interface comes from the generated
-// package openapi; a new route starts in the YAML file (task server:generate).
+// package openapi; a new route starts in the YAML file (task server:generate). The handlers here only
+// translate: who asks, what they sent, and which response object carries the answer. Rules live in the
+// packages behind them.
 package api
 
 import (
@@ -7,14 +9,13 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-
+	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
-	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -29,16 +30,17 @@ var publicOperations = map[string]bool{
 }
 
 type Server struct {
-	queries  *dbgen.Queries
 	sessions *auth.Manager
+	accounts *accounts.Service
+	spaces   *spaces.Service
 }
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
 
 // Register mounts the API on mux. Paths under /api/ that no operation claims answer in the uniform error
 // format instead of falling through to the web client.
-func Register(mux *http.ServeMux, pool *pgxpool.Pool, sessions *auth.Manager, public *urls.Public) {
-	server := &Server{queries: dbgen.New(pool), sessions: sessions}
+func Register(mux *http.ServeMux, sessions *auth.Manager, public *urls.Public, accountService *accounts.Service, spaceService *spaces.Service) {
+	server := &Server{sessions: sessions, accounts: accountService, spaces: spaceService}
 	guard := &guard{sessions: sessions, public: public}
 	strict := openapi.NewStrictHandlerWithOptions(server, []openapi.StrictMiddlewareFunc{guard.middleware},
 		openapi.StrictHTTPServerOptions{
@@ -67,6 +69,8 @@ func safeMethod(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
 }
 
+type languageKey struct{}
+
 // middleware runs before every operation: first the checks that need no database (origin and CSRF header
 // of writing requests), then the session.
 func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) openapi.StrictHandlerFunc {
@@ -87,8 +91,23 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 		if err != nil {
 			return nil, err
 		}
+		ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
 		return next(auth.WithIdentity(ctx, identity), w, r, request)
 	}
+}
+
+// actor returns who asks: the account of the session and the language its browser prefers.
+func actor(ctx context.Context) (spaces.Actor, error) {
+	identity, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return spaces.Actor{}, apierror.Unauthenticated()
+	}
+	language, _ := ctx.Value(languageKey{}).(string)
+	return spaces.Actor{AccountID: identity.AccountID, Language: language}, nil
+}
+
+func missingBody() error {
+	return apierror.InvalidRequest("request body is missing")
 }
 
 func (s *Server) GetVersion(context.Context, openapi.GetVersionRequestObject) (openapi.GetVersionResponseObject, error) {
@@ -96,22 +115,30 @@ func (s *Server) GetVersion(context.Context, openapi.GetVersionRequestObject) (o
 }
 
 func (s *Server) GetAccount(ctx context.Context, _ openapi.GetAccountRequestObject) (openapi.GetAccountResponseObject, error) {
-	identity, ok := auth.IdentityFrom(ctx)
-	if !ok {
-		return nil, apierror.Unauthenticated()
-	}
-	account, err := s.queries.GetAccount(ctx, identity.AccountID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, apierror.Unauthenticated()
-	}
+	who, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return openapi.GetAccount200JSONResponse{
-		Id:        account.ID,
-		Email:     account.Email,
-		CreatedAt: account.CreatedAt,
-	}, nil
+	account, err := s.accounts.Get(ctx, who.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetAccount200JSONResponse{Body: account, Headers: openapi.GetAccount200ResponseHeaders{ETag: account.Etag}}, nil
+}
+
+func (s *Server) UpdateAccount(ctx context.Context, request openapi.UpdateAccountRequestObject) (openapi.UpdateAccountResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	account, err := s.accounts.Update(ctx, who.AccountID, request.Params.IfMatch, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.UpdateAccount200JSONResponse{Body: account, Headers: openapi.UpdateAccount200ResponseHeaders{ETag: account.Etag}}, nil
 }
 
 func (s *Server) DeleteSession(ctx context.Context, _ openapi.DeleteSessionRequestObject) (openapi.DeleteSessionResponseObject, error) {

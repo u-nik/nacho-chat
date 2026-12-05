@@ -1,0 +1,169 @@
+package api
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+)
+
+// The routes under which a resource can be read; a response that creates one points there (Location).
+const spacesRoute = "/api/v1/spaces/"
+
+func spaceRoute(spaceID uuid.UUID) string {
+	return spacesRoute + spaceID.String()
+}
+
+func memberRoute(spaceID, memberID uuid.UUID) string {
+	return spaceRoute(spaceID) + "/members/" + memberID.String()
+}
+
+func invitationRoute(spaceID, invitationID uuid.UUID) string {
+	return spaceRoute(spaceID) + "/invitations/" + invitationID.String()
+}
+
+func (s *Server) ListSpaces(ctx context.Context, _ openapi.ListSpacesRequestObject) (openapi.ListSpacesResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.spaces.List(ctx, who)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListSpaces200JSONResponse(list), nil
+}
+
+func (s *Server) CreateSpace(ctx context.Context, request openapi.CreateSpaceRequestObject) (openapi.CreateSpaceResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	space, err := s.spaces.Create(ctx, who, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CreateSpace201JSONResponse{
+		Body:    space,
+		Headers: openapi.CreateSpace201ResponseHeaders{Location: spaceRoute(space.Id), ETag: space.Etag},
+	}, nil
+}
+
+func (s *Server) GetSpace(ctx context.Context, request openapi.GetSpaceRequestObject) (openapi.GetSpaceResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	space, err := s.spaces.Get(ctx, who, request.SpaceId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetSpace200JSONResponse{Body: space, Headers: openapi.GetSpace200ResponseHeaders{ETag: space.Etag}}, nil
+}
+
+func (s *Server) UpdateSpace(ctx context.Context, request openapi.UpdateSpaceRequestObject) (openapi.UpdateSpaceResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	space, err := s.spaces.Update(ctx, who, request.SpaceId, request.Params.IfMatch, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.UpdateSpace200JSONResponse{Body: space, Headers: openapi.UpdateSpace200ResponseHeaders{ETag: space.Etag}}, nil
+}
+
+func (s *Server) GetSpaceDeletion(ctx context.Context, request openapi.GetSpaceDeletionRequestObject) (openapi.GetSpaceDeletionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	deletion, err := s.spaces.Deletion(ctx, who, request.SpaceId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetSpaceDeletion200JSONResponse(deletion), nil
+}
+
+func (s *Server) PutSpaceDeletion(ctx context.Context, request openapi.PutSpaceDeletionRequestObject) (openapi.PutSpaceDeletionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	deletion, err := s.spaces.Delete(ctx, who, request.SpaceId, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutSpaceDeletion200JSONResponse(deletion), nil
+}
+
+func (s *Server) DeleteSpaceDeletion(ctx context.Context, request openapi.DeleteSpaceDeletionRequestObject) (openapi.DeleteSpaceDeletionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.spaces.Restore(ctx, who, request.SpaceId); err != nil {
+		return nil, err
+	}
+	return openapi.DeleteSpaceDeletion204Response{}, nil
+}
+
+func (s *Server) ListMembers(ctx context.Context, request openapi.ListMembersRequestObject) (openapi.ListMembersResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.spaces.ListMembers(ctx, who, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListMembers200JSONResponse(list), nil
+}
+
+func (s *Server) GetMember(ctx context.Context, request openapi.GetMemberRequestObject) (openapi.GetMemberResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	member, err := s.spaces.GetMember(ctx, who, request.SpaceId, request.MemberId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetMember200JSONResponse(member), nil
+}
+
+func (s *Server) UpdateMember(ctx context.Context, request openapi.UpdateMemberRequestObject) (openapi.UpdateMemberResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	member, err := s.spaces.UpdateMember(ctx, who, request.SpaceId, request.MemberId, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.UpdateMember200JSONResponse(member), nil
+}
+
+func (s *Server) DeleteMember(ctx context.Context, request openapi.DeleteMemberRequestObject) (openapi.DeleteMemberResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.spaces.RemoveMember(ctx, who, request.SpaceId, request.MemberId); err != nil {
+		return nil, err
+	}
+	return openapi.DeleteMember204Response{}, nil
+}

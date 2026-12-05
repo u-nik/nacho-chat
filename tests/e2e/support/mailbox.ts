@@ -5,6 +5,8 @@ import { type APIRequestContext, request } from "@playwright/test";
 const MAIL_ORIGIN = process.env.NACHO_E2E_MAIL_ORIGIN ?? "https://mail.nacho.localhost:8443";
 const POLL_INTERVAL_MS = 250;
 const TIMEOUT_MS = 15_000;
+// So viele der jüngsten E-Mails an eine Adresse sieht sich die Suche nach einem Link an.
+const SEARCH_LIMIT = 10;
 
 let context: APIRequestContext | undefined;
 
@@ -22,32 +24,41 @@ interface Message {
   Text: string;
 }
 
-/** Wartet auf die jüngste E-Mail an die Adresse und liefert ihren Text. */
-export async function latestMailTo(address: string): Promise<Message> {
+async function read<T>(api: APIRequestContext, path: string, params?: Record<string, string | number>): Promise<T> {
+  const response = await api.get(path, params === undefined ? {} : { params });
+  if (!response.ok()) {
+    throw new Error(`Postfach antwortet mit ${response.status()}`);
+  }
+  return (await response.json()) as T;
+}
+
+function findLink(message: Message, prefix: string): string | undefined {
+  return message.Text.split(/\s+/).find((word) => word.startsWith(prefix));
+}
+
+/** Wartet auf die jüngste E-Mail an die Adresse mit einem Link auf den angegebenen Anfang; andere übergeht die Suche. */
+export async function mailWithLinkTo(address: string, prefix: string): Promise<Message> {
   const api = await mailbox();
   const deadline = Date.now() + TIMEOUT_MS;
   while (Date.now() < deadline) {
-    const response = await api.get("/api/v1/search", { params: { query: `to:"${address}"`, limit: 1 } });
-    if (!response.ok()) {
-      throw new Error(`Postfach antwortet mit ${response.status()}`);
-    }
-    const found = (await response.json()) as { messages?: Summary[] };
-    const id = found.messages?.[0]?.ID;
-    if (id) {
-      const message = await api.get(`/api/v1/message/${id}`);
-      if (!message.ok()) {
-        throw new Error(`Postfach antwortet mit ${message.status()}`);
+    const found = await read<{ messages?: Summary[] }>(api, "/api/v1/search", {
+      query: `to:"${address}"`,
+      limit: SEARCH_LIMIT,
+    });
+    for (const summary of found.messages ?? []) {
+      const message = await read<Message>(api, `/api/v1/message/${summary.ID}`);
+      if (findLink(message, prefix) !== undefined) {
+        return message;
       }
-      return (await message.json()) as Message;
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
-  throw new Error(`Keine E-Mail an ${address} nach ${TIMEOUT_MS} ms`);
+  throw new Error(`Keine E-Mail an ${address} mit einem Link auf ${prefix} nach ${TIMEOUT_MS} ms`);
 }
 
 /** Der erste Link einer E-Mail, der auf den angegebenen Anfang passt. */
 export function linkIn(message: Message, prefix: string): string {
-  const link = message.Text.split(/\s+/).find((word) => word.startsWith(prefix));
+  const link = findLink(message, prefix);
   if (!link) {
     throw new Error(`E-Mail „${message.Subject}“ enthält keinen Link auf ${prefix}`);
   }

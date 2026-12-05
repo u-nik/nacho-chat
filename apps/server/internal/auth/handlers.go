@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -20,6 +21,13 @@ import (
 
 // CallbackPath is where Keycloak sends the browser back; it is registered as redirect URI of the client.
 const CallbackPath = "/auth/callback"
+
+// BackchannelLogoutPath is where Keycloak reports sessions it has ended. The route is served on the
+// internal port only (BackchannelLogout); the client in the realm points at it.
+const BackchannelLogoutPath = "/auth/backchannel-logout"
+
+// maxLogoutTokenBytes bounds the body of a back-channel logout; a logout token is a few hundred bytes.
+const maxLogoutTokenBytes = 16 << 10
 
 const (
 	loginCookie  = "__Host-nacho-login"
@@ -51,16 +59,22 @@ type loginState struct {
 	Expires  int64  `json:"e"`
 }
 
+// InvitationLookup tells the sign-in whom the invitation behind a token is for: the invited address and
+// whether an account with it exists. ok is false when the token leads to no invitation bound to an address.
+type InvitationLookup func(ctx context.Context, token string) (email string, registered bool, ok bool, err error)
+
 type Handlers struct {
 	sessions *Manager
 	idp      IdentityProvider
 	box      *secret.Box
 	public   *urls.Public
+	invited  InvitationLookup
 	now      func() time.Time
 }
 
-func NewHandlers(sessions *Manager, idp IdentityProvider, box *secret.Box, public *urls.Public) *Handlers {
-	return &Handlers{sessions: sessions, idp: idp, box: box, public: public, now: time.Now}
+// NewHandlers builds the routes of the sign-in. invited may be nil; then nobody is preset.
+func NewHandlers(sessions *Manager, idp IdentityProvider, box *secret.Box, public *urls.Public, invited InvitationLookup) *Handlers {
+	return &Handlers{sessions: sessions, idp: idp, box: box, public: public, invited: invited, now: time.Now}
 }
 
 func (h *Handlers) Register(mux *http.ServeMux) {
@@ -116,9 +130,11 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 		ReturnTo: returnTo,
 		Expires:  h.now().Add(loginLifetime).Unix(),
 	}
+	request := AuthRequest{State: state.State, Nonce: state.Nonce, Verifier: state.Verifier, Register: register}
+	h.presetInvited(r.Context(), returnTo, &request)
 	idpCtx, cancel := context.WithTimeout(r.Context(), idpTimeout)
 	defer cancel()
-	target, err := h.idp.AuthCodeURL(idpCtx, state.State, state.Nonce, state.Verifier, register)
+	target, err := h.idp.AuthCodeURL(idpCtx, request)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "start sign-in", "requestId", httpx.RequestID(r.Context()), "error", err)
 		h.fail(w, r, reasonUnavailable)
@@ -133,6 +149,60 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 	sealed := base64.RawURLEncoding.EncodeToString(h.box.Seal(purposeLogin, payload))
 	http.SetCookie(w, h.loginCookie(sealed, int(loginLifetime.Seconds())))
 	h.redirect(w, r, target)
+}
+
+// presetInvited adjusts a sign-in that leads to an invitation by e-mail: the form opens with the invited
+// address, and as registration if nobody has an account with it yet (docs/spezifikation.md 3.4). Whoever
+// holds the link has got it from the e-mail to that address. A failed lookup only costs the convenience.
+func (h *Handlers) presetInvited(ctx context.Context, returnTo string, request *AuthRequest) {
+	token, ok := urls.InvitationToken(returnTo)
+	if !ok || h.invited == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	email, registered, found, err := h.invited(ctx, token)
+	if err != nil {
+		slog.WarnContext(ctx, "look up invitation before sign-in", "requestId", httpx.RequestID(ctx), "error", err)
+		return
+	}
+	if !found {
+		return
+	}
+	request.LoginHint = email
+	request.Register = !registered
+}
+
+// BackchannelLogout returns the handler for BackchannelLogoutPath. Keycloak calls it without a browser in
+// between, so there is no cookie and no origin to check: the signature of the logout token is what counts.
+func (h *Handlers) BackchannelLogout() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		r.Body = http.MaxBytesReader(w, r.Body, maxLogoutTokenBytes)
+		if err := r.ParseForm(); err != nil {
+			apierror.Write(w, r, apierror.InvalidRequest("request cannot be read"))
+			return
+		}
+		raw := r.PostForm.Get("logout_token")
+		if raw == "" {
+			apierror.Write(w, r, apierror.InvalidRequest("logout_token is missing"))
+			return
+		}
+		verifyCtx, cancel := context.WithTimeout(ctx, idpTimeout)
+		token, err := h.idp.VerifyLogoutToken(verifyCtx, raw)
+		cancel()
+		if err != nil {
+			slog.WarnContext(ctx, "logout token rejected", "requestId", httpx.RequestID(ctx), "error", err)
+			apierror.Write(w, r, apierror.InvalidRequest("logout_token is invalid"))
+			return
+		}
+		if err := h.sessions.EndByProvider(ctx, token); err != nil {
+			apierror.Write(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+	})
 }
 
 func (h *Handlers) readLoginState(r *http.Request) (loginState, bool) {
