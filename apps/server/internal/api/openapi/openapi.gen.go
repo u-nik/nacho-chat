@@ -464,6 +464,7 @@ type AccountUpdate struct {
 type ActivitySignal struct {
 	// IdleSeconds Vor wie vielen Sekunden zuletzt etwas bedient wurde; fehlt es, gilt: gerade eben. Der Client
 	// nennt es beim Verbinden, damit die zehn Minuten nach einer neuen Verbindung nicht von vorn zählen.
+	// Es zählt nur in der ersten Meldung einer Verbindung; jede spätere gilt als gerade eben.
 	IdleSeconds *int               `json:"idleSeconds,omitempty"`
 	Type        ActivitySignalType `json:"type"`
 }
@@ -962,10 +963,11 @@ type MessageUpdate struct {
 	Body string `json:"body"`
 }
 
-// PresenceEvent Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es alle
-// gemeldeten Mitglieder, danach bei jedem Wechsel das eine, das ihn vollzogen hat. Flüchtig: Es gibt
-// dazu nichts zu laden. Geht nur an Verbindungen, die diese Mitglieder gemeldet haben und dem Space
-// angehören.
+// PresenceEvent Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es die
+// gemeldeten Mitglieder, über die der Server etwas weiß, danach bei jedem Wechsel das eine, das ihn
+// vollzogen hat. Wer in einer Antwort fehlt, über den sagt sie nichts: Er ist deshalb nicht offline.
+// Flüchtig: Es gibt dazu nichts zu laden. Geht nur an Verbindungen, die diese Mitglieder gemeldet
+// haben und dem Space angehören.
 type PresenceEvent struct {
 	Members []MemberPresence   `json:"members"`
 	SpaceId openapi_types.UUID `json:"spaceId"`
@@ -980,9 +982,11 @@ type PresenceEventType string
 type PresenceStatus string
 
 // PresenceWatchSignal Die Mitglieder eines Space, deren Status die Verbindung gerade zeigt. Jede Meldung ersetzt die
-// vorige, auch die für einen anderen Space, und wird mit einem `PresenceEvent` für alle beantwortet.
-// Der Client wiederholt sie einmal je Minute: So fällt auf, wessen Status verfallen ist. Mehr als
-// `presenceWatchMembers` Mitglieder nimmt der Server nicht an.
+// vorige, auch die für einen anderen Space, und wird mit einem `PresenceEvent` beantwortet, das die
+// nennt, über die der Server etwas weiß. Der Client wiederholt sie einmal je Minute: So fällt auf,
+// wessen Status verfallen ist. Mehr als `presenceWatchMembers` Mitglieder nimmt der Server nicht an,
+// und von den Meldungen einer Verbindung fünf auf einmal und auf Dauer eine je Sekunde; was darüber
+// hinausgeht, entfällt ohne Antwort.
 type PresenceWatchSignal struct {
 	MemberIds []openapi_types.UUID    `json:"memberIds"`
 	SpaceId   openapi_types.UUID      `json:"spaceId"`

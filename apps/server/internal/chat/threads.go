@@ -215,7 +215,8 @@ func (s *Service) GetThread(ctx context.Context, accountID, spaceID, conversatio
 // FollowThread makes the acting member follow a thread. What was answered until now counts as read.
 // The new row refers to the message and to the conversation, and PostgreSQL locks both for it, the message
 // first. The conversation is locked before that, as everywhere (AGENTS.md): otherwise an answer written
-// at the same moment, which holds the conversation and waits for the message, would wait for ever.
+// at the same moment, which holds the conversation and waits for the message, and this call would wait for
+// each other until the database ends one of them.
 func (s *Service) FollowThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) (openapi.Thread, error) {
 	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, writable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
 		rows, err := scope.Queries.FollowThread(ctx, dbgen.FollowThreadParams{

@@ -745,13 +745,81 @@ func TestABrowserThatConnectsAnewIsActiveFromWhenItWasLastUsed(t *testing.T) {
 	step(pod)
 	w.want(member, openapi.Away, "ten minutes after it was last used")
 
-	// Nonsense counts as never used or as just now, and an older sign does not shorten a newer one.
-	pod.active(c, 0)
-	pod.active(c, awayAfter*3)
-	pod.active(c, -time.Hour)
+	// Only the first sign of a connection tells of the past: every later one is from just now, whatever
+	// it says. A browser that kept claiming "used nearly ten minutes ago" would otherwise turn its member
+	// online and away with every sign.
+	pod.active(c, awayAfter-time.Second)
 	step(pod)
-	w.want(member, openapi.Online, "after a sign from just now")
+	w.want(member, openapi.Online, "after a later sign that claims to be old")
 	w.clock.advance(awayAfter - time.Second)
 	step(pod)
-	w.want(member, openapi.Online, "shortly before ten minutes after the sign from just now")
+	w.want(member, openapi.Online, "shortly before ten minutes after that sign")
+	pod.active(c, awayAfter*3)
+	pod.active(c, -time.Hour)
+	w.clock.advance(awayAfter - time.Second)
+	step(pod)
+	w.want(member, openapi.Online, "shortly before ten minutes after signs that say nonsense")
+}
+
+// A first sign that says nonsense counts as never used or as just now.
+func TestAFirstSignThatSaysNonsenseIsNeverOrJustNow(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	never, now := uuid.New(), uuid.New()
+	pod.active(w.connection(pod, never), awayAfter*3)
+	pod.active(w.connection(pod, now), -time.Hour)
+	w.clock.advance(joinDelay)
+	step(pod)
+	w.want(never, openapi.Away, "last used longer ago than matters")
+	w.want(now, openapi.Online, "last used in the future")
+
+	// What a browser sends is read before it can overflow a duration.
+	for seconds, want := range map[int64]time.Duration{
+		-5: 0, 0: 0, 540: 9 * time.Minute, 600: awayAfter, 9223372037: awayAfter, 1<<63 - 1: awayAfter,
+	} {
+		if got := idleFor(seconds); got != want {
+			t.Errorf("idleFor(%d) = %v, want %v", seconds, got, want)
+		}
+	}
+}
+
+// A change costs the store one write. The pod notes it twice, as due and as a part that says something
+// else than it should; written is it once.
+func TestAChangeIsWrittenOnce(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	member := uuid.New()
+	c := w.connection(pod, member)
+	w.clock.advance(joinDelay)
+	step(pod)
+	w.want(member, openapi.Away, "connected, and nobody said that somebody is there")
+	_, before := w.store.counts()
+
+	pod.active(c, 0)
+	step(pod)
+	w.want(member, openapi.Online, "after the browser said that somebody is there")
+	if _, puts := w.store.counts(); puts-before != 1 {
+		t.Fatalf("the change was written %d times, want once", puts-before)
+	}
+}
+
+// While the store is left alone, a second failure says nothing new: the pause is counted and logged once.
+func TestAPauseOfTheStoreIsCountedOnce(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	down := errors.New("nats is down")
+	pod.mu.Lock()
+	pod.pause(context.Background(), down)
+	pod.pause(context.Background(), down)
+	pod.mu.Unlock()
+	if got := failures(t, pod); got != 1 {
+		t.Fatalf("two failures within one pause were counted %v times, want once", got)
+	}
+	w.clock.advance(storePause)
+	pod.mu.Lock()
+	pod.pause(context.Background(), down)
+	pod.mu.Unlock()
+	if got := failures(t, pod); got != 2 {
+		t.Fatalf("after the pause a failure was counted %v times in all, want twice", got)
+	}
 }

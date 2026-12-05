@@ -229,14 +229,17 @@ func TestSignsOfTypingAreHandedOnAtAPace(t *testing.T) {
 	talk := newPlace()
 	h.member(h.identity.AccountID, "Ada", talk)
 	conn := h.connect(t)
-	for range 4 * typingBurst {
+	// With the mark after them, no more than may wait for the loop of the connection: what does not fit
+	// there is dropped before any pace counts it, and the mark could be among it.
+	const signs = signalBacklog - 1
+	for range signs {
 		say(t, conn, talk.typingSignal())
 	}
 	say(t, conn, talk.focus())
 	h.listensFor(t, talk.typing(), true)
 	// The pace gives one more for every second the test took.
 	if got := len(h.bus.published()); got < typingBurst || got > typingBurst+2 {
-		t.Fatalf("the pod handed on %d of %d signs at once, want about %d", got, 4*typingBurst, typingBurst)
+		t.Fatalf("the pod handed on %d of %d signs at once, want about %d", got, signs, typingBurst)
 	}
 }
 
@@ -247,7 +250,9 @@ func TestListsOfMembersToWatchAreTakenAtAPace(t *testing.T) {
 	talk := newPlace()
 	h.member(h.identity.AccountID, "Ada", talk)
 	conn := h.connect(t)
-	for range 4 * watchBurst {
+	// As above: with the mark, no more than may wait for the loop of the connection.
+	const lists = signalBacklog - 1
+	for range lists {
 		say(t, conn, fields{"type": "presence.watch", "spaceId": talk.space, "memberIds": []uuid.UUID{uuid.New()}})
 	}
 	say(t, conn, talk.focus())
@@ -255,7 +260,31 @@ func TestListsOfMembersToWatchAreTakenAtAPace(t *testing.T) {
 	waitForWatches(t, h.server.presence)
 	// The pace gives one more for every second the test took.
 	if gets, _ := h.store.counts(); gets < watchBurst || gets > watchBurst+2 {
-		t.Fatalf("the store was asked %d times for %d lists at once, want about %d", gets, 4*watchBurst, watchBurst)
+		t.Fatalf("the store was asked %d times for %d lists at once, want about %d", gets, lists, watchBurst)
+	}
+}
+
+// How long ago the browser was used reaches the pod under the name the API description gives it.
+func TestTheSignOfActivityCarriesHowLongAgoTheBrowserWasUsed(t *testing.T) {
+	h := newHarness(t, nil)
+	talk := newPlace()
+	h.member(h.identity.AccountID, "Ada", talk)
+	conn := h.connect(t)
+	say(t, conn, fields{"type": "activity", "idleSeconds": 540})
+	// The mark: once the pod listens for it, it has heeded what came before.
+	say(t, conn, talk.focus())
+	h.listensFor(t, talk.typing(), true)
+
+	p := h.server.presence
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.conns) != 1 {
+		t.Fatalf("the pod knows %d connections, want one", len(p.conns))
+	}
+	for _, attached := range p.conns {
+		if left := time.Until(attached.activeUntil); left <= 0 || left > time.Minute {
+			t.Fatalf("used nine minutes ago, the browser counts as active for %v more, want up to a minute", left)
+		}
 	}
 }
 
