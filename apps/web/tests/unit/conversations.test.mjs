@@ -6,7 +6,10 @@ import {
   countMessage,
   inactiveParticipants,
   isChannel,
+  mentionTotal,
   mergeConversation,
+  spaceMentions,
+  spaceThreads,
   spaceUnread,
   startConversation,
   unreadBadge,
@@ -158,8 +161,42 @@ test("eine neue Nachricht zählt in der Liste, die jemand zeigt; sonst zählt de
   // Dieselbe Nachricht ein zweites Mal ändert nichts.
   assert.deepEqual(state(countMessage(counted.list, "c1", 5, false).list), [5, 4, 1]);
   // Keine Liste, die zählt (der Space ist nicht offen): Die Nachricht eines anderen zählt eins, die eigene nichts.
-  assert.deepEqual(countMessage(undefined, "c1", 5, false), { kind: "unlisted", unread: 1 });
-  assert.deepEqual(countMessage(undefined, "c1", 5, true), { kind: "unlisted", unread: 0 });
+  assert.deepEqual(countMessage(undefined, "c1", 5, false), { kind: "unlisted", unread: 1, mentions: 0 });
+  assert.deepEqual(countMessage(undefined, "c1", 5, true), { kind: "unlisted", unread: 0, mentions: 0 });
+  // Erwähnt sie die Person, zählt auch das; die eigene Nachricht erwähnt niemanden für sich selbst.
+  assert.deepEqual(countMessage(undefined, "c1", 5, false, true), { kind: "unlisted", unread: 1, mentions: 1 });
+  assert.deepEqual(countMessage(undefined, "c1", 5, true, true), { kind: "unlisted", unread: 0, mentions: 0 });
+});
+
+function mentions(data, id = "c1") {
+  return data.items.find((conversation) => conversation.id === id).membership.mentionCount;
+}
+
+test("eine Erwähnung zählt einmal, wenn die Nachricht neu ist, und nie für die eigene", () => {
+  const before = list(
+    channel("c1", "a", { lastSeq: 4, membership: { lastReadSeq: 4, unreadCount: 0, mentionCount: 0 } }),
+  );
+  const once = withMessageSeq(before, "c1", 5, false, true);
+  assert.equal(mentions(once), 1);
+  assert.equal(mentions(withMessageSeq(once, "c1", 5, false, true)), 1, "Antwort und Event derselben Nachricht");
+  assert.equal(mentions(withMessageSeq(once, "c1", 6, false, false)), 1);
+  assert.equal(mentions(withMessageSeq(once, "c1", 6, false, true)), 2);
+  assert.equal(mentions(withMessageSeq(before, "c1", 5, true, true)), 0);
+  assert.equal(mentions(countMessage(before, "c1", 5, false, true).list), 1);
+  assert.equal(mentionTotal(once.items), 1);
+  assert.equal(mentionTotal([channel("c9", "x", { membership: null })]), 0);
+});
+
+test("wer alles gelesen hat, ist nirgends mehr erwähnt; sonst gilt, was der Server zum Lesestand nennt", () => {
+  const before = list(
+    channel("c1", "a", { lastSeq: 9, membership: { lastReadSeq: 4, unreadCount: 5, mentionCount: 3 } }),
+  );
+  assert.equal(mentions(withReadState(before, "c1", 9)), 0);
+  assert.equal(mentions(withReadState(before, "c1", 9, 2)), 0, "ohne Ungelesenes ist keine Erwähnung offen");
+  assert.equal(mentions(withReadState(before, "c1", 6, 1)), 1);
+  assert.equal(mentions(withReadState(before, "c1", 6)), 3, "ein Server vor M3 nennt die Zahl nicht");
+  // Wer sendet, hat bis dahin gelesen.
+  assert.equal(mentions(withMessageSeq(before, "c1", 10, true)), 0);
 });
 
 test("fehlt der gezeigten Liste die Konversation einer Nachricht, ist die Liste veraltet", () => {
@@ -229,4 +266,23 @@ test("der Zähler eines Space lässt sich lesen und setzen; ein unbekannter Spac
   ]);
   assert.equal(withSpaceUnread(counts, "s1", 3), counts, "ohne Änderung bleibt es dasselbe Objekt");
   assert.equal(withSpaceUnread(undefined, "s1", 3), undefined);
+});
+
+test("neben dem Ungelesenen zählt ein Space Erwähnungen und ungelesene Threads", () => {
+  const counts = { spaces: [{ spaceId: "s1", unreadCount: 3, mentionCount: 1, threadCount: 2 }] };
+  assert.equal(spaceMentions(counts, "s1"), 1);
+  assert.equal(spaceMentions(counts, "s2"), 0);
+  assert.equal(spaceThreads(counts, "s1"), 2);
+  assert.equal(spaceThreads(undefined, "s1"), 0);
+  assert.deepEqual(withSpaceUnread(counts, "s1", 4, 2).spaces, [
+    { spaceId: "s1", unreadCount: 4, mentionCount: 2, threadCount: 2 },
+  ]);
+  assert.deepEqual(withSpaceUnread(counts, "s2", 1, 1).spaces[1], {
+    spaceId: "s2",
+    unreadCount: 1,
+    mentionCount: 1,
+    threadCount: 0,
+  });
+  assert.equal(withSpaceUnread(counts, "s1", 3, 1), counts);
+  assert.notEqual(withSpaceUnread(counts, "s1", 3, 0), counts);
 });

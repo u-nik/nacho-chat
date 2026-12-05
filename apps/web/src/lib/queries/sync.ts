@@ -2,19 +2,24 @@ import { isCancelledError, type QueryClient, type QueryKey } from "@tanstack/rea
 import { hasErrorCode } from "@/lib/api/errors";
 import {
   countMessage,
+  mentionTotal,
+  spaceMentions,
+  spaceUnread,
   unreadTotal,
   withConversation,
   withoutConversation,
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
-import { placeMessage } from "@/lib/messages";
-import { settled } from "@/lib/outbox";
-import type { Conversation, ConversationList, Message } from "@/types";
+import { type History, newerMessage, placeMessage } from "@/lib/messages";
+import { type OutgoingMessage, settled } from "@/lib/outbox";
+import { withOwnChange } from "@/lib/reactions";
+import type { Conversation, ConversationList, Message, ReactionChange } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { messageQueries } from "./messages";
 import { ownMemberIdIn } from "./spaces";
+import { threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
 
 // Die eine Stelle, die Nachrichten, Lesestände und Konversationen in den Cache einträgt: für die Antworten eigener Aufrufe und für Events (src/lib/realtime). Beide treffen in beliebiger Reihenfolge ein und laufen deshalb durch denselben Code.
@@ -51,17 +56,18 @@ function adoptList(queryClient: QueryClient, spaceId: string, list: Conversation
   queryClient.setQueryData(listKey, list);
   reloadAfterFetch(queryClient, listKey);
   const unreadKey = unreadQueries.counts().queryKey;
-  queryClient.setQueryData(unreadKey, (counts) => withSpaceUnread(counts, spaceId, unreadTotal(list.items)));
+  queryClient.setQueryData(unreadKey, (counts) =>
+    withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items)),
+  );
   reloadAfterFetch(queryClient, unreadKey);
 }
 
-// Ohne die Liste des Space lässt sich sein Zähler nur fortschreiben oder neu holen.
-function bumpSpaceUnread(queryClient: QueryClient, spaceId: string): void {
+// Ohne die Liste des Space lassen sich seine Zähler nur fortschreiben oder neu holen.
+function bumpSpaceUnread(queryClient: QueryClient, spaceId: string, mentions: number): void {
   const unreadKey = unreadQueries.counts().queryKey;
-  queryClient.setQueryData(unreadKey, (counts) => {
-    const current = counts?.spaces.find((entry) => entry.spaceId === spaceId)?.unreadCount ?? 0;
-    return withSpaceUnread(counts, spaceId, current + 1);
-  });
+  queryClient.setQueryData(unreadKey, (counts) =>
+    withSpaceUnread(counts, spaceId, spaceUnread(counts, spaceId) + 1, spaceMentions(counts, spaceId) + mentions),
+  );
   reloadAfterFetch(queryClient, unreadKey);
 }
 
@@ -74,50 +80,118 @@ export function showsList(queryClient: QueryClient, spaceId: string): boolean {
   return shownList(queryClient, spaceId) !== undefined;
 }
 
-// Eine neue (`created`), bearbeitete oder gelöschte Nachricht. Schließt sie nicht lückenlos an den geladenen Ausschnitt an, lädt er neu.
-export function applyMessage(queryClient: QueryClient, spaceId: string, message: Message, created: boolean): void {
+// Trägt eine Nachricht in einen geladenen Ausschnitt ein: den Verlauf einer Konversation oder die Antworten eines Threads. Schließt sie nicht lückenlos an, lädt er neu.
+function placeInto(
+  queryClient: QueryClient,
+  sliceKey: QueryKey,
+  message: Message,
+  created: boolean,
+  knownLastSeq: number | null,
+): void {
+  const slice = queryClient.getQueryData<History>(sliceKey);
+  const placement = placeMessage(slice, message, knownLastSeq);
+  // Auch eine Bearbeitung außerhalb des Ausschnitts wird eingetragen, obwohl sie ihn nicht ändert: Wer gerade eine Seite holt, sieht am Stand des Cache, dass seine Antwort die Bearbeitung womöglich nicht kennt.
+  if (placement.history !== undefined && (placement.history !== slice || !created)) {
+    writeKeepingStale(queryClient, sliceKey, () => queryClient.setQueryData(sliceKey, placement.history));
+    if (!created) {
+      // Eine neue Nachricht holt das Blättern nach, weil `lastSeq` sie kennt; eine Bearbeitung ginge still verloren.
+      reloadAfterFetch(queryClient, sliceKey);
+    }
+  } else if (slice === undefined && !created) {
+    // Noch liegt kein Ausschnitt da. Wer ihn gerade holt, kennt die Bearbeitung womöglich nicht: Der Abruf über die Abfrage gilt danach als veraltet, der von Hand sieht es am Stand des Cache.
+    noteChange(queryClient, sliceKey);
+    reloadAfterFetch(queryClient, sliceKey);
+  }
+  if (placement.reload) {
+    void queryClient.invalidateQueries({ queryKey: sliceKey, exact: true });
+  }
+}
+
+// Die eigene Nachricht ist bestätigt: Sie wartet nicht mehr im Ausgang.
+function settleOutgoing(queryClient: QueryClient, outboxKey: QueryKey, clientId: string): void {
+  if (queryClient.getQueryData(outboxKey) !== undefined) {
+    queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
+      outbox === undefined ? outbox : settled(outbox, clientId),
+    );
+  }
+}
+
+// Eine Antwort steht in ihrem Thread, nicht im Verlauf der Konversation, und zählt dort nicht als ungelesen. Was sich am Thread damit ändert (Zahl der Antworten, Ungelesenes), bringen die Ausgangsnachricht und `threads.changed`.
+function applyReply(
+  queryClient: QueryClient,
+  spaceId: string,
+  message: Message,
+  rootId: string,
+  created: boolean,
+  own: boolean,
+): void {
+  const conversationId = message.conversationId;
+  placeInto(queryClient, threadQueries.replies(spaceId, conversationId, rootId).queryKey, message, created, null);
+  if (own) {
+    settleOutgoing(queryClient, threadQueries.outbox(spaceId, conversationId, rootId).queryKey, message.clientId);
+  }
+}
+
+// Eine geänderte Nachricht ist womöglich die Ausgangsnachricht eines Threads, den jemand zeigt oder in der Ansicht „Threads“ führt.
+function applyRoot(queryClient: QueryClient, spaceId: string, message: Message): void {
+  const detailKey = threadQueries.detail(spaceId, message.conversationId, message.id).queryKey;
+  if (queryClient.getQueryData(detailKey) !== undefined) {
+    writeKeepingStale(queryClient, detailKey, () =>
+      queryClient.setQueryData(detailKey, (thread) =>
+        thread === undefined ? thread : { ...thread, root: newerMessage(thread.root, message) },
+      ),
+    );
+    reloadAfterFetch(queryClient, detailKey);
+  }
+  const listKey = threadQueries.list(spaceId).queryKey;
+  const listed = queryClient.getQueryData(listKey);
+  if (listed?.pages.some((page) => page.items.some((thread) => thread.root.id === message.id))) {
+    writeKeepingStale(queryClient, listKey, () =>
+      queryClient.setQueryData(listKey, {
+        ...listed,
+        pages: listed.pages.map((page) => ({
+          ...page,
+          items: page.items.map((thread) =>
+            thread.root.id === message.id ? { ...thread, root: newerMessage(thread.root, message) } : thread,
+          ),
+        })),
+      }),
+    );
+    reloadAfterFetch(queryClient, listKey);
+  }
+}
+
+// Eine neue (`created`), bearbeitete oder gelöschte Nachricht, auch eine, an der sich Reactions oder der Thread geändert haben. `change` nennt bei einer Reaction, wer sie gesetzt oder entfernt hat.
+export function applyMessage(
+  queryClient: QueryClient,
+  spaceId: string,
+  incoming: Message,
+  created: boolean,
+  change?: ReactionChange,
+): void {
+  const ownMemberId = ownMemberIdIn(queryClient, spaceId);
+  const message = withOwnChange(incoming, change, ownMemberId);
+  const own = message.author.id === ownMemberId;
   if (message.threadRootId !== null) {
-    // Eine Antwort steht in ihrem Thread, nicht im Verlauf der Konversation, und zählt dort nicht als ungelesen.
+    applyReply(queryClient, spaceId, message, message.threadRootId, created, own);
     return;
   }
-  const own = message.author.id === ownMemberIdIn(queryClient, spaceId);
   const conversationId = message.conversationId;
   const listKey = conversationQueries.list(spaceId).queryKey;
   const list = shownList(queryClient, spaceId);
   const knownLastSeq = list?.items.find((entry) => entry.id === conversationId)?.lastSeq ?? null;
 
-  const historyKey = messageQueries.history(spaceId, conversationId).queryKey;
-  const history = queryClient.getQueryData(historyKey);
-  const placement = placeMessage(history, message, knownLastSeq);
-  // Auch eine Bearbeitung außerhalb des Ausschnitts wird eingetragen, obwohl sie ihn nicht ändert: Wer gerade eine Seite holt, sieht am Stand des Cache, dass seine Antwort die Bearbeitung womöglich nicht kennt.
-  if (placement.history !== undefined && (placement.history !== history || !created)) {
-    writeKeepingStale(queryClient, historyKey, () => queryClient.setQueryData(historyKey, placement.history));
-    if (!created) {
-      // Eine neue Nachricht holt das Blättern nach, weil `lastSeq` sie kennt; eine Bearbeitung ginge still verloren.
-      reloadAfterFetch(queryClient, historyKey);
-    }
-  } else if (history === undefined && !created) {
-    // Noch liegt kein Ausschnitt da. Wer ihn gerade holt, kennt die Bearbeitung womöglich nicht: Der Abruf über die Abfrage gilt danach als veraltet, der von Hand sieht es am Stand des Cache.
-    noteChange(queryClient, historyKey);
-    reloadAfterFetch(queryClient, historyKey);
-  }
-  if (placement.reload) {
-    void queryClient.invalidateQueries({ queryKey: historyKey, exact: true });
-  }
-
+  placeInto(queryClient, messageQueries.history(spaceId, conversationId).queryKey, message, created, knownLastSeq);
   if (own) {
-    const outboxKey = messageQueries.outbox(spaceId, conversationId).queryKey;
-    if (queryClient.getQueryData(outboxKey) !== undefined) {
-      queryClient.setQueryData(outboxKey, (outbox) =>
-        outbox === undefined ? outbox : settled(outbox, message.clientId),
-      );
-    }
+    settleOutgoing(queryClient, messageQueries.outbox(spaceId, conversationId).queryKey, message.clientId);
   }
 
   if (!created) {
+    applyRoot(queryClient, spaceId, message);
     return;
   }
-  const counted = countMessage(list, conversationId, message.seq, own);
+  const mentioned = message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId);
+  const counted = countMessage(list, conversationId, message.seq, own, mentioned);
   switch (counted.kind) {
     case "listed":
       if (counted.list !== list) {
@@ -132,7 +206,7 @@ export function applyMessage(queryClient: QueryClient, spaceId: string, message:
     case "unlisted":
       forgetList(queryClient, spaceId);
       if (counted.unread > 0) {
-        bumpSpaceUnread(queryClient, spaceId);
+        bumpSpaceUnread(queryClient, spaceId, counted.mentions);
       } else if (own) {
         // Mit der eigenen Nachricht (aus einem anderen Tab) rückt der Lesestand ans Ende: Was dort ungelesen war, zählt nicht mehr, und wie viel das war, weiß nur der Server.
         reloadUnread(queryClient);
@@ -141,12 +215,13 @@ export function applyMessage(queryClient: QueryClient, spaceId: string, message:
   }
 }
 
-// Der Lesestand einer Konversation, vom eigenen Aufruf oder von einem anderen Gerät.
+// Der Lesestand einer Konversation, vom eigenen Aufruf oder von einem anderen Gerät. `mentionCount`: in wie vielen der ungelesenen Nachrichten die Person danach erwähnt ist.
 export function applyReadState(
   queryClient: QueryClient,
   spaceId: string,
   conversationId: string,
   lastReadSeq: number,
+  mentionCount?: number,
 ): void {
   const list = shownList(queryClient, spaceId);
   if (list === undefined) {
@@ -154,7 +229,7 @@ export function applyReadState(
     reloadUnread(queryClient);
     return;
   }
-  const next = withReadState(list, conversationId, lastReadSeq);
+  const next = withReadState(list, conversationId, lastReadSeq, mentionCount);
   if (next !== undefined && next !== list) {
     adoptList(queryClient, spaceId, next);
   }

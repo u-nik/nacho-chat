@@ -7,7 +7,10 @@ import { reloadStart } from "@/lib/queries/bootstrap";
 import { forgetSession } from "@/lib/queries/session";
 import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
+import { usePresenceStore } from "./presence-store";
+import { signals } from "./signals";
 import { useRealtimeStore } from "./store";
+import { useTypingStore } from "./typing-store";
 
 // Die Verbindung läuft über dieselbe Origin wie die Anwendung; der Ingress leitet /ws an realtime.
 const SOCKET_PATH = "/ws";
@@ -22,7 +25,7 @@ function shownSlug(router: AnyRouter): string | null {
   return typeof slug === "string" ? slug : null;
 }
 
-// Die einzige Stelle, an der Events gelesen werden: Der Build geht in den Store der Verbindung, alles andere über `applyEvent` in den Query-Cache.
+// Die einzige Stelle, an der Events gelesen werden: Der Build geht in den Store der Verbindung, das Flüchtige (wer tippt, wer da ist) in seine Stores, alles andere über `applyEvent` in den Query-Cache.
 export function useRealtime(): void {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -38,9 +41,30 @@ export function useRealtime(): void {
 
     let greeted = false;
 
-    return connectRealtime(SOCKET_PATH, {
-      onStatus: setStatus,
+    const stop = connectRealtime(SOCKET_PATH, {
+      onStatus: (status) => {
+        setStatus(status);
+        if (status !== "open") {
+          // Ohne Verbindung erfährt der Tab nicht, wer aufhört zu tippen oder geht.
+          signals.disconnected();
+          useTypingStore.getState().clear();
+          usePresenceStore.getState().clear();
+        }
+      },
+      onGreeted: signals.connected,
       onEvent: (event) => {
+        if (event.type === "typing") {
+          useTypingStore.getState().heard(event);
+          return;
+        }
+        if (event.type === "presence") {
+          usePresenceStore.getState().heard(event.spaceId, event.members);
+          return;
+        }
+        if (event.type === "message.created") {
+          const { message } = event;
+          useTypingStore.getState().sent(message.conversationId, message.threadRootId, message.author.id);
+        }
         if (event.type === "hello") {
           setServerBuild(event.build);
           // Erst ab dem ersten Gruß hört der Tab Events; was zwischen dem Start und ihm geschah, holt der Start einmal nach. Spätere Grüße folgen einem Abriss (onReconnected).
@@ -61,5 +85,9 @@ export function useRealtime(): void {
       },
       onSessionEnded: sessionEnded,
     });
+    return () => {
+      stop();
+      signals.disconnected();
+    };
   }, [queryClient, navigate, router, setStatus, setServerBuild]);
 }

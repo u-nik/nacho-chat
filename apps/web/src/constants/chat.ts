@@ -36,5 +36,20 @@ export const ANNOUNCEMENT_LENGTH = 160;
 // So lange ruht die Eingabe im Suchfeld von „Channels durchstöbern“, bevor sie zur Adresse und damit zur Abfrage wird.
 export const CHANNEL_SEARCH_DELAY_MS = 300;
 
+// So oft höchstens sagt das Eingabefeld, dass jemand tippt; so lange zeigen es die anderen, wenn nichts nachkommt (Spezifikation 5.8).
+export const TYPING_SIGNAL_INTERVAL_MS = 3000;
+export const TYPING_SHOWN_MS = 5000;
+
+// Bis zu so vielen Tippenden stehen die Namen da; darüber heißt es „Mehrere Personen“.
+export const TYPING_NAMES_MAX = 3;
+
+// So lange nach der letzten Eingabe gilt jemand als da; so oft höchstens meldet der Tab, dass etwas getan wurde.
+export const ACTIVITY_WINDOW_MS = 10 * 60 * 1000;
+export const ACTIVITY_SIGNAL_INTERVAL_MS = 60 * 1000;
+
+// Wessen Status der Tab zeigt, sagt er dem Server gesammelt kurz nach dem Erscheinen und danach regelmäßig neu: So fällt auf, wenn ein Pod verschwunden ist, der jemanden als online gemeldet hat.
+export const PRESENCE_WATCH_DELAY_MS = 100;
+export const PRESENCE_WATCH_INTERVAL_MS = 60 * 1000;
+
 // Über diese Frist verteilt laden die Browser eines Space nach, was alle im selben Augenblick hören: dass sich seine Mitglieder geändert haben oder einer seiner öffentlichen Channels.
 export const SPACE_RELOAD_SPREAD_MS = 1000;

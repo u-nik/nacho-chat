@@ -13,12 +13,14 @@ import {
   reloadUnread,
   showsList,
 } from "@/lib/queries/sync";
+import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
 import type { RealtimeEvent } from "./events";
 
 // Was in der Zwischenzeit geschah, fehlt: Was gerade niemand zeigt, wird verworfen statt später veraltet gezeigt; alles Sichtbare lädt neu.
 export function reloadAfterInterruption(queryClient: QueryClient): void {
   queryClient.removeQueries({ queryKey: messageKeys.histories(), type: "inactive" });
+  queryClient.removeQueries({ queryKey: threadKeys.replies(), type: "inactive" });
   queryClient.removeQueries({ queryKey: conversationKeys.lists(), type: "inactive" });
   void queryClient.invalidateQueries();
 }
@@ -99,7 +101,17 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   });
 }
 
-// Die einzige Stelle, die Events in den Query-Cache überträgt. `hello` trägt nichts für den Cache.
+// Ein Thread ist für die Person etwas anderes als bisher: Es gibt eine neue Antwort in einem, dem sie folgt, oder sie folgt, entfolgt oder hat dort gelesen (auf einem anderen Gerät).
+function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
+  void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  void queryClient.invalidateQueries({
+    queryKey: threadQueries.detail(spaceId, conversationId, messageId).queryKey,
+    exact: true,
+  });
+  reloadUnread(queryClient);
+}
+
+// Die einzige Stelle, die Events in den Query-Cache überträgt. `hello` trägt nichts für den Cache; was flüchtig ist (`typing`, `presence`), steht in den Stores daneben.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
     case "hello":
@@ -109,13 +121,16 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "message.created":
     case "message.updated":
-      applyMessage(queryClient, event.spaceId, event.message, event.type === "message.created");
+      applyMessage(queryClient, event.spaceId, event.message, event.type === "message.created", event.reaction);
       return;
     case "read.updated":
-      applyReadState(queryClient, event.spaceId, event.conversationId, event.lastReadSeq);
+      applyReadState(queryClient, event.spaceId, event.conversationId, event.lastReadSeq, event.mentionCount);
       return;
     case "threads.changed":
-      // Die Ansichten dazu kommen mit den Threads; bis dahin zeigt niemand, was sich hier ändert.
+      threadsChanged(queryClient, event.spaceId, event.conversationId, event.messageId);
+      return;
+    case "typing":
+    case "presence":
       return;
     case "conversation.changed":
       conversationChanged(queryClient, event.spaceId, event.conversationId);

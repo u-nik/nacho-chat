@@ -83,19 +83,35 @@ export function unreadTotal(items: readonly Conversation[]): number {
   return items.reduce((sum, conversation) => sum + (conversation.membership?.unreadCount ?? 0), 0);
 }
 
+// In wie vielen ungelesenen Nachrichten der eigenen Konversationen die Person erwähnt ist.
+export function mentionTotal(items: readonly Conversation[]): number {
+  return items.reduce((sum, conversation) => sum + (conversation.membership?.mentionCount ?? 0), 0);
+}
+
 export function unreadBadge(count: number): string {
   return count > UNREAD_BADGE_MAX ? `${UNREAD_BADGE_MAX}+` : String(count);
 }
 
-// Ungelesen ist, was nach dem Lesestand kommt: Der Zähler wird immer aus beiden Sequenznummern gerechnet, nie fortgeschrieben.
-function positioned(conversation: Conversation, lastSeq: number, lastReadSeq: number): Conversation {
+// Ungelesen ist, was nach dem Lesestand kommt: Der Zähler wird immer aus beiden Sequenznummern gerechnet, nie fortgeschrieben. In welchen dieser Nachrichten die Person erwähnt ist, weiß nur der Server; der Client zählt neue mit und weiß, dass ohne Ungelesenes auch keine Erwähnung offen ist.
+function positioned(
+  conversation: Conversation,
+  lastSeq: number,
+  lastReadSeq: number,
+  mentionCount: number = conversation.membership?.mentionCount ?? 0,
+): Conversation {
   if (conversation.membership === null) {
     return { ...conversation, lastSeq };
   }
+  const unreadCount = Math.max(lastSeq - lastReadSeq, 0);
   return {
     ...conversation,
     lastSeq,
-    membership: { ...conversation.membership, lastReadSeq, unreadCount: Math.max(lastSeq - lastReadSeq, 0) },
+    membership: {
+      ...conversation.membership,
+      lastReadSeq,
+      unreadCount,
+      mentionCount: unreadCount === 0 ? 0 : mentionCount,
+    },
   };
 }
 
@@ -110,17 +126,20 @@ function changed(
   return { ...list, items: list.items.map((entry) => (entry.id === conversationId ? change(entry) : entry)) };
 }
 
-// Eine Nachricht mit dieser Sequenznummer gibt es: Die Konversation reicht mindestens bis dorthin. Wer sie selbst schrieb, hat bis dahin gelesen.
+// Eine Nachricht mit dieser Sequenznummer gibt es: Die Konversation reicht mindestens bis dorthin. Wer sie selbst schrieb, hat bis dahin gelesen. `mentioned`: Sie erwähnt die Person; gezählt wird das einmal, wenn die Nachricht für die Liste neu ist.
 export function withMessageSeq(
   list: ConversationList | undefined,
   conversationId: string,
   seq: number,
   own: boolean,
+  mentioned = false,
 ): ConversationList | undefined {
   return changed(list, conversationId, (conversation) => {
+    const fresh = seq > conversation.lastSeq;
     const lastSeq = Math.max(conversation.lastSeq, seq);
     const read = conversation.membership?.lastReadSeq ?? 0;
-    return positioned(conversation, lastSeq, own ? Math.max(read, seq) : read);
+    const mentions = (conversation.membership?.mentionCount ?? 0) + (fresh && mentioned && !own ? 1 : 0);
+    return positioned(conversation, lastSeq, own ? Math.max(read, seq) : read, mentions);
   });
 }
 
@@ -129,8 +148,8 @@ export type MessageCount =
   | { kind: "listed"; list: ConversationList }
   // Der Liste fehlt die Konversation, obwohl nur deren Mitglieder die Nachricht hören: Die Liste ist veraltet und lädt neu.
   | { kind: "missing" }
-  // Keine Liste, die zählt: Der Zähler des Space zählt selbst um so viel weiter.
-  | { kind: "unlisted"; unread: number };
+  // Keine Liste, die zählt: Die Zähler des Space zählen selbst um so viel weiter.
+  | { kind: "unlisted"; unread: number; mentions: number };
 
 // Wie eine neue Nachricht in die Zähler eines Space eingeht. `list` ist seine Liste nur, solange sie jemand zeigt; eine, die bloß im Cache liegt, lädt niemand nach, und ihr kann die Konversation fehlen.
 export function countMessage(
@@ -138,23 +157,27 @@ export function countMessage(
   conversationId: string,
   seq: number,
   own: boolean,
+  mentioned = false,
 ): MessageCount {
   if (list === undefined) {
-    return { kind: "unlisted", unread: own ? 0 : 1 };
+    return { kind: "unlisted", unread: own ? 0 : 1, mentions: !own && mentioned ? 1 : 0 };
   }
   if (!list.items.some((entry) => entry.id === conversationId)) {
     return { kind: "missing" };
   }
-  return { kind: "listed", list: withMessageSeq(list, conversationId, seq, own) ?? list };
+  return { kind: "listed", list: withMessageSeq(list, conversationId, seq, own, mentioned) ?? list };
 }
 
-// Der Lesestand darf auch zurückgehen: So wird eine Konversation wieder ungelesen.
+// Der Lesestand darf auch zurückgehen: So wird eine Konversation wieder ungelesen. `mentionCount` nennt der Server mit dem Stand; ohne Angabe (ein Server vor M3) bleibt der bisherige Wert.
 export function withReadState(
   list: ConversationList | undefined,
   conversationId: string,
   lastReadSeq: number,
+  mentionCount?: number,
 ): ConversationList | undefined {
-  return changed(list, conversationId, (conversation) => positioned(conversation, conversation.lastSeq, lastReadSeq));
+  return changed(list, conversationId, (conversation) =>
+    positioned(conversation, conversation.lastSeq, lastReadSeq, mentionCount),
+  );
 }
 
 // Der neu geladene Stand einer Konversation. Was die Liste inzwischen aus Events weiß, bleibt: eine jüngere Nachricht und der Lesestand, den das eigene Senden gesetzt hat.
@@ -203,23 +226,33 @@ export function spaceUnread(counts: UnreadCounts | undefined, spaceId: string): 
   return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.unreadCount ?? 0;
 }
 
-// Setzt den Zähler eines Space; ein Space, den die Antwort noch nicht kannte, kommt dazu.
+export function spaceMentions(counts: UnreadCounts | undefined, spaceId: string): number {
+  return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.mentionCount ?? 0;
+}
+
+// Wie viele Threads, denen die Person im Space folgt, Ungelesenes haben.
+export function spaceThreads(counts: UnreadCounts | undefined, spaceId: string): number {
+  return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.threadCount ?? 0;
+}
+
+// Setzt die Zähler eines Space für Ungelesenes und Erwähnungen (ohne Angabe bleiben die Erwähnungen, wie sie sind); ein Space, den die Antwort noch nicht kannte, kommt dazu.
 export function withSpaceUnread(
   counts: UnreadCounts | undefined,
   spaceId: string,
   unreadCount: number,
+  mentionCount: number = spaceMentions(counts, spaceId),
 ): UnreadCounts | undefined {
   if (counts === undefined) {
     return undefined;
   }
-  if (spaceUnread(counts, spaceId) === unreadCount && counts.spaces.some((entry) => entry.spaceId === spaceId)) {
+  const known = counts.spaces.some((entry) => entry.spaceId === spaceId);
+  if (known && spaceUnread(counts, spaceId) === unreadCount && spaceMentions(counts, spaceId) === mentionCount) {
     return counts;
   }
-  const known = counts.spaces.some((entry) => entry.spaceId === spaceId);
   return {
     ...counts,
     spaces: known
-      ? counts.spaces.map((entry) => (entry.spaceId === spaceId ? { ...entry, unreadCount } : entry))
-      : [...counts.spaces, { spaceId, unreadCount, mentionCount: 0, threadCount: 0 }],
+      ? counts.spaces.map((entry) => (entry.spaceId === spaceId ? { ...entry, unreadCount, mentionCount } : entry))
+      : [...counts.spaces, { spaceId, unreadCount, mentionCount, threadCount: 0 }],
   };
 }

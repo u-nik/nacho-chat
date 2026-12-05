@@ -9,6 +9,7 @@ import { loginSucceeded, redirectToLogin } from "@/lib/auth";
 import { accountQueries } from "@/lib/queries/account";
 import { loadStart } from "@/lib/queries/bootstrap";
 import { spaceQueries } from "@/lib/queries/spaces";
+import { useActivitySignal } from "@/lib/realtime/use-activity";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { readAccountValue, readDeviceAccount, writeDeviceAccount } from "@/lib/storage";
 
@@ -54,6 +55,7 @@ export const Route = createFileRoute("/_app")({
 
 function AppLayout() {
   useRealtime();
+  useActivitySignal();
   useVersionReload();
   const account = useSignedInAccount();
   // Vor allem anderen: Ohne Namen kann die Person in keinem Space auftreten. Die Adresse bleibt, danach geht es dort weiter.

@@ -13,6 +13,17 @@ export type {
 } from "./conversation";
 export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
 export type { Member, MemberStatus } from "./member";
-export type { Message, MessageList } from "./message";
+export type {
+  Command,
+  CommandReply,
+  CommandResult,
+  MemberReaction,
+  Message,
+  MessageList,
+  Reaction,
+  ReactionChange,
+  Thread,
+  ThreadList,
+} from "./message";
 export type { Schema } from "./schema";
 export type { InvitedSpace, Role, Space, SpaceList, SpaceSettings, SpaceSettingsDraft } from "./space";
