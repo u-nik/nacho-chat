@@ -7,6 +7,9 @@ Anwendung.
 {{- range $role := list "api" "realtime" "worker" }}
 {{- $cfg := index $.Values $role }}
 {{- $serves := ne $role "worker" }}
+{{- $scale := dig $role (dict) $.Values.autoscaling }}
+{{- /* Wie viele Pods der Rolle mindestens laufen: Davon hängt ab, ob ein PodDisruptionBudget Sinn hat. */}}
+{{- $floor := int (ternary $scale.minReplicas $cfg.replicas (eq $scale.enabled true)) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -15,7 +18,10 @@ metadata:
   labels:
     {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
 spec:
+  {{- /* Mit Autoskalierung gehört die Zahl der Pods dem HorizontalPodAutoscaler; stünde sie hier, setzte jeder Rollout sie zurück. */}}
+  {{- if not $scale.enabled }}
   replicas: {{ $cfg.replicas }}
+  {{- end }}
   # Der neue Pod ist bereit, bevor ein alter geht.
   strategy:
     type: RollingUpdate
@@ -195,7 +201,50 @@ spec:
       targetPort: internal
     {{- end }}
 {{- end }}
-{{- if gt (int $cfg.replicas) 1 }}
+{{- if $scale.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nacho-{{ $role }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nacho-{{ $role }}
+  minReplicas: {{ $scale.minReplicas }}
+  maxReplicas: {{ $scale.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $scale.targetCPUUtilization }}
+    {{- if and (eq $role "realtime") (gt (int $scale.targetConnections) 0) }}
+    # Offene WebSocket-Verbindungen je Pod im Mittel (apps/server/internal/realtime).
+    - type: Pods
+      pods:
+        metric:
+          name: nacho_realtime_connections
+        target:
+          type: AverageValue
+          averageValue: {{ $scale.targetConnections | quote }}
+    {{- end }}
+  {{- if eq $role "realtime" }}
+  # Jeder Pod, der geht, trennt seine Verbindungen: selten und einzeln abbauen, zügig aufbauen.
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120
+  {{- end }}
+{{- end }}
+{{- if gt $floor 1 }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

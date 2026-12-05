@@ -51,6 +51,27 @@ worker:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
 
+# Autoskalierung für api und realtime (docs/spezifikation.md 7.1). Eingeschaltet bestimmt der
+# HorizontalPodAutoscaler die Zahl der Pods, und `replicas` der Rolle gilt nicht mehr. Der Cluster braucht
+# dafür metrics-server. worker skaliert noch nicht von selbst.
+autoscaling:
+  api:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    # Auslastung der angeforderten CPU in Prozent, im Mittel über die Pods.
+    targetCPUUtilization: 70
+  realtime:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilization: 70
+    # Offene Verbindungen je Pod im Mittel; 0 lässt diese Metrik weg. Sie setzt voraus, dass der Cluster
+    # `nacho_realtime_connections` als Pod-Metrik anbietet (custom.metrics.k8s.io, etwa über
+    # prometheus-adapter aus dem Observability-Stack). Der Speicher eines Pods reicht für weit mehr; die
+    # Grenze hält klein, wie viele Clients ein Pod beim Beenden auf einmal umziehen lässt.
+    targetConnections: 0
+
 ingress:
   className: traefik
   annotations: {}
