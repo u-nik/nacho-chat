@@ -525,6 +525,8 @@ test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, b
   await openConversation(page, channel.name);
   await openConversation(bensPage, channel.name);
   await sendMessage(page, "Von Anna");
+  // Erst wenn sie bei Ben steht, kennt sein Verlauf den Platz für die eigene.
+  await expect(bodyAt(bensPage, 1)).toHaveText("Von Anna");
   await sendMessage(bensPage, "Von Ben");
   await expect(bodyAt(page, 2)).toHaveText("Von Ben");
 
