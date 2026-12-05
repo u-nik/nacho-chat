@@ -1,7 +1,8 @@
 import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions, restrictSyntax } from "@/lib/markdown";
+import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions } from "@/lib/markdown";
+import { flattenSyntax, nestsTooDeep, restrictSyntax } from "@/lib/markdown-syntax";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -24,6 +25,8 @@ function MessageLink({ href, children }: ComponentProps<"a">) {
 }
 
 const PLUGINS = [remarkGfm, restrictSyntax, markMentions, breakLines];
+// Für einen Text, der tiefer verschachtelt, als sich darstellen lässt: ohne Zitate und Listen.
+const FLAT_PLUGINS = [remarkGfm, restrictSyntax, flattenSyntax, markMentions, breakLines];
 const ELEMENTS = [...MARKDOWN_ELEMENTS];
 
 const COMPONENTS: Components = {
@@ -70,11 +73,16 @@ export const MessageBody = memo(function MessageBody({
     () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll }),
     [spaceId, slug, ownMemberId, mentions, mentionsAll],
   );
+  const flat = useMemo(() => nestsTooDeep(body), [body]);
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2 text-body wrap-anywhere", className)} data-testid="message-body">
+    <div
+      className={cn("flex min-w-0 flex-col gap-2 text-body wrap-anywhere", className)}
+      data-testid="message-body"
+      data-flat={flat}
+    >
       <MentionScopeContext value={scope}>
         <Markdown
-          remarkPlugins={PLUGINS}
+          remarkPlugins={flat ? FLAT_PLUGINS : PLUGINS}
           allowedElements={ELEMENTS}
           unwrapDisallowed
           urlTransform={linkTarget}

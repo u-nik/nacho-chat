@@ -6,7 +6,6 @@ import {
   linkTarget,
   MARKDOWN_ELEMENTS,
   markMentions,
-  restrictSyntax,
   safeLinkTarget,
 } from "../../src/lib/markdown.ts";
 
@@ -42,22 +41,6 @@ test("aus einer Nachricht entstehen nur die Elemente der Teilmenge", () => {
   for (const element of ["strong", "em", "del", "code", "pre", "blockquote", "ul", "ol", "li", "a", "br"]) {
     assert.equal(MARKDOWN_ELEMENTS.includes(element), true, element);
   }
-});
-
-test("der Parser bekommt die abgeschaltete Syntax zu den Erweiterungen dazu", () => {
-  const gfm = { gfm: true };
-  const settings = { micromarkExtensions: [gfm] };
-  restrictSyntax.call({ data: () => settings });
-  assert.equal(settings.micromarkExtensions.length, 2);
-  assert.equal(settings.micromarkExtensions[0], gfm);
-  const disabled = settings.micromarkExtensions[1].disable.null;
-  for (const construct of ["htmlFlow", "htmlText", "headingAtx", "setextUnderline", "labelStartImage", "table"]) {
-    assert.equal(disabled.includes(construct), true, construct);
-  }
-
-  const empty = {};
-  restrictSyntax.call({ data: () => empty });
-  assert.equal(empty.micromarkExtensions.length, 1);
 });
 
 test("ein Zeilenumbruch im Text wird einer in der Darstellung, auch tief im Baum", () => {

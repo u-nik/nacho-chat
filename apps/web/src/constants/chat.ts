@@ -6,6 +6,9 @@ export const HISTORY_PAGE_SIZE = LIMITS.pageSizeDefault;
 // Aufeinanderfolgende Nachrichten derselben Person stehen unter einem Kopf, solange sie so dicht folgen.
 export const MESSAGE_GROUP_MS = 5 * 60 * 1000;
 
+// So viele Zitate und Listenpunkte darf eine Zeile ineinander öffnen; darüber stellt der Verlauf den Text ohne Zitate und Listen dar (src/lib/markdown-syntax.ts). Weit über dem, was jemand tippt oder aus einer E-Mail zitiert, weit unter dem, woran der Parser scheitert.
+export const MARKDOWN_NESTING_MAX = 16;
+
 // Der Zähler am Eingabefeld erscheint erst, wenn die Grenze in Sicht kommt.
 export const COMPOSER_COUNTER_FROM = 0.9;
 

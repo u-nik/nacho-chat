@@ -725,6 +725,29 @@ test("Markdown wird dargestellt, HTML bleibt Text", async ({ page, newSession })
   }
 });
 
+test("eine Nachricht, die tiefer verschachtelt, als sich darstellen lässt, steht ohne Zitate und Listen im Verlauf", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+
+  // Über die API, wie es jemand mit Absicht täte: Tausende Listenzeichen in einer Zeile, so lang, wie eine Nachricht sein darf.
+  const deep = `${"- ".repeat(4980)}tief\n**fett** und \`code\``;
+  await postMessages(bensPage, main, [deep, "danach"]);
+
+  for (const view of [page, bensPage]) {
+    // Der Verlauf steht, und was nach der Nachricht kam, auch.
+    await expect(bodyAt(view, 2)).toHaveText("danach");
+    const body = bodyAt(view, 1);
+    await expect(body).toContainText("tief");
+    // Was in der Zeile steht, bleibt formatiert; nur Zitate und Listen liest die Darstellung hier nicht mehr.
+    await expect(body.getByRole("strong")).toHaveText("fett");
+    await expect(body.getByRole("code")).toHaveText("code");
+    await expect(body.getByRole("list")).toHaveCount(0);
+    await expect(body.getByRole("listitem")).toHaveCount(0);
+  }
+});
+
 test("Enter sendet, Umschalt+Enter beginnt eine neue Zeile", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
