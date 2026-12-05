@@ -100,11 +100,12 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
 
   const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", picks: [] }));
   // Die Liste sagt, welcher Command Kennungen in seinen Argumenten erwartet; gebraucht wird sie, sobald einer im Feld steht.
-  const commandList = useQuery({ ...commandQueries.list(spaceId), enabled: storedText(text).startsWith("/") });
+  const listWanted = storedText(text).startsWith("/");
+  const commandList = useQuery({ ...commandQueries.list(spaceId), enabled: listWanted });
   const commands = commandList.data?.items;
-  // Ob auf die Liste noch zu warten lohnt: beim ersten Abruf, bis er antwortet oder einmal scheitert.
-  const listPending = commandList.isLoading && commandList.failureCount === 0;
-  // Ein Command, der abgeschickt wurde, bevor die Liste da war: Er geht hinaus, sobald feststeht, ob seine Argumente Kennungen tragen. Bis dahin gilt er als unterwegs.
+  // Ob auf die Liste noch zu warten lohnt: solange sie fehlt und ihr Abruf nicht gescheitert ist. Ohne Netz ruht er; auch dann kommt sie noch.
+  const listPending = listWanted && commandList.isPending && commandList.failureCount === 0;
+  // Ein Command, der abgeschickt wurde, bevor die Liste da war: Er geht hinaus, sobald feststeht, ob seine Argumente Kennungen tragen. Bis dahin gilt er als unterwegs. Wer die Konversation vorher verlässt, findet ihn als Entwurf wieder.
   const [queued, setQueued] = useState(false);
 
   // Was der Server bekäme: Daran misst sich, ob der Text hinausgehen darf. Eine Kennung ist länger als der Name, für den sie steht.
@@ -144,6 +145,10 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   });
 
   const replace = (range: Pick<Trigger, "start" | "end">, inserted: string, pick: Draft["picks"][number] | null) => {
+    // Was unterwegs ist, ändert auch die Emoji-Auswahl nicht mehr.
+    if (running) {
+      return;
+    }
     const insertion = insertAt(text, range, inserted);
     pendingCaret.current = insertion.caret;
     setCaret(insertion.caret);

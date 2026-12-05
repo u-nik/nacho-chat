@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import {
   apiError,
   createSpace,
@@ -609,29 +609,51 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await expect(input).toBeEditable();
 });
 
-test("bleibt die Liste der Commands aus, geht ein Command trotzdem hinaus", async ({ page, guard }) => {
+test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht auf eine, die ausbleibt", async ({
+  page,
+  guard,
+}) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   await openConversation(page, main.name);
   const input = page.getByTestId("composer-input");
 
-  // Der erste Abruf scheitert: Länger wartet der Command nicht. Was seine Argumente bedeuten, entscheidet dann der Server.
+  // Der Abruf der Liste scheitert, aber erst nach dem Absenden: Bis dahin ist der Command vorgemerkt, mit dem ersten Fehlschlag geht er hinaus. Was seine Argumente bedeuten, entscheidet dann der Server.
   guard.allowStatus(500, COMMAND_LIST_PATH);
   let asked = 0;
-  await page.route(
-    (url) => COMMAND_LIST_PATH.test(url.pathname),
-    async (route) => {
-      asked += 1;
-      await route.fulfill(apiError(500, "internal"));
-    },
-  );
+  let fail = () => {};
+  const failed = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  const failing = async (route: Route) => {
+    asked += 1;
+    await failed;
+    await route.fulfill(apiError(500, "internal"));
+  };
+  const isList = (url: URL) => COMMAND_LIST_PATH.test(url.pathname);
+  await page.route(isList, failing);
   await input.fill("/shrug egal");
   await input.press("Enter");
+  await expect(input).toHaveAttribute("readonly", "");
+  await expect.poll(() => asked).toBe(1);
+  await expect(page.getByTestId("message")).toHaveCount(0);
+  fail();
   await expect(bodyAt(page, 1)).toContainText("egal");
   await expect(bodyAt(page, 1)).toContainText("ツ");
   await expect(input).toHaveValue("");
-  expect(asked).toBeGreaterThan(0);
+  await page.unroute(isList, failing);
+
+  // Meldet der Browser, dass das Netz fehlt, ruht der Abruf. Der Command wartet auch dann, statt mit einer Kennung im Thema hinauszugehen.
+  await page.reload();
+  await expect(input).toBeEditable();
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await input.fill("/topic @here ist der Stand");
+  await input.press("Enter");
+  await expect(input).toHaveAttribute("readonly", "");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByTestId("conversation-topic")).toHaveText("@here ist der Stand");
+  await expect(input).toHaveValue("");
 });
 
 test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine zweite Nachricht an", async ({
