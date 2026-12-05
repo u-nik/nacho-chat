@@ -195,6 +195,21 @@ export async function muteEvents(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Lässt der Seite ab ihrem nächsten Laden die Events der genannten Art entgehen, alle anderen kommen an: wie bei einer
+ * Verbindung, die dem Subject noch nicht folgte, als dort etwas geschah.
+ */
+export async function loseEvents(page: Page, type: string): Promise<void> {
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (typeof message !== "string" || (JSON.parse(message) as { type?: string }).type !== type) {
+        socket.send(message);
+      }
+    });
+  });
+}
+
 /** Die Echtzeit-Verbindung einer Seite in der Hand des Tests. */
 export interface EventLine {
   /** Kappt die Verbindung; neue Versuche der Seite scheitern, bis `restore` sie wieder zulässt. */

@@ -10,6 +10,7 @@ import {
   expectShell,
   holdReads,
   holdResponses,
+  loseEvents,
   muteEvents,
   openView,
   railItem,
@@ -211,6 +212,37 @@ test("Ungelesenes aus einem Channel, in den jemand eben erst aufgenommen wurde, 
   await expectConversation(bensPage, main.name);
   await expect(conversationLink(bensPage, closed.name)).toHaveAttribute("data-unread", "3");
   await expect(rail).toHaveAttribute("data-unread", "3");
+});
+
+test("wird jemand in einen Channel aufgenommen, während die Seite zum ersten Mal in dessen Space wechselt, steht der Channel danach in der Seitenleiste", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const rail = railItem(bensPage, space.slug);
+  // Ben lädt die Seite in einem anderen Space: Vom ersten kennt sie keine Liste.
+  const elsewhere = await createSpace(bensPage);
+  await bensPage.reload();
+  await expectInSpace(bensPage, elsewhere);
+  await expect(bensPage.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
+
+  // Er wechselt hinüber. Die Liste ist zum ersten Mal unterwegs und schon beantwortet, und noch zeigt sie niemand, als Anna ihn aufnimmt und dort schreibt.
+  const held = await holdResponses(bensPage, CONVERSATION_LIST_PATH);
+  await rail.click();
+  await expect.poll(() => held.waiting()).toBeGreaterThan(0);
+  await addToChannel(page, closed, bensId);
+  await postMessages(page, closed, ["eins"]);
+  // Die Nachricht kommt nach dem Event zur Aufnahme an: Zählt die Leiste sie, hat die Seite auch jenes verarbeitet.
+  await expect(rail).toHaveAttribute("data-unread", "1");
+  await held.release();
+
+  // Die Antwort von vorher kennt den Channel nicht; die Seite lädt die Liste neu, sobald sie zu sehen ist.
+  await expectInSpace(bensPage, space);
+  await expectConversation(bensPage, main.name);
+  await expect(conversationLink(bensPage, closed.name)).toHaveAttribute("data-unread", "1");
+  await expect(rail).toHaveAttribute("data-unread", "1");
 });
 
 test("der Zähler eines Space, den die Seite nicht zeigt, fällt mit der eigenen Antwort von anderswo und mit einem gelöschten Channel", async ({
@@ -982,6 +1014,66 @@ test("eine Bearbeitung, die eintrifft, während die Seite mit ihrer Nachricht l�
     await expect(messageAt(page, 69)).toBeInViewport({ timeout: 1_000 });
   }).toPass();
   await expect(bodyAt(page, 69)).toHaveText("Nachricht 69, geändert");
+});
+
+test("eine Bearbeitung, die eintrifft, während der Verlauf zum ersten Mal lädt, steht danach im Verlauf", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const open = await createChannel(page, space, `offen-${unique()}`);
+  await joinChannel(bensPage, space, open);
+  const [changing] = await postMessages(page, open, ["erste Fassung"]);
+  if (changing === undefined) {
+    throw new Error("die Nachricht wurde nicht angelegt");
+  }
+  const link = conversationLink(bensPage, open.name);
+  await expect(link).toHaveAttribute("data-unread", "1");
+
+  // Ben öffnet den Channel zum ersten Mal. Den Verlauf hat der Server schon beantwortet, als Anna ihre Nachricht ändert.
+  const held = await holdResponses(bensPage, MESSAGE_LIST_PATH);
+  await link.click();
+  await expect.poll(() => held.waiting()).toBeGreaterThan(0);
+  await editMessage(page, open, changing, "zweite Fassung");
+  // Events derselben Konversation kommen in ihrer Reihenfolge an: Zählt die Seitenleiste die neue Nachricht, war die Änderung auch da.
+  await postMessages(page, open, ["Marke"]);
+  await expect(link).toHaveAttribute("data-unread", "2");
+  await held.release();
+
+  // Die Antwort von vorher bringt den alten Text; die Änderung steht trotzdem da.
+  await expectConversation(bensPage, open.name);
+  await expect(bodyAt(bensPage, 2)).toHaveText("Marke");
+  await expect(bodyAt(bensPage, 1)).toHaveText("zweite Fassung");
+});
+
+test("was in einem Channel geschah, bevor die Verbindung ihm folgte, steht im gezeigten Verlauf, sobald die Seite von ihren Konversationen hört", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const open = await createChannel(page, space, `offen-${unique()}`);
+  const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
+  const [changing] = await postMessages(page, open, ["erste Fassung"]);
+  if (changing === undefined) {
+    throw new Error("die Nachricht wurde nicht angelegt");
+  }
+  // Bens Verbindung folgt dem Channel erst nach der Bearbeitung: Das Event dazu entgeht seiner Seite.
+  await loseEvents(bensPage, "message.updated");
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  await joinChannel(bensPage, space, open);
+  await openConversation(bensPage, open.name);
+  await expect(bodyAt(bensPage, 1)).toHaveText("erste Fassung");
+  await editMessage(page, open, changing, "zweite Fassung");
+  await postMessages(page, open, ["Marke"]);
+  await expect(bodyAt(bensPage, 2)).toHaveText("Marke");
+  await expect(bodyAt(bensPage, 1)).toHaveText("erste Fassung");
+
+  // Das Event, das ihm andere Konversationen meldet, kommt an, sobald die Verbindung ihnen folgt: Der gezeigte Verlauf lädt neu.
+  await addToChannel(page, closed, bensId);
+  await expect(conversationLink(bensPage, closed.name)).toBeVisible();
+  await expect(bodyAt(bensPage, 1)).toHaveText("zweite Fassung");
 });
 
 test("lässt sich die Konversation zur Adresse nicht laden, trägt das Fenster den Titel des Fehlers", async ({

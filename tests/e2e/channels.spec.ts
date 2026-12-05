@@ -782,7 +782,14 @@ test("„Channels durchstöbern“ bietet auch das Verlassen an; solange ein Bei
   await cancelAlert(bensPage);
   await expect(row).toHaveAttribute("data-joined", "true");
   await row.getByTestId("channel-leave").click();
+  // Die neue Übersicht hat der Server schon geliefert, die Seite hat sie noch nicht: Bis dahin bleibt die Zeile gesperrt, statt den Channel ein zweites Mal zum Verlassen anzubieten.
+  const lists = await holdResponses(bensPage, CHANNEL_LIST_PATH);
   await confirmAlert(bensPage);
+  await expect.poll(() => lists.waiting()).toBeGreaterThan(0);
+  await expect(row.getByTestId("channel-leave")).toHaveAttribute("aria-busy", "true");
+  await expect(row.getByTestId("channel-leave")).toBeDisabled();
+  await expect(mainRow.getByTestId("channel-open")).toHaveAttribute("aria-disabled", "true");
+  await lists.release();
   await expect(bensPage.getByTestId("toast-channel-left")).toContainText(open.name);
   // Die Übersicht bleibt stehen und bietet den Channel wieder zum Beitreten an; bei Anna fehlt Ben ohne Neuladen.
   await expect(row).toHaveAttribute("data-joined", "false");

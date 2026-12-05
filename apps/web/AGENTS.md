@@ -139,7 +139,9 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 ## Datenfluss und Bedienung
 
 - Serverdaten laufen über React Query; keine eigenen Fetch-Effects, Promise-Caches oder Revisionszähler. Lade-,
-  Fehler- und Leerzustände sind in jeder Ansicht sichtbar; Fehler werden nicht verschluckt.
+  Fehler- und Leerzustände sind in jeder Ansicht sichtbar; Fehler werden nicht verschluckt. Einzige Ausnahme vom
+  Zählen ist `noteChange` in `src/lib/queries/changes.ts`: Es vermerkt im Cache, was zu einer Abfrage eintraf, unter
+  der noch nichts liegt (`docs/spezifikation.md` 5.12). Eine zweite solche Stelle kommt nicht dazu.
 - Fehler laufen über den Katalog `ERROR_POLICIES`: Er ordnet jedem Code Ton, Titel und Wiederholbarkeit zu.
   Komponenten unterscheiden Fälle am `code`, nie mit `instanceof ApiError` oder am HTTP-Status. Ein neuer Code im
   Backend braucht einen Eintrag im Katalog, sonst schlägt `typecheck` fehl. Bei API-Fehlern die `requestId` als

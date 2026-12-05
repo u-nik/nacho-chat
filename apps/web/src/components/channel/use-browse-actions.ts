@@ -49,10 +49,11 @@ export function useBrowseActions(space: Space): BrowseActions {
     meta: { errorToast: texts.failed },
     onSuccess: async (_nothing, variables) => {
       dropConversation(queryClient, spaceId, variables.params.path.conversationId);
-      // Die Zeile bleibt gesperrt, bis die Übersicht den Channel ohne die Person zeigt. Das Event zum Verlassen löst den Abruf womöglich ab; dann zählt der, der ihm folgt.
+      // Die Zeile bleibt gesperrt, bis die Übersicht den Channel ohne die Person zeigt. Das Event zum Verlassen löst den Abruf womöglich ab; dann zählt der, der ihm folgt. Gewartet wird nur auf das, was zu sehen ist: Auf alles andere wartet auch der Abruf nicht.
+      const shown = { ...channels, type: "active" as const };
       do {
-        await queryClient.refetchQueries({ ...channels, type: "active" }, { cancelRefetch: false });
-      } while (queryClient.isFetching(channels) > 0);
+        await queryClient.refetchQueries(shown, { cancelRefetch: false });
+      } while (queryClient.isFetching(shown) > 0);
     },
     onError: () => void queryClient.invalidateQueries(channels),
   });
