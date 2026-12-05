@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { isComposing } from "@/lib/composer";
 import { matchingMembers } from "@/lib/participants";
 import { useLocale, useMessages } from "@/messages";
 import type { Member } from "@/types";
@@ -39,9 +40,9 @@ export function MemberPicker({
         type="search"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        // Enter gehört hier der Suche: Das Formular um die Auswahl sendet erst sein eigener Knopf ab.
+        // Enter gehört hier der Suche: Das Formular um die Auswahl sendet erst sein eigener Knopf ab. Einer Eingabemethode (IME) bleibt ihr Enter.
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" && !isComposing(event.nativeEvent)) {
             event.preventDefault();
           }
         }}

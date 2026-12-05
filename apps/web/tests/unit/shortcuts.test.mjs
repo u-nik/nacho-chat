@@ -24,6 +24,10 @@ test("Alt genügt nur mit einer Taste, die nichts schreibt", () => {
     assert.equal(needsModifier(press(key, { altKey: true })), true, key);
   }
   assert.equal(needsModifier(press("L", { altKey: true, shiftKey: true })), true);
+  // Eine Tottaste meldet kein Zeichen und schreibt doch: Wahl+E beginnt auf dem Mac einen Akzent.
+  for (const key of ["Dead", "Process", "Unidentified"]) {
+    assert.equal(needsModifier(press(key, { altKey: true })), true, key);
+  }
   assert.equal(needsModifier(press("l", { altKey: true, ctrlKey: true })), false);
   assert.equal(needsModifier(press("l", { altKey: true, metaKey: true })), false);
 });
@@ -33,6 +37,8 @@ test("AltGr meldet sich unter Windows als Strg+Alt und schreibt doch", () => {
   assert.equal(needsModifier(press("€", { ctrlKey: true, altKey: true, ...altGraph })), true);
   assert.equal(needsModifier(press("ArrowDown", { ctrlKey: true, altKey: true, ...altGraph })), false);
   assert.equal(needsModifier(press("q", { ctrlKey: true, altKey: true, getModifierState: () => false })), false);
+  // Mit der Befehlstaste schreibt nichts, auch wo der Browser die Wahltaste als AltGr meldet.
+  assert.equal(needsModifier(press("k", { metaKey: true, altKey: true, ...altGraph })), false);
 });
 
 test("Funktionstasten schreiben und bedienen nichts", () => {

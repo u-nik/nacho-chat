@@ -15,6 +15,7 @@ import {
   ownMemberId,
   postMessages,
   railUnread,
+  removeFromChannel,
   sendMessage,
   spaceWithTwo,
   storedMessages,
@@ -39,6 +40,8 @@ import { unique } from "./support/unique.ts";
 
 // Der Aufruf, der einen Slash-Command ausführt.
 const COMMAND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/commands$/;
+// Die Liste der Commands eines Space.
+const COMMAND_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/commands$/;
 // Die Mitglieder eines Space: ihre Liste und die Suche darin.
 const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 
@@ -188,6 +191,36 @@ test("Antworten stehen im Thread, zählen bei denen, die ihm folgen, und fallen 
   await expect(page.getByTestId("threads-empty")).toBeVisible();
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
   await expect(rail).toHaveAttribute("data-threads", "0");
+});
+
+test("wer aus einem Channel genommen wird, bei dem zählt dessen Thread sofort nicht mehr", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const side = await createChannel(page, space, `runde-${unique()}`);
+  await joinChannel(bensPage, space, side);
+  const rail = railItem(bensPage, space.slug);
+
+  // Ben fragt im Channel, Anna antwortet im Thread: Ben folgt ihm und hat dort Ungelesenes, während er woanders liest.
+  await openConversation(bensPage, side.name);
+  await sendMessage(bensPage, "Wer bringt Kuchen mit?");
+  await openConversation(bensPage, main.name);
+  await openConversation(page, side.name);
+  await expect(bodyAt(page, 1)).toHaveText("Wer bringt Kuchen mit?");
+  await openThread(page, messageAt(page, 1));
+  await replyInThread(page, "Ich");
+  await expect(bensPage.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
+  await expect(rail).toHaveAttribute("data-threads", "1");
+
+  // Anna nimmt ihn aus dem Channel. Ohne Neuladen zählt der Thread nicht mehr, und die Ansicht „Threads“ führt ihn nicht: Ein Thread zählt nur, solange man seiner Konversation angehört.
+  await removeFromChannel(page, side, bensId);
+  await expect(conversationLink(bensPage, side.name)).toHaveCount(0);
+  await expect(bensPage.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+  await expect(rail).toHaveAttribute("data-threads", "0");
+  await bensPage.getByTestId("nav-threads").click();
+  await expect(bensPage.getByTestId("threads-empty")).toBeVisible();
 });
 
 test("ein wieder geöffneter Thread zeigt den Trenner „Neu“ vor dem, was seit dem letzten Lesen dazukam", async ({
@@ -538,6 +571,20 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await input.fill("/active");
   await input.press("Enter");
   await expect(page.getByTestId("own-status")).toHaveAttribute("data-away", "false");
+
+  // Auch hinter einer Leerzeile ist es ein Command: Der Server kürzt sie weg. Die Liste der Commands lädt dann ebenso, und der Name im Thema bleibt ein Name, statt als Kennung hinauszugehen.
+  await page.reload();
+  await expect(input).toBeEditable();
+  const listed = page.waitForResponse((response) => COMMAND_LIST_PATH.test(new URL(response.url()).pathname));
+  await input.press("Shift+Enter");
+  await input.pressSequentially(`/topic Danke @${ben.name}`);
+  await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
+  await listed;
+  await input.press("Enter");
+  await expect(bensPage.getByTestId("conversation-topic")).toHaveText(`Danke @${ben.name}`);
+  await expect(input).toHaveValue("");
 });
 
 test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine zweite Nachricht an", async ({
@@ -998,4 +1045,46 @@ test("Emoji kommen über das Stichwort hinter einem Doppelpunkt und über die Au
   await expect(input).toBeFocused();
   await input.press("Enter");
   await expect(bodyAt(page, 1)).toHaveText("Start 🚀 👍");
+});
+
+test("während einer Komposition (IME) wählt Enter kein Emoji, und Escape verwirft keine Bearbeitung", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+  // So meldet der Browser die Taste, mit der eine Eingabemethode ihre Auswahl bestätigt oder verwirft.
+  const composing = { isComposing: true };
+
+  // In der Suche der Emoji-Auswahl bestätigt Enter die Komposition und wählt nichts.
+  await page.getByTestId("composer-emoji").click();
+  const picker = page.getByTestId("emoji-picker");
+  const search = picker.getByTestId("emoji-search");
+  await search.fill("daumen");
+  await expect(picker.locator('[data-testid="emoji-option"][data-emoji="👍"]')).toBeVisible();
+  await search.dispatchEvent("keydown", { key: "Enter", ...composing });
+  await expect(picker).toBeVisible();
+  await expect(input).toHaveValue("");
+  // Ohne Komposition nimmt Enter den ersten Treffer.
+  await search.press("Enter");
+  await expect(picker).toBeHidden();
+  await expect(input).not.toHaveValue("");
+  await input.press("Enter");
+  await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
+
+  // Beim Bearbeiten verwirft Escape nur die Auswahl der Eingabemethode, und Enter speichert nicht.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  const editor = page.getByTestId("message-editor-input");
+  await editor.fill("Neue Fassung");
+  await editor.dispatchEvent("keydown", { key: "Escape", ...composing });
+  await editor.dispatchEvent("keydown", { key: "Enter", ...composing });
+  await expect(editor).toHaveValue("Neue Fassung");
+  await expect(messageAt(page, 1)).toHaveAttribute("data-edited", "false");
+  await editor.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await expect(messageAt(page, 1)).toHaveAttribute("data-edited", "false");
+  expect((await storedMessages(page, main)).map((message) => message.body)).not.toContain("Neue Fassung");
 });
