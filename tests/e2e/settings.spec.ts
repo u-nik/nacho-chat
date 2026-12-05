@@ -22,11 +22,12 @@ import {
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
-// Ein einzelner Space, die Liste der Spaces, das Löschen und die Einladungen eines Space.
+// Ein einzelner Space, die Liste der Spaces, das Löschen, die Einladungen und die Channels eines Space.
 const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;
 const SPACE_LIST_PATH = /^\/api\/v1\/spaces$/;
 const DELETION_PATH = /^\/api\/v1\/spaces\/[^/]+\/deletion$/;
 const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
+const CHANNEL_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
 
 interface SpaceList {
   items: { slug: string; settings: Record<string, boolean> }[];
@@ -69,10 +70,10 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   await openView(page, "settings");
   const before = await settingsAtServer(page, space.slug);
 
-  // Die Rechte für Channels und `@channel` kommen mit dem Chat; bis dahin zeigt das Formular sie nicht.
+  // Das Recht für `@channel` kommt mit den Erwähnungen; bis dahin zeigt das Formular es nicht.
   await expect(page.getByTestId("setting-membersMayInvite")).toBeVisible();
   await expect(page.getByTestId("setting-invitationLinksEnabled")).toBeVisible();
-  await expect(page.getByTestId("setting-membersMayCreateChannels")).toHaveCount(0);
+  await expect(page.getByTestId("setting-membersMayCreateChannels")).toBeVisible();
   await expect(page.getByTestId("setting-membersMayMentionChannel")).toHaveCount(0);
 
   const renamed = { ...space, name: `${space.name} neu` };
@@ -85,7 +86,7 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   const sent = page.waitForRequest((request) => request.method() === "PATCH");
   await page.getByTestId("settings-save").click();
 
-  // Gesendet wird, was sich geändert hat, und von den Schaltern nur, was das Formular zeigt.
+  // Gesendet wird nur, was sich geändert hat: Der Schalter für Channels bleibt außen vor.
   expect((await sent).postDataJSON()).toEqual({
     name: renamed.name,
     icon: "🚀",
@@ -113,6 +114,54 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   await expect(page.getByTestId("invitation-links-disabled")).toBeVisible();
   await expect(page.getByTestId("invite-link-submit")).toHaveCount(0);
   await expect(page.getByTestId("invite-email")).toBeVisible();
+});
+
+test("dürfen Mitglieder keine Channels mehr anlegen, verschwindet die Schaltfläche bei ihnen sofort", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const bensPage = await newSession();
+  await signUp(bensPage, newPerson());
+  await addMember(page, bensPage, space);
+
+  // Ohne Zutun dürfen Mitglieder Channels anlegen. Ben hat den Dialog schon offen, als sich das ändert.
+  await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
+  await bensPage.getByTestId("create-channel").click();
+  await expect(bensPage.getByTestId("create-channel-dialog")).toBeVisible();
+  await bensPage.getByTestId("channel-name-input").fill("zu-spaet");
+
+  await openView(page, "settings");
+  await expect(page.getByTestId("setting-membersMayCreateChannels")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("setting-membersMayCreateChannels").click();
+  const sent = page.waitForRequest((request) => request.method() === "PATCH");
+  await page.getByTestId("settings-save").click();
+  expect((await sent).postDataJSON()).toEqual({ settings: { membersMayCreateChannels: false } });
+  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+
+  // Bei Ben ist die Schaltfläche ohne Neuladen weg; stöbern und Direktnachrichten eröffnen kann er weiter.
+  await expect(bensPage.getByTestId("create-channel")).toHaveCount(0);
+  await expect(bensPage.getByTestId("nav-channels")).toBeVisible();
+  await expect(bensPage.getByTestId("new-direct")).toBeVisible();
+  // Was er noch abschickt, lehnt der Server ab; der Dialog sagt es und bleibt bedienbar.
+  guard.allowStatus(403, CHANNEL_LIST_PATH);
+  await bensPage.getByTestId("create-channel-submit").click();
+  await expect(bensPage.getByTestId("create-channel-error")).toHaveAttribute("data-code", "forbidden");
+  await expect(bensPage.getByTestId("create-channel-submit")).toBeEnabled();
+  await bensPage.keyboard.press("Escape");
+  await confirmAlert(bensPage);
+  await expect(bensPage.getByTestId("create-channel-dialog")).toBeHidden();
+  // Die Ownerin legt weiter an.
+  await expect(page.getByTestId("create-channel")).toBeVisible();
+
+  // Mit dem Recht kommt die Schaltfläche zurück.
+  await page.getByTestId("setting-membersMayCreateChannels").click();
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("setting-membersMayCreateChannels")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("space-settings-form")).not.toHaveAttribute("data-unsaved");
+  await expect(bensPage.getByTestId("create-channel")).toBeVisible();
 });
 
 test("der gespeicherte Name steht sofort in Seitenleiste und Titel, auch wenn das Nachladen hängt", async ({

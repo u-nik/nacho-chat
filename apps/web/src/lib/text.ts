@@ -7,6 +7,11 @@ export function trimSpace(value: string): string {
   return value.replace(EDGE_SPACE, "");
 }
 
+// Längen zählen wie im Server in Zeichen (Codepoints), nicht in den Einheiten von `length`.
+export function lengthOf(value: string): number {
+  return [...value].length;
+}
+
 function firstLetter(word: string): string {
   for (const { segment } of graphemes.segment(word)) {
     if (LETTER_OR_DIGIT.test(segment)) {

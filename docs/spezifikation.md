@@ -2,7 +2,7 @@
 
 Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
 
-Status: v0.8, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 und M1 umgesetzt, M2 in Arbeit · Stand: 2026-12-05
+Status: v0.8, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M2 umgesetzt · Stand: 2026-12-05
 
 Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
@@ -17,6 +17,8 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Sperren und Sicht über Spaces hinweg für Konversationen (5.5), Tabellen (5.6), neue Fehlercodes und der Aufruf zum Start (5.7), der Job `conversation_purge` (5.9).
 - Echtzeit: die Events von M2 und wer sie hört, das Subject `acct.<account>`, Reihenfolge, Verlust und `resync`, Clients im Rückstand, gestaffeltes Trennen (5.8).
 - Autoskalierung für `api` und `realtime` im Chart, abschaltbar; `worker` folgt mit M4 (7.1).
+- Web-Client: was beim Öffnen einer Konversation zu sehen ist, wann etwas als gelesen gilt, Hilfe beim Tippen von Channel-Namen (3.5, 3.13), der Start in einem Aufruf und das Nachladen nach dem ersten Event (5.12).
+- Stand und Aufgeschobenes von M2 (9).
 
 **v0.7** (Umsetzung von M1). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -252,6 +254,7 @@ Im Einzelnen (Vorschlag, in M2 so umgesetzt):
 - Verlässt das letzte Mitglied einen privaten Channel, wird er gelöscht: Niemand könnte ihn je wieder betreten. Ein öffentlicher Channel ohne Mitglieder bleibt und lässt sich wieder betreten.
 - Wird ein anderer Standard-Channel zum Haupt-Channel, gehören ihm von da an alle Mitglieder des Space an; der bisherige bleibt ein Standard-Channel. Ein privater oder archivierter Channel wird weder Standard- noch Haupt-Channel.
 - Eine Obergrenze für die Zahl der Channels eines Space gibt es noch nicht; sie kommt mit den Rate Limits (M5).
+- Im Web-Client hilft das Namensfeld beim Tippen: Es schreibt klein und macht aus Leerraum einen Bindestrich. Mehr ändert es nicht; ein Zeichen, das nicht erlaubt ist, bleibt stehen und wird als Fehler gezeigt. Was jemand an einem Channel nicht darf, ist dort nicht bedienbar und sagt, woran es liegt (Recht, archiviert, privat, Standard- oder Haupt-Channel). Vor „privat machen“, „Haupt-Channel“, Verlassen, Entfernen und Löschen fragt er nach; Archivieren lässt sich zurücknehmen und fragt nicht.
 
 ### 3.6 Direktnachrichten
 
@@ -351,6 +354,13 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 - Konversation als ungelesen markieren.
 
 Im Einzelnen (Vorschlag, in M2 so umgesetzt): Der Lesestand ist die Sequenznummer der letzten gelesenen Nachricht; ungelesen ist, was danach kommt. Als ungelesen markieren heißt, ihn zurückzusetzen. Eine gelöschte Nachricht zählt weiter mit: Was als neu gezählt wurde, verschwindet nicht nachträglich aus dem Zähler. Der Zähler im Space-Switcher ist die Summe über die Konversationen des Space, denen jemand angehört; Mentions zählt er ab M3.
+
+Im Web-Client (Vorschlag, in M2 so umgesetzt):
+
+- Eine Konversation öffnet sich an der ersten ungelesenen Nachricht, über einen Permalink an dessen Nachricht, sonst am Ende. Die Trennlinie „Neu“ steht, wo der Lesestand beim Öffnen war, und wandert beim Lesen nicht mit.
+- Gelesen ist, was am unteren Ende sichtbar war, während das Fenster sichtbar und im Vordergrund ist. Ein Tab im Hintergrund liest nichts. Der Client meldet den Stand kurz verzögert und nie rückwärts.
+- „Als ungelesen markieren“ setzt den Stand vor die gewählte Nachricht. Er bleibt dort, bis die Person in der Konversation weiterblättert, sendet oder sie neu öffnet.
+- Aufeinanderfolgende Nachrichten derselben Person innerhalb von fünf Minuten stehen als Gruppe unter einem Namen.
 
 ### 3.14 Benachrichtigungen
 
@@ -814,6 +824,15 @@ Der Preis: Der erste Bildaufbau kommt nicht fertig vom Server. Stattdessen lädt
 
 **Eingabefeld.** Ein Textfeld mit Markdown und Auswahllisten für `@`, `#`, `/` und Emoji. Ein Editor mit formatierter Eingabe lässt sich später an derselben Stelle einsetzen.
 
+**Start und Echtzeit** (Vorschlag, M2).
+
+- Der Client lädt mit einem Aufruf (`GET /api/v1/bootstrap`) Account, Spaces, Zähler und die Konversationen des gezeigten Space und legt sie unter den Schlüsseln in den Cache, unter denen die Ansichten sie lesen.
+- Die Echtzeit-Verbindung steht erst danach. Was zwischen der Antwort und dem ersten Event `hello` geschah, hätte der Client verpasst; deshalb lädt er nach dem ersten `hello` denselben Aufruf einmal im Hintergrund nach. Das kostet je Seitenstart einen zweiten Aufruf und verzögert den ersten Bildaufbau nicht. Die Verbindung zuerst aufzubauen und dann zu laden, wäre ein Aufruf weniger, ließe die Oberfläche aber auf den Verbindungsaufbau warten.
+- Events schreibt eine einzige Stelle in den Cache; die Antworten eigener Aufrufe laufen durch denselben Code, weil Antwort und Event in beliebiger Reihenfolge eintreffen. Eine Nachricht kommt nur in den Verlauf, wenn sie lückenlos an das Geladene anschließt; sonst lädt der Verlauf neu.
+- Nach jeder Unterbrechung der Verbindung und bei `resync` verwirft der Client, was gerade niemand zeigt, und lädt alles Sichtbare neu.
+- Gesendet wird optimistisch: Die Nachricht steht sofort mit der ID des Clients im Verlauf, Nachrichten einer Konversation gehen nacheinander hinaus, und ein Fehlschlag bleibt mit „Erneut versuchen“ stehen. Der erneute Versuch trägt dieselbe ID, sodass keine zweite Nachricht entsteht, wenn der erste doch ankam.
+- Entwürfe und die zuletzt geöffnete Konversation je Space liegen im Browser, je Account, und werden beim Abmelden gelöscht.
+
 ### 5.13 Vorbereitung für Subdomains und eigene Domains
 
 v1 hat genau einen Hostnamen für die Anwendung und Pfade der Form `/s/<slug>/…`. Später soll ein Space unter `<slug>.nacho.example` oder einer eigenen Domain wie `chat.kunde.de` erreichbar sein können. Damit das ein Ausbau wird und kein Umbau, gilt ab v1:
@@ -1018,6 +1037,22 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
 
+**Stand M2.** Umgesetzt und getestet: Channels (öffentlich, privat, Standard- und Haupt-Channel; anlegen, stöbern, beitreten, umbenennen, Thema und Beschreibung, archivieren, löschen, Mitglieder hinzufügen und entfernen, verlassen); Direktnachrichten mit bis zu acht Personen; Nachrichten mit Markdown, Bearbeiten, Löschen, Permalink, Entwurf und Senden ohne Doppel; Verlauf mit Nachladen in beide Richtungen; Lesestand über Geräte, Trennlinie „Neu“, als ungelesen markieren, Zähler in Seitenleiste und Space-Switcher; Events für Nachrichten, Konversationen, Lesestand, Mitglieder, Einstellungen und Mitgliedschaften; der Aufruf zum Start; die zuletzt geöffnete Konversation je Space; Autoskalierung für `api` und `realtime` im Chart; gestaffeltes Trennen, wenn ein `realtime`-Pod endet.
+
+Bewusst nicht in M2, obwohl an anderer Stelle beschrieben:
+
+| Thema | Kommt mit |
+|---|---|
+| Emoji-Auswahl und Syntaxhervorhebung in Codeblöcken (3.7) | M3, mit Reactions und den Auswahllisten des Eingabefelds |
+| Tastenkürzel, Kürzel-Dialog und Schnellwechsler; verstellbare Spaltenbreiten (3.16) | M3, mit der Thread-Spalte |
+| Zähler für Mentions im Space-Switcher; der Schalter „wer `@channel` verwenden darf“ (3.2, 3.15) | M3 |
+| Suche nach Mitgliedern auf dem Server: Wer Mitglieder auswählt (Channel, Direktnachricht), lädt bisher die ganze Liste des Space | M3, mit den Mentions, die dieselbe Suche brauchen |
+| Der Name eines Mitglieds an schon geladenen Nachrichten folgt einer Umbenennung erst beim nächsten Laden; Events für Einladungen gibt es nicht, ihre Listen laden beim Öffnen (5.8) | Bei Bedarf |
+| Wird ein gelöschter Space wiederhergestellt, erfahren es nur die Tabs der Person, die ihn zurückholt; alle anderen beim nächsten Laden (5.8) | Bei Bedarf |
+| Bremse gegen zu häufiges Senden; Obergrenze für Channels je Space (3.5, 3.7, 5.7) | M5, mit den Rate Limits |
+| Der Verlauf einer Konversation bleibt im Browser, soweit er geladen wurde; bei sehr langem Zurückblättern wächst der Speicher | M5, mit den Lasttests |
+| `worker` skaliert nicht von selbst (7.1) | M4, mit den Jobs, die Last machen |
+
 **Stand M1.** Umgesetzt und getestet: Profil mit Name und Sprache, der Name beim ersten Login; Spaces anlegen, ändern, löschen und wiederherstellen; Space-Switcher; Mitglieder mit Rollen, mehrere Owner, deaktivieren, entfernen, verlassen; Einladungen per E-Mail und per Link; Hinweise an Owner; Row-Level Security mit Tests, die jede Operation an einem Space aus Sicht von Außenstehenden prüfen; Captcha vor der Registrierung; Abmeldung durch Keycloak über den Rückkanal; Texte der Keycloak-Seiten und -E-Mails in beiden Sprachen.
 
 Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
@@ -1026,12 +1061,12 @@ Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
 |---|---|
 | Google und Microsoft mit echten Zugangsdaten: im Chart vorbereitet und abgeschaltet; geprüft ist nur der Weg durch Keycloak mit einem Stellvertreter (5.3, 10) | Erste Umgebung mit öffentlicher Adresse, spätestens M5 |
 | Avatar des Accounts und Icon des Space als Bild; bis dahin Initialen und ein Emoji oder Kürzel (3.1, 3.2) | M4, mit den Dateien |
-| Zähler für Ungelesenes und Mentions im Space-Switcher (3.2) | M2 und M3 |
-| Zuletzt geöffnete Konversation je Space (3.2) | M2 |
-| Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ kennt die API schon, die Oberfläche zeigt sie erst, wenn sie etwas bewirken (3.3, 3.15) | M2, M3 |
-| Der eine Aufruf, mit dem der Client beim Start alles Nötige lädt (5.12): Bisher sind es Account und Spaces in zwei Aufrufen | M2, wenn Konversationen dazukommen |
+| Zähler für Ungelesenes und Mentions im Space-Switcher (3.2) | Ungelesenes mit M2 erledigt; Mentions M3 |
+| Zuletzt geöffnete Konversation je Space (3.2) | M2; erledigt |
+| Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ kennt die API schon, die Oberfläche zeigt sie erst, wenn sie etwas bewirken (3.3, 3.15) | M2 erledigt; `@channel` M3 |
+| Der eine Aufruf, mit dem der Client beim Start alles Nötige lädt (5.12): Bisher sind es Account und Spaces in zwei Aufrufen | M2; erledigt |
 | Aufbewahrung des Audit-Protokolls über die endgültige Löschung eines Space hinaus (5.6) | M5, mit Export und Löschung |
-| Events an verbundene Clients, wenn sich Mitglieder, Rollen oder Einstellungen ändern (5.8): Bis dahin sieht ein zweiter Tab die Änderung beim nächsten Laden | M2, mit der Event-Infrastruktur |
+| Events an verbundene Clients, wenn sich Mitglieder, Rollen oder Einstellungen ändern (5.8): Bis dahin sieht ein zweiter Tab die Änderung beim nächsten Laden | M2; erledigt |
 | Account löschen (3.1, 5.3) | M5, mit Export und Löschung |
 | Rate Limit je IP-Adresse vor Login und Registrierung (5.7) | M5 |
 | Oberfläche für das Audit-Protokoll (3.15) | Nach v1 |
@@ -1044,7 +1079,7 @@ Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
 |---|---|
 | Google und Microsoft, Captcha, Name beim ersten Login, Texte der übrigen Keycloak-Seiten und E-Mails, Abmeldung durch Keycloak über den Rückkanal, Identity Provider an der Session (5.3) | M1; erledigt bis auf die Prüfung von Google und Microsoft mit echten Zugangsdaten |
 | Row-Level Security und Tests der Mandantentrennung (5.5) | M1; erledigt |
-| Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2, sobald es Last gibt, nach der sich skalieren lässt |
+| Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2; erledigt für `api` und `realtime`, `worker` mit M4 |
 | Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
 | Bucket und Hostname für Dateien (5.10, 7.1) | M4; der Objektspeicher läuft bereits |
 | NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5 |

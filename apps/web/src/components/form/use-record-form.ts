@@ -14,6 +14,8 @@ interface RecordFormState<R, D> {
 export interface RecordForm<R, D> {
   draft: D;
   setField: <K extends keyof D>(field: K, value: D[K]) => void;
+  // Für Eingaben, die mehr als ein Feld bewegen.
+  change: (edit: (draft: D) => D) => void;
   // Was die Person gegenüber dem gelesenen Stand geändert hat; nur das wird gespeichert.
   changes: Partial<D>;
   dirty: boolean;
@@ -46,6 +48,7 @@ export function useRecordForm<R extends Versioned, D extends Record<string, unkn
   return {
     draft: state.draft,
     setField: (field, value) => setState((current) => ({ ...current, draft: { ...current.draft, [field]: value } })),
+    change: (edit) => setState((current) => ({ ...current, draft: edit(current.draft) })),
     changes,
     dirty,
     etag: state.base.etag,

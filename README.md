@@ -3,8 +3,9 @@
 Not another chat, obviously: eine mandantenfähige Chat-Plattform. Was gebaut wird und wie, steht in
 [docs/spezifikation.md](docs/spezifikation.md); die Arbeitsregeln stehen in [AGENTS.md](AGENTS.md).
 
-Stand: Meilenstein M1. Registrierung und Anmeldung, Spaces mit Mitgliedern, Rollen und Einladungen funktionieren
-lokal von Anfang bis Ende; Channels und Nachrichten folgen mit M2.
+Stand: Meilenstein M2. Registrierung und Anmeldung, Spaces mit Mitgliedern, Rollen und Einladungen, Channels,
+Direktnachrichten und Nachrichten in Echtzeit mit Lesestand funktionieren lokal von Anfang bis Ende; Threads,
+Reactions und Mentions folgen mit M3.
 
 ## Aufbau
 

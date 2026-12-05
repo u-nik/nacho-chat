@@ -94,3 +94,35 @@ export function canEditMessage(actor: MessageActor, authorId: string): boolean {
 export function canDeleteMessage(actor: MessageActor, authorId: string): boolean {
   return actor.memberId === authorId || actor.role === "owner" || actor.role === "admin";
 }
+
+// Channels (apps/server/internal/authz): anlegen dürfen Owner und Admins immer, Mitglieder nur, wenn der Space es erlaubt.
+export function canCreateChannel(role: Role, settings: { membersMayCreateChannels: boolean }): boolean {
+  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayCreateChannels);
+}
+
+// Archivieren, löschen, zum Standard- oder Haupt-Channel machen und Mitglieder herausnehmen.
+export function canManageChannels(role: Role): boolean {
+  return role === "owner" || role === "admin";
+}
+
+export interface ChannelActor {
+  memberId: string;
+  role: Role;
+}
+
+// Umbenennen und privat machen: wer den Space verwaltet, und das Mitglied, das den Channel angelegt hat. Ein Channel ohne Urheber gehört nur den Verwaltenden.
+export function canRenameChannel(actor: ChannelActor, createdBy: string | null): boolean {
+  return (
+    canManageChannels(actor.role) || (actor.role === "member" && createdBy !== null && createdBy === actor.memberId)
+  );
+}
+
+// Thema und Beschreibung: wer dem Channel angehört, und wer den Space verwaltet.
+export function canDescribeChannel(role: Role, inChannel: boolean): boolean {
+  return inChannel || canManageChannels(role);
+}
+
+// Jemand anderen hinzufügen: die Mitglieder des Channels, bei einem öffentlichen auch wer den Space verwaltet. Den Space zu verwalten öffnet keinen privaten Channel.
+export function canAddToChannel(role: Role, inChannel: boolean, isPublic: boolean): boolean {
+  return inChannel || (isPublic && canManageChannels(role));
+}

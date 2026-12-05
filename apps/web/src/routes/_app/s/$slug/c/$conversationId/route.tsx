@@ -2,6 +2,7 @@ import { createFileRoute, notFound, Outlet, useNavigate, useParams } from "@tans
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { useChannelActions } from "@/components/channel/use-channel-actions";
 import { Composer } from "@/components/composer/composer";
 import { ArchivedNotice } from "@/components/conversation/archived-notice";
 import { ConversationHeader } from "@/components/conversation/conversation-header";
@@ -55,7 +56,8 @@ function Content({ space, conversationId, anchorId }: ContentProps) {
   const messages = useMessages();
   const account = useSignedInAccount();
   const navigate = useNavigate();
-  const state = useConversation(space, conversationId);
+  const actions = useChannelActions(space);
+  const state = useConversation(space, conversationId, actions.departing);
   const member = state.status === "ready" && state.conversation.membership !== null;
   const gone = state.status === "gone";
 
@@ -80,14 +82,14 @@ function Content({ space, conversationId, anchorId }: ContentProps) {
   if (conversation.membership === null) {
     return (
       <>
-        <ConversationHeader space={space} conversation={conversation} />
+        <ConversationHeader space={space} conversation={conversation} actions={actions} />
         <JoinChannel space={space} conversation={conversation} />
       </>
     );
   }
   return (
     <>
-      <ConversationHeader space={space} conversation={conversation} />
+      <ConversationHeader space={space} conversation={conversation} actions={actions} />
       {/* Ein anderer Permalink öffnet den Verlauf neu an seiner Nachricht. */}
       <Area key={anchorId} pending={<HistoryPending />}>
         <MessageHistory space={space} conversation={conversation} anchorId={anchorId} />

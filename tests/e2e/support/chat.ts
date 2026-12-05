@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { SpaceSeed } from "./app.ts";
+import { addMember, createSpace, type SpaceSeed, signUp } from "./app.ts";
+import { newPerson, type Person } from "./keycloak.ts";
 
 const APP_ORIGIN = new URL(process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443").origin;
 
@@ -100,6 +101,19 @@ export async function joinChannel(page: Page, space: SpaceSeed, channel: Convers
   await call(page, "PUT", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
 }
 
+/** Fügt als Person der Seite ein anderes Mitglied des Space einem Channel hinzu. */
+export async function addToChannel(page: Page, channel: Conversation, memberId: string): Promise<void> {
+  await call(page, "PUT", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
+}
+
+/** Ob es die Konversation für die Person der Seite gibt: Der Server antwortet sonst mit „nicht gefunden“. */
+export async function conversationExists(page: Page, conversation: Conversation): Promise<boolean> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}`;
+  const response = await page.request.get(path);
+  expect([200, 404], `GET ${path} antwortet mit ${response.status()}`).toContain(response.status());
+  return response.status() === 200;
+}
+
 /** Der Lesestand der Person der Seite in dieser Konversation, frisch vom Server. */
 export async function readState(page: Page, conversation: Conversation): Promise<ReadState> {
   const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}`;
@@ -124,6 +138,29 @@ export async function postMessages(page: Page, conversation: Conversation, bodie
     messages.push(await call<Message>(page, "POST", path, { clientId: randomUUID(), body }));
   }
   return messages;
+}
+
+export interface Pair {
+  anna: Person;
+  ben: Person;
+  space: SpaceSeed;
+  bensPage: Page;
+  main: Conversation;
+}
+
+/** Anna legt einen Space an, Ben tritt bei; beide stehen danach im Haupt-Channel, in dem noch nichts steht. */
+export async function spaceWithTwo(page: Page, newSession: () => Promise<Page>): Promise<Pair> {
+  const anna = newPerson();
+  const ben = newPerson();
+  await signUp(page, anna);
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const bensPage = await newSession();
+  await signUp(bensPage, ben);
+  await addMember(page, bensPage, space);
+  await openConversation(page, main.name);
+  await expectConversation(bensPage, main.name);
+  return { anna, ben, space, bensPage, main };
 }
 
 /** So viele durchnummerierte Texte, etwa für einen langen Verlauf. */
@@ -203,4 +240,71 @@ export async function openMessageMenu(page: Page, message: Locator): Promise<voi
 /** Der Zähler für Ungelesenes am Eintrag eines Space in der Space-Leiste. */
 export function railUnread(railItem: Locator): Locator {
   return railItem.getByTestId("space-unread");
+}
+
+/** Die Zeile eines Channels unter „Channels durchstöbern“, gefunden über seinen Namen. */
+export function channelRow(page: Page, name: string): Locator {
+  return page.locator(`[data-testid="channel-row"][data-name=${JSON.stringify(name)}]`);
+}
+
+/** Legt über die Seitenleiste einen Channel an; danach steht die Seite in ihm. */
+export async function createChannelInDialog(
+  page: Page,
+  name: string,
+  options: { private?: boolean; topic?: string; description?: string } = {},
+): Promise<void> {
+  await page.getByTestId("create-channel").click();
+  await expect(page.getByTestId("create-channel-dialog")).toBeVisible();
+  await page.getByTestId("channel-name-input").fill(name);
+  if (options.private === true) {
+    await page.getByTestId("channel-private").click();
+  }
+  if (options.topic !== undefined) {
+    await page.getByTestId("channel-topic-input").fill(options.topic);
+  }
+  if (options.description !== undefined) {
+    await page.getByTestId("channel-description-input").fill(options.description);
+  }
+  await page.getByTestId("create-channel-submit").click();
+  await expectConversation(page, name);
+  await expect(page.getByTestId("toast-channel-created")).toContainText(name);
+  await expect(page.getByTestId("create-channel-dialog")).toBeHidden();
+}
+
+/** Öffnet das Menü in der Kopfzeile des offenen Channels. */
+export async function openChannelMenu(page: Page): Promise<void> {
+  await page.getByTestId("conversation-menu").click();
+  await expect(page.getByTestId("conversation-menu-content")).toBeVisible();
+}
+
+/** Öffnet über das Menü des offenen Channels den Dialog mit seinen Angaben und Eigenschaften. */
+export async function openChannelSettings(page: Page): Promise<void> {
+  await openChannelMenu(page);
+  await page.getByTestId("conversation-menu-details").click();
+  await expect(page.getByTestId("channel-settings-dialog")).toBeVisible();
+}
+
+/** Speichert den offenen Dialog eines Channels; danach ist er zu. Die Bestätigung eines früheren Speicherns kann noch stehen. */
+export async function saveChannelSettings(page: Page): Promise<void> {
+  await page.getByTestId("channel-settings-save").click();
+  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("toast-channel-saved").last()).toBeVisible();
+}
+
+/** Öffnet über das Menü des offenen Channels den Dialog „Mitglieder“ und wartet auf seine Liste. */
+export async function openChannelMembers(page: Page): Promise<void> {
+  await openChannelMenu(page);
+  await page.getByTestId("conversation-menu-members").click();
+  await expect(page.getByTestId("channel-members-dialog")).toBeVisible();
+  await expect(page.getByTestId("channel-member-list")).toBeVisible();
+}
+
+/** Die Zeile einer Person im Dialog „Mitglieder“ eines Channels. */
+export function channelMemberRow(page: Page, person: Pick<Person, "name">): Locator {
+  return page.locator(`[data-testid="channel-member-row"][data-name=${JSON.stringify(person.name)}]`);
+}
+
+/** Das Kästchen einer Person in einer Auswahl aus Mitgliedern. */
+export function memberOption(page: Page, person: Pick<Person, "name">): Locator {
+  return page.locator(`[data-testid="member-option"][data-name=${JSON.stringify(person.name)}]`);
 }

@@ -19,22 +19,36 @@ const SPACE = {
 };
 
 test("das Formular zeigt nur die Schalter, die schon etwas bewirken", () => {
-  assert.deepEqual([...SETTING_SWITCHES], ["membersMayInvite", "invitationLinksEnabled"]);
+  assert.deepEqual([...SETTING_SWITCHES], ["membersMayInvite", "invitationLinksEnabled", "membersMayCreateChannels"]);
   assert.deepEqual(Object.keys(settingsDraft(SPACE)).sort(), [
     "icon",
     "invitationLinksEnabled",
+    "membersMayCreateChannels",
     "membersMayInvite",
     "name",
   ]);
 });
 
-test("die Rechte für Channels und @channel gehen nie an den Server, auch wenn sich alles andere ändert", () => {
-  const draft = { name: "Neu", icon: "🚀", membersMayInvite: true, invitationLinksEnabled: false };
+test("das Recht für @channel geht nie an den Server, auch wenn sich alles andere ändert", () => {
+  const draft = {
+    name: "Neu",
+    icon: "🚀",
+    membersMayInvite: true,
+    invitationLinksEnabled: false,
+    membersMayCreateChannels: false,
+  };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
   assert.deepEqual(update, {
     name: "Neu",
     icon: "🚀",
-    settings: { membersMayInvite: true, invitationLinksEnabled: false },
+    settings: { membersMayInvite: true, invitationLinksEnabled: false, membersMayCreateChannels: false },
+  });
+});
+
+test("der Schalter für Channels geht allein an den Server, wenn nur er sich ändert", () => {
+  const draft = { ...settingsDraft(SPACE), membersMayCreateChannels: false };
+  assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
+    settings: { membersMayCreateChannels: false },
   });
 });
 

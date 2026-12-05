@@ -22,6 +22,8 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   if (!member) {
     return;
   }
+  // Unter „Channels durchstöbern“ steht jeder öffentliche Channel, auch einer, dem die Person nicht angehört.
+  void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
@@ -52,11 +54,14 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "conversations.changed":
       void queryClient.invalidateQueries({ queryKey: conversationQueries.list(event.spaceId).queryKey, exact: true });
       void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+      // Welchen Channels die Person angehört, steht auch unter „Channels durchstöbern“.
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(event.spaceId) });
       return;
     case "members.changed":
       void queryClient.invalidateQueries({ queryKey: memberQueries.list(event.spaceId).queryKey });
-      // Direktnachrichten heißen nach ihren Teilnehmern und zeigen deren Status.
+      // Direktnachrichten heißen nach ihren Teilnehmern und zeigen deren Status; die Mitglieder eines Channels tragen Namen und Status.
       void queryClient.invalidateQueries({ queryKey: conversationQueries.list(event.spaceId).queryKey, exact: true });
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

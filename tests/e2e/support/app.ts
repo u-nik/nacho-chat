@@ -12,7 +12,7 @@ export interface SpaceSeed {
   slug: string;
 }
 
-export type SpaceView = "members" | "invitations" | "settings";
+export type SpaceView = "members" | "invitations" | "settings" | "channels";
 
 /** Ein Space, den es noch nicht gibt. */
 export function newSpace(): SpaceSeed {

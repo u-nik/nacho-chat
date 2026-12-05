@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parse } from "yaml";
 import {
+  DIRECT_OTHERS_MAX,
   EMAIL_MAX_LENGTH,
   ICON_MAX_LENGTH,
   INVITATION_LINK_DAYS,
@@ -52,4 +53,18 @@ test("Einladungslinks: Laufzeit, Nutzungen und Länge des Tokens", () => {
 test("Nachrichten sind beim Senden und Bearbeiten gleich lang begrenzt", () => {
   assert.equal(schemas.MessageCreate.properties.body.maxLength, LIMITS.messageLength);
   assert.equal(schemas.MessageUpdate.properties.body.maxLength, LIMITS.messageLength);
+});
+
+test("Name, Thema und Beschreibung eines Channels sind beim Anlegen und Ändern gleich lang begrenzt", () => {
+  for (const schema of [schemas.ChannelCreate, schemas.ConversationUpdate]) {
+    assert.equal(schema.properties.name.maxLength, LIMITS.channelNameLength);
+    assert.equal(schema.properties.topic.maxLength, LIMITS.channelTopicLength);
+    assert.equal(schema.properties.description.maxLength, LIMITS.channelDescriptionLength);
+  }
+});
+
+test("eine Direktnachricht nennt die anderen: einen weniger, als sie Teilnehmer haben darf", () => {
+  const { memberIds } = schemas.DirectConversationOpen.properties;
+  assert.equal(memberIds.minItems, 1);
+  assert.equal(memberIds.maxItems, DIRECT_OTHERS_MAX);
 });

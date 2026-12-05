@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assignableRoles,
+  canAddToChannel,
+  canCreateChannel,
   canDeleteMessage,
   canDeleteSpace,
+  canDescribeChannel,
   canEditMessage,
   canEditSpaceSettings,
   canInvite,
+  canManageChannels,
   canManageMember,
+  canRenameChannel,
   hasMemberActions,
   isDemotion,
   memberActions,
@@ -106,4 +111,61 @@ test("eine Nachricht löscht, wer sie schrieb; fremde löschen Owner und Admins"
     ROLES.map((role) => canDeleteMessage({ memberId: "ich", role }, "jemand")),
     [true, true, false],
   );
+});
+
+// Ab hier Zeile für Zeile wie apps/server/internal/authz/authz_test.go; eine Rolle, die v1 nie vergibt, hat keine Rechte.
+const ANY_ROLE = [...ROLES, "guest", ""];
+const MANAGES = { owner: true, admin: true, member: false, guest: false, "": false };
+
+test("einen Channel legen Owner und Admins immer an, Mitglieder nur, wenn der Space es erlaubt", () => {
+  const cases = [
+    [{ membersMayInvite: true, membersMayCreateChannels: true }, [true, true, true, false, false]],
+    [{ membersMayInvite: false, membersMayCreateChannels: false }, [true, true, false, false, false]],
+    [{ membersMayInvite: true, membersMayCreateChannels: false }, [true, true, false, false, false]],
+  ];
+  for (const [settings, want] of cases) {
+    assert.deepEqual(
+      ANY_ROLE.map((role) => canCreateChannel(role, settings)),
+      want,
+      JSON.stringify(settings),
+    );
+  }
+});
+
+test("einladen hängt nicht am Recht, Channels anzulegen", () => {
+  const settings = { membersMayInvite: false, membersMayCreateChannels: true };
+  assert.deepEqual(
+    ANY_ROLE.map((role) => canInvite(role, settings)),
+    [true, true, false, false, false],
+  );
+});
+
+test("Channels verwalten Owner und Admins", () => {
+  assert.deepEqual(ANY_ROLE.map(canManageChannels), [true, true, false, false, false]);
+});
+
+test("einen Channel benennt um, wer ihn angelegt hat, und wer den Space verwaltet", () => {
+  for (const role of ANY_ROLE) {
+    const actor = { memberId: "ich", role };
+    assert.equal(canRenameChannel(actor, "jemand"), MANAGES[role], `${role}: fremder Channel`);
+    assert.equal(canRenameChannel(actor, null), MANAGES[role], `${role}: Channel ohne Urheber`);
+    assert.equal(canRenameChannel(actor, "ich"), role !== "guest" && role !== "", `${role}: eigener Channel`);
+  }
+});
+
+test("Thema und Beschreibung ändern die Mitglieder des Channels und wer den Space verwaltet", () => {
+  for (const role of ANY_ROLE) {
+    assert.equal(canDescribeChannel(role, true), true, role);
+    assert.equal(canDescribeChannel(role, false), MANAGES[role], role);
+  }
+});
+
+test("Mitglieder eines Channels holen andere dazu, Verwaltende auch in öffentliche Channels von außen", () => {
+  for (const role of ANY_ROLE) {
+    assert.equal(canAddToChannel(role, true, true), true, `${role}: Mitglied, öffentlich`);
+    assert.equal(canAddToChannel(role, true, false), true, `${role}: Mitglied, privat`);
+    assert.equal(canAddToChannel(role, false, true), MANAGES[role], `${role}: außerhalb, öffentlich`);
+    // Den Space zu verwalten öffnet keinen privaten Channel.
+    assert.equal(canAddToChannel(role, false, false), false, `${role}: außerhalb, privat`);
+  }
 });

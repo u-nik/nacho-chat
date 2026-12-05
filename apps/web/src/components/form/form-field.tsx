@@ -10,8 +10,8 @@ interface ControlProps {
 interface FormFieldProps {
   label: string;
   // Zusatz hinter der Beschriftung, etwa „optional“.
-  note?: string;
-  hint?: string;
+  note?: string | undefined;
+  hint?: string | undefined;
   error?: string | null;
   // Code des Fehlers für Tests (`data-code`), wo der Text allein von der Sprache abhinge.
   errorCode?: string | null;

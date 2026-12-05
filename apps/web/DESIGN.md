@@ -3,10 +3,10 @@
 Die Style Reference für alles unter `apps/web/`. Die Werte selbst stehen in `src/globals.css`; diese Datei erklärt,
 wofür sie da sind. `npm run lint` prüft die mechanisch prüfbaren Regeln mit `scripts/check-design.mjs`.
 
-Der Stand ist der von Meilenstein M1: das Grundgerüst aus Space-Leiste, Seitenleiste und Inhalt, dazu Formulare,
-Listen, Dialoge, Menüs und Toasts für Spaces, Mitglieder, Einladungen und das Profil. Mit den Ansichten des Chats
-(M2) wächst das System weiter; neue Tokens und Rollen kommen zuerst hierher und in `globals.css`, dann in die
-Komponenten.
+Der Stand ist der von Meilenstein M2: das Grundgerüst aus Space-Leiste, Seitenleiste und Inhalt, dazu Formulare,
+Listen, Dialoge, Menüs und Toasts für Spaces, Mitglieder, Einladungen und das Profil sowie die Ansichten des Chats mit
+Verlauf, Eingabefeld, Channels und Direktnachrichten. Neue Tokens und Rollen kommen zuerst hierher und in
+`globals.css`, dann in die Komponenten.
 
 ## Farben
 
@@ -23,7 +23,7 @@ stehen ausschließlich in `globals.css`, Palettenfarben von Tailwind (`bg-gray-1
 | `foreground`             | Text und Icons                                                    |
 | `muted`                  | Nebentext, Platzhalter, Zeitangaben                               |
 | `border`                 | Linien und Rahmen zwischen Flächen                                |
-| `control`                | Rahmen von Eingabefeldern (`Input`, `NativeSelect`)               |
+| `control`                | Rahmen der Eingabefelder, auch von `Textarea` und `Checkbox`      |
 | `accent`, `accent-hover` | Die eine Hauptaktion einer Ansicht; nie für Text auf `background` |
 | `accent-foreground`      | Text und Icons auf `accent`                                       |
 | `danger`, `danger-hover` | Fehler und unumkehrbare Aktionen                                  |

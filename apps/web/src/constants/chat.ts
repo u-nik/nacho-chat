@@ -32,3 +32,6 @@ export const HISTORY_ROW_ESTIMATE_PX = 48;
 
 // So viel vom Text einer neuen Nachricht hören Screenreader.
 export const ANNOUNCEMENT_LENGTH = 160;
+
+// So lange ruht die Eingabe im Suchfeld von „Channels durchstöbern“, bevor sie zur Adresse und damit zur Abfrage wird.
+export const CHANNEL_SEARCH_DELAY_MS = 300;

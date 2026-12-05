@@ -1,25 +1,30 @@
 import { Archive, Ban } from "lucide-react";
+import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { Badge } from "@/components/ui/badge";
+import { channelMenu } from "@/lib/channels";
 import { inactiveParticipants, isChannel } from "@/lib/conversations";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationIcon } from "./conversation-icon";
+import { ConversationMenu } from "./conversation-menu";
 import { useConversationName } from "./use-conversation-name";
 
 interface ConversationHeaderProps {
   space: Space;
   conversation: Conversation;
+  actions: ChannelActions;
 }
 
-// Die Kopfzeile einer Konversation: Name, Thema, Zahl der Mitglieder und was an ihr besonders ist. Sie setzt den Titel des Fensters.
-export function ConversationHeader({ space, conversation }: ConversationHeaderProps) {
+// Die Kopfzeile einer Konversation: Name, Thema, Zahl der Mitglieder, was an ihr besonders ist, und bei Channels das Menü. Sie setzt den Titel des Fensters.
+export function ConversationHeader({ space, conversation, actions }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;
   const name = useConversationName(space)(conversation);
   const channel = isChannel(conversation);
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
+  const menu = channelMenu(space.membership, conversation);
   usePageTitle(channel ? texts.channelTitle(name) : name, space.name);
   return (
     <header
@@ -60,7 +65,7 @@ export function ConversationHeader({ space, conversation }: ConversationHeaderPr
           )}
         </p>
       </div>
-      {/* Rechts ist Platz für das Menü der Konversation. */}
+      {menu !== null && <ConversationMenu space={space} conversation={conversation} menu={menu} actions={actions} />}
     </header>
   );
 }
