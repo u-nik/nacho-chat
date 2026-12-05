@@ -1429,6 +1429,8 @@ test("ein archivierter Channel lässt sich lesen, nimmt aber nichts mehr an", as
   await openConversation(page, channel.name);
   await openConversation(bensPage, channel.name);
   await sendMessage(page, "Noch schnell");
+  // Erst wenn sie bei Ben steht, kennt sein Verlauf den Platz für die eigene.
+  await expect(bodyAt(bensPage, 1)).toHaveText("Noch schnell");
   await sendMessage(bensPage, "Ich auch");
   await expect(bodyAt(page, 2)).toHaveText("Ich auch");
   await expect(page.getByTestId("composer-input")).toBeVisible();
