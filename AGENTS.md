@@ -113,8 +113,10 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   Transaktion wie die Änderung eingetragen werden.
 - Ein Event außer einer Nachricht trägt keine Daten, nur den Hinweis, was der Client neu lädt; die Daten kommen
   über REST mit dessen Rechteprüfung. Subjects baut nur `internal/events`. Was Verbindungen an andere Subjects
-  hängt (`conversations.changed`, `memberships.changed`), ist das letzte Event einer Änderung. Wer ein Event hört,
-  steht in der API-Beschreibung am Schema des Events und in der Spezifikation (5.8).
+  hängt (`conversations.changed`, `memberships.changed`), ist das letzte Event einer Änderung, wenn jemand
+  dazukommt, und das erste, wenn jemand geht: Wer dazukommt, hört schon zu, wenn sein Browser nachlädt; wer geht,
+  hört nichts mehr von dem, was sein Abgang auslöst. Wer ein Event hört, steht in der API-Beschreibung am Schema
+  des Events und in der Spezifikation (5.8).
 - Keycloak bekommt kein User-Storage-SPI und keinen eigenen Java-Code. Fremde Erweiterungen im Image nur mit
   Entscheidung in der Spezifikation, mit fester Version und Prüfsumme im Dockerfile. Das Theme setzt Farben und
   Texte; eine Vorlage von Keycloak kopiert es nur, wenn die Spezifikation sie nennt (5.3). Realm-Änderungen gehören

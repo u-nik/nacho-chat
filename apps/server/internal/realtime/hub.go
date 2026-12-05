@@ -14,11 +14,18 @@ import (
 // it connects again and loads what it missed, which is cheaper than keeping its backlog.
 const outboxSize = 256
 
+// outgoing is one event on its way to a browser. subject is where it arrived; it is empty for what the
+// pod itself tells every connection.
+type outgoing struct {
+	subject string
+	payload []byte
+}
+
 // client is one connection as the hub sees it.
 type client struct {
 	accountID uuid.UUID
 	// out takes the events for the browser; the loop of the connection writes them.
-	out chan []byte
+	out chan outgoing
 	// regroup tells the loop that the account belongs to other spaces or conversations than before.
 	regroup chan struct{}
 	// slow is closed once the browser has fallen too far behind.
@@ -31,7 +38,7 @@ type client struct {
 func newClient(accountID uuid.UUID) *client {
 	return &client{
 		accountID: accountID,
-		out:       make(chan []byte, outboxSize),
+		out:       make(chan outgoing, outboxSize),
 		regroup:   make(chan struct{}, 1),
 		slow:      make(chan struct{}),
 		subjects:  map[string]struct{}{},
@@ -63,7 +70,7 @@ func newHub(bus Bus) *hub {
 // hand gives one event to the connection without waiting for its browser. With regroup the connection
 // first asks again what it listens to: the word goes ahead of the event, so that the browser hears of a
 // change only when the connection already follows it.
-func (c *client) hand(payload []byte, regroup bool) {
+func (c *client) hand(subject string, payload []byte, regroup bool) {
 	if regroup {
 		select {
 		case c.regroup <- struct{}{}:
@@ -71,7 +78,7 @@ func (c *client) hand(payload []byte, regroup bool) {
 		}
 	}
 	select {
-	case c.out <- payload:
+	case c.out <- outgoing{subject: subject, payload: payload}:
 	default:
 		c.slowOnce.Do(func() { close(c.slow) })
 	}
@@ -102,8 +109,21 @@ func (h *hub) deliver(subject string, payload []byte) {
 		return
 	}
 	for c := range listening.clients {
-		c.hand(payload, regroup)
+		c.hand(subject, payload, regroup)
 	}
+}
+
+// follows reports whether c still listens to the subject an event arrived on. An event waits for its
+// browser for a moment, and in that moment the connection may have been taken off the subject: what is
+// said where somebody has just left is not for them any more.
+func (h *hub) follows(c *client, event outgoing) bool {
+	if event.subject == "" {
+		return true
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, listening := c.subjects[event.subject]
+	return listening
 }
 
 // resync hands an event to every connection of the pod and makes each ask again what it listens to.
@@ -111,7 +131,7 @@ func (h *hub) resync(payload []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.clients {
-		c.hand(payload, true)
+		c.hand("", payload, true)
 	}
 }
 

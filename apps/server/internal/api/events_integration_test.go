@@ -328,8 +328,9 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfChannels(t *testing.T) {
 	if got := a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, town.Id, bobMember.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("leave: status %d", got.status)
 	}
+	// Whoever goes hears that first. The channel is public, so its change is news for them like for all.
 	adaTab.hears(t, "conversation.changed")
-	bobTab.hears(t, "conversation.changed", "conversations.changed")
+	bobTab.hears(t, "conversations.changed", "conversation.changed")
 	cyTab.hears(t, "conversation.changed")
 	said(ada, town.Id, "bob has left", adaTab)
 
@@ -379,6 +380,19 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfChannels(t *testing.T) {
 	}
 	adaTab.hears(t, "conversation.changed")
 	said(ada, club.Id, "just me", adaTab)
+	// Whoever leaves a channel that is closed off hears that they left and nothing of what it caused there.
+	if got := a.call(t, ada, http.MethodPut, conversationMemberPath(acme, club.Id, bobMember.Id), nil); got.status != http.StatusCreated {
+		t.Fatalf("add to the club: status %d", got.status)
+	}
+	adaTab.hears(t, "conversation.changed")
+	bobTab.hears(t, "conversations.changed")
+	said(ada, club.Id, "the two of us", adaTab, bobTab)
+	if got := a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, club.Id, bobMember.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave the club: status %d", got.status)
+	}
+	adaTab.hears(t, "conversation.changed")
+	bobTab.hears(t, "conversations.changed")
+	said(ada, club.Id, "just me again", adaTab)
 
 	// A direct conversation appears for all its people, whoever opened it.
 	direct := into[openapi.Conversation](t, a.call(t, bob, http.MethodPost, spacePath(acme, "/direct-conversations"),
@@ -447,13 +461,14 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
 	}
 	l.quiet(t, all...)
 
-	// Somebody is locked out: they hear it and nothing after it, until they are let in again.
+	// Somebody is locked out: they hear that and nothing else, not even what it changed in the space,
+	// until they are let in again.
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, cyMember.Id), object{"status": "deactivated"}); got.status != http.StatusOK {
 		t.Fatalf("deactivate: status %d", got.status)
 	}
 	adaTab.hears(t, "members.changed")
 	bobTab.hears(t, "members.changed")
-	cyTab.hears(t, "members.changed", "memberships.changed")
+	cyTab.hears(t, "memberships.changed")
 	said("cy is locked out", adaTab, bobTab)
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, cyMember.Id), object{"status": "active"}); got.status != http.StatusOK {
 		t.Fatalf("reactivate: status %d", got.status)
@@ -469,7 +484,7 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
 	}
 	adaTab.hears(t, "conversation.changed", "members.changed")
 	cyTab.hears(t, "conversation.changed", "members.changed")
-	bobTab.hears(t, "conversation.changed", "members.changed", "memberships.changed")
+	bobTab.hears(t, "memberships.changed")
 	said("bob is gone", adaTab, cyTab)
 
 	// A space of one's own: the tab that was open before it existed hears what happens in it.

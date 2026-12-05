@@ -208,8 +208,9 @@ func conversationChanged(outbox *tenant.Outbox, conversation dbgen.Conversation,
 }
 
 // conversationsChanged tells one member that they belong to other conversations than before. It makes
-// their connections listen elsewhere, so it goes out after the other events of the change: who hears
-// those is then the same on every run, whoever is quicker.
+// their connections listen elsewhere. Where it adds a conversation it goes out after the other events of
+// the change, so that the browser asks once the connection follows; where it takes one away it goes out
+// before them, so that nothing the leaving causes reaches the one who left (docs/spezifikation.md 5.8).
 func conversationsChanged(outbox *tenant.Outbox, spaceID, memberID uuid.UUID) {
 	outbox.Emit(events.ToMember(spaceID, memberID), openapi.ConversationsChangedEvent{
 		Type: openapi.ConversationsChanged, SpaceId: spaceID,

@@ -334,7 +334,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		select {
 		case <-ctx.Done():
 			return
-		case payload := <-listener.out:
+		case event := <-listener.out:
 			// An event that moves the account elsewhere is written once the connection listens there: the
 			// browser loads again when it reads it, and what happens after that must reach it.
 			select {
@@ -342,7 +342,12 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 				regroup()
 			default:
 			}
-			if err := write(payload); err != nil {
+			// What arrived where the connection has stopped listening in the meantime is dropped: the event
+			// that took it away went ahead of what its leaving caused (docs/spezifikation.md 5.8).
+			if !s.hub.follows(listener, event) {
+				continue
+			}
+			if err := write(event.payload); err != nil {
 				return
 			}
 		case <-listener.slow:
