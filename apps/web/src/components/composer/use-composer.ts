@@ -1,5 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
@@ -93,15 +102,18 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   // Die Liste sagt, welcher Command Kennungen in seinen Argumenten erwartet; gebraucht wird sie, sobald einer im Feld steht.
   const commandList = useQuery({ ...commandQueries.list(spaceId), enabled: storedText(text).startsWith("/") });
   const commands = commandList.data?.items;
+  // Ob auf die Liste noch zu warten lohnt: beim ersten Abruf, bis er antwortet oder einmal scheitert.
+  const listPending = commandList.isLoading && commandList.failureCount === 0;
+  // Ein Command, der abgeschickt wurde, bevor die Liste da war: Er geht hinaus, sobald feststeht, ob seine Argumente Kennungen tragen. Bis dahin gilt er als unterwegs.
+  const [queued, setQueued] = useState(false);
 
   // Was der Server bekäme: Daran misst sich, ob der Text hinausgehen darf. Eine Kennung ist länger als der Name, für den sie steht.
   const body = useMemo(
     () => encodeMentions(storedText(text), usedPicks(text, picks), broadcast),
     [text, picks, broadcast],
   );
-  // Ein Command wartet auf die Liste: Vorher steht nicht fest, ob ein Name in seinen Argumenten als Kennung hinausgeht. Kommt sie nicht, entscheidet der Server.
-  const awaitsCommands = commandList.isLoading && submissionOf(body).kind === "command";
-  const canSend = bodyProblem(body) === null && !command.running && !awaitsCommands;
+  const running = command.running || queued;
+  const canSend = bodyProblem(body) === null && !running;
 
   const trigger = useMemo(
     () => (focused && caret !== null && text !== dismissedText ? triggerAt(text, caret) : null),
@@ -147,14 +159,33 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     }
   };
 
+  // Der Text bleibt stehen, bis der Server den Command angenommen hat. Kam die Liste nicht, entscheidet der Server, was die Argumente bedeuten.
+  const runCommand = (encoded: string) => command.run(commandText(storedText(text), encoded, commands ?? []));
+
+  const runQueued = useEffectEvent(() => {
+    setQueued(false);
+    const submission = submissionOf(body);
+    if (submission.kind === "command" && bodyProblem(body) === null) {
+      runCommand(submission.text);
+    }
+  });
+  useEffect(() => {
+    if (queued && !listPending) {
+      runQueued();
+    }
+  }, [queued, listPending]);
+
   const submit = () => {
     if (!canSend) {
       return;
     }
     const submission = submissionOf(body);
     if (submission.kind === "command") {
-      // Der Text bleibt stehen, bis der Server den Command angenommen hat.
-      command.run(commandText(storedText(text), submission.text, commands ?? []));
+      if (listPending) {
+        setQueued(true);
+      } else {
+        runCommand(submission.text);
+      }
       return;
     }
     const used = usedPicks(text, picks);
@@ -236,7 +267,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
           }
         : null,
     command: {
-      running: command.running,
+      running,
       error: command.error,
       reply: command.reply,
       dismissReply: command.clear,
