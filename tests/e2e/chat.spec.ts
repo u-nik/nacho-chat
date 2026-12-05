@@ -725,26 +725,34 @@ test("Markdown wird dargestellt, HTML bleibt Text", async ({ page, newSession })
   }
 });
 
-test("eine Nachricht, die tiefer verschachtelt, als sich darstellen lässt, steht ohne Zitate und Listen im Verlauf", async ({
+test("eine Nachricht, die tiefer verschachtelt, als sich darstellen lässt, steht als Text im Verlauf", async ({
   page,
   newSession,
 }) => {
-  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const { anna, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const annasId = await ownMemberId(page, space);
 
-  // Über die API, wie es jemand mit Absicht täte: Tausende Listenzeichen in einer Zeile, so lang, wie eine Nachricht sein darf.
-  const deep = `${"- ".repeat(4980)}tief\n**fett** und \`code\``;
-  await postMessages(bensPage, main, [deep, "danach"]);
+  // Über die API, wie es jemand mit Absicht täte, und so lang, wie eine Nachricht sein darf: Tausende Listenzeichen in einer Zeile, Tausende Sterne um ein Wort. An beidem scheiterte die Darstellung, und mit ihr der ganze Verlauf.
+  const lists = `${"- ".repeat(4900)}tief\n**fett** und \`code\` für <@${annasId}>`;
+  const stars = `${"*".repeat(4000)}betont${"*".repeat(4000)}`;
+  await postMessages(bensPage, main, [lists, stars, "**danach**"]);
 
   for (const view of [page, bensPage]) {
-    // Der Verlauf steht, und was nach der Nachricht kam, auch.
-    await expect(bodyAt(view, 2)).toHaveText("danach");
-    const body = bodyAt(view, 1);
-    await expect(body).toContainText("tief");
-    // Was in der Zeile steht, bleibt formatiert; nur Zitate und Listen liest die Darstellung hier nicht mehr.
-    await expect(body.getByRole("strong")).toHaveText("fett");
-    await expect(body.getByRole("code")).toHaveText("code");
-    await expect(body.getByRole("list")).toHaveCount(0);
-    await expect(body.getByRole("listitem")).toHaveCount(0);
+    // Der Verlauf steht, und was danach kam, ist dargestellt wie immer.
+    await expect(bodyAt(view, 3)).toHaveText("danach");
+    await expect(bodyAt(view, 3)).toHaveAttribute("data-markdown", "true");
+    await expect(bodyAt(view, 3).getByRole("strong")).toHaveText("danach");
+    // Die beiden stehen da, wie sie getippt wurden: mit ihren Zeichen, ohne Liste und ohne Betonung.
+    for (const seq of [1, 2]) {
+      await expect(bodyAt(view, seq)).toHaveAttribute("data-markdown", "false");
+      await expect(bodyAt(view, seq).getByRole("list")).toHaveCount(0);
+      await expect(bodyAt(view, seq).getByRole("strong")).toHaveCount(0);
+      await expect(bodyAt(view, seq).getByRole("code")).toHaveCount(0);
+    }
+    await expect(bodyAt(view, 1)).toContainText("- - - tief\n**fett** und `code` für ");
+    await expect(bodyAt(view, 2)).toHaveText(stars);
+    // Eine Mention darin bleibt eine Mention.
+    await expect(bodyAt(view, 1).getByTestId("mention")).toHaveText(`@${anna.name}`);
   }
 });
 

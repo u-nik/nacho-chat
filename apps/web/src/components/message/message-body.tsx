@@ -1,8 +1,8 @@
 import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions } from "@/lib/markdown";
-import { flattenSyntax, nestsTooDeep, restrictSyntax } from "@/lib/markdown-syntax";
+import { readMarkdown, SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
+import { mentionToken, splitMentions } from "@/lib/mentions";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -24,9 +24,7 @@ function MessageLink({ href, children }: ComponentProps<"a">) {
   );
 }
 
-const PLUGINS = [remarkGfm, restrictSyntax, markMentions, breakLines];
-// Für einen Text, der tiefer verschachtelt, als sich darstellen lässt: ohne Zitate und Listen.
-const FLAT_PLUGINS = [remarkGfm, restrictSyntax, flattenSyntax, markMentions, breakLines];
+const PLUGINS = [...SYNTAX_PLUGINS, markMentions, breakLines];
 const ELEMENTS = [...MARKDOWN_ELEMENTS];
 
 const COMPONENTS: Components = {
@@ -48,6 +46,30 @@ const COMPONENTS: Components = {
 };
 
 const NO_MENTIONS: MentionScope["mentions"] = [];
+
+// Ein Text, der sich nicht als Markdown darstellen lässt (readMarkdown): Er steht da, wie er getippt wurde, mit seinen Zeilen. Kennungen darin bleiben Mentions.
+function PlainText({ body }: { body: string }) {
+  return (
+    <p className="whitespace-pre-wrap">
+      {splitMentions(body).map((part, index) => {
+        if (part.kind === "text") {
+          return part.text;
+        }
+        // Die Stücke eines Textes stehen fest: Ihre Stelle benennt sie.
+        const key = `${index}`;
+        return part.kind === "all" ? (
+          <Mention key={key} data-mention={part.scope}>
+            {mentionToken(part)}
+          </Mention>
+        ) : (
+          <Mention key={key} data-mention={part.kind} data-id={part.id}>
+            {mentionToken(part)}
+          </Mention>
+        );
+      })}
+    </p>
+  );
+}
 
 interface MessageBodyProps {
   body: string;
@@ -73,23 +95,28 @@ export const MessageBody = memo(function MessageBody({
     () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll }),
     [spaceId, slug, ownMemberId, mentions, mentionsAll],
   );
-  const flat = useMemo(() => nestsTooDeep(body), [body]);
+  // Erst lesen, dann darstellen: Die Darstellung arbeitet rekursiv und scheiterte an einem Text, der zu tief verschachtelt.
+  const { markdown } = readMarkdown(body);
   return (
     <div
       className={cn("flex min-w-0 flex-col gap-2 text-body wrap-anywhere", className)}
       data-testid="message-body"
-      data-flat={flat}
+      data-markdown={markdown}
     >
       <MentionScopeContext value={scope}>
-        <Markdown
-          remarkPlugins={flat ? FLAT_PLUGINS : PLUGINS}
-          allowedElements={ELEMENTS}
-          unwrapDisallowed
-          urlTransform={linkTarget}
-          components={COMPONENTS}
-        >
-          {body}
-        </Markdown>
+        {markdown ? (
+          <Markdown
+            remarkPlugins={PLUGINS}
+            allowedElements={ELEMENTS}
+            unwrapDisallowed
+            urlTransform={linkTarget}
+            components={COMPONENTS}
+          >
+            {body}
+          </Markdown>
+        ) : (
+          <PlainText body={body} />
+        )}
       </MentionScopeContext>
     </div>
   );

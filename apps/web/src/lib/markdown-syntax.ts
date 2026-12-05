@@ -1,9 +1,9 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { MARKDOWN_NESTING_MAX } from "../constants/chat.ts";
+import { MARKDOWN_DEPTH_MAX, MARKDOWN_LENGTH_MAX, MARKDOWN_READINGS_MAX } from "../constants/chat.ts";
 
-// Welche Syntax von Markdown eine Nachricht kennt (Spezifikation 3.7), und was der Parser der Darstellung darin als Code liest. Wer wissen muss, wo Code steht, fragt hier denselben Parser, statt Zäune und Backticks ein zweites Mal zu deuten.
+// Welche Syntax von Markdown eine Nachricht kennt (Spezifikation 3.7), ob sich ein Text damit darstellen lässt und was darin Code ist. Wer das wissen muss, fragt hier denselben Parser wie die Darstellung, statt Zäune und Backticks ein zweites Mal zu deuten.
 
 // Was der Parser gar nicht erst liest: HTML, Überschriften, Linien, Bilder, Tabellen, Aufgabenlisten, Fußnoten und Verweis-Definitionen (die ohne Darstellung verschwänden).
 const DISABLED_CONSTRUCTS = [
@@ -21,62 +21,22 @@ const DISABLED_CONSTRUCTS = [
   "gfmPotentialFootnoteCall",
 ] as const;
 
-// Was ineinander stecken kann: Zitate und Listen.
-const NESTING_CONSTRUCTS = ["blockQuote", "list"] as const;
-
 interface SyntaxSettings {
   micromarkExtensions?: unknown[];
 }
 
-function disable(processor: { data: () => object }, constructs: readonly string[]): void {
-  const settings: SyntaxSettings = processor.data();
-  const extensions = settings.micromarkExtensions ?? [];
-  settings.micromarkExtensions = extensions;
-  extensions.push({ disable: { null: [...constructs] } });
-}
-
 // remark-Plugin: schaltet die Syntax ab, die nicht zur Teilmenge gehört. Der Parser liest seine Erweiterungen aus `micromarkExtensions`, wie remark-gfm sie dort einträgt.
 export function restrictSyntax(this: { data: () => object }): void {
-  disable(this, DISABLED_CONSTRUCTS);
+  const settings: SyntaxSettings = this.data();
+  const extensions = settings.micromarkExtensions ?? [];
+  settings.micromarkExtensions = extensions;
+  extensions.push({ disable: { null: [...DISABLED_CONSTRUCTS] } });
 }
 
-// remark-Plugin: liest zusätzlich keine Zitate und Listen. Für einen Text, der tiefer verschachtelt, als sich darstellen lässt (nestsTooDeep).
-export function flattenSyntax(this: { data: () => object }): void {
-  disable(this, NESTING_CONSTRUCTS);
-}
+// Die Syntax einer Nachricht für jeden, der sie liest: die Darstellung (message-body.tsx) und `readMarkdown`. Eine Liste für beide, damit sie nicht auseinanderlaufen.
+export const SYNTAX_PLUGINS = [remarkGfm, restrictSyntax];
 
-const LIST_MARKER = /(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/uy;
-
-// Ob die Zeile mehr Zitate und Listenpunkte öffnet als erlaubt. Gezählt wird großzügig, auch wo der Parser Einrückung als Code läse: Zu früh flach dargestellt schadet nicht, zu spät schon.
-function opensTooMany(line: string): boolean {
-  let count = 0;
-  let at = 0;
-  while (count <= MARKDOWN_NESTING_MAX) {
-    while (line[at] === " " || line[at] === "\t") {
-      at += 1;
-    }
-    if (line[at] === ">") {
-      at += 1;
-    } else {
-      LIST_MARKER.lastIndex = at;
-      const marker = LIST_MARKER.exec(line);
-      if (marker === null) {
-        return false;
-      }
-      at += marker[0].length;
-    }
-    count += 1;
-  }
-  return true;
-}
-
-// Ob ein Text in einer Zeile tiefer verschachtelt, als die Darstellung mitgeht. Der Parser braucht für Tausende Listenzeichen in einer Zeile Sekunden und läuft dann in die Grenze des Aufrufstapels: Eine einzige solche Nachricht nähme jedem, der die Konversation öffnet, den Verlauf. So ein Text wird ohne Zitate und Listen gelesen.
-export function nestsTooDeep(text: string): boolean {
-  return text.split("\n").some(opensTooMany);
-}
-
-const nested = unified().use(remarkParse).use(remarkGfm).use(restrictSyntax);
-const flat = unified().use(remarkParse).use(remarkGfm).use(restrictSyntax).use(flattenSyntax);
+const parser = unified().use(remarkParse).use(SYNTAX_PLUGINS);
 
 // Ein Knoten des gelesenen Textes (mdast); hier zählt nur, was Code ist und wo es steht.
 interface SyntaxNode {
@@ -85,27 +45,75 @@ interface SyntaxNode {
   children?: SyntaxNode[];
 }
 
-// Ohne eines davon gibt es keinen Code: Backticks, ein Zaun aus Tilden, eine Einrückung um vier Stellen. Die meisten Texte haben nichts davon und werden hier gar nicht erst gelesen.
-const MAY_HOLD_CODE = /[`\t]|~~~| {4}/u;
+export type CodeRange = readonly [start: number, end: number];
 
-// Wo im Text Code steht, von vorn nach hinten, je mit Anfang und Ende (ausschließlich): Codeblöcke samt ihren Zäunen, Code in der Zeile samt seinen Backticks, und was nur seine Einrückung zu Code macht.
-export function codeRanges(text: string): [start: number, end: number][] {
-  if (!MAY_HOLD_CODE.test(text)) {
-    return [];
+// Was der Parser aus einem Text liest.
+export interface Reading {
+  // Ob sich der Text als Markdown darstellen lässt. Sonst steht er da, wie er getippt wurde, und nichts darin ist Code.
+  markdown: boolean;
+  // Wo Code steht, von vorn nach hinten, je mit Anfang und Ende (ausschließlich): Codeblöcke samt ihren Zäunen, Code in der Zeile samt seinen Backticks, und was nur seine Einrückung zu Code macht.
+  code: readonly CodeRange[];
+}
+
+const PLAIN: Reading = { markdown: false, code: [] };
+
+function read(text: string): Reading {
+  let root: SyntaxNode;
+  try {
+    root = parser.parse(text);
+  } catch {
+    // Der Parser arbeitet stellenweise rekursiv: An Tausenden ineinander gesteckten Listen scheitert er selbst, an der Grenze des Aufrufstapels.
+    return PLAIN;
   }
-  const ranges: [number, number][] = [];
-  const root: SyntaxNode = (nestsTooDeep(text) ? flat : nested).parse(text);
+  // Ein Zeichen am Anfang, das nur die Bytefolge markiert (U+FEFF), überspringt der Parser und zählt es nicht mit.
+  const skipped = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const code: [number, number][] = [];
   // Ohne Rekursion: Wie tief der Baum reicht, bestimmt der Text.
-  const open = [root];
-  for (let node = open.pop(); node !== undefined; node = open.pop()) {
+  const open: { node: SyntaxNode; depth: number }[] = [{ node: root, depth: 0 }];
+  for (let next = open.pop(); next !== undefined; next = open.pop()) {
+    const { node, depth } = next;
+    if (depth > MARKDOWN_DEPTH_MAX) {
+      return PLAIN;
+    }
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     if ((node.type === "code" || node.type === "inlineCode") && start !== undefined && end !== undefined) {
-      ranges.push([start, end]);
+      code.push([start + skipped, end + skipped]);
     }
     for (const child of node.children ?? []) {
-      open.push(child);
+      open.push({ node: child, depth: depth + 1 });
     }
   }
-  return ranges.sort((left, right) => left[0] - right[0]);
+  return { markdown: true, code: code.sort((left, right) => left[0] - right[0]) };
+}
+
+// Was zuletzt gelesen wurde: Der Verlauf zeichnet beim Rollen dieselben Texte immer wieder, und die Darstellung liest jeden danach noch einmal selbst.
+const readings = new Map<string, Reading>();
+
+// Liest einen Text, wie die Darstellung ihn läse, und sagt, ob sie ihn darstellen darf. Nicht als Markdown gilt ein Text, dessen Baum tiefer reicht als erlaubt (ineinander gesteckte Zitate, Listen, Betonungen), an dem der Parser scheitert, oder der weit länger ist, als eine Nachricht sein darf: Die Darstellung dahinter arbeitet rekursiv, und eine einzige solche Nachricht nähme sonst jedem, der die Konversation öffnet, den Verlauf.
+export function readMarkdown(text: string): Reading {
+  if (text.length > MARKDOWN_LENGTH_MAX) {
+    return PLAIN;
+  }
+  const known = readings.get(text);
+  if (known !== undefined) {
+    return known;
+  }
+  const reading = read(text);
+  if (readings.size >= MARKDOWN_READINGS_MAX) {
+    for (const oldest of readings.keys()) {
+      readings.delete(oldest);
+      break;
+    }
+  }
+  readings.set(text, reading);
+  return reading;
+}
+
+// Ohne eines davon gibt es keinen Code: Backticks, ein Zaun aus Tilden, eine Einrückung um vier Stellen. Die meisten Texte haben nichts davon und werden dafür gar nicht erst gelesen.
+const MAY_HOLD_CODE = /[`\t]|~~~| {4}/u;
+
+// Wo im Text Code steht (Reading.code).
+export function codeRanges(text: string): readonly CodeRange[] {
+  return MAY_HOLD_CODE.test(text) ? readMarkdown(text).code : [];
 }
