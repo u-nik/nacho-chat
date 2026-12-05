@@ -438,7 +438,8 @@ func TestABrowserIsToldToLoadAgainForWhatItsConnectionJoinedWhenTheRestCouldNotF
 	if got := next(t, conn); got != `{"type":"resync"}` {
 		t.Fatalf("received %q, want resync for the subject the connection joined without an event", got)
 	}
-	// The debt is paid once.
+	// The debt is paid once: the checks that follow find nothing new.
+	time.Sleep(150 * time.Millisecond)
 	h.bus.publish("member", `{"type":"marker"}`)
 	if got := next(t, conn); got != `{"type":"marker"}` {
 		t.Errorf("received %q; the browser was told to load again twice", got)
@@ -467,6 +468,37 @@ func TestAnEventThatAsksTheDatabaseAlsoAsksForASessionItLeftOpen(t *testing.T) {
 	h.bus.publish("member", `{"type":"conversations.changed"}`)
 	if status := closeStatus(t, conn); status != CloseSessionEnded {
 		t.Errorf("closed with %d, want %d", status, CloseSessionEnded)
+	}
+}
+
+// The database does not say what to listen to, and events that make the connection ask keep arriving.
+// The retry keeps a pace of its own: each such event used to push it further away and to double its
+// interval, so that it never came while they did.
+func TestEventsThatAskInBetweenDoNotPostponeTheRetry(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.retryInterval = 20 * time.Millisecond })
+	h.audience.set(h.identity.AccountID, "member")
+	conn := h.connect(t)
+	// The browser reads whatever comes.
+	go func() {
+		for {
+			if _, _, err := conn.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
+
+	h.audience.mu.Lock()
+	h.audience.fail = errors.New("database is down")
+	h.audience.mu.Unlock()
+	// Here only the retry asks for the session; the events ask what to listen to.
+	before := h.sessions.askedTimes()
+	deadline := time.Now().Add(3 * time.Second)
+	for h.sessions.askedTimes() == before {
+		if time.Now().After(deadline) {
+			t.Fatal("the retry never came while events kept arriving")
+		}
+		h.bus.publish("member", `{"type":"conversations.changed"}`)
+		time.Sleep(2 * time.Millisecond)
 	}
 }
 

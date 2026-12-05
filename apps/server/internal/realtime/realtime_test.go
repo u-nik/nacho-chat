@@ -29,6 +29,8 @@ type fakeSessions struct {
 	byToken map[string]auth.Identity
 	ended   map[uuid.UUID]bool
 	fail    error
+	// asked counts how often a connection asked whether its session exists.
+	asked int
 	// afterLookup runs once a handshake has found its session, before the connection is registered.
 	afterLookup func()
 }
@@ -56,10 +58,17 @@ func (f *fakeSessions) Lookup(_ context.Context, r *http.Request) (auth.Identity
 func (f *fakeSessions) Active(_ context.Context, sessionID uuid.UUID) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.asked++
 	if f.fail != nil {
 		return false, f.fail
 	}
 	return !f.ended[sessionID], nil
+}
+
+func (f *fakeSessions) askedTimes() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.asked
 }
 
 func (f *fakeSessions) end(sessionID uuid.UUID) {
