@@ -17,7 +17,6 @@ interface MessageMenuProps {
   message: Message;
   // Der angezeigte Name, für die Beschriftung der Schaltfläche.
   author: string;
-  canMarkUnread: boolean;
   canEdit: boolean;
   canDelete: boolean;
   handlers: MessageActionHandlers;
@@ -25,15 +24,7 @@ interface MessageMenuProps {
 }
 
 // Das Menü an einer Nachricht. Mit der Maus erscheint es beim Überfahren der Zeile, mit der Tastatur steht es in der Reihenfolge der Tab-Taste.
-export function MessageMenu({
-  message,
-  author,
-  canMarkUnread,
-  canEdit,
-  canDelete,
-  handlers,
-  triggerRef,
-}: MessageMenuProps) {
+export function MessageMenu({ message, author, canEdit, canDelete, handlers, triggerRef }: MessageMenuProps) {
   const texts = useMessages().message;
   // Nach „Bearbeiten“ gehört der Fokus dem Bearbeitungsfeld, nicht wieder der Schaltfläche des Menüs.
   const handsOverFocus = useRef(false);
@@ -64,12 +55,11 @@ export function MessageMenu({
           <Link2 aria-hidden="true" />
           {texts.copyLink}
         </DropdownMenuItem>
-        {canMarkUnread && (
-          <DropdownMenuItem onSelect={() => handlers.markUnread(message)} data-testid="message-mark-unread">
-            <MailOpen aria-hidden="true" />
-            {texts.markUnread}
-          </DropdownMenuItem>
-        )}
+        {/* Auch in einem archivierten Channel: Der Lesestand gehört der Person, nicht dem Channel. */}
+        <DropdownMenuItem onSelect={() => handlers.markUnread(message)} data-testid="message-mark-unread">
+          <MailOpen aria-hidden="true" />
+          {texts.markUnread}
+        </DropdownMenuItem>
         {(canEdit || canDelete) && <DropdownMenuSeparator />}
         {canEdit && (
           <DropdownMenuItem

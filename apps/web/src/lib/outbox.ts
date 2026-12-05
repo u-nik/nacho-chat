@@ -45,6 +45,11 @@ export function settled(outbox: readonly OutgoingMessage[], clientId: string): O
   return outbox.filter((entry) => entry.clientId !== clientId);
 }
 
+// Ob gerade etwas zum Server unterwegs ist; Gescheitertes wartet nur auf die Person.
+export function isSending(outbox: readonly OutgoingMessage[]): boolean {
+  return outbox.some((entry) => entry.status === "sending");
+}
+
 // Was noch als ungesendet zu zeigen ist: Steht die Nachricht schon im Verlauf, hat Antwort oder Event sie ersetzt.
 export function pendingOutgoing(
   outbox: readonly OutgoingMessage[],

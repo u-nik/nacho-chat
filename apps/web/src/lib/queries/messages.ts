@@ -12,8 +12,10 @@ import {
   openingSeq,
   startParam,
 } from "@/lib/messages";
-import type { OutgoingMessage } from "@/lib/outbox";
+import { type OutgoingMessage, pendingOutgoing } from "@/lib/outbox";
 import type { Conversation, MessageList } from "@/types";
+import { cacheStamp } from "./changes";
+import { ownMemberIdIn } from "./spaces";
 
 const MESSAGES_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages" satisfies keyof paths;
 
@@ -33,12 +35,30 @@ export async function fetchHistoryPage(
   return data;
 }
 
+// Was eine Seite des Verlaufs enthält, wartet nicht mehr auf seine Bestätigung. Auch eine Nachricht, deren Senden hier als gescheitert gilt, kann angekommen sein; ihr Eintrag verschwindet dann, statt wieder aufzutauchen, sobald der Ausschnitt die Nachricht nicht mehr zeigt.
+function settleStored(queryClient: QueryClient, spaceId: string, conversationId: string, page: MessageList): void {
+  const outboxKey = messageQueries.outbox(spaceId, conversationId).queryKey;
+  const outbox = queryClient.getQueryData(outboxKey);
+  const ownMemberId = ownMemberIdIn(queryClient, spaceId);
+  if (outbox === undefined || outbox.length === 0 || ownMemberId === null) {
+    return;
+  }
+  const pending = pendingOutgoing(outbox, page.items, ownMemberId);
+  if (pending.length < outbox.length) {
+    queryClient.setQueryData(outboxKey, pending);
+  }
+}
+
 export const messageQueries = {
   // Der Verlauf einer Konversation: ein Ausschnitt, der nach beiden Seiten wächst. `start` zählt nur, solange nichts geladen ist.
   history: (spaceId: string, conversationId: string, start: HistoryParam = {}) =>
     infiniteQueryOptions({
       queryKey: $api.queryOptions("get", MESSAGES_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
-      queryFn: ({ pageParam, signal }) => fetchHistoryPage(spaceId, conversationId, pageParam, signal),
+      queryFn: async ({ client, pageParam, signal }) => {
+        const page = await fetchHistoryPage(spaceId, conversationId, pageParam, signal);
+        settleStored(client, spaceId, conversationId, page);
+        return page;
+      },
       initialPageParam: start,
       getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
       getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
@@ -79,14 +99,21 @@ export async function showHistoryAt(
   if (coversSeq(queryClient.getQueryData(historyKey), targetSeq)) {
     return;
   }
-  await queryClient.cancelQueries({ queryKey: historyKey, exact: true });
-  const before = queryClient.getQueryData(historyKey);
+  const history = { queryKey: historyKey, exact: true };
+  await queryClient.cancelQueries(history);
+  const before = cacheStamp(queryClient, historyKey);
   const page = await fetchHistoryPage(spaceId, conversationId, param);
-  // Was während des Abrufs in den alten Ausschnitt geschrieben wurde (eine Bearbeitung aus einem Event), kennt die Seite womöglich nicht: einmal neu laden.
-  const written = queryClient.getQueryData(historyKey) !== before;
+  settleStored(queryClient, spaceId, conversationId, page);
+  // Ein Abruf des alten Ausschnitts, der inzwischen begann, stellte ihn nach dem Umstellen wieder her: Er wird verworfen.
+  const refetching = queryClient.isFetching(history) > 0;
+  if (refetching) {
+    void queryClient.cancelQueries(history);
+  }
+  // Was während des Abrufs zum Verlauf eintraf (eine Bearbeitung aus einem Event, auch außerhalb des alten Ausschnitts), kennt die Seite womöglich nicht: einmal neu laden.
+  const heard = cacheStamp(queryClient, historyKey) !== before;
   queryClient.setQueryData(historyKey, { pages: [page], pageParams: [param] });
-  if (written) {
-    void queryClient.invalidateQueries({ queryKey: historyKey, exact: true });
+  if (heard || refetching) {
+    void queryClient.invalidateQueries(history);
   }
 }
 

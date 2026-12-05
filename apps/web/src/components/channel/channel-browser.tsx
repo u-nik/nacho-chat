@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { ChannelRow } from "./channel-row";
-import { useBrowseJoin } from "./use-browse-join";
+import { useBrowseActions } from "./use-browse-actions";
 import { useChannelSearch } from "./use-channel-search";
 
 // „Channels durchstöbern“: alle öffentlichen Channels des Space über alle Seiten der API, mit Suche nach einem Teil des Namens. Während eine neue Suche lädt, bleibt die alte Liste stehen.
@@ -25,7 +25,7 @@ export function ChannelBrowser({ space }: { space: Space }) {
     enabled: search !== null,
     placeholderData: keepPreviousData,
   });
-  const actions = useBrowseJoin(space);
+  const actions = useBrowseActions(space);
   const channels = list.data?.pages.flatMap((page) => page.items) ?? [];
   // Die Liste gehört noch zur vorigen Suche.
   const stale = search !== null && list.isPlaceholderData;
@@ -70,7 +70,7 @@ export function ChannelBrowser({ space }: { space: Space }) {
                 "flex flex-col divide-y divide-border rounded-surface border border-border transition-opacity",
                 stale && "opacity-50",
               )}
-              aria-busy={stale || actions.joiningId !== null}
+              aria-busy={stale || actions.busy}
               data-testid="channel-rows"
               data-complete={!list.hasNextPage}
             >

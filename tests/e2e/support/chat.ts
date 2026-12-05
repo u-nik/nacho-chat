@@ -81,11 +81,24 @@ export async function createChannel(
   return { ...channel, spaceId: id };
 }
 
-/** Archiviert als Person der Seite einen Channel. */
-export async function archiveChannel(page: Page, channel: Conversation): Promise<void> {
+/** Was sich an einem Channel ändern lässt, wie die API es annimmt. */
+export interface ChannelChanges {
+  topic?: string;
+  private?: boolean;
+  default?: boolean;
+  archived?: boolean;
+}
+
+/** Ändert als Person der Seite einen Channel, auf dem Stand, den der Server gerade führt. */
+export async function changeChannel(page: Page, channel: Conversation, changes: ChannelChanges): Promise<void> {
   const path = `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}`;
   const current = await call<Conversation>(page, "GET", path);
-  await call(page, "PATCH", path, { archived: true }, current.etag);
+  await call(page, "PATCH", path, changes, current.etag);
+}
+
+/** Archiviert als Person der Seite einen Channel. */
+export async function archiveChannel(page: Page, channel: Conversation): Promise<void> {
+  await changeChannel(page, channel, { archived: true });
 }
 
 /** Öffnet als Person der Seite die Direktnachricht mit diesen Mitgliedern. */
@@ -104,6 +117,17 @@ export async function joinChannel(page: Page, space: SpaceSeed, channel: Convers
 /** Fügt als Person der Seite ein anderes Mitglied des Space einem Channel hinzu. */
 export async function addToChannel(page: Page, channel: Conversation, memberId: string): Promise<void> {
   await call(page, "PUT", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
+}
+
+/** Ändert als Person der Seite den Text einer ihrer Nachrichten. */
+export async function editMessage(
+  page: Page,
+  conversation: Conversation,
+  message: Message,
+  body: string,
+): Promise<void> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${message.id}`;
+  await call(page, "PATCH", path, { body });
 }
 
 /** Ob es die Konversation für die Person der Seite gibt: Der Server antwortet sonst mit „nicht gefunden“. */

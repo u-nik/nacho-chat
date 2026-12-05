@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { type HistoryRow, historyMessages, historyRows, startParam } from "@/lib/messages";
-import { type OutgoingMessage, pendingOutgoing } from "@/lib/outbox";
+import { isSending, type OutgoingMessage, pendingOutgoing } from "@/lib/outbox";
 import { reportMutationError } from "@/lib/queries/client";
 import { messageQueries, showHistoryAt } from "@/lib/queries/messages";
 import { useMessages } from "@/messages";
@@ -27,16 +27,20 @@ interface History {
   lastSeq: number;
   // Wann zuletzt etwas abgeschickt wurde, das noch nicht bestätigt ist; rückt der Zeitpunkt vor, hat die Person eben gesendet.
   lastQueuedAt: string | null;
+  // Eine eigene Nachricht ist zum Server unterwegs.
+  sending: boolean;
   loadingOlder: boolean;
   loadingNewer: boolean;
   // Kein Abruf läuft, und keiner ist gescheitert: Das Rollen darf nachladen.
   idle: boolean;
+  // Wie oft der Ausschnitt vom Ende angekommen ist, den `showLatest` bestellt hat.
+  landed: number;
   // Woran das Nachladen zuletzt scheiterte; null, wenn nichts scheiterte.
   error: unknown;
   loadOlder: () => void;
   loadNewer: () => void;
   retry: () => void;
-  // Stellt den Ausschnitt auf das Ende der Konversation.
+  // Stellt den Ausschnitt auf das Ende der Konversation; ist er da, rückt `landed` vor.
   showLatest: () => void;
   held: boolean;
   // Als ungelesen markiert: Der Trenner „Neu“ wandert hinter diesen Lesestand, und der Stand bleibt stehen.
@@ -60,6 +64,9 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
         : null,
     held: false,
   }));
+
+  // Der Sprung ans Ende: wie viele Abrufe dafür laufen und wie viele angekommen sind.
+  const [jump, setJump] = useState({ running: 0, landed: 0 });
 
   const query = useSuspenseInfiniteQuery(messageQueries.history(spaceId, conversationId, start));
   const { data: outbox } = useQuery(messageQueries.outbox(spaceId, conversationId));
@@ -97,9 +104,14 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
   };
 
   const showLatest = useCallback(() => {
-    showHistoryAt(queryClient, spaceId, conversationId, conversationLastSeq, {}).catch((error: unknown) => {
-      reportMutationError(texts.loadFailed, error);
-    });
+    setJump((current) => ({ ...current, running: current.running + 1 }));
+    showHistoryAt(queryClient, spaceId, conversationId, conversationLastSeq, {}).then(
+      () => setJump((current) => ({ running: current.running - 1, landed: current.landed + 1 })),
+      (error: unknown) => {
+        setJump((current) => ({ ...current, running: current.running - 1 }));
+        reportMutationError(texts.loadFailed, error);
+      },
+    );
   }, [queryClient, spaceId, conversationId, conversationLastSeq, texts]);
 
   const holdUnreadAt = useCallback((lastReadSeq: number) => setMark({ unreadAfterSeq: lastReadSeq, held: true }), []);
@@ -112,9 +124,12 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
     atEnd,
     lastSeq,
     lastQueuedAt: outbox.at(-1)?.createdAt ?? null,
+    sending: isSending(outbox),
     loadingOlder: query.isFetchingPreviousPage,
     loadingNewer: query.isFetchingNextPage,
-    idle: !isFetching && !isError,
+    // Während des Sprungs lädt das Rollen nichts nach: Jeder Abruf des alten Ausschnitts stellte ihn wieder her, sobald er antwortet.
+    idle: !isFetching && !isError && jump.running === 0,
+    landed: jump.landed,
     error: isError ? query.error : null,
     loadOlder,
     loadNewer,

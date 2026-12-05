@@ -17,7 +17,7 @@ export function useSendMessage(spaceId: string, conversationId: string): SendMes
   const outboxKey = messageQueries.outbox(spaceId, conversationId).queryKey;
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", {
-    // Nachrichten einer Konversation gehen nacheinander hinaus: Die Reihenfolge des Schreibens ist die im Verlauf.
+    // Nachrichten einer Konversation gehen nacheinander hinaus: Die Reihenfolge des Schreibens ist die im Verlauf. Der Lesestand (use-read-state) reiht sich in dieselbe Folge ein.
     scope: { id: `send:${conversationId}` },
     // Antwort und Fehler gehören zu der Konversation des Aufrufs, auch wenn die Ansicht inzwischen eine andere zeigt.
     onSuccess: (message, variables) => applyMessage(queryClient, variables.params.path.spaceId, message, true),

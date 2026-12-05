@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
+import { leaveWarning } from "@/lib/channels";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { dropConversation, reloadConversation } from "@/lib/queries/sync";
 import { useMessages } from "@/messages";
@@ -12,8 +13,6 @@ import type { Conversation, Space } from "@/types";
 export interface ChannelActions {
   leave: (conversation: Conversation) => void;
   remove: (conversation: Conversation) => void;
-  // Die Person hat sich auf anderem Weg aus dem Channel genommen, etwa ihn privat gemacht, ohne ihm anzugehören.
-  depart: (conversationId: string) => Promise<void>;
   // Die Person verlässt oder löscht den Channel gerade oder hat es eben getan: Bis die Ansicht gewechselt hat, ist alles gesperrt, und niemand fragt mehr nach ihm.
   departing: boolean;
 }
@@ -86,18 +85,9 @@ export function useChannelActions(space: Space): ChannelActions {
         return;
       }
       const confirm = texts.leave.confirm;
-      const closed = conversation.kind === "private";
-      const description =
-        closed && conversation.memberCount <= 1
-          ? confirm.last
-          : closed
-            ? confirm.private
-            : conversation.archivedAt !== null
-              ? confirm.archived
-              : confirm.public;
       const confirmed = await alert({
         title: confirm.title(conversation.name),
-        description,
+        description: confirm[leaveWarning(conversation)],
         confirm: confirm.confirm,
         tone: "danger",
       });
@@ -121,7 +111,6 @@ export function useChannelActions(space: Space): ChannelActions {
         removal.mutate({ params: { path: { spaceId, conversationId: conversation.id } } });
       }
     },
-    depart,
     departing,
   };
 }

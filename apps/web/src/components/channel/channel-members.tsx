@@ -5,11 +5,13 @@ import { Avatar } from "@/components/account/avatar";
 import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { Notice } from "@/components/layout/notice";
 import { RoleBadge } from "@/components/members/role-badge";
 import { useAllPages } from "@/components/members/use-all-pages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
+import { describeError } from "@/lib/api/errors";
 import { channelRights } from "@/lib/channels";
 import { memberLabel } from "@/lib/members";
 import { toggleSelected } from "@/lib/participants";
@@ -75,9 +77,34 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
     spaceMembers.data?.pages.flatMap((page) => page.items).map((member) => [member.id, member.role]),
   );
   const members = query.data.pages.flatMap((page) => page.items);
+  // Ohne die Liste des Space fehlen den Zeilen die Rollen: Das sagt der Dialog, statt sie still wegzulassen.
+  const rolesError = spaceMembers.isError ? describeError(spaceMembers.error, messages.errors) : null;
   return (
     <div className="flex flex-col gap-4" data-testid="channel-members">
       {query.isError && <ErrorNote error={query.error} testId="channel-members-error" />}
+      {rolesError !== null && (
+        <Notice
+          tone="warning"
+          role="alert"
+          title={texts.rolesFailed}
+          actions={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                void (spaceMembers.isFetchNextPageError ? spaceMembers.fetchNextPage() : spaceMembers.refetch())
+              }
+              data-testid="channel-member-roles-retry"
+            >
+              {messages.errorView.retry}
+            </Button>
+          }
+          testId="channel-member-roles-error"
+        >
+          <p>{rolesError.title}</p>
+          {rolesError.requestId !== "" && <p>{messages.errorView.reference(rolesError.requestId)}</p>}
+        </Notice>
+      )}
       <p className="text-caption text-muted" data-testid="channel-members-count" data-count={conversation.memberCount}>
         {conversation.isMain ? texts.main : texts.count(conversation.memberCount)}
       </p>

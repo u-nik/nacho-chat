@@ -8,6 +8,7 @@ import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import {
   type ChannelLocks,
+  carriedDraft,
   channelDraft,
   channelLocks,
   channelNameProblem,
@@ -19,10 +20,10 @@ import {
   withChannelField,
 } from "@/lib/channels";
 import { adoptConversation, reloadConversation } from "@/lib/queries/sync";
+import { changedFields, hasChanges } from "@/lib/record-form";
 import { trimSpace } from "@/lib/text";
 import { useMessages } from "@/messages";
 import type { ChannelDraft, Conversation, Space } from "@/types";
-import type { ChannelActions } from "./use-channel-actions";
 
 const FIELDS = ["name", "topic", "description"];
 
@@ -43,11 +44,7 @@ interface ChannelSettingsForm {
 }
 
 // Angaben und Eigenschaften eines Channels als ein Formular mit If-Match: Entwurf und ETag stammen aus derselben Antwort. Bedienbar ist nur, was die Person darf und der Server in dieser Verbindung annimmt.
-export function useChannelSettingsForm(
-  space: Space,
-  conversation: Conversation,
-  actions: ChannelActions,
-): ChannelSettingsForm {
+export function useChannelSettingsForm(space: Space, conversation: Conversation): ChannelSettingsForm {
   const texts = useMessages().channel.settings;
   const queryClient = useQueryClient();
   const closeDialog = useCloseFormDialog();
@@ -59,14 +56,7 @@ export function useChannelSettingsForm(
   const conversationId = conversation.id;
 
   const mutation = $api.useMutation("patch", "/api/v1/spaces/{spaceId}/conversations/{conversationId}", {
-    onSuccess: async (saved) => {
-      // Privat gemacht, ohne ihm anzugehören: Für die Person gibt es den Channel nicht mehr.
-      if (saved.membership === null && saved.kind === "private") {
-        closeDialog();
-        await actions.depart(saved.id);
-        toast.success(texts.lockedOut(saved.name), { testId: "toast-channel-saved" });
-        return;
-      }
+    onSuccess: (saved) => {
       adoptConversation(queryClient, spaceId, saved);
       toast.success(texts.saved, { testId: "toast-channel-saved" });
       closeDialog();
@@ -81,7 +71,13 @@ export function useChannelSettingsForm(
   });
 
   const base = channelDraft(conversation);
-  const locks = channelLocks(channelRights(space.membership, conversation), base, form.draft);
+  const rights = channelRights(space.membership, conversation);
+  // Der Entwurf enthält nur, was sich auf dem Stand des Servers bedienen lässt: Was dort inzwischen gesperrt ist (ein Event, ein neu geladener Stand nach einem Konflikt, ein verlorenes Recht), fällt weg, statt gesendet zu werden. Solange die Person über einen neueren Stand nicht entschieden hat, bleibt ihr Entwurf, wie sie ihn schrieb.
+  const carried = carriedDraft(rights, base, form.changes);
+  if (form.etag === conversation.etag && hasChanges(changedFields(carried, form.draft))) {
+    form.change(() => carried);
+  }
+  const locks = channelLocks(rights, base, form.draft);
   const busy = mutation.isPending || mutation.isSuccess || confirming;
   useFormDialogGuard({ dirty: form.dirty, busy });
 
@@ -119,9 +115,8 @@ export function useChannelSettingsForm(
       }
     }
     if (update.private === true) {
-      const { title, text, outside, confirm } = texts.confirmPrivate;
-      const description = conversation.membership === null ? outside : text;
-      return alert({ title: title(conversation.name), description, confirm, tone: "danger" });
+      const { title, text, confirm } = texts.confirmPrivate;
+      return alert({ title: title(conversation.name), description: text, confirm, tone: "danger" });
     }
     return true;
   };

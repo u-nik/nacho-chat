@@ -1155,10 +1155,11 @@ export interface components {
         /**
          * @description Am Space hat sich etwas geändert: Name, Icon, Einstellungen oder Löschung (`space.changed`) oder
          *     seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`). Der Client lädt neu,
-         *     was er davon zeigt; bei `members.changed` auch die Konversation, die er gerade zeigt, weil mit einem
-         *     Mitglied des Space auch Mitglieder seiner Channels kommen und gehen. Geht an alle Mitglieder des
-         *     Space. Die Wiederherstellung eines gelöschten Space meldet kein `space.changed`: Mit einem gelöschten
-         *     Space ist niemand verbunden. Wer ihn zurückholt, hört `memberships.changed`.
+         *     was er davon zeigt; bei `members.changed` auch die Liste seiner Konversationen, weil mit einem
+         *     Mitglied des Space auch Mitglieder seiner Channels kommen und gehen und Direktnachrichten Namen und
+         *     Status ihrer Teilnehmer zeigen. Geht an alle Mitglieder des Space. Die Wiederherstellung eines
+         *     gelöschten Space meldet kein `space.changed`: Mit einem gelöschten Space ist niemand verbunden. Wer
+         *     ihn zurückholt, hört `memberships.changed`.
          */
         SpaceChangedEvent: {
             /** @enum {string} */

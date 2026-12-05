@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { spaceBySlug, startSpace, withoutSpace, withSpace, withSpaceChange } from "../../src/lib/spaces.ts";
+import { shownSpace, spaceBySlug, startSpace, withoutSpace, withSpace, withSpaceChange } from "../../src/lib/spaces.ts";
 
 function space(id, slug, deletion = null) {
   return { id, slug, deletion };
@@ -13,6 +13,17 @@ test("der aktive Space ist der mit dem Kurznamen aus der Adresse", () => {
   assert.equal(spaceBySlug(SPACES, "Beta"), null);
   assert.equal(spaceBySlug(SPACES, "fremd"), null);
   assert.equal(spaceBySlug([], "alpha"), null);
+});
+
+test("gezeigt wird der Space der Adresse, nie der erste der Liste", () => {
+  assert.equal(shownSpace(SPACES, "beta")?.id, "s2");
+  assert.equal(shownSpace(SPACES, "alpha")?.id, "s1");
+  // Ohne Space in der Adresse (Startseite, Profil) zeigt die Anwendung keinen.
+  assert.equal(shownSpace(SPACES, null), null);
+  assert.equal(shownSpace(SPACES, "fremd"), null);
+  // Ein gelöschter Space zeigt keine Konversationen.
+  assert.equal(shownSpace(SPACES, "gamma"), null);
+  assert.equal(shownSpace([], "alpha"), null);
 });
 
 test("die Startseite führt in den zuletzt geöffneten Space", () => {

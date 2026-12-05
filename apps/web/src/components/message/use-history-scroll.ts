@@ -16,6 +16,8 @@ interface ScrollOptions {
   hasOlder: boolean;
   atEnd: boolean;
   idle: boolean;
+  // Wie oft der Ausschnitt vom Ende angekommen ist, den `showLatest` bestellt hat.
+  landed: number;
   loadOlder: () => void;
   loadNewer: () => void;
   showLatest: () => void;
@@ -42,7 +44,7 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 
 // Die Lage des Verlaufs: Er öffnet an seiner Stelle, behält sie, wenn oben nachgeladen wird, und folgt am unteren Ende neuen Nachrichten. Das Rechnen übernimmt der Virtualizer (`anchorTo`, `followOnAppend`).
 export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
-  const { rows, anchorId, hasOlder, atEnd, idle, loadOlder, loadNewer, showLatest, onUserScroll } = options;
+  const { rows, anchorId, hasOlder, atEnd, idle, landed, loadOlder, loadNewer, showLatest, onUserScroll } = options;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const count = rows.length;
   const [opening] = useState(() => openingRow(rows, anchorId));
@@ -51,8 +53,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const [highlighted, setHighlighted] = useState(opening?.align === "center");
   // Ob die Ansicht am Ende hing, als zuletzt gerollt wurde: Ändert sich ihre Höhe (das Eingabefeld wächst), bleibt sie dort.
   const pinned = useRef(false);
-  // Der Ausschnitt vom Ende ist bestellt; sobald er da ist, geht es ans Ende.
-  const awaitingEnd = useRef(false);
+  // Bis zu welchem bestellten Ausschnitt vom Ende die Ansicht schon gefolgt ist.
+  const followed = useRef(landed);
   const lastUserInput = useRef(Number.NEGATIVE_INFINITY);
   // Die Zeilen, deren Höhe schon einmal gemessen wurde.
   const measured = useRef(new Set<VirtualItem["key"]>());
@@ -132,12 +134,13 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     }
   });
 
+  // Der bestellte Ausschnitt vom Ende steht da: jetzt ans Ende. Scheitert sein Abruf, bleibt nichts zurück, das später springt.
   useEffect(() => {
-    if (awaitingEnd.current && atEnd) {
-      awaitingEnd.current = false;
+    if (landed !== followed.current) {
+      followed.current = landed;
       virtualizer.scrollToEnd();
     }
-  }, [atEnd, virtualizer]);
+  }, [landed, virtualizer]);
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -190,7 +193,6 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     if (atEnd) {
       virtualizer.scrollToEnd();
     } else {
-      awaitingEnd.current = true;
       showLatest();
     }
   }, [atEnd, virtualizer, showLatest]);

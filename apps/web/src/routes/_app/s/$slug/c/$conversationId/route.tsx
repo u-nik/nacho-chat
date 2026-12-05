@@ -5,7 +5,9 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
 import { Composer } from "@/components/composer/composer";
 import { ArchivedNotice } from "@/components/conversation/archived-notice";
+import { ConversationFailed } from "@/components/conversation/conversation-failed";
 import { ConversationHeader } from "@/components/conversation/conversation-header";
+import { ConversationPending } from "@/components/conversation/conversation-pending";
 import { JoinChannel } from "@/components/conversation/join-channel";
 import { useConversation } from "@/components/conversation/use-conversation";
 import { Area } from "@/components/layout/area";
@@ -37,8 +39,12 @@ function ConversationRoute() {
       data-testid="conversation"
       data-conversation-id={conversationId}
     >
-      {/* Der Schlüssel trennt die Konversationen: Bearbeitungsmodus, Leseposition und Fehler gehören nicht zur nächsten. */}
-      <Area key={conversationId} pending={<HistoryPending />}>
+      {/* Der Schlüssel trennt die Konversationen: Bearbeitungsmodus, Leseposition und Fehler gehören nicht zur nächsten. Auch wer wartet oder scheitert, setzt den Titel des Fensters. */}
+      <Area
+        key={conversationId}
+        pending={<ConversationPending space={space} />}
+        fallback={(error, retry) => <ConversationFailed space={space} error={error} onRetry={retry} />}
+      >
         <Content space={space} conversationId={conversationId} anchorId={messageId ?? null} />
       </Area>
       <Outlet />
@@ -76,7 +82,7 @@ function Content({ space, conversationId, anchorId }: ContentProps) {
   }, [gone, messages, navigate, space.slug]);
 
   if (state.status !== "ready") {
-    return <HistoryPending />;
+    return <ConversationPending space={space} />;
   }
   const { conversation } = state;
   if (conversation.membership === null) {

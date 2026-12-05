@@ -4,6 +4,7 @@ import { READ_STATE_DELAY_MS } from "@/constants/chat";
 import { $api } from "@/lib/api/client";
 import { isRetryable } from "@/lib/api/errors";
 import { applyReadState } from "@/lib/queries/sync";
+import { readReportDue } from "@/lib/read-state";
 import { useMessages } from "@/messages";
 import type { Conversation, Message } from "@/types";
 import { useAttention } from "./use-attention";
@@ -20,6 +21,8 @@ interface ReadStateOptions {
   lastLoadedSeq: number;
   // Etwas ist als ungelesen markiert: Der Stand bleibt stehen, bis die Person weiterliest oder die Konversation neu öffnet.
   held: boolean;
+  // Eine eigene Nachricht ist unterwegs: Solange wird nichts gemeldet.
+  sending: boolean;
   // Der Trenner „Neu“ wandert vor die Nachricht, ab der wieder alles ungelesen ist, und der Stand hält.
   onMarkedUnread: (lastReadSeq: number) => void;
   // Das Markieren ist gescheitert: Nichts hält den Stand mehr.
@@ -37,11 +40,11 @@ export function useReadState(spaceId: string, conversation: Conversation, option
   const attentive = useAttention();
   const conversationId = conversation.id;
   const lastReadSeq = conversation.membership?.lastReadSeq ?? null;
-  const { positioned, atBottom, lastLoadedSeq, held, onMarkedUnread, onMarkUnreadFailed } = options;
+  const { positioned, atBottom, lastLoadedSeq, held, sending, onMarkedUnread, onMarkUnreadFailed } = options;
   const [failedSeq, setFailedSeq] = useState<number | null>(null);
 
-  // Melden und Zurücksetzen gehen nacheinander hinaus: Der Server sieht sie in der Reihenfolge, in der die Person sie auslöst.
-  const scope = { id: `read:${conversationId}` };
+  // Melden, Zurücksetzen und Senden (use-send-message) gehen nacheinander hinaus: Der Server sieht sie in der Reihenfolge, in der die Person sie auslöst. Eine Meldung, die schon unterwegs ist, kommt so vor der eigenen Nachricht an und setzt den Lesestand nicht hinter sie zurück.
+  const scope = { id: `send:${conversationId}` };
 
   const { mutate: report, isPending: reporting } = $api.useMutation("put", READ_STATE_PATH, {
     scope,
@@ -64,15 +67,15 @@ export function useReadState(spaceId: string, conversation: Conversation, option
     onError: onMarkUnreadFailed,
   });
 
-  const due =
-    lastReadSeq !== null &&
-    positioned &&
-    atBottom &&
-    attentive &&
-    !held &&
-    !reporting &&
-    lastLoadedSeq > lastReadSeq &&
-    lastLoadedSeq !== failedSeq;
+  const due = readReportDue({
+    lastReadSeq,
+    lastLoadedSeq,
+    watching: positioned && atBottom && attentive,
+    held,
+    reporting,
+    sending,
+    failedSeq,
+  });
 
   useEffect(() => {
     if (!due) {

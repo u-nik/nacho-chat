@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
 import { spaceUnread, unreadBadge, unreadTotal } from "@/lib/conversations";
 import { conversationQueries } from "@/lib/queries/conversations";
@@ -14,8 +14,15 @@ const selectUnread = (list: ConversationList) => unreadTotal(list.items);
 export function SpaceRailItem({ space }: { space: Space }) {
   const messages = useMessages();
   const deleted = space.deletion != null;
-  // Nur lesen: Steht die Liste der Konversationen im Cache (der gezeigte Space), ist ihre Summe genauer als der Zähler aller Spaces.
-  const listed = useQuery({ ...conversationQueries.list(space.id), enabled: false, select: selectUnread }).data;
+  const shown = useParams({ strict: false, select: (params) => params.slug === space.slug });
+  // Nur lesen, und nur für den gezeigten Space: Seine Liste halten Events und Abrufe vollständig, ihre Summe ist genauer als der Zähler aller Spaces. Die Listen der anderen beobachtet hier niemand; sie blieben sonst im Cache liegen, ohne dass jemand sie nachlädt.
+  const list = useQuery({
+    ...conversationQueries.list(space.id),
+    enabled: false,
+    subscribed: shown,
+    select: selectUnread,
+  });
+  const listed = shown ? list.data : undefined;
   const counts = useQuery(unreadQueries.counts()).data;
   const unread = deleted ? 0 : (listed ?? spaceUnread(counts, space.id));
   const name = deleted ? messages.shell.deletedSpace(space.name) : space.name;

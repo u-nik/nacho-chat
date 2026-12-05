@@ -124,6 +124,30 @@ export function withMessageSeq(
   });
 }
 
+export type MessageCount =
+  // Die Liste führt die Konversation: Sie trägt die Nachricht, und der Zähler des Space ist ihre Summe.
+  | { kind: "listed"; list: ConversationList }
+  // Der Liste fehlt die Konversation, obwohl nur deren Mitglieder die Nachricht hören: Die Liste ist veraltet und lädt neu.
+  | { kind: "missing" }
+  // Keine Liste, die zählt: Der Zähler des Space zählt selbst um so viel weiter.
+  | { kind: "unlisted"; unread: number };
+
+// Wie eine neue Nachricht in die Zähler eines Space eingeht. `list` ist seine Liste nur, solange sie jemand zeigt; eine, die bloß im Cache liegt, lädt niemand nach, und ihr kann die Konversation fehlen.
+export function countMessage(
+  list: ConversationList | undefined,
+  conversationId: string,
+  seq: number,
+  own: boolean,
+): MessageCount {
+  if (list === undefined) {
+    return { kind: "unlisted", unread: own ? 0 : 1 };
+  }
+  if (!list.items.some((entry) => entry.id === conversationId)) {
+    return { kind: "missing" };
+  }
+  return { kind: "listed", list: withMessageSeq(list, conversationId, seq, own) ?? list };
+}
+
 // Der Lesestand darf auch zurückgehen: So wird eine Konversation wieder ungelesen.
 export function withReadState(
   list: ConversationList | undefined,

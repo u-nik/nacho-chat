@@ -1,7 +1,8 @@
 import { type KeyboardEvent, type RefObject, useRef, useState } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
-import { bodyProblem, isSubmitKey, normalizeBody, remainingNearLimit } from "@/lib/composer";
+import { bodyProblem, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { readDraft, writeDraft } from "@/lib/message-drafts";
+import { storedText } from "@/lib/text";
 import { useAutosize } from "./use-autosize";
 import { useSendMessage } from "./use-send-message";
 
@@ -33,7 +34,7 @@ export function useComposer(spaceId: string, conversationId: string): Composer {
 
   const submit = () => {
     if (canSend) {
-      send(normalizeBody(text));
+      send(storedText(text));
       change("");
     }
   };

@@ -39,6 +39,12 @@ export function MemberPicker({
         type="search"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
+        // Enter gehört hier der Suche: Das Formular um die Auswahl sendet erst sein eigener Knopf ab.
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+          }
+        }}
         aria-label={texts.search}
         placeholder={texts.searchPlaceholder}
         autoComplete="off"

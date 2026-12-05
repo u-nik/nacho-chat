@@ -32,6 +32,12 @@ export const spaceQueries = {
     queryOptions($api.queryOptions("get", "/api/v1/spaces/{spaceId}", { params: { path: { spaceId } } })),
 };
 
+// Unter welcher Kennung die Person im Space auftritt; null, solange die Liste der Spaces ihn nicht kennt.
+export function ownMemberIdIn(queryClient: QueryClient, spaceId: string): string | null {
+  const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
+  return spaces?.items.find((space) => space.id === spaceId)?.membership.memberId ?? null;
+}
+
 // Für Loader: der Space zum Slug der Route, auf demselben Weg wie `useActiveSpace`, nur ohne React.
 export async function loadSpaceBySlug(queryClient: QueryClient, slug: string): Promise<Space | null> {
   const spaces = await queryClient.ensureQueryData(spaceQueries.list());
