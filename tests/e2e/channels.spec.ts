@@ -197,6 +197,20 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   };
   page.on("request", countAdded);
   await page.getByTestId("member-search").press("Enter");
+  // Bestätigt Enter die Auswahl einer Eingabemethode (IME), lässt das Feld die Taste in Ruhe; sonst nimmt es sie dem Formular.
+  const taken = (isComposing: boolean) =>
+    page.getByTestId("member-search").evaluate((field, composing) => {
+      const press = new KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing: composing,
+        bubbles: true,
+        cancelable: true,
+      });
+      field.dispatchEvent(press);
+      return press.defaultPrevented;
+    }, isComposing);
+  expect(await taken(true)).toBe(false);
+  expect(await taken(false)).toBe(true);
   await page.getByTestId("member-search").fill("");
   await expect(page.getByTestId("member-option")).toHaveCount(1);
   await expect(memberOption(page, ben)).toHaveAttribute("aria-checked", "true");
