@@ -32,3 +32,45 @@ export function writeSessionNumber(key: SessionKey, value: number): void {
 export function clearSession(key: SessionKey): void {
   sessionStore()?.removeItem(PREFIX + key);
 }
+
+// Am Gerät gemerkte Werte je Account; Abmelden löscht sie (clearAccountStorage).
+export type AccountKey = "last-space";
+
+function localStore(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    // Der Browser kann den Zugriff verweigern (Datenschutzeinstellungen).
+    return null;
+  }
+}
+
+function accountPrefix(accountId: string): string {
+  return `${PREFIX}${accountId}-`;
+}
+
+export function readAccountValue(accountId: string, key: AccountKey): string | null {
+  return localStore()?.getItem(accountPrefix(accountId) + key) ?? null;
+}
+
+export function writeAccountValue(accountId: string, key: AccountKey, value: string): void {
+  try {
+    localStore()?.setItem(accountPrefix(accountId) + key, value);
+  } catch {
+    // Voller oder gesperrter Speicher: Der Wert ist eine Bequemlichkeit und darf fehlen.
+  }
+}
+
+export function clearAccountStorage(accountId: string): void {
+  const store = localStore();
+  if (store === null) {
+    return;
+  }
+  const prefix = accountPrefix(accountId);
+  const keys = Array.from({ length: store.length }, (_, index) => store.key(index));
+  for (const key of keys) {
+    if (key?.startsWith(prefix)) {
+      store.removeItem(key);
+    }
+  }
+}

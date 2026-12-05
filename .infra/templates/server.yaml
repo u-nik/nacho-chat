@@ -1,7 +1,8 @@
 {{- /*
 Die drei Rollen des Servers. Sie teilen sich Image, Datenbank-Login und Aufbau und unterscheiden sich im
 ersten Argument und in ihren Ports. Keycloak und die Schlüssel kennen api und worker: api meldet an und
-erneuert Tokens, worker beendet abgemeldete Sitzungen bei Keycloak.
+erneuert Tokens, worker beendet abgemeldete Sitzungen bei Keycloak. worker sendet außerdem die E-Mails der
+Anwendung.
 */}}
 {{- range $role := list "api" "realtime" "worker" }}
 {{- $cfg := index $.Values $role }}
@@ -91,9 +92,11 @@ spec:
             - name: NACHO_DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.secrets.dbApp }}, key: password }
-            {{- if $serves }}
+            # Die Adresse der Anwendung: api und realtime prüfen daran die Herkunft von Anfragen, worker
+            # baut damit die Links in E-Mails.
             - name: NACHO_PUBLIC_URL
               value: {{ include "nacho.origin" (dict "root" $ "host" $.Values.hosts.app) | quote }}
+            {{- if $serves }}
             - name: NACHO_NATS_URL
               value: {{ include "nacho.natsURL" $ | quote }}
             {{- end }}
@@ -109,6 +112,27 @@ spec:
             - name: NACHO_SECRET_KEYS
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_SECRET_KEYS }
+            {{- end }}
+            {{- if eq $role "worker" }}
+            # Derselbe SMTP-Server, über den auch Keycloak sendet (templates/keycloak-realm.yaml).
+            - name: NACHO_SMTP_HOST
+              value: {{ required "smtp.host fehlt" $.Values.smtp.host | quote }}
+            - name: NACHO_SMTP_PORT
+              value: {{ $.Values.smtp.port | quote }}
+            - name: NACHO_SMTP_SECURITY
+              value: {{ $.Values.smtp.security | quote }}
+            {{- if $.Values.smtp.auth }}
+            - name: NACHO_SMTP_USER
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.smtp }}, key: username }
+            - name: NACHO_SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.smtp }}, key: password }
+            {{- end }}
+            - name: NACHO_MAIL_FROM
+              value: {{ $.Values.smtp.from | quote }}
+            - name: NACHO_MAIL_FROM_NAME
+              value: {{ $.Values.smtp.fromName | quote }}
             {{- end }}
             {{- if $.Values.extraCA.configMap }}
             # Zusätzlich zu den Zertifizierungsstellen des Image.
@@ -163,6 +187,13 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+    {{- if eq $role "api" }}
+    # Für Keycloak, das hier das Ende einer Sitzung meldet (templates/keycloak-realm.yaml). Der Ingress
+    # leitet nur an den Port http weiter.
+    - name: internal
+      port: 9090
+      targetPort: internal
+    {{- end }}
 {{- end }}
 {{- if gt (int $cfg.replicas) 1 }}
 ---

@@ -1,0 +1,21 @@
+import type { ReactNode } from "react";
+
+interface ContentPageProps {
+  title: string;
+  description: string;
+  testId: string;
+  children: ReactNode;
+}
+
+// Rahmen einer Ansicht im Inhaltsbereich: Kopfzeile mit Titel, darunter eine Spalte mit begrenzter Breite.
+export function ContentPage({ title, description, testId, children }: ContentPageProps) {
+  return (
+    <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface" data-testid={testId}>
+      <header className="flex min-h-16 shrink-0 flex-col justify-center border-b border-border px-6 py-3">
+        <h1 className="text-title">{title}</h1>
+        <p className="text-caption text-muted">{description}</p>
+      </header>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-12 p-6">{children}</div>
+    </main>
+  );
+}

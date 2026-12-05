@@ -13,6 +13,13 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginFailedRouteImport } from './routes/login-failed'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
+import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
+import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
+import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
+import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
+import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -33,30 +40,116 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAccountRoute = AppAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppInvitationsTokenRoute = AppInvitationsTokenRouteImport.update({
+  id: '/invitations/$token',
+  path: '/invitations/$token',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSSlugRouteRoute = AppSSlugRouteRouteImport.update({
+  id: '/s/$slug',
+  path: '/s/$slug',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSSlugIndexRoute = AppSSlugIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugInvitationsRoute = AppSSlugInvitationsRouteImport.update({
+  id: '/invitations',
+  path: '/invitations',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugMembersRoute = AppSSlugMembersRouteImport.update({
+  id: '/members',
+  path: '/members',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugSettingsRoute = AppSSlugSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
+  '/account': typeof AppAccountRoute
+  '/s/$slug': typeof AppSSlugRouteRouteWithChildren
+  '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
+  '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/s/$slug/': typeof AppSSlugIndexRoute
 }
 export interface FileRoutesByTo {
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
+  '/account': typeof AppAccountRoute
   '/': typeof AppIndexRoute
+  '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
+  '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/s/$slug': typeof AppSSlugIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
+  '/_app/account': typeof AppAccountRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
+  '/_app/invitations/$token': typeof AppInvitationsTokenRoute
+  '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
+  '/_app/s/$slug/members': typeof AppSSlugMembersRoute
+  '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/_app/s/$slug/': typeof AppSSlugIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login-failed' | '/signed-out'
+  fullPaths:
+    | '/'
+    | '/login-failed'
+    | '/signed-out'
+    | '/account'
+    | '/s/$slug'
+    | '/invitations/$token'
+    | '/s/$slug/invitations'
+    | '/s/$slug/members'
+    | '/s/$slug/settings'
+    | '/s/$slug/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/login-failed' | '/signed-out' | '/'
-  id: '__root__' | '/_app' | '/login-failed' | '/signed-out' | '/_app/'
+  to:
+    | '/login-failed'
+    | '/signed-out'
+    | '/account'
+    | '/'
+    | '/invitations/$token'
+    | '/s/$slug/invitations'
+    | '/s/$slug/members'
+    | '/s/$slug/settings'
+    | '/s/$slug'
+  id:
+    | '__root__'
+    | '/_app'
+    | '/login-failed'
+    | '/signed-out'
+    | '/_app/account'
+    | '/_app/'
+    | '/_app/s/$slug'
+    | '/_app/invitations/$token'
+    | '/_app/s/$slug/invitations'
+    | '/_app/s/$slug/members'
+    | '/_app/s/$slug/settings'
+    | '/_app/s/$slug/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -95,15 +188,88 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/account': {
+      id: '/_app/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AppAccountRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/invitations/$token': {
+      id: '/_app/invitations/$token'
+      path: '/invitations/$token'
+      fullPath: '/invitations/$token'
+      preLoaderRoute: typeof AppInvitationsTokenRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/s/$slug': {
+      id: '/_app/s/$slug'
+      path: '/s/$slug'
+      fullPath: '/s/$slug'
+      preLoaderRoute: typeof AppSSlugRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/s/$slug/': {
+      id: '/_app/s/$slug/'
+      path: '/'
+      fullPath: '/s/$slug/'
+      preLoaderRoute: typeof AppSSlugIndexRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/invitations': {
+      id: '/_app/s/$slug/invitations'
+      path: '/invitations'
+      fullPath: '/s/$slug/invitations'
+      preLoaderRoute: typeof AppSSlugInvitationsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/members': {
+      id: '/_app/s/$slug/members'
+      path: '/members'
+      fullPath: '/s/$slug/members'
+      preLoaderRoute: typeof AppSSlugMembersRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/settings': {
+      id: '/_app/s/$slug/settings'
+      path: '/settings'
+      fullPath: '/s/$slug/settings'
+      preLoaderRoute: typeof AppSSlugSettingsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
   }
 }
 
+interface AppSSlugRouteRouteChildren {
+  AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
+  AppSSlugMembersRoute: typeof AppSSlugMembersRoute
+  AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
+  AppSSlugIndexRoute: typeof AppSSlugIndexRoute
+}
+
+const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
+  AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
+  AppSSlugMembersRoute: AppSSlugMembersRoute,
+  AppSSlugSettingsRoute: AppSSlugSettingsRoute,
+  AppSSlugIndexRoute: AppSSlugIndexRoute,
+}
+
+const AppSSlugRouteRouteWithChildren = AppSSlugRouteRoute._addFileChildren(
+  AppSSlugRouteRouteChildren,
+)
+
 interface AppRouteChildren {
+  AppAccountRoute: typeof AppAccountRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppSSlugRouteRoute: typeof AppSSlugRouteRouteWithChildren
+  AppInvitationsTokenRoute: typeof AppInvitationsTokenRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAccountRoute: AppAccountRoute,
   AppIndexRoute: AppIndexRoute,
+  AppSSlugRouteRoute: AppSSlugRouteRouteWithChildren,
+  AppInvitationsTokenRoute: AppInvitationsTokenRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

@@ -10,12 +10,17 @@ import { differingBuild, shouldReload } from "@/lib/version";
 const VERSION_POLL_MS = 5 * 60 * 1000;
 const RECHECK_MS = 60 * 1000;
 
+// Offene Dialoge und Menüs sowie Formulare mit ungespeicherten Eingaben (`data-unsaved`).
+const WORK_IN_PROGRESS = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-unsaved]';
+
 function isEditing(): boolean {
   const element = document.activeElement;
   return (
     element instanceof HTMLInputElement ||
     element instanceof HTMLTextAreaElement ||
-    (element instanceof HTMLElement && element.isContentEditable)
+    element instanceof HTMLSelectElement ||
+    (element instanceof HTMLElement && element.isContentEditable) ||
+    document.querySelector(WORK_IN_PROGRESS) !== null
   );
 }
 

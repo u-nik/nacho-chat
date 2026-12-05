@@ -1,0 +1,75 @@
+import type { components } from "./api/schema";
+
+type Role = components["schemas"]["Role"];
+type MemberStatus = components["schemas"]["MemberStatus"];
+
+// Die Tabelle der Rechte aus der Spezifikation (3.3). Die Oberfläche zeigt danach an, durchgesetzt wird im Server.
+
+export function canEditSpaceSettings(role: Role): boolean {
+  return role === "owner" || role === "admin";
+}
+
+export function canDeleteSpace(role: Role): boolean {
+  return role === "owner";
+}
+
+export function canInvite(role: Role, settings: { membersMayInvite: boolean }): boolean {
+  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
+}
+
+// Rolle vergeben, deaktivieren, entfernen: Owner bei allen, Admins nie bei einem Owner.
+export function canManageMember(actor: Role, target: Role): boolean {
+  return actor === "owner" || (actor === "admin" && target !== "owner");
+}
+
+// Owner zu ernennen oder herabzustufen bleibt Ownern vorbehalten.
+export function assignableRoles(actor: Role, target: Role): Role[] {
+  if (actor === "owner") {
+    return ["owner", "admin", "member"];
+  }
+  if (actor === "admin" && target !== "owner") {
+    return ["admin", "member"];
+  }
+  return [];
+}
+
+export interface MemberActor {
+  memberId: string;
+  role: Role;
+}
+
+export interface MemberTarget {
+  id: string;
+  role: Role;
+  status: MemberStatus;
+}
+
+export interface MemberActions {
+  // Leer: Die Rolle lässt sich nicht ändern.
+  roles: Role[];
+  setStatus: boolean;
+  remove: boolean;
+  // Nur am eigenen Eintrag: Anzeigename für diesen Space und Verlassen.
+  rename: boolean;
+  leave: boolean;
+}
+
+// Ob der letzte Owner betroffen ist, weiß nur der Server (`last_owner`): Die Liste kommt seitenweise.
+export function memberActions(actor: MemberActor, target: MemberTarget): MemberActions {
+  const self = actor.memberId === target.id;
+  if (target.status === "removed") {
+    return { roles: [], setStatus: false, remove: false, rename: false, leave: false };
+  }
+  const manages = canManageMember(actor.role, target.role);
+  return {
+    roles: assignableRoles(actor.role, target.role),
+    setStatus: manages && !self,
+    remove: manages && !self,
+    rename: self,
+    leave: self,
+  };
+}
+
+export function hasMemberActions(actions: MemberActions): boolean {
+  return actions.roles.length > 0 || actions.setStatus || actions.remove || actions.rename || actions.leave;
+}

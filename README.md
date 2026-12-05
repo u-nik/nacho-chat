@@ -3,8 +3,8 @@
 Not another chat, obviously: eine mandantenfähige Chat-Plattform. Was gebaut wird und wie, steht in
 [docs/spezifikation.md](docs/spezifikation.md); die Arbeitsregeln stehen in [AGENTS.md](AGENTS.md).
 
-Stand: Meilenstein M0. Registrierung, Anmeldung und Abmeldung funktionieren lokal von Anfang bis Ende; Spaces und
-Nachrichten folgen mit M1 und M2.
+Stand: Meilenstein M1. Registrierung und Anmeldung, Spaces mit Mitgliedern, Rollen und Einladungen funktionieren
+lokal von Anfang bis Ende; Channels und Nachrichten folgen mit M2.
 
 ## Aufbau
 
@@ -12,7 +12,7 @@ Nachrichten folgen mit M1 und M2.
 |---|---|
 | `apps/server/` | Go: ein Programm mit den Rollen `api`, `realtime`, `worker` und dem Befehl `migrate` |
 | `apps/web/` | Web-Client (React, Vite); wird von `api` ausgeliefert |
-| `apps/keycloak/` | Keycloak-Image mit dem Theme der Login-Seiten |
+| `apps/keycloak/` | Keycloak-Image mit dem Theme der Login-Seiten und E-Mails und dem Captcha der Registrierung |
 | `.infra/` | Helm-Chart für lokal und Produktion |
 | `dev/` | Nur für lokal: kind, Traefik, Values, Skripte |
 | `tests/e2e/` | Browser-Tests gegen den laufenden Stack |
@@ -35,7 +35,11 @@ Danach:
 | https://mail.nacho.localhost:8443 | Postfach für alle E-Mails des Clusters (Mailpit) |
 | https://auth.nacho.localhost:8443/admin/ | Admin-Konsole von Keycloak; Login in `dev/values.local.yaml` unter `devSecrets.keycloakAdmin` |
 
-Registrieren: Adresse angeben, den Link aus der E-Mail im Postfach öffnen, Passwort festlegen.
+Registrieren: Adresse angeben, den Link aus der E-Mail im Postfach öffnen, Passwort festlegen. Auch Einladungen
+landen im Postfach.
+
+Google und Microsoft als Anmeldung sind lokal abgeschaltet; sie brauchen bei beiden Anbietern eine registrierte
+Anwendung (`keycloak.identityProviders` in `.infra/values.yaml`).
 
 `*.localhost` löst jeder Browser auf den eigenen Rechner auf; es braucht keinen Eintrag in `/etc/hosts`. Der Port
 ist 8443, weil 443 auf Entwicklungsrechnern oft belegt ist.

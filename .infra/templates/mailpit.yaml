@@ -1,7 +1,7 @@
 {{- if .Values.mailpit.enabled }}
 {{- /*
 Lokales Postfach: nimmt jede E-Mail an und zeigt sie im Browser. Nie in Produktion; dort steht in
-keycloak.smtp ein SMTP-Anbieter.
+smtp ein SMTP-Anbieter.
 */}}
 apiVersion: apps/v1
 kind: Deployment

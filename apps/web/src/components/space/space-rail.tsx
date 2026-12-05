@@ -1,0 +1,58 @@
+import { Plus, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { AccountInvitationsButton } from "@/components/account/account-invitations-button";
+import { AccountMenu } from "@/components/account/account-menu";
+import { Area } from "@/components/layout/area";
+import { ConnectionStatus } from "@/components/layout/connection-status";
+import { Button } from "@/components/ui/button";
+import { useMessages } from "@/messages";
+import { CreateSpaceDialog } from "./create-space-dialog";
+import { SpaceRailList } from "./space-rail-list";
+
+// Die Space-Leiste links außen: alle Spaces des Accounts, Anlegen, offene Einladungen und das Konto.
+export function SpaceRail() {
+  const messages = useMessages();
+  const [creating, setCreating] = useState(false);
+  return (
+    <nav
+      aria-label={messages.shell.spaces}
+      className="flex w-16 shrink-0 flex-col items-center gap-2 border-r border-border bg-sunken py-3"
+      data-testid="space-rail"
+    >
+      <Area
+        fallback={(_error, retry) => (
+          <Button
+            variant="ghost"
+            aria-label={`${messages.shell.spacesFailed} ${messages.errorView.retry}`}
+            title={messages.shell.spacesFailed}
+            className="size-10 px-0 text-warning"
+            onClick={retry}
+            data-testid="space-rail-error"
+          >
+            <TriangleAlert aria-hidden="true" />
+          </Button>
+        )}
+      >
+        <SpaceRailList />
+      </Area>
+      <Button
+        variant="ghost"
+        aria-label={messages.shell.createSpace}
+        title={messages.shell.createSpace}
+        className="size-10 px-0 text-muted"
+        onClick={() => setCreating(true)}
+        data-testid="create-space"
+      >
+        <Plus aria-hidden="true" />
+      </Button>
+      <AccountInvitationsButton />
+      <div className="mt-auto flex flex-col items-center gap-3 pt-2">
+        <ConnectionStatus compact />
+        <Area>
+          <AccountMenu />
+        </Area>
+      </div>
+      <CreateSpaceDialog open={creating} onOpenChange={setCreating} />
+    </nav>
+  );
+}

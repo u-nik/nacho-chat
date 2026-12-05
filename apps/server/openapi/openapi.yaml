@@ -18,16 +18,37 @@ info:
     WebSocket-Verbindung unter `/ws` sendet. Die Verbindung authentifiziert sich über das Session-Cookie.
     `realtime` schließt sie mit dem Code 4401, sobald die Session endet, und mit 1001, wenn der Pod
     beendet wird; nur im zweiten Fall verbindet sich der Client neu.
+
+    Mandantenbezogene Pfade beginnen mit `/api/v1/spaces/{spaceId}`. Wer dort kein aktives Mitglied ist,
+    bekommt `not_found`, als gäbe es den Space nicht; `forbidden` heißt, dass dem Mitglied das Recht fehlt.
+
+    Datensätze, die ein Formular als Ganzes speichert (Profil, Einstellungen eines Space), tragen ein
+    `ETag`. Die ändernde Operation verlangt es als `If-Match`: Ohne den Header antwortet sie mit
+    `precondition_required`, mit einem veralteten Wert mit `precondition_failed`.
+
+    Listen blättern über `cursor`: `nextCursor` der Antwort ist der Wert für die nächste Seite und `null`
+    auf der letzten.
 servers:
   - url: /
 # Codes, die jede Route liefern kann, auch eine unbekannte.
 x-error-codes: [internal, invalid_request, not_found]
+# Grenzen, die Server und Client kennen müssen. Der Server setzt sie durch (apps/server/internal/spaces).
+x-limits:
+  spacesPerAccount: 50
+  spacesCreatedPerDay: 5
+  invitationsPerSpaceAndDay: 200
+  emailInvitationDays: 7
+  pageSizeDefault: 50
+  pageSizeMax: 100
 security:
   - session: []
 tags:
   - name: system
   - name: account
   - name: session
+  - name: spaces
+  - name: members
+  - name: invitations
 paths:
   /api/version:
     get:
@@ -55,10 +76,83 @@ paths:
       responses:
         "200":
           description: Der Account der Session
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateAccount
+      tags: [account]
+      summary: Profil ändern
+      description: Ändert die angegebenen Felder des Profils. Die E-Mail-Adresse ändert die Person bei Keycloak.
+      x-error-codes:
+        [unauthenticated, origin_rejected, invalid_request, precondition_required, precondition_failed, internal]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountUpdate"
+      responses:
+        "200":
+          description: Das geänderte Profil
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/invitations:
+    get:
+      operationId: listAccountInvitations
+      tags: [invitations]
+      summary: Offene Einladungen an die eigene E-Mail-Adresse
+      x-error-codes: [unauthenticated, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Einladungen, die der Account annehmen kann, die zuerst ablaufende zuerst
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountInvitationList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/invitations/{invitationId}/acceptance:
+    put:
+      operationId: acceptAccountInvitation
+      tags: [invitations]
+      summary: Einladung an die eigene Adresse annehmen
+      description: |
+        Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
+        bestehende Mitgliedschaft.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - invitation_gone
+        - member_deactivated
+        - limit_reached
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/InvitationId"
+      responses:
+        "200":
+          $ref: "#/components/responses/AcceptanceExisting"
+        "201":
+          $ref: "#/components/responses/AcceptanceCreated"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/session:
@@ -81,12 +175,465 @@ paths:
                 type: string
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces:
+    get:
+      operationId: listSpaces
+      tags: [spaces]
+      summary: Die Spaces des Accounts
+      description: |
+        Alle Spaces, in denen der Account aktives Mitglied ist, nach Namen sortiert. Die Liste ist durch die
+        Höchstzahl an Mitgliedschaften je Account begrenzt und hat deshalb keine Seiten. Ein gelöschter Space
+        erscheint nur noch bei seinen Ownern, mit `deletion`.
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Die Spaces des Accounts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSpace
+      tags: [spaces]
+      summary: Space anlegen
+      description: Legt einen Space an; der Account wird sein erster Owner.
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, slug_taken, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceCreate"
+      responses:
+        "201":
+          description: Der neue Space
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpace
+      tags: [spaces]
+      summary: Ein Space mit seinen Einstellungen
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Der Space
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateSpace
+      tags: [spaces]
+      summary: Name, Icon und Einstellungen ändern
+      description: Owner und Admins. Der Slug steht nach dem Anlegen fest.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceUpdate"
+      responses:
+        "200":
+          description: Der geänderte Space
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/deletion:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpaceDeletion
+      tags: [spaces]
+      summary: Die laufende Löschung eines Space
+      description: Nur Owner. `not_found`, solange der Space nicht gelöscht ist.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Seit wann der Space gelöscht ist und wann er endgültig entfernt wird
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDeletion"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putSpaceDeletion
+      tags: [spaces]
+      summary: Space löschen
+      description: |
+        Nur Owner. Der Space ist danach für niemanden mehr nutzbar; 30 Tage lang kann jeder Owner die
+        Löschung zurücknehmen, danach wird er endgültig entfernt. Der Slug im Body bestätigt, dass dieser
+        Space gemeint ist. Alle Owner erfahren es per E-Mail.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceDeletionRequest"
+      responses:
+        "200":
+          description: Die Löschung; unverändert, wenn der Space schon gelöscht war
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDeletion"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSpaceDeletion
+      tags: [spaces]
+      summary: Löschung zurücknehmen
+      description: Nur Owner, innerhalb der Frist. Der Space ist danach wieder für alle Mitglieder da.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: Der Space ist wiederhergestellt.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listMembers
+      tags: [members]
+      summary: Mitglieder eines Space
+      description: Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Mitgliederliste
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/{memberId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MemberId"
+    get:
+      operationId: getMember
+      tags: [members]
+      summary: Ein Mitglied
+      description: Liefert auch entfernte Mitglieder, damit ihre Nachrichten einen Verfasser behalten.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Das Mitglied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateMember
+      tags: [members]
+      summary: Rolle, Status oder Anzeigename ändern
+      description: |
+        `role` und `status` ändern Owner und Admins nach der Tabelle der Rechte: Admins nicht bei Ownern,
+        und nur Owner ernennen Owner oder stufen sie herab. `displayName` ändert nur das Mitglied selbst,
+        den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
+        das Recht dazu, auch wenn der Wert gleich bleibt. Der letzte Owner lässt sich weder herabstufen
+        noch deaktivieren (`last_owner`). Entfernte Mitglieder lassen sich nicht ändern (`not_found`).
+        `limit_reached`: Das Mitglied soll reaktiviert werden, ist aber schon in so vielen Spaces, wie ein
+        Account sein darf.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - last_owner
+        - limit_reached
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberUpdate"
+      responses:
+        "200":
+          description: Das geänderte Mitglied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteMember
+      tags: [members]
+      summary: Mitglied entfernen oder Space verlassen
+      description: |
+        Mit der eigenen Mitglieds-ID verlässt die Person den Space; andere entfernen Owner und Admins nach
+        der Tabelle der Rechte. Der letzte Owner kann nicht gehen (`last_owner`).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, last_owner, internal]
+      responses:
+        "204":
+          description: Die Mitgliedschaft ist beendet.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/invitations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listInvitations
+      tags: [invitations]
+      summary: Offene Einladungen eines Space
+      description: Wer einladen darf. Angenommene, zurückgezogene und abgelaufene erscheinen nicht.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der offenen Einladungen, die neueste zuerst
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createInvitation
+      tags: [invitations]
+      summary: Einladen
+      description: |
+        `kind: email` schickt einen einmal gültigen Link an die Adresse, 7 Tage gültig und an sie gebunden.
+        Gibt es für die Adresse schon eine offene Einladung, wird sie erneuert und erneut verschickt.
+        `kind: link` erzeugt einen mehrfach nutzbaren Link; seine Adresse steht nur in dieser Antwort.
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationCreate"
+      responses:
+        "201":
+          description: Die Einladung
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/invitations/{invitationId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/InvitationId"
+    get:
+      operationId: getSpaceInvitation
+      tags: [invitations]
+      summary: Eine offene Einladung
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Die Einladung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteInvitation
+      tags: [invitations]
+      summary: Einladung zurückziehen
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: Die Einladung gilt nicht mehr.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/InvitationId"
+    post:
+      operationId: createInvitationDelivery
+      tags: [invitations]
+      summary: Einladung erneut senden
+      description: |
+        Nur für Einladungen per E-Mail. Die Einladung bekommt einen neuen Link und eine neue Frist; der
+        alte Link gilt nicht mehr.
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
+      responses:
+        "200":
+          description: Die erneuerte Einladung; die E-Mail ist unterwegs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/invitations/{token}:
+    parameters:
+      - $ref: "#/components/parameters/InvitationToken"
+    get:
+      operationId: getInvitation
+      tags: [invitations]
+      summary: Die Einladung hinter einem Link
+      description: |
+        Zeigt, wohin ein Einladungslink führt, bevor ihn jemand annimmt. `invitation_gone`: abgelaufen,
+        zurückgezogen oder aufgebraucht. `invitation_not_for_you`: an eine andere E-Mail-Adresse gebunden.
+      x-error-codes: [unauthenticated, not_found, invitation_gone, invitation_not_for_you, internal]
+      responses:
+        "200":
+          description: Die Einladung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/invitations/{token}/acceptance:
+    parameters:
+      - $ref: "#/components/parameters/InvitationToken"
+    put:
+      operationId: acceptInvitation
+      tags: [invitations]
+      summary: Einladung über ihren Link annehmen
+      description: |
+        Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
+        bestehende Mitgliedschaft; die Einladung zählt dann nicht als genutzt.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - invitation_gone
+        - invitation_not_for_you
+        - member_deactivated
+        - limit_reached
+        - internal
+      responses:
+        "200":
+          $ref: "#/components/responses/AcceptanceExisting"
+        "201":
+          $ref: "#/components/responses/AcceptanceCreated"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     session:
       type: apiKey
       in: cookie
       name: __Host-nacho-session
+  parameters:
+    SpaceId:
+      name: spaceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    InvitationToken:
+      name: token
+      in: path
+      required: true
+      description: Das Token aus dem Einladungslink.
+      schema:
+        type: string
+        minLength: 43
+        maxLength: 43
+    Cursor:
+      name: cursor
+      in: query
+      description: "`nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn."
+      schema:
+        type: string
+        maxLength: 500
+    Limit:
+      name: limit
+      in: query
+      description: Höchstzahl der Einträge einer Seite.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    IfMatch:
+      name: If-Match
+      in: header
+      description: |
+        Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
+        `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+      schema:
+        type: string
+        maxLength: 100
+  headers:
+    ETag:
+      description: Kennung des Stands; als `If-Match` an die ändernde Operation zurückzugeben.
+      required: true
+      schema:
+        type: string
+    Location:
+      description: Adresse der angelegten Ressource.
+      required: true
+      schema:
+        type: string
   responses:
     Error:
       description: Fehler im einheitlichen Format
@@ -94,6 +641,21 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    AcceptanceCreated:
+      description: Der Account ist jetzt Mitglied.
+      headers:
+        Location:
+          $ref: "#/components/headers/Location"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InvitationAcceptance"
+    AcceptanceExisting:
+      description: Der Account war schon Mitglied.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InvitationAcceptance"
   schemas:
     Version:
       type: object
@@ -104,17 +666,340 @@ components:
           description: Kennung des Builds, gleich für Server und Web-Client eines Image.
     Account:
       type: object
-      required: [id, email, createdAt]
+      required: [id, etag, email, name, locale, createdAt]
       properties:
         id:
           type: string
           format: uuid
+        etag:
+          $ref: "#/components/schemas/ETag"
         email:
           type: string
           description: Kopie der bei Keycloak bestätigten E-Mail-Adresse.
+        name:
+          type: string
+          description: Leer, bis die Person ihn beim ersten Login angegeben hat.
+        locale:
+          $ref: "#/components/schemas/Locale"
         createdAt:
           type: string
           format: date-time
+    ETag:
+      type: string
+      description: |
+        Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
+        Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
+    Locale:
+      type: string
+      enum: [auto, de, en]
+      description: Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+    AccountUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        locale:
+          $ref: "#/components/schemas/Locale"
+    Role:
+      type: string
+      enum: [owner, admin, member]
+    SpaceSettings:
+      type: object
+      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, invitationLinksEnabled]
+      properties:
+        membersMayInvite:
+          type: boolean
+          description: Auch Mitglieder ohne Admin-Rolle dürfen einladen.
+        membersMayCreateChannels:
+          type: boolean
+        membersMayMentionChannel:
+          type: boolean
+          description: Auch Mitglieder ohne Admin-Rolle dürfen `@channel` und `@here` verwenden.
+        invitationLinksEnabled:
+          type: boolean
+          description: Abgeschaltet lassen sich Einladungslinks weder anlegen noch annehmen.
+    SpaceSettingsUpdate:
+      type: object
+      properties:
+        membersMayInvite:
+          type: boolean
+        membersMayCreateChannels:
+          type: boolean
+        membersMayMentionChannel:
+          type: boolean
+        invitationLinksEnabled:
+          type: boolean
+    SpaceMembership:
+      type: object
+      description: Die eigene Mitgliedschaft im Space.
+      required: [memberId, role]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/Role"
+    SpaceDeletion:
+      type: object
+      required: [deletedAt, purgeAt]
+      properties:
+        deletedAt:
+          type: string
+          format: date-time
+        purgeAt:
+          type: string
+          format: date-time
+          description: Ab dann ist der Space endgültig entfernt.
+    SpaceDeletionRequest:
+      type: object
+      required: [slug]
+      properties:
+        slug:
+          type: string
+          description: Der Slug des Space, als Bestätigung.
+    Space:
+      type: object
+      required: [id, etag, slug, name, icon, settings, membership, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        etag:
+          $ref: "#/components/schemas/ETag"
+        slug:
+          type: string
+          description: Teil der Adresse des Space; ein DNS-Name.
+        name:
+          type: string
+        icon:
+          type: string
+          description: Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens.
+        settings:
+          $ref: "#/components/schemas/SpaceSettings"
+        membership:
+          $ref: "#/components/schemas/SpaceMembership"
+        deletion:
+          allOf:
+            - $ref: "#/components/schemas/SpaceDeletion"
+          nullable: true
+          description: Gesetzt, solange der Space gelöscht und noch wiederherstellbar ist.
+        createdAt:
+          type: string
+          format: date-time
+    SpaceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Space"
+    SpaceCreate:
+      type: object
+      required: [name, slug]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        slug:
+          type: string
+          minLength: 2
+          maxLength: 63
+          description: Kleinbuchstaben, Ziffern und Bindestrich; kein reservierter Name.
+        icon:
+          type: string
+          maxLength: 32
+    SpaceUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        icon:
+          type: string
+          maxLength: 32
+        settings:
+          $ref: "#/components/schemas/SpaceSettingsUpdate"
+    MemberStatus:
+      type: string
+      enum: [active, deactivated, removed]
+    Member:
+      type: object
+      required: [id, role, status, name, displayName, joinedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          $ref: "#/components/schemas/MemberStatus"
+        name:
+          type: string
+          description: |
+            Der Name, unter dem das Mitglied im Space auftritt: `displayName`, sonst der Name des Accounts.
+            Leer bei einem gelöschten Account.
+        displayName:
+          type: string
+          description: Der für diesen Space gewählte Anzeigename; leer, wenn der Name des Accounts gilt.
+        email:
+          type: string
+          nullable: true
+          description: Nur für Owner und Admins und beim eigenen Eintrag gesetzt.
+        joinedAt:
+          type: string
+          format: date-time
+    MemberList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+        nextCursor:
+          type: string
+          nullable: true
+    MemberUpdate:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          type: string
+          enum: [active, deactivated]
+        displayName:
+          type: string
+          maxLength: 80
+          description: Leer setzt auf den Namen des Accounts zurück.
+    InvitationKind:
+      type: string
+      enum: [email, link]
+    Invitation:
+      type: object
+      required: [id, kind, createdBy, createdAt, expiresAt, uses]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/InvitationKind"
+        email:
+          type: string
+          nullable: true
+          description: "Die eingeladene Adresse bei `kind: email`."
+        createdBy:
+          type: string
+          format: uuid
+          description: Mitglieds-ID der einladenden Person.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        maxUses:
+          type: integer
+          nullable: true
+          description: Obergrenze eines Einladungslinks; ohne Wert unbegrenzt.
+        uses:
+          type: integer
+        url:
+          type: string
+          nullable: true
+          description: Der Einladungslink; nur in der Antwort auf das Anlegen eines Links gesetzt.
+    InvitationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invitation"
+        nextCursor:
+          type: string
+          nullable: true
+    InvitationCreate:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/InvitationKind"
+        email:
+          type: string
+          maxLength: 255
+          description: "Pflicht bei `kind: email`, sonst nicht erlaubt."
+        expiresInDays:
+          type: integer
+          minimum: 1
+          maximum: 30
+          description: "Nur bei `kind: link`; ohne Wert 7 Tage."
+        maxUses:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: "Nur bei `kind: link`; ohne Wert unbegrenzt."
+    InvitedSpace:
+      type: object
+      description: Was jemand von einem Space sieht, in den er eingeladen ist.
+      required: [name, icon]
+      properties:
+        name:
+          type: string
+        icon:
+          type: string
+    InvitationPreview:
+      type: object
+      required: [space, kind, expiresAt, alreadyMember]
+      properties:
+        space:
+          $ref: "#/components/schemas/InvitedSpace"
+        kind:
+          $ref: "#/components/schemas/InvitationKind"
+        expiresAt:
+          type: string
+          format: date-time
+        alreadyMember:
+          type: boolean
+          description: Der Account ist schon aktives Mitglied des Space.
+    AccountInvitation:
+      type: object
+      required: [id, space, invitedBy, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        space:
+          $ref: "#/components/schemas/InvitedSpace"
+        invitedBy:
+          type: string
+          description: Name der einladenden Person im Space.
+        expiresAt:
+          type: string
+          format: date-time
+    AccountInvitationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountInvitation"
+        nextCursor:
+          type: string
+          nullable: true
+    InvitationAcceptance:
+      type: object
+      required: [space, member]
+      properties:
+        space:
+          $ref: "#/components/schemas/Space"
+        member:
+          $ref: "#/components/schemas/Member"
     Error:
       type: object
       required: [code, error, requestId]
@@ -139,8 +1024,13 @@ components:
       properties:
         field:
           type: string
+          description: Name des Feldes im Körper der Anfrage; verschachtelte mit Punkt, etwa `settings.membersMayInvite`.
         code:
           type: string
+          description: |
+            Was an dem Feld nicht stimmt: `required`, `too_short`, `too_long`, `invalid` (Format oder
+            Wertebereich), `reserved` (reservierter Name) oder `not_allowed` (in dieser Kombination nicht
+            erlaubt). Clients behandeln einen unbekannten Wert wie `invalid`.
     HelloEvent:
       type: object
       description: Erste Nachricht jeder WebSocket-Verbindung.

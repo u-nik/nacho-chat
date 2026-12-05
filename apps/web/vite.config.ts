@@ -14,11 +14,36 @@ const DEV_HOST = "app.nacho.localhost";
 const CLUSTER_ORIGIN = process.env.NACHO_DEV_CLUSTER_ORIGIN ?? `https://${DEV_HOST}:8443`;
 const CERT_DIR = fileURLToPath(new URL("../../dev/.local/certs/", import.meta.url));
 
+// Nur `task web`: die Kontoseiten von Keycloak im lokalen Cluster; sonst liefert api den Wert.
+const DEV_ACCOUNT_CONSOLE_URL = "https://auth.nacho.localhost:8443/realms/nacho/account";
+
 function devPublicConfig(): Plugin {
   return {
     name: "nacho-dev-public-config",
     apply: "serve",
-    transformIndexHtml: (html) => html.replace(CONFIG_PLACEHOLDER, JSON.stringify({ build: "dev" })),
+    transformIndexHtml: (html) =>
+      html.replace(CONFIG_PLACEHOLDER, JSON.stringify({ build: "dev", accountConsoleUrl: DEV_ACCOUNT_CONSOLE_URL })),
+  };
+}
+
+// sonner fügt sein CSS als <style> ohne Nonce ein, was die CSP von api ablehnt; der Build streicht den Aufruf, das CSS kommt als Datei (ui/sonner.tsx).
+const SONNER_MODULE = /node_modules\/sonner\/dist\/index\.mjs$/;
+const SONNER_INLINE_CSS = /\n__insertCSS\("(?:[^"\\]|\\.)*"\);?/;
+
+function sonnerWithoutInlineCss(): Plugin {
+  return {
+    name: "nacho-sonner-without-inline-css",
+    apply: "build",
+    enforce: "pre",
+    transform(code, id) {
+      if (!SONNER_MODULE.test(id.split("?")[0] ?? id)) {
+        return null;
+      }
+      if (!SONNER_INLINE_CSS.test(code)) {
+        this.error("sonner: Der Aufruf von __insertCSS wurde nicht gefunden; das Plugin in vite.config.ts anpassen.");
+      }
+      return { code: code.replace(SONNER_INLINE_CSS, "\n"), map: null };
+    },
   };
 }
 
@@ -45,7 +70,13 @@ function clusterProxy(ws = false) {
 export default defineConfig(({ command }) => {
   const https = command === "serve" ? devHttps() : undefined;
   return {
-    plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), tailwindcss(), devPublicConfig()],
+    plugins: [
+      tanstackRouter({ target: "react", autoCodeSplitting: true }),
+      react(),
+      tailwindcss(),
+      devPublicConfig(),
+      sonnerWithoutInlineCss(),
+    ],
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
     },

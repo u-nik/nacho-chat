@@ -15,17 +15,38 @@ import (
 type Code string
 
 const (
-	CodeInternal        Code = "internal"
-	CodeInvalidRequest  Code = "invalid_request"
-	CodeNotFound        Code = "not_found"
-	CodeOriginRejected  Code = "origin_rejected"
-	CodeUnauthenticated Code = "unauthenticated"
+	CodeForbidden            Code = "forbidden"
+	CodeInternal             Code = "internal"
+	CodeInvalidRequest       Code = "invalid_request"
+	CodeInvitationGone       Code = "invitation_gone"
+	CodeInvitationNotForYou  Code = "invitation_not_for_you"
+	CodeLastOwner            Code = "last_owner"
+	CodeLimitReached         Code = "limit_reached"
+	CodeMemberDeactivated    Code = "member_deactivated"
+	CodeNotFound             Code = "not_found"
+	CodeOriginRejected       Code = "origin_rejected"
+	CodePreconditionFailed   Code = "precondition_failed"
+	CodePreconditionRequired Code = "precondition_required"
+	CodeSlugTaken            Code = "slug_taken"
+	CodeUnauthenticated      Code = "unauthenticated"
 )
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeInternal, CodeInvalidRequest, CodeNotFound, CodeOriginRejected, CodeUnauthenticated,
+	CodeForbidden, CodeInternal, CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner,
+	CodeLimitReached, CodeMemberDeactivated, CodeNotFound, CodeOriginRejected, CodePreconditionFailed,
+	CodePreconditionRequired, CodeSlugTaken, CodeUnauthenticated,
 }
+
+// Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
+const (
+	FieldRequired   = "required"
+	FieldTooShort   = "too_short"
+	FieldTooLong    = "too_long"
+	FieldInvalid    = "invalid"
+	FieldReserved   = "reserved"
+	FieldNotAllowed = "not_allowed"
+)
 
 type FieldError struct {
 	Field string `json:"field"`
@@ -55,6 +76,50 @@ func NotFound() *Error {
 
 func InvalidRequest(message string) *Error {
 	return &Error{Status: http.StatusBadRequest, Code: CodeInvalidRequest, Message: message}
+}
+
+// InvalidFields rejects a request body; fields says what is wrong with which field.
+func InvalidFields(fields []FieldError) *Error {
+	return &Error{Status: http.StatusBadRequest, Code: CodeInvalidRequest, Message: "fields are invalid", Fields: fields}
+}
+
+// Forbidden means the member exists but lacks the right. Somebody who is no member at all gets NotFound.
+func Forbidden() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeForbidden, Message: "not allowed"}
+}
+
+// PreconditionRequired answers a change to a versioned record that came without If-Match.
+func PreconditionRequired() *Error {
+	return &Error{Status: http.StatusPreconditionRequired, Code: CodePreconditionRequired, Message: "If-Match is required"}
+}
+
+// PreconditionFailed answers a change that was based on a state somebody else has replaced since.
+func PreconditionFailed() *Error {
+	return &Error{Status: http.StatusPreconditionFailed, Code: CodePreconditionFailed, Message: "the record has changed"}
+}
+
+func SlugTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeSlugTaken, Message: "slug is taken"}
+}
+
+func LastOwner() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeLastOwner, Message: "a space keeps at least one owner"}
+}
+
+func LimitReached(message string) *Error {
+	return &Error{Status: http.StatusTooManyRequests, Code: CodeLimitReached, Message: message}
+}
+
+func InvitationGone() *Error {
+	return &Error{Status: http.StatusGone, Code: CodeInvitationGone, Message: "invitation is no longer valid"}
+}
+
+func InvitationNotForYou() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeInvitationNotForYou, Message: "invitation is bound to another e-mail address"}
+}
+
+func MemberDeactivated() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeMemberDeactivated, Message: "membership in this space is deactivated"}
 }
 
 type body struct {

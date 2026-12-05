@@ -2,11 +2,24 @@
 
 Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
 
-Status: v0.6, abgestimmt bis auf Abschnitt 10; Meilenstein M0 umgesetzt · Stand: 2026-12-04
+Status: v0.7, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 und M1 umgesetzt · Stand: 2026-12-05
 
 Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Änderungen
+
+**v0.7** (Umsetzung von M1). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+
+- Captcha: ALTCHA, selbst gehostet, als Erweiterung im Keycloak-Image; mit Prüfsummen, Prüfung und bekannten Schwächen (5.3, 6).
+- Google und Microsoft sind im Chart vorbereitet und abgeschaltet, bis Zugangsdaten eingetragen sind. Mit echten Zugangsdaten ist die Anmeldung noch nicht geprüft (5.3, 10).
+- Keycloak meldet beendete Sitzungen über den Rückkanal an einen internen Port von `api`; die Session merkt sich den Identity Provider aus dem Claim `idp` (5.3).
+- Row-Level Security ist umgesetzt; wie die Datenbank Space, Account und Einladung einer Transaktion kennt, steht in 5.5.
+- Wer kein Mitglied ist, bekommt für alles in einem Space dieselbe Antwort wie für einen Space, den es nicht gibt (5.4).
+- Regeln der API: Versionen mit `ETag` und `If-Match`, Reihenfolge der Prüfungen, Grenzen als `x-limits` (5.7).
+- Spaces, Rollen und Einladungen präzisiert: Grenzen, unveränderlicher Slug, Löschfrist, Verhalten beim Deaktivieren, Entfernen und Wiederkommen (3.2 bis 3.4).
+- E-Mails der Anwendung sind reiner Text in der Sprache des Empfängers; Keycloak und `worker` teilen sich eine SMTP-Konfiguration (5.9, 7.1).
+- Texte der Keycloak-Seiten und -E-Mails in Deutsch und Englisch; eine Vorlage des Themes ist überschrieben (5.3).
+- Was M1 enthält und was bewusst später kommt, steht in 9.
 
 **v0.6** (Umsetzung von M0)
 
@@ -69,12 +82,15 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 | 14 | Eingabefeld | Markdown-Textfeld | bestätigt |
 | 15 | Backend-Sprache | Go (Begründung in 6.1) | bestätigt |
 | 16 | Web-Client | React 19, TypeScript, Vite, TanStack Router/Query/Virtual/Hotkeys; kein Next.js (5.12) | bestätigt |
-| 17 | Datenhaltung | PostgreSQL, gemeinsames Schema, `space_id` plus Row-Level Security | Vorschlag; greift mit den ersten Mandantentabellen in M1 |
+| 17 | Datenhaltung | PostgreSQL, gemeinsames Schema, `space_id` plus Row-Level Security | Vorschlag; in M1 so umgesetzt (5.5) |
 | 18 | Echtzeit | WebSocket-Dienst, Fan-out über NATS | bestätigt |
 | 19 | Web-Anmeldung | Go-Backend führt den Login, Browser bekommt nur ein Session-Cookie | bestätigt |
 | 20 | Zuschnitt | Modularer Monolith mit drei getrennt skalierbaren Rollen | Vorschlag; in M0 so umgesetzt |
 | 21 | Virenscan | ClamAV, eingebaut in M5 vor dem ersten zahlenden Kunden (5.10) | bestätigt |
-| 22 | Captcha | Alternative aus der EU als fremde Erweiterung im Keycloak-Image; Produktauswahl in M1 | bestätigt |
+| 22 | Captcha | Alternative aus der EU als fremde Erweiterung im Keycloak-Image | bestätigt |
+| 23 | Captcha-Produkt | ALTCHA, selbst gehostet, ohne Aufruf bei Dritten (5.3) | Vorschlag; in M1 so umgesetzt |
+| 24 | E-Mail-Angabe externer Anbieter | Google wird vertraut, Microsoft nicht (5.3) | Vorschlag; ohne echte Zugangsdaten ungeprüft (10) |
+| 25 | Grenzen je Account und Space | 50 Mitgliedschaften und 5 neue Spaces am Tag je Account, 200 Einladungen am Tag je Space (3.2, 3.4) | Vorschlag; in M1 so umgesetzt |
 
 ## 1. Ziel und Abgrenzung
 
@@ -124,18 +140,18 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 - Die Registrierung ist gegen Missbrauch gesichert: Captcha, Rate Limit je IP-Adresse, Schutz gegen Passwort-Raten.
 - Passwort zurücksetzen, E-Mail-Adresse ändern und Zwei-Faktor-Anmeldung (TOTP, Passkeys) laufen über Keycloak.
 - Ein Login gilt für alle Spaces. Abmelden beendet die Sitzung in allen Spaces und allen Tabs.
-- Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login. Je Space lassen sich Anzeigename und Avatar überschreiben.
+- Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login; liefert der Anbieter der Anmeldung einen mit, übernimmt sie ihn einmal, und danach gehört er der Person. Je Space lassen sich Anzeigename und Avatar überschreiben. Die Sprache steht auf „automatisch“, bis die Person eine wählt: Dann gilt die des Browsers, sonst Englisch.
 - Mitglieder eines Space sehen nicht, in welchen anderen Spaces eine Person Mitglied ist.
 - Account löschen: entfernt alle Mitgliedschaften, das Profil und den Login. Nachrichten bleiben im Space; als Verfasser steht „Gelöschter Nutzer“. Ist die Person letzter Owner eines Space, muss sie vorher einen weiteren Owner ernennen oder den Space löschen.
 
 ### 3.2 Spaces und Space-Switcher
 
-- Jeder Account mit bestätigter E-Mail-Adresse kann Spaces anlegen und wird deren erster Owner. Die Zahl neuer Spaces je Account und Tag ist begrenzt.
-- Ein Space hat Name, Icon und einen eindeutigen Slug für die URL. Der Slug ist ein gültiger DNS-Name (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 63 Zeichen) und keiner der reservierten Namen (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` und ähnliche), damit er später als Subdomain dienen kann.
+- Jeder Account mit bestätigter E-Mail-Adresse kann Spaces anlegen und wird deren erster Owner. Ein Account legt höchstens 5 Spaces am Tag an und ist in höchstens 50 Spaces zugleich Mitglied (Vorschlag).
+- Ein Space hat Name, Icon und einen eindeutigen Slug für die URL. Der Slug ist ein gültiger DNS-Name (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 63 Zeichen) und keiner der reservierten Namen (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` und ähnliche), damit er später als Subdomain dienen kann. Er wird beim Anlegen gewählt und bleibt danach unverändert (Vorschlag): Links bleiben gültig, und niemand übernimmt die Adresse eines umbenannten Space. Umbenennen mit Weiterleitung kommt, wenn es jemand braucht.
 - Der Space-Switcher zeigt alle Spaces des Accounts mit Icon und einem Zähler für Ungelesenes und Mentions. Die Zähler aktualisieren sich live, auch für Spaces, die gerade nicht geöffnet sind.
 - Wechseln geschieht ohne erneute Anmeldung und ohne Neuladen der Seite. Der zuletzt geöffnete Space und die zuletzt geöffnete Konversation je Space werden gemerkt.
 - Aus dem Switcher heraus: neuen Space anlegen, offene Einladungen annehmen.
-- Space löschen: nur Owner, mit Bestätigung. 30 Tage Wiederherstellungsfrist, danach endgültige Löschung einschließlich Dateien.
+- Space löschen: nur Owner, mit Bestätigung durch Eingabe des Slugs. Für alle anderen ist der Space sofort weg, offene Einladungen gelten nicht mehr. Owner sehen ihn weiter als gelöscht und können ihn 30 Tage lang wiederherstellen; danach entfernt ihn ein Job endgültig, einschließlich Dateien. Der Slug bleibt bis dahin vergeben.
 
 ### 3.3 Rollen und Rechte
 
@@ -159,6 +175,13 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 - Ein Space hat immer mindestens einen Owner: Der letzte kann weder herabgestuft noch entfernt werden und kann den Space nicht verlassen.
 - Schutz vor Missbrauch unter gleichberechtigten Ownern: Ernennung, Herabstufung und Löschung des Space gehen als E-Mail an alle Owner und ins Audit-Protokoll; die Löschung lässt sich 30 Tage lang von jedem Owner rückgängig machen.
 
+**Deaktivieren, entfernen, verlassen** (Vorschlag, in M1 so umgesetzt).
+
+- Deaktivieren sperrt jemanden, ohne die Mitgliedschaft zu beenden: Der Space ist für die Person weg, sie bleibt mit Rolle in der Mitgliederliste und lässt sich wieder aktivieren. Eine Einladung bringt sie nicht zurück. Niemand deaktiviert sich selbst.
+- Entfernen und Verlassen beenden die Mitgliedschaft. Der Eintrag bleibt stehen, damit Geschriebenes seinen Verfasser behält; die Rolle verfällt. Wer über eine neue Einladung zurückkommt, ist wieder dasselbe Mitglied, mit der Rolle Member.
+- Jedes Mitglied kann den Space verlassen und seinen Anzeigenamen im Space ändern; den Anzeigenamen ändert niemand für andere.
+- E-Mail-Adressen der Mitglieder sehen nur Owner und Admins; jedes Mitglied sieht die eigene.
+
 Die Rolle „Gast“ (Zugriff nur auf ausdrücklich freigegebene Channels) ist im Datenmodell vorgesehen, aber nicht Teil von v1.
 
 ### 3.4 Einladungen
@@ -167,6 +190,17 @@ Die Rolle „Gast“ (Zugriff nur auf ausdrücklich freigegebene Channels) ist i
 - Einladungslink: mehrfach nutzbar, mit Ablaufdatum und optionaler Obergrenze, jederzeit widerrufbar. Je Space abschaltbar.
 - Wer noch keinen Account hat, wird zur Registrierung bei Keycloak geleitet (E-Mail-Adresse vorbelegt) und landet danach wieder bei der Einladung.
 - Admins sehen offene Einladungen und können sie zurückziehen oder erneut senden.
+
+Im Einzelnen (Vorschlag, in M1 so umgesetzt):
+
+- Je Adresse und Space gibt es höchstens eine offene Einladung. Wer dieselbe Adresse noch einmal einlädt oder die Einladung erneut sendet, erneuert sie: neuer Link, neue Frist, der alte Link gilt nicht mehr.
+- Ein Einladungslink gilt 7 Tage, wenn nichts anderes gewählt wird, höchstens 30; die Obergrenze liegt zwischen 1 und 1000 Nutzungen. Die Adresse des Links zeigt die Anwendung genau einmal, beim Anlegen; gespeichert ist nur ein Hash.
+- Wer angemeldet ist, bekommt offene Einladungen an die eigene Adresse im Space-Switcher angeboten, ohne den Link aus der E-Mail zu brauchen.
+- Wer einem Link folgt und schon Mitglied ist, landet im Space; die Einladung wird dabei nicht verbraucht.
+- Eine Einladung an die Adresse eines Mitglieds geht hinaus wie jede andere. So erfährt über das Einladen niemand, wessen Adresse schon Mitglied ist.
+- Ein Space verschickt höchstens 200 Einladungen am Tag, E-Mails und Links zusammen. Das begrenzt, wie viele fremde Adressen sich über Nacho anschreiben lassen.
+- Wer einladen darf, sieht auch die offenen Einladungen und kann sie zurückziehen. Dürfen Member einladen, gilt das auch für sie.
+- Der Link zeigt vor der Annahme nur Name und Icon des Space, und nur angemeldeten Personen. Eine E-Mail-Einladung zeigt auch das nur dem Account mit der eingeladenen Adresse.
 
 ### 3.5 Channels
 
@@ -272,7 +306,7 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 
 ### 3.15 Space-Verwaltung
 
-- Mitgliederliste mit Rolle und Status, Rollen ändern, deaktivieren, entfernen.
+- Mitgliederliste mit Rolle und Status, Rollen ändern, deaktivieren, entfernen. Die Liste zeigt aktive und deaktivierte Mitglieder; entfernte bleiben einzeln abrufbar, weil Geschriebenes auf sie verweist.
 - Einstellungen: Name, Icon, Standard-Channels, wer einladen darf, wer Channels anlegen darf, wer `@channel` verwenden darf.
 - Audit-Ereignisse (Rollenwechsel, Einladungen, Löschungen, Einstellungsänderungen, blockierte Dateien) werden ab v1 aufgezeichnet. Eine Oberfläche dafür kommt später.
 
@@ -385,9 +419,38 @@ Keine Rolle hält Zustand, der einen Pod-Neustart überleben muss. Microservices
 
 Ein User-Storage-SPI auf die Anwendungsdatenbank, wie in Storelogix, ist verworfen: Ohne Altbestand an Nutzern brächte es nur zusätzlichen sicherheitskritischen Java-Code für Registrierung und Passwortwechsel, und Keycloak bräuchte für zweite Faktoren und Sitzungen trotzdem seine eigene Datenbank.
 
-**Google und Microsoft.** Beide sind als Identity Provider in Keycloak eingerichtet. Meldet sich jemand darüber an und es gibt bereits einen Account mit derselben E-Mail-Adresse, verknüpft Keycloak beide erst nach Bestätigung über einen Link an diese Adresse. Der E-Mail-Angabe eines externen Anbieters wird nicht ungeprüft vertraut.
+**Google und Microsoft.** Beide sind als Identity Provider im Realm beschrieben und abgeschaltet, bis im Chart Client-ID und Secret eingetragen sind (`keycloak.identityProviders`, 7.1). Meldet sich jemand darüber an und es gibt bereits einen Account mit derselben E-Mail-Adresse, verknüpft Keycloak beide erst, nachdem die Person einen Link an diese Adresse geöffnet oder sich mit dem bisherigen Login angemeldet hat. Keycloak speichert die Tokens der Anbieter nicht und übernimmt Name und Adresse nur beim ersten Login.
 
-**Captcha.** Keycloak bringt nur reCAPTCHA von Google mit. Nacho nutzt stattdessen eine in der EU betriebene oder selbst gehostete Alternative, eingebunden als fremde Erweiterung im Keycloak-Image: auf eine Version festgeschrieben und vor der Übernahme geprüft. Das Verbot eigener Erweiterungen gilt nur dem User-Storage-SPI. Welches Produkt, entscheidet sich in M1.
+Der E-Mail-Angabe eines externen Anbieters wird nicht ungeprüft vertraut (Vorschlag):
+
+| Anbieter | Adresse gilt als bestätigt | Begründung |
+|---|---|---|
+| Google | ja | Google meldet eine Adresse erst als bestätigt, wenn es sie selbst geprüft hat |
+| Microsoft | nein; Keycloak verschickt beim ersten Login den Bestätigungslink | Keycloak nimmt das Feld `mail` des Kontos, ersatzweise dessen Anmeldenamen. Beides trägt der Administrator eines Mandanten in Entra ID ein, auch mit fremden Adressen, und niemand prüft es. Wer der Angabe traut, lässt ihn fremde Accounts übernehmen |
+
+Ohne Zugangsdaten bei beiden Anbietern lässt sich die Anmeldung nicht bis zum Ende prüfen. Geprüft ist, was lokal mit Platzhaltern geht: Der Realm lässt sich mit beiden Anbietern einspielen, die Login-Seite bietet sie an und leitet mit Client-ID, Mandant und Rücksprungadresse zu ihnen weiter, und ein abgeschalteter Anbieter verschwindet wieder. Was offen ist, steht in 10.
+
+**Captcha.** Keycloak bringt nur reCAPTCHA von Google mit. Nacho nutzt stattdessen eine in der EU betriebene oder selbst gehostete Alternative, eingebunden als fremde Erweiterung im Keycloak-Image: auf eine Version festgeschrieben und vor der Übernahme geprüft. Das Verbot eigener Erweiterungen gilt nur dem User-Storage-SPI.
+
+Gewählt ist ALTCHA (Vorschlag, in M1 so umgesetzt). Der Browser löst eine Rechenaufgabe, die Keycloak selbst stellt und selbst prüft: kein Aufruf bei einem Dritten, kein Cookie, kein Konto bei einem Anbieter und kein Dienst, der ausfallen kann. Die Aufgabe kostet einen Browser rund eine halbe Sekunde und läuft, während die Person das Formular ausfüllt. Erwogen und nicht gewählt: Friendly Captcha (aus Deutschland, aber ein Dienst des Anbieters, den jede Registrierung aufruft, und kostenpflichtig), hCaptcha und Cloudflare Turnstile (keine Anbieter aus der EU).
+
+| Baustein | Version, Lizenz | Quelle | SHA-256 |
+|---|---|---|---|
+| Erweiterung `keycloak-altcha` | 2.0.0, MIT | Release-JAR von `git.lacontrevoie.fr/lacontrevoie/keycloak-altcha` | `78ccf6b9927b8100c5dcd1f1defd35eb86adf59a518652db5e11ca30fc70d559` |
+| Widget `altcha` | 3.0.11, MIT | npm, `dist/main/altcha.min.js` | `8c9f48071aed102577302e6c079bbdd59567a03175603e877ff5a53091b0c761` |
+
+Das Dockerfile lädt beide mit dieser Prüfsumme; weicht eine Datei ab, bricht der Build ab.
+
+Geprüft vor der Übernahme: Die Erweiterung besteht aus einer einzigen eigenen Klasse, einem Schritt im Registrierungs-Flow. Ihr Quelltext ist gelesen (Commit `5735b02`), und ihr Bytecode im JAR enthält keine Zugriffe auf Netz, Dateien, Prozesse oder Reflection. Der Rest des JAR sind die Bibliotheken `org.altcha:altcha` 2.0.1 und `org.json:json`, Klasse für Klasse gleich mit den Fassungen auf Maven Central. Gebaut ist sie gegen Keycloak 26.6; unter 26.8 startet sie, und die Registrierung läuft im Browser-Test durch. Bei jedem Update von Keycloak oder der Erweiterung wiederholt sich diese Prüfung.
+
+Bekannte Schwächen, in Kauf genommen:
+
+- Eine Rechenaufgabe bremst Skripte, sie hält niemanden auf, der Rechenzeit bezahlt. Zusammen mit der Bestätigung der Adresse und dem Rate Limit je IP-Adresse (5.7, M5) reicht das gegen Massenregistrierung.
+- Welche Lösungen schon eingereicht wurden, merkt sich jeder Keycloak-Pod für sich im Arbeitsspeicher. Eine Lösung lässt sich deshalb je Pod einmal und nach dessen Neustart erneut einreichen, bis sie abläuft. Aufgaben gelten darum nur 15 Minuten.
+- Diese Liste leert sich nur mit dem Neustart des Pods. Sie wächst um wenige hundert Byte je Registrierung; bei der erwarteten Menge und einem Neustart mit jedem Release ist das unkritisch. Sollte es anders kommen, ist das ein Fehlerbericht an die Erweiterung, kein eigener Java-Code.
+- Die Erweiterung liest ihre Einstellungen ungeprüft; fehlt eine, scheitert jede Registrierung. Der Chart setzt deshalb alle, und der Browser-Test der Registrierung läuft in CI.
+
+Der Schritt hängt in einem eigenen Registrierungs-Flow des Realms und lässt sich im Chart abschalten (`keycloak.captcha.enabled`). Den Schlüssel, mit dem Keycloak die Aufgaben signiert, liefert ein Secret (7.1). Das Captcha steht nur vor der Registrierung mit E-Mail-Adresse: Vor dem Login schützt die Sperre nach Fehlversuchen, und wer über Google oder Microsoft kommt, ist dort geprüft.
 
 **Anmeldung im Web.** Die Rolle `api` ist bei Keycloak als vertraulicher Client registriert und führt den OIDC-Fluss (Authorization Code mit PKCE) selbst durch. Der Browser erhält nur ein Session-Cookie. In Storelogix übernimmt das der Next.js-Server, und der Browser bekommt das Access-Token; hier entfällt beides:
 
@@ -401,11 +464,13 @@ Spätere native Clients melden sich als öffentliche OIDC-Clients an und senden 
 
 **Vorbereitung für Mandanten-SSO.** Später bekommt ein Space mit SSO eine Keycloak-Organisation mit E-Mail-Domain und eigenem Identity Provider. Damit das ohne Umbau geht, gilt ab v1:
 
-- Die Session merkt sich, über welchen Identity Provider die Anmeldung lief.
+- Die Session merkt sich, über welchen Identity Provider die Anmeldung lief. Keycloak schreibt ihn als Claim `idp` ins ID-Token; bei E-Mail und Passwort bleibt er leer.
 - Der Zugriff auf einen Space läuft über eine zentrale Prüffunktion. Dort lässt sich später die Regel ergänzen „dieser Space verlangt Anmeldung über seinen IdP“, einschließlich erneuter Anmeldung beim Wechsel in einen solchen Space.
 - Der Space hat ein leeres Feld für die zugehörige Organisation.
 
 **Konfiguration als Code.** Realm, Clients, Identity Provider und Flows liegen im Repository und werden mit keycloak-config-cli eingespielt; die Login-Seiten bekommen ein eigenes Theme. Beides wie in Storelogix.
+
+Das Theme setzt Farben, Schrift und Texte und lässt Keycloaks Vorlagen sonst unberührt, damit Updates sie mitbringen. Eine Vorlage ist kopiert: `register.ftl`, weil das Captcha einen Platz im Formular braucht. Sie wird bei jedem Update von Keycloak mit dem Original verglichen. Die Texte der Seiten und der E-Mails, die Keycloak verschickt, gibt es in Deutsch und Englisch; Deutsch duzt, wie die Anwendung.
 
 **Einstellungen des Realms** (Vorschlag, in M0 so umgesetzt; alle stehen in `.infra/templates/keycloak-realm.yaml`):
 
@@ -424,6 +489,8 @@ Spätere native Clients melden sich als öffentliche OIDC-Clients an und senden 
 
 **Abmelden.** `api` löscht die Session und trägt in derselben Transaktion einen Job ein, der sie über den Rückkanal bei Keycloak beendet. `worker` führt ihn sofort aus und wiederholt ihn, bis Keycloak geantwortet hat. In Nacho ist die Person damit sofort abgemeldet, auch wenn Keycloak gerade nicht antwortet, und die Sitzung dort bleibt trotzdem nicht stehen.
 
+**Abmeldung durch Keycloak.** Beendet Keycloak eine Sitzung von sich aus, weil ein Admin jemanden abmeldet oder die Person es in Keycloaks Kontoverwaltung tut, ruft es `api` über den Rückkanal auf (OpenID Connect Back-Channel Logout). `api` prüft Signatur, Aussteller, Empfänger, Ablauf und Art des Tokens und beendet die Sessions, die zu dieser Sitzung bei Keycloak gehören; nennt das Token keine Sitzung, alle des Accounts. Die offenen WebSocket-Verbindungen schließen sich wie bei einer Abmeldung in Nacho. Die Route liegt auf dem internen Port von `api`, den nur der Cluster erreicht, nicht auf dem öffentlichen; geschützt ist sie durch die Signatur des Tokens. Kommt der Aufruf nicht an, endet die Session trotzdem: mit der nächsten Token-Erneuerung, also nach höchstens fünf Minuten Nutzung.
+
 **Keycloak nicht erreichbar.** Kann `api` ein Token nicht erneuern, bleibt die Session gültig und der nächste Versuch folgt kurz darauf: Ein Ausfall von Keycloak meldet niemanden ab. Neue Anmeldungen gehen in dieser Zeit nicht.
 
 **Alternativen zu Keycloak**, geprüft und nicht gewählt:
@@ -440,6 +507,8 @@ Für Keycloak sprechen Realm als Code, Theme, Betrieb im Cluster und Rollout ohn
 
 Alle Rechteprüfungen laufen durch eine Schicht in der Anwendung: Darf dieses Mitglied diese Aktion an diesem Objekt ausführen? Eingaben sind die Rolle im Space, die Mitgliedschaft in der Konversation und die Einstellungen des Space. Keycloak Authorization Services werden nicht verwendet. Plattform-Admins erkennt die Anwendung an einer Realm-Rolle.
 
+Wer kein aktives Mitglied eines Space ist, bekommt für alles darin `404 not_found`: dieselbe Antwort wie für einen Space, den es nicht gibt. Das gilt für alle, die nie Mitglied waren, entfernt oder deaktiviert sind oder nur eine Einladung haben; die API verrät so nicht, welche Spaces es gibt. Fehlt einem Mitglied das Recht, ist die Antwort `403 forbidden`. Ein Test geht dafür alle Operationen der API-Beschreibung durch, deren Pfad einen Space nennt, und vergleicht Antwort und Datenbank; eine neue Route ist damit abgedeckt, sobald sie beschrieben ist.
+
 ### 5.5 Mandantentrennung in der Datenbank
 
 - Jede mandantenbezogene Tabelle hat eine Spalte `space_id`, die Teil der Schlüssel ist. Fremdschlüssel schließen `space_id` ein, sodass ein Datensatz nicht auf Daten eines anderen Space zeigen kann.
@@ -447,15 +516,23 @@ Alle Rechteprüfungen laufen durch eine Schicht in der Anwendung: Darf dieses Mi
 - Das Setzen geschieht je Transaktion und verträgt sich daher mit Connection-Pooling.
 - Mit `space_id` in allen Schlüsseln bleibt der Weg offen, große Tabellen später zu partitionieren oder einzelne Mandanten auf eine eigene Datenbank zu legen.
 
+So ist es umgesetzt (M1):
+
+- Genau ein Paket im Server öffnet Transaktionen auf Mandantendaten. Es prüft die Mitgliedschaft, setzt `nacho.space_id` und `nacho.account_id` für die Dauer der Transaktion und reicht die Rolle des Mitglieds an die Rechteprüfung weiter. Die Regeln lesen die Werte über die Funktionen `nacho_space()` und `nacho_account()`; ohne Wert zeigt eine Tabelle nichts.
+- Über den Space der Transaktion hinaus sieht ein Account nur Eigenes: seine Mitgliedschaften und deren Spaces für den Space-Switcher, Einladungen an seine Adresse und die Einladung, deren Token er vorlegt, mit ihrem Space, solange sie offen ist.
+- Drei Fragen reichen über alle Spaces: wie viele Spaces ein Account am Tag angelegt hat, in wie vielen er Mitglied ist und welche gelöschten Spaces fällig sind. Sie sind Funktionen, die mit den Rechten ihres Eigentümers laufen und nur Zahlen und IDs herausgeben.
+- Jobs handeln ohne Mitglied, aber nie ohne Space: Sie binden ihre Transaktion an den Space, für den sie eingetragen wurden.
+- Der Login der Anwendung besitzt keine Tabelle und kann die Regeln nicht umgehen; sonst startet keine Rolle (7.4).
+
 ### 5.6 Datenmodell (Kern)
 
 | Tabelle | Inhalt |
 |---|---|
-| `accounts` | Globale Identität: Keycloak-ID, Kopie der E-Mail-Adresse, Name, Avatar, Sprache |
-| `sessions` | Web-Sessions mit verschlüsseltem Refresh-Token und verwendetem IdP |
-| `spaces` | Slug, Name, Icon, Einstellungen, Plan, Feld für SSO-Organisation |
+| `accounts` | Globale Identität: Keycloak-ID, Kopie der E-Mail-Adresse, Name, Avatar, Sprache, Version |
+| `sessions` | Web-Sessions mit verschlüsseltem Refresh-Token, verwendetem IdP und der zugehörigen Sitzung bei Keycloak |
+| `spaces` | Slug, Name, Icon, Einstellungen, Plan, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
 | `memberships` | Account in Space: Rolle, Anzeigename, Status. Die ID ist die Mitglieds-ID, auf die alles andere im Space verweist |
-| `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen |
+| `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen, Widerruf |
 | `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein |
 | `conversation_members` | Mitglied in Konversation: Lesestand, Benachrichtigungsstufe |
 | `messages` | Text, Verfasser, Thread-Wurzel, Sequenznummer, Bearbeitungs- und Löschzeitpunkt, Volltext-Index |
@@ -477,11 +554,14 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 - Die OpenAPI-Beschreibung liegt im Repository und ist die Quelle: Daraus entstehen die Go-Schnittstellen des Servers und, wie in Storelogix mit `openapi-typescript`, die TypeScript-Typen des Clients. Die Typen der WebSocket-Events stehen in derselben Datei.
 - Fehler haben ein einheitliches Format (`code`, `error`, `requestId`, `fields`); die möglichen Codes je Operation stehen als `x-error-codes` in der Beschreibung. Ebenfalls wie in Storelogix.
 - Alle Schreibvorgänge laufen über REST, auch das Senden von Nachrichten und das Ausführen von Slash-Commands. So gibt es genau einen Weg für Validierung, Rechteprüfung, Rate Limits und Idempotenz.
-- Listen blättern über Cursor, nicht über Seitenzahlen.
+- Listen blättern über Cursor, nicht über Seitenzahlen. Eine Seite hat 50 Einträge, auf Wunsch bis zu 100.
+- Was mehrere zugleich bearbeiten können (Profil, Space), trägt eine Version: als `ETag` im Header und als Feld im Körper. Eine Änderung nennt mit `If-Match` die Version, auf der sie beruht. Fehlt die Angabe, antwortet die API mit `428`; ist sie überholt, mit `412`, und der Client zeigt den neuen Stand, statt ihn zu überschreiben. Eine Änderung, die nichts ändert, erhöht die Version nicht und hinterlässt keinen Eintrag im Audit-Protokoll.
+- Die Prüfungen laufen in fester Reihenfolge, damit eine Antwort nichts verrät, was der Aufrufer nicht wissen darf: Format der Anfrage (`400`, `428`), Mitgliedschaft (`404`), Recht (`403`), zuletzt der Vergleich der Version (`412`).
+- Grenzen, die der Client kennen muss (Höchstzahlen, Fristen, Seitengrößen), stehen als `x-limits` in der Beschreibung. Ein Test hält sie mit dem Code gleich, wie die Fehlercodes.
 
 **Rate Limits** kommen ohne eigenen Speicher aus:
 
-- Seltene Aktionen (Einladungen, neue Spaces, Uploads gegen das Kontingent) zählt `api` exakt in PostgreSQL, aus den Zeilen, die dabei ohnehin entstehen.
+- Seltene Aktionen (Einladungen, neue Spaces, Uploads gegen das Kontingent) zählt `api` exakt in PostgreSQL, aus den Zeilen, die dabei ohnehin entstehen. Einladungen zählt sie im Audit-Protokoll, weil eine erneuerte Einladung keine neue Zeile ist. Wer die Grenze erreicht, bekommt `429 limit_reached`.
 - Häufige Aktionen (Senden, Commands, Suchen) begrenzt jeder Pod mit einem Zähler im eigenen Arbeitsspeicher. Das ist bewusst ungenau: Bei n Pods ist im ungünstigsten Fall das n-Fache möglich. Als Bremse gegen Missbrauch reicht das; verlangt ein Tarif später exakte Limits, kommt ein gemeinsamer Zähler dazu.
 - Unangemeldete Aufrufe (Login, Registrierung) begrenzt der Ingress je IP-Adresse.
 
@@ -523,6 +603,18 @@ Der Zustand liegt im Client in einem kleinen Store neben dem Daten-Cache, nicht 
 ### 5.9 Hintergrundverarbeitung
 
 Folgeaktionen einer Änderung (Benachrichtigungen berechnen, E-Mail senden, Datei prüfen, Vorschaubild erzeugen) sind Jobs in einer Warteschlange, die in PostgreSQL liegt (River). Der Job wird in derselben Transaktion wie die Änderung eingetragen: Entweder gibt es beides oder keines, ohne eigene Outbox-Tabelle und ohne zweites System für Warteschlangen. Worker verarbeiten Jobs mindestens einmal; jeder Job ist so gebaut, dass eine Wiederholung nichts doppelt auslöst.
+
+Jobs bis M1:
+
+| Job | Wann | Aufgabe |
+|---|---|---|
+| `session_cleanup` | stündlich | Abgelaufene Sessions entfernen |
+| `identity_provider_logout` | bei jeder Abmeldung | Die Sitzung bei Keycloak beenden (5.3) |
+| `invitation_email` | Einladung per E-Mail, auch erneuert | Die E-Mail mit dem Link senden. Der Link steht verschlüsselt im Job, die Einladung selbst kennt nur seinen Hash. Ist die Einladung inzwischen angenommen, zurückgezogen oder erneuert, sendet der Job nichts |
+| `owner_notice` | Owner ernannt oder herabgestuft, Space gelöscht oder wiederhergestellt | Je Owner eine E-Mail (3.3); auch an die Person, die gerade herabgestuft wurde |
+| `space_purge` | stündlich | Gelöschte Spaces nach Ablauf der Frist endgültig entfernen |
+
+**E-Mails der Anwendung** (Vorschlag). Einladungen und Hinweise an Owner verschickt `worker` über SMTP, mit der Standardbibliothek von Go. Sie sind reiner Text: ohne HTML, ohne Bilder, ohne Zählpixel, und der Link steht ausgeschrieben da. Die Sprache ist die des Empfängers, wenn sein Account eine gewählt hat; sonst die der Person, die die E-Mail ausgelöst hat; sonst Englisch. Gestaltete E-Mails kommen mit den Benachrichtigungen (M4). Die E-Mails zu Registrierung, Passwort und Adresse verschickt weiterhin Keycloak.
 
 ### 5.10 Dateien und Virenscan
 
@@ -666,6 +758,8 @@ Was später dazukommt, ohne dass v1 es behindert:
 | YAML lesen, nur in Tests und Skripten | `go.yaml.in/yaml`, im Web-Client `yaml` | Prüfen, dass Code und API-Beschreibung dieselben Fehlercodes und offenen Operationen nennen |
 | Klassen der Bausteine im Web-Client | clsx, tailwind-merge, class-variance-authority | Kommen mit den shadcn-Bausteinen: `cn` setzt Klassen zusammen und löst Widersprüche auf, `cva` beschreibt die Varianten eines Bausteins |
 | Eingaben prüfen im Web-Client | zod | Für alles, was von außen kommt und keinen erzeugten Typ hat: Suchparameter der Adresse und die Konfiguration im HTML |
+| Verhalten der Bausteine im Web-Client | radix-ui | Kommt mit den shadcn-Bausteinen: Dialog, Menü und Schalter mit Tastaturbedienung und ARIA |
+| Captcha | ALTCHA: Erweiterung `keycloak-altcha` und Widget `altcha` im Keycloak-Image | Selbst gehostet, ohne Aufruf bei Dritten; Auswahl, Versionen und Prüfung in 5.3 |
 
 Die Regel „neue Abhängigkeiten nur mit Entscheidung in der Spezifikation“ meint diese beiden Tabellen und für den Web-Client die Tabelle in 5.12: Was eine Rolle oder der Client direkt einbindet, steht an einer der drei Stellen.
 
@@ -701,9 +795,13 @@ Alles läuft im Namespace `nacho`.
 - Datenspeicher, alle im Cluster: PostgreSQL (Datenbanken `nacho` und `keycloak`), Objektspeicher für Dateien, getrennter Objektspeicher für Sicherungen.
 - NATS mit drei Knoten, ohne Volumes.
 - Keycloak und ClamAV.
+- E-Mail: Keycloak und `worker` verschicken über denselben SMTP-Server. Er steht einmal im Chart (`smtp`), mit Absender, Art der Verschlüsselung und einem Secret für die Anmeldung.
+- Der interne Port von `api` (9090) ist als zweiter Port des Service im Cluster erreichbar, damit Keycloak beendete Sitzungen melden kann (5.3). Der Ingress leitet nur den öffentlichen Port weiter.
 - Hostnamen: `app.nacho.example` (Anwendung), `auth.nacho.example` (Keycloak), `files.nacho.example` (Objektspeicher für Uploads und Downloads). Die echte Domain ist offen (10).
 
 Vorausgesetzt und nicht Teil des Charts: Ingress-Controller, cert-manager, External Secrets mit OpenBao, ArgoCD, Observability-Stack, die Operatoren für PostgreSQL.
+
+Secrets, die der Chart erwartet und nicht selbst anlegt, außer lokal mit festen Entwicklungswerten: die Zugänge zu PostgreSQL, der Client und der Admin von Keycloak, die Schlüssel für Sessions, der Zugang zum SMTP-Server, seit M1 der Schlüssel des Captchas und, wenn eingeschaltet, die Client-Secrets von Google und Microsoft. Die Namen stehen unter `secrets` in `.infra/values.yaml`.
 
 ### 7.2 Lokal mit kind
 
@@ -770,7 +868,7 @@ Wie in Storelogix: Im Root liegen nur diese Ordner und die Dateien, die von dort
 ```
 apps/server/     Go: Rollen api, realtime, worker; Migrationen; openapi/openapi.yaml
 apps/web/        React-Client
-apps/keycloak/   Image mit Theme
+apps/keycloak/   Image mit Theme (Login-Seiten, E-Mails) und der Captcha-Erweiterung
 .infra/          Helm-Chart, darin der Realm von Keycloak
 dev/             nur für lokal: kind-Konfiguration, Values und Skripte für den lokalen Cluster
 tests/           Tests gegen den laufenden Stack; Browser-Tests in tests/e2e/
@@ -791,26 +889,44 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
 
+**Stand M1.** Umgesetzt und getestet: Profil mit Name und Sprache, der Name beim ersten Login; Spaces anlegen, ändern, löschen und wiederherstellen; Space-Switcher; Mitglieder mit Rollen, mehrere Owner, deaktivieren, entfernen, verlassen; Einladungen per E-Mail und per Link; Hinweise an Owner; Row-Level Security mit Tests, die jede Operation an einem Space aus Sicht von Außenstehenden prüfen; Captcha vor der Registrierung; Abmeldung durch Keycloak über den Rückkanal; Texte der Keycloak-Seiten und -E-Mails in beiden Sprachen.
+
+Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
+
+| Thema | Kommt mit |
+|---|---|
+| Google und Microsoft mit echten Zugangsdaten: im Chart vorbereitet, abgeschaltet und nicht bis zum Ende geprüft (5.3, 10) | Erste Umgebung mit öffentlicher Adresse, spätestens M5 |
+| Avatar des Accounts und Icon des Space als Bild; bis dahin Initialen und ein Emoji oder Kürzel (3.1, 3.2) | M4, mit den Dateien |
+| Zähler für Ungelesenes und Mentions im Space-Switcher (3.2) | M2 und M3 |
+| Zuletzt geöffnete Konversation je Space (3.2) | M2 |
+| Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ sind gespeichert, wirken aber erst mit Channels und Mentions (3.3, 3.15) | M2, M3 |
+| Events an verbundene Clients, wenn sich Mitglieder, Rollen oder Einstellungen ändern (5.8): Bis dahin sieht ein zweiter Tab die Änderung beim nächsten Laden | M2, mit der Event-Infrastruktur |
+| Account löschen (3.1, 5.3) | M5, mit Export und Löschung |
+| Rate Limit je IP-Adresse vor Login und Registrierung (5.7) | M5 |
+| Oberfläche für das Audit-Protokoll (3.15) | Nach v1 |
+
 **Stand M0.** Umgesetzt und getestet: Registrierung mit bestätigter E-Mail-Adresse, Anmeldung, Abmeldung in allen Tabs und bei Keycloak, die Echtzeit-Verbindung mit ihrem ersten Event, die Bereinigung abgelaufener Sessions als erster Job, CI mit Prüfung, Integrationstests und Browser-Tests im kind-Cluster.
 
 Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
 
 | Thema | Kommt mit |
 |---|---|
-| Google und Microsoft, Captcha, Name beim ersten Login, Texte der übrigen Keycloak-Seiten und E-Mails, Abmeldung durch Keycloak über den Rückkanal, Identity Provider an der Session (5.3) | M1 |
-| Row-Level Security und Tests der Mandantentrennung (5.5) | M1, mit den ersten Mandantentabellen |
+| Google und Microsoft, Captcha, Name beim ersten Login, Texte der übrigen Keycloak-Seiten und E-Mails, Abmeldung durch Keycloak über den Rückkanal, Identity Provider an der Session (5.3) | M1; erledigt bis auf die Prüfung von Google und Microsoft |
+| Row-Level Security und Tests der Mandantentrennung (5.5) | M1; erledigt |
 | Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2, sobald es Last gibt, nach der sich skalieren lässt |
 | Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
 | Bucket und Hostname für Dateien (5.10, 7.1) | M4; der Objektspeicher läuft bereits |
 | NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5 |
+| Keycloak schreibt gescheiterte Anmeldungen und Registrierungen mit E-Mail- und IP-Adresse ins Log seiner Pods. Dorthin gehören sie nicht; sie stehen ohnehin 30 Tage in seiner Datenbank (5.3) | M5, mit den Alarmregeln, die diese Ereignisse dann als Zahlen brauchen |
 | Tilt (7.2) | Offen; `task deploy` deckt den Bedarf bisher |
 
 ## 10. Offene Entscheidungen
 
-Keine dieser Fragen hält M0 bis M4 auf; alle drei müssen bis M5 beantwortet sein.
+Keine dieser Fragen hält M0 bis M4 auf; alle müssen bis M5 beantwortet sein.
 
 | # | Frage | Meine Empfehlung |
 |---|---|---|
 | 1 | Wohin geht die Kopie der Sicherungen außerhalb des Clusters (7.4)? | Ein S3-Dienst bei einem anderen Anbieter oder an einem anderen Standort in der EU; spätestens zu M5 |
 | 2 | Ist RustFS für den Objektspeicher in Produktion reif genug (Betrieb über mehrere Knoten, Ausfall eines Knotens)? | In M5 mit Ausfalltest prüfen; Alternativen sind Garage, SeaweedFS und Ceph. Für die Anwendung ist es dieselbe S3-Schnittstelle |
 | 3 | Unter welcher Domain läuft Nacho? | Bis dahin der Platzhalter `nacho.example` |
+| 4 | Anmeldung über Google und Microsoft: Wer legt die Anwendungen bei beiden Anbietern an, und unter welchem Konto? | Sobald es eine Umgebung mit öffentlicher Adresse gibt. Dort ist zu prüfen, was lokal nicht geht: ob der Name ankommt, ob Keycloak eine von Google als unbestätigt gemeldete Adresse trotz des Vertrauens bestätigen lässt, ob bei Microsoft der Bestätigungslink kommt und welche Konten zugelassen sind (nur Organisationen oder auch private), und die Verknüpfung mit einem bestehenden Account |

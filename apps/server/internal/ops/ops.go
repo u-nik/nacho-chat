@@ -20,11 +20,21 @@ func NewRegistry() *prometheus.Registry {
 	return registry
 }
 
-// Server answers /healthz, /readyz and /metrics. A role is ready while it reaches its database and has
-// not been told to stop. NATS is deliberately not part of readiness: without it, sending and reading go
-// on and only live delivery pauses.
-func Server(ctx context.Context, addr string, registry *prometheus.Registry, pool *pgxpool.Pool) *http.Server {
+// Route is something else a role serves on the internal port: a call that only comes from inside the
+// cluster and must not be reachable through the ingress.
+type Route struct {
+	Pattern string
+	Handler http.Handler
+}
+
+// Server answers /healthz, /readyz and /metrics, and the routes a role adds. A role is ready while it
+// reaches its database and has not been told to stop. NATS is deliberately not part of readiness: without
+// it, sending and reading go on and only live delivery pauses.
+func Server(ctx context.Context, addr string, registry *prometheus.Registry, pool *pgxpool.Pool, routes ...Route) *http.Server {
 	mux := http.NewServeMux()
+	for _, route := range routes {
+		mux.Handle(route.Pattern, route.Handler)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})

@@ -2,7 +2,7 @@ import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
 // Die Schriftrollen aus globals.css. tailwind-merge hielte `text-label` sonst für eine Farbe und striche es vor `text-muted`.
-export const TEXT_ROLES = ["display", "title", "body", "label", "caption", "code"] as const;
+export const TEXT_ROLES = ["display", "title", "heading", "body", "label", "caption", "code"] as const;
 
 const merge = extendTailwindMerge({
   extend: { classGroups: { "font-size": [{ text: [...TEXT_ROLES] }] } },

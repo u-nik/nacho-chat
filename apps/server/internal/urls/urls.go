@@ -49,6 +49,38 @@ func (p *Public) Absolute(path string) string {
 	return p.Origin() + path
 }
 
+// The routes of the web client that the server links to. They are the only places where a path of the
+// client is spelled out on the server (apps/web/src/routes).
+const (
+	invitationPrefix = "/invitations/"
+	spacePrefix      = "/s/"
+)
+
+// Invitation is the address behind which somebody accepts the invitation with this token; it goes into
+// e-mails and is what a link invitation hands out.
+func (p *Public) Invitation(token string) string {
+	return p.Absolute(invitationPrefix + url.PathEscape(token))
+}
+
+// Space is the address of a space.
+func (p *Public) Space(slug string) string {
+	return p.Absolute(spacePrefix + url.PathEscape(slug))
+}
+
+// InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
+// sign-in uses it to preset the invited address.
+func InvitationToken(target string) (string, bool) {
+	u, err := url.Parse(target)
+	if err != nil || !strings.HasPrefix(u.Path, invitationPrefix) {
+		return "", false
+	}
+	token := strings.TrimPrefix(u.Path, invitationPrefix)
+	if token == "" || strings.Contains(token, "/") {
+		return "", false
+	}
+	return token, true
+}
+
 // notPages are the paths under the public host that do not lead to a page of the web client.
 var notPages = []string{"/auth/", "/api/", "/ws/"}
 

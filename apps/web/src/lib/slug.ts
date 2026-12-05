@@ -1,0 +1,35 @@
+import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH } from "../constants/limits.ts";
+
+// Ein DNS-Name wie im Vertrag: Kleinbuchstaben, Ziffern, Bindestrich, nicht am Rand.
+const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const TRANSLITERATIONS: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", ß: "ss" };
+// Zeichen, die NFKD von ihrem Grundbuchstaben abspaltet (Akzente).
+const COMBINING_MARKS = /[̀-ͯ]/g;
+
+export function slugFromName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[äöüß]/g, (letter) => TRANSLITERATIONS[letter] ?? letter)
+    .normalize("NFKD")
+    .replace(COMBINING_MARKS, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, SLUG_MAX_LENGTH)
+    .replace(/-+$/, "");
+}
+
+export type SlugProblem = "required" | "too_short" | "too_long" | "invalid";
+
+// Reservierte und vergebene Namen kennt nur der Server.
+export function slugProblem(slug: string): SlugProblem | null {
+  if (slug === "") {
+    return "required";
+  }
+  if (slug.length < SLUG_MIN_LENGTH) {
+    return "too_short";
+  }
+  if (slug.length > SLUG_MAX_LENGTH) {
+    return "too_long";
+  }
+  return SLUG_PATTERN.test(slug) ? null : "invalid";
+}

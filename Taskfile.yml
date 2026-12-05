@@ -187,7 +187,7 @@ tasks:
     cmds:
       # Einmal mit den Werten der Produktion, einmal mit den lokalen.
       - >-
-        {{.HELM}} lint .infra --strict --set keycloak.smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
       - >-
         {{.HELM}} lint .infra --strict --values dev/values.local.yaml
 

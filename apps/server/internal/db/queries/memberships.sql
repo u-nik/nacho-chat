@@ -1,0 +1,72 @@
+-- name: GetActiveMembership :one
+select id, role
+from memberships
+where space_id = @space_id
+  and account_id = @account_id
+  and status = 'active';
+
+-- name: GetMembershipOfAccount :one
+select id, role, status
+from memberships
+where space_id = @space_id
+  and account_id = @account_id
+for update;
+
+-- name: CreateMembership :exec
+insert into memberships (space_id, id, account_id, role, status)
+values (@space_id, @id, @account_id, @role, 'active');
+
+-- name: GetMember :one
+select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email
+from memberships m
+left join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.id = @id;
+
+-- name: LockMember :one
+select id, account_id, role, status, display_name
+from memberships
+where space_id = @space_id
+  and id = @id
+for update;
+
+-- name: ListMembers :many
+-- Nach dem Namen, unter dem das Mitglied auftritt; after_name und after_id sind der letzte Eintrag der vorigen Seite.
+select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email,
+       lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
+from memberships m
+left join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.status in ('active', 'deactivated')
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > (@after_name::text, @after_id::uuid)
+order by lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id
+limit @max_rows;
+
+-- name: CountActiveOwners :one
+select count(*)
+from memberships
+where space_id = @space_id
+  and role = 'owner'
+  and status = 'active';
+
+-- name: UpdateMembership :exec
+update memberships
+set role         = @role,
+    status       = @status,
+    display_name = @display_name,
+    updated_at   = now()
+where space_id = @space_id
+  and id = @id;
+
+-- name: ListOwnerAccounts :many
+-- Die Owner eines Space mit ihrer Adresse: An sie geht, was unter gleichberechtigten Ownern auffallen muss.
+select a.id, a.email, a.name, a.locale
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.role = 'owner'
+  and m.status = 'active'
+order by a.id
+limit 100;

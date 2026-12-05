@@ -123,6 +123,21 @@ func Database(t *testing.T) *DB {
 	return result
 }
 
+// Owner connects as the role that owns the tables. Row-level security does not apply to it, so a test can
+// put rows of several spaces in place and look at what the application left behind. The application never
+// runs with this login.
+func (d *DB) Owner(t *testing.T) *pgx.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, db.DSN(d.Migrate, "nacho-test-owner"))
+	if err != nil {
+		t.Fatalf("connect as owner: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
 // NATS connects to the NATS server of the test run.
 func NATS(t *testing.T) *nats.Conn {
 	t.Helper()

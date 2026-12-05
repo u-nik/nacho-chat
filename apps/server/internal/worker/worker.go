@@ -16,7 +16,11 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
 const (
@@ -56,13 +60,43 @@ func NewInserter(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: db.JobSchema, Logger: slog.Default()})
 }
 
+// Dependencies is what the jobs of the worker role work with.
+type Dependencies struct {
+	IdentityProvider auth.IdentityProvider
+	Box              *secret.Box
+	Public           *urls.Public
+	Mail             mail.Sender
+}
+
+// periodic queues a job at a fixed interval. Several worker pods and restarts must not queue the same run
+// twice, hence the uniqueness within the interval.
+func periodic(interval time.Duration, args river.JobArgs) *river.PeriodicJob {
+	return river.NewPeriodicJob(
+		river.PeriodicInterval(interval),
+		func() (river.JobArgs, *river.InsertOpts) {
+			return args, &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByPeriod: interval}}
+		},
+		&river.PeriodicJobOpts{RunOnStart: true},
+	)
+}
+
 // NewClient builds the job client of the worker role.
-func NewClient(pool *pgxpool.Pool, idp auth.IdentityProvider, box *secret.Box) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], error) {
+	tenants := tenant.New(pool)
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(idp, box)); err != nil {
+	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.IdentityProvider, deps.Box)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants)); err != nil {
 		return nil, err
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
@@ -71,14 +105,8 @@ func NewClient(pool *pgxpool.Pool, idp auth.IdentityProvider, box *secret.Box) (
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
 		Workers: workers,
 		PeriodicJobs: []*river.PeriodicJob{
-			river.NewPeriodicJob(
-				river.PeriodicInterval(sessionCleanupInterval),
-				func() (river.JobArgs, *river.InsertOpts) {
-					// Several worker pods and restarts must not queue the same run twice.
-					return SessionCleanupArgs{}, &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByPeriod: sessionCleanupInterval}}
-				},
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
+			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
+			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
 		},
 	})
 }

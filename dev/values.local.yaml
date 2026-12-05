@@ -32,12 +32,14 @@ postgres:
 keycloak:
   replicas: 1
   exposeAdmin: true
-  smtp:
-    host: nacho-mailpit
-    port: 1025
-    from: nacho@nacho.localhost
-    starttls: false
-    auth: false
+
+# Das lokale Postfach (Mailpit) nimmt alles ohne TLS und ohne Anmeldung.
+smtp:
+  host: nacho-mailpit
+  port: 1025
+  from: nacho@nacho.localhost
+  security: none
+  auth: false
 
 objectStore:
   storage:
@@ -68,3 +70,4 @@ devSecrets:
   objectStore:
     accessKey: nacho-dev
     secretKey: nacho-dev-object-store
+  captchaHmacKey: nacho-dev-captcha-hmac-key-nacho-dev-captcha

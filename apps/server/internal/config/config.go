@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/url"
 	"os"
 	"strconv"
@@ -54,11 +55,27 @@ type Realtime struct {
 	NATSURL   string
 }
 
+// Mail is the server the application hands its e-mails to, and who they come from.
+type Mail struct {
+	Host string
+	Port uint16
+	// Security is starttls, tls or none.
+	Security string
+	// User and Password are both empty for a server that takes mail without sign-in.
+	User     string
+	Password string
+	From     string
+	FromName string
+}
+
 // Worker ends sessions at Keycloak, so it needs the client and the keys that open stored refresh tokens.
+// It also sends the e-mails of the application; their links start at the public address.
 type Worker struct {
 	Common
+	PublicURL  *url.URL
 	OIDC       IdentityProvider
 	SecretKeys [][]byte
+	Mail       Mail
 }
 
 type Migrate struct {
@@ -198,6 +215,42 @@ func (r *reader) secretKeys() [][]byte {
 	return keys
 }
 
+func (r *reader) mail() Mail {
+	cfg := Mail{
+		Host:     r.required("NACHO_SMTP_HOST"),
+		Security: r.optional("NACHO_SMTP_SECURITY", "starttls"),
+		User:     r.optional("NACHO_SMTP_USER", ""),
+		Password: r.optional("NACHO_SMTP_PASSWORD", ""),
+		From:     r.required("NACHO_MAIL_FROM"),
+		FromName: r.optional("NACHO_MAIL_FROM_NAME", "Nacho"),
+	}
+	port, err := strconv.ParseUint(r.optional("NACHO_SMTP_PORT", "587"), 10, 16)
+	if err != nil || port == 0 {
+		r.fail("NACHO_SMTP_PORT", "expected a port number")
+	}
+	cfg.Port = uint16(port)
+	switch cfg.Security {
+	case "starttls", "tls", "none":
+	default:
+		r.fail("NACHO_SMTP_SECURITY", "expected starttls, tls or none")
+	}
+	if (cfg.User == "") != (cfg.Password == "") {
+		r.fail("NACHO_SMTP_USER", "set together with NACHO_SMTP_PASSWORD or not at all")
+	}
+	if cfg.User != "" && cfg.Security == "none" {
+		r.fail("NACHO_SMTP_SECURITY", "a password is never sent over a connection without TLS")
+	}
+	if cfg.From != "" {
+		if parsed, err := mail.ParseAddress(cfg.From); err != nil || parsed.Address != cfg.From {
+			r.fail("NACHO_MAIL_FROM", "expected a bare e-mail address")
+		}
+	}
+	if strings.ContainsAny(cfg.FromName, "\r\n") {
+		r.fail("NACHO_MAIL_FROM_NAME", "expected a single line")
+	}
+	return cfg
+}
+
 func LoadAPI() (API, error) {
 	r := newReader()
 	cfg := API{
@@ -225,7 +278,13 @@ func LoadRealtime() (Realtime, error) {
 
 func LoadWorker() (Worker, error) {
 	r := newReader()
-	cfg := Worker{Common: r.common(), OIDC: r.identityProvider(), SecretKeys: r.secretKeys()}
+	cfg := Worker{
+		Common:     r.common(),
+		PublicURL:  r.publicURL(),
+		OIDC:       r.identityProvider(),
+		SecretKeys: r.secretKeys(),
+		Mail:       r.mail(),
+	}
 	return cfg, r.err()
 }
 
