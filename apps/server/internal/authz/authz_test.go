@@ -85,6 +85,58 @@ func TestAdminsManageEverybodyButOwners(t *testing.T) {
 	}
 }
 
+// Nobody deactivates or reactivates themselves; everybody else is managed by the rule above.
+func TestNobodySetsTheirOwnStatus(t *testing.T) {
+	roles := []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember}
+	for _, role := range roles {
+		actor := member(role)
+		if actor.CanSetStatus(actor.ID, role) {
+			t.Errorf("%s may set their own status", role)
+		}
+		for _, target := range roles {
+			if got, want := actor.CanSetStatus(uuid.New(), target), actor.CanManage(target); got != want {
+				t.Errorf("%s sets the status of another %s: allowed = %t, want %t", role, target, got, want)
+			}
+		}
+	}
+}
+
+// Everybody may leave; removing somebody else takes the right to manage them.
+func TestEverybodyLeavesAndManagersRemove(t *testing.T) {
+	roles := []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember}
+	for _, role := range roles {
+		actor := member(role)
+		if !actor.CanRemove(actor.ID, role) {
+			t.Errorf("%s may not leave", role)
+		}
+		for _, target := range roles {
+			if got, want := actor.CanRemove(uuid.New(), target), actor.CanManage(target); got != want {
+				t.Errorf("%s removes another %s: allowed = %t, want %t", role, target, got, want)
+			}
+		}
+	}
+}
+
+func TestTheNameInASpaceIsOnesOwn(t *testing.T) {
+	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember} {
+		actor := member(role)
+		if !actor.CanRename(actor.ID) {
+			t.Errorf("%s may not choose their own name", role)
+		}
+		if actor.CanRename(uuid.New()) {
+			t.Errorf("%s may name somebody else", role)
+		}
+	}
+}
+
+func TestADeletedSpaceIsLeftToItsOwners(t *testing.T) {
+	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: false, authz.RoleMember: false, "guest": false} {
+		if got := member(role).SeesDeletedSpace(); got != want {
+			t.Errorf("%q sees a deleted space: %t, want %t", role, got, want)
+		}
+	}
+}
+
 func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
 	other := uuid.New()
 	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false} {

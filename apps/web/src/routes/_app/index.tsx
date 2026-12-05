@@ -40,7 +40,7 @@ function Start() {
     return <Navigate to="/s/$slug" params={{ slug: target.slug }} replace />;
   }
   return (
-    <CenteredPage title={messages.start.title(account.name)} testId="start">
+    <CenteredPage title={messages.start.title(account.name)} windowTitle={messages.start.pageTitle} testId="start">
       <p className="text-muted">{messages.start.text}</p>
       <div>
         <Button onClick={() => setCreating(true)} data-testid="start-create-space">

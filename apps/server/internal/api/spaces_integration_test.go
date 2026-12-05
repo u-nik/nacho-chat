@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"slices"
@@ -13,11 +14,32 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 )
 
+// spaces returns all spaces of who, page by page as a client collects them.
 func (a *app) spaces(t *testing.T, who *person) []openapi.Space {
 	t.Helper()
-	return into[openapi.SpaceList](t, a.call(t, who, http.MethodGet, "/api/v1/spaces", nil), http.StatusOK).Items
+	return a.spacesInPagesOf(t, who, page.DefaultLimit)
+}
+
+func (a *app) spacesInPagesOf(t *testing.T, who *person, size int) []openapi.Space {
+	t.Helper()
+	var all []openapi.Space
+	path := fmt.Sprintf("/api/v1/spaces?limit=%d", size)
+	for range 100 {
+		list := into[openapi.SpaceList](t, a.call(t, who, http.MethodGet, path, nil), http.StatusOK)
+		if len(list.Items) > size {
+			t.Fatalf("a page of %d holds %d spaces", size, len(list.Items))
+		}
+		all = append(all, list.Items...)
+		if list.NextCursor == nil {
+			return all
+		}
+		path = fmt.Sprintf("/api/v1/spaces?limit=%d&cursor=%s", size, *list.NextCursor)
+	}
+	t.Fatal("the list of spaces does not end")
+	return nil
 }
 
 func slugs(spaces []openapi.Space) []string {
@@ -133,7 +155,7 @@ func TestSpaceLimits(t *testing.T) {
 	}
 	// Leaving or deleting does not give the day's allowance back: the limit is about creating.
 	first := a.spaces(t, ada)[0]
-	if got := a.call(t, ada, http.MethodPut, spacePath(first, "/deletion"), object{"slug": first.Slug}); got.status != http.StatusOK {
+	if got := a.call(t, ada, http.MethodPut, spacePath(first, "/deletion"), object{"slug": first.Slug}); got.status != http.StatusCreated {
 		t.Fatalf("delete space: status %d, body %q", got.status, got.body)
 	}
 	if got := a.call(t, ada, http.MethodPost, "/api/v1/spaces", object{"name": "One more", "slug": "space-5"}); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
@@ -161,6 +183,152 @@ func TestSpaceLimits(t *testing.T) {
 	}
 	if n := len(a.spaces(t, eve)); n != 50 {
 		t.Errorf("eve is in %d spaces, want the 50 she had", n)
+	}
+	// A space that is deleted is gone for its members and cannot be left any more; it does not hold a place.
+	a.sql(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where slug = 'seeded-0'")
+	if got := a.call(t, eve, http.MethodPut, "/api/v1/invitations/"+token+"/acceptance", nil); got.status != http.StatusCreated {
+		t.Errorf("joining after one of the 50 spaces was deleted: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, eve, http.MethodPost, "/api/v1/spaces", object{"name": "Too many", "slug": "too-many"}); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("space number 51 after joining: status %d, body %q", got.status, got.body)
+	}
+
+	// Bringing a deleted space back is one more space for whoever does it: no way around the limit leads
+	// through deleting a space, filling its place and restoring it.
+	a.sql(t, "update memberships set role = 'owner' where account_id = $1 and space_id = (select id from spaces where slug = 'seeded-0')", eve.id)
+	var deleted openapi.Space
+	for _, space := range a.spaces(t, eve) {
+		if space.Slug == "seeded-0" {
+			deleted = space
+		}
+	}
+	if deleted.Deletion == nil {
+		t.Fatalf("eve does not see the deleted space she owns among %v", slugs(a.spaces(t, eve)))
+	}
+	if got := a.call(t, eve, http.MethodDelete, spacePath(deleted, "/deletion"), nil); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("restoring space number 51: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from spaces where slug = 'seeded-0' and deleted_at is not null"); n != 1 {
+		t.Error("the space was restored although the request was refused")
+	}
+	a.sql(t, "update memberships set status = 'removed' where account_id = $1 and space_id = (select id from spaces where slug = 'seeded-1')", eve.id)
+	if got := a.call(t, eve, http.MethodDelete, spacePath(deleted, "/deletion"), nil); got.status != http.StatusNoContent {
+		t.Errorf("restoring with a place free: status %d, body %q", got.status, got.body)
+	}
+}
+
+// The limit of an account keeps the list of its spaces short but does not bound it: deleted spaces do not
+// count, and others can reactivate the account elsewhere. So the list comes in pages like every other,
+// and no space is out of reach because the list ended before it.
+func TestSpacesAreListedInPagesLivingOnesFirst(t *testing.T) {
+	a := newApp(t)
+	ada, eve := a.person(t, "ada"), a.person(t, "eve")
+	seed := func(slug, name, role string, deleted bool) {
+		t.Helper()
+		id := uuid.New()
+		a.sql(t, "insert into spaces (id, slug, name) values ($1, $2, $3)", id, slug, name)
+		if deleted {
+			a.sql(t, "update spaces set deleted_at = now() - interval '1 hour', purge_at = now() + interval '29 days' where id = $1", id)
+		}
+		a.sql(t, "insert into memberships (space_id, id, account_id, role, status) values ($1, $2, $3, $4, 'active')", id, uuid.New(), ada.id, role)
+	}
+	// By name alone the deleted ones would come first. Upper and lower case do not decide, and two spaces
+	// of the same name both appear.
+	seed("gone-b", "A gone b", "owner", true)
+	seed("gone-a", "a gone a", "owner", true)
+	seed("gone-foreign", "A gone, not mine to restore", "admin", true)
+	seed("zeta", "zeta", "member", false)
+	seed("beta", "Beta", "owner", false)
+	seed("alpha", "alpha", "member", false)
+	seed("twin-1", "Twin", "member", false)
+	seed("twin-2", "twin", "member", false)
+	a.space(t, eve, "eves")
+
+	want := []string{"alpha", "beta", "twin", "twin", "zeta", "gone-a", "gone-b"}
+	for _, size := range []int{1, 2, 3, page.MaxLimit} {
+		got := slugs(a.spacesInPagesOf(t, ada, size))
+		// The twins sort by their id, which the test does not know.
+		for i, slug := range got {
+			got[i] = strings.TrimRight(slug, "-12")
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("spaces in pages of %d = %v, want %v", size, got, want)
+		}
+	}
+	twins := map[string]bool{}
+	for _, space := range a.spacesInPagesOf(t, ada, 1) {
+		if strings.HasPrefix(space.Slug, "twin-") {
+			twins[space.Slug] = true
+		}
+	}
+	if len(twins) != 2 {
+		t.Errorf("spaces of the same name in pages of one = %v, want both", twins)
+	}
+	whole := into[openapi.SpaceList](t, a.call(t, ada, http.MethodGet, "/api/v1/spaces", nil), http.StatusOK)
+	if len(whole.Items) != len(want) || whole.NextCursor != nil {
+		t.Errorf("list without a limit: %d spaces, next cursor %v", len(whole.Items), whole.NextCursor)
+	}
+
+	nul := base64.RawURLEncoding.EncodeToString([]byte(`{"d":false,"n":"a\u0000b","i":"00000000-0000-0000-0000-000000000000"}`))
+	// Well-formed, but longer than any cursor the list hands out.
+	long := base64.RawURLEncoding.EncodeToString([]byte(`{"d":false,"n":"` + strings.Repeat("a", page.MaxCursorLength) + `","i":"00000000-0000-0000-0000-000000000000"}`))
+	for name, attempt := range map[string]struct{ query, field string }{
+		"limit of zero":             {"limit=0", "limit: invalid"},
+		"limit above the maximum":   {"limit=101", "limit: invalid"},
+		"cursor nobody handed out":  {"cursor=AAAA", "cursor: invalid"},
+		"cursor that is not base64": {"cursor=%25%25", "cursor: invalid"},
+		"cursor with a zero byte":   {"cursor=" + nul, "cursor: invalid"},
+		"cursor that is too long":   {"cursor=" + long, "cursor: invalid"},
+	} {
+		got := a.call(t, ada, http.MethodGet, "/api/v1/spaces?"+attempt.query, nil)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{attempt.field}) {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+}
+
+// Members of a space are shown by name. An account without one, as Keycloak hands it over when the person
+// registered with an address only, neither creates a space nor joins one.
+func TestSpacesAreForPeopleWithAName(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	nameless := &person{email: "new@example.com", client: a.browser(t)}
+	a.signIn(t, nameless.client, "kc-new", nameless.email)
+	invitation := a.invite(t, ada, acme, nameless.email)
+	_, token := a.link(t, ada, acme, nil)
+
+	attempts := map[string]func() answer{
+		"create a space": func() answer {
+			return a.call(t, nameless, http.MethodPost, "/api/v1/spaces", object{"name": "Mine", "slug": "mine"})
+		},
+		"accept a link": func() answer { return a.call(t, nameless, http.MethodPut, acceptance(token), nil) },
+		"accept an invitation to the account": func() answer {
+			return a.call(t, nameless, http.MethodPut, "/api/v1/account/invitations/"+invitation.Id.String()+"/acceptance", nil)
+		},
+	}
+	for name, attempt := range attempts {
+		if got := attempt(); !got.failed(t, http.StatusConflict, "name_required") {
+			t.Errorf("%s without a name: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	if n := a.count(t, "select (select count(*) from spaces) + (select count(*) from memberships)"); n != 2 {
+		t.Errorf("%d spaces and memberships after the refused attempts, want acme and its owner", n)
+	}
+	// Looking is allowed: the invitation is shown, so the person knows what the name is asked for.
+	if got := a.call(t, nameless, http.MethodGet, "/api/v1/invitations/"+token, nil); got.status != http.StatusOK {
+		t.Errorf("preview without a name: status %d, body %q", got.status, got.body)
+	}
+
+	account, _ := a.account(t, nameless)
+	if got := a.call(t, nameless, http.MethodPatch, "/api/v1/account", object{"name": "Nia"}, ifMatch(account.Etag)); got.status != http.StatusOK {
+		t.Fatalf("choose a name: status %d, body %q", got.status, got.body)
+	}
+	if got := attempts["create a space"](); got.status != http.StatusCreated {
+		t.Errorf("create a space with a name: status %d, body %q", got.status, got.body)
+	}
+	if got := attempts["accept an invitation to the account"](); got.status != http.StatusCreated {
+		t.Errorf("accept with a name: status %d, body %q", got.status, got.body)
 	}
 }
 
@@ -263,11 +431,15 @@ func TestDeletedSpaceIsGoneForMembersAndCanBeRestoredByOwners(t *testing.T) {
 	}
 
 	before := time.Now()
-	deleted := into[openapi.SpaceDeletion](t, a.call(t, ada, http.MethodPut, deletion, object{"slug": "acme"}), http.StatusOK)
+	first := a.call(t, ada, http.MethodPut, deletion, object{"slug": "acme"})
+	deleted := into[openapi.SpaceDeletion](t, first, http.StatusCreated)
+	if got := first.header.Get("Location"); got != deletion {
+		t.Errorf("Location of the new deletion = %q, want %q", got, deletion)
+	}
 	if grace := deleted.PurgeAt.Sub(deleted.DeletedAt); grace != 30*24*time.Hour || deleted.DeletedAt.Before(before.Add(-time.Minute)) {
 		t.Errorf("deletion = %+v, want 30 days until the space is removed", deleted)
 	}
-	// Deleting again changes nothing, whoever of the owners does it.
+	// Deleting again changes nothing, whoever of the owners does it, and says so: nothing was created.
 	if again := into[openapi.SpaceDeletion](t, a.call(t, bob, http.MethodPut, deletion, object{"slug": "acme"}), http.StatusOK); !again.DeletedAt.Equal(deleted.DeletedAt) || !again.PurgeAt.Equal(deleted.PurgeAt) {
 		t.Errorf("second deletion = %+v, want the first %+v", again, deleted)
 	}
@@ -347,7 +519,7 @@ func TestDeletedSpaceIsRemovedForGoodAfterTheGracePeriod(t *testing.T) {
 	recent := a.space(t, ada, "recent")
 	a.link(t, ada, acme, nil)
 	for _, space := range []openapi.Space{acme, recent} {
-		if got := a.call(t, ada, http.MethodPut, spacePath(space, "/deletion"), object{"slug": space.Slug}); got.status != http.StatusOK {
+		if got := a.call(t, ada, http.MethodPut, spacePath(space, "/deletion"), object{"slug": space.Slug}); got.status != http.StatusCreated {
 			t.Fatalf("delete %s: status %d, body %q", space.Slug, got.status, got.body)
 		}
 	}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { initials, isSingleEmoji } from "../../src/lib/text.ts";
+import { initials, trimSpace } from "../../src/lib/text.ts";
 
 test("Initialen: erster und letzter Name, groß geschrieben", () => {
   assert.equal(initials("ada lovelace"), "AL");
@@ -20,14 +20,15 @@ test("ohne Buchstaben gibt es keine Initialen", () => {
   assert.equal(initials("🎉 !!"), "");
 });
 
-test("ein einzelnes Emoji wird erkannt, auch ein zusammengesetztes", () => {
-  for (const value of ["🎉", "👩‍💻", "🇩🇪", "👍🏽", "1️⃣", "❤️"]) {
-    assert.equal(isSingleEmoji(value), true, value);
-  }
+test("Leerraum am Rand fällt weg wie auf dem Server, im Text bleibt er", () => {
+  assert.equal(trimSpace("  Ada  Lovelace \t\r\n"), "Ada  Lovelace");
+  assert.equal(trimSpace("  Ada　 "), "Ada");
+  assert.equal(trimSpace("   "), "");
+  assert.equal(trimSpace(""), "");
 });
 
-test("Text, mehrere Zeichen und Leeres sind kein einzelnes Emoji", () => {
-  for (const value of ["", "a", "ab", "🎉🎉", "🎉 ", "7", "a🎉"]) {
-    assert.equal(isSingleEmoji(value), false, JSON.stringify(value));
-  }
+test("am Rand zählt als Leerraum, was der Server dafür hält: U+0085 ja, U+FEFF und U+200B nein", () => {
+  assert.equal(trimSpace("\u0085Ada\u0085"), "Ada");
+  assert.equal(trimSpace("﻿Ada"), "﻿Ada");
+  assert.equal(trimSpace("Ada​"), "Ada​");
 });

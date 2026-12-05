@@ -3,9 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
+import { removeListItem, replaceListItem } from "@/lib/lists";
 import { memberLabel } from "@/lib/members";
+import { isDemotion } from "@/lib/permissions";
 import { memberQueries } from "@/lib/queries/members";
 import { spaceQueries } from "@/lib/queries/spaces";
+import { withoutSpace, withSpaceChange } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Member, Role, Space } from "@/types";
 
@@ -14,7 +17,7 @@ export interface MemberActionHandlers {
   setStatus: (member: Member, status: "active" | "deactivated") => void;
   remove: (member: Member) => void;
   leave: (member: Member) => void;
-  // Solange eine Aktion läuft und die Liste neu lädt, sind alle Zeilen gesperrt.
+  // Solange eine Aktion läuft, sind alle Zeilen gesperrt.
   busy: boolean;
 }
 
@@ -29,59 +32,90 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   const target = (member: Member) => ({ params: { path: { spaceId: space.id, memberId: member.id } } });
   const nameOf = (member: Member) => memberLabel(member, texts.deletedAccount);
 
-  // Eine Änderung am eigenen Eintrag ändert auch die Rolle in der Liste der Spaces und damit, was die Oberfläche anbietet.
-  const reload = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: memberQueries.list(space.id).queryKey }),
-      queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey }),
-    ]);
+  const membersKey = memberQueries.list(space.id).queryKey;
+  const spacesKey = spaceQueries.list().queryKey;
+
+  // Gleicht ab, was eine Antwort nicht trägt (etwa Adressen, die nur Admins sehen), und zeigt nach einem Fehler den Stand des Servers.
+  const reload = () => {
+    void queryClient.invalidateQueries({ queryKey: membersKey });
+    void queryClient.invalidateQueries({ queryKey: spacesKey });
+  };
+
+  // Die Antwort ist der neue Stand der Zeile; am eigenen Eintrag ändert sie auch die Rolle in der Liste der Spaces.
+  const adopt = (member: Member) => {
+    queryClient.setQueryData(membersKey, (list) => replaceListItem(list, member));
+    if (member.id === space.membership.memberId) {
+      queryClient.setQueryData(spacesKey, (list) =>
+        withSpaceChange(list, space.id, (entry) => ({
+          ...entry,
+          membership: { ...entry.membership, role: member.role },
+        })),
+      );
+    }
+    reload();
+  };
 
   const role = $api.useMutation("patch", MEMBER_PATH, {
     meta: { errorToast: texts.roleFailed },
-    onSuccess: async (member) => {
-      await reload();
+    onSuccess: (member) => {
+      adopt(member);
       toast.success(texts.roleChanged(nameOf(member), messages.roles[member.role]), { testId: "toast-role-changed" });
     },
+    onError: reload,
   });
 
   const status = $api.useMutation("patch", MEMBER_PATH, {
     meta: { errorToast: texts.statusFailed },
-    onSuccess: async (member) => {
-      await reload();
+    onSuccess: (member) => {
+      adopt(member);
       const text = member.status === "active" ? texts.activated : texts.deactivated;
       toast.success(text(nameOf(member)), { testId: "toast-status-changed" });
     },
+    onError: reload,
   });
 
   const removal = $api.useMutation("delete", MEMBER_PATH, {
     meta: { errorToast: texts.removeFailed },
-    onSuccess: async () => {
-      await reload();
+    onSuccess: (_nothing, variables) => {
+      queryClient.setQueryData(membersKey, (list) => removeListItem(list, variables.params.path.memberId));
+      reload();
       toast.success(texts.removed, { testId: "toast-member-removed" });
     },
+    onError: reload,
   });
 
   const departure = $api.useMutation("delete", MEMBER_PATH, {
     meta: { errorToast: texts.leaveFailed },
     onSuccess: async () => {
-      const listKey = spaceQueries.list().queryKey;
       // Erst aus der Liste, dann zur Startseite: Sie entscheidet anhand der Liste, wohin es geht.
-      queryClient.setQueryData(listKey, (list) =>
-        list === undefined ? list : { ...list, items: list.items.filter((entry) => entry.id !== space.id) },
-      );
+      queryClient.setQueryData(spacesKey, (list) => withoutSpace(list, space.id));
       await navigate({ to: "/" });
       toast.success(texts.left(space.name), { testId: "toast-space-left" });
-      await queryClient.invalidateQueries({ queryKey: listKey });
+      void queryClient.invalidateQueries({ queryKey: spacesKey });
     },
+    onError: reload,
   });
 
   const busy = role.isPending || status.isPending || removal.isPending || departure.isPending || departure.isSuccess;
 
   return {
-    changeRole: (member, next) => {
-      if (!busy && next !== member.role) {
-        role.mutate({ ...target(member), body: { role: next } });
+    changeRole: async (member, next) => {
+      if (busy || next === member.role) {
+        return;
       }
+      // Wer sich selbst herabstuft, kann das nicht selbst zurücknehmen.
+      if (member.id === space.membership.memberId && isDemotion(member.role, next)) {
+        const confirmed = await alert({
+          title: texts.confirmDemote.title(messages.roles[next]),
+          description: texts.confirmDemote.text,
+          confirm: texts.confirmDemote.confirm,
+          tone: "danger",
+        });
+        if (!confirmed) {
+          return;
+        }
+      }
+      role.mutate({ ...target(member), body: { role: next } });
     },
     setStatus: (member, next) => {
       if (!busy) {

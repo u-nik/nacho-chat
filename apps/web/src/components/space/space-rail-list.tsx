@@ -24,6 +24,7 @@ export function SpaceRailList() {
               className="group relative flex rounded-control"
               data-testid="space-rail-item"
               data-slug={space.slug}
+              data-icon={space.icon}
               data-deleted={deleted}
             >
               <span

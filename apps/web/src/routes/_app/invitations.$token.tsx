@@ -5,6 +5,7 @@ import { InvitationProblem, type InvitationProblemKind } from "@/components/invi
 import { useAcceptInvitation } from "@/components/invitations/use-accept-invitation";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { ErrorView } from "@/components/layout/error-view";
 import { PendingView } from "@/components/layout/pending-view";
 import { SpaceIcon } from "@/components/space/space-icon";
 import { Button } from "@/components/ui/button";
@@ -68,14 +69,10 @@ function InvitationPreview({ token }: { token: string }) {
   if (failure !== null) {
     const problem = PROBLEMS[errorCode(failure)];
     if (problem !== undefined) {
-      return <InvitationProblem kind={problem} />;
+      return <InvitationProblem kind={problem} error={failure} />;
     }
     if (preview.data === undefined) {
-      return (
-        <main className="flex min-w-0 flex-1">
-          <ErrorPanel error={failure} onRetry={() => void preview.refetch()} />
-        </main>
-      );
+      return <ErrorView error={failure} onRetry={() => void preview.refetch()} />;
     }
   }
   if (preview.data === undefined) {

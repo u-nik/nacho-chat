@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { alert, alertStore, settleAlert } from "../../src/lib/alertdialog.ts";
+import { alert, alertStore, cancelAlerts, settleAlert } from "../../src/lib/alertdialog.ts";
 
 const OPTIONS = { title: "Titel", description: "Text", confirm: "Ja" };
 
@@ -38,4 +38,13 @@ test("eine zweite Antwort auf dieselbe Rückfrage ändert nichts", async () => {
   settleAlert(id, true);
   assert.equal(await answer, false);
   assert.deepEqual(alertStore.getState().requests, []);
+});
+
+test("kann der Dialog nicht gezeichnet werden, gelten alle offenen Rückfragen als abgebrochen", async () => {
+  const first = alert({ ...OPTIONS, title: "Erste" });
+  const second = alert({ ...OPTIONS, title: "Zweite" });
+  cancelAlerts();
+  assert.deepEqual(await Promise.all([first, second]), [false, false]);
+  assert.deepEqual(alertStore.getState().requests, []);
+  cancelAlerts();
 });

@@ -17,6 +17,7 @@
   --foreground: light-dark(oklch(0.24 0.02 60), oklch(0.95 0.008 85));
   --muted: light-dark(oklch(0.48 0.02 65), oklch(0.72 0.012 80));
   --border: light-dark(oklch(0.89 0.012 85), oklch(0.34 0.012 75));
+  --control: light-dark(oklch(0.62 0.015 85), oklch(0.56 0.012 75));
   --accent: light-dark(oklch(0.8 0.155 78), oklch(0.82 0.15 80));
   --accent-hover: light-dark(oklch(0.75 0.16 75), oklch(0.87 0.14 82));
   --accent-foreground: light-dark(oklch(0.25 0.05 65), oklch(0.22 0.04 65));
@@ -46,6 +47,7 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-border: var(--border);
+  --color-control: var(--control);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-foreground: var(--accent-foreground);

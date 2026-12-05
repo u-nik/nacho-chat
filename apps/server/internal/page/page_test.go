@@ -2,6 +2,7 @@ package page_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,11 +65,40 @@ func TestNoCursorKeepsTheStart(t *testing.T) {
 }
 
 func TestAForeignCursorIsRefused(t *testing.T) {
-	for _, cursor := range []string{"not base64!", "bm90IGpzb24", "WzEsMl0"} {
+	// The last one would be a cursor, were it not longer than any the server hands out.
+	long, err := page.Encode(position{Name: strings.Repeat("a", page.MaxCursorLength)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cursor := range []string{"not base64!", "bm90IGpzb24", "WzEsMl0", *long} {
 		var got position
 		if field := invalidField(t, page.Decode(&cursor, &got)); field != "cursor" {
 			t.Errorf("Decode(%q) blames %q", cursor, field)
 		}
+	}
+}
+
+// The limit is the one of the description, which counts it in: a cursor of exactly that length is read.
+func TestTheLongestCursorIsStillRead(t *testing.T) {
+	// Four characters of cursor for three of JSON, eight of which stand around the name.
+	name := strings.Repeat("a", page.MaxCursorLength/4*3-8)
+	cursor, err := page.Encode(struct {
+		Name string `json:"n"`
+	}{name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*cursor) != page.MaxCursorLength {
+		t.Fatalf("the cursor has %d characters, the test needs one of %d", len(*cursor), page.MaxCursorLength)
+	}
+	var got position
+	if err := page.Decode(cursor, &got); err != nil || got.Name != name {
+		t.Errorf("a cursor of %d characters: %v", len(*cursor), err)
+	}
+	// One more character, and base64 no longer gets a look at it.
+	longer := *cursor + "A"
+	if field := invalidField(t, page.Decode(&longer, &got)); field != "cursor" {
+		t.Errorf("a cursor of %d characters blames %q", len(longer), field)
 	}
 }
 

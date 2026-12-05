@@ -11,19 +11,27 @@ ENV KC_DB=postgres \
 COPY themes/ /opt/keycloak/themes/
 
 # Captcha der Registrierung: ALTCHA, selbst gehostet (docs/spezifikation.md 5.3). Die Erweiterung für
-# Keycloak und das Widget sind die einzigen fremden Bausteine im Image. Beide stehen mit Version und
-# Prüfsumme fest; ein anderer Inhalt unter derselben Adresse bricht den Build. Vor einer neuen Version den
-# Quelltext der Erweiterung lesen (eine Klasse) und das JAR mit ihm vergleichen, siehe Spezifikation.
+# Keycloak und das Widget sind die einzigen fremden Bausteine im Image. Beide liegen mit ihrer Lizenz unter
+# vendor/ (vendor/README.md), damit der Build an keinem fremden Server hängt. Version und Prüfsumme stehen
+# hier: Der Build bricht, wenn eine Datei nicht die veröffentlichte ist.
 #   keycloak-altcha 2.0.0  https://git.lacontrevoie.fr/lacontrevoie/keycloak-altcha (MIT)
 #   altcha 3.0.11          https://github.com/altcha-org/altcha (MIT)
-ADD --chown=1000:0 --chmod=0644 \
-    --checksum=sha256:78ccf6b9927b8100c5dcd1f1defd35eb86adf59a518652db5e11ca30fc70d559 \
-    https://git.lacontrevoie.fr/lacontrevoie/keycloak-altcha/releases/download/2.0.0/keycloak-altcha-jar-with-dependencies.jar \
-    /opt/keycloak/providers/keycloak-altcha.jar
-ADD --chown=1000:0 --chmod=0644 \
-    --checksum=sha256:8c9f48071aed102577302e6c079bbdd59567a03175603e877ff5a53091b0c761 \
-    https://cdn.jsdelivr.net/npm/altcha@3.0.11/dist/main/altcha.min.js \
-    /opt/keycloak/themes/nacho/login/resources/js/altcha.min.js
+ARG ALTCHA_EXTENSION=keycloak-altcha-2.0.0.jar
+ARG ALTCHA_EXTENSION_SHA256=78ccf6b9927b8100c5dcd1f1defd35eb86adf59a518652db5e11ca30fc70d559
+ARG ALTCHA_WIDGET=altcha-3.0.11.min.js
+ARG ALTCHA_WIDGET_SHA256=8c9f48071aed102577302e6c079bbdd59567a03175603e877ff5a53091b0c761
+COPY --chown=1000:0 --chmod=0644 vendor/${ALTCHA_EXTENSION} /opt/keycloak/providers/keycloak-altcha.jar
+COPY --chown=1000:0 --chmod=0644 vendor/${ALTCHA_WIDGET} /opt/keycloak/themes/nacho/login/resources/js/altcha.min.js
+RUN echo "${ALTCHA_EXTENSION_SHA256}  /opt/keycloak/providers/keycloak-altcha.jar" | sha256sum -c - \
+    && echo "${ALTCHA_WIDGET_SHA256}  /opt/keycloak/themes/nacho/login/resources/js/altcha.min.js" | sha256sum -c -
+
+# Das Theme bringt eine eigene register.ftl mit: die Vorlage von Keycloak, ergänzt um das Captcha. Die Kopie
+# stammt aus genau diesem JAR. Mit einer neuen Keycloak-Version ändert es sich, und der Build bricht hier, bis
+# jemand die neue Vorlage mit der Kopie verglichen und die Prüfsumme nachgezogen hat (vendor/README.md).
+ARG KEYCLOAK_THEMES_JAR=org.keycloak.keycloak-themes-26.8.2.jar
+ARG KEYCLOAK_THEMES_SHA256=aac68019d43417fbc23d822e440b470bdcf90565db6c7adfd44cba79bdb0dbe9
+RUN echo "${KEYCLOAK_THEMES_SHA256}  /opt/keycloak/lib/lib/main/${KEYCLOAK_THEMES_JAR}" | sha256sum -c -
+
 RUN /opt/keycloak/bin/kc.sh build
 
 FROM ${KEYCLOAK_IMAGE}

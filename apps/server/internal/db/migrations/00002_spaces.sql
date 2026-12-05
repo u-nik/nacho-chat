@@ -147,6 +147,9 @@ create policy invitations_insert on invitations for insert
 create policy invitations_update on invitations for update
     using (space_id = nacho_space()) with check (space_id = nacho_space());
 
+-- Die dritte Bedingung ist bewusst nur die zweite Linie. Ob eine Einladung noch gilt, entscheidet die
+-- Anwendung, die auch abgeschaltete Links und gelöschte Spaces kennt. Die Regel hier ist gröber und reicht nie
+-- weiter: Sie zeigt den Space über keine Einladung, die abgelaufen, verbraucht oder zurückgezogen ist.
 create policy spaces_select on spaces for select
     using (id = nacho_space()
         or exists (select 1 from memberships m
@@ -158,16 +161,18 @@ create policy spaces_insert on spaces for insert
     with check (id = nacho_space());
 create policy spaces_update on spaces for update
     using (id = nacho_space()) with check (id = nacho_space());
+-- Endgültig entfernen lässt sich nur, was gelöscht ist und dessen Frist abgelaufen ist.
 create policy spaces_delete on spaces for delete
-    using (id = nacho_space());
+    using (id = nacho_space() and purge_at <= now());
 
 create policy audit_events_select on audit_events for select
     using (space_id = nacho_space());
 create policy audit_events_insert on audit_events for insert
     with check (space_id = nacho_space());
 
--- Drei Fragen über alle Spaces hinweg, die keine Regel oben beantwortet. Die Funktionen laufen mit den
--- Rechten ihres Eigentümers und geben nur IDs und Zahlen heraus.
+-- Drei Aufgaben über alle Spaces hinweg, die keine Regel oben erlaubt. Die Funktionen laufen mit den Rechten
+-- ihres Eigentümers und geben nur IDs und Zahlen heraus. Nach einem fremden Account lässt sich über sie nicht
+-- fragen.
 
 -- Spaces, deren Wiederherstellungsfrist abgelaufen ist; worker löscht sie danach einzeln.
 -- +goose StatementBegin
@@ -177,31 +182,47 @@ create function nacho_spaces_due_for_purge(max_rows integer) returns setof uuid
     as $$ select id from spaces where purge_at <= now() order by purge_at limit max_rows $$;
 -- +goose StatementEnd
 
--- Wie viele Spaces ein Account seit einem Zeitpunkt angelegt hat, auch gelöschte und solche, die er verlassen
--- hat: die Grundlage der Grenze je Tag.
+-- Wie viele Spaces der Account der Transaktion seit einem Zeitpunkt angelegt hat, auch gelöschte und solche,
+-- die er verlassen hat: die Grundlage der Grenze je Tag. Die Regeln oben zeigen ihm diese Spaces nicht mehr.
 -- +goose StatementBegin
-create function nacho_spaces_created_since(account uuid, since timestamptz) returns integer
+create function nacho_spaces_created_since(since timestamptz) returns integer
     language sql stable security definer
     set search_path = public, pg_temp
-    as $$ select count(*)::integer from spaces where created_by = account and created_at > since $$;
+    as $$ select count(*)::integer from spaces where created_by = nacho_account() and created_at > since $$;
 -- +goose StatementEnd
 
--- In wie vielen Spaces ein Account aktives Mitglied ist: die Grundlage der Höchstzahl je Account. Gefragt wird
--- auch aus einem fremden Space heraus, wenn dort jemand reaktiviert wird; die Regeln oben zeigen dann nur die
--- Mitgliedschaft in diesem einen Space.
+-- Einladungen entfernen, die seit closed_before niemand mehr annehmen kann, weil sie abgelaufen oder
+-- zurückgezogen sind; mit ihnen verschwindet die eingeladene Adresse. Gibt zurück, wie viele es waren.
+-- Die Funktion sperrt keinen Space. Eine abgelaufene Einladung per E-Mail kann im selben Augenblick erneuert
+-- werden: Zeilen, die jemand hält, übergeht sie deshalb, und was sie löscht, erfüllt die Bedingung auch
+-- noch, nachdem sie die Zeile gesperrt hat.
 -- +goose StatementBegin
-create function nacho_active_memberships(account uuid) returns integer
-    language sql stable security definer
+create function nacho_remove_closed_invitations(closed_before timestamptz, max_rows integer) returns integer
+    language sql security definer
     set search_path = public, pg_temp
-    as $$ select count(*)::integer from memberships where account_id = account and status = 'active' $$;
+    as $$
+        with closed as (
+            select space_id, id
+            from invitations
+            where expires_at < closed_before or revoked_at < closed_before
+            limit max_rows
+            for update skip locked),
+        removed as (
+            delete from invitations i
+            using closed
+            where i.space_id = closed.space_id and i.id = closed.id
+              and (i.expires_at < closed_before or i.revoked_at < closed_before)
+            returning 1)
+        select count(*)::integer from removed
+    $$;
 -- +goose StatementEnd
 
 revoke all on function nacho_spaces_due_for_purge(integer) from public;
-revoke all on function nacho_spaces_created_since(uuid, timestamptz) from public;
-revoke all on function nacho_active_memberships(uuid) from public;
+revoke all on function nacho_spaces_created_since(timestamptz) from public;
+revoke all on function nacho_remove_closed_invitations(timestamptz, integer) from public;
 grant execute on function nacho_spaces_due_for_purge(integer) to nacho_app;
-grant execute on function nacho_spaces_created_since(uuid, timestamptz) to nacho_app;
-grant execute on function nacho_active_memberships(uuid) to nacho_app;
+grant execute on function nacho_spaces_created_since(timestamptz) to nacho_app;
+grant execute on function nacho_remove_closed_invitations(timestamptz, integer) to nacho_app;
 
 grant select, insert, update, delete on spaces to nacho_app;
 grant select, insert, update on memberships to nacho_app;
@@ -209,8 +230,8 @@ grant select, insert, update on invitations to nacho_app;
 grant select, insert on audit_events to nacho_app;
 
 -- +goose Down
-drop function nacho_active_memberships(uuid);
-drop function nacho_spaces_created_since(uuid, timestamptz);
+drop function nacho_remove_closed_invitations(timestamptz, integer);
+drop function nacho_spaces_created_since(timestamptz);
 drop function nacho_spaces_due_for_purge(integer);
 drop table audit_events;
 drop table invitations;

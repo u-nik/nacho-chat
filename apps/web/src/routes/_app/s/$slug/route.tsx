@@ -33,7 +33,8 @@ function SpaceLayout() {
     return navigating ? null : <SpaceNotFound />;
   }
   if (space.deletion != null) {
-    return <DeletedSpace space={space} deletion={space.deletion} />;
+    // Der Schlüssel trennt die gelöschten Spaces: Der Fehler eines Versuchs gehört nicht zum nächsten.
+    return <DeletedSpace key={space.id} space={space} deletion={space.deletion} />;
   }
   // Der Schlüssel setzt beim Wechsel des Space zurück, was die Ansicht hält: Eingaben, offene Dialoge, einen eben erzeugten Link.
   return (

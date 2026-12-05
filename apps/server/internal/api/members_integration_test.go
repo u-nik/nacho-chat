@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 )
 
 func memberPath(space openapi.Space, member uuid.UUID) string {
@@ -384,7 +385,8 @@ func TestDeactivatedAndRemovedMembersAreOut(t *testing.T) {
 		t.Errorf("%d audit entries for leaving, want 1", n)
 	}
 
-	// Reactivating somebody who has filled their 50 spaces in the meantime does not go past the limit.
+	// The limit of 50 spaces bounds what an account does itself. Reactivating somebody who has filled their
+	// 50 in the meantime works: a refusal would tell this space about the other spaces of the member.
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"status": "deactivated"}); got.status != http.StatusOK {
 		t.Fatalf("deactivate: status %d, body %q", got.status, got.body)
 	}
@@ -393,11 +395,15 @@ func TestDeactivatedAndRemovedMembersAreOut(t *testing.T) {
 		a.sql(t, "insert into spaces (id, slug, name, created_at) values ($1, $2, $2, now() - interval '2 days')", id, fmt.Sprintf("seeded-%d", i))
 		a.sql(t, "insert into memberships (space_id, id, account_id, role, status) values ($1, $2, $3, 'member', 'active')", id, uuid.New(), bob.id)
 	}
-	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"status": "active"}); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"status": "active"}); got.status != http.StatusOK {
 		t.Errorf("reactivation into space number 51: status %d, body %q", got.status, got.body)
 	}
-	if got := a.member(t, ada, acme, bobMember); got.Status != openapi.MemberStatusDeactivated {
-		t.Errorf("after the refused reactivation the member is %s", got.Status)
+	if n := len(a.spaces(t, bob)); n != 51 {
+		t.Errorf("bob is in %d spaces after the reactivation, want 51", n)
+	}
+	// What bob does himself is still bounded.
+	if got := a.call(t, bob, http.MethodPost, "/api/v1/spaces", object{"name": "Too many", "slug": "too-many"}); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("space number 52, created by bob: status %d, body %q", got.status, got.body)
 	}
 }
 
@@ -494,10 +500,51 @@ func TestOwnersHearAboutChangesAmongOwners(t *testing.T) {
 	if got := a.call(t, bob, http.MethodPatch, memberPath(acme, bobMember), object{"role": "admin"}); got.status != http.StatusOK {
 		t.Fatalf("step down: status %d, body %q", got.status, got.body)
 	}
-	if got := a.mails(t, ada.email, 4)[3]; !strings.Contains(got.Body, "Bob gave up the owner role in the space “Acme”.") {
+	// ada has not chosen a language. She reads what bob, who caused the notice, has chosen for himself;
+	// what his browser asks for only counts while he has chosen nothing.
+	if got := a.mails(t, ada.email, 4)[3]; !strings.Contains(got.Body, "Bob hat die Owner-Rolle im Space „Acme“ abgegeben.") {
 		t.Errorf("notice about stepping down:\n%s", got.Body)
 	}
 	a.mails(t, bob.email, 4)
+
+	// An owner who is deactivated keeps the role, but not its power, and one who is let back in has it
+	// again. Both is a change among the owners, and both reads as what it is.
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"role": "owner"}, english); got.status != http.StatusOK {
+		t.Fatalf("appoint: status %d, body %q", got.status, got.body)
+	}
+	a.mails(t, ada.email, 5)
+	a.mails(t, bob.email, 5)
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"status": "deactivated"}, english); got.status != http.StatusOK {
+		t.Fatalf("deactivate an owner: status %d, body %q", got.status, got.body)
+	}
+	toAda, toBob = a.mails(t, ada.email, 6)[5], a.mails(t, bob.email, 6)[5]
+	if toAda.Subject != "An owner of the space “Acme” has been deactivated" || !strings.Contains(toAda.Body, "Ada deactivated Bob in the space “Acme”.") {
+		t.Errorf("notice about the deactivation:\n%s\n%s", toAda.Subject, toAda.Body)
+	}
+	if toBob.Subject != "Ein Owner im Space „Acme“ ist deaktiviert" || !strings.Contains(toBob.Body, "Ada hat Bob im Space „Acme“ deaktiviert.") {
+		t.Errorf("notice to the deactivated owner:\n%s\n%s", toBob.Subject, toBob.Body)
+	}
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"status": "active"}, english); got.status != http.StatusOK {
+		t.Fatalf("reactivate an owner: status %d, body %q", got.status, got.body)
+	}
+	toAda, toBob = a.mails(t, ada.email, 7)[6], a.mails(t, bob.email, 7)[6]
+	if toAda.Subject != "An owner of the space “Acme” is active again" || !strings.Contains(toAda.Body, "Ada lifted the deactivation of Bob in the space “Acme”.") {
+		t.Errorf("notice about the reactivation:\n%s\n%s", toAda.Subject, toAda.Body)
+	}
+	if toBob.Subject != "Ein Owner im Space „Acme“ ist wieder aktiv" {
+		t.Errorf("notice to the reactivated owner:\n%s\n%s", toBob.Subject, toBob.Body)
+	}
+	// Deactivating somebody who is no owner is nobody's e-mail, and neither is the way back.
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"role": "admin"}, english); got.status != http.StatusOK {
+		t.Fatalf("demote: status %d, body %q", got.status, got.body)
+	}
+	a.mails(t, ada.email, 8)
+	a.mails(t, bob.email, 8)
+	for _, status := range []string{"deactivated", "active"} {
+		if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"status": status}); got.status != http.StatusOK {
+			t.Fatalf("set an admin %s: status %d, body %q", status, got.status, got.body)
+		}
+	}
 
 	// Changes below the owners are nobody's e-mail.
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"role": "member"}); got.status != http.StatusOK {
@@ -506,10 +553,61 @@ func TestOwnersHearAboutChangesAmongOwners(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, bobMember), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove a member: status %d, body %q", got.status, got.body)
 	}
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'owner_notice'"); n != 8 {
-		t.Errorf("%d notices queued, want the 8 of the four changes among owners", n)
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'owner_notice'"); n != 16 {
+		t.Errorf("%d notices queued, want the 16 of the eight changes among owners", n)
 	}
 	if got := a.outbox.To(cy.email); len(got) != 0 {
 		t.Errorf("an admin got %d notices meant for owners", len(got))
+	}
+}
+
+// An owner who is deactivated keeps the role and was told so. Taking the role or the membership away after
+// that is a change among the owners like any other: the owners hear of it, and so does the one it is about.
+func TestADeactivatedOwnerLosesTheRoleInTheOpen(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member").Id
+	cyMember := a.join(t, ada, acme, cy, "member").Id
+	english := map[string]string{"Accept-Language": "en-GB,en;q=0.9"}
+	for _, member := range []uuid.UUID{bobMember, cyMember} {
+		for _, change := range []object{{"role": "owner"}, {"status": "deactivated"}} {
+			if got := a.call(t, ada, http.MethodPatch, memberPath(acme, member), change, english); got.status != http.StatusOK {
+				t.Fatalf("%v: status %d, body %q", change, got.status, got.body)
+			}
+		}
+	}
+	// Two notices each so far: appointed, deactivated. ada got those about both.
+	a.mails(t, ada.email, 4)
+	a.mails(t, bob.email, 2)
+	a.mails(t, cy.email, 2)
+
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"role": "member"}, english); got.status != http.StatusOK {
+		t.Fatalf("demote a deactivated owner: status %d, body %q", got.status, got.body)
+	}
+	toAda, toBob := a.mails(t, ada.email, 5)[4], a.mails(t, bob.email, 3)[2]
+	for who, message := range map[string]mail.Message{"the owner who is left": toAda, "the one who lost the role": toBob} {
+		if message.Subject != "One owner fewer in the space “Acme”" || !strings.Contains(message.Body, "Ada took the owner role in the space “Acme” away from Bob.") {
+			t.Errorf("notice to %s:\n%s\n%s", who, message.Subject, message.Body)
+		}
+	}
+
+	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, cyMember), nil, english); got.status != http.StatusNoContent {
+		t.Fatalf("remove a deactivated owner: status %d, body %q", got.status, got.body)
+	}
+	toAda, toCy := a.mails(t, ada.email, 6)[5], a.mails(t, cy.email, 3)[2]
+	for who, message := range map[string]mail.Message{"the owner who is left": toAda, "the one who was removed": toCy} {
+		if message.Subject != "One owner fewer in the space “Acme”" || !strings.Contains(message.Body, "Ada took the owner role in the space “Acme” away from Cy.") {
+			t.Errorf("notice to %s:\n%s\n%s", who, message.Subject, message.Body)
+		}
+	}
+
+	// bob is a member now. Letting him back in is nobody's e-mail.
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember), object{"status": "active"}, english); got.status != http.StatusOK {
+		t.Fatalf("reactivate a member: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'owner_notice'"); n != 12 {
+		t.Errorf("%d notices queued, want the 12 of the six changes among owners", n)
 	}
 }

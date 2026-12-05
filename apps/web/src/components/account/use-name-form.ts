@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { accountQueries } from "@/lib/queries/account";
+import { trimSpace } from "@/lib/text";
 import { nameProblem } from "@/lib/validation";
 import type { Account } from "@/types";
 
@@ -35,7 +36,7 @@ export function useNameForm(account: Account): NameForm {
     },
   });
 
-  const trimmed = name.trim();
+  const trimmed = trimSpace(name);
   const localError = nameProblem(trimmed);
   const serverError = fieldErrorCode(mutation.error, "name");
   const fieldOnly = serverError !== null && !hasOtherFieldErrors(mutation.error, ["name"]);

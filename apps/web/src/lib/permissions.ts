@@ -33,6 +33,13 @@ export function assignableRoles(actor: Role, target: Role): Role[] {
   return [];
 }
 
+const RANK: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
+
+// Wer die eigene Rolle herabstuft, kann sie sich nicht selbst zurückgeben; die Oberfläche fragt deshalb vorher nach.
+export function isDemotion(from: Role, to: Role): boolean {
+  return RANK[to] < RANK[from];
+}
+
 export interface MemberActor {
   memberId: string;
   role: Role;

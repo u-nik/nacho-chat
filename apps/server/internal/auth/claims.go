@@ -2,27 +2,24 @@ package auth
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
 // What a token says about a person comes from Keycloak, and behind it from Google or Microsoft. It is
 // taken over only in a form the application would also accept from a form of its own.
 
-const (
-	maxNameLength       = 80
-	maxIdentifierLength = 128
-)
+const maxIdentifierLength = 128
 
-// claimedName returns the name of a token as the profile takes it: one line, at most as long as a name
-// typed in may be. Anything else is dropped, and the application asks for the name itself.
+// claimedName returns the name of a token as the profile takes it: at most as long as a name typed in may
+// be, and made of what such a name may contain (validate.Displayable). Anything else is dropped, and the
+// application asks for the name itself. A name that is too long is dropped as well and not cut: a cut can
+// fall between the parts of one character.
 func claimedName(name string) string {
 	name = strings.TrimSpace(name)
-	if !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+	if utf8.RuneCountInString(name) > validate.MaxNameLength || !validate.Displayable(name) {
 		return ""
-	}
-	if utf8.RuneCountInString(name) > maxNameLength {
-		return string([]rune(name)[:maxNameLength])
 	}
 	return name
 }

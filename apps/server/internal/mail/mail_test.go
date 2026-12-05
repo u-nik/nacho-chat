@@ -3,6 +3,8 @@ package mail
 import (
 	"bufio"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/quotedprintable"
@@ -21,8 +23,9 @@ type server struct {
 	from     string
 	to       []string
 	data     string
-	// refuseRecipient answers RCPT with a permanent error.
-	refuseRecipient bool
+	// recipientReply and messageReply answer RCPT and the end of DATA when set, instead of accepting.
+	recipientReply string
+	messageReply   string
 }
 
 func newServer(t *testing.T) *server {
@@ -60,8 +63,8 @@ func (s *server) serve() {
 			s.from = strings.TrimSpace(line[len("MAIL FROM:"):])
 			say("250 ok")
 		case strings.HasPrefix(command, "RCPT TO:"):
-			if s.refuseRecipient {
-				say("550 no such user")
+			if s.recipientReply != "" {
+				say(s.recipientReply)
 				continue
 			}
 			s.to = append(s.to, strings.TrimSpace(line[len("RCPT TO:"):]))
@@ -79,6 +82,10 @@ func (s *server) serve() {
 				}
 				// A client doubles a dot at the start of a line; the server takes it away again.
 				data.WriteString(strings.TrimPrefix(part, "."))
+			}
+			if s.messageReply != "" {
+				say(s.messageReply)
+				continue
 			}
 			s.data = data.String()
 			say("250 queued")
@@ -175,12 +182,95 @@ func TestSendRefusesWhatWouldForgeHeaders(t *testing.T) {
 	}
 }
 
-func TestSendReportsARefusedRecipient(t *testing.T) {
-	fake := newServer(t)
-	fake.refuseRecipient = true
-	err := fake.sender(t).Send(context.Background(), Message{To: "ada@example.com", Subject: "Hi", Body: "x"})
-	if err == nil || !strings.Contains(err.Error(), "recipient refused") {
-		t.Fatalf("error = %v, want the refusal of the recipient", err)
+// What a mail server answers often repeats the address it refuses. The error ends up in the log and in the
+// job queue, so it carries the codes and nothing of the text.
+func TestSendReportsARefusalWithoutWhatTheServerSaid(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prepare   func(*server)
+		code      int
+		status    string
+		permanent bool
+	}{
+		"recipient unknown": {
+			prepare:   func(s *server) { s.recipientReply = "550 5.1.1 <ada@example.com>: no such user here" },
+			code:      550,
+			status:    "5.1.1",
+			permanent: true,
+		},
+		"recipient refused without a reason": {
+			prepare: func(s *server) { s.recipientReply = "550 <ada@example.com>: no such user here" },
+			code:    550,
+		},
+		// What Postfix answers to the recipient when it does not relay for the sender.
+		"relay denied": {
+			prepare: func(s *server) { s.recipientReply = "554 5.7.1 <ada@example.com>: Relay access denied" },
+			code:    554,
+			status:  "5.7.1",
+		},
+		"mailbox busy": {
+			prepare: func(s *server) { s.recipientReply = "450 4.2.1 <ada@example.com>: try again later" },
+			code:    450,
+			status:  "4.2.1",
+		},
+		"message refused": {
+			prepare: func(s *server) { s.messageReply = "554 5.7.1 message to ada@example.com looks like spam" },
+			code:    554,
+			status:  "5.7.1",
+		},
+		"server out of space": {
+			prepare: func(s *server) { s.messageReply = "452 4.3.1 insufficient storage" },
+			code:    452,
+			status:  "4.3.1",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newServer(t)
+			tc.prepare(fake)
+			err := fake.sender(t).Send(context.Background(), Message{To: "ada@example.com", Subject: "Hi", Body: "x"})
+			var refused *Refused
+			if !errors.As(err, &refused) || refused.Code != tc.code || refused.Status != tc.status {
+				t.Fatalf("error = %v, want a refusal with code %d and status %q", err, tc.code, tc.status)
+			}
+			if Permanent(err) != tc.permanent {
+				t.Errorf("Permanent = %v, want %v", Permanent(err), tc.permanent)
+			}
+			for _, leaked := range []string{"ada@example.com", "no such user", "Relay", "spam", "later", "storage"} {
+				if strings.Contains(err.Error(), leaked) {
+					t.Errorf("error %q repeats %q from the answer of the server", err, leaked)
+				}
+			}
+		})
+	}
+}
+
+// A message is given up only when the server says that the address is the reason. A 5xx alone does not
+// say so: servers answer the recipient with one as well when sender, relay or quota are the problem, and
+// that is a mistake in the configuration. The messages of that time go through once it is fixed.
+func TestPermanentGivesUpOnlyOnAnAddressTheServerCallsDead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"no such mailbox":            {&Refused{Step: StepRecipient, Code: 550, Status: "5.1.1"}, true},
+		"no such domain":             {&Refused{Step: StepRecipient, Code: 550, Status: "5.1.2"}, true},
+		"domain takes no mail":       {&Refused{Step: StepRecipient, Code: 556, Status: "5.1.10"}, true},
+		"mailbox closed":             {&Refused{Step: StepRecipient, Code: 550, Status: "5.2.1"}, true},
+		"wrapped":                    {fmt.Errorf("send notice: %w", &Refused{Step: StepRecipient, Code: 551, Status: "5.1.6"}), true},
+		"recipient without a reason": {&Refused{Step: StepRecipient, Code: 550}, false},
+		"relay denied":               {&Refused{Step: StepRecipient, Code: 554, Status: "5.7.1"}, false},
+		"mailbox full":               {&Refused{Step: StepRecipient, Code: 552, Status: "5.2.2"}, false},
+		"sender unknown":             {&Refused{Step: StepRecipient, Code: 550, Status: "5.1.8"}, false},
+		"not for good":               {&Refused{Step: StepRecipient, Code: 451, Status: "4.1.1"}, false},
+		"message refused":            {&Refused{Step: StepMessage, Code: 554, Status: "5.7.1"}, false},
+		"sign-in":                    {&Refused{Step: "sign-in", Code: 535, Status: "5.7.8"}, false},
+		"sender":                     {&Refused{Step: "sender", Code: 550, Status: "5.1.1"}, false},
+		"no connection":              {errors.New("mail: connect: connection refused"), false},
+		"nothing wrong":              {nil, false},
+		"context is over":            {context.DeadlineExceeded, false},
+	} {
+		if got := Permanent(tc.err); got != tc.want {
+			t.Errorf("%s: Permanent = %v, want %v", name, got, tc.want)
+		}
 	}
 }
 

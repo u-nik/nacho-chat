@@ -27,6 +27,7 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
       className="flex items-center gap-3 px-4 py-3"
       data-testid="member-row"
       data-member-id={member.id}
+      data-name={name}
       data-self={self}
       data-status={member.status}
     >

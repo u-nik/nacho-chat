@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,5 +175,35 @@ func TestSignOutEndsTheSessionHereAndQueuesTheSignOutAtTheProvider(t *testing.T)
 	}
 	if account := a.do(t, other, http.MethodGet, "/api/v1/account", nil); account.status != http.StatusOK {
 		t.Errorf("the sign-out ended the session of somebody else: status %d", account.status)
+	}
+}
+
+// The server reads a body before it looks at the session, so the limit is what bounds the work a stranger
+// can cause. Up to the limit a body is read and judged; beyond it, it cannot be read at all.
+func TestARequestBodyIsReadUpToItsLimit(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	const limit = 64 << 10
+	// A request to create a space whose body is exactly size bytes long, most of them the name.
+	send := func(client *http.Client, size int) answer {
+		t.Helper()
+		const frame = `{"slug":"big","name":""}`
+		body := `{"slug":"big","name":"` + strings.Repeat("a", size-len(frame)) + `"}`
+		header := a.writing()
+		header["Content-Type"] = "application/json"
+		return a.request(t, client, http.MethodPost, "/api/v1/spaces", header, strings.NewReader(body))
+	}
+
+	if got := send(ada.client, limit); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"name: too_long"}) {
+		t.Errorf("body at the limit: status %d, body %q; want it read and the name refused", got.status, got.body)
+	}
+	if got := send(ada.client, limit+1); !got.failed(t, http.StatusBadRequest, "invalid_request") || len(got.fields(t)) != 0 {
+		t.Errorf("body past the limit: status %d, body %q; want it refused unread", got.status, got.body)
+	}
+	if got := send(a.browser(t), 4<<20); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("large body of a stranger: status %d, body %q", got.status, got.body)
+	}
+	if got := send(a.browser(t), limit); !got.failed(t, http.StatusUnauthorized, "unauthenticated") {
+		t.Errorf("readable body of a stranger: status %d, body %q", got.status, got.body)
 	}
 }

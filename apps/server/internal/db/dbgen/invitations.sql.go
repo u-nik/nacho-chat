@@ -383,6 +383,22 @@ func (q *Queries) LockInvitation(ctx context.Context, arg LockInvitationParams) 
 	return i, err
 }
 
+const removeClosedInvitations = `-- name: RemoveClosedInvitations :one
+select nacho_remove_closed_invitations($1, $2)
+`
+
+type RemoveClosedInvitationsParams struct {
+	ClosedBefore time.Time
+	MaxRows      int32
+}
+
+func (q *Queries) RemoveClosedInvitations(ctx context.Context, arg RemoveClosedInvitationsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, removeClosedInvitations, arg.ClosedBefore, arg.MaxRows)
+	var nacho_remove_closed_invitations int32
+	err := row.Scan(&nacho_remove_closed_invitations)
+	return nacho_remove_closed_invitations, err
+}
+
 const renewEmailInvitation = `-- name: RenewEmailInvitation :one
 update invitations
 set token_hash      = $1,
@@ -463,8 +479,7 @@ on conflict (space_id, lower(email)) where kind = 'email' and revoked_at is null
     do update set token_hash      = excluded.token_hash,
                   created_by      = excluded.created_by,
                   invited_by_name = excluded.invited_by_name,
-                  expires_at      = excluded.expires_at,
-                  created_at      = now()
+                  expires_at      = excluded.expires_at
 returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
 `
 

@@ -138,10 +138,11 @@ func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID 
 }
 
 // lockMember puts every change to roles and memberships of a space in a row and returns the member to be
-// changed. A removed member is gone as far as managing members goes.
+// changed. What scope knows about who acts is as of the lock, so rights are checked after it. A removed
+// member is gone as far as managing members goes.
 func lockMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (dbgen.LockMemberRow, error) {
-	if _, err := scope.Queries.LockSpace(ctx, scope.Space.ID); err != nil {
-		return dbgen.LockMemberRow{}, fmt.Errorf("lock space: %w", err)
+	if err := scope.Lock(ctx); err != nil {
+		return dbgen.LockMemberRow{}, err
 	}
 	target, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: memberID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -156,8 +157,13 @@ func lockMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (d
 	return target, nil
 }
 
+func holdsOwnerRole(role string) bool {
+	return role == string(authz.RoleOwner)
+}
+
+// activeOwner reports whether the role also applies: a deactivated owner keeps it without its power.
 func activeOwner(role, status string) bool {
-	return role == string(authz.RoleOwner) && status == statusActive
+	return holdsOwnerRole(role) && status == statusActive
 }
 
 // keepAnOwner refuses a change that would take the last active owner from the space. The caller holds the
@@ -179,7 +185,7 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 	fields := &validate.Fields{}
 	var displayName *string
 	if body.DisplayName != nil {
-		value := fields.Line("displayName", *body.DisplayName, 0, maxNameLength)
+		value := fields.Line("displayName", *body.DisplayName, 0, validate.MaxNameLength)
 		displayName = &value
 	}
 	if body.Role != nil && !authz.Role(*body.Role).Valid() {
@@ -198,14 +204,13 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return err
 		}
-		self := target.ID == scope.Member.ID
 		current := authz.Role(target.Role)
 		next := dbgen.UpdateMembershipParams{
 			SpaceID: spaceID, ID: memberID,
 			Role: target.Role, Status: target.Status, DisplayName: target.DisplayName,
 		}
 		if displayName != nil {
-			if !self {
+			if !scope.Member.CanRename(target.ID) {
 				return apierror.Forbidden()
 			}
 			next.DisplayName = *displayName
@@ -217,8 +222,7 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			next.Role = string(*body.Role)
 		}
 		if body.Status != nil {
-			// Nobody deactivates themselves; whoever wants out leaves the space.
-			if self || !scope.Member.CanManage(current) {
+			if !scope.Member.CanSetStatus(target.ID, current) {
 				return apierror.Forbidden()
 			}
 			next.Status = string(*body.Status)
@@ -234,11 +238,8 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 				return err
 			}
 		}
-		if target.Status != statusActive && next.Status == statusActive && target.AccountID != nil {
-			if err := checkMembershipLimit(ctx, scope.Queries, *target.AccountID); err != nil {
-				return err
-			}
-		}
+		// The limit of spaces per account does not apply here: it bounds what an account does itself, and
+		// answering with it would tell this space about the other spaces of the member.
 		if err := scope.Queries.UpdateMembership(ctx, next); err != nil {
 			return fmt.Errorf("update member: %w", err)
 		}
@@ -270,11 +271,21 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 				return err
 			}
 		}
+		// What owners hear says what happened: a role given or taken, or an owner locked out and let back in.
+		// What triggers a notice goes by the role, not by whether the role applies right now: an owner who
+		// is deactivated was told that the role stays, so losing it is news as well. Who gets it goes by
+		// access: the active owners, and the one it is about (ListOwnerAccounts).
+		hadRole, hasRole := holdsOwnerRole(target.Role), holdsOwnerRole(next.Role)
 		switch {
-		case !wasOwner && isOwner:
-			err = s.notifyOwners(ctx, scope, NoticeOwnerAppointed, memberID, nil, actor.Language)
-		case wasOwner && !isOwner:
-			err = s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor.Language)
+		case !hadRole && hasRole:
+			err = s.notifyOwners(ctx, scope, NoticeOwnerAppointed, memberID, target.AccountID, actor)
+		case hadRole && !hasRole:
+			err = s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)
+		case !hasRole || next.Status == target.Status:
+		case next.Status == statusActive:
+			err = s.notifyOwners(ctx, scope, NoticeOwnerReactivated, memberID, target.AccountID, actor)
+		default:
+			err = s.notifyOwners(ctx, scope, NoticeOwnerDeactivated, memberID, target.AccountID, actor)
 		}
 		if err != nil {
 			return err
@@ -294,7 +305,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 			return err
 		}
 		self := target.ID == scope.Member.ID
-		if !self && !scope.Member.CanManage(authz.Role(target.Role)) {
+		if !scope.Member.CanRemove(target.ID, authz.Role(target.Role)) {
 			return apierror.Forbidden()
 		}
 		wasOwner := activeOwner(target.Role, target.Status)
@@ -325,8 +336,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return err
 		}
-		if wasOwner {
-			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor.Language)
+		// Also for an owner who was deactivated: the role was still theirs.
+		if holdsOwnerRole(target.Role) {
+			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)
 		}
 		return nil
 	})

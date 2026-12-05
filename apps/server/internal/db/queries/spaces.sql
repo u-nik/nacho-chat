@@ -9,27 +9,40 @@ from spaces
 where id = @id;
 
 -- name: LockSpace :one
--- Reiht alles hintereinander, was Rollen und Mitgliedschaften eines Space ändert.
-select id
+-- Reiht alles hintereinander, was Mitglieder, Rollen und Einladungen eines Space ändert. Die Sperre lässt
+-- Zeilen zu, die auf den Space verweisen: Wer nur etwas im Space anlegt, wartet nicht auf sie.
+select *
 from spaces
 where id = @id
-for update;
+for no key update;
 
 -- name: ListSpacesOfAccount :many
--- Ein gelöschter Space erscheint nur noch bei seinen Ownern.
-select sqlc.embed(s), m.id as member_id, m.role as member_role
+-- Ein gelöschter Space erscheint nur noch bei seinen Ownern. Erst die lebenden, dann die gelöschten, jeweils
+-- nach Namen; after_deleted, after_name und after_id sind der letzte Eintrag der vorigen Seite. Die Grenze von
+-- 50 Mitgliedschaften hält die Liste klein, aber nicht streng: Gelöschte Spaces zählen nicht mit, und andere
+-- können den Account in weiteren reaktivieren.
+select sqlc.embed(s), m.id as member_id, m.role as member_role, lower(s.name)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = @account_id
   and m.status = 'active'
   and (s.deleted_at is null or m.role = 'owner')
-order by lower(s.name), s.id;
+  and ((s.deleted_at is not null), lower(s.name), s.id) > (@after_deleted::boolean, @after_name::text, @after_id::uuid)
+order by (s.deleted_at is not null), lower(s.name), s.id
+limit @max_rows;
 
--- name: CountActiveMemberships :one
-select nacho_active_memberships(@account_id);
+-- name: CountOwnActiveMemberships :one
+-- In wie vielen Spaces der Account der Transaktion aktives Mitglied ist. Gelöschte Spaces zählen nicht: Für
+-- ihre Mitglieder sind sie weg, und verlassen lassen sie sich nicht mehr.
+select count(*)::integer
+from memberships m
+join spaces s on s.id = m.space_id
+where m.account_id = nacho_account()
+  and m.status = 'active'
+  and s.deleted_at is null;
 
--- name: SpacesCreatedSince :one
-select nacho_spaces_created_since(@account_id, @since);
+-- name: OwnSpacesCreatedSince :one
+select nacho_spaces_created_since(@since);
 
 -- name: UpdateSpace :one
 -- Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.

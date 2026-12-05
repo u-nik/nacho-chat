@@ -4,7 +4,7 @@ import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { NAME_MAX_LENGTH } from "@/constants/limits";
+import { NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { useMessages } from "@/messages";
 import type { LocaleSetting } from "@/types";
 import { useProfileForm } from "./use-profile-form";
@@ -36,7 +36,7 @@ export function ProfileForm() {
               {...control}
               value={form.draft.name}
               onChange={(event) => form.setField("name", event.target.value)}
-              maxLength={NAME_MAX_LENGTH}
+              maxLength={NAME_INPUT_MAX_LENGTH}
               autoComplete="name"
               className="max-w-sm"
               data-testid="profile-name"

@@ -1,4 +1,4 @@
-import * as z from "zod";
+import * as z from "@/lib/schema";
 
 const schema = z.object({
   build: z.string().min(1),

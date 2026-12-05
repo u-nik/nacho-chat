@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -95,17 +96,32 @@ func (w *InvitationEmailWorker) Work(ctx context.Context, job *river.Job[Invitat
 		return nil
 	}
 	// Outside of the transaction: a slow mail server must not hold a connection to the database.
-	return w.sender.Send(ctx, *message)
+	return deliver(ctx, w.sender, *message)
+}
+
+// deliver sends a message as the last step of a job. What the mail server refuses for good is not tried
+// again: the address does not exist or does not take mail, and a later attempt changes nothing about that.
+func deliver(ctx context.Context, sender mail.Sender, message mail.Message) error {
+	err := sender.Send(ctx, message)
+	if mail.Permanent(err) {
+		return river.JobCancel(err)
+	}
+	return err
 }
 
 // What owners of a space are told about by e-mail, so that nothing among equals happens unnoticed
 // (docs/spezifikation.md 3.3). The values are part of the job arguments.
 const (
-	NoticeOwnerAppointed = "owner_appointed"
-	NoticeOwnerRevoked   = "owner_revoked"
-	NoticeSpaceDeleted   = "space_deleted"
-	NoticeSpaceRestored  = "space_restored"
+	NoticeOwnerAppointed   = "owner_appointed"
+	NoticeOwnerRevoked     = "owner_revoked"
+	NoticeOwnerDeactivated = "owner_deactivated"
+	NoticeOwnerReactivated = "owner_reactivated"
+	NoticeSpaceDeleted     = "space_deleted"
+	NoticeSpaceRestored    = "space_restored"
 )
+
+// maxNoticeRecipients bounds how many owners one change writes to (ListOwnerAccounts).
+const maxNoticeRecipients = 100
 
 // OwnerNoticeArgs tells one owner about a change. People are named by id only; worker looks up names and
 // the address when it sends.
@@ -124,10 +140,17 @@ func (OwnerNoticeArgs) Kind() string { return "owner_notice" }
 
 // notifyOwners queues a notice for every owner of the space, as of this transaction, and for also if given:
 // somebody who just stopped being an owner is told as well.
-func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice string, subject uuid.UUID, also *uuid.UUID, language string) error {
+func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice string, subject uuid.UUID, also *uuid.UUID, actor Actor) error {
+	language, err := languageOf(ctx, scope.Queries, actor)
+	if err != nil {
+		return err
+	}
 	owners, err := scope.Queries.ListOwnerAccounts(ctx, scope.Space.ID)
 	if err != nil {
 		return fmt.Errorf("list owners: %w", err)
+	}
+	if len(owners) == maxNoticeRecipients {
+		slog.WarnContext(ctx, "space has more owners than a notice reaches", "spaceId", scope.Space.ID, "notice", notice)
 	}
 	recipients := make([]uuid.UUID, 0, len(owners)+1)
 	seen := map[uuid.UUID]bool{}
@@ -199,6 +222,11 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 		if err != nil {
 			return err
 		}
+		// Restored before the notice went out: there is no deadline to name any more, and the notice about
+		// the restoring says the rest.
+		if args.Notice == NoticeSpaceDeleted && scope.Space.PurgeAt == nil {
+			return nil
+		}
 		built, known := ownerNoticeMail(locale.Resolve(recipient.Locale, args.Language), recipient.Email, args.Notice, ownerNoticeData{
 			Space:   scope.Space.Name,
 			Actor:   actor,
@@ -224,5 +252,5 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 	if message == nil {
 		return nil
 	}
-	return w.sender.Send(ctx, *message)
+	return deliver(ctx, w.sender, *message)
 }

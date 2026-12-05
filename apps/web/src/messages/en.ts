@@ -50,6 +50,7 @@ export const en: Messages = {
     last_owner: "A space needs at least one owner. Appoint another one first.",
     limit_reached: "A limit has been reached. Please try again later.",
     member_deactivated: "Your membership in this space is deactivated.",
+    name_required: "Please enter your name first.",
     not_found: "This does not exist, or not any more.",
     origin_rejected: "The request was rejected for security reasons. Please reload the page.",
     precondition_failed: "Someone has changed this in the meantime. Your input is not saved.",
@@ -95,6 +96,10 @@ export const en: Messages = {
     confirm: "Leave",
     cancel: "Stay",
   },
+  dialogFailed: {
+    title: "The confirmation could not be shown",
+    text: "Nothing was changed. Please try again.",
+  },
   conflict: {
     title: "Someone else has saved in the meantime",
     text: "Your input is still in the form but has not been saved. Decide how to continue.",
@@ -111,8 +116,8 @@ export const en: Messages = {
     invitationsWithCount: (count) => `Open invitations: ${count}`,
     account: "Account",
     deletedSpace: (name) => `${name} (deleted)`,
+    invitationsFailed: "Open invitations could not be loaded.",
     spacesFailed: "Your spaces could not be loaded.",
-    areaFailed: "This area could not be shown.",
   },
   accountMenu: {
     signedInAs: "Signed in as",
@@ -128,6 +133,7 @@ export const en: Messages = {
     signedInAs: (email) => `Signed in as ${email}`,
   },
   start: {
+    pageTitle: "Start",
     title: (name) => `Welcome, ${name}`,
     text: "You are not in a space yet. Create one or accept an invitation.",
     create: "Create a space",
@@ -151,12 +157,12 @@ export const en: Messages = {
     }),
     icon: "Icon",
     iconHint: "One emoji. Without an icon Nacho shows the initials of the name.",
-    iconInvalid: "Please enter exactly one emoji.",
+    iconInvalid: "Please enter an emoji only, without letters, digits or spaces.",
     pickIcon: (emoji) => `Choose icon ${emoji}`,
     submit: "Create space",
     submitting: "Creating …",
     limitReached: (perAccount, perDay) =>
-      `No more spaces right now: at most ${perAccount} per account and ${perDay} new ones per day.`,
+      `No more spaces right now: at most ${perAccount} per account and ${perDay} new ones within 24 hours.`,
     created: (name) => `${name} has been created`,
   },
   space: {
@@ -172,6 +178,8 @@ export const en: Messages = {
       restore: "Restore",
       restoring: "Restoring …",
       restored: (name) => `${name} has been restored`,
+      limitReached: (perAccount) =>
+        `There is no room to restore it: an account can be in at most ${perAccount} spaces. Leave another space, then try again.`,
     },
     nav: {
       manage: "Administration",
@@ -212,6 +220,11 @@ export const en: Messages = {
       text: "You lose access to this space. You can only come back with a new invitation.",
       confirm: "Leave",
     },
+    confirmDemote: {
+      title: (role) => `Lower your own role to ${role}?`,
+      text: "You give up permissions in this space and cannot give them back to yourself.",
+      confirm: "Lower my role",
+    },
     roleChanged: (name, role) => `${name} is now ${role}`,
     deactivated: (name) => `${name} is deactivated`,
     activated: (name) => `${name} is active again`,
@@ -232,7 +245,7 @@ export const en: Messages = {
     title: "Invitations",
     description: "Invite people by email or share a link.",
     limitReached: (perDay) =>
-      `The limit of ${perDay} invitations per day has been reached for this space. Try again tomorrow.`,
+      `${perDay} invitations have already been sent in this space within the last 24 hours. More are possible once the oldest of them are a day old.`,
     email: {
       title: "Invite by email",
       text: (count) => `The person receives a link that is valid for ${days(count)} and only works with this address.`,
@@ -262,6 +275,13 @@ export const en: Messages = {
         copyFailed: "Copying was not possible. Select the link and copy it by hand.",
         done: "Done",
         missing: "The server did not return the link. Revoke the invitation and create a new one.",
+        pending: "Copy the link above first, or confirm it with “Done”. A new link would replace it.",
+        leave: {
+          title: "Invitation link not copied yet",
+          text: "The link cannot be shown again later. If you leave this page, it is gone.",
+          confirm: "Leave",
+          cancel: "Stay",
+        },
       },
     },
     list: {
@@ -297,14 +317,6 @@ export const en: Messages = {
         label: "Members may invite",
         hint: "Otherwise only owners and admins invite.",
       },
-      membersMayCreateChannels: {
-        label: "Members may create channels",
-        hint: "Otherwise only owners and admins create channels.",
-      },
-      membersMayMentionChannel: {
-        label: "Members may use @channel and @here",
-        hint: "Otherwise only owners and admins notify a whole channel.",
-      },
       invitationLinksEnabled: {
         label: "Allow invitation links",
         hint: "When turned off, invitation links can neither be created nor accepted.",
@@ -326,6 +338,7 @@ export const en: Messages = {
         deleting: "Deleting …",
       },
       deleted: (name) => `${name} is deleted`,
+      deleteFailed: "The space was not deleted",
     },
   },
   invitation: {

@@ -244,7 +244,7 @@ type InvitationAcceptance struct {
 
 // InvitationCreate defines model for InvitationCreate.
 type InvitationCreate struct {
-	// Email Pflicht bei `kind: email`, sonst nicht erlaubt.
+	// Email Pflicht bei `kind: email`, sonst nicht erlaubt. Höchstens 255 Bytes (UTF-8).
 	Email *string `json:"email,omitempty"`
 
 	// ExpiresInDays Nur bei `kind: link`; ohne Wert 7 Tage.
@@ -335,7 +335,9 @@ type Space struct {
 	// Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
 	Etag ETag `json:"etag"`
 
-	// Icon Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens.
+	// Icon Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. Ein Emoji ist eine Flagge, eine
+	// Taste oder Bildzeichen, die der Verbinder (U+200D) zu einem Bild fügt. Ob eine Schrift die Folge als
+	// ein Bild zeichnet, prüft der Server nicht: Wer das Icon zeigt, gibt ihm den Platz eines Zeichens.
 	Icon string             `json:"icon"`
 	Id   openapi_types.UUID `json:"id"`
 
@@ -373,7 +375,8 @@ type SpaceDeletionRequest struct {
 
 // SpaceList defines model for SpaceList.
 type SpaceList struct {
-	Items []Space `json:"items"`
+	Items      []Space `json:"items"`
+	NextCursor *string `json:"nextCursor"`
 }
 
 // SpaceMembership Die eigene Mitgliedschaft im Space.
@@ -459,6 +462,15 @@ type ListAccountInvitationsParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListSpacesParams defines parameters for ListSpaces.
+type ListSpacesParams struct {
+	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Höchstzahl der Einträge einer Seite.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // UpdateSpaceParams defines parameters for UpdateSpace.
 type UpdateSpaceParams struct {
 	// IfMatch Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
@@ -527,7 +539,7 @@ type ServerInterface interface {
 	DeleteSession(w http.ResponseWriter, r *http.Request)
 	// ListSpaces Die Spaces des Accounts
 	// (GET /api/v1/spaces)
-	ListSpaces(w http.ResponseWriter, r *http.Request)
+	ListSpaces(w http.ResponseWriter, r *http.Request, params ListSpacesParams)
 	// CreateSpace Space anlegen
 	// (POST /api/v1/spaces)
 	CreateSpace(w http.ResponseWriter, r *http.Request)
@@ -783,8 +795,40 @@ func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.
 // ListSpaces operation middleware
 func (siw *ServerInterfaceWrapper) ListSpaces(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSpacesParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSpaces(w, r)
+		siw.Handler.ListSpaces(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1832,6 +1876,7 @@ func (response DeleteSessiondefaultJSONResponse) VisitDeleteSessionResponse(w ht
 }
 
 type ListSpacesRequestObject struct {
+	Params ListSpacesParams
 }
 
 type ListSpacesResponseObject interface {
@@ -2129,6 +2174,34 @@ func (response PutSpaceDeletion200JSONResponse) VisitPutSpaceDeletionResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSpaceDeletion201ResponseHeaders struct {
+	Location string
+}
+
+type PutSpaceDeletion201JSONResponse struct {
+	Body    SpaceDeletion
+	Headers PutSpaceDeletion201ResponseHeaders
+}
+
+func (response PutSpaceDeletion201JSONResponse) VisitPutSpaceDeletionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2855,8 +2928,10 @@ func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListSpaces operation middleware
-func (sh *strictHandler) ListSpaces(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListSpaces(w http.ResponseWriter, r *http.Request, params ListSpacesParams) {
 	var request ListSpacesRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListSpaces(ctx, request.(ListSpacesRequestObject))

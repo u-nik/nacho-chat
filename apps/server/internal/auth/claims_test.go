@@ -15,8 +15,22 @@ func TestClaimedNameIsOneLineOfLimitedLength(t *testing.T) {
 		"control":          {"Ada\x00", ""},
 		"escape sequence":  {"Ada\x1b[31m", ""},
 		"invalid encoding": {"Ada\xff", ""},
-		"at the limit":     {strings.Repeat("ä", 80), strings.Repeat("ä", 80)},
-		"over the limit":   {strings.Repeat("ä", 81) + "x", strings.Repeat("ä", 80)},
+		// What a name typed in may not contain does not come in through a provider either.
+		"zero-width space":   {"Ada\u200bKing", ""},
+		"direction override": {"Ada\u202egniK", ""},
+		"line separator":     {"Ada\u2028King", ""},
+		"nothing to see":     {"\u3164", ""},
+		"blank symbols":      {"\u2800\u2800", ""},
+		"emoji":              {"Ada 👩\u200d💻", "Ada 👩\u200d💻"},
+		"at the limit":       {strings.Repeat("ä", 80), strings.Repeat("ä", 80)},
+		// A name that is too long is not cut: the cut can fall between the parts of one character, and what
+		// is left would be a name nobody chose.
+		"over the limit":               {strings.Repeat("ä", 81), ""},
+		"a second word over the limit": {strings.Repeat("ä", 79) + " Lovelace", ""},
+		"emoji across the limit":       {strings.Repeat("ä", 78) + "👩\u200d💻", ""},
+		"accent across the limit":      {strings.Repeat("ä", 79) + "e\u0301", ""},
+		"flag across the limit":        {strings.Repeat("ä", 78) + "🏴\U000e0067\U000e0062\U000e007f", ""},
+		"space around does not count":  {" " + strings.Repeat("ä", 80) + " ", strings.Repeat("ä", 80)},
 	} {
 		if got := claimedName(tc.claim); got != tc.want {
 			t.Errorf("%s: claimedName(%q) = %q, want %q", name, tc.claim, got, tc.want)

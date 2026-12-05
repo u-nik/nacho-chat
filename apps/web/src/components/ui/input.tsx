@@ -7,7 +7,7 @@ export function Input({ className, type = "text", ...props }: ComponentProps<"in
       type={type}
       data-slot="input"
       className={cn(
-        "h-10 w-full min-w-0 rounded-control border border-border bg-surface px-3 text-body text-foreground transition-colors placeholder:text-muted read-only:bg-surface-raised disabled:opacity-50 aria-invalid:border-danger",
+        "h-10 w-full min-w-0 rounded-control border border-control bg-surface px-3 text-body text-foreground transition-colors placeholder:text-muted read-only:bg-surface-raised disabled:opacity-50 aria-invalid:border-danger",
         className,
       )}
       {...props}

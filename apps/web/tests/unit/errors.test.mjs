@@ -8,7 +8,6 @@ import {
   describeError,
   ERROR_POLICIES,
   errorCode,
-  errorMessage,
   FIELD_ERROR_CODES,
   fieldErrorCode,
   hasErrorCode,
@@ -98,10 +97,18 @@ test("nennt der Server ein Feld, das das Formular nicht zeigt, gehört der Fehle
   assert.equal(hasOtherFieldErrors(new TypeError("boom"), []), false);
 });
 
-test("Code und Text eines Fehlers für Stellen mit einer Zeile", () => {
-  const titles = Object.fromEntries(Object.keys(ERROR_POLICIES).map((code) => [code, `Titel ${code}`]));
+test("der Code eines Fehlers, auch eines fremden", () => {
   assert.equal(errorCode(clientError("network", "x")), "network");
   assert.equal(errorCode("irgendwas"), "unknown");
-  assert.equal(errorMessage(invalid([]), titles), "Titel invalid_request");
-  assert.equal(errorMessage(new TypeError("boom"), titles), "Titel unknown");
+});
+
+test("ein genauerer Text einer Stelle ersetzt den Titel aus dem Katalog, aber nur für seinen Code", () => {
+  const titles = Object.fromEntries(Object.keys(ERROR_POLICIES).map((code) => [code, `Titel ${code}`]));
+  const limit = new ApiError({ code: "limit_reached", message: "x", status: 409, requestId: "r-9", fields: [] });
+  const description = describeError(limit, titles, { limit_reached: "Genauer" });
+  assert.equal(description.title, "Genauer");
+  assert.equal(description.code, "limit_reached");
+  assert.equal(description.requestId, "r-9");
+  assert.equal(describeError(invalid([]), titles, { limit_reached: "Genauer" }).title, "Titel invalid_request");
+  assert.equal(describeError(limit, titles).title, "Titel limit_reached");
 });

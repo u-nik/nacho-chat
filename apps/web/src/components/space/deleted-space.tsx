@@ -3,6 +3,7 @@ import { CenteredPage } from "@/components/layout/centered-page";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LIMITS } from "@/constants/limits";
 import { formatDate } from "@/lib/format";
 import { canDeleteSpace } from "@/lib/permissions";
 import { useLocale, useMessages } from "@/messages";
@@ -34,7 +35,13 @@ export function DeletedSpace({ space, deletion }: DeletedSpaceProps) {
       <p className="text-muted" data-testid="deleted-space-purge" data-purge-at={deletion.purgeAt}>
         {messages.space.deleted.text(formatDate(locale, deletion.purgeAt))}
       </p>
-      {error !== null && <ErrorNote error={error} testId="restore-error" />}
+      {error !== null && (
+        <ErrorNote
+          error={error}
+          testId="restore-error"
+          overrides={{ limit_reached: messages.space.deleted.limitReached(LIMITS.spacesPerAccount) }}
+        />
+      )}
       {canDeleteSpace(space.membership.role) && (
         <div>
           <Button onClick={restore} disabled={busy} aria-busy={busy} data-testid="restore-space">

@@ -1,6 +1,6 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { type Person, register } from "./keycloak.ts";
-import { linkIn, mailWithLinkTo } from "./mailbox.ts";
+import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { unique } from "./unique.ts";
 
 const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443";
@@ -41,6 +41,13 @@ export async function signUp(page: Page, person: Person): Promise<void> {
   await answerName(page, person);
   await expectShell(page, person);
   await expect(page.getByTestId("start")).toBeVisible();
+}
+
+/** Öffnet über das Konto-Menü das Profil. */
+export async function openProfile(page: Page): Promise<void> {
+  await page.getByTestId("account-menu").click();
+  await page.getByTestId("account-profile").click();
+  await expect(page.getByTestId("profile")).toBeVisible();
 }
 
 /** Meldet über das Konto-Menü ab. */
@@ -89,11 +96,9 @@ export async function openView(page: Page, view: SpaceView): Promise<void> {
   await expect(page.getByTestId(view)).toBeVisible();
 }
 
-/** Die Zeile einer Person in der Mitgliederliste, gefunden über ihren eindeutigen Namen. */
-export function memberRow(page: Page, person: Person): Locator {
-  return page
-    .getByTestId("member-row")
-    .filter({ has: page.getByTestId("member-name").getByText(person.name, { exact: true }) });
+/** Die Zeile einer Person in der Mitgliederliste, gefunden über den eindeutigen Namen, unter dem sie dort steht. */
+export function memberRow(page: Page, person: Pick<Person, "name">): Locator {
+  return page.locator(`[data-testid="member-row"][data-name=${JSON.stringify(person.name)}]`);
 }
 
 /** Die eigene Zeile in der Mitgliederliste. */
@@ -101,25 +106,55 @@ export function ownMemberRow(page: Page): Locator {
   return page.locator('[data-testid="member-row"][data-self="true"]');
 }
 
+/** Die Rolle im Menü einer Zeile der Mitgliederliste, das schon offen ist. */
+export function roleOption(page: Page, role: "owner" | "admin" | "member"): Locator {
+  return page.locator(`[data-testid="member-role-option"][data-role="${role}"]`);
+}
+
 /** Die Zeile einer offenen Einladung per E-Mail in der Liste des Space. */
 export function invitationRow(page: Page, email: string): Locator {
   return page.locator(`[data-testid="invitation-row"][data-email="${email}"]`);
+}
+
+/** Die Zeile eines offenen Einladungslinks in der Liste des Space. */
+export function linkRow(page: Page): Locator {
+  return page.locator('[data-testid="invitation-row"][data-kind="link"]');
 }
 
 /** Lädt in der Ansicht „Einladungen“ eine Adresse ein und liefert den Link aus der E-Mail. */
 export async function inviteByEmail(page: Page, email: string): Promise<string> {
   await page.getByTestId("invite-email").fill(email);
   await page.getByTestId("invite-email-submit").click();
-  await expect(invitationRow(page, email)).toBeVisible();
+  // Die Bestätigung nennt die Adresse, das Feld ist wieder frei, und die Einladung steht in der Liste.
+  await expect(page.getByTestId("toast-invitation-sent")).toContainText(email);
+  await expect(page.getByTestId("invite-email")).toHaveValue("");
+  await expect(invitationRow(page, email)).toHaveAttribute("data-kind", "email");
   return linkIn(await mailWithLinkTo(email, INVITATION_PREFIX), INVITATION_PREFIX);
 }
 
-/** Erzeugt in der Ansicht „Einladungen“ einen Einladungslink und liefert ihn, wie die Seite ihn einmal anzeigt. */
-export async function createInvitationLink(page: Page): Promise<string> {
+/** Die Links aus den Einladungen, die an die Adresse gingen, die jüngste zuerst; wartet, bis es `count` sind. */
+export async function invitationLinksTo(email: string, count: number): Promise<string[]> {
+  const mails = await mailsWithLinkTo(email, INVITATION_PREFIX, count);
+  return mails.map((mail) => linkIn(mail, INVITATION_PREFIX));
+}
+
+/** Prüft, dass der Text ein Einladungslink dieser Anwendung ist. */
+export function expectInvitationLink(link: string): void {
+  expect(link.startsWith(INVITATION_PREFIX), `${link} beginnt nicht mit ${INVITATION_PREFIX}`).toBe(true);
+}
+
+/** Schickt das Formular „Einladungslink“ ab und liefert den Link, den die Seite danach einmal anzeigt. */
+export async function submitInvitationLink(page: Page): Promise<string> {
   await page.getByTestId("invite-link-submit").click();
   await expect(page.getByTestId("created-link")).toBeVisible();
   const link = await page.getByTestId("created-link-url").inputValue();
-  expect(link.startsWith(INVITATION_PREFIX)).toBe(true);
+  expectInvitationLink(link);
+  return link;
+}
+
+/** Erzeugt in der Ansicht „Einladungen“ einen Einladungslink, bestätigt ihn mit „Fertig“ und liefert ihn. */
+export async function createInvitationLink(page: Page): Promise<string> {
+  const link = await submitInvitationLink(page);
   await page.getByTestId("created-link-done").click();
   await expect(page.getByTestId("created-link")).toBeHidden();
   return link;
@@ -145,4 +180,69 @@ export async function confirmAlert(page: Page): Promise<void> {
   await expect(page.getByTestId("alert-dialog")).toBeVisible();
   await page.getByTestId("alert-confirm").click();
   await expect(page.getByTestId("alert-dialog")).toBeHidden();
+}
+
+/** Lehnt die Rückfrage ab, die gerade offen ist. */
+export async function cancelAlert(page: Page): Promise<void> {
+  await expect(page.getByTestId("alert-dialog")).toBeVisible();
+  await page.getByTestId("alert-cancel").click();
+  await expect(page.getByTestId("alert-dialog")).toBeHidden();
+}
+
+/** Der Toast, der den Fehler einer Aktion meldet; mit `code` der zu genau diesem Fehlercode. */
+export function errorToast(page: Page, code?: string): Locator {
+  return code === undefined ? page.locator('[data-testid^="toast-error-"]') : page.getByTestId(`toast-error-${code}`);
+}
+
+/** Löscht in der Ansicht „Einstellungen“ den Space; danach steht die Seite auf dem gelöschten Space. */
+export async function deleteSpace(page: Page, space: SpaceSeed): Promise<void> {
+  await page.getByTestId("delete-space").click();
+  await expect(page.getByTestId("delete-space-dialog")).toBeVisible();
+  await page.getByTestId("delete-space-confirmation").fill(space.slug);
+  await page.getByTestId("delete-space-submit").click();
+  await expect(page.getByTestId("deleted-space")).toBeVisible();
+}
+
+/**
+ * Hält die Antworten auf lesende Aufrufe an, deren Pfad passt, bis der Test sie freigibt. So zeigt er, was die Seite
+ * schon aus der Antwort auf eine Änderung weiß, ohne auf das Nachladen zu warten.
+ */
+export async function holdReads(page: Page, path: RegExp): Promise<() => Promise<void>> {
+  let open = () => {};
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const running: Promise<void>[] = [];
+  const matches = (url: URL) => path.test(url.pathname);
+  const handler = (route: Route) => {
+    const answered = (async () => {
+      if (route.request().method() === "GET") {
+        await held;
+      }
+      await route.fallback();
+    })();
+    running.push(answered);
+    return answered;
+  };
+  await page.route(matches, handler);
+  return async () => {
+    open();
+    await Promise.all(running);
+    await page.unroute(matches, handler);
+  };
+}
+
+/** Eine Fehlerantwort der API im einheitlichen Format, für Tests, die sie dem Client vorspielen (`route.fulfill`). */
+export function apiError(
+  status: number,
+  code: string,
+  fields: { field: string; code: string }[] = [],
+): { status: number; contentType: string; headers: Record<string, string>; body: string } {
+  const requestId = `e2e-${code}`;
+  return {
+    status,
+    contentType: "application/json",
+    headers: { "X-Request-Id": requestId },
+    body: JSON.stringify({ code, error: code, requestId, fields }),
+  };
 }

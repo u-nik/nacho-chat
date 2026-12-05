@@ -14,6 +14,8 @@ type Description struct {
 	ErrorCodes []string       `yaml:"x-error-codes"`
 	Limits     map[string]int `yaml:"x-limits"`
 	Operations []Operation
+	// CursorMaxLength is the longest cursor the description lets a list take.
+	CursorMaxLength int
 }
 
 // Operation is one route of the API description.
@@ -45,10 +47,20 @@ func LoadDescription(t *testing.T) Description {
 	var doc struct {
 		Description `yaml:",inline"`
 		Paths       map[string]map[string]yaml.Node `yaml:"paths"`
+		Components  struct {
+			Parameters struct {
+				Cursor struct {
+					Schema struct {
+						MaxLength int `yaml:"maxLength"`
+					} `yaml:"schema"`
+				} `yaml:"Cursor"`
+			} `yaml:"parameters"`
+		} `yaml:"components"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
+	doc.CursorMaxLength = doc.Components.Parameters.Cursor.Schema.MaxLength
 	for path, entries := range doc.Paths {
 		for method, node := range entries {
 			if !methods[method] {

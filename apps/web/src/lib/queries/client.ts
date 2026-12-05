@@ -1,13 +1,13 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { describeError, isRetryable } from "@/lib/api/errors";
+import { describeError, type ErrorTexts, isRetryable } from "@/lib/api/errors";
 import { messagesFor } from "@/messages";
 import { accountQueries } from "./account";
 
 declare module "@tanstack/react-query" {
   interface Register {
-    // Titel eines Toasts, der den Fehler einer Mutation meldet; ersetzt ein eigenes `onError`.
-    mutationMeta: { errorToast?: string };
+    // `errorToast` meldet den Fehler einer Mutation als Toast mit diesem Titel; `errorTexts` sind Texte je Code, genauer als der Katalog.
+    mutationMeta: { errorToast?: string; errorTexts?: ErrorTexts };
   }
 }
 
@@ -15,9 +15,10 @@ const MAX_RETRIES = 2;
 // Ein Fehler bleibt länger stehen als eine Bestätigung: Die Referenz soll sich abschreiben lassen.
 const ERROR_TOAST_MS = 10_000;
 
-function reportMutationError(title: string, error: unknown): void {
+// Meldet den Fehler einer Mutation als Toast: für Mutationen mit `errorToast` und dort, wo nach dem Fehler sonst nichts sagt, dass die Aktion scheiterte.
+export function reportMutationError(title: string, error: unknown, texts?: ErrorTexts): void {
   const messages = messagesFor(queryClient.getQueryData(accountQueries.current().queryKey)?.locale);
-  const description = describeError(error, messages.errors);
+  const description = describeError(error, messages.errors, texts);
   const lines = [description.title];
   if (description.requestId !== "") {
     lines.push(messages.errorView.reference(description.requestId));
@@ -35,7 +36,7 @@ export const queryClient: QueryClient = new QueryClient({
     onError: (error, _variables, _context, mutation) => {
       const title = mutation.meta?.errorToast;
       if (title !== undefined) {
-        reportMutationError(title, error);
+        reportMutationError(title, error, mutation.meta?.errorTexts);
       }
     },
   }),

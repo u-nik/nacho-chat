@@ -27,7 +27,7 @@ function Invitations() {
   const space = useSpace();
   const texts = messages.invitations;
   return (
-    <ContentPage title={texts.title} description={texts.description} testId="invitations">
+    <ContentPage title={texts.title} description={texts.description} testId="invitations" context={space.name}>
       {canInvite(space.membership.role, space.settings) ? (
         <>
           <Section title={texts.email.title} description={texts.email.text(LIMITS.emailInvitationDays)}>

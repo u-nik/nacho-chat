@@ -1,7 +1,11 @@
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-// Bildzeichen, Flaggen (zwei Regionalzeichen) und Tastenkappen (Ziffer mit U+20E3).
-const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
+// Leerraum, wie ihn der Server am Rand eines Werts entfernt (Unicode White_Space); `trim()` weicht bei U+0085 und U+FEFF ab.
+const EDGE_SPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
+
+export function trimSpace(value: string): string {
+  return value.replace(EDGE_SPACE, "");
+}
 
 function firstLetter(word: string): string {
   for (const { segment } of graphemes.segment(word)) {
@@ -21,11 +25,4 @@ export function initials(name: string): string {
   }
   const last = words.length > 1 ? words[words.length - 1] : undefined;
   return (firstLetter(first) + (last === undefined ? "" : firstLetter(last))).toLocaleUpperCase();
-}
-
-// Genau ein sichtbares Zeichen, und das ist ein Emoji: auch zusammengesetzte wie 👩‍💻 oder 🇩🇪.
-export function isSingleEmoji(value: string): boolean {
-  const segments = [...graphemes.segment(value)];
-  const only = segments[0];
-  return segments.length === 1 && only !== undefined && EMOJI.test(only.segment);
 }

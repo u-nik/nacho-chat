@@ -113,7 +113,28 @@ func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message
 			text = fmt.Sprintf("%s took the owner role in the space “%s” away from %s.",
 				or(data.Actor, "An owner"), data.Space, or(data.Subject, "a member"))
 		}
+	case NoticeOwnerDeactivated:
+		if german {
+			subject = fmt.Sprintf("Ein Owner im Space „%s“ ist deaktiviert", data.Space)
+			text = fmt.Sprintf("%s hat %s im Space „%s“ deaktiviert. Die Owner-Rolle bleibt bestehen und gilt wieder, sobald jemand die Deaktivierung aufhebt.",
+				or(data.Actor, "Ein Owner"), or(data.Subject, "einen Owner"), data.Space)
+		} else {
+			subject = fmt.Sprintf("An owner of the space “%s” has been deactivated", data.Space)
+			text = fmt.Sprintf("%s deactivated %s in the space “%s”. The owner role stays and applies again as soon as somebody lifts the deactivation.",
+				or(data.Actor, "An owner"), or(data.Subject, "an owner"), data.Space)
+		}
+	case NoticeOwnerReactivated:
+		if german {
+			subject = fmt.Sprintf("Ein Owner im Space „%s“ ist wieder aktiv", data.Space)
+			text = fmt.Sprintf("%s hat die Deaktivierung von %s im Space „%s“ aufgehoben. Die Owner-Rolle gilt wieder.",
+				or(data.Actor, "Ein Owner"), or(data.Subject, "einem Owner"), data.Space)
+		} else {
+			subject = fmt.Sprintf("An owner of the space “%s” is active again", data.Space)
+			text = fmt.Sprintf("%s lifted the deactivation of %s in the space “%s”. The owner role applies again.",
+				or(data.Actor, "An owner"), or(data.Subject, "an owner"), data.Space)
+		}
 	case NoticeSpaceDeleted:
+		// The worker sends this only while the space is deleted, so the deadline is known.
 		deadline := ""
 		if data.PurgeAt != nil {
 			deadline = date(language, *data.PurgeAt)

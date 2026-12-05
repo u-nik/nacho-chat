@@ -41,3 +41,12 @@ export function settleAlert(id: number, confirmed: boolean): void {
   alertStore.setState((state) => ({ requests: state.requests.filter((entry) => entry.id !== id) }));
   request.resolve(confirmed);
 }
+
+// Beantwortet alle offenen Rückfragen mit „Abbrechen“: Kann der Dialog nicht gezeichnet werden, wartet kein Aufrufer für immer.
+export function cancelAlerts(): void {
+  const { requests } = alertStore.getState();
+  alertStore.setState({ requests: [] });
+  for (const request of requests) {
+    request.resolve(false);
+  }
+}

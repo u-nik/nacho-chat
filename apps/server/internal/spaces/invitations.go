@@ -73,7 +73,9 @@ type invitationCursor struct {
 // The list runs from the newest invitation down, so it starts above every entry there can be.
 var firstInvitation = invitationCursor{CreatedAt: time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC), ID: uuid.Max}
 
-// ListInvitations returns a page of the invitations of a space that somebody can still accept.
+// ListInvitations returns a page of the invitations of a space that are neither used up, revoked nor run
+// out. Links stay in the list while the space has links switched off: they count again once it switches
+// them back on, and whoever manages invitations has to see and be able to revoke them until then.
 func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.InvitationList, error) {
 	list := openapi.InvitationList{Items: []openapi.Invitation{}}
 	size, err := page.Limit(limit)
@@ -112,13 +114,10 @@ func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid
 	return list, err
 }
 
-// reserveInvitation counts one more invitation against the limit of the space. It takes the lock on the
-// space first, so that requests arriving together are counted one after the other; the audit entry the
-// caller writes afterwards is what the next one counts.
+// reserveInvitation counts one more invitation against the limit of the space. The caller holds the lock
+// on the space (Scope.Lock), so that requests arriving together are counted one after the other; the audit
+// entry the caller writes afterwards is what the next one counts.
 func (s *Service) reserveInvitation(ctx context.Context, scope *tenant.Scope) error {
-	if _, err := scope.Queries.LockSpace(ctx, scope.Space.ID); err != nil {
-		return fmt.Errorf("lock space: %w", err)
-	}
 	count, err := scope.Queries.CountAuditEventsSince(ctx, dbgen.CountAuditEventsSinceParams{
 		SpaceID: scope.Space.ID,
 		Actions: []string{audit.InvitationCreated, audit.InvitationRenewed},
@@ -144,8 +143,12 @@ func inviterName(ctx context.Context, scope *tenant.Scope) (string, error) {
 
 // queueInvitationEmail hands the e-mail of an invitation to worker, in the transaction that wrote the
 // invitation. The token travels sealed: the database, which also holds the queue, never sees it.
-func (s *Service) queueInvitationEmail(ctx context.Context, scope *tenant.Scope, invitationID uuid.UUID, token, language string) error {
-	_, err := s.jobs.InsertTx(ctx, scope.Tx, InvitationEmailArgs{
+func (s *Service) queueInvitationEmail(ctx context.Context, scope *tenant.Scope, invitationID uuid.UUID, token string, actor Actor) error {
+	language, err := languageOf(ctx, scope.Queries, actor)
+	if err != nil {
+		return err
+	}
+	_, err = s.jobs.InsertTx(ctx, scope.Tx, InvitationEmailArgs{
 		SpaceID:      scope.Space.ID,
 		InvitationID: invitationID,
 		Token:        s.box.Seal(purposeInvitationToken, []byte(token)),
@@ -217,6 +220,10 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 
 	var view openapi.Invitation
 	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Rights and settings are checked after the lock: they are as of now, not as of before the wait.
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		if !scope.Member.Can(authz.Invite, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -274,7 +281,7 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 		if err := recordInvitation(ctx, scope, action, invitation); err != nil {
 			return err
 		}
-		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor.Language); err != nil {
+		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor); err != nil {
 			return err
 		}
 		view = invitationView(invitation)
@@ -314,6 +321,9 @@ func (s *Service) GetInvitation(ctx context.Context, actor Actor, spaceID, invit
 // RevokeInvitation ends an open invitation; its link stops working at once.
 func (s *Service) RevokeInvitation(ctx context.Context, actor Actor, spaceID, invitationID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		if !scope.Member.Can(authz.Invite, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -338,6 +348,9 @@ func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, in
 	token, hash := secret.NewToken()
 	var view openapi.Invitation
 	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		if !scope.Member.Can(authz.Invite, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -364,7 +377,7 @@ func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, in
 			InvitedByName: name,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Accepted or revoked between the read above and here.
+			// Run out between the read above and here.
 			return apierror.NotFound()
 		}
 		if err != nil {
@@ -373,7 +386,7 @@ func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, in
 		if err := recordInvitation(ctx, scope, audit.InvitationRenewed, invitation); err != nil {
 			return err
 		}
-		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor.Language); err != nil {
+		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor); err != nil {
 			return err
 		}
 		view = invitationView(invitation)
@@ -452,17 +465,22 @@ func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token stri
 // who is a member already gets the one they have, and the invitation stays unused.
 func (s *Service) join(ctx context.Context, queries *dbgen.Queries, account dbgen.LockAccountRow, spaceID, invitationID uuid.UUID) (openapi.InvitationAcceptance, bool, error) {
 	var none openapi.InvitationAcceptance
-	// The lock makes two people who use the last place of a link at once take turns.
+	// Joining waits its turn behind everything else that changes the members of the space, in the same
+	// order as there: account, space, then the invitation. Two people who use the last place of a link at
+	// once take turns, and nobody joins through an invitation that is being revoked.
+	space, err := queries.LockSpace(ctx, spaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return none, false, apierror.NotFound()
+	}
+	if err != nil {
+		return none, false, fmt.Errorf("lock space of invitation: %w", err)
+	}
 	invitation, err := queries.LockInvitation(ctx, dbgen.LockInvitationParams{SpaceID: spaceID, ID: invitationID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, apierror.NotFound()
 	}
 	if err != nil {
 		return none, false, fmt.Errorf("lock invitation: %w", err)
-	}
-	space, err := queries.GetSpace(ctx, spaceID)
-	if err != nil {
-		return none, false, fmt.Errorf("load space of invitation: %w", err)
 	}
 	membership, err := queries.GetMembershipOfAccount(ctx, dbgen.GetMembershipOfAccountParams{SpaceID: spaceID, AccountID: &account.ID})
 	known := err == nil
@@ -496,7 +514,11 @@ func (s *Service) join(ctx context.Context, queries *dbgen.Queries, account dbge
 	if known && membership.Status == statusDeactivated {
 		return none, false, apierror.MemberDeactivated()
 	}
-	if err := checkMembershipLimit(ctx, queries, account.ID); err != nil {
+	// Members of a space are shown by name; nobody gets into one without.
+	if account.Name == "" {
+		return none, false, apierror.NameRequired()
+	}
+	if err := checkMembershipLimit(ctx, queries); err != nil {
 		return none, false, err
 	}
 

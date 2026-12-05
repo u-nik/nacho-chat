@@ -7,7 +7,7 @@ import { SpaceIcon } from "@/components/space/space-icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { ICON_MAX_LENGTH, NAME_MAX_LENGTH } from "@/constants/limits";
+import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { SETTING_SWITCHES } from "@/constants/space";
 import { useMessages } from "@/messages";
 import { useSpaceSettingsForm } from "./use-space-settings-form";
@@ -15,7 +15,7 @@ import { useSpaceSettingsForm } from "./use-space-settings-form";
 // Name, Icon und die Schalter eines Space, gespeichert als ein Formular.
 export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: string }) {
   const messages = useMessages();
-  const { form, submit, busy, nameError, iconError, error } = useSpaceSettingsForm(spaceId);
+  const { form, submit, busy, nameError, iconError, previewIcon, error } = useSpaceSettingsForm(spaceId);
   const texts = messages.settings;
   return (
     <form
@@ -39,7 +39,7 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
                 {...control}
                 value={form.draft.name}
                 onChange={(event) => form.setField("name", event.target.value)}
-                maxLength={NAME_MAX_LENGTH}
+                maxLength={NAME_INPUT_MAX_LENGTH}
                 autoComplete="off"
                 className="max-w-sm"
                 data-testid="settings-name"
@@ -56,12 +56,12 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
           >
             {(control) => (
               <div className="flex items-center gap-2">
-                <SpaceIcon name={form.draft.name} icon={iconError === null ? form.draft.icon.trim() : ""} />
+                <SpaceIcon name={form.draft.name} icon={previewIcon} />
                 <Input
                   {...control}
                   value={form.draft.icon}
                   onChange={(event) => form.setField("icon", event.target.value)}
-                  maxLength={ICON_MAX_LENGTH}
+                  maxLength={ICON_INPUT_MAX_LENGTH}
                   autoComplete="off"
                   className="w-24"
                   data-testid="settings-icon"

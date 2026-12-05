@@ -98,7 +98,11 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"pageSizeDefault":           page.DefaultLimit,
 		"pageSizeMax":               page.MaxLimit,
 	}
-	if described := LoadDescription(t).Limits; !maps.Equal(described, enforced) {
+	description := LoadDescription(t)
+	if described := description.Limits; !maps.Equal(described, enforced) {
 		t.Errorf("x-limits of the description = %v, enforced are %v", described, enforced)
+	}
+	if description.CursorMaxLength != page.MaxCursorLength {
+		t.Errorf("the description takes cursors of up to %d characters, the lists take %d", description.CursorMaxLength, page.MaxCursorLength)
 	}
 }

@@ -7,6 +7,7 @@ import {
   canInvite,
   canManageMember,
   hasMemberActions,
+  isDemotion,
   memberActions,
 } from "../../src/lib/permissions.ts";
 
@@ -75,4 +76,15 @@ test("an einem entfernten Mitglied lässt sich nichts mehr ändern, auch nicht a
   const owner = { memberId: "m1", role: "owner" };
   assert.equal(hasMemberActions(memberActions(owner, { id: "m2", role: "member", status: "removed" })), false);
   assert.equal(hasMemberActions(memberActions(owner, { id: "m1", role: "owner", status: "removed" })), false);
+});
+
+test("herabgestuft ist, wer danach weniger darf als vorher", () => {
+  assert.equal(isDemotion("owner", "admin"), true);
+  assert.equal(isDemotion("owner", "member"), true);
+  assert.equal(isDemotion("admin", "member"), true);
+  assert.equal(isDemotion("admin", "owner"), false);
+  assert.equal(isDemotion("member", "admin"), false);
+  for (const role of ROLES) {
+    assert.equal(isDemotion(role, role), false, role);
+  }
 });

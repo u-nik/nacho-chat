@@ -9,8 +9,8 @@ Vorbild ist `apps/frontend/AGENTS.md` aus `storelogix-v2-poc`. Was hier anders i
 
 Stand: Die Meilensteine M0 und M1 sind umgesetzt: Anmeldung, API-Client, Echtzeit-Verbindung und Design-System,
 dazu das Grundgerüst mit Space-Leiste und Seitenleiste, Spaces, Mitglieder, Einladungen, Einstellungen und Profil.
-Es gibt `sonner` mit `meta.errorToast`, `errorMessage`, `alert(...)` aus `src/lib/alertdialog.ts` und die Bausteine
-Dialog, AlertDialog und DropdownMenu. Dieses Dokument beschreibt das Ziel. Was es nennt, aber bis M1 niemand
+Es gibt `sonner` mit `meta.errorToast`, `alert(...)` aus `src/lib/alertdialog.ts` und die Bausteine Dialog,
+AlertDialog und DropdownMenu. Dieses Dokument beschreibt das Ziel. Was es nennt, aber bis M1 niemand
 braucht, fehlt im Code und kommt mit dem Meilenstein, der es braucht (`../../docs/spezifikation.md`, Abschnitt 9):
 alles zu Nachrichten, Eingabefeld, Tastenkürzeln, Dateien und Web Push, außerdem der eine Aufruf beim Start,
 `src/components/motion/` sowie Popover und Sheet. Wer eines davon als Erster braucht, führt es ein und verlässt sich
@@ -82,7 +82,8 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   schlägt `typecheck` fehl. Komponenten enthalten keine festen Anzeigetexte. Mehrzahl, Zahlen, Datum und Listen
   formatiert `Intl`. Keine i18n-Bibliothek, solange Übersetzungen im Repository gepflegt werden.
 - Tailwind CSS 4 und `src/globals.css` bilden das Styling. Icons kommen aus `lucide-react`, Benachrichtigungen aus
-  `sonner`, Validierung aus `zod` (immer `import * as z from "zod"`; Biome verbietet den benannten Export `z`).
+  `sonner`, Validierung aus `zod`, immer als `import * as z from "@/lib/schema"`: Das Modul schaltet die Probe auf
+  eval ab, die der Browser sonst als Verletzung der CSP meldet. Biome verbietet den direkten Import.
   `motion` nur über die Bausteine in `src/components/motion/`, `useReducedMotion` beachten.
 - `api` gibt jedem HTML-Dokument eine Nonce und die Content-Security-Policy. Der Browser verbindet sich nur mit der
   eigenen Origin und dem Objektspeicher; ein neues Ziel wird im Server freigegeben, nicht durch Lockern der Policy.
@@ -115,7 +116,7 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   dem Schema abgeleitet (`Schema<"Name">`), nicht nachgebaut. `src/constants/<bereich>.ts`: Grenzwerte, Zuordnungen,
   feste Werte. Reine Logik ohne React liegt in `src/lib/`.
 - `src/lib/api/`: `client.ts`, `errors.ts` (`ApiError`, Fehlerkatalog `ERROR_POLICIES`, `describeError`,
-  `errorMessage`, `hasErrorCode`), die generierten `schema.ts` und `error-codes.ts`. Lesende Aufrufe liegen in
+  `hasErrorCode`), die generierten `schema.ts` und `error-codes.ts`. Lesende Aufrufe liegen in
   `src/lib/queries/<bereich>.ts` als `<bereich>Queries` mit `queryOptions($api.queryOptions(methode, pfad, init))`.
   `<bereich>Keys` gibt es nur für Präfix-Keys zum Invalidieren. Schreibende Aufrufe nutzen
   `$api.useMutation(methode, pfad)` im Hook der Komponente. Komponenten verwenden keine selbst gebauten
@@ -136,9 +137,16 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Referenz anzeigen.
 - `src/lib/queries/client.ts` regelt Fehler zentral: Queries wiederholen nur, was der Katalog als wiederholbar
   kennzeichnet. Eine Mutation, deren Fehler nur gemeldet werden soll, setzt `meta: { errorToast: "…" }` statt eines
-  eigenen `onError`.
+  eigenen `onError`. Ist der Titel eines Codes an einer Stelle zu allgemein (etwa `limit_reached`), nennt
+  `meta.errorTexts` oder `overrides` an `ErrorNote` den genaueren Text.
+- Nach einer Mutation steht der neue Zustand sofort: Ihre Antwort wird in den Query-Cache geschrieben
+  (`setQueryData`, Hilfen in `src/lib/lists.ts` und `src/lib/spaces.ts`), nachgeladen wird nur im Hintergrund. Kein
+  `await` auf `invalidateQueries`, bevor die Ansicht weitergeht. Nach einem Fehler lädt die betroffene Liste neu:
+  Meist hat jemand anderes den Stand inzwischen geändert.
 - Ein Renderfehler legt nur seinen Bereich lahm: Seitenleiste, Verlauf, Eingabefeld, Thread und jede schwebende Ebene
-  haben eine eigene `ErrorBoundary`.
+  haben eine eigene `ErrorBoundary` (`Area`); `FormDialog` und `AlertDialogHost` bringen ihre mit.
+- Jede Ansicht setzt den Titel des Fensters: `ContentPage` und `CenteredPage` tun das über `usePageTitle`, gebaut
+  wird er nur in `src/lib/title.ts` (Ansicht, Space, Anwendung).
 - Der Verbindungsstatus ist sichtbar: Ohne Verbindung zeigt die Oberfläche einen Hinweis, das Eingabefeld bleibt
   bedienbar, und Senden wird nach dem Neuverbinden nachgeholt oder als fehlgeschlagen markiert.
 - Menüs und Auswahl-Panels nutzen die Popover-Bausteine, modale Ebenen Dialog, AlertDialog oder Sheet. Keine nativen
@@ -146,13 +154,19 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 - Einstellungen der Benutzer:in liegen in PostgreSQL und laufen über die API. `localStorage` (`nacho-*`, nur über
   `src/lib/storage.ts`) hält nur, was am Gerät hängt: Entwürfe, zuletzt geöffneter Space und Konversation, Spaltenbreiten,
   eigene Tastenkürzel, den Cache für das Theme. Schlüssel sind je Account getrennt und werden beim Abmelden gelöscht.
-- Formulare prüfen Eingaben vor dem Senden und zeigen Feldfehler aus `ApiError.fields` am betreffenden Feld. Solange
+- Formulare prüfen Eingaben vor dem Senden und zeigen Feldfehler aus `ApiError.fields` am betreffenden Feld. Fehler
+  an Feldern erscheinen in allen Formularen erst nach dem ersten Absenden, danach folgen sie der Eingabe. Solange
   gespeichert wird, sind wiederholtes Absenden und konkurrierende Aktionen gesperrt.
+- Prüfungen im Client sind nie strenger als der Server: `src/lib/validation.ts` folgt für Icon und E-Mail-Adresse
+  Regel für Regel `apps/server/internal/validate`, Leerraum am Rand entfernt `trimSpace` wie dort. Längen zählen
+  wie dort in Zeichen (Codepoints), nicht in den Einheiten von `length`; ein Eingabefeld begrenzt deshalb auf das
+  Doppelte. Zeichen, die der Browser noch nicht kennt (`\p{Cn}`), lässt der Client durch.
 - Code-Kommentare nur bei komplexer Logik, die sich aus dem Code allein nicht erschließt, und dann kurz (eine Zeile,
   das Warum statt des Was). Ausgenommen sind `ponytail:`-Markierungen.
 - Tastaturbedienung, sichtbarer Fokus, `label` für Formularfelder und ARIA-Live-Bereiche für Statusmeldungen sind
   Pflicht. Neue Nachrichten werden Screenreadern angesagt, ohne den Fokus zu verschieben. Farbe allein trägt keine
-  Information. Escape schließt immer die oberste Ebene.
+  Information. Escape schließt immer die oberste Ebene. Ein Dialog gibt den Fokus beim Schließen an das Element
+  zurück, von dem er ausging, auch wenn ihn ein Zustand oder ein Menüeintrag geöffnet hat (`src/lib/focus.ts`).
 
 ## Design-System
 
@@ -169,6 +183,15 @@ Die Style Reference mit allen Tokens, Rollen und Regeln steht in `DESIGN.md` neb
 
 - Neue Bedienschritte erhalten einen Schritt im Browser-Test. Abläufe zwischen Personen (Senden, Tipp-Anzeige,
   Lesestand, Mentions) prüft der Test mit zwei angemeldeten Browser-Kontexten.
+- Jede Spec importiert `test` und `expect` aus `../../tests/e2e/support/fixtures.ts`. Der Wächter dort lässt einen
+  Test scheitern, wenn die Seite eine CSP-Verletzung, einen Fehler in der Konsole oder eine unbehandelte Ausnahme
+  meldet; erwartete Fehler gibt der Test gezielt frei (`guard.allowStatus`, `guard.allowSignedOut`,
+  `guard.allowConsole`). Eine CSP-Verletzung lässt sich nicht freigeben.
+- Eine Erwartung, dass etwas fehlt (`toHaveCount(0)`), steht erst hinter einer, die zeigt, dass die Ansicht fertig
+  ist: die Zeile, die Meldung, der Zustand, neben dem das Fehlende stünde. Sonst besteht sie auch auf einer Seite,
+  die noch lädt.
+- Stellt ein Test die Uhr (`page.clock`), springt er mit `fastForward` und wartet auf die Antwort; unter `runFor`
+  läuft die Zeitgrenze jedes Aufrufs ab, bevor seine Antwort da ist.
 - Der Browser-Test greift nur über `data-testid`, Rollen, ARIA-Attribute und `data-*`-Zustände zu, nie über
   CSS-Klassen. Einzige Ausnahme sind die Seiten von Keycloak, die keine `data-testid` tragen: Auf sie greift nur
   `../../tests/e2e/support/keycloak.ts` zu, über die festen IDs ihrer Formulare.

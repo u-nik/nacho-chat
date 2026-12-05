@@ -22,7 +22,8 @@ stehen ausschließlich in `globals.css`, Palettenfarben von Tailwind (`bg-gray-1
 | `overlay`                | Abdunklung der Seite hinter einem Dialog                          |
 | `foreground`             | Text und Icons                                                    |
 | `muted`                  | Nebentext, Platzhalter, Zeitangaben                               |
-| `border`                 | Linien und Rahmen                                                 |
+| `border`                 | Linien und Rahmen zwischen Flächen                                |
+| `control`                | Rahmen von Eingabefeldern (`Input`, `NativeSelect`)               |
 | `accent`, `accent-hover` | Die eine Hauptaktion einer Ansicht; nie für Text auf `background` |
 | `accent-foreground`      | Text und Icons auf `accent`                                       |
 | `danger`, `danger-hover` | Fehler und unumkehrbare Aktionen                                  |
@@ -38,12 +39,28 @@ stehen ausschließlich in `globals.css`, Palettenfarben von Tailwind (`bg-gray-1
 - Text auf `background`, `surface`, `surface-raised` und `sunken` erreicht mit `foreground` und `muted` mindestens
   den Kontrast 4,5:1, ebenso `accent-foreground` auf `accent` und `danger-foreground` auf `danger`. Ein neues Token
   wird in beiden Schemata geprüft, bevor es verwendet wird.
+- Die Grenze eines Eingabefelds muss erkennbar sein (WCAG 1.4.11, mindestens 3:1 gegen die Fläche daneben). Dafür
+  gibt es `control`; `border` ist mit etwa 1,3:1 bewusst leiser und trennt nur Flächen. Ein ausgeschalteter `Switch`
+  zeigt seine Spur in `muted`, den Knopf in `surface`. Die gerechneten Werte (OKLCH → sRGB → Leuchtdichte):
+
+  | Paar                                                | Hell   | Dunkel |
+  | --------------------------------------------------- | ------ | ------ |
+  | `control` auf `background`                          | 3,49:1 | 4,00:1 |
+  | `control` auf `surface`                             | 3,64:1 | 3,67:1 |
+  | `control` auf `surface-raised` (Feld nur zum Lesen) | 3,29:1 | 3,24:1 |
+  | `muted` auf `background`                            | 6,29:1 | 7,51:1 |
+  | `muted` auf `surface`                               | 6,56:1 | 6,89:1 |
+  | `muted` auf `surface-raised`                        | 5,93:1 | 6,08:1 |
+
+  `tests/unit/contrast.test.mjs` rechnet diese und die Textkontraste aus `globals.css` nach; wer ein Token ändert,
+  trägt die neuen Werte hier ein.
 - Hinweise und Marken zu einem Zustand liegen auf einer getönten Fläche: `bg-warning/10` oder `bg-danger/10` mit
   Rahmen in derselben Farbe. Der Text darauf bleibt `foreground` oder `muted`; die Statusfarbe tragen nur Rahmen und
   Icon. Andere Deckkraftstufen gibt es nicht.
 - Die Login-Seiten liefert Keycloak aus. Ihr Theme (`../keycloak/themes/nacho/`) wiederholt die Farben von
   `background`, `surface`, `foreground`, `border`, `accent` und `focus` als feste Werte; ändert sich hier eines
-  davon, zieht das Theme nach.
+  davon, zieht das Theme nach. Die Eingabefelder dort behalten den Rahmen von PatternFly; `control` gilt nur im
+  Web-Client.
 
 ## Schrift
 
@@ -88,7 +105,7 @@ Zwischenwerte (`p-5`, `gap-7`) und freie Werte (`p-[18px]`) gibt es nicht.
 | ------------------------- | ------------------------------------------------------------------------- |
 | 32 px (`h-8`, `size-8`)   | Kompakte Bedienelemente in Zeilen und Hinweisen; kleines Icon eines Space |
 | 36 px (`h-9`)             | Einträge der Navigation und von Menüs                                     |
-| 40 px (`h-10`, `size-10`) | Bedienelemente; Avatar und Icon eines Space                               |
+| 40 px (`h-10`, `size-10`) | Bedienelemente (nur mit Icon: `iconLg`); Avatar und Icon eines Space      |
 | 48 px (`h-12`, `size-12`) | Die große Variante eines Buttons; großes Icon eines Space                 |
 | 16 px (`size-4`)          | Icons in Text, Buttons und Menüs                                          |
 

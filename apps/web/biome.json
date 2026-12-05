@@ -45,13 +45,38 @@
           "options": {
             "paths": {
               "zod": {
+                "message": "Immer `import * as z from \"@/lib/schema\"`: Das Modul stellt zod auf die CSP ein."
+              },
+              "@/lib/schema": {
                 "importNames": ["z"],
-                "message": "Immer `import * as z from \"zod\"`."
+                "message": "Immer `import * as z from \"@/lib/schema\"`."
               }
             }
           }
         }
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/lib/schema.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "zod": {
+                    "importNames": ["z"],
+                    "message": "Immer `import * as z from \"zod\"`."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

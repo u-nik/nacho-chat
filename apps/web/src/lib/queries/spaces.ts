@@ -1,10 +1,33 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { $api } from "@/lib/api/client";
+import { LIMITS } from "@/constants/limits";
+import { $api, api } from "@/lib/api/client";
+import { clientError } from "@/lib/api/errors";
+import { collectPages } from "@/lib/lists";
 import { spaceBySlug } from "@/lib/spaces";
-import type { Space } from "@/types";
+import type { Space, SpaceList } from "@/types";
+import { cursorQuery } from "./cursor";
+
+// Leiste, Navigation und Startseite brauchen alle Spaces des Accounts; der Cache hält deshalb die ganze Liste, nicht ihre Seiten.
+async function fetchSpaces(signal: AbortSignal): Promise<SpaceList> {
+  const items = await collectPages(async (cursor) => {
+    const { data } = await api.GET("/api/v1/spaces", {
+      params: { query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax } },
+      signal,
+    });
+    if (data === undefined) {
+      throw clientError("unknown", "Antwort ohne Körper");
+    }
+    return data;
+  });
+  return { items, nextCursor: null };
+}
 
 export const spaceQueries = {
-  list: () => queryOptions($api.queryOptions("get", "/api/v1/spaces")),
+  list: () =>
+    queryOptions({
+      queryKey: $api.queryOptions("get", "/api/v1/spaces").queryKey,
+      queryFn: ({ signal }) => fetchSpaces(signal),
+    }),
   detail: (spaceId: string) =>
     queryOptions($api.queryOptions("get", "/api/v1/spaces/{spaceId}", { params: { path: { spaceId } } })),
 };

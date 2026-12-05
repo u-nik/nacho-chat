@@ -14,6 +14,7 @@ type Outbox struct {
 	mu       sync.Mutex
 	messages []mail.Message
 	fail     bool
+	refused  map[string]bool
 }
 
 var errUnreachable = errors.New("mailtest: mail server is unreachable")
@@ -24,6 +25,9 @@ func (o *Outbox) Send(_ context.Context, message mail.Message) error {
 	if o.fail {
 		return errUnreachable
 	}
+	if o.refused[message.To] {
+		return &mail.Refused{Step: mail.StepRecipient, Code: 550, Status: "5.1.1"}
+	}
 	o.messages = append(o.messages, message)
 	return nil
 }
@@ -33,6 +37,16 @@ func (o *Outbox) SetFail(fail bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.fail = fail
+}
+
+// Refuse makes every Send to address fail the way a server does that knows no such mailbox.
+func (o *Outbox) Refuse(address string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.refused == nil {
+		o.refused = map[string]bool{}
+	}
+	o.refused[address] = true
 }
 
 // Messages returns what has been sent so far, in order.

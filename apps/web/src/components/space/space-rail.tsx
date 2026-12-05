@@ -23,9 +23,10 @@ export function SpaceRail() {
         fallback={(_error, retry) => (
           <Button
             variant="ghost"
+            size="iconLg"
             aria-label={`${messages.shell.spacesFailed} ${messages.errorView.retry}`}
             title={messages.shell.spacesFailed}
-            className="size-10 px-0 text-warning"
+            className="text-warning"
             onClick={retry}
             data-testid="space-rail-error"
           >
@@ -37,9 +38,10 @@ export function SpaceRail() {
       </Area>
       <Button
         variant="ghost"
+        size="iconLg"
         aria-label={messages.shell.createSpace}
         title={messages.shell.createSpace}
-        className="size-10 px-0 text-muted"
+        className="text-muted"
         onClick={() => setCreating(true)}
         data-testid="create-space"
       >

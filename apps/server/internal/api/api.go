@@ -23,6 +23,18 @@ import (
 // preflight, which the server never grants.
 const csrfHeader = "X-Nacho-Csrf"
 
+// maxBodyBytes bounds the body of a request. The generated code reads a body before the session is
+// checked, so this bound is what keeps a stranger from making the server read without end. Nothing the API
+// takes comes close to it; a longer body cannot be read and is answered as invalid_request.
+const maxBodyBytes = 64 << 10
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		next.ServeHTTP(w, r)
+	})
+}
+
 // publicOperations need no session. Everything else is protected, so a new operation is closed until it
 // is listed here; a test compares the list with `security: []` in the API description.
 var publicOperations = map[string]bool{
@@ -50,7 +62,8 @@ func Register(mux *http.ServeMux, sessions *auth.Manager, public *urls.Public, a
 			ResponseErrorHandlerFunc: apierror.Write,
 		})
 	openapi.HandlerWithOptions(strict, openapi.StdHTTPServerOptions{
-		BaseRouter: mux,
+		BaseRouter:  mux,
+		Middlewares: []openapi.MiddlewareFunc{limitBody},
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
 			apierror.Write(w, r, apierror.InvalidRequest("parameter is invalid"))
 		},
