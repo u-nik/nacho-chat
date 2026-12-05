@@ -104,6 +104,10 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   keine handgeschriebenen Pfade, Parameter- oder Antworttypen. Ausnahme ist der Upload an die signierte URL des
   Objektspeichers in `src/lib/files.ts`.
 - Nachrichten rendert `react-markdown` mit `remark-gfm`, ohne HTML und nur mit den Elementen der erlaubten Teilmenge.
+  Welche Syntax der Parser liest, steht in `src/lib/markdown-syntax.ts`. Wer wissen muss, wo in einem Text Code steht,
+  fragt dort `codeRanges` (derselbe Parser, dieselbe Syntax) und deutet Zäune und Backticks nie selbst. Ein Text, der
+  in einer Zeile zu tief verschachtelt (`nestsTooDeep`), wird überall ohne Zitate und Listen gelesen: Wer den Parser
+  auf fremden Text loslässt, prüft das vorher.
   Mentions und Channel-Verweise sind IDs im Text und werden beim Rendern aufgelöst. Links öffnen in einem neuen Tab
   mit `rel="noopener noreferrer"`. `shiki` wird erst geladen, wenn ein Codeblock sichtbar ist (`import()` in
   `src/lib/highlight.ts`, je Sprache eine Datei); seine Farben sind die Tokens `--code-*` und kommen als Stil am
@@ -119,7 +123,7 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 - Im Eingabefeld stehen Namen, im gespeicherten Text Kennungen (`<@…>`, `<#…>`). Übersetzt wird nur in
   `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`); keine Komponente baut oder liest Kennungen selbst.
   Dargestellt werden sie über das Markdown-Plugin `markMentions` und die Komponente `Mention`. In Code wird nicht
-  übersetzt (`codeRanges`), und einem Command, dessen Argumente keine Mentions kennen, geht der getippte Text hinaus
+  übersetzt (`codeRanges` aus `src/lib/markdown-syntax.ts`), und einem Command, dessen Argumente keine Mentions kennen, geht der getippte Text hinaus
   (`commandText`).
 - Eine Liste, deren Treffer der Server sucht, zeigt beim Weitertippen die vorigen Treffer weiter
   (`keepPreviousData`), aber nur, soweit sie noch zum Getippten passen (`stillMatching`): Enter darf nichts einsetzen,

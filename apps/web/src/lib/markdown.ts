@@ -1,23 +1,7 @@
 import { type CodeLanguage, codeLanguage } from "./code-language.ts";
 import { type MentionPart, splitMentions } from "./mentions.ts";
 
-// Die Teilmenge von Markdown, die eine Nachricht darstellt (Spezifikation 3.7): Alles andere bleibt der Text, der getippt wurde.
-
-// Was der Parser gar nicht erst liest: HTML, Überschriften, Linien, Bilder, Tabellen, Aufgabenlisten, Fußnoten und Verweis-Definitionen (die ohne Darstellung verschwänden).
-const DISABLED_CONSTRUCTS = [
-  "htmlFlow",
-  "htmlText",
-  "headingAtx",
-  "setextUnderline",
-  "thematicBreak",
-  "labelStartImage",
-  "definition",
-  "table",
-  "tasklistCheck",
-  "gfmFootnoteDefinition",
-  "gfmFootnoteCall",
-  "gfmPotentialFootnoteCall",
-] as const;
+// Was aus dem gelesenen Markdown einer Nachricht wird (Spezifikation 3.7). Welche Syntax der Parser dafür überhaupt liest, steht in markdown-syntax.ts.
 
 // Die Elemente, die aus einer Nachricht entstehen dürfen; was sonst entstünde, wird zu seinem Inhalt.
 export const MARKDOWN_ELEMENTS = [
@@ -36,18 +20,6 @@ export const MARKDOWN_ELEMENTS = [
   // Nur für Mentions (markMentions): HTML liest der Parser nicht, aus dem Text einer Nachricht entsteht also kein `span`.
   "span",
 ] as const;
-
-interface SyntaxSettings {
-  micromarkExtensions?: unknown[];
-}
-
-// remark-Plugin: schaltet die Syntax ab, die nicht zur Teilmenge gehört. Der Parser liest seine Erweiterungen aus `micromarkExtensions`, wie remark-gfm sie dort einträgt.
-export function restrictSyntax(this: { data: () => object }): void {
-  const settings: SyntaxSettings = this.data();
-  const extensions = settings.micromarkExtensions ?? [];
-  settings.micromarkExtensions = extensions;
-  extensions.push({ disable: { null: [...DISABLED_CONSTRUCTS] } });
-}
 
 interface MarkdownNode {
   type: string;

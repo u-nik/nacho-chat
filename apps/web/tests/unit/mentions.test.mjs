@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  codeRanges,
   commandName,
   commandText,
   decodeMentions,
@@ -146,6 +145,17 @@ test("in Code bleibt, was getippt wurde: Der Verlauf zeigt dort keine Namen für
   assert.equal(encodeMentions("- ```\n@Ada", [ANNA], false), `- \`\`\`\n${anna}`);
   assert.equal(encodeMentions("- ```\n  code\n\n  @Ada\n@Ada", [ANNA], false), `- \`\`\`\n  code\n\n  @Ada\n${anna}`);
   assert.equal(encodeMentions("> > ```\n> > @Ada\n> @Ada", [ANNA], false), `> > \`\`\`\n> > @Ada\n> ${anna}`);
+  // Ein Zaun auf einer eigenen Zeile unter dem Listenpunkt gehört zu ihm: Vier Stellen eingerückt ist er dort ein Zaun, und offen endet er mit dem Punkt.
+  assert.equal(
+    encodeMentions("1. Bauen:\n\n    ```sh\n    git log --author=@here\n\n    make\n    ```\n@here", [], true),
+    "1. Bauen:\n\n    ```sh\n    git log --author=@here\n\n    make\n    ```\n<@here>",
+  );
+  assert.equal(
+    encodeMentions("- erstens\n  ```\n  @Ada\n- zweitens @Ada", [ANNA], false),
+    `- erstens\n  \`\`\`\n  @Ada\n- zweitens ${anna}`,
+  );
+  // Was nur seine Einrückung zu Code macht, ist auch Code.
+  assert.equal(encodeMentions("    @Ada\n\n@Ada", [ANNA], false), `    @Ada\n\n${anna}`);
   // In einem Zaun ist die Zeile eines Listenpunkts Code und schließt nichts; eine weiter eingerückte Zeile auch nicht.
   assert.equal(encodeMentions("```\n- ```\n@Ada\n```\n@Ada", [ANNA], false), `\`\`\`\n- \`\`\`\n@Ada\n\`\`\`\n${anna}`);
   assert.equal(
@@ -164,10 +174,6 @@ test("in Code bleibt, was getippt wurde: Der Verlauf zeigt dort keine Namen für
   assert.equal(encodeMentions("\\\\\\`@Ada` @Ada", [ANNA], false), `\\\\\\\`${anna}\` ${anna}`);
   // In Code gilt kein Rückstrich: Der Backtick dahinter schließt.
   assert.equal(encodeMentions("`a\\` @Ada", [ANNA], false), `\`a\\\` ${anna}`);
-  assert.deepEqual(codeRanges("a `b` c\n```\nd\n```"), [
-    [2, 5],
-    [8, 17],
-  ]);
 });
 
 test("eine Kennung in Code bleibt auch beim Bearbeiten stehen: Unverändert gespeichert ist es derselbe Text", () => {
@@ -283,13 +289,4 @@ test("Kennungen trägt ein Command nur, wo seine Argumente Mitglieder und Channe
   // Was die Liste nicht kennt (noch nicht geladen, ein Tippfehler), geht mit Kennungen hinaus: Der Server entscheidet.
   assert.equal(commandText("/einladen @Ada", `/einladen <@${ANNA_ID}>`, commands), `/einladen <@${ANNA_ID}>`);
   assert.equal(commandText("/invite @Ada", `/invite <@${ANNA_ID}>`, []), `/invite <@${ANNA_ID}>`);
-});
-
-test("eine Zeile aus Leerraum kostet nicht mehr, als sie lang ist", () => {
-  // Die Nachricht eines anderen darf so aussehen, und jede Ansicht liest sie beim Zeichnen: Ein Muster, das sich an Leerraum festliest, fröre sie ein (mit dem früheren dauerte dieser Aufruf Sekunden).
-  const started = performance.now();
-  assert.deepEqual(codeRanges(`${" ".repeat(200_000)}x`), []);
-  assert.deepEqual(codeRanges(`${"> ".repeat(100_000)}x`), []);
-  assert.deepEqual(codeRanges(`${"- ".repeat(100_000)}x`), []);
-  assert.ok(performance.now() - started < 1_000);
 });
