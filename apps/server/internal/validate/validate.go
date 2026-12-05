@@ -314,6 +314,15 @@ func oneEmoji(runes []rune) bool {
 	}
 }
 
+// IsEmoji reports whether value is exactly one emoji, built as Emoji demands of an icon: what a reaction is.
+func IsEmoji(value string) bool {
+	if value == "" || value != strings.TrimSpace(value) {
+		return false
+	}
+	return keycap(value) ||
+		(utf8.ValidString(value) && utf8.RuneCountInString(value) <= MaxEmojiRunes && flagTags(value) && oneEmoji([]rune(value)))
+}
+
 // Emoji checks an icon: empty or one emoji (oneEmoji), or one of the twelve keys. Letters, digits, spaces
 // and punctuation are out, which keeps plain text from standing in for an icon, and so is a second emoji
 // behind the first. The check goes by how an emoji is built, not by a list of them: symbols that are no

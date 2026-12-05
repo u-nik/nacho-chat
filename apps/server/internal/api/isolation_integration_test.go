@@ -68,6 +68,8 @@ func (w world) bodies() map[string]struct {
 		"putReadState":           {object{"lastReadSeq": 0}, nil},
 		"createMessage":          {object{"clientId": uuid.NewString(), "body": "planted"}, nil},
 		"updateMessage":          {object{"body": "rewritten"}, nil},
+		"createReply":            {object{"clientId": uuid.NewString(), "body": "planted"}, nil},
+		"putThreadReadState":     {object{"lastReadSeq": 0}, nil},
 	}
 }
 
@@ -80,6 +82,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{token}", w.token,
 		"{conversationId}", w.channel.Id.String(),
 		"{messageId}", w.message.String(),
+		"{emoji}", "%F0%9F%91%8D",
 	).Replace(pattern)
 }
 
@@ -128,6 +131,9 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'conversation ' || t::text from conversations t
 			union all select 'conversation member ' || t::text from conversation_members t
 			union all select 'message ' || t::text from messages t
+			union all select 'reaction ' || t::text from reactions t
+			union all select 'mention ' || t::text from mentions t
+			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'account ' || t::text from accounts t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)

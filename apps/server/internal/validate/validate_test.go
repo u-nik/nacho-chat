@@ -294,3 +294,29 @@ func TestEveryFieldIsReported(t *testing.T) {
 		t.Errorf("fields = %v", apiErr.Fields)
 	}
 }
+
+// A reaction is exactly one emoji: what an icon may be, but never nothing and never with room around it.
+func TestIsEmoji(t *testing.T) {
+	for value, want := range map[string]bool{
+		"👍":       true,
+		"👍🏽":      true,
+		"❤️":      true,
+		"🇩🇪":      true,
+		"👨‍👩‍👧":   true,
+		"1️⃣":     true,
+		"":        false,
+		" ":       false,
+		"👍 ":      false,
+		" 👍":      false,
+		"👍👍":      false,
+		"ok":      false,
+		"1":       false,
+		"<b>":     false,
+		"\xff":    false,
+		"👍\u200d": false,
+	} {
+		if got := validate.IsEmoji(value); got != want {
+			t.Errorf("IsEmoji(%q) = %t, want %t", value, got, want)
+		}
+	}
+}

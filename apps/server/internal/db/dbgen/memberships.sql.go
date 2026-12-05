@@ -50,7 +50,7 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 }
 
 const getActiveMembership = `-- name: GetActiveMembership :one
-select id, role
+select id, role, away
 from memberships
 where space_id = $1
   and account_id = $2
@@ -65,12 +65,13 @@ type GetActiveMembershipParams struct {
 type GetActiveMembershipRow struct {
 	ID   uuid.UUID
 	Role string
+	Away bool
 }
 
 func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembershipParams) (GetActiveMembershipRow, error) {
 	row := q.db.QueryRow(ctx, getActiveMembership, arg.SpaceID, arg.AccountID)
 	var i GetActiveMembershipRow
-	err := row.Scan(&i.ID, &i.Role)
+	err := row.Scan(&i.ID, &i.Role, &i.Away)
 	return i, err
 }
 
@@ -150,13 +151,15 @@ from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
   and m.status in ('active', 'deactivated')
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > ($2::text, $3::uuid)
+  and ($2::text = '' or position($2::text in lower(coalesce(nullif(m.display_name, ''), a.name, ''))) > 0)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > ($3::text, $4::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id
-limit $4
+limit $5
 `
 
 type ListMembersParams struct {
 	SpaceID   uuid.UUID
+	Search    string
 	AfterName string
 	AfterID   uuid.UUID
 	MaxRows   int32
@@ -178,6 +181,7 @@ type ListMembersRow struct {
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers,
 		arg.SpaceID,
+		arg.Search,
 		arg.AfterName,
 		arg.AfterID,
 		arg.MaxRows,
@@ -289,6 +293,28 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.DisplayName,
 	)
 	return i, err
+}
+
+const setMemberAway = `-- name: SetMemberAway :execrows
+update memberships
+set away = $1
+where space_id = $2
+  and id = $3
+  and away <> $1
+`
+
+type SetMemberAwayParams struct {
+	Away    bool
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+func (q *Queries) SetMemberAway(ctx context.Context, arg SetMemberAwayParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMemberAway, arg.Away, arg.SpaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateMembership = `-- name: UpdateMembership :exec

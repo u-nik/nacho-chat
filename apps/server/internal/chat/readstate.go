@@ -33,18 +33,27 @@ func (s *Service) SetReadState(ctx context.Context, accountID, spaceID, conversa
 			return invalidField("lastReadSeq", apierror.FieldInvalid)
 		}
 		result = openapi.ReadState{LastReadSeq: body.LastReadSeq, UnreadCount: unread(conversation.LastSeq, body.LastReadSeq)}
-		if own.LastReadSeq == body.LastReadSeq {
-			return nil
+		changed := own.LastReadSeq != body.LastReadSeq
+		if changed {
+			err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
+				SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: body.LastReadSeq,
+			})
+			if err != nil {
+				return fmt.Errorf("set read state: %w", err)
+			}
 		}
-		err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
-			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: body.LastReadSeq,
-		})
+		// Counted after the change: what the new state leaves unread.
+		mentions, err := mentionCounts(ctx, scope.Queries, spaceID, scope.Member.ID, []uuid.UUID{conversationID})
 		if err != nil {
-			return fmt.Errorf("set read state: %w", err)
+			return err
 		}
-		scope.Emit(events.ToMember(spaceID, scope.Member.ID), openapi.ReadStateEvent{
-			Type: openapi.ReadUpdated, SpaceId: spaceID, ConversationId: conversationID, LastReadSeq: body.LastReadSeq,
-		})
+		result.MentionCount = mentions[conversationID]
+		if changed {
+			scope.Emit(events.ToMember(spaceID, scope.Member.ID), openapi.ReadStateEvent{
+				Type: openapi.ReadUpdated, SpaceId: spaceID, ConversationId: conversationID,
+				LastReadSeq: body.LastReadSeq, MentionCount: &result.MentionCount,
+			})
+		}
 		return nil
 	})
 	return result, err
@@ -59,7 +68,9 @@ func (s *Service) Unread(ctx context.Context, accountID uuid.UUID) (openapi.Unre
 			return fmt.Errorf("count unread messages: %w", err)
 		}
 		for _, row := range rows {
-			counts.Spaces = append(counts.Spaces, openapi.UnreadCount{SpaceId: row.SpaceID, UnreadCount: row.Unread})
+			counts.Spaces = append(counts.Spaces, openapi.UnreadCount{
+				SpaceId: row.SpaceID, UnreadCount: row.Unread, MentionCount: row.Mentions, ThreadCount: row.Threads,
+			})
 		}
 		return nil
 	})

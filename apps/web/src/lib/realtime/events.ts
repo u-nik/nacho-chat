@@ -10,6 +10,7 @@ export type RealtimeEvent =
   | Schemas["ConversationChangedEvent"]
   | Schemas["ConversationsChangedEvent"]
   | Schemas["ReadStateEvent"]
+  | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
   | Schemas["MembershipsChangedEvent"];
 
@@ -41,6 +42,52 @@ function parseMember(value: unknown): Schemas["MemberRef"] | null {
   return status === undefined ? null : { id: value.id, name: value.name, status };
 }
 
+function parseMembers(value: unknown): Schemas["MemberRef"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(parseMember).filter((member) => member !== null);
+}
+
+// Die Zähler je Emoji. Ob man selbst reagiert hat, steht nicht in einem Event: Es geht an alle.
+function parseReactions(value: unknown): Schemas["Reaction"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const reactions: Schemas["Reaction"][] = [];
+  for (const entry of value) {
+    if (isRecord(entry) && isId(entry.emoji) && isSeq(entry.count, 1)) {
+      reactions.push({ emoji: entry.emoji, count: entry.count });
+    }
+  }
+  return reactions;
+}
+
+function parseThread(value: unknown): Schemas["ThreadSummary"] | null {
+  if (
+    !isRecord(value) ||
+    !isSeq(value.replyCount, 1) ||
+    !isSeq(value.lastReplySeq, 1) ||
+    typeof value.lastReplyAt !== "string"
+  ) {
+    return null;
+  }
+  return {
+    replyCount: value.replyCount,
+    lastReplySeq: value.lastReplySeq,
+    lastReplyAt: value.lastReplyAt,
+    participants: parseMembers(value.participants),
+  };
+}
+
+function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {
+  if (!isRecord(value) || !isId(value.emoji) || !isId(value.memberId) || typeof value.added !== "boolean") {
+    return undefined;
+  }
+  return { emoji: value.emoji, memberId: value.memberId, added: value.added };
+}
+
+// Was mit M3 dazukam (Art, Erwähnungen, Reactions, Thread, Fassung), fehlt in Events eines älteren Servers und bekommt dann den Wert einer Nachricht ohne all das.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -66,7 +113,14 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     seq: value.seq,
     clientId: value.clientId,
     author,
+    kind: value.kind === "action" ? "action" : "text",
     body: value.body,
+    mentions: parseMembers(value.mentions),
+    mentionsAll: value.mentionsAll === true,
+    reactions: parseReactions(value.reactions),
+    threadRootId: isId(value.threadRootId) ? value.threadRootId : null,
+    thread: parseThread(value.thread),
+    revision: isSeq(value.revision, 1) ? value.revision : 1,
     editedAt: value.editedAt,
     deletedAt: value.deletedAt,
     createdAt: value.createdAt,
@@ -89,14 +143,24 @@ function parseFields(record: Fields): RealtimeEvent | null {
       if (message === null || !isId(spaceId) || !isId(conversationId) || message.conversationId !== conversationId) {
         return null;
       }
-      return { type, spaceId, conversationId, message };
+      const reaction = parseReactionChange(record.reaction);
+      return reaction === undefined
+        ? { type, spaceId, conversationId, message }
+        : { type, spaceId, conversationId, message, reaction };
     }
+    case "threads.changed":
+      return isId(spaceId) && isId(conversationId) && isId(record.messageId)
+        ? { type, spaceId, conversationId, messageId: record.messageId }
+        : null;
     case "conversation.changed":
       return isId(spaceId) && isId(conversationId) ? { type, spaceId, conversationId } : null;
-    case "read.updated":
-      return isId(spaceId) && isId(conversationId) && isSeq(record.lastReadSeq, 0)
-        ? { type, spaceId, conversationId, lastReadSeq: record.lastReadSeq }
-        : null;
+    case "read.updated": {
+      if (!isId(spaceId) || !isId(conversationId) || !isSeq(record.lastReadSeq, 0)) {
+        return null;
+      }
+      const read = { type, spaceId, conversationId, lastReadSeq: record.lastReadSeq } as const;
+      return isSeq(record.mentionCount, 0) ? { ...read, mentionCount: record.mentionCount } : read;
+    }
     case "conversations.changed":
     case "space.changed":
     case "members.changed":

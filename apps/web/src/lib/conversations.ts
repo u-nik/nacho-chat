@@ -220,6 +220,6 @@ export function withSpaceUnread(
     ...counts,
     spaces: known
       ? counts.spaces.map((entry) => (entry.spaceId === spaceId ? { ...entry, unreadCount } : entry))
-      : [...counts.spaces, { spaceId, unreadCount }],
+      : [...counts.spaces, { spaceId, unreadCount, mentionCount: 0, threadCount: 0 }],
   };
 }

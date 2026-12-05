@@ -93,7 +93,8 @@ export interface paths {
         /**
          * Ungelesenes je Space
          * @description Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
-         *     Konversationen dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher.
+         *     Konversationen dort nicht gelesen hat, in wie vielen davon er erwähnt ist und in wie vielen Threads,
+         *     denen er folgt, es neue Antworten gibt. Daraus entstehen die Zähler im Space-Switcher.
          */
         get: operations["getUnread"];
         put?: never;
@@ -222,7 +223,9 @@ export interface paths {
         };
         /**
          * Mitglieder eines Space
-         * @description Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht.
+         * @description Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht. `query` schränkt
+         *     auf Namen ein, die den Text enthalten, ohne Rücksicht auf Groß- und Kleinschreibung: So sucht, wer
+         *     jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden.
          */
         get: operations["listMembers"];
         put?: never;
@@ -692,6 +695,197 @@ export interface paths {
         patch: operations["updateMessage"];
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Antworten eines Threads
+         * @description Die Antworten auf eine Nachricht, aufsteigend nach `seq`. Die Sequenz zählt je Thread lückenlos ab 1;
+         *     die jüngste trägt `thread.lastReplySeq` der Ausgangsnachricht. Geblättert wird wie im Verlauf mit
+         *     `before` und `after`. Eine Antwort hat selbst keinen Thread (`not_found`).
+         */
+        get: operations["listReplies"];
+        put?: never;
+        /**
+         * In einem Thread antworten
+         * @description Wie das Senden einer Nachricht, als Antwort auf `messageId`. Threads sind eine Ebene tief: Auf eine
+         *     Antwort antwortet niemand (`not_found`), und auf eine gelöschte Nachricht nur, wenn sie schon
+         *     Antworten hat. Wer antwortet, folgt dem Thread und hat ihn bis dahin gelesen; wer darin erwähnt
+         *     wird und der Konversation angehört, folgt ihm ebenfalls, und mit der ersten Antwort auch, wer die
+         *     Ausgangsnachricht geschrieben hat. Der Lesestand der Konversation bleibt, wie er ist.
+         */
+        post: operations["createReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Der Thread einer Nachricht, wie ihn das Mitglied sieht
+         * @description Die Ausgangsnachricht und ob das Mitglied dem Thread folgt, mit seinem Lesestand dort. Jede
+         *     Nachricht des Verlaufs hat einen Thread, auch ohne Antworten; eine Antwort hat keinen (`not_found`).
+         *     Die Ausgangsnachricht steht auch gelöscht darin, als Platzhalter.
+         */
+        get: operations["getThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Einem Thread folgen
+         * @description Wer folgt, findet den Thread unter seinen Threads und erfährt von neuen Antworten. Was bis dahin
+         *     geantwortet wurde, gilt als gelesen. Wer schon folgt, behält seinen Lesestand.
+         */
+        put: operations["putThreadSubscription"];
+        post?: never;
+        /**
+         * Einem Thread nicht mehr folgen
+         * @description Wer danach im Thread schreibt oder darin erwähnt wird, folgt ihm wieder.
+         */
+        delete: operations["deleteThreadSubscription"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/read-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Lesestand in einem Thread setzen
+         * @description `lastReadSeq` ist die Sequenznummer der letzten gelesenen Antwort, höchstens `thread.lastReplySeq`.
+         *     Einen Lesestand hat nur, wer dem Thread folgt; für alle anderen ändert der Aufruf nichts.
+         */
+        put: operations["putThreadReadState"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Wer auf eine Nachricht reagiert hat
+         * @description Je Mitglied und Emoji ein Eintrag, in der Reihenfolge der Reactions.
+         */
+        get: operations["listReactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+                /** @description Ein Emoji, gebaut wie das Icon eines Space. */
+                emoji: components["parameters"]["Emoji"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mit einem Emoji reagieren
+         * @description Je Mitglied und Emoji einmal; wer schon so reagiert hat, bekommt die Nachricht unverändert zurück.
+         *     Eine Nachricht trägt höchstens 20 verschiedene Emoji (`limit_reached`). Auf eine gelöschte Nachricht
+         *     reagiert niemand (`not_found`), in einem archivierten Channel bleibt alles, wie es ist
+         *     (`conversation_archived`).
+         */
+        put: operations["putReaction"];
+        post?: never;
+        /** Eigene Reaction zurücknehmen */
+        delete: operations["deleteReaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Threads, denen das Mitglied folgt
+         * @description Die jüngste Antwort zuerst. Enthalten sind nur Threads aus Konversationen, denen das Mitglied noch
+         *     angehört.
+         */
+        get: operations["listThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -937,9 +1131,15 @@ export interface components {
             lastReadSeq: number;
             /**
              * Format: int64
-             * @description Nachrichten nach dem Lesestand.
+             * @description Nachrichten nach dem Lesestand. Antworten in Threads zählen nicht.
              */
             unreadCount: number;
+            /**
+             * Format: int64
+             * @description Wie viele dieser Nachrichten das Mitglied erwähnen, selbst oder mit `@channel` und `@here`.
+             *     Eigene Nachrichten zählen nicht.
+             */
+            mentionCount: number;
         };
         Conversation: {
             /** Format: uuid */
@@ -1024,6 +1224,40 @@ export interface components {
             lastReadSeq: number;
             /** Format: int64 */
             unreadCount: number;
+            /** Format: int64 */
+            mentionCount: number;
+        };
+        /**
+         * @description `action` ist eine Nachricht in der Form von `/me`: Der Text steht als Handlung hinter dem Namen.
+         * @enum {string}
+         */
+        MessageKind: "text" | "action";
+        Reaction: {
+            emoji: string;
+            /**
+             * Format: int64
+             * @description Wie viele Mitglieder so reagiert haben.
+             */
+            count: number;
+            /**
+             * @description Ob das anfragende Mitglied darunter ist. Fehlt in Events: Die gehen an alle, und jeder Client
+             *     behält, was er über sich weiß, und liest eine eigene Reaction aus `MessageEvent.reaction`.
+             */
+            reacted?: boolean;
+        };
+        /** @description Was der Verlauf neben einer Nachricht mit Antworten zeigt. */
+        ThreadSummary: {
+            /** @description Zahl der Antworten; gelöschte zählen weiter mit. */
+            replyCount: number;
+            /**
+             * Format: int64
+             * @description Sequenznummer der jüngsten Antwort im Thread.
+             */
+            lastReplySeq: number;
+            /** Format: date-time */
+            lastReplyAt: string;
+            /** @description Wer zuletzt geantwortet hat, die jüngste Antwort zuerst; höchstens fünf. */
+            participants: components["schemas"]["MemberRef"][];
         };
         Message: {
             /** Format: uuid */
@@ -1032,7 +1266,8 @@ export interface components {
             conversationId: string;
             /**
              * Format: int64
-             * @description Platz in der Konversation, lückenlos ab 1.
+             * @description Platz in der Konversation, lückenlos ab 1. Bei einer Antwort der Platz in ihrem Thread, ebenfalls
+             *     lückenlos ab 1.
              */
             seq: number;
             /**
@@ -1041,8 +1276,33 @@ export interface components {
              */
             clientId: string;
             author: components["schemas"]["MemberRef"];
-            /** @description Markdown; leer bei einer gelöschten Nachricht. */
+            kind: components["schemas"]["MessageKind"];
+            /**
+             * @description Markdown; leer bei einer gelöschten Nachricht. Erwähnungen und Verweise stehen als Kennungen
+             *     darin: `<@Mitglieds-ID>`, `<@channel>`, `<@here>` und `<#Konversations-ID>`.
+             */
             body: string;
+            /**
+             * @description Die im Text erwähnten Mitglieder des Space mit ihrem jetzigen Namen, höchstens 50. Eine Kennung,
+             *     zu der es kein Mitglied gibt, bleibt Text.
+             */
+            mentions: components["schemas"]["MemberRef"][];
+            /** @description Der Text enthält `<@channel>` oder `<@here>`. */
+            mentionsAll: boolean;
+            /** @description Je Emoji ein Eintrag, geordnet nach der ältesten Reaction, die je Emoji noch besteht; höchstens 20. */
+            reactions: components["schemas"]["Reaction"][];
+            /**
+             * Format: uuid
+             * @description Bei einer Antwort die Nachricht, auf die sie antwortet.
+             */
+            threadRootId: string | null;
+            /** @description Gesetzt an einer Nachricht mit Antworten. */
+            thread: components["schemas"]["ThreadSummary"] | null;
+            /**
+             * @description Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten. Von zwei Fassungen
+             *     derselben Nachricht gilt die mit der höheren.
+             */
+            revision: number;
             /** Format: date-time */
             editedAt: string | null;
             /** Format: date-time */
@@ -1063,11 +1323,50 @@ export interface components {
         MessageUpdate: {
             body: string;
         };
+        /** @description Ein Thread, wie ihn das anfragende Mitglied sieht. */
+        Thread: {
+            root: components["schemas"]["Message"];
+            following: boolean;
+            /**
+             * Format: int64
+             * @description Sequenznummer der letzten gelesenen Antwort; 0, wenn das Mitglied dem Thread nicht folgt.
+             */
+            lastReadSeq: number;
+            /**
+             * Format: int64
+             * @description Antworten nach dem Lesestand; 0, wenn das Mitglied dem Thread nicht folgt.
+             */
+            unreadCount: number;
+        };
+        ThreadList: {
+            items: components["schemas"]["Thread"][];
+            nextCursor: string | null;
+        };
+        MemberReaction: {
+            emoji: string;
+            member: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ReactionList: {
+            items: components["schemas"]["MemberReaction"][];
+            nextCursor: string | null;
+        };
         UnreadCount: {
             /** Format: uuid */
             spaceId: string;
             /** Format: int64 */
             unreadCount: number;
+            /**
+             * Format: int64
+             * @description Ungelesene Nachrichten, die das Mitglied erwähnen.
+             */
+            mentionCount: number;
+            /**
+             * Format: int64
+             * @description Threads, denen das Mitglied folgt und in denen es ungelesene Antworten gibt.
+             */
+            threadCount: number;
         };
         UnreadCounts: {
             /** @description Ein Eintrag je Space, in dem der Account aktives Mitglied ist. */
@@ -1097,8 +1396,11 @@ export interface components {
             type: "resync";
         };
         /**
-         * @description Eine Nachricht ist neu (`message.created`), bearbeitet oder gelöscht (`message.updated`; die
-         *     gelöschte trägt `deletedAt` und keinen Text). Geht an alle Mitglieder der Konversation.
+         * @description Eine Nachricht ist neu (`message.created`) oder hat sich geändert (`message.updated`): bearbeitet,
+         *     gelöscht (sie trägt dann `deletedAt` und keinen Text), mit einer Reaction mehr oder weniger oder,
+         *     als Ausgangsnachricht eines Threads, mit einer weiteren Antwort. Eine Antwort trägt `threadRootId`
+         *     und gehört in ihren Thread, nicht in den Verlauf. Geht an alle Mitglieder der Konversation;
+         *     `reactions[].reacted` fehlt deshalb.
          */
         MessageEvent: {
             /** @enum {string} */
@@ -1108,6 +1410,37 @@ export interface components {
             /** Format: uuid */
             conversationId: string;
             message: components["schemas"]["Message"];
+            reaction?: components["schemas"]["ReactionChange"];
+        };
+        /**
+         * @description Die Reaction, die ein `message.updated` ausgelöst hat. Die Zähler stehen in der Nachricht; hieraus
+         *     liest ein Client nur, ob es seine eigene war (von einem anderen Gerät).
+         */
+        ReactionChange: {
+            emoji: string;
+            /** Format: uuid */
+            memberId: string;
+            /** @description `false`: zurückgenommen. */
+            added: boolean;
+        };
+        /**
+         * @description Für das Mitglied hat sich an einem Thread etwas geändert: Es folgt ihm neu oder nicht mehr, sein
+         *     Lesestand dort ist ein anderer, oder es gibt eine neue Antwort in einem Thread, dem es folgt. Der
+         *     Client lädt den Thread, die Liste seiner Threads und die Zähler neu. Geht nur an dieses Mitglied,
+         *     auf allen Geräten.
+         */
+        ThreadsChangedEvent: {
+            /** @enum {string} */
+            type: "threads.changed";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: uuid
+             * @description Die Ausgangsnachricht des Threads.
+             */
+            messageId: string;
         };
         /**
          * @description Eine Konversation ist neu, geändert oder gelöscht, oder jemand ist dazugekommen oder gegangen; der
@@ -1141,7 +1474,8 @@ export interface components {
         };
         /**
          * @description Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an
-         *     dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines.
+         *     dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines. `mentionCount` zählt,
+         *     was nach dem neuen Stand an Erwähnungen ungelesen ist; es fehlt in Events eines älteren Servers.
          */
         ReadStateEvent: {
             /** @enum {string} */
@@ -1152,6 +1486,8 @@ export interface components {
             conversationId: string;
             /** Format: int64 */
             lastReadSeq: number;
+            /** Format: int64 */
+            mentionCount?: number;
         };
         /**
          * @description Am Space hat sich etwas geändert: Name, Icon, Einstellungen oder Löschung (`space.changed`) oder
@@ -1213,6 +1549,8 @@ export interface components {
         InvitationId: string;
         ConversationId: string;
         MessageId: string;
+        /** @description Ein Emoji, gebaut wie das Icon eines Space. */
+        Emoji: string;
         /** @description Das Token aus dem Einladungslink. */
         InvitationToken: string;
         /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
@@ -1594,6 +1932,8 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Höchstzahl der Einträge einer Seite. */
                 limit?: components["parameters"]["Limit"];
+                /** @description Teil des Namens. */
+                query?: string;
             };
             header?: never;
             path: {
@@ -2343,6 +2683,289 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listReplies: {
+        parameters: {
+            query?: {
+                /** @description Nur Antworten mit kleinerer Sequenznummer. */
+                before?: number;
+                /** @description Nur Antworten mit größerer Sequenznummer. */
+                after?: number;
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Antworten */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageCreate"];
+            };
+        };
+        responses: {
+            /** @description Die Antwort war schon gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Die gespeicherte Antwort */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Thread"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putThreadSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Thread, dem das Mitglied jetzt folgt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Thread"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteThreadSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Mitglied folgt dem Thread nicht. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putThreadReadState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadStateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Der Thread mit dem neuen Lesestand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Thread"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listReactions: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Reactions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReactionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putReaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+                /** @description Ein Emoji, gebaut wie das Icon eines Space. */
+                emoji: components["parameters"]["Emoji"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Nachricht mit der Reaction */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteReaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+                /** @description Ein Emoji, gebaut wie das Icon eines Space. */
+                emoji: components["parameters"]["Emoji"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Mitglied reagiert nicht mit diesem Emoji. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listThreads: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Threads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadList"];
                 };
             };
             default: components["responses"]["Error"];

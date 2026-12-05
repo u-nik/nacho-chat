@@ -48,6 +48,8 @@ const (
 	// ManageChannels archives and deletes channels, makes them default or main channels and takes members
 	// out of them.
 	ManageChannels
+	// MentionChannel addresses everybody in a channel at once, with @channel or @here.
+	MentionChannel
 )
 
 func (m Member) manages() bool {
@@ -67,6 +69,8 @@ func (m Member) Can(action Action, settings Settings) bool {
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayCreateChannels)
 	case ManageChannels:
 		return m.manages()
+	case MentionChannel:
+		return m.manages() || (m.Role == RoleMember && settings.MembersMayMentionChannel)
 	default:
 		return false
 	}

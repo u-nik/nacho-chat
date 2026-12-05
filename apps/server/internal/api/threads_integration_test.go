@@ -1,0 +1,798 @@
+//go:build integration
+
+package api_test
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+)
+
+func threadPath(space openapi.Space, conversation, root uuid.UUID, rest ...string) string {
+	return messagePath(space, conversation, root) + "/thread" + strings.Join(rest, "")
+}
+
+// reply answers a message as who.
+func (a *app) reply(t *testing.T, who *person, space openapi.Space, conversation, root uuid.UUID, text string) openapi.Message {
+	t.Helper()
+	sent := a.call(t, who, http.MethodPost, messagePath(space, conversation, root)+"/replies", object{"clientId": uuid.NewString(), "body": text})
+	return into[openapi.Message](t, sent, http.StatusCreated)
+}
+
+// replies returns the answers of a thread as who reads them.
+func (a *app) replies(t *testing.T, who *person, space openapi.Space, conversation, root uuid.UUID, query string) []openapi.Message {
+	t.Helper()
+	listed := a.call(t, who, http.MethodGet, messagePath(space, conversation, root)+"/replies"+query, nil)
+	return into[openapi.MessageList](t, listed, http.StatusOK).Items
+}
+
+func (a *app) thread(t *testing.T, who *person, space openapi.Space, conversation, root uuid.UUID) openapi.Thread {
+	t.Helper()
+	return into[openapi.Thread](t, a.call(t, who, http.MethodGet, threadPath(space, conversation, root), nil), http.StatusOK)
+}
+
+func (a *app) unread(t *testing.T, who *person, space openapi.Space) openapi.UnreadCount {
+	t.Helper()
+	counts := into[openapi.UnreadCounts](t, a.call(t, who, http.MethodGet, "/api/v1/account/unread", nil), http.StatusOK)
+	for _, count := range counts.Spaces {
+		if count.SpaceId == space.Id {
+			return count
+		}
+	}
+	t.Fatalf("%s has no counters for %s", who.name, space.Slug)
+	return openapi.UnreadCount{}
+}
+
+func refNames(members []openapi.MemberRef) []string {
+	found := []string{}
+	for _, member := range members {
+		found = append(found, member.Name)
+	}
+	return found
+}
+
+func mention(member uuid.UUID) string {
+	return "<@" + member.String() + ">"
+}
+
+func TestAnswersFormAThreadNextToTheConversation(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	root := a.say(t, ada, acme, general.Id, "who is in?")
+	if root.Thread != nil || root.ThreadRootId != nil || root.Revision != 1 {
+		t.Fatalf("a fresh message has a thread already: %+v", root)
+	}
+
+	clientID := uuid.New()
+	sent := a.call(t, bob, http.MethodPost, messagePath(acme, general.Id, root.Id)+"/replies", object{"clientId": clientID, "body": "me"})
+	first := into[openapi.Message](t, sent, http.StatusCreated)
+	if first.Seq != 1 || first.ThreadRootId == nil || *first.ThreadRootId != root.Id || first.ConversationId != general.Id || first.Thread != nil {
+		t.Fatalf("first answer = %+v", first)
+	}
+	if want := messagePath(acme, general.Id, first.Id); sent.header.Get("Location") != want {
+		t.Errorf("Location = %q, want %q", sent.header.Get("Location"), want)
+	}
+	// The same answer again is the one there is.
+	again := a.call(t, bob, http.MethodPost, messagePath(acme, general.Id, root.Id)+"/replies", object{"clientId": clientID, "body": "me"})
+	if got := into[openapi.Message](t, again, http.StatusOK); got.Id != first.Id {
+		t.Errorf("the answer sent twice is stored as %s and %s", first.Id, got.Id)
+	}
+	a.reply(t, ada, acme, general.Id, root.Id, "great")
+	third := a.reply(t, bob, acme, general.Id, root.Id, "when?")
+	if third.Seq != 3 {
+		t.Errorf("the third answer has the sequence number %d", third.Seq)
+	}
+
+	// The conversation keeps its own row: the answers are not in it, and nothing there is unread for them.
+	history := a.history(t, ada, acme, general.Id, "")
+	if got := bodies(history); !slices.Equal(got, []string{"who is in?"}) {
+		t.Fatalf("history = %v, want the message alone", got)
+	}
+	shown := history[0]
+	if shown.Thread == nil || shown.Thread.ReplyCount != 3 || shown.Thread.LastReplySeq != 3 || shown.Thread.LastReplyAt.IsZero() {
+		t.Fatalf("the message shows its thread as %+v", shown.Thread)
+	}
+	if got := refNames(shown.Thread.Participants); !slices.Equal(got, []string{"Bob", "Ada"}) {
+		t.Errorf("participants = %v, want who answered last first, each once", got)
+	}
+	if shown.Revision != 4 {
+		t.Errorf("revision of the message after three answers = %d, want 4", shown.Revision)
+	}
+	if got := a.conversation(t, bob, acme, general.Id); got.LastSeq != 1 || got.Membership.UnreadCount != 1 {
+		t.Errorf("the channel counts answers: lastSeq %d, unread for bob %d", got.LastSeq, got.Membership.UnreadCount)
+	}
+
+	// The answers are read in pages from either end, like the history.
+	if got := bodies(a.replies(t, ada, acme, general.Id, root.Id, "")); !slices.Equal(got, []string{"me", "great", "when?"}) {
+		t.Errorf("answers = %v", got)
+	}
+	if got := seqs(a.replies(t, ada, acme, general.Id, root.Id, "?before=3&limit=1")); !slices.Equal(got, []int64{2}) {
+		t.Errorf("the answer before the third = %v", got)
+	}
+	if got := seqs(a.replies(t, ada, acme, general.Id, root.Id, "?after=1")); !slices.Equal(got, []int64{2, 3}) {
+		t.Errorf("the answers after the first = %v", got)
+	}
+	for _, query := range []string{"?before=0", "?after=-1", "?before=2&after=1", "?limit=0"} {
+		if got := a.call(t, ada, http.MethodGet, messagePath(acme, general.Id, root.Id)+"/replies"+query, nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("answers %s: status %d, body %q", query, got.status, got.body)
+		}
+	}
+	// An answer is a message like any other: read alone, edited and deleted by its address.
+	if got := into[openapi.Message](t, a.call(t, ada, http.MethodGet, messagePath(acme, general.Id, first.Id), nil), http.StatusOK); got.Body != "me" {
+		t.Errorf("the answer read alone = %+v", got)
+	}
+	edited := into[openapi.Message](t, a.call(t, bob, http.MethodPatch, messagePath(acme, general.Id, first.Id), object{"body": "me too"}), http.StatusOK)
+	if edited.EditedAt == nil || edited.Seq != 1 || edited.ThreadRootId == nil {
+		t.Errorf("edited answer = %+v", edited)
+	}
+	if got := a.call(t, bob, http.MethodDelete, messagePath(acme, general.Id, third.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete answer: status %d", got.status)
+	}
+	if got := a.replies(t, ada, acme, general.Id, root.Id, ""); len(got) != 3 || got[2].DeletedAt == nil || got[2].Body != "" {
+		t.Errorf("after deleting the last answer the thread reads %+v", got)
+	}
+	if got := a.thread(t, ada, acme, general.Id, root.Id).Root.Thread; got == nil || got.ReplyCount != 3 {
+		t.Errorf("a deleted answer leaves the count at %+v, want it to keep counting", got)
+	}
+
+	// Threads are one level deep, and only what is there is answered.
+	for name, target := range map[string]uuid.UUID{"an answer": first.Id, "nothing": uuid.New()} {
+		got := a.call(t, ada, http.MethodPost, messagePath(acme, general.Id, target)+"/replies", object{"clientId": uuid.NewString(), "body": "deeper"})
+		if !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("answering %s: status %d, body %q", name, got.status, got.body)
+		}
+		for _, path := range []string{"/replies", "/thread"} {
+			if got := a.call(t, ada, http.MethodGet, messagePath(acme, general.Id, target)+path, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+				t.Errorf("%s of %s: status %d, body %q", path, name, got.status, got.body)
+			}
+		}
+	}
+	// A deleted message starts no thread; one that has answers keeps taking them.
+	lone := a.say(t, ada, acme, general.Id, "never mind")
+	for _, message := range []openapi.Message{lone, root} {
+		if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, message.Id), nil); got.status != http.StatusNoContent {
+			t.Fatalf("delete: status %d", got.status)
+		}
+	}
+	if got := a.call(t, bob, http.MethodPost, messagePath(acme, general.Id, lone.Id)+"/replies", object{"clientId": uuid.NewString(), "body": "what?"}); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("answering a deleted message without a thread: status %d, body %q", got.status, got.body)
+	}
+	if got := a.reply(t, bob, acme, general.Id, root.Id, "still here"); got.Seq != 4 {
+		t.Errorf("an answer to a deleted message with a thread got the sequence number %d", got.Seq)
+	}
+	if got := a.thread(t, bob, acme, general.Id, root.Id).Root; got.DeletedAt == nil || got.Thread == nil || got.Thread.ReplyCount != 4 {
+		t.Errorf("the thread of a deleted message shows its root as %+v", got)
+	}
+}
+
+// joinChannel makes who a member of a public channel.
+func (a *app) joinChannel(t *testing.T, who *person, space openapi.Space, conversation, member uuid.UUID) {
+	t.Helper()
+	joined := a.call(t, who, http.MethodPut, conversationPath(space, conversation, "/members/", member.String()), nil)
+	if joined.status != http.StatusCreated {
+		t.Fatalf("%s joins: status %d, body %q", who.name, joined.status, joined.body)
+	}
+}
+
+func TestWhoWritesInAThreadOrIsMentionedThereFollowsIt(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
+	danMember := a.join(t, ada, acme, dan, "member")
+	team := a.channel(t, ada, acme, "team", nil)
+	a.joinChannel(t, bob, acme, team.Id, bobMember.Id)
+	a.joinChannel(t, cy, acme, team.Id, cyMember.Id)
+	root := a.say(t, ada, acme, team.Id, "plan?")
+
+	if got := a.thread(t, ada, acme, team.Id, root.Id); got.Following || got.LastReadSeq != 0 || got.UnreadCount != 0 || got.Root.Id != root.Id {
+		t.Fatalf("a message without answers is a thread nobody follows: %+v", got)
+	}
+	// The first answer: who answers follows and has read it, who wrote the message follows and has not.
+	// Dan is mentioned but not in the channel.
+	a.reply(t, bob, acme, team.Id, root.Id, "friday? "+mention(danMember.Id))
+	if got := a.thread(t, bob, acme, team.Id, root.Id); !got.Following || got.LastReadSeq != 1 || got.UnreadCount != 0 {
+		t.Errorf("who answered sees the thread as %+v", got)
+	}
+	if got := a.thread(t, ada, acme, team.Id, root.Id); !got.Following || got.LastReadSeq != 0 || got.UnreadCount != 1 {
+		t.Errorf("who wrote the message sees the thread as %+v", got)
+	}
+	if got := a.thread(t, cy, acme, team.Id, root.Id); got.Following {
+		t.Errorf("somebody who has nothing to do with the thread follows it: %+v", got)
+	}
+	if n := a.count(t, "select count(*) from thread_subscriptions where member_id = $1", danMember.Id); n != 0 {
+		t.Error("somebody outside the channel follows a thread in it")
+	}
+	// Whoever is mentioned follows from that answer on.
+	a.reply(t, bob, acme, team.Id, root.Id, "what do you think, "+mention(cyMember.Id)+"?")
+	if got := a.thread(t, cy, acme, team.Id, root.Id); !got.Following || got.LastReadSeq != 1 || got.UnreadCount != 1 {
+		t.Errorf("who was mentioned sees the thread as %+v", got)
+	}
+	for who, want := range map[*person]int64{ada: 1, bob: 0, cy: 1, dan: 0} {
+		if got := a.unread(t, who, acme).ThreadCount; got != want {
+			t.Errorf("%s has %d threads with something new, want %d", who.name, got, want)
+		}
+	}
+	// The conversation itself has nothing new for anybody because of the answers.
+	if got := a.unread(t, cy, acme); got.UnreadCount != 1 || got.MentionCount != 0 {
+		t.Errorf("cy's counters = %+v, want the one message of the channel unread and no mention there", got)
+	}
+
+	// Reading: up to an answer, never beyond the last, and only for who follows.
+	read := func(who *person, seq int64) answer {
+		return a.call(t, who, http.MethodPut, threadPath(acme, team.Id, root.Id, "/read-state"), object{"lastReadSeq": seq})
+	}
+	if got := into[openapi.Thread](t, read(ada, 2), http.StatusOK); got.LastReadSeq != 2 || got.UnreadCount != 0 {
+		t.Errorf("after reading, the thread is %+v", got)
+	}
+	if got := a.unread(t, ada, acme).ThreadCount; got != 0 {
+		t.Errorf("ada has %d threads with something new after reading", got)
+	}
+	if got := into[openapi.Thread](t, read(ada, 1), http.StatusOK); got.UnreadCount != 1 {
+		t.Errorf("marking the last answer unread leaves %+v", got)
+	}
+	for _, seq := range []int64{-1, 3} {
+		if got := read(ada, seq); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("reading up to %d of 2: status %d, body %q", seq, got.status, got.body)
+		}
+	}
+	if got := read(dan, 0); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("reading a thread of a channel one is not in: status %d, body %q", got.status, got.body)
+	}
+
+	// Following can be switched off and on. Who stops has no read state; who starts has read what is there.
+	subscription := threadPath(acme, team.Id, root.Id, "/subscription")
+	if got := a.call(t, cy, http.MethodDelete, subscription, nil); got.status != http.StatusNoContent {
+		t.Fatalf("unfollow: status %d, body %q", got.status, got.body)
+	}
+	if got := a.thread(t, cy, acme, team.Id, root.Id); got.Following || got.UnreadCount != 0 {
+		t.Errorf("after unfollowing, the thread is %+v", got)
+	}
+	if got := into[openapi.Thread](t, read(cy, 2), http.StatusOK); got.Following || got.LastReadSeq != 0 {
+		t.Errorf("reading without following changed something: %+v", got)
+	}
+	if got := a.unread(t, cy, acme).ThreadCount; got != 0 {
+		t.Errorf("cy has %d threads with something new without following any", got)
+	}
+	if got := a.call(t, cy, http.MethodDelete, subscription, nil); got.status != http.StatusNoContent {
+		t.Errorf("unfollowing twice: status %d", got.status)
+	}
+	if got := into[openapi.Thread](t, a.call(t, cy, http.MethodPut, subscription, nil), http.StatusOK); !got.Following || got.LastReadSeq != 2 || got.UnreadCount != 0 {
+		t.Errorf("after following by hand, the thread is %+v", got)
+	}
+	// Following again keeps the read state there is.
+	if got := into[openapi.Thread](t, read(cy, 1), http.StatusOK); got.UnreadCount != 1 {
+		t.Fatalf("thread = %+v", got)
+	}
+	if got := into[openapi.Thread](t, a.call(t, cy, http.MethodPut, subscription, nil), http.StatusOK); got.LastReadSeq != 1 {
+		t.Errorf("following twice moved the read state to %d", got.LastReadSeq)
+	}
+	// Writing after unfollowing follows again, and so does a mention added by an edit.
+	if got := a.call(t, ada, http.MethodDelete, subscription, nil); got.status != http.StatusNoContent {
+		t.Fatalf("unfollow: status %d", got.status)
+	}
+	third := a.reply(t, ada, acme, team.Id, root.Id, "friday it is")
+	if got := a.thread(t, ada, acme, team.Id, root.Id); !got.Following || got.LastReadSeq != 3 {
+		t.Errorf("after writing again, the thread is %+v", got)
+	}
+	if got := a.call(t, cy, http.MethodDelete, subscription, nil); got.status != http.StatusNoContent {
+		t.Fatalf("unfollow: status %d", got.status)
+	}
+	edited := a.call(t, ada, http.MethodPatch, messagePath(acme, team.Id, third.Id), object{"body": "friday it is, " + mention(cyMember.Id)})
+	if edited.status != http.StatusOK {
+		t.Fatalf("edit: status %d, body %q", edited.status, edited.body)
+	}
+	if got := a.thread(t, cy, acme, team.Id, root.Id); !got.Following || got.LastReadSeq != 2 || got.UnreadCount != 1 {
+		t.Errorf("after being mentioned by an edit, the thread is %+v", got)
+	}
+}
+
+func TestTheThreadsSomebodyFollowsAreListedByTheirLatestAnswer(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+
+	list := func(who *person, query string) openapi.ThreadList {
+		t.Helper()
+		return into[openapi.ThreadList](t, a.call(t, who, http.MethodGet, spacePath(acme, "/threads")+query, nil), http.StatusOK)
+	}
+	if got := list(bob, ""); len(got.Items) != 0 || got.NextCursor != nil {
+		t.Fatalf("somebody who follows nothing lists %+v", got)
+	}
+	var roots []openapi.Message
+	for i, channel := range []uuid.UUID{general.Id, side.Id, general.Id} {
+		root := a.say(t, ada, acme, channel, fmt.Sprintf("topic %d", i+1))
+		a.reply(t, bob, acme, channel, root.Id, "noted")
+		roots = append(roots, root)
+	}
+	// An answer moves its thread to the top.
+	a.reply(t, ada, acme, general.Id, roots[0].Id, "thanks")
+	topics := func(threads []openapi.Thread) []string {
+		found := []string{}
+		for _, thread := range threads {
+			found = append(found, thread.Root.Body)
+		}
+		return found
+	}
+	all := list(bob, "")
+	if got := topics(all.Items); !slices.Equal(got, []string{"topic 1", "topic 3", "topic 2"}) || all.NextCursor != nil {
+		t.Fatalf("bob's threads = %v, cursor %v", got, all.NextCursor)
+	}
+	if first := all.Items[0]; !first.Following || first.LastReadSeq != 1 || first.UnreadCount != 1 || first.Root.Thread == nil || first.Root.Thread.ReplyCount != 2 {
+		t.Errorf("the thread with a new answer is listed as %+v", first)
+	}
+	if got := a.unread(t, bob, acme).ThreadCount; got != 1 {
+		t.Errorf("bob has %d threads with something new, want 1", got)
+	}
+	// In pages, without a thread twice or missing.
+	var paged []string
+	query := "?limit=2"
+	for pages := 0; ; pages++ {
+		got := list(bob, query)
+		paged = append(paged, topics(got.Items)...)
+		if got.NextCursor == nil {
+			break
+		}
+		if pages > 3 {
+			t.Fatal("the list of threads does not end")
+		}
+		query = "?limit=2&cursor=" + url.QueryEscape(*got.NextCursor)
+	}
+	if !slices.Equal(paged, []string{"topic 1", "topic 3", "topic 2"}) {
+		t.Errorf("read in pages, bob's threads = %v", paged)
+	}
+	for _, query := range []string{"?cursor=nonsense", "?limit=0", "?cursor=" + strings.Repeat("a", 1001)} {
+		if got := a.call(t, bob, http.MethodGet, spacePath(acme, "/threads")+query, nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("threads %s: status %d, body %q", query, got.status, got.body)
+		}
+	}
+
+	// A thread of a channel one has left is neither listed nor counted; back in the channel it is there again.
+	a.reply(t, ada, acme, side.Id, roots[1].Id, "one more")
+	if got := a.unread(t, bob, acme).ThreadCount; got != 2 {
+		t.Fatalf("bob has %d threads with something new, want 2", got)
+	}
+	if got := a.call(t, bob, http.MethodDelete, conversationPath(acme, side.Id, "/members/", bobMember.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d", got.status)
+	}
+	if got := topics(list(bob, "").Items); !slices.Equal(got, []string{"topic 1", "topic 3"}) {
+		t.Errorf("after leaving the channel bob lists %v", got)
+	}
+	if got := a.unread(t, bob, acme).ThreadCount; got != 1 {
+		t.Errorf("after leaving the channel bob has %d threads with something new, want 1", got)
+	}
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	if got := topics(list(bob, "").Items); !slices.Equal(got, []string{"topic 2", "topic 1", "topic 3"}) {
+		t.Errorf("back in the channel bob lists %v", got)
+	}
+}
+
+func reactionPath(space openapi.Space, conversation, message uuid.UUID, emoji string) string {
+	return messagePath(space, conversation, message) + "/reactions/" + url.PathEscape(emoji)
+}
+
+func summary(reactions []openapi.Reaction) []string {
+	found := []string{}
+	for _, reaction := range reactions {
+		mine := ""
+		if reaction.Reacted != nil && *reaction.Reacted {
+			mine = " mine"
+		}
+		found = append(found, fmt.Sprintf("%s %d%s", reaction.Emoji, reaction.Count, mine))
+	}
+	return found
+}
+
+func TestMembersReactToAMessageOncePerEmoji(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.join(t, ada, acme, cy, "member")
+	general := a.mainChannel(t, ada, acme)
+	message := a.say(t, ada, acme, general.Id, "shipped")
+
+	react := func(who *person, target uuid.UUID, emoji string) answer {
+		return a.call(t, who, http.MethodPut, reactionPath(acme, general.Id, target, emoji), nil)
+	}
+	first := into[openapi.Message](t, react(bob, message.Id, "🎉"), http.StatusOK)
+	if got := summary(first.Reactions); !slices.Equal(got, []string{"🎉 1 mine"}) || first.Revision != 2 {
+		t.Fatalf("after the first reaction: %v, revision %d", got, first.Revision)
+	}
+	// The same once more changes nothing, not even the revision.
+	if got := into[openapi.Message](t, react(bob, message.Id, "🎉"), http.StatusOK); got.Revision != 2 || len(got.Reactions) != 1 || got.Reactions[0].Count != 1 {
+		t.Errorf("reacting twice: %+v", got)
+	}
+	into[openapi.Message](t, react(ada, message.Id, "👍🏽"), http.StatusOK)
+	into[openapi.Message](t, react(ada, message.Id, "🎉"), http.StatusOK)
+	// Everybody sees the same counts and their own mark, in the order the emoji first appeared.
+	for who, want := range map[*person][]string{
+		ada: {"🎉 2 mine", "👍🏽 1 mine"},
+		bob: {"🎉 2 mine", "👍🏽 1"},
+		cy:  {"🎉 2", "👍🏽 1"},
+	} {
+		if got := summary(a.history(t, who, acme, general.Id, "")[0].Reactions); !slices.Equal(got, want) {
+			t.Errorf("%s sees the reactions %v, want %v", who.name, got, want)
+		}
+	}
+
+	// Who reacted, in the order they did.
+	listed := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions", nil), http.StatusOK)
+	var who []string
+	for _, entry := range listed.Items {
+		who = append(who, entry.Member.Name+" "+entry.Emoji)
+	}
+	if !slices.Equal(who, []string{"Bob 🎉", "Ada 👍🏽", "Ada 🎉"}) || listed.NextCursor != nil {
+		t.Errorf("who reacted = %v, cursor %v", who, listed.NextCursor)
+	}
+	page := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions?limit=2", nil), http.StatusOK)
+	if len(page.Items) != 2 || page.NextCursor == nil {
+		t.Fatalf("first page of reactions = %+v", page)
+	}
+	rest := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet,
+		messagePath(acme, general.Id, message.Id)+"/reactions?limit=2&cursor="+url.QueryEscape(*page.NextCursor), nil), http.StatusOK)
+	if len(rest.Items) != 1 || rest.Items[0].Member.Id != acme.Membership.MemberId || rest.Items[0].Emoji != "🎉" || rest.NextCursor != nil {
+		t.Errorf("second page of reactions = %+v", rest)
+	}
+
+	// Taking one's own back; somebody else's stays, and taking back what is not there is no error.
+	if got := a.call(t, bob, http.MethodDelete, reactionPath(acme, general.Id, message.Id, "🎉"), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, bob, http.MethodDelete, reactionPath(acme, general.Id, message.Id, "👍🏽"), nil); got.status != http.StatusNoContent {
+		t.Errorf("taking back what one did not give: status %d", got.status)
+	}
+	after := a.history(t, bob, acme, general.Id, "")[0]
+	// The order goes by the oldest reaction that is left of each emoji.
+	if got := summary(after.Reactions); !slices.Equal(got, []string{"👍🏽 1", "🎉 1"}) || after.Revision != 5 {
+		t.Errorf("after taking one back: %v, revision %d", got, after.Revision)
+	}
+
+	// What is no single emoji is no reaction.
+	for _, emoji := range []string{"ok", "🎉🎉", "1", " ", "<b>", "🎉 "} {
+		if got := react(bob, message.Id, emoji); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("reacting with %q: status %d, body %q", emoji, got.status, got.body)
+		}
+	}
+	// A message takes twenty different emoji; the ones it has can still be joined.
+	crowded := a.say(t, ada, acme, general.Id, "vote")
+	faces := []string{"😀", "😁", "😂", "😃", "😄", "😅", "😆", "😇", "😈", "😉", "😊", "😋", "😌", "😍", "😎", "😏", "😐", "😑", "😒", "😓"}
+	for _, emoji := range faces {
+		if got := react(ada, crowded.Id, emoji); got.status != http.StatusOK {
+			t.Fatalf("react with %s: status %d, body %q", emoji, got.status, got.body)
+		}
+	}
+	if got := react(bob, crowded.Id, "🎉"); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("the twenty-first emoji: status %d, body %q", got.status, got.body)
+	}
+	if got := into[openapi.Message](t, react(bob, crowded.Id, faces[3]), http.StatusOK); len(got.Reactions) != 20 || got.Reactions[3].Count != 2 {
+		t.Errorf("joining an emoji of a full message: %v", summary(got.Reactions))
+	}
+
+	// Answers take reactions like any message.
+	answer := a.reply(t, bob, acme, general.Id, message.Id, "congrats")
+	if got := into[openapi.Message](t, react(ada, answer.Id, "❤️"), http.StatusOK); !slices.Equal(summary(got.Reactions), []string{"❤️ 1 mine"}) {
+		t.Errorf("reaction on an answer: %v", summary(got.Reactions))
+	}
+
+	// Only who can read the conversation reacts there; a deleted message takes none and loses the ones it had.
+	side := a.channel(t, ada, acme, "side", nil)
+	aside := a.say(t, ada, acme, side.Id, "psst")
+	if got := a.call(t, bob, http.MethodPut, reactionPath(acme, side.Id, aside.Id, "👀"), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("reacting in a channel one has not joined: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, bob, http.MethodGet, messagePath(acme, side.Id, aside.Id)+"/reactions", nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("listing reactions in a channel one has not joined: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, message.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete: status %d", got.status)
+	}
+	if got := react(bob, message.Id, "🎉"); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("reacting to a deleted message: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, bob, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions", nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("reactions of a deleted message: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1", message.Id); n != 0 {
+		t.Errorf("a deleted message keeps %d reactions", n)
+	}
+	// In an archived channel everything stays as it is.
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	into[openapi.Message](t, a.call(t, bob, http.MethodPut, reactionPath(acme, side.Id, aside.Id, "👀"), nil), http.StatusOK)
+	current := a.conversation(t, ada, acme, side.Id)
+	if got := a.call(t, ada, http.MethodPatch, conversationPath(acme, side.Id), object{"archived": true}, ifMatch(current.Etag)); got.status != http.StatusOK {
+		t.Fatalf("archive: status %d, body %q", got.status, got.body)
+	}
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		if got := a.call(t, bob, method, reactionPath(acme, side.Id, aside.Id, "👀"), nil); !got.failed(t, http.StatusConflict, "conversation_archived") {
+			t.Errorf("%s of a reaction in an archived channel: status %d, body %q", method, got.status, got.body)
+		}
+	}
+}
+
+func TestMentionsAreIdsInTheTextAndCountForWhoIsMeant(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
+	general := a.mainChannel(t, ada, acme)
+	mentions := func(who *person) int64 {
+		t.Helper()
+		return a.conversation(t, who, acme, general.Id).Membership.MentionCount
+	}
+
+	stranger := uuid.New()
+	text := "hi " + mention(bobMember.Id) + " and " + mention(stranger) + ", again " + mention(bobMember.Id)
+	first := a.say(t, ada, acme, general.Id, text)
+	if first.Body != text {
+		t.Errorf("the text is stored as %q, want it untouched", first.Body)
+	}
+	if got := refNames(first.Mentions); !slices.Equal(got, []string{"Bob"}) || first.MentionsAll {
+		t.Errorf("mentions = %v, everybody %t; want Bob once and the unknown id left as text", got, first.MentionsAll)
+	}
+	for who, want := range map[*person]int64{ada: 0, bob: 1, cy: 0} {
+		if got := mentions(who); got != want {
+			t.Errorf("%s is mentioned in %d unread messages, want %d", who.name, got, want)
+		}
+		if got := a.unread(t, who, acme).MentionCount; got != want {
+			t.Errorf("the counter of the space says %d mentions for %s, want %d", got, who.name, want)
+		}
+	}
+	// A name that changes shows at once: the text holds the id.
+	renamed := a.call(t, bob, http.MethodPatch, spacePath(acme, "/members/", bobMember.Id.String()), object{"displayName": "Robert"})
+	if renamed.status != http.StatusOK {
+		t.Fatalf("rename: status %d, body %q", renamed.status, renamed.body)
+	}
+	if got := refNames(a.history(t, cy, acme, general.Id, "")[0].Mentions); !slices.Equal(got, []string{"Robert"}) {
+		t.Errorf("after the rename the message mentions %v", got)
+	}
+
+	// Everybody at once, with either word; one's own message never counts.
+	all := a.say(t, bob, acme, general.Id, "lunch <@channel>")
+	here := a.say(t, bob, acme, general.Id, "anyone <@here>?")
+	if !all.MentionsAll || !here.MentionsAll || len(all.Mentions) != 0 {
+		t.Errorf("messages to everybody: %+v, %+v", all, here)
+	}
+	for who, want := range map[*person]int64{ada: 2, bob: 0, cy: 2} {
+		if got := mentions(who); got != want {
+			t.Errorf("%s is mentioned in %d unread messages, want %d", who.name, got, want)
+		}
+	}
+	// A message that names somebody and everybody counts once.
+	a.say(t, ada, acme, general.Id, mention(cyMember.Id)+" <@channel> standup")
+	if got := mentions(cy); got != 3 {
+		t.Errorf("cy is mentioned in %d unread messages, want 3", got)
+	}
+	// Reading takes them off the counter, marking unread puts them back.
+	if got := into[openapi.ReadState](t, a.readState(t, cy, acme, general.Id, 3), http.StatusOK); got.MentionCount != 1 || got.UnreadCount != 1 {
+		t.Errorf("after reading up to the third message: %+v", got)
+	}
+	if got := into[openapi.ReadState](t, a.readState(t, cy, acme, general.Id, 0), http.StatusOK); got.MentionCount != 3 {
+		t.Errorf("after marking everything unread: %+v", got)
+	}
+	listed := a.conversations(t, cy, acme)
+	if len(listed) != 1 || listed[0].Membership.MentionCount != 3 {
+		t.Errorf("the list of conversations says %+v", listed[0].Membership)
+	}
+
+	// An edit can add and take away mentions; a deleted message mentions nobody. Ada has read everything
+	// by writing; she looks at it as unread again.
+	if got := into[openapi.ReadState](t, a.readState(t, ada, acme, general.Id, 1), http.StatusOK); got.MentionCount != 2 {
+		t.Fatalf("ada, with everything after her first message unread: %+v", got)
+	}
+	edited := into[openapi.Message](t, a.call(t, bob, http.MethodPatch, messagePath(acme, general.Id, all.Id), object{"body": "lunch " + mention(cyMember.Id)}), http.StatusOK)
+	if edited.MentionsAll || !slices.Equal(refNames(edited.Mentions), []string{"Cy"}) {
+		t.Errorf("edited message = %+v", edited)
+	}
+	if got, cys := mentions(ada), mentions(cy); got != 1 || cys != 3 {
+		t.Errorf("after the edit ada is mentioned %d times and cy %d times, want 1 and 3", got, cys)
+	}
+	if got := a.call(t, bob, http.MethodDelete, messagePath(acme, general.Id, here.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete: status %d", got.status)
+	}
+	if got, cys := mentions(ada), mentions(cy); got != 0 || cys != 2 {
+		t.Errorf("after the deletion ada is mentioned %d times and cy %d times, want 0 and 2", got, cys)
+	}
+
+	// More names than a message takes.
+	crowd := ""
+	for range 51 {
+		crowd += mention(uuid.New()) + " "
+	}
+	if got := a.post(t, ada, acme, general.Id, uuid.New(), crowd); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"body: invalid"}) {
+		t.Errorf("51 mentions: status %d, body %q", got.status, got.body)
+	}
+
+	// Addressing everybody in a channel is for those the space lets; in a direct message it is for anybody.
+	switched := a.call(t, ada, http.MethodPatch, spacePath(acme), object{"settings": object{"membersMayMentionChannel": false}},
+		ifMatch(into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK).Etag))
+	if switched.status != http.StatusOK {
+		t.Fatalf("switch off: status %d, body %q", switched.status, switched.body)
+	}
+	for _, word := range []string{"<@channel>", "<@here>"} {
+		if got := a.post(t, bob, acme, general.Id, uuid.New(), "hey "+word); !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("%s by a member who may not: status %d, body %q", word, got.status, got.body)
+		}
+	}
+	if got := a.call(t, bob, http.MethodPatch, messagePath(acme, general.Id, edited.Id), object{"body": "lunch <@channel>"}); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("editing <@channel> into a message: status %d, body %q", got.status, got.body)
+	}
+	if got := a.say(t, ada, acme, general.Id, "owners may <@channel>"); !got.MentionsAll {
+		t.Errorf("an owner addressing everybody: %+v", got)
+	}
+	direct := into[openapi.Conversation](t, a.call(t, bob, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{cyMember.Id}}), http.StatusCreated)
+	if got := a.say(t, bob, acme, direct.Id, "you two <@here>"); !got.MentionsAll {
+		t.Errorf("addressing everybody in a direct message: %+v", got)
+	}
+	if got := a.conversation(t, cy, acme, direct.Id).Membership.MentionCount; got != 1 {
+		t.Errorf("cy is mentioned %d times in the direct message, want 1", got)
+	}
+}
+
+func TestMembersAreFoundByAPartOfTheirName(t *testing.T) {
+	a := newApp(t)
+	ada, bob, bo := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "bo")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.join(t, ada, acme, bo, "member")
+	search := func(query string) []string {
+		t.Helper()
+		listed := a.call(t, ada, http.MethodGet, spacePath(acme, "/members?query=")+url.QueryEscape(query), nil)
+		return names(into[openapi.MemberList](t, listed, http.StatusOK).Items)
+	}
+	for query, want := range map[string][]string{
+		"":     {"Ada", "Bo", "Bob"},
+		"bo":   {"Bo", "Bob"},
+		"BOB":  {"Bob"},
+		" a ":  {"Ada"},
+		"d":    {"Ada"},
+		"zz":   {},
+		"%":    {},
+		"b_":   {},
+		"ada ": {"Ada"},
+	} {
+		if got := search(query); !slices.Equal(got, want) {
+			t.Errorf("members with %q in their name = %v, want %v", query, got, want)
+		}
+	}
+	// The name somebody goes by in the space is the one that is searched.
+	if got := a.call(t, bob, http.MethodPatch, spacePath(acme, "/members/", bobMember.Id.String()), object{"displayName": "Röbert"}); got.status != http.StatusOK {
+		t.Fatalf("rename: status %d", got.status)
+	}
+	if got := search("RÖB"); !slices.Equal(got, []string{"Röbert"}) {
+		t.Errorf("search by the name in the space = %v", got)
+	}
+	if got := search("bob"); len(got) != 0 {
+		t.Errorf("search by the name of the account finds %v", got)
+	}
+	// A search is read in pages like the whole list.
+	first := into[openapi.MemberList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/members?query=b&limit=1"), nil), http.StatusOK)
+	if len(first.Items) != 1 || first.Items[0].Name != "Bo" || first.NextCursor == nil {
+		t.Fatalf("first page = %+v", first)
+	}
+	second := into[openapi.MemberList](t, a.call(t, ada, http.MethodGet,
+		spacePath(acme, "/members?query=b&limit=1&cursor=")+url.QueryEscape(*first.NextCursor), nil), http.StatusOK)
+	if len(second.Items) != 1 || second.Items[0].Name != "Röbert" || second.NextCursor != nil {
+		t.Errorf("second page = %+v", second)
+	}
+	for _, query := range []string{strings.Repeat("a", 81), "a%00b", "%ff"} {
+		if got := a.call(t, ada, http.MethodGet, spacePath(acme, "/members?query=")+query, nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("search for %q: status %d, body %q", query, got.status, got.body)
+		}
+	}
+}
+
+func TestThreadsReactionsAndMentionsReachWhoTheyConcern(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.join(t, ada, acme, cy, "member")
+	general := a.mainChannel(t, ada, acme)
+	root := a.say(t, ada, acme, general.Id, "ideas?")
+	l := a.startRealtime(t)
+	adaTab, bobTab, bobPhone, cyTab := l.open(t, ada), l.open(t, bob), l.open(t, bob), l.open(t, cy)
+	everybody := []*tab{adaTab, bobTab, bobPhone, cyTab}
+
+	// An answer: the conversation hears it and its root with one more; who follows hears of the thread.
+	answer := a.reply(t, bob, acme, general.Id, root.Id, "one")
+	for _, b := range everybody {
+		heard := b.hears(t, "message.created", "message.updated")
+		if got := heard[0].Message; got == nil || got.Id != answer.Id || got.ThreadRootId == nil || *got.ThreadRootId != root.Id {
+			t.Errorf("%s heard the answer as %+v", b.who.name, got)
+		}
+		if got := heard[1].Message; got == nil || got.Id != root.Id || got.Thread == nil || got.Thread.ReplyCount != 1 || got.Revision != 2 {
+			t.Errorf("%s heard the root as %+v", b.who.name, got)
+		}
+	}
+	for _, b := range []*tab{adaTab, bobTab, bobPhone} {
+		if got := b.hears(t, "threads.changed")[0]; got.SpaceID != acme.Id || got.ConversationID != general.Id || got.MessageID != root.Id {
+			t.Errorf("%s heard of the thread as %+v", b.who.name, got)
+		}
+	}
+	l.quiet(t, everybody...)
+
+	// Reading a thread and following it concern only oneself, on every device.
+	read := a.call(t, ada, http.MethodPut, threadPath(acme, general.Id, root.Id, "/read-state"), object{"lastReadSeq": 1})
+	if read.status != http.StatusOK {
+		t.Fatalf("read thread: status %d, body %q", read.status, read.body)
+	}
+	adaTab.hears(t, "threads.changed")
+	// Reading up to where one is already is no news.
+	a.call(t, ada, http.MethodPut, threadPath(acme, general.Id, root.Id, "/read-state"), object{"lastReadSeq": 1})
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodDelete} {
+		if got := a.call(t, cy, method, threadPath(acme, general.Id, root.Id, "/subscription"), nil); got.status >= 300 {
+			t.Fatalf("%s subscription: status %d, body %q", method, got.status, got.body)
+		}
+	}
+	cyTab.hears(t, "threads.changed", "threads.changed")
+	l.quiet(t, everybody...)
+
+	// A reaction: everybody hears the message with its counts and who it was, nobody a mark of their own.
+	if got := a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, root.Id, "💡"), nil); got.status != http.StatusOK {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	for _, b := range everybody {
+		got := b.hears(t, "message.updated")[0]
+		if got.Message == nil || len(got.Message.Reactions) != 1 || got.Message.Reactions[0].Count != 1 || got.Message.Reactions[0].Reacted != nil {
+			t.Errorf("%s heard the message with the reactions %+v", b.who.name, got.Message)
+		}
+		if got.Reaction == nil || got.Reaction.Emoji != "💡" || got.Reaction.MemberId != bobMember.Id || !got.Reaction.Added {
+			t.Errorf("%s heard of the reaction as %+v", b.who.name, got.Reaction)
+		}
+	}
+	// The same again is no news; taking it back is.
+	a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, root.Id, "💡"), nil)
+	if got := a.call(t, bob, http.MethodDelete, reactionPath(acme, general.Id, root.Id, "💡"), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back: status %d", got.status)
+	}
+	for _, b := range everybody {
+		if got := b.hears(t, "message.updated")[0]; got.Reaction == nil || got.Reaction.Added || len(got.Message.Reactions) != 0 {
+			t.Errorf("%s heard of the reaction taken back as %+v", b.who.name, got)
+		}
+	}
+	a.call(t, bob, http.MethodDelete, reactionPath(acme, general.Id, root.Id, "💡"), nil)
+	l.quiet(t, everybody...)
+
+	// A mention arrives with the message; the read state tells the other devices what is left of them.
+	a.say(t, ada, acme, general.Id, "ping "+mention(bobMember.Id))
+	for _, b := range everybody {
+		if got := b.hears(t, "message.created")[0].Message; got == nil || !slices.Equal(refNames(got.Mentions), []string{"Bob"}) {
+			t.Errorf("%s heard the mention as %+v", b.who.name, got)
+		}
+	}
+	if got := a.readState(t, bob, acme, general.Id, 1); got.status != http.StatusOK {
+		t.Fatalf("read: status %d", got.status)
+	}
+	for _, b := range []*tab{bobTab, bobPhone} {
+		if got := b.hears(t, "read.updated")[0]; got.MentionCount == nil || *got.MentionCount != 1 {
+			t.Errorf("%s heard of the read state as %+v", b.who.name, got)
+		}
+	}
+	if got := a.readState(t, bob, acme, general.Id, 2); got.status != http.StatusOK {
+		t.Fatalf("read: status %d", got.status)
+	}
+	for _, b := range []*tab{bobTab, bobPhone} {
+		if got := b.hears(t, "read.updated")[0]; got.MentionCount == nil || *got.MentionCount != 0 {
+			t.Errorf("%s heard of the read state as %+v", b.who.name, got)
+		}
+	}
+	l.quiet(t, everybody...)
+}

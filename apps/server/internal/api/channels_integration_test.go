@@ -431,6 +431,7 @@ func TestChannelsToBrowseAreListedByNameWithSearch(t *testing.T) {
 	}
 	for name, path := range map[string]string{
 		"a query that is too long": "/channels?query=" + strings.Repeat("a", 81),
+		"a query that is no text":  "/channels?query=%ff",
 		"a cursor nobody gave out": "/channels?cursor=bm9uc2Vuc2U",
 		"a limit out of range":     "/channels?limit=101",
 	} {

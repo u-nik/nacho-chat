@@ -91,9 +91,18 @@ func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid
 		if err != nil {
 			return err
 		}
+		ids := make([]uuid.UUID, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.Conversation.ID)
+		}
+		mentions, err := mentionCounts(ctx, scope.Queries, spaceID, scope.Member.ID, ids)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt}
-			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[row.Conversation.ID]))
+			id := row.Conversation.ID
+			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id]))
 		}
 		if more {
 			if list.NextCursor, err = page.Encode(conversationCursor{ID: rows[len(rows)-1].Conversation.ID}); err != nil {
@@ -128,11 +137,12 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 	}
 	search := ""
 	if query != nil {
-		// Names are lower case; whoever searches need not think of it.
-		search = strings.ToLower(strings.TrimSpace(*query))
-		if !utf8.ValidString(search) || strings.ContainsRune(search, 0) || utf8.RuneCountInString(search) > MaxChannelNameLength {
+		// Checked before the case is folded: folding turns bytes that are no text into a character that is.
+		if !utf8.ValidString(*query) || strings.ContainsRune(*query, 0) || utf8.RuneCountInString(*query) > MaxChannelNameLength {
 			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "query", Code: apierror.FieldInvalid}})
 		}
+		// Names are lower case; whoever searches need not think of it.
+		search = strings.ToLower(strings.TrimSpace(*query))
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListPublicChannels(ctx, dbgen.ListPublicChannelsParams{
@@ -147,12 +157,20 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 			return fmt.Errorf("list channels: %w", err)
 		}
 		rows, more := page.Next(rows, size)
+		ids := make([]uuid.UUID, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.Conversation.ID)
+		}
+		mentions, err := mentionCounts(ctx, scope.Queries, spaceID, scope.Member.ID, ids)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			var own *dbgen.GetConversationMemberRow
 			if row.LastReadSeq != nil && row.JoinedAt != nil {
 				own = &dbgen.GetConversationMemberRow{LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt}
 			}
-			list.Items = append(list.Items, conversationView(row.Conversation, own, nil))
+			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[row.Conversation.ID]))
 		}
 		if more {
 			last := rows[len(rows)-1].Conversation
@@ -281,7 +299,7 @@ func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUI
 		}
 		conversationChanged(scope.Outbox, conversation, false)
 		conversationsChanged(scope.Outbox, spaceID, scope.Member.ID)
-		result = conversationView(conversation, own, nil)
+		result = conversationView(conversation, own, nil, 0)
 		return nil
 	})
 	return result, err

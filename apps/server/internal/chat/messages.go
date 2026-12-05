@@ -13,6 +13,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
@@ -20,50 +21,103 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-func (s *Service) messageView(scope *tenant.Scope, message dbgen.Message, author openapi.MemberRef) openapi.Message {
-	return openapi.Message{
-		Id:             message.ID,
-		ConversationId: message.ConversationID,
-		Seq:            message.Seq,
-		ClientId:       message.ClientID,
-		Author:         author,
-		Body:           message.Body,
-		EditedAt:       message.EditedAt,
-		DeletedAt:      message.DeletedAt,
-		CreatedAt:      message.CreatedAt,
-		Permalink:      s.public.Message(scope.Space.Slug, message.ConversationID.String(), message.ID.String()),
+// present turns stored messages into what the API hands out, as the acting member sees them: with the names
+// of everybody a message shows (author, mentioned, those who answered) and its reactions.
+func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message) ([]openapi.Message, error) {
+	views := make([]openapi.Message, 0, len(messages))
+	if len(messages) == 0 {
+		return views, nil
 	}
-}
-
-// authorsOf returns the members who wrote the messages, as they are shown next to them.
-func authorsOf(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message) (map[uuid.UUID]openapi.MemberRef, error) {
-	var ids []uuid.UUID
-	for _, message := range messages {
-		if !slices.Contains(ids, message.AuthorID) {
-			ids = append(ids, message.AuthorID)
+	named := make([]mentioned, len(messages))
+	var memberIDs, messageIDs []uuid.UUID
+	need := func(id uuid.UUID) {
+		if !slices.Contains(memberIDs, id) {
+			memberIDs = append(memberIDs, id)
 		}
 	}
-	authors := map[uuid.UUID]openapi.MemberRef{}
-	if len(ids) == 0 {
-		return authors, nil
+	for i, message := range messages {
+		messageIDs = append(messageIDs, message.ID)
+		need(message.AuthorID)
+		named[i] = mentionsIn(message.Body)
+		for _, id := range named[i].members {
+			need(id)
+		}
+		for _, id := range message.ReplyAuthors {
+			need(id)
+		}
 	}
-	rows, err := scope.Queries.ListMemberRefs(ctx, dbgen.ListMemberRefsParams{SpaceID: scope.Space.ID, Ids: ids})
+	rows, err := scope.Queries.ListMemberRefs(ctx, dbgen.ListMemberRefsParams{SpaceID: scope.Space.ID, Ids: memberIDs})
 	if err != nil {
-		return nil, fmt.Errorf("load authors: %w", err)
+		return nil, fmt.Errorf("load members of messages: %w", err)
 	}
+	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
 	for _, row := range rows {
-		authors[row.ID] = memberRef(row.ID, row.Name, row.Status)
+		members[row.ID] = memberRef(row.ID, row.Name, row.Status)
 	}
-	return authors, nil
+	summaries, err := scope.Queries.SummarizeReactions(ctx, dbgen.SummarizeReactionsParams{
+		SpaceID: scope.Space.ID, MessageIds: messageIDs, MemberID: scope.Member.ID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("load reactions: %w", err)
+	}
+	reactions := map[uuid.UUID][]openapi.Reaction{}
+	for _, row := range summaries {
+		reacted := row.Reacted
+		reactions[row.MessageID] = append(reactions[row.MessageID], openapi.Reaction{Emoji: row.Emoji, Count: row.Count, Reacted: &reacted})
+	}
+
+	for i, message := range messages {
+		view := openapi.Message{
+			Id:             message.ID,
+			ConversationId: message.ConversationID,
+			Seq:            message.Seq,
+			ClientId:       message.ClientID,
+			Author:         members[message.AuthorID],
+			Kind:           openapi.MessageKind(message.Kind),
+			Body:           message.Body,
+			Mentions:       []openapi.MemberRef{},
+			MentionsAll:    named[i].everyone,
+			Reactions:      []openapi.Reaction{},
+			ThreadRootId:   message.ThreadRootID,
+			Revision:       int(message.Revision),
+			EditedAt:       message.EditedAt,
+			DeletedAt:      message.DeletedAt,
+			CreatedAt:      message.CreatedAt,
+			Permalink:      s.public.Message(scope.Space.Slug, message.ConversationID.String(), message.ID.String()),
+		}
+		for _, id := range named[i].members {
+			// An id nobody in the space answers to stays text.
+			if member, ok := members[id]; ok {
+				view.Mentions = append(view.Mentions, member)
+			}
+		}
+		if own := reactions[message.ID]; own != nil {
+			view.Reactions = own
+		}
+		if message.ReplyCount > 0 && message.LastReplyAt != nil {
+			summary := openapi.ThreadSummary{
+				ReplyCount:   int(message.ReplyCount),
+				LastReplySeq: message.LastReplySeq,
+				LastReplyAt:  *message.LastReplyAt,
+				Participants: []openapi.MemberRef{},
+			}
+			for _, id := range message.ReplyAuthors {
+				summary.Participants = append(summary.Participants, members[id])
+			}
+			view.Thread = &summary
+		}
+		views = append(views, view)
+	}
+	return views, nil
 }
 
 // show turns one stored message into what the API hands out.
 func (s *Service) show(ctx context.Context, scope *tenant.Scope, message dbgen.Message) (openapi.Message, error) {
-	authors, err := authorsOf(ctx, scope, []dbgen.Message{message})
+	views, err := s.present(ctx, scope, []dbgen.Message{message})
 	if err != nil {
 		return openapi.Message{}, err
 	}
-	return s.messageView(scope, message, authors[message.AuthorID]), nil
+	return views[0], nil
 }
 
 // readable is find for what is said in a conversation: that is for its members only. A public channel
@@ -96,67 +150,165 @@ func invalidField(field, code string) error {
 	return apierror.InvalidFields([]apierror.FieldError{{Field: field, Code: code}})
 }
 
+// stream is where messages stand in a row: a conversation, or the answers to one of its messages.
+type stream struct {
+	conversationID uuid.UUID
+	rootID         *uuid.UUID
+}
+
+// pageBounds checks from where a page of messages is read.
+func pageBounds(before, after *int64) error {
+	switch {
+	case before != nil && after != nil:
+		return invalidField("after", apierror.FieldNotAllowed)
+	case before != nil && *before < 1:
+		return invalidField("before", apierror.FieldInvalid)
+	case after != nil && *after < 0:
+		return invalidField("after", apierror.FieldInvalid)
+	}
+	return nil
+}
+
+// readPage returns a page of a stream in the order it was said: the latest messages, those before a
+// sequence number or those after one. Deleted messages stand in it without text.
+func (s *Service) readPage(ctx context.Context, scope *tenant.Scope, from stream, before, after *int64, size int) ([]openapi.Message, error) {
+	spaceID := scope.Space.ID
+	var messages []dbgen.Message
+	var err error
+	upTo := int64(math.MaxInt64)
+	if before != nil {
+		upTo = *before
+	}
+	switch {
+	case from.rootID != nil && after != nil:
+		messages, err = scope.Queries.ListRepliesAfter(ctx, dbgen.ListRepliesAfterParams{
+			SpaceID: spaceID, ThreadRootID: *from.rootID, After: *after, MaxRows: int32(size),
+		})
+	case from.rootID != nil:
+		messages, err = scope.Queries.ListRepliesBefore(ctx, dbgen.ListRepliesBeforeParams{
+			SpaceID: spaceID, ThreadRootID: *from.rootID, Before: upTo, MaxRows: int32(size),
+		})
+		slices.Reverse(messages)
+	case after != nil:
+		messages, err = scope.Queries.ListMessagesAfter(ctx, dbgen.ListMessagesAfterParams{
+			SpaceID: spaceID, ConversationID: from.conversationID, After: *after, MaxRows: int32(size),
+		})
+	default:
+		messages, err = scope.Queries.ListMessagesBefore(ctx, dbgen.ListMessagesBeforeParams{
+			SpaceID: spaceID, ConversationID: from.conversationID, Before: upTo, MaxRows: int32(size),
+		})
+		slices.Reverse(messages)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list messages: %w", err)
+	}
+	return s.present(ctx, scope, messages)
+}
+
 // ListMessages returns a page of what was said in a conversation, in the order it was said: the latest
-// messages, those before a sequence number or those after one. Deleted messages stand in it without text.
+// messages, those before a sequence number or those after one. Deleted messages stand in it without text;
+// answers in threads are not part of it.
 func (s *Service) ListMessages(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, before, after *int64, limit *int) (openapi.MessageList, error) {
 	list := openapi.MessageList{Items: []openapi.Message{}}
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
 	}
-	switch {
-	case before != nil && after != nil:
-		return list, invalidField("after", apierror.FieldNotAllowed)
-	case before != nil && *before < 1:
-		return list, invalidField("before", apierror.FieldInvalid)
-	case after != nil && *after < 0:
-		return list, invalidField("after", apierror.FieldInvalid)
+	if err := pageBounds(before, after); err != nil {
+		return list, err
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}
-		var messages []dbgen.Message
-		if after != nil {
-			messages, err = scope.Queries.ListMessagesAfter(ctx, dbgen.ListMessagesAfterParams{
-				SpaceID: spaceID, ConversationID: conversationID, After: *after, MaxRows: int32(size),
-			})
-		} else {
-			upTo := int64(math.MaxInt64)
-			if before != nil {
-				upTo = *before
-			}
-			messages, err = scope.Queries.ListMessagesBefore(ctx, dbgen.ListMessagesBeforeParams{
-				SpaceID: spaceID, ConversationID: conversationID, Before: upTo, MaxRows: int32(size),
-			})
-			slices.Reverse(messages)
-		}
-		if err != nil {
-			return fmt.Errorf("list messages: %w", err)
-		}
-		authors, err := authorsOf(ctx, scope, messages)
-		if err != nil {
-			return err
-		}
-		for _, message := range messages {
-			list.Items = append(list.Items, s.messageView(scope, message, authors[message.AuthorID]))
-		}
-		return nil
+		list.Items, err = s.readPage(ctx, scope, stream{conversationID: conversationID}, before, after, size)
+		return err
 	})
 	return list, err
+}
+
+// Post is a message on its way into a conversation. ClientID names it for the client that sends it.
+// ThreadRootID makes it an answer to that message; Kind is text unless a command says otherwise.
+type Post struct {
+	ClientID     uuid.UUID
+	Body         string
+	Kind         openapi.MessageKind
+	ThreadRootID *uuid.UUID
 }
 
 // CreateMessage says something in a conversation. clientId names the message for the client that sends
 // it: the same one arriving again returns the message there is, and created is false.
 func (s *Service) CreateMessage(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
+	return s.Send(ctx, accountID, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body})
+}
+
+// mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name, and
+// everybody at once only for those the space lets. In a direct message everybody is a handful of people,
+// and anybody may address them.
+func mayMention(scope *tenant.Scope, conversation dbgen.Conversation, named mentioned) error {
+	if len(named.members) > MaxMentionsPerMessage {
+		return invalidField("body", apierror.FieldInvalid)
+	}
+	if named.everyone && isChannel(conversation) && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+		return apierror.Forbidden()
+	}
+	return nil
+}
+
+// recordMentions stores whom a message mentions, in place of what was stored for it before.
+func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Message, named mentioned, replace bool) error {
+	if replace {
+		err := scope.Queries.DeleteMentionsOfMessage(ctx, dbgen.DeleteMentionsOfMessageParams{SpaceID: message.SpaceID, MessageID: message.ID})
+		if err != nil {
+			return fmt.Errorf("clear mentions: %w", err)
+		}
+	}
+	if len(named.members) > 0 {
+		err := scope.Queries.AddMentions(ctx, dbgen.AddMentionsParams{
+			SpaceID:        message.SpaceID,
+			MessageID:      message.ID,
+			ConversationID: message.ConversationID,
+			ThreadRootID:   message.ThreadRootID,
+			Seq:            message.Seq,
+			AuthorID:       message.AuthorID,
+			MemberIds:      named.members,
+		})
+		if err != nil {
+			return fmt.Errorf("store mentions: %w", err)
+		}
+	}
+	if named.everyone {
+		err := scope.Queries.AddMentionOfEveryone(ctx, dbgen.AddMentionOfEveryoneParams{
+			SpaceID:        message.SpaceID,
+			MessageID:      message.ID,
+			ConversationID: message.ConversationID,
+			ThreadRootID:   message.ThreadRootID,
+			Seq:            message.Seq,
+			AuthorID:       message.AuthorID,
+		})
+		if err != nil {
+			return fmt.Errorf("store mention of everybody: %w", err)
+		}
+	}
+	return nil
+}
+
+// Send stores a message and tells the conversation. It reports whether the message is new: the same one
+// arriving again, by the id its client gave it, returns the message there is.
+func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, post Post) (openapi.Message, bool, error) {
 	fields := &validate.Fields{}
-	text := fields.Text("body", body.Body, 1, MaxMessageLength)
-	if body.ClientId == uuid.Nil {
+	text := fields.Text("body", post.Body, 1, MaxMessageLength)
+	if post.ClientID == uuid.Nil {
 		fields.Add("clientId", apierror.FieldRequired)
 	}
 	if err := fields.Err(); err != nil {
 		return openapi.Message{}, false, err
 	}
+	kind := post.Kind
+	if kind == "" {
+		kind = openapi.Text
+	}
+	named := mentionsIn(text)
 	id, err := uuid.NewV7()
 	if err != nil {
 		return openapi.Message{}, false, err
@@ -172,7 +324,7 @@ func (s *Service) CreateMessage(ctx context.Context, accountID, spaceID, convers
 			return err
 		}
 		sent, err := scope.Queries.GetMessageByClientID(ctx, dbgen.GetMessageByClientIDParams{
-			SpaceID: spaceID, ConversationID: conversationID, AuthorID: scope.Member.ID, ClientID: body.ClientId,
+			SpaceID: spaceID, ConversationID: conversationID, AuthorID: scope.Member.ID, ClientID: post.ClientID,
 		})
 		if err == nil {
 			result, err = s.show(ctx, scope, sent)
@@ -181,11 +333,20 @@ func (s *Service) CreateMessage(ctx context.Context, accountID, spaceID, convers
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("look up message of client: %w", err)
 		}
+		if err := mayMention(scope, conversation, named); err != nil {
+			return err
+		}
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
-		seq, err := scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversationID})
-		if err != nil {
+		var root *dbgen.Message
+		var seq int64
+		if post.ThreadRootID != nil {
+			if root, err = s.noteReply(ctx, scope, conversationID, *post.ThreadRootID); err != nil {
+				return err
+			}
+			seq = root.LastReplySeq
+		} else if seq, err = scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversationID}); err != nil {
 			return fmt.Errorf("assign sequence number: %w", err)
 		}
 		message, err := scope.Queries.CreateMessage(ctx, dbgen.CreateMessageParams{
@@ -194,32 +355,52 @@ func (s *Service) CreateMessage(ctx context.Context, accountID, spaceID, convers
 			ConversationID: conversationID,
 			Seq:            seq,
 			AuthorID:       scope.Member.ID,
-			ClientID:       body.ClientId,
+			ClientID:       post.ClientID,
 			Body:           text,
+			Kind:           string(kind),
+			ThreadRootID:   post.ThreadRootID,
 		})
 		if err != nil {
 			return fmt.Errorf("store message: %w", err)
 		}
-		// Whoever says something has read what came before.
-		err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
-			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: seq,
-		})
-		if err != nil {
-			return fmt.Errorf("set read state: %w", err)
+		if err := recordMentions(ctx, scope, message, named, false); err != nil {
+			return err
+		}
+		if root == nil {
+			// Whoever says something has read what came before.
+			err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
+				SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: seq,
+			})
+			if err != nil {
+				return fmt.Errorf("set read state: %w", err)
+			}
+		} else if err := s.followReply(ctx, scope, *root, message, named); err != nil {
+			return err
 		}
 		if result, err = s.show(ctx, scope, message); err != nil {
 			return err
 		}
 		created = true
-		emitMessage(scope, openapi.MessageCreated, result)
+		emitMessage(scope, openapi.MessageCreated, result, nil)
+		if root != nil {
+			return s.threadMoved(ctx, scope, *root)
+		}
 		return nil
 	})
 	return result, created, err
 }
 
-func emitMessage(scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message) {
+// emitMessage tells the conversation about a message. The event goes to everybody there: what the message
+// is to the acting member alone (their own reactions) stays out of it. reaction is the one that caused the
+// event, if one did.
+func emitMessage(scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message, reaction *openapi.ReactionChange) {
+	reactions := make([]openapi.Reaction, 0, len(message.Reactions))
+	for _, entry := range message.Reactions {
+		reactions = append(reactions, openapi.Reaction{Emoji: entry.Emoji, Count: entry.Count})
+	}
+	message.Reactions = reactions
 	scope.Emit(events.ToConversation(scope.Space.ID, message.ConversationId), openapi.MessageEvent{
-		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message,
+		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message, Reaction: reaction,
 	})
 }
 
@@ -262,6 +443,7 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 	if err := fields.Err(); err != nil {
 		return openapi.Message{}, err
 	}
+	named := mentionsIn(text)
 	var result openapi.Message
 	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := writable(ctx, scope, conversationID)
@@ -284,16 +466,26 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 		// Saving the text as it stands is no edit: the message keeps looking untouched and nobody hears of it.
 		changed := message.Body != text
 		if changed {
+			if err := mayMention(scope, conversation, named); err != nil {
+				return err
+			}
 			message, err = scope.Queries.UpdateMessageBody(ctx, dbgen.UpdateMessageBodyParams{SpaceID: spaceID, ID: messageID, Body: text})
 			if err != nil {
 				return fmt.Errorf("update message: %w", err)
+			}
+			if err := recordMentions(ctx, scope, message, named, true); err != nil {
+				return err
 			}
 		}
 		if result, err = s.show(ctx, scope, message); err != nil {
 			return err
 		}
 		if changed {
-			emitMessage(scope, openapi.MessageUpdated, result)
+			emitMessage(scope, openapi.MessageUpdated, result, nil)
+			if message.ThreadRootID != nil {
+				// Whoever an answer mentions from now on follows its thread.
+				return s.followMentioned(ctx, scope, message, named)
+			}
 		}
 		return nil
 	})
@@ -325,6 +517,13 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 		if err != nil {
 			return fmt.Errorf("delete message: %w", err)
 		}
+		// With the text goes what hung on it: nobody is mentioned by a message that says nothing.
+		if err := recordMentions(ctx, scope, deleted, mentioned{}, true); err != nil {
+			return err
+		}
+		if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+			return fmt.Errorf("clear reactions: %w", err)
+		}
 		if message.AuthorID != scope.Member.ID {
 			err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 				Action:     audit.MessageDeleted,
@@ -341,7 +540,7 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 		if err != nil {
 			return err
 		}
-		emitMessage(scope, openapi.MessageUpdated, shown)
+		emitMessage(scope, openapi.MessageUpdated, shown, nil)
 		return nil
 	})
 }

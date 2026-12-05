@@ -36,6 +36,8 @@ const (
 	MaxChannelDescriptionLength  = 1000
 	MaxDirectConversationMembers = 8
 	MaxMessageLength             = 10000
+	MaxMentionsPerMessage        = 50
+	MaxReactionsPerMessage       = 20
 )
 
 // Kinds of a conversation as the database stores them.
@@ -64,6 +66,10 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public) *Servic
 	return &Service{tenants: tenants, jobs: jobs, public: public, now: time.Now}
 }
 
+func isNoRows(err error) bool {
+	return errors.Is(err, pgx.ErrNoRows)
+}
+
 func isChannel(conversation dbgen.Conversation) bool {
 	return conversation.Kind == kindPublic || conversation.Kind == kindPrivate
 }
@@ -82,8 +88,28 @@ func memberRef(id uuid.UUID, name, status string) openapi.MemberRef {
 	return openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
 }
 
-// conversationView shows a conversation to one member: own is their membership in it, nil without one.
-func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef) openapi.Conversation {
+// mentionCounts returns in how many unread messages of each of the conversations the member is mentioned.
+// A conversation without such a message is not in the result.
+func mentionCounts(ctx context.Context, queries *dbgen.Queries, spaceID, memberID uuid.UUID, conversationIDs []uuid.UUID) (map[uuid.UUID]int64, error) {
+	counts := map[uuid.UUID]int64{}
+	if len(conversationIDs) == 0 {
+		return counts, nil
+	}
+	rows, err := queries.CountUnreadMentions(ctx, dbgen.CountUnreadMentionsParams{
+		SpaceID: spaceID, MemberID: memberID, ConversationIds: conversationIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("count mentions: %w", err)
+	}
+	for _, row := range rows {
+		counts[row.ConversationID] = row.Mentions
+	}
+	return counts, nil
+}
+
+// conversationView shows a conversation to one member: own is their membership in it, nil without one,
+// mentions in how many of the messages they have not read they are mentioned.
+func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions int64) openapi.Conversation {
 	view := openapi.Conversation{
 		Id:           conversation.ID,
 		Etag:         etag.Of(conversation.Version),
@@ -107,9 +133,10 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 	}
 	if own != nil {
 		view.Membership = &openapi.ConversationMembership{
-			JoinedAt:    own.JoinedAt,
-			LastReadSeq: own.LastReadSeq,
-			UnreadCount: unread(conversation.LastSeq, own.LastReadSeq),
+			JoinedAt:     own.JoinedAt,
+			LastReadSeq:  own.LastReadSeq,
+			UnreadCount:  unread(conversation.LastSeq, own.LastReadSeq),
+			MentionCount: mentions,
 		}
 	}
 	return view
@@ -192,7 +219,14 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	if err != nil {
 		return openapi.Conversation{}, err
 	}
-	return conversationView(conversation, own, participants[conversation.ID]), nil
+	var mentions map[uuid.UUID]int64
+	if own != nil {
+		mentions, err = mentionCounts(ctx, scope.Queries, scope.Space.ID, scope.Member.ID, []uuid.UUID{conversation.ID})
+		if err != nil {
+			return openapi.Conversation{}, err
+		}
+	}
+	return conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID]), nil
 }
 
 // conversationChanged tells everybody who can see the conversation to load it again: the whole space for

@@ -67,7 +67,11 @@ type event struct {
 	ConversationID uuid.UUID        `json:"conversationId"`
 	Message        *openapi.Message `json:"message"`
 	LastReadSeq    *int64           `json:"lastReadSeq"`
-	Marker         int              `json:"marker"`
+	MentionCount   *int64           `json:"mentionCount"`
+	// MessageID names the root of a thread in threads.changed.
+	MessageID uuid.UUID               `json:"messageId"`
+	Reaction  *openapi.ReactionChange `json:"reaction"`
+	Marker    int                     `json:"marker"`
 }
 
 // tab is one browser tab of a person with its connection.

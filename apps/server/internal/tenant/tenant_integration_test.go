@@ -118,8 +118,18 @@ func newWorld(t *testing.T) *world {
 			exec("insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", spaceID, conversationID, memberID)
 		}
 		for seq := 1; seq <= messages; seq++ {
+			messageID := id(t)
 			exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, $4, $5, $6, 'hello')",
-				spaceID, id(t), conversationID, seq, members[0], id(t))
+				spaceID, messageID, conversationID, seq, members[0], id(t))
+			if seq > 1 {
+				continue
+			}
+			// What hangs on a message: its first one carries a reaction, mentions its author and is followed.
+			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
+			exec(`insert into mentions (space_id, message_id, conversation_id, seq, author_id, member_id)
+			      values ($1, $2, $3, $4, $5, $5)`, spaceID, messageID, conversationID, seq, members[0])
+			exec("insert into thread_subscriptions (space_id, root_id, member_id, conversation_id) values ($1, $2, $3, $4)",
+				spaceID, messageID, members[0], conversationID)
 		}
 		// Whoever writes has read.
 		exec("update conversation_members set last_read_seq = $4 where space_id = $1 and conversation_id = $2 and member_id = $3",
@@ -276,6 +286,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		for table, want := range map[string]int{
 			"spaces": 1, "memberships": 3, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 4, "messages": 3,
+			"reactions": 2, "mentions": 2, "thread_subscriptions": 2,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -297,6 +308,10 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update conversations set name = 'taken-over', deleted_at = now() where space_id = $1",
 			"update conversation_members set last_read_seq = 99 where space_id = $1",
 			"update messages set body = 'rewritten' where space_id = $1",
+			"update thread_subscriptions set last_read_seq = 99 where space_id = $1",
+			"delete from thread_subscriptions where space_id = $1",
+			"delete from reactions where space_id = $1",
+			"delete from mentions where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"delete from conversations where space_id = $1",
 			"delete from spaces where id = $1",
@@ -349,6 +364,27 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		"message": func(scope *tenant.Scope) error {
 			_, err := scope.Queries.CreateMessage(ctx, dbgen.CreateMessageParams{
 				SpaceID: w.globex, ID: id(t), ConversationID: w.globexGeneral, Seq: 2, AuthorID: w.eveInGlobex, ClientID: id(t), Body: "forged",
+			})
+			return err
+		},
+		"reaction": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, `
+				insert into reactions (space_id, message_id, emoji, member_id)
+				select space_id, id, '🎉', author_id from messages where space_id = $1 limit 1`, w.acme)
+			if err != nil {
+				return fmt.Errorf("a reaction in the own space: %w", err)
+			}
+			_, err = scope.Queries.AddReaction(ctx, dbgen.AddReactionParams{SpaceID: w.globex, MessageID: id(t), Emoji: "🎉", MemberID: w.eveInGlobex})
+			return err
+		},
+		"mention": func(scope *tenant.Scope) error {
+			return scope.Queries.AddMentionOfEveryone(ctx, dbgen.AddMentionOfEveryoneParams{
+				SpaceID: w.globex, MessageID: id(t), ConversationID: w.globexGeneral, Seq: 1, AuthorID: w.eveInGlobex,
+			})
+		},
+		"subscription to a thread": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.FollowThread(ctx, dbgen.FollowThreadParams{
+				SpaceID: w.globex, RootID: id(t), MemberID: w.eveInGlobex, ConversationID: w.globexGeneral,
 			})
 			return err
 		},
@@ -419,7 +455,10 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 			t.Errorf("ada's switcher lists %d spaces, want 2", len(spaces))
 		}
 		// Nothing but the spaces themselves: no invitations of theirs, no audit entries, nothing said in them.
-		for _, table := range []string{"invitations", "audit_events", "conversations", "conversation_members", "messages"} {
+		for _, table := range []string{
+			"invitations", "audit_events", "conversations", "conversation_members", "messages",
+			"reactions", "mentions", "thread_subscriptions",
+		} {
 			if got := count(t, tx, "select count(*) from "+table); got != 0 {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)
 			}
@@ -848,7 +887,10 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	if n := removed(w.globex, w.globex); n != 1 {
 		t.Errorf("globex past its deadline: %d spaces removed, want 1", n)
 	}
-	for _, table := range []string{"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages"} {
+	for _, table := range []string{
+		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
+		"reactions", "mentions", "thread_subscriptions",
+	} {
 		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
 			t.Errorf("%d rows of %s are left of the removed space", got, table)
 		}

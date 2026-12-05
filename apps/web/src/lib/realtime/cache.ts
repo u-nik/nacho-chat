@@ -114,6 +114,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "read.updated":
       applyReadState(queryClient, event.spaceId, event.conversationId, event.lastReadSeq);
       return;
+    case "threads.changed":
+      // Die Ansichten dazu kommen mit den Threads; bis dahin zeigt niemand, was sich hier ändert.
+      return;
     case "conversation.changed":
       conversationChanged(queryClient, event.spaceId, event.conversationId);
       return;

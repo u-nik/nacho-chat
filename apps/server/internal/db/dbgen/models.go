@@ -84,6 +84,18 @@ type Membership struct {
 	DisplayName string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	Away        bool
+}
+
+type Mention struct {
+	SpaceID        uuid.UUID
+	ID             int64
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	ThreadRootID   *uuid.UUID
+	Seq            int64
+	AuthorID       uuid.UUID
+	MemberID       *uuid.UUID
 }
 
 type Message struct {
@@ -97,6 +109,13 @@ type Message struct {
 	EditedAt       *time.Time
 	DeletedAt      *time.Time
 	CreatedAt      time.Time
+	ThreadRootID   *uuid.UUID
+	Kind           string
+	Revision       int32
+	ReplyCount     int32
+	LastReplySeq   int64
+	LastReplyAt    *time.Time
+	ReplyAuthors   []uuid.UUID
 }
 
 type OwnConversation struct {
@@ -104,6 +123,21 @@ type OwnConversation struct {
 	MemberID       uuid.UUID
 	ConversationID *uuid.UUID
 	Unread         int64
+	Mentions       int64
+}
+
+type OwnThread struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	Unread   int64
+}
+
+type Reaction struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	Emoji     string
+	MemberID  uuid.UUID
+	CreatedAt time.Time
 }
 
 type Session struct {
@@ -135,4 +169,13 @@ type Space struct {
 	UpdatedAt                time.Time
 	DeletedAt                *time.Time
 	PurgeAt                  *time.Time
+}
+
+type ThreadSubscription struct {
+	SpaceID        uuid.UUID
+	RootID         uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID uuid.UUID
+	LastReadSeq    int64
+	CreatedAt      time.Time
 }

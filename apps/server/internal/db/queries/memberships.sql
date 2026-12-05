@@ -1,5 +1,5 @@
 -- name: GetActiveMembership :one
-select id, role
+select id, role, away
 from memberships
 where space_id = @space_id
   and account_id = @account_id
@@ -43,9 +43,17 @@ from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
+  and (@search::text = '' or position(@search::text in lower(coalesce(nullif(m.display_name, ''), a.name, ''))) > 0)
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > (@after_name::text, @after_id::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id
 limit @max_rows;
+
+-- name: SetMemberAway :execrows
+update memberships
+set away = @away
+where space_id = @space_id
+  and id = @id
+  and away <> @away;
 
 -- name: CountActiveOwners :one
 select count(*)

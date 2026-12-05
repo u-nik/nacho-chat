@@ -216,14 +216,16 @@ test("eine Konversation kommt in die Liste, ersetzt ihren Eintrag oder verschwin
 });
 
 test("der Zähler eines Space lässt sich lesen und setzen; ein unbekannter Space kommt dazu", () => {
-  const counts = { spaces: [{ spaceId: "s1", unreadCount: 3 }] };
+  const counts = { spaces: [{ spaceId: "s1", unreadCount: 3, mentionCount: 1, threadCount: 2 }] };
   assert.equal(spaceUnread(counts, "s1"), 3);
   assert.equal(spaceUnread(counts, "s2"), 0);
   assert.equal(spaceUnread(undefined, "s1"), 0);
-  assert.deepEqual(withSpaceUnread(counts, "s1", 0).spaces, [{ spaceId: "s1", unreadCount: 0 }]);
+  assert.deepEqual(withSpaceUnread(counts, "s1", 0).spaces, [
+    { spaceId: "s1", unreadCount: 0, mentionCount: 1, threadCount: 2 },
+  ]);
   assert.deepEqual(withSpaceUnread(counts, "s2", 5).spaces, [
-    { spaceId: "s1", unreadCount: 3 },
-    { spaceId: "s2", unreadCount: 5 },
+    { spaceId: "s1", unreadCount: 3, mentionCount: 1, threadCount: 2 },
+    { spaceId: "s2", unreadCount: 5, mentionCount: 0, threadCount: 0 },
   ]);
   assert.equal(withSpaceUnread(counts, "s1", 3), counts, "ohne Änderung bleibt es dasselbe Objekt");
   assert.equal(withSpaceUnread(undefined, "s1", 3), undefined);
