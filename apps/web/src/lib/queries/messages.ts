@@ -85,6 +85,8 @@ export const messageQueries = {
 export const messageKeys = {
   // Die Verläufe aller Konversationen.
   histories: () => ["get", MESSAGES_PATH] as const,
+  // Die Verläufe der Konversationen eines Space.
+  historiesOf: (spaceId: string) => ["get", MESSAGES_PATH, { params: { path: { spaceId } } }] as const,
 };
 
 // Stellt den Ausschnitt des Verlaufs auf die Seite um eine Stelle, wenn er sie nicht enthält: beim Öffnen und beim Sprung ans Ende.

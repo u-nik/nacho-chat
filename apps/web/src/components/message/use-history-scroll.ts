@@ -55,6 +55,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const pinned = useRef(false);
   // Bis zu welchem bestellten Ausschnitt vom Ende die Ansicht schon gefolgt ist.
   const followed = useRef(landed);
+  // Der Ausschnitt vom Ende ist da, die Ansicht steht aber noch am alten Platz: Bis sie unten ankommt, lädt das Rollen nichts nach. Vom alten Platz aus hielte es den Anfang des neuen Ausschnitts für erreicht und holte Älteres.
+  const settling = useRef(false);
   const lastUserInput = useRef(Number.NEGATIVE_INFINITY);
   // Die Zeilen, deren Höhe schon einmal gemessen wurde.
   const measured = useRef(new Set<VirtualItem["key"]>());
@@ -126,6 +128,16 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       return;
     }
     setAtBottom(bottom);
+    if (landed !== followed.current) {
+      // Der Effekt darunter rollt gleich ans Ende.
+      return;
+    }
+    if (settling.current) {
+      if (!bottom) {
+        return;
+      }
+      settling.current = false;
+    }
     // Ein Abruf nach dem anderen: Der zweite bräche den ersten ab.
     if (idle && hasOlder && firstIndex <= HISTORY_LOAD_MARGIN_ROWS) {
       loadOlder();
@@ -138,6 +150,7 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   useEffect(() => {
     if (landed !== followed.current) {
       followed.current = landed;
+      settling.current = true;
       virtualizer.scrollToEnd();
     }
   }, [landed, virtualizer]);
@@ -203,6 +216,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     if (now - lastUserInput.current < USER_SCROLL_WINDOW_MS) {
       // Wer zieht, rollt länger, als die Eingabe zurückliegt: Jede Bewegung verlängert die Frist.
       lastUserInput.current = now;
+      // Wer selbst rollt, bestimmt den Platz: Auf das Ende wartet niemand mehr.
+      settling.current = false;
       onUserScroll();
     }
   }, [virtualizer, onUserScroll]);

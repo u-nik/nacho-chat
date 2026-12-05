@@ -11,7 +11,7 @@ import {
 import { placeMessage } from "@/lib/messages";
 import { settled } from "@/lib/outbox";
 import type { Conversation, ConversationList, Message } from "@/types";
-import { cacheStamp, isObserved, reloadAfterFetch } from "./changes";
+import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { messageQueries } from "./messages";
 import { ownMemberIdIn } from "./spaces";
@@ -65,8 +65,13 @@ function bumpSpaceUnread(queryClient: QueryClient, spaceId: string): void {
   reloadAfterFetch(queryClient, unreadKey);
 }
 
-function reloadUnread(queryClient: QueryClient): void {
+export function reloadUnread(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey, exact: true });
+}
+
+// Ob die Liste eines Space zählt: Nur dann folgt sein Zähler ihr; sonst holt ihn neu, wer von einer Änderung hört, die er nicht selbst nachrechnen kann.
+export function showsList(queryClient: QueryClient, spaceId: string): boolean {
+  return shownList(queryClient, spaceId) !== undefined;
 }
 
 // Eine neue (`created`), bearbeitete oder gelöschte Nachricht. Schließt sie nicht lückenlos an den geladenen Ausschnitt an, lädt er neu.
@@ -87,6 +92,10 @@ export function applyMessage(queryClient: QueryClient, spaceId: string, message:
       // Eine neue Nachricht holt das Blättern nach, weil `lastSeq` sie kennt; eine Bearbeitung ginge still verloren.
       reloadAfterFetch(queryClient, historyKey);
     }
+  } else if (history === undefined && !created) {
+    // Noch liegt kein Ausschnitt da. Wer ihn gerade holt, kennt die Bearbeitung womöglich nicht: Der Abruf über die Abfrage gilt danach als veraltet, der von Hand sieht es am Stand des Cache.
+    noteChange(queryClient, historyKey);
+    reloadAfterFetch(queryClient, historyKey);
   }
   if (placement.reload) {
     void queryClient.invalidateQueries({ queryKey: historyKey, exact: true });
@@ -120,6 +129,9 @@ export function applyMessage(queryClient: QueryClient, spaceId: string, message:
       forgetList(queryClient, spaceId);
       if (counted.unread > 0) {
         bumpSpaceUnread(queryClient, spaceId);
+      } else if (own) {
+        // Mit der eigenen Nachricht (aus einem anderen Tab) rückt der Lesestand ans Ende: Was dort ungelesen war, zählt nicht mehr, und wie viel das war, weiß nur der Server.
+        reloadUnread(queryClient);
       }
       return;
   }
@@ -183,6 +195,7 @@ export async function reloadConversation(
   // Ein Abruf, der vor der Änderung begann, kennt sie womöglich nicht.
   await queryClient.cancelQueries({ queryKey: detail.queryKey, exact: true });
   const before = cacheStamp(queryClient, listKey);
+  const fetchedBefore = queryClient.getQueryState(detail.queryKey)?.dataUpdatedAt ?? 0;
   // Hat die Liste etwas erfahren, während die Antwort unterwegs war, ist das womöglich das Neuere: Dann überschreibt die Antwort es nicht, und die Liste lädt selbst neu.
   const settle = (change: (list: ConversationList | undefined) => ConversationList | undefined) => {
     if (cacheStamp(queryClient, listKey) === before) {
@@ -193,6 +206,10 @@ export async function reloadConversation(
   };
   try {
     const conversation = await queryClient.fetchQuery({ ...detail, staleTime: 0 });
+    if ((queryClient.getQueryState(detail.queryKey)?.dataUpdatedAt ?? 0) === fetchedBefore) {
+      // Ein späterer Aufruf hat diesen abgelöst: Der abgebrochene Abruf liefert, was vorher im Cache lag. Das Ergebnis trägt jener ein.
+      return null;
+    }
     settle((list) => withConversation(list, conversation));
     return conversation;
   } catch (error) {

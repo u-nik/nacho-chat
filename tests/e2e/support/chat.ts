@@ -119,6 +119,16 @@ export async function addToChannel(page: Page, channel: Conversation, memberId: 
   await call(page, "PUT", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
 }
 
+/** Nimmt als Person der Seite ein Mitglied aus einem Channel. */
+export async function removeFromChannel(page: Page, channel: Conversation, memberId: string): Promise<void> {
+  await call(page, "DELETE", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
+}
+
+/** Löscht als Person der Seite einen Channel. */
+export async function deleteChannel(page: Page, channel: Conversation): Promise<void> {
+  await call(page, "DELETE", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}`);
+}
+
 /** Ändert als Person der Seite den Text einer ihrer Nachrichten. */
 export async function editMessage(
   page: Page,

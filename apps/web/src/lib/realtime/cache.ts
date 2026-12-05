@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { MEMBERS_RELOAD_SPREAD_MS } from "@/constants/chat";
+import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
 import { memberQueries } from "@/lib/queries/members";
-import { messageKeys } from "@/lib/queries/messages";
+import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { spaceQueries } from "@/lib/queries/spaces";
-import { applyMessage, applyReadState, reloadConversation } from "@/lib/queries/sync";
+import { applyMessage, applyReadState, reloadConversation, reloadUnread, showsList } from "@/lib/queries/sync";
 import { unreadQueries } from "@/lib/queries/unread";
 import type { RealtimeEvent } from "./events";
 
@@ -31,19 +31,53 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   if (listed || viewed) {
     // Scheitert der Abruf, lädt die Liste neu (reloadConversation); mehr ist hier nicht zu tun.
     reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
+  } else if (!showsList(queryClient, spaceId)) {
+    // Ohne die Liste des Space weiß niemand, ob die Konversation zu den eigenen zählte: Wurde sie gelöscht, fällt ihr Ungelesenes aus dem Zähler des Space. Ein öffentlicher Channel ändert sich für den ganzen Space im selben Augenblick; gefragt wird deshalb verteilt.
+    spread(() => reloadUnread(queryClient));
   }
 }
 
-// Mit den Mitgliedern eines Space ändert sich, was seine Konversationen zeigen: Direktnachrichten heißen nach ihren Teilnehmern und zeigen deren Status, Channels zählen ihre Mitglieder, und für den Beitritt zu den Standard-Channels gibt es kein Event je Channel. Jeder Browser des Space hört das Event im selben Augenblick; damit nicht alle zugleich fragen, lädt die Liste nach einer zufälligen Frist.
+// Was jeder Browser eines Space im selben Augenblick hört, beantwortet jeder nach einer eigenen, zufälligen Frist: Sonst fragten alle zugleich.
+function spread(reload: () => void): void {
+  setTimeout(reload, Math.random() * SPACE_RELOAD_SPREAD_MS);
+}
+
+// Der Person gehören andere Konversationen an als bisher. Das Event kommt an, sobald die Verbindung den neuen folgt; ein Verlauf, der vorher lud (ein Channel, in den die Person eben aufgenommen wurde), kann eine Bearbeitung verpasst haben.
+function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
+  const list = { queryKey: conversationQueries.list(spaceId).queryKey, exact: true };
+  void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+  // Welchen Channels die Person angehört, steht auch unter „Channels durchstöbern“.
+  void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
+  // Die Verläufe des Space gelten als veraltet und laden beim nächsten Zeigen. Was gerade zu sehen ist, lädt erst mit der neuen Liste: Nach einem Verlauf, aus dem die Person eben ging, zu fragen brächte nur einen Fehler.
+  void queryClient.invalidateQueries({ queryKey: messageKeys.historiesOf(spaceId), refetchType: "none" });
+  void (async () => {
+    await queryClient.invalidateQueries(list);
+    // Ein zweites Event oder eine eigene Aktion löst den Abruf womöglich ab; dann zählt der, der ihm folgt.
+    while (queryClient.isFetching(list) > 0) {
+      await queryClient.refetchQueries(list, { cancelRefetch: false });
+    }
+    const state = queryClient.getQueryState(list.queryKey);
+    if (state === undefined || state.status !== "success" || state.isInvalidated) {
+      return;
+    }
+    for (const entry of queryClient.getQueryData(list.queryKey)?.items ?? []) {
+      // Auch ein Abruf, der schon läuft, begann womöglich, bevor die Verbindung folgte: Er wird abgelöst.
+      const history = { queryKey: messageQueries.history(spaceId, entry.id).queryKey, exact: true };
+      void queryClient.refetchQueries({ ...history, type: "active" });
+    }
+  })();
+}
+
+// Mit den Mitgliedern eines Space ändert sich, was seine Konversationen zeigen: Direktnachrichten heißen nach ihren Teilnehmern und zeigen deren Status, Channels zählen ihre Mitglieder, und für den Beitritt zu den Standard-Channels gibt es kein Event je Channel. Die Liste lädt verteilt nach.
 function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
   // Die Mitglieder eines Channels tragen Namen und Status; neu lädt, was davon offen ist.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
-  setTimeout(() => {
+  spread(() => {
     void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
     // Ein öffentlicher Channel, den jemand ansieht, ohne ihm anzugehören, steht in keiner Liste.
     void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
-  }, Math.random() * MEMBERS_RELOAD_SPREAD_MS);
+  });
 }
 
 // Die einzige Stelle, die Events in den Query-Cache überträgt. `hello` trägt nichts für den Cache.
@@ -65,10 +99,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       conversationChanged(queryClient, event.spaceId, event.conversationId);
       return;
     case "conversations.changed":
-      void queryClient.invalidateQueries({ queryKey: conversationQueries.list(event.spaceId).queryKey, exact: true });
-      void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
-      // Welchen Channels die Person angehört, steht auch unter „Channels durchstöbern“.
-      void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(event.spaceId) });
+      conversationsChanged(queryClient, event.spaceId);
       return;
     case "members.changed":
       membersChanged(queryClient, event.spaceId);
