@@ -1,5 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
+import { spaceUnread } from "@/lib/conversations";
+import { fetchSettled, isObserved, reloadAfterFetch } from "@/lib/queries/changes";
 import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
 import { memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
@@ -27,12 +29,13 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
+  const unreadKey = unreadQueries.counts().queryKey;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
   if (listed || viewed) {
     // Scheitert der Abruf, lädt die Liste neu (reloadConversation); mehr ist hier nicht zu tun.
     reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
-  } else if (!showsList(queryClient, spaceId)) {
-    // Ohne die Liste des Space weiß niemand, ob die Konversation zu den eigenen zählte: Wurde sie gelöscht, fällt ihr Ungelesenes aus dem Zähler des Space. Ein öffentlicher Channel ändert sich für den ganzen Space im selben Augenblick; gefragt wird deshalb verteilt.
+  } else if (!showsList(queryClient, spaceId) && spaceUnread(queryClient.getQueryData(unreadKey), spaceId) > 0) {
+    // Ohne die Liste des Space weiß niemand, ob die Konversation zu den eigenen zählte: Wurde sie gelöscht, fällt ihr Ungelesenes aus dem Zähler des Space. Steigen kann er durch ein solches Event nicht; wo nichts ungelesen ist, gibt es nichts zu fragen. Ein öffentlicher Channel ändert sich für den ganzen Space im selben Augenblick; gefragt wird deshalb verteilt.
     spread(() => reloadUnread(queryClient));
   }
 }
@@ -44,23 +47,35 @@ function spread(reload: () => void): void {
 
 // Der Person gehören andere Konversationen an als bisher. Das Event kommt an, sobald die Verbindung den neuen folgt; ein Verlauf, der vorher lud (ein Channel, in den die Person eben aufgenommen wurde), kann eine Bearbeitung verpasst haben.
 function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
-  const list = { queryKey: conversationQueries.list(spaceId).queryKey, exact: true };
+  const listKey = conversationQueries.list(spaceId).queryKey;
+  const list = { queryKey: listKey, exact: true };
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
   // Welchen Channels die Person angehört, steht auch unter „Channels durchstöbern“.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // Die Verläufe des Space gelten als veraltet und laden beim nächsten Zeigen. Was gerade zu sehen ist, lädt erst mit der neuen Liste: Nach einem Verlauf, aus dem die Person eben ging, zu fragen brächte nur einen Fehler.
-  void queryClient.invalidateQueries({ queryKey: messageKeys.historiesOf(spaceId), refetchType: "none" });
+  const histories = { queryKey: messageKeys.historiesOf(spaceId) };
+  for (const query of queryClient.getQueryCache().findAll(histories)) {
+    if (!query.isActive()) {
+      // Ein Loader holt den Verlauf gerade, und noch zeigt ihn niemand: Das Ende des Abrufs nähme die Marke wieder weg.
+      reloadAfterFetch(queryClient, query.queryKey);
+    }
+  }
+  void queryClient.invalidateQueries({ ...histories, refetchType: "none" });
+  if (!isObserved(queryClient, listKey)) {
+    // Die Liste zeigt niemand: Sie lädt, wenn sie erscheint. Holt ein Loader sie gerade zum ersten Mal, kennt seine Antwort die Änderung womöglich nicht.
+    reloadAfterFetch(queryClient, listKey);
+    void queryClient.invalidateQueries({ ...list, refetchType: "none" });
+    return;
+  }
   void (async () => {
     await queryClient.invalidateQueries(list);
     // Ein zweites Event oder eine eigene Aktion löst den Abruf womöglich ab; dann zählt der, der ihm folgt.
-    while (queryClient.isFetching(list) > 0) {
-      await queryClient.refetchQueries(list, { cancelRefetch: false });
-    }
-    const state = queryClient.getQueryState(list.queryKey);
+    await fetchSettled(queryClient, listKey);
+    const state = queryClient.getQueryState(listKey);
     if (state === undefined || state.status !== "success" || state.isInvalidated) {
       return;
     }
-    for (const entry of queryClient.getQueryData(list.queryKey)?.items ?? []) {
+    for (const entry of queryClient.getQueryData(listKey)?.items ?? []) {
       // Auch ein Abruf, der schon läuft, begann womöglich, bevor die Verbindung folgte: Er wird abgelöst.
       const history = { queryKey: messageQueries.history(spaceId, entry.id).queryKey, exact: true };
       void queryClient.refetchQueries({ ...history, type: "active" });
