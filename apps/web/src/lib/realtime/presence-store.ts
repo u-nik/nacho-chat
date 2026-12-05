@@ -1,39 +1,39 @@
 import { create } from "zustand";
+import { PRESENCE_STALE_MS } from "@/constants/chat";
 import type { components } from "@/lib/api/schema";
-
-type Schemas = components["schemas"];
-export type PresenceStatus = Schemas["PresenceStatus"];
-
-export function presenceKey(spaceId: string, memberId: string): string {
-  return `${spaceId}:${memberId}`;
-}
+import { nextStale, type PresenceState, withHeard, withoutStale } from "@/lib/presence";
 
 interface PresenceStore {
-  // Der zuletzt gemeldete Status je Mitglied eines Space. Wer fehlt, nach dem hat der Tab nicht gefragt oder noch keine Antwort.
-  statuses: Readonly<Record<string, PresenceStatus>>;
-  heard: (spaceId: string, members: readonly Schemas["MemberPresence"][]) => void;
+  // Der zuletzt gemeldete Status je Mitglied eines Space. Wer fehlt, nach dem hat der Tab nicht gefragt, noch keine Antwort oder zu lange keine mehr.
+  statuses: PresenceState;
+  heard: (spaceId: string, members: readonly components["schemas"]["MemberPresence"][]) => void;
   // Ohne Verbindung gilt nichts mehr; die nächste fragt neu.
   clear: () => void;
 }
 
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+// Ein Status verfällt von selbst: Der Wecker steht immer auf dem, der als nächster zu alt wird.
+function schedule(state: PresenceState, expire: () => void): void {
+  clearTimeout(timer);
+  const next = nextStale(state, PRESENCE_STALE_MS);
+  if (next !== null) {
+    timer = setTimeout(expire, Math.max(next - Date.now(), 0));
+  }
+}
+
 // Wer online, abwesend oder offline ist: flüchtig, nur aus Events der Verbindung.
-export const usePresenceStore = create<PresenceStore>((set, get) => ({
-  statuses: {},
-  heard: (spaceId, members) => {
-    const current = get().statuses;
-    const changed = members.filter((member) => current[presenceKey(spaceId, member.memberId)] !== member.status);
-    if (changed.length === 0) {
-      return;
+export const usePresenceStore = create<PresenceStore>((set, get) => {
+  const update = (change: (state: PresenceState) => PresenceState) => {
+    const statuses = change(get().statuses);
+    if (statuses !== get().statuses) {
+      set({ statuses });
     }
-    const statuses = { ...current };
-    for (const member of changed) {
-      statuses[presenceKey(spaceId, member.memberId)] = member.status;
-    }
-    set({ statuses });
-  },
-  clear: () => {
-    if (Object.keys(get().statuses).length > 0) {
-      set({ statuses: {} });
-    }
-  },
-}));
+    schedule(statuses, () => update((state) => withoutStale(state, Date.now(), PRESENCE_STALE_MS)));
+  };
+  return {
+    statuses: {},
+    heard: (spaceId, members) => update((state) => withHeard(state, spaceId, members, Date.now())),
+    clear: () => update((state) => (Object.keys(state).length === 0 ? state : {})),
+  };
+});

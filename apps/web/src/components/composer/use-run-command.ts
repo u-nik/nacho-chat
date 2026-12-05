@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { $api } from "@/lib/api/client";
+import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
 import { applyMessage, dropConversation } from "@/lib/queries/sync";
 import type { CommandReply, Space } from "@/types";
 
@@ -16,6 +17,8 @@ interface RunCommand {
   reply: CommandReply | null;
   // Räumt Antwort und Fehler weg: Die Person schreibt weiter.
   clear: () => void;
+  // Der Text im Feld ist ein anderer geworden: Was als Nächstes hinausgeht, ist ein neuer Command, auch mit demselben Wortlaut.
+  forget: () => void;
 }
 
 // Führt einen Slash-Command aus. Was er bedeutet, weiß nur der Server; der Client reicht den Text weiter und zeigt, was zurückkommt: eine Nachricht, eine Antwort nur für die Person, oder den Weg in eine andere Konversation.
@@ -28,8 +31,8 @@ export function useRunCommand(
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [reply, setReply] = useState<CommandReply | null>(null);
-  // Der letzte Versuch, solange er nicht gelang: Derselbe Text geht unter derselben Kennung noch einmal hinaus. Kam der erste doch an und nur die Antwort nicht, legt der Server keine zweite Nachricht an.
-  const attempt = useRef<{ text: string; clientId: string } | null>(null);
+  // Der letzte Versuch, solange er nicht gelang und der Text im Feld stehen blieb (nextAttempt).
+  const attempt = useRef<CommandAttempt | null>(null);
   const { mutate, isPending, error, reset } = $api.useMutation("post", COMMANDS_PATH, {
     // In der Reihe der Nachrichten dieser Konversation (use-send-message): `/me` steht im Verlauf, wo es getippt wurde.
     scope: { id: `send:${conversationId}` },
@@ -58,8 +61,8 @@ export function useRunCommand(
   return {
     run: (text) => {
       setReply(null);
-      const clientId = attempt.current?.text === text ? attempt.current.clientId : crypto.randomUUID();
-      attempt.current = { text, clientId };
+      attempt.current = nextAttempt(attempt.current, text, () => crypto.randomUUID());
+      const { clientId } = attempt.current;
       mutate({
         params: { path: { spaceId: space.id, conversationId } },
         body: { clientId, text, ...(threadRootId === null ? {} : { threadRootId }) },
@@ -71,6 +74,9 @@ export function useRunCommand(
     clear: () => {
       setReply(null);
       reset();
+    },
+    forget: () => {
+      attempt.current = null;
     },
   };
 }

@@ -51,6 +51,8 @@ export const ACTIVITY_SIGNAL_INTERVAL_MS = 60 * 1000;
 export const PRESENCE_WATCH_DELAY_MS = 100;
 export const PRESENCE_WATCH_PACE_MS = 1000;
 export const PRESENCE_WATCH_INTERVAL_MS = 60 * 1000;
+// So lange gilt ein Status, den der Server nicht wieder nennt: zwei ausgebliebene Antworten und etwas Luft. Danach zeigt der Tab keinen, statt einen alten für den aktuellen auszugeben.
+export const PRESENCE_STALE_MS = 2.5 * PRESENCE_WATCH_INTERVAL_MS;
 
 // Welche Konversation vorn steht, erfährt der Server kurz nach dem Wechsel und höchstens so oft: Wer mit der Tastatur durch die Seitenleiste läuft, sendet sonst mehr, als der Server einer Verbindung zugesteht.
 export const FOCUS_SIGNAL_DELAY_MS = 50;

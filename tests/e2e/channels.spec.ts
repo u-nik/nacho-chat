@@ -1200,6 +1200,16 @@ test("„Channels durchstöbern“ blättert, sagt, wenn nichts passt, und zeigt
   await expectSearch(page, "gibt-es-nicht");
   await expect(page.getByTestId("channels-empty")).toContainText("gibt-es-nicht");
   await expect(page.getByTestId("channel-row")).toHaveCount(0);
+  // Solange die nächste Suche aussteht, behauptet die Liste nicht, es gebe nichts: Noch weiß das niemand.
+  const held = await holdResponses(page, CHANNEL_LIST_PATH);
+  await page.getByTestId("channel-search").fill(`${id}-c`);
+  await expect(page.getByTestId("channel-browser")).toHaveAttribute("data-query", `${id}-c`);
+  await expect.poll(held.waiting).toBe(1);
+  await expect(page.getByTestId("channels-pending")).toBeVisible();
+  await expect(page.getByTestId("channels-empty")).toHaveCount(0);
+  await held.release();
+  await expectSearch(page, `${id}-c`);
+  await expect(channelRow(page, names[2] ?? "")).toBeVisible();
   // Was länger ist als jeder Name, kann nicht passen: Danach fragt die Seite den Server gar nicht.
   asked.length = 0;
   const endless = "x".repeat(81);

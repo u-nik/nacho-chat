@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { createSpace, expectInSpace, memberRow, openView, railItem, signUp } from "./support/app.ts";
+import { apiError, createSpace, expectInSpace, memberRow, openView, railItem, signUp } from "./support/app.ts";
 import {
   bodyAt,
   conversationLink,
@@ -39,6 +39,16 @@ import { unique } from "./support/unique.ts";
 
 // Der Aufruf, der einen Slash-Command ausführt.
 const COMMAND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/commands$/;
+// Die Mitglieder eines Space: ihre Liste und die Suche darin.
+const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
+
+/** Der Eintrag ist in der Auswahlliste gewählt, und das Eingabefeld nennt ihn Hilfstechnik als den aktiven. */
+async function expectActiveSuggestion(input: Locator, entry: Locator): Promise<void> {
+  await expect(entry).toHaveAttribute("aria-selected", "true");
+  const id = await entry.getAttribute("id");
+  expect(id).toBeTruthy();
+  await expect(input).toHaveAttribute("aria-activedescendant", id ?? "");
+}
 
 async function widthOf(locator: Locator): Promise<number> {
   return (await locator.boundingBox())?.width ?? 0;
@@ -338,6 +348,23 @@ test("eine Erwähnung aus der Auswahlliste geht als Kennung hinaus, hebt hervor 
   await expect(bodyAt(bensPage, 1)).toHaveText(`@${ben.name} schau mal bitte`);
   await expect(bodyAt(bensPage, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`<@${bensId}> schau mal bitte`]);
+
+  // Die Auswahl bleibt gemerkt, solange das Feld nicht leer war: Wer den Namen löscht und von Hand wieder hinschreibt, erwähnt weiter. Die Liste, die sich dabei öffnet, schließt Escape; Enter sendet dann.
+  await input.pressSequentially(`@${ben.name}`);
+  await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(input).toHaveValue(`@${ben.name} `);
+  await input.fill("Noch eine Frage an");
+  await input.pressSequentially(` @${ben.name}`);
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
+  await input.press("Escape");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await input.press("Enter");
+  await expect(bodyAt(page, 2).getByTestId("mention")).toHaveAttribute("data-member-id", bensId);
+  expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([
+    `<@${bensId}> schau mal bitte`,
+    `Noch eine Frage an <@${bensId}>`,
+  ]);
 });
 
 test("ein Verweis auf einen Channel kommt aus der Auswahlliste, geht als Kennung hinaus und führt dorthin", async ({
@@ -432,10 +459,16 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   const bensId = await ownMemberId(bensPage, space);
   const input = page.getByTestId("composer-input");
 
-  // Ein `/` am Anfang öffnet die Liste der Commands; Tab setzt den gewählten ein.
-  await input.pressSequentially("/sh");
+  // Ein `/` am Anfang öffnet die Liste der Commands. Das Feld nennt Hilfstechnik den Eintrag, der gerade gewählt ist, nicht den davor: nach dem Öffnen, nach einem Pfeil und wenn unter dem Getippten andere Einträge stehen.
+  await input.pressSequentially("/");
   await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "command");
-  await expect(suggestion(page, "command:shrug")).toHaveAttribute("aria-selected", "true");
+  const entries = page.getByTestId("suggestion");
+  await expectActiveSuggestion(input, entries.first());
+  await input.press("ArrowDown");
+  await expectActiveSuggestion(input, entries.nth(1));
+  await input.pressSequentially("sh");
+  await expectActiveSuggestion(input, suggestion(page, "command:shrug"));
+  // Tab setzt den gewählten ein.
   await input.press("Tab");
   await expect(input).toHaveValue("/shrug ");
   await input.pressSequentially("passt schon");
@@ -457,6 +490,9 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   const reply = page.getByTestId("command-reply");
   await expect(reply).toContainText("/shrug");
   await expect(input).toHaveValue("");
+  // Eine lange Antwort rollt auch mit der Tastatur: Ihr Bereich nimmt den Fokus.
+  await reply.getByTestId("command-reply-body").focus();
+  await expect(reply.getByTestId("command-reply-body")).toBeFocused();
   await reply.getByTestId("command-reply-dismiss").click();
   await expect(reply).toHaveCount(0);
   // Groß geschrieben ist es derselbe Command: Auch er läuft mit einem Enter.
@@ -487,6 +523,7 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await input.fill("/topic Kuchenplanung");
   await input.press("Enter");
   await expect(bensPage.getByTestId("conversation-topic")).toHaveText("Kuchenplanung");
+  await expect(input).toHaveValue("");
   // Das Thema kennt keine Mentions: Ein Name aus der Auswahlliste steht dort als Name, nicht als Kennung.
   await input.pressSequentially(`/topic Frag @${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
@@ -501,6 +538,67 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await input.fill("/active");
   await input.press("Enter");
   await expect(page.getByTestId("own-status")).toHaveAttribute("data-away", "false");
+});
+
+test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine zweite Nachricht an", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+  const error = page.getByTestId("composer-command-error");
+
+  // Der Server führt aus, die Antwort erreicht die Seite nicht.
+  guard.allowConsole(/net::ERR_FAILED/);
+  const sent: string[] = [];
+  let lose = 1;
+  await page.route(
+    (url) => COMMAND_PATH.test(url.pathname),
+    async (route) => {
+      const body: unknown = route.request().postDataJSON();
+      sent.push(String((body as { clientId?: unknown }).clientId));
+      if (lose === 0) {
+        await route.fallback();
+        return;
+      }
+      lose -= 1;
+      await route.fetch();
+      await route.abort("failed");
+    },
+  );
+  await input.fill("/me winkt");
+  await input.press("Enter");
+  await expect(error).toBeVisible();
+  await expect(input).toHaveValue("/me winkt");
+  expect(await storedMessages(page, main)).toHaveLength(1);
+
+  // Derselbe Text noch einmal trägt dieselbe Kennung: Der Server antwortet mit der Nachricht, die er schon hat.
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await expect(messageAt(page, 1)).toHaveAttribute("data-kind", "action");
+  await expect(page.getByTestId("message")).toHaveCount(1);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toBe(sent[0]);
+  expect(await storedMessages(page, main)).toHaveLength(1);
+
+  // Wer das Feld nach einem Fehlschlag leert und denselben Text neu schreibt, meint einen neuen Command: Er geht unter einer neuen Kennung hinaus und wird nicht als der alte verschluckt.
+  lose = 1;
+  await input.fill("/me winkt");
+  await input.press("Enter");
+  await expect(error).toBeVisible();
+  await expect(messageAt(page, 2)).toHaveAttribute("data-kind", "action");
+  await input.fill("");
+  await input.fill("/me winkt");
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await expect(messageAt(page, 3)).toHaveAttribute("data-kind", "action");
+  expect(sent).toHaveLength(4);
+  expect(sent[2]).not.toBe(sent[0]);
+  expect(sent[3]).not.toBe(sent[2]);
+  expect(await storedMessages(page, main)).toHaveLength(3);
 });
 
 test("wer tippt, steht beim anderen unter dem Verlauf, bis er sendet oder das Feld leert", async ({
@@ -593,7 +691,11 @@ test("die Breiten der Spalten lassen sich ziehen und bleiben am Gerät gemerkt",
   await expect.poll(async () => Math.abs((await widthOf(thread(page))) - threadAfter)).toBeLessThan(2);
 });
 
-test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Spaces", async ({ page, newSession }) => {
+test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Spaces", async ({
+  page,
+  newSession,
+  guard,
+}) => {
   const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
   const own = await createChannel(page, space, `eigener-${unique()}`);
   const foreign = await createChannel(bensPage, space, `fremder-${unique()}`);
@@ -620,6 +722,18 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await expect(conversationLink(page, ben.name)).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("composer-input")).toBeFocused();
 
+  // Strg+N gehört dem Browser und dem Schreiben, nicht der Liste: Die Auswahl bewegen nur die Pfeile.
+  await page.keyboard.press("ControlOrMeta+k");
+  const items = page.getByTestId("switcher-item");
+  await expect(items.nth(2)).toBeVisible();
+  await expect(items.first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Control+n");
+  await page.keyboard.press("ArrowDown");
+  await expect(items.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(items.nth(2)).toHaveAttribute("aria-selected", "false");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
   // Ein öffentlicher Channel, dem Anna nicht angehört.
   await page.keyboard.press("ControlOrMeta+k");
   await search.fill(foreign.name);
@@ -643,6 +757,29 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await expect(page.getByTestId("switcher-item")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+
+  // Scheitert die Suche beim Server, steht das da: Was aus dem Cache zu sehen ist, ist dann nicht alles.
+  guard.allowStatus(403, MEMBERS_PATH);
+  const failing = (url: URL) => MEMBERS_PATH.test(url.pathname) && url.searchParams.has("query");
+  await page.route(failing, (route) => route.fulfill(apiError(403, "forbidden")));
+  await page.keyboard.press("ControlOrMeta+k");
+  await search.fill(`gesucht-${unique()}`);
+  await expect(page.getByTestId("switcher-search-error")).toBeVisible();
+  await expect(page.getByTestId("switcher-empty")).toHaveCount(0);
+  await page.unroute(failing);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // Über einem offenen Menü gilt das Kürzel nicht: Der Schnellwechsler legte sich sonst darüber, und Escape schlösse das falsche. Die Tastatur bleibt beim Menü.
+  await page.getByTestId("account-menu").click();
+  const menu = page.getByTestId("account-menu-content");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
 
   // Dasselbe Kürzel schließt ihn wieder, Escape ebenso.
   await page.keyboard.press("ControlOrMeta+k");
@@ -684,7 +821,17 @@ test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am
   await expect(row).toHaveAttribute("data-custom", "false");
   await expect(row.getByTestId("shortcut-problem")).toHaveCount(0);
 
-  // Eine Taste ohne Strg, Alt oder Befehlstaste löste beim Schreiben aus: Die Aufnahme nimmt sie nicht an.
+  // Alt mit einem Buchstaben schreibt auf manchen Tastaturen ein Zeichen: Die Aufnahme nimmt es nicht an.
+  await row.getByTestId("shortcut-change").click();
+  await expect(row.getByTestId("shortcut-recording")).toBeVisible();
+  await page.keyboard.press("Alt+l");
+  await expect(row.getByTestId("shortcut-problem")).toBeVisible();
+  await expect(row).toHaveAttribute("data-recording", "true");
+  await page.keyboard.press("Escape");
+  await expect(row).toHaveAttribute("data-recording", "false");
+  await expect(row).toHaveAttribute("data-custom", "false");
+
+  // Eine Taste ohne Strg oder Befehlstaste löste beim Schreiben aus: Die Aufnahme nimmt sie nicht an.
   await row.getByTestId("shortcut-change").click();
   await expect(row.getByTestId("shortcut-recording")).toBeVisible();
   await page.keyboard.press("j");

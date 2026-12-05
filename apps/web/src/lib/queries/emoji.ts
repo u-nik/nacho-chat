@@ -17,7 +17,7 @@ export const emojiKeys = {
 export const emojiQueries = {
   all: (locale: Locale) =>
     queryOptions({
-      queryKey: ["emoji", locale] as const,
+      queryKey: [...emojiKeys.all(), locale] as const,
       queryFn: () => loadEmoji(locale),
       staleTime: Number.POSITIVE_INFINITY,
       gcTime: Number.POSITIVE_INFINITY,

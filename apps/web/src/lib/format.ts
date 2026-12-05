@@ -25,11 +25,6 @@ export function formatDateTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium" }).format(date);
 }
 
-// Eine Aufzählung in Worten: „Ada, Ben und Cy“.
-export function formatList(locale: string, items: readonly string[]): string {
-  return new Intl.ListFormat(locale, { type: "conjunction" }).format(items);
-}
-
 // Wann etwas zuletzt geschah: heute nur die Uhrzeit, sonst der Tag davor; das Jahr nur, wenn es nicht das laufende ist.
 export function formatRecent(locale: string, iso: string, now: Date): string {
   const date = new Date(iso);

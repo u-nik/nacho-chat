@@ -4,7 +4,7 @@ import { useAutosize } from "@/components/composer/use-autosize";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { bodyProblem, isSubmitKey, remainingNearLimit } from "@/lib/composer";
+import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { useMessages } from "@/messages";
 
 interface MessageEditorProps {
@@ -83,6 +83,10 @@ export function MessageEditor({
         className="max-h-60 min-h-10 resize-none"
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
+          // Escape verwirft während einer Komposition (IME) nur deren Auswahl, nicht die Bearbeitung.
+          if (isComposing(event.nativeEvent)) {
+            return;
+          }
           if (event.key === "Escape") {
             event.preventDefault();
             // Die Änderung ist unterwegs: Abbrechen nähme sie nicht zurück.

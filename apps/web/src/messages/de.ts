@@ -2,6 +2,7 @@ import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { LoginFailedReason } from "@/lib/auth";
 import type { ChannelField, ChannelLock } from "@/lib/channels";
+import type { Waiting } from "@/lib/conversations";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
 import type { ConnectionStatus } from "@/lib/realtime/store";
@@ -17,6 +18,8 @@ const mentions = (count: number) => (plural.select(count) === "one" ? `${count} 
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
+const threadsWithReplies = (count: number) =>
+  plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
 
 // Warum sich ein Feld im Formular eines Channels nicht bedienen lässt.
 function channelLock(field: ChannelField, lock: ChannelLock): string {
@@ -173,9 +176,9 @@ export const de = {
     deletedSpace: (name: string) => `${name} (gelöscht)`,
     invitationsFailed: "Offene Einladungen konnten nicht geladen werden.",
     spacesFailed: "Deine Spaces konnten nicht geladen werden.",
-    spaceWithUnread: (name: string, count: number) => `${name}, ${unread(count)}`,
-    spaceWithMentions: (name: string, count: number, mentioned: number) =>
-      `${name}, ${unread(count)}, ${mentions(mentioned)}`,
+    // Ein Space in der Space-Leiste mit dem, was dort wartet (waitingIn).
+    waiting: { unread, threads: threadsWithReplies, mentions } satisfies Record<Waiting["kind"], unknown>,
+    spaceLabel: (name: string, waiting: readonly string[]) => [name, ...waiting].join(", "),
   },
   accountMenu: {
     signedInAs: "Angemeldet als",
@@ -532,8 +535,7 @@ export const de = {
       text: "Wer in einem Thread antwortet oder ihm folgt, findet ihn hier wieder.",
     },
     unread: (count: number) => (plural.select(count) === "one" ? `${count} neue Antwort` : `${count} neue Antworten`),
-    unreadTotal: (count: number) =>
-      plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`,
+    unreadTotal: threadsWithReplies,
     failed: "Die Threads konnten nicht geladen werden.",
   },
   composer: {
@@ -609,7 +611,8 @@ export const de = {
     cancel: "Abbrechen",
     recording: "Drücke die neue Tastenkombination. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
     conflict: (name: string) => `Schon belegt: ${name}`,
-    needsModifier: "Ein Kürzel braucht Strg, Alt oder die Befehlstaste, damit es beim Schreiben nicht auslöst.",
+    needsModifier:
+      "Ein Kürzel braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
     rejected: "Diese Tastenkombination lässt sich nicht verwenden.",
   },
   switcher: {
