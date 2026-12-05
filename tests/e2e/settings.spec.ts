@@ -70,11 +70,10 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   await openView(page, "settings");
   const before = await settingsAtServer(page, space.slug);
 
-  // Das Recht für `@channel` kommt mit den Erwähnungen; bis dahin zeigt das Formular es nicht.
   await expect(page.getByTestId("setting-membersMayInvite")).toBeVisible();
   await expect(page.getByTestId("setting-invitationLinksEnabled")).toBeVisible();
   await expect(page.getByTestId("setting-membersMayCreateChannels")).toBeVisible();
-  await expect(page.getByTestId("setting-membersMayMentionChannel")).toHaveCount(0);
+  await expect(page.getByTestId("setting-membersMayMentionChannel")).toBeVisible();
 
   const renamed = { ...space, name: `${space.name} neu` };
   await expect(page.getByTestId("settings-save")).toBeDisabled();
@@ -86,7 +85,7 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   const sent = page.waitForRequest((request) => request.method() === "PATCH");
   await page.getByTestId("settings-save").click();
 
-  // Gesendet wird nur, was sich geändert hat: Der Schalter für Channels bleibt außen vor.
+  // Gesendet wird nur, was sich geändert hat: Die Schalter für Channels und für `@channel` bleiben außen vor.
   expect((await sent).postDataJSON()).toEqual({
     name: renamed.name,
     icon: "🚀",
@@ -104,7 +103,7 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   await expect(page.getByTestId("setting-invitationLinksEnabled")).toHaveAttribute("aria-checked", "false");
   // Die Adresse des Space steht fest.
   await expect(page.getByTestId("settings-slug")).toHaveValue(space.slug);
-  // Was das Formular nicht zeigt, hat das Speichern am Server nicht angefasst.
+  // Was unverändert blieb, hat das Speichern am Server nicht angefasst.
   const after = await settingsAtServer(page, space.slug);
   expect(after).toEqual({ ...before, membersMayInvite: true, invitationLinksEnabled: false });
   expect(Object.keys(after)).toEqual(expect.arrayContaining(["membersMayCreateChannels", "membersMayMentionChannel"]));

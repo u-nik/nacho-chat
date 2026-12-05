@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { LogOut, UserRound } from "lucide-react";
+import { Keyboard, LogOut, UserRound } from "lucide-react";
+import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
 import { ErrorNote } from "@/components/layout/error-note";
 import {
   DropdownMenu,
@@ -9,16 +10,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { showOverlay } from "@/lib/overlays";
 import { useMessages } from "@/messages";
 import { Avatar } from "./avatar";
 import { useSignOut } from "./use-sign-out";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// Das Konto-Menü am Fuß der Space-Leiste: Profil und Abmelden.
+// Das Konto-Menü am Fuß der Space-Leiste: Profil, Tastenkürzel und Abmelden.
 export function AccountMenu() {
   const messages = useMessages();
   const account = useSignedInAccount();
   const { signOut, busy, error } = useSignOut();
+  const shortcutKeys = useHotkeyLabel("shortcuts.show");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -46,6 +49,11 @@ export function AccountMenu() {
             <UserRound aria-hidden="true" />
             {messages.accountMenu.profile}
           </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => showOverlay("shortcuts")} data-testid="account-shortcuts">
+          <Keyboard aria-hidden="true" />
+          {messages.hotkeys.open}
+          {shortcutKeys !== null && <kbd className="ml-auto font-mono text-code text-muted">{shortcutKeys}</kbd>}
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={busy}

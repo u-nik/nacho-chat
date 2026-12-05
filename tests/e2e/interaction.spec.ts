@@ -1,0 +1,636 @@
+import type { Locator, Page } from "@playwright/test";
+import { createSpace, expectInSpace, memberRow, openView, railItem, signUp } from "./support/app.ts";
+import {
+  bodyAt,
+  conversationLink,
+  createChannel,
+  expectConversation,
+  history,
+  joinChannel,
+  mainChannel,
+  messageAt,
+  openConversation,
+  openDirect,
+  openMessageMenu,
+  ownMemberId,
+  postMessages,
+  sendMessage,
+  spaceWithTwo,
+  storedMessages,
+} from "./support/chat.ts";
+import { expect, test } from "./support/fixtures.ts";
+import {
+  inHistory,
+  openThread,
+  pickEmoji,
+  presence,
+  react,
+  reaction,
+  replyAt,
+  replyInThread,
+  shortcut,
+  suggestion,
+  switcherItem,
+  thread,
+} from "./support/interaction.ts";
+import { newPerson } from "./support/keycloak.ts";
+import { unique } from "./support/unique.ts";
+
+// Der Aufruf, der einen Slash-Command ausführt.
+const COMMAND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/commands$/;
+
+async function widthOf(locator: Locator): Promise<number> {
+  return (await locator.boundingBox())?.width ?? 0;
+}
+
+/** Zieht einen Griff zwischen zwei Spalten mit der Maus um so viele Pixel nach rechts (negativ: nach links). */
+async function drag(page: Page, handle: Locator, by: number): Promise<void> {
+  const box = await handle.boundingBox();
+  if (box === null) {
+    throw new Error("der Griff ist nicht zu sehen");
+  }
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + by, y, { steps: 8 });
+  await page.mouse.up();
+}
+
+test("eine Reaction steht sofort bei beiden, lässt sich zurücknehmen und zeigt, wer reagiert hat", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, bensPage } = await spaceWithTwo(page, newSession);
+  const annas = await sendMessage(page, "Wer ist dabei?");
+  const bens = messageAt(bensPage, 1);
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wer ist dabei?");
+
+  // Ben reagiert über die Auswahl an der Nachricht; gesucht wird in der Sprache der Oberfläche.
+  await react(bensPage, bens, "rakete", "🚀");
+  await expect(reaction(bens, "🚀")).toHaveAttribute("data-count", "1");
+  await expect(reaction(bens, "🚀")).toHaveAttribute("aria-pressed", "true");
+  // Anna sieht sie ohne Neuladen und schließt sich mit einem Klick an.
+  await expect(reaction(annas, "🚀")).toHaveAttribute("aria-pressed", "false");
+  await reaction(annas, "🚀").click();
+  await expect(reaction(annas, "🚀")).toHaveAttribute("data-count", "2");
+  await expect(reaction(annas, "🚀")).toHaveAttribute("aria-pressed", "true");
+  await expect(reaction(bens, "🚀")).toHaveAttribute("data-count", "2");
+
+  // Wer reagiert hat, steht im Dialog.
+  await openMessageMenu(page, annas);
+  await page.getByTestId("message-show-reactions").click();
+  const dialog = page.getByTestId("reactions-dialog");
+  await expect(dialog.getByTestId("reaction-members")).toHaveAttribute("data-complete", "true");
+  await expect(dialog.locator('[data-testid="reaction-member"][data-emoji="🚀"]')).toHaveCount(2);
+  await expect(dialog.locator(`[data-testid="reaction-member"][data-name=${JSON.stringify(ben.name)}]`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // Ben nimmt seine zurück: Annas bleibt. Mit der letzten verschwindet die Zeile.
+  await reaction(bens, "🚀").click();
+  await expect(reaction(bens, "🚀")).toHaveAttribute("data-count", "1");
+  await expect(reaction(bens, "🚀")).toHaveAttribute("aria-pressed", "false");
+  await expect(reaction(annas, "🚀")).toHaveAttribute("data-count", "1");
+  await reaction(annas, "🚀").click();
+  await expect(annas.getByTestId("reactions")).toHaveCount(0);
+  await expect(bens.getByTestId("reactions")).toHaveCount(0);
+});
+
+test("Antworten stehen im Thread, zählen bei denen, die ihm folgen, und fallen mit dem Lesen", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  await sendMessage(page, "Wann treffen wir uns?");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+
+  // Ben antwortet im Thread. Im Verlauf steht die Antwort nicht, nur ihre Zahl an der Ausgangsnachricht.
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await expect(thread(bensPage).getByTestId("thread-replies-count")).toHaveAttribute("data-count", "0");
+  await replyInThread(bensPage, "Um zehn");
+  await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "1");
+  await expect(history(bensPage).getByTestId("message")).toHaveCount(1);
+  await expect(messageAt(page, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "1");
+
+  // Anna schrieb die Ausgangsnachricht: Mit der ersten Antwort folgt sie dem Thread, und er zählt als ungelesen. Der Channel selbst zählt Antworten nicht.
+  await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
+  await expect(page.getByTestId("threads-unread")).toHaveText("1");
+  await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+
+  // Die Ansicht „Threads“ führt ihn; von dort öffnet er sich neben seiner Konversation.
+  await page.getByTestId("nav-threads").click();
+  const link = page.getByTestId("thread-link");
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute("data-unread", "1");
+  await link.click();
+  await expectConversation(page, main.name);
+  await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Um zehn");
+  await expect(thread(page).getByTestId("thread-follow")).toHaveAttribute("data-following", "true");
+  // Gelesen: Der Zähler fällt.
+  await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+  await expect(railItem(page, space.slug)).toHaveAttribute("data-unread", "0");
+
+  // Annas Antwort steht bei Ben sofort im offenen Thread.
+  await replyInThread(page, "Passt");
+  await expect(replyAt(bensPage, 2).getByTestId("message-body")).toHaveText("Passt");
+  await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "2");
+
+  // Der offene Thread steht in der Adresse und übersteht das Neuladen.
+  await expect(page).toHaveURL(/[?&]thread=/);
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(replyAt(page, 2).getByTestId("message-body")).toHaveText("Passt");
+
+  // Wer das Folgen abschaltet, bei dem zählt eine neue Antwort nicht mehr.
+  await thread(page).getByTestId("thread-follow").click();
+  await expect(thread(page).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
+  await thread(page).getByTestId("thread-close").click();
+  await expect(thread(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]thread=/);
+  await replyInThread(bensPage, "Bis dann");
+  await expect(messageAt(page, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "3");
+  await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+});
+
+test("der Permalink einer Antwort öffnet ihren Thread und hebt sie hervor", async ({
+  page,
+  newSession,
+  context,
+  baseURL,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await sendMessage(page, "Frage");
+  await openThread(page, messageAt(page, 1));
+  await replyInThread(page, "erste Antwort");
+  const reply = await replyInThread(page, "zweite Antwort");
+  const rootId = await thread(page).getAttribute("data-root-id");
+  const replyId = await reply.getAttribute("data-message-id");
+
+  await context.grantPermissions(
+    ["clipboard-read", "clipboard-write"],
+    baseURL === undefined ? {} : { origin: baseURL },
+  );
+  await openMessageMenu(page, reply);
+  await page.getByTestId("message-copy-link").click();
+  await expect(page.getByTestId("toast-link-copied")).toBeVisible();
+  const permalink = await page.evaluate(() => navigator.clipboard.readText());
+  expect(permalink).toContain(`/m/${replyId}`);
+
+  // Ben folgt dem Link: Die Adresse nennt danach den Thread, und die Antwort ist hervorgehoben.
+  await bensPage.goto(permalink);
+  await expectConversation(bensPage, main.name);
+  await expect(thread(bensPage)).toHaveAttribute("data-root-id", rootId ?? "");
+  await expect(replyAt(bensPage, 2)).toHaveAttribute("data-highlighted", "true");
+  await expect(replyAt(bensPage, 2).getByTestId("message-body")).toHaveText("zweite Antwort");
+  await expect(bensPage).toHaveURL(new RegExp(`[?&]thread=${rootId}`));
+});
+
+test("eine Erwähnung aus der Auswahlliste geht als Kennung hinaus, hebt hervor und zählt eigens", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  // Ben ist im Space, aber nicht in der Konversation.
+  await openView(bensPage, "members");
+  const link = conversationLink(bensPage, main.name);
+  await expect(link).toHaveAttribute("data-mentions", "0");
+
+  // Anna tippt den Namen an und nimmt ihn mit Enter aus der Liste: Enter sendet hier nicht.
+  const input = page.getByTestId("composer-input");
+  await input.pressSequentially(`@${ben.name}`);
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
+  await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await expect(input).toHaveValue(`@${ben.name} `);
+  await expect(page.getByTestId("message")).toHaveCount(0);
+  await input.pressSequentially("schau mal");
+  await input.press("Enter");
+
+  // Im Feld stand der Name, gespeichert ist die Kennung; angezeigt wird wieder der Name.
+  await expect(bodyAt(page, 1)).toHaveText(`@${ben.name} schau mal`);
+  const annasMention = bodyAt(page, 1).getByTestId("mention");
+  await expect(annasMention).toHaveAttribute("data-member-id", bensId);
+  await expect(annasMention).toHaveAttribute("data-own", "false");
+  expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`<@${bensId}> schau mal`]);
+
+  // Bei Ben zählt die Erwähnung eigens: am Channel und am Space.
+  await expect(link).toHaveAttribute("data-mentions", "1");
+  await expect(link.getByTestId("mention-count")).toHaveText("@1");
+  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "1");
+
+  // Er öffnet den Channel: Seine Erwähnung ist hervorgehoben, der Zähler fällt.
+  await openConversation(bensPage, main.name);
+  await expect(bodyAt(bensPage, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
+  await expect(link).toHaveAttribute("data-mentions", "0");
+  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "0");
+
+  // Beim Bearbeiten steht wieder der Name im Feld, und die Erwähnung bleibt eine.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  const editor = page.getByTestId("message-editor-input");
+  await expect(editor).toHaveValue(`@${ben.name} schau mal`);
+  await editor.fill(`@${ben.name} schau mal bitte`);
+  await page.getByTestId("message-editor-save").click();
+  await expect(bodyAt(bensPage, 1)).toHaveText(`@${ben.name} schau mal bitte`);
+  await expect(bodyAt(bensPage, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
+  expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`<@${bensId}> schau mal bitte`]);
+});
+
+test("`@channel` erreicht alle, solange der Space es Mitgliedern erlaubt", async ({ page, newSession }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const composer = bensPage.getByTestId("composer");
+  const input = bensPage.getByTestId("composer-input");
+  await expect(composer).toHaveAttribute("data-broadcast", "true");
+
+  // Ben darf: Die Auswahlliste bietet es an, und bei Anna ist es eine Erwähnung.
+  await input.pressSequentially("@chan");
+  await suggestion(bensPage, "broadcast:channel").click();
+  await expect(input).toHaveValue("@channel ");
+  await input.pressSequentially("Kuchen ist da");
+  await input.press("Enter");
+  await expect(bodyAt(page, 1)).toHaveText("@channel Kuchen ist da");
+  await expect(bodyAt(page, 1).getByTestId("mention")).toHaveAttribute("data-mention", "channel");
+  await expect(bodyAt(page, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
+
+  // Anna nimmt Mitgliedern das Recht; bei Ben gilt das ohne Neuladen.
+  await openView(page, "settings");
+  await page.getByTestId("setting-membersMayMentionChannel").click();
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await expect(composer).toHaveAttribute("data-broadcast", "false");
+
+  // Die Liste bietet es ihm nicht mehr an, und getippt bleibt es Text.
+  await input.pressSequentially("@");
+  await expect(bensPage.locator('[data-testid="suggestion"][data-kind="member"]').first()).toBeVisible();
+  await expect(bensPage.locator('[data-testid="suggestion"][data-kind="broadcast"]')).toHaveCount(0);
+  await input.pressSequentially("channel nochmal");
+  await input.press("Enter");
+  await expect(bodyAt(bensPage, 2)).toHaveText("@channel nochmal");
+  await expect(bodyAt(bensPage, 2).getByTestId("mention")).toHaveCount(0);
+  expect((await storedMessages(bensPage, main)).map((message) => message.body)).toEqual([
+    "<@channel> Kuchen ist da",
+    "@channel nochmal",
+  ]);
+});
+
+test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Antwort sieht nur, wer fragt", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const input = page.getByTestId("composer-input");
+
+  // Ein `/` am Anfang öffnet die Liste der Commands; Tab setzt den gewählten ein.
+  await input.pressSequentially("/sh");
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "command");
+  await expect(suggestion(page, "command:shrug")).toHaveAttribute("aria-selected", "true");
+  await input.press("Tab");
+  await expect(input).toHaveValue("/shrug ");
+  await input.pressSequentially("passt schon");
+  await input.press("Enter");
+  await expect(bodyAt(bensPage, 1)).toContainText("passt schon");
+  await expect(bodyAt(bensPage, 1)).toContainText("ツ");
+  await expect(input).toHaveValue("");
+
+  // `/me` ist eine Nachricht eigener Art.
+  await input.fill("/me winkt");
+  await input.press("Enter");
+  await expect(messageAt(bensPage, 2)).toHaveAttribute("data-kind", "action");
+  await expect(messageAt(bensPage, 2).getByTestId("message-action")).toContainText("winkt");
+
+  // `/help` steht schon ganz da: Enter führt es aus, statt es noch einmal einzusetzen. Die Antwort sieht nur Anna.
+  await input.pressSequentially("/help");
+  await expect(suggestion(page, "command:help")).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  const reply = page.getByTestId("command-reply");
+  await expect(reply).toContainText("/shrug");
+  await expect(input).toHaveValue("");
+  await reply.getByTestId("command-reply-dismiss").click();
+  await expect(reply).toHaveCount(0);
+
+  // Einen Command, den es nicht gibt, lehnt der Server ab: Der Text bleibt im Feld, gesendet ist nichts.
+  guard.allowStatus(400, COMMAND_PATH);
+  await input.fill("/gibtsnicht jetzt");
+  await input.press("Enter");
+  await expect(page.getByTestId("composer-command-error")).toBeVisible();
+  await expect(input).toHaveValue("/gibtsnicht jetzt");
+
+  // `//` leitet einen Text ein, der mit `/` beginnt.
+  await input.fill("//gibtsnicht ist kein Command");
+  await input.press("Enter");
+  await expect(bodyAt(bensPage, 3)).toHaveText("/gibtsnicht ist kein Command");
+  await expect(page.getByTestId("composer-command-error")).toHaveCount(0);
+  // Was nur Anna sah, steht bei Ben nicht.
+  await expect(bensPage.getByTestId("message")).toHaveCount(3);
+
+  // Commands ändern, was sonst Menüs ändern: das Thema des Channels und den eigenen Status.
+  await input.fill("/topic Kuchenplanung");
+  await input.press("Enter");
+  await expect(bensPage.getByTestId("conversation-topic")).toHaveText("Kuchenplanung");
+  await input.fill("/away");
+  await input.press("Enter");
+  await expect(page.getByTestId("own-status")).toHaveAttribute("data-away", "true");
+  await input.fill("/active");
+  await input.press("Enter");
+  await expect(page.getByTestId("own-status")).toHaveAttribute("data-away", "false");
+});
+
+test("wer tippt, steht beim anderen unter dem Verlauf, bis er sendet oder das Feld leert", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, bensPage } = await spaceWithTwo(page, newSession);
+  const notice = bensPage.getByTestId("typing-notice");
+  const input = page.getByTestId("composer-input");
+  await expect(notice).toHaveAttribute("data-typing", "false");
+
+  await input.pressSequentially("Ich schreibe");
+  await expect(notice).toHaveAttribute("data-typing", "true");
+  await expect(notice).toContainText(anna.name);
+  // Wer selbst tippt, liest das nicht über sich.
+  await expect(page.getByTestId("typing-notice")).toHaveAttribute("data-typing", "false");
+
+  // Ein geleertes Feld nimmt die Anzeige zurück, ohne dass ihre Frist abläuft.
+  await input.fill("");
+  await expect(notice).toHaveAttribute("data-typing", "false");
+
+  // Mit der Nachricht endet sie ebenfalls.
+  await input.pressSequentially("Fertig");
+  await expect(notice).toHaveAttribute("data-typing", "true");
+  await input.press("Enter");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Fertig");
+  await expect(notice).toHaveAttribute("data-typing", "false");
+});
+
+test("ob jemand da ist, steht an Mitgliedern und Direktnachrichten und folgt dem, was die Person einstellt", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+
+  // In der Mitgliederliste steht Ben als online.
+  await openView(page, "members");
+  const listed = presence(memberRow(page, ben), bensId);
+  await expect(listed).toHaveAttribute("data-status", "online");
+
+  // Ben stellt sich auf „abwesend“ und wieder zurück: Anna sieht beides ohne Neuladen.
+  await bensPage.getByTestId("own-status").click();
+  await bensPage.getByTestId("own-status-away").click();
+  await expect(bensPage.getByTestId("own-status")).toHaveAttribute("data-away", "true");
+  await expect(listed).toHaveAttribute("data-status", "away");
+  await bensPage.getByTestId("own-status").click();
+  await bensPage.getByTestId("own-status-active").click();
+  await expect(bensPage.getByTestId("own-status")).toHaveAttribute("data-away", "false");
+  await expect(listed).toHaveAttribute("data-status", "online");
+
+  // Die Direktnachricht mit ihm zeigt es in der Seitenleiste und im Kopf.
+  await openDirect(page, space, [bensId]);
+  const link = conversationLink(page, ben.name);
+  await expect(presence(link, bensId)).toHaveAttribute("data-status", "online");
+  await openConversation(page, ben.name);
+  const header = page.getByTestId("conversation-header");
+  await expect(presence(header, bensId)).toHaveAttribute("data-status", "online");
+
+  // Schließt Ben sein Fenster, gilt er nach einer kurzen Frist als offline.
+  await bensPage.close();
+  await expect(presence(link, bensId)).toHaveAttribute("data-status", "offline", { timeout: 20_000 });
+  await expect(presence(header, bensId)).toHaveAttribute("data-status", "offline");
+});
+
+test("die Breiten der Spalten lassen sich ziehen und bleiben am Gerät gemerkt", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const sidebar = page.getByTestId("space-sidebar");
+  const sidebarBefore = await widthOf(sidebar);
+
+  await drag(page, page.getByTestId("sidebar-resize"), 80);
+  await expect.poll(() => widthOf(sidebar)).toBeGreaterThan(sidebarBefore + 60);
+  const sidebarAfter = await widthOf(sidebar);
+
+  await sendMessage(page, "Frage");
+  await openThread(page, messageAt(page, 1));
+  const threadBefore = await widthOf(thread(page));
+  await drag(page, page.getByTestId("thread-resize"), -100);
+  await expect.poll(() => widthOf(thread(page))).toBeGreaterThan(threadBefore + 80);
+  const threadAfter = await widthOf(thread(page));
+
+  // Nach dem Neuladen stehen beide Spalten, wie sie gezogen wurden.
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(thread(page).getByTestId("thread-scroller")).toBeVisible();
+  await expect.poll(async () => Math.abs((await widthOf(sidebar)) - sidebarAfter)).toBeLessThan(2);
+  await expect.poll(async () => Math.abs((await widthOf(thread(page))) - threadAfter)).toBeLessThan(2);
+});
+
+test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Spaces", async ({ page, newSession }) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const own = await createChannel(page, space, `eigener-${unique()}`);
+  const foreign = await createChannel(bensPage, space, `fremder-${unique()}`);
+  await expect(conversationLink(page, own.name)).toBeVisible();
+  const dialog = page.getByTestId("quick-switcher");
+  const search = page.getByTestId("switcher-input");
+
+  // Mit dem Kürzel öffnen, tippen, Enter: Die Konversation steht da, und das Eingabefeld hat den Fokus.
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(search).toBeFocused();
+  await search.fill(own.name);
+  await expect(switcherItem(page, "conversation", own.name)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expectConversation(page, own.name);
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+
+  // Eine Person: Die Direktnachricht mit ihr entsteht und öffnet sich.
+  await page.getByTestId("switcher-open").click();
+  await search.fill(ben.name);
+  await switcherItem(page, "member", ben.name).click();
+  await expect(dialog).toBeHidden();
+  await expectConversation(page, ben.name);
+  await expect(conversationLink(page, ben.name)).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+
+  // Ein öffentlicher Channel, dem Anna nicht angehört.
+  await page.keyboard.press("ControlOrMeta+k");
+  await search.fill(foreign.name);
+  await switcherItem(page, "channel", foreign.name).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("conversation-name")).toHaveText(foreign.name);
+
+  // Ein anderer Space.
+  await createSpace(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await search.fill(space.name);
+  await switcherItem(page, "space", space.name).click();
+  await expect(dialog).toBeHidden();
+  await expectInSpace(page, space);
+
+  // Dasselbe Kürzel schließt ihn wieder, Escape ebenso.
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am Gerät und lässt sich zurücksetzen", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const dialog = page.getByTestId("shortcuts-dialog");
+  const switcher = page.getByTestId("quick-switcher");
+  const row = shortcut(page, "switcher.open");
+
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(dialog).toBeVisible();
+  await expect(row).toHaveAttribute("data-custom", "false");
+  const preset = await row.getByTestId("shortcut-keys").textContent();
+
+  // Eine Kombination, die schon vergeben ist, nimmt die Aufnahme nicht an und sagt, wem sie gehört.
+  await row.getByTestId("shortcut-change").click();
+  await expect(row.getByTestId("shortcut-recording")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(row.getByTestId("shortcut-problem")).toBeVisible();
+  await expect(row).toHaveAttribute("data-recording", "true");
+  // Escape bricht nur die Aufnahme ab; der Dialog bleibt offen.
+  await page.keyboard.press("Escape");
+  await expect(row).toHaveAttribute("data-recording", "false");
+  await expect(dialog).toBeVisible();
+  await expect(row).toHaveAttribute("data-custom", "false");
+
+  // Eine freie Kombination gilt sofort.
+  await row.getByTestId("shortcut-change").click();
+  await expect(row.getByTestId("shortcut-recording")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(row).toHaveAttribute("data-custom", "true");
+  await expect(row).toHaveAttribute("data-recording", "false");
+  await expect(row.getByTestId("shortcut-keys")).not.toHaveText(preset ?? "");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(switcher).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeHidden();
+
+  // Sie bleibt nach dem Neuladen, und die Schaltfläche in der Seitenleiste nennt sie.
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(page.getByTestId("switcher-keys")).not.toHaveText(preset ?? "");
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(switcher).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeHidden();
+
+  // Zurücksetzen stellt die Vorgabe wieder her; der Dialog steht auch im Menü des Kontos.
+  await page.getByTestId("account-menu").click();
+  await page.getByTestId("account-shortcuts").click();
+  await expect(dialog).toBeVisible();
+  await row.getByTestId("shortcut-reset").click();
+  await expect(row).toHaveAttribute("data-custom", "false");
+  await expect(row.getByTestId("shortcut-keys")).toHaveText(preset ?? "");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(switcher).toBeVisible();
+});
+
+test("Alt mit den Pfeiltasten geht durch die Konversationen der Seitenleiste, mit Umschalt nur zu Ungelesenem", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const second = await createChannel(page, space, `zwei-${unique()}`);
+  const third = await createChannel(page, space, `drei-${unique()}`);
+  await joinChannel(bensPage, space, third);
+  await expect(conversationLink(page, second.name)).toBeVisible();
+  await expect(conversationLink(page, third.name)).toBeVisible();
+  const order = await page
+    .getByTestId("conversation-link")
+    .evaluateAll((links) => links.map((link) => link.getAttribute("data-name") ?? ""));
+  expect(order).toHaveLength(3);
+  const start = order.indexOf(main.name);
+  const next = order[(start + 1) % 3] ?? "";
+  const previous = order[(start + 2) % 3] ?? "";
+
+  // Nach unten zur nächsten; das Eingabefeld dort hat den Fokus, und von dort geht es weiter.
+  await page.keyboard.press("Alt+ArrowDown");
+  await expectConversation(page, next);
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expectConversation(page, main.name);
+  // Über den Rand hinaus beginnt die Liste am anderen Ende.
+  await page.keyboard.press("Alt+ArrowUp");
+  await expectConversation(page, previous);
+
+  // Mit Umschalt nur dorthin, wo Ungelesenes steht.
+  await openConversation(page, main.name);
+  await postMessages(bensPage, third, ["Neu hier"]);
+  await expect(conversationLink(page, third.name)).toHaveAttribute("data-unread", "1");
+  await page.keyboard.press("Alt+Shift+ArrowDown");
+  await expectConversation(page, third.name);
+  await expect(bodyAt(page, 1)).toHaveText("Neu hier");
+});
+
+test("ein Codeblock mit Sprache wird hervorgehoben, einer ohne bleibt schlicht", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+
+  // Die Farben setzt der Client am Element: Der Wächter des Tests ließe eine Verletzung der CSP nicht durch.
+  await input.fill("```ts\nconst answer: number = 42;\n```");
+  await input.press("Enter");
+  const block = messageAt(page, 1).getByTestId("code-block");
+  await expect(block).toHaveAttribute("data-language", "typescript");
+  await expect(block).toHaveAttribute("data-highlighted", "true");
+  await expect(block).toContainText("const answer: number = 42;");
+  const colors = await block
+    .getByTestId("code-token")
+    .evaluateAll((tokens) => [...new Set(tokens.map((token) => getComputedStyle(token).color))]);
+  expect(colors.length).toBeGreaterThan(1);
+
+  await input.fill("```\nnur Text\n```");
+  await input.press("Enter");
+  const plain = messageAt(page, 2).getByTestId("code-block");
+  await expect(plain).toContainText("nur Text");
+  await expect(plain).toHaveAttribute("data-language", "");
+  await expect(plain).toHaveAttribute("data-highlighted", "false");
+});
+
+test("Emoji kommen über das Stichwort hinter einem Doppelpunkt und über die Auswahl ins Eingabefeld", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+
+  await input.pressSequentially("Start :rak");
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "emoji");
+  await expect(suggestion(page, "emoji:🚀")).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(input).toHaveValue("Start 🚀 ");
+
+  // Die Auswahl setzt an der Schreibmarke ein und gibt den Fokus ans Feld zurück.
+  await page.getByTestId("composer-emoji").click();
+  await pickEmoji(page, "daumen", "👍");
+  await expect(input).toHaveValue("Start 🚀 👍 ");
+  await expect(input).toBeFocused();
+  await input.press("Enter");
+  await expect(bodyAt(page, 1)).toHaveText("Start 🚀 👍");
+});

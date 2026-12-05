@@ -2,7 +2,7 @@
 
 Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
 
-Status: v0.9, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M2 umgesetzt, M3 in Arbeit · Stand: 2026-12-05
+Status: v0.9, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M3 umgesetzt · Stand: 2026-12-05
 
 Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
@@ -17,6 +17,9 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Slash-Commands im Einzelnen: Route, Argumente, Antworten in der Sprache des Accounts; `/mute`, `/unmute` und `/search` folgen mit M4 (3.10). Von Hand abwesend gehört zur Mitgliedschaft (3.13).
 - Echtzeit: `message.updated` auch für Reactions und neue Antworten, das Event `threads.changed` (5.8).
 - Tipp-Anzeige und Presence im Einzelnen: was der Client über die Verbindung meldet und wie viel davon, wer welches Tipp-Signal hört, wie mehrere Pods den Status eines Mitglieds gemeinsam führen, was beim Ausfall eines Pods oder von NATS geschieht (3.13, 5.8). NATS läuft dafür mit JetStream, nur im Arbeitsspeicher (6, 7.1).
+- Web-Client: Spaltenbreiten, der Thread in der Adresse, die Tastenkürzel der Vorgabe und wo eigene liegen, der Schnellwechsler (3.16); wie Namen im Eingabefeld zu Kennungen werden, Auswahllisten, Syntaxhervorhebung und die Emoji-Daten als neue Abhängigkeit (5.12).
+- Von Hand abwesend stellt man an der Statusanzeige im Kopf der Seitenleiste ein, nicht in einem Menü am eigenen Namen (3.13).
+- Stand M3 mit dem, was bewusst fehlt (9).
 
 **v0.8** (Umsetzung von M2). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -404,7 +407,7 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 
 Status im Einzelnen (Vorschlag, in M3 so umgesetzt): Online ist, wer mit mindestens einem Tab verbunden ist und dort in den letzten zehn Minuten etwas getan hat (Maus, Tastatur, Berührung, bei sichtbarem Fenster). Abwesend ist, wer verbunden ist, aber so lange nichts getan hat oder sich von Hand abwesend gemeldet hat. Offline ist, wer nicht verbunden ist; das zeigt sich wenige Sekunden nach dem Schließen des letzten Tabs, damit ein Neuladen der Seite niemanden kurz verschwinden lässt. Der Status gilt je Space und ist für alle Mitglieder des Space sichtbar, für niemanden sonst. Er wird nirgends gespeichert, es gibt also kein „zuletzt online“.
 
-Von Hand abwesend (Vorschlag, in M3 so umgesetzt): Die Angabe gehört zur Mitgliedschaft, gilt also je Space, und bleibt, bis das Mitglied sie zurücknimmt, auch über eine Abmeldung hinweg. Sie macht aus „online“ „abwesend“; wer nicht verbunden ist, ist offline. Setzen kann sie nur das Mitglied selbst, über das Menü am eigenen Namen oder `/away` und `/active`.
+Von Hand abwesend (Vorschlag, in M3 so umgesetzt): Die Angabe gehört zur Mitgliedschaft, gilt also je Space, und bleibt, bis das Mitglied sie zurücknimmt, auch über eine Abmeldung hinweg. Sie macht aus „online“ „abwesend“; wer nicht verbunden ist, ist offline. Setzen kann sie nur das Mitglied selbst, über die Statusanzeige im Kopf der Seitenleiste oder `/away` und `/active`.
 
 Im Einzelnen (Vorschlag, in M2 so umgesetzt): Der Lesestand ist die Sequenznummer der letzten gelesenen Nachricht; ungelesen ist, was danach kommt. Als ungelesen markieren heißt, ihn zurückzusetzen. Eine gelöschte Nachricht zählt weiter mit: Was als neu gezählt wurde, verschwindet nicht nachträglich aus dem Zähler. Der Zähler im Space-Switcher ist die Summe über die Konversationen des Space, denen jemand angehört. Seit M3 nennt er daneben, in wie vielen ungelesenen Nachrichten das Mitglied erwähnt ist (3.9) und wie viele gefolgte Threads Ungelesenes haben (3.8); beides liefert auch jede Konversation beziehungsweise die Ansicht „Threads“ selbst.
 
@@ -435,6 +438,14 @@ Im Web-Client (Vorschlag, in M2 so umgesetzt):
 - Helles und dunkles Farbschema.
 - Vollständig per Tastatur bedienbar, Tastenkürzel einsehbar und anpassbar; Ziel WCAG 2.1 AA.
 - Unterstützt werden die aktuellen Versionen von Chrome, Firefox, Safari und Edge. Nutzbar auf Tablet-Breite; für Smartphones nicht optimiert.
+
+Im Web-Client (Vorschlag, in M3 so umgesetzt):
+
+- Die Seitenleiste ist 256 px breit und lässt sich zwischen 208 und 416 px ziehen. Die Thread-Spalte beginnt mit 400 px und reicht von 320 px bis 60 % der Fläche neben der Seitenleiste. Die Breiten merkt sich der Browser je Account. Unter 768 px Fensterbreite steht die Seitenleiste über dem Inhalt, und ein offener Thread ersetzt die Konversation, statt neben ihr zu stehen.
+- Der offene Thread steht in der Adresse (`?thread=<Nachricht>`): Er übersteht das Neuladen und lässt sich als Link weitergeben. Der Permalink einer Antwort führt in ihren Thread und hebt sie dort hervor.
+- Tastenkürzel der Vorgabe: Schnellwechsler `Mod+K`; vorige und nächste Konversation der Seitenleiste `Alt+↑` und `Alt+↓`, mit Umschalt nur zu denen mit Ungelesenem; Ansicht „Threads“ `Mod+Umschalt+Y`; Kürzel-Dialog `Mod+/`. `Mod` ist Strg, auf dem Mac die Befehlstaste. Sie wirken auch aus dem Eingabefeld heraus. Im Kürzel-Dialog lässt sich jedes neu belegen oder entfernen; eine Kombination, die schon vergeben ist, nimmt er nicht an. Eine eigene Belegung ist eine einzelne Kombination, keine Folge, und liegt im Browser je Account statt in der Datenbank: Sie hängt an der Tastatur des Geräts.
+- Der Schnellwechsler zeigt die eigenen Konversationen des Space, zu einer Eingabe auch Mitglieder (die Direktnachricht mit ihnen öffnet oder entsteht), öffentliche Channels, denen man nicht angehört, und die anderen Spaces. Wer per Tastatur zu einer Konversation wechselt, schreibt dort weiter: Ihr Eingabefeld hat danach den Fokus.
+- Die Statusanzeige im Kopf der Seitenleiste zeigt die eigene Angabe (aktiv oder abwesend), nicht den Status, den der Server nach zehn Minuten ohne Aktivität daraus macht.
 
 ## 4. Nichtfunktionale Anforderungen
 
@@ -910,7 +921,7 @@ Vorbild ist `apps/frontend` aus `storelogix-v2-poc`. Die vollständigen Regeln s
 | Automatisches Neuladen bei neuer Version, nur im Leerlauf | unverändert; zusätzlich meldet die WebSocket-Verbindung den Build |
 | Design-System über Rollen und Tokens mit Prüfskript | Mechanik übernommen, eigenes Erscheinungsbild |
 
-**Neu dazu:** TanStack Router für Routen und typisierte Suchparameter; TanStack Virtual für den Verlauf, der Tausende Nachrichten halten muss.
+**Neu dazu:** TanStack Router für Routen und typisierte Suchparameter; TanStack Virtual für den Verlauf, der Tausende Nachrichten halten muss; `emojibase-data` (Vorschlag, M3) für die Emoji-Auswahl und das Stichwort hinter `:`. Es liefert Namen und Suchbegriffe je Sprache als reine Daten, ohne eigene Oberfläche und ohne Bilder; die Auswahl selbst ist aus den vorhandenen Bausteinen gebaut. Eine fertige Emoji-Auswahl brächte eigenes Styling an der CSP und am Design-System vorbei.
 
 **Abweichung: Vite statt Next.js.** In Storelogix ist der Next.js-Server ein eigenes Backend: Er meldet an, hält Sessions, speichert Einstellungen und rendert jede Seite mit ihren Daten. Für den Chat übernehme ich das nicht:
 
@@ -927,6 +938,16 @@ Der Preis: Der erste Bildaufbau kommt nicht fertig vom Server. Stattdessen lädt
 **Design-System.** Nacho bekommt ein eigenes Erscheinungsbild mit derselben Mechanik wie Storelogix: semantische Farb-Tokens, feste Schriftrollen und Abstandsskala in `DESIGN.md`, ein Prüfskript im Lint. Abweichung: keine eigene Registry. In Storelogix hält die Registry zwei Frontends gleich; Nacho hat eines. Die Bausteine kommen aus shadcn und gehören danach dem Repository. Mit einem zweiten Frontend (Admin-Konsole, Desktop-Client) ziehen Theme und Bausteine in eine Registry um.
 
 **Eingabefeld.** Ein Textfeld mit Markdown und Auswahllisten für `@`, `#`, `/` und Emoji. Ein Editor mit formatierter Eingabe lässt sich später an derselben Stelle einsetzen.
+
+**Interaktion** (Vorschlag, M3).
+
+- Im Eingabefeld stehen Namen, im gespeicherten Text Kennungen (3.9). Zu jedem Namen, den jemand aus einer Auswahlliste einsetzt, merkt sich der Client die Kennung dahinter und ersetzt beim Senden jeden dieser Namen, der noch im Text steht. Ein Name, der nur getippt wurde, erwähnt niemanden; tragen zwei Ausgewählte denselben Namen, gilt die frühere Auswahl. `@channel` und `@here` werden zur Kennung, wenn die Person sie hier verwenden darf, und bleiben sonst Text, statt den Server die Nachricht ablehnen zu lassen. Beim Bearbeiten stehen wieder die Namen im Feld.
+- Die Auswahllisten für Mitglieder und für weitere Channels fragen den Server je Eingabe (3.15); Commands liefert er einmal je Space, Emoji kommen aus den Daten der Sprache. Solange die Antwort zu einer Eingabe aussteht, zeigt die Liste von den vorigen Treffern nur, was noch passt: Sonst setzte Enter einen Namen ein, der mit dem Getippten nichts zu tun hat. Enter und Tab setzen den gewählten Eintrag ein; ein Command, der schon ganz dasteht, läuft mit Enter.
+- Ein Text, der mit `/` beginnt, geht als Command an den Server, einer mit `//` als Nachricht mit einem `/` am Anfang (3.10). Lehnt der Server einen Command ab, bleibt der Text im Feld. Antworten, die nur die Person selbst sieht (`/help`, `/who`), stehen über dem Feld und nirgends sonst.
+- Tipp-Anzeige und Presence sind flüchtig und stehen nicht bei den Serverdaten. Der Client meldet über die Verbindung, welche Konversation er zeigt, dass jemand tippt (alle drei Sekunden, und sofort, wenn das Feld leer wird) und welche Mitglieder gerade zu sehen sind; nur zu ihnen bekommt er den Status. Nach `conversations.changed` und `memberships.changed` meldet er die gezeigte Konversation erneut: Vor dem Beitritt konnte der Server sie nicht annehmen.
+- Syntaxhervorhebung: `shiki` mit seiner Regex-Engine in JavaScript, weil WebAssembly eine Ausnahme in der CSP bräuchte, und mit einem Theme aus CSS-Variablen, sodass die Farben dem hellen und dem dunklen Schema folgen. Geladen wird mit dem ersten sichtbaren Codeblock, der eine Sprache nennt; jede der 40 unterstützten Sprachen ist eine eigene Datei. Die Farben setzt der Client als Stil am Element über das CSSOM, was die CSP ohne `unsafe-inline` erlaubt. Fett und kursiv setzt die Hervorhebung nicht.
+- Die Emoji-Daten einer Sprache (rund 800 kB) lädt erst, wer die Auswahl öffnet oder ein Stichwort tippt. Varianten in Hauttönen bietet die Auswahl nicht an.
+- Ein Dialog öffnet einen eigenen Geltungsbereich für Tastenkürzel: Solange er offen ist, wirken nur seine. Das Kürzel, das ihn geöffnet hat, schließt ihn.
 
 **Start und Echtzeit** (Vorschlag, M2).
 
@@ -1139,9 +1160,29 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M0 | Fundament: Repository, kind, Taskfile, Ingress, PostgreSQL mit CloudNativePG, NATS, Objektspeicher, Keycloak mit Realm und Theme, CI | Registrierung und Login funktionieren lokal von Anfang bis Ende |
 | M1 | Accounts, Google und Microsoft, Auswahl und Einbau des Captchas, Spaces, Space-Switcher, Einladungen, Rollen mit mehreren Ownern, Mandantentrennung mit Tests | Zwei Personen in zwei Spaces, sauber getrennt |
 | M2 | Channels mit Standard-Channels, Direktnachrichten, Nachrichten in Echtzeit, Lesestand | Benutzbarer Chat |
-| M3 | Threads, Reactions, Mentions, Slash-Commands, Presence, Tipp-Anzeige | |
+| M3 | Threads, Reactions, Mentions, Slash-Commands, Presence, Tipp-Anzeige | Chat, der Zusammenarbeit im Alltag trägt |
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
+
+**Stand M3.** Umgesetzt und getestet: Threads mit eigener Spalte, Zusammenfassung an der Ausgangsnachricht, Folgen, Lesestand und der Ansicht „Threads“; Reactions mit Emoji-Auswahl und der Liste, wer reagiert hat; Mentions und Verweise auf Channels mit Auswahllisten, Hervorhebung und eigenem Zähler an Channel und Space; `@channel` und `@here` mit dem Schalter in den Einstellungen; Slash-Commands (`/me`, `/shrug`, `/dm`, `/join`, `/leave`, `/invite`, `/remove`, `/topic`, `/rename`, `/archive`, `/who`, `/away`, `/active`, `/help`); Tipp-Anzeige; Presence mit „abwesend“ von Hand; Suche nach Mitgliedern auf dem Server; Tastenkürzel mit eigener Belegung, Kürzel-Dialog und Schnellwechsler; verstellbare Spalten; Syntaxhervorhebung in Codeblöcken.
+
+Bewusst nicht in M3, obwohl an anderer Stelle beschrieben:
+
+| Thema | Kommt mit |
+|---|---|
+| `/mute`, `/unmute` und `/search` (3.10) | M4, mit Benachrichtigungen und Suche |
+| Benachrichtigungen über Mentions und neue Antworten in gefolgten Threads; bis dahin unterscheidet sich `@here` von `@channel` nicht (3.9, 3.14) | M4 |
+| Der Zähler für Mentions folgt einer nachträglich bearbeiteten Nachricht erst beim nächsten Laden; Kennungen in einem Codeblock zählen als Mention, weil der Server Markdown nicht deutet (3.9) | Bei Bedarf |
+| Ungelesene Antworten sind am Channel nicht markiert: Wer einem Thread nicht folgt, sieht sie nur an der Zahl unter der Ausgangsnachricht (3.8) | Bei Bedarf |
+| Der Permalink einer Antwort hebt sie nur hervor, wenn sie unter den zuletzt geladenen des Threads steht; in sehr langen Threads öffnet er den Thread an seinem Ende | Bei Bedarf |
+| Im Feld zum Bearbeiten einer Nachricht gibt es keine Auswahllisten: Neue Erwähnungen entstehen nur im Eingabefeld (5.12) | Bei Bedarf |
+| Wer Mitglieder für einen Channel oder eine Direktnachricht auswählt, lädt weiter die Liste des Space; die Suche auf dem Server nutzen Eingabefeld und Schnellwechsler, und sie fragen je Tastendruck | M5, mit den Lasttests |
+| Eigene Tastenkürzel als Folge mehrerer Tasten; eigene Kürzel über Geräte hinweg (3.16) | Bei Bedarf |
+| Emoji in Hauttönen; eigene Emoji eines Space (1.2) | Nach v1 |
+| Ein Verweis auf einen privaten Channel, dem man nicht angehört, steht als „unbekannter Channel“ da; der Client fragt dafür einmal vergeblich den Server | Bei Bedarf |
+| Der Name im Tipp-Signal kann bis zu fünf Minuten alt sein; `threads.changed` geht an jedes Mitglied, das dem Thread folgt, einzeln (5.8) | M5, mit den Lasttests |
+| NATS hält die Daten der Presence im Arbeitsspeicher ohne Obergrenze im Chart (7.1) | M5, mit der Härtung |
+| Die Migration für M3 ändert `messages` in einem Schritt statt nach Expand/Contract (5.1): Ein Pod mit dem Stand von M2 zeigte daneben Antworten im Verlauf der Konversation. Solange es kein Release gibt, läuft nie ein alter Stand neben dem neuen | Vor dem ersten Release; ab dann gilt die Regel für jede Migration |
 
 **Stand M2.** Umgesetzt und getestet: Channels (öffentlich, privat, Standard- und Haupt-Channel; anlegen, stöbern, beitreten, umbenennen, Thema und Beschreibung, archivieren, löschen, Mitglieder hinzufügen und entfernen, verlassen); Direktnachrichten mit bis zu acht Personen; Nachrichten mit Markdown, Bearbeiten, Löschen, Permalink, Entwurf und Senden ohne Doppel; Verlauf mit Nachladen in beide Richtungen; Lesestand über Geräte, Trennlinie „Neu“, als ungelesen markieren, Zähler in Seitenleiste und Space-Switcher; Events für Nachrichten, Konversationen, Lesestand, Mitglieder, Einstellungen und Mitgliedschaften; der Aufruf zum Start; die zuletzt geöffnete Konversation je Space; Autoskalierung für `api` und `realtime` im Chart; gestaffeltes Trennen, wenn ein `realtime`-Pod endet.
 
@@ -1149,10 +1190,10 @@ Bewusst nicht in M2, obwohl an anderer Stelle beschrieben:
 
 | Thema | Kommt mit |
 |---|---|
-| Emoji-Auswahl und Syntaxhervorhebung in Codeblöcken (3.7) | M3, mit Reactions und den Auswahllisten des Eingabefelds |
-| Tastenkürzel, Kürzel-Dialog und Schnellwechsler; verstellbare Spaltenbreiten (3.16) | M3, mit der Thread-Spalte |
-| Zähler für Mentions im Space-Switcher; der Schalter „wer `@channel` verwenden darf“ (3.2, 3.15) | M3 |
-| Suche nach Mitgliedern auf dem Server: Wer Mitglieder auswählt (Channel, Direktnachricht), lädt bisher die ganze Liste des Space | M3, mit den Mentions, die dieselbe Suche brauchen |
+| Emoji-Auswahl und Syntaxhervorhebung in Codeblöcken (3.7) | M3; erledigt |
+| Tastenkürzel, Kürzel-Dialog und Schnellwechsler; verstellbare Spaltenbreiten (3.16) | M3; erledigt |
+| Zähler für Mentions im Space-Switcher; der Schalter „wer `@channel` verwenden darf“ (3.2, 3.15) | M3; erledigt |
+| Suche nach Mitgliedern auf dem Server: Wer Mitglieder auswählt (Channel, Direktnachricht), lädt bisher die ganze Liste des Space | M3; erledigt für Eingabefeld und Schnellwechsler, die Auswahl von Mitgliedern lädt weiter die Liste (Stand M3) |
 | Der Name eines Mitglieds an schon geladenen Nachrichten folgt einer Umbenennung erst beim nächsten Laden; Events für Einladungen gibt es nicht, ihre Listen laden beim Öffnen (5.8) | Bei Bedarf |
 | Wird ein gelöschter Space wiederhergestellt, erfahren es nur die Tabs der Person, die ihn zurückholt; alle anderen beim nächsten Laden (5.8) | Bei Bedarf |
 | Bremse gegen zu häufiges Senden; Obergrenze für Channels je Space (3.5, 3.7, 5.7) | M5, mit den Rate Limits |
@@ -1160,7 +1201,7 @@ Bewusst nicht in M2, obwohl an anderer Stelle beschrieben:
 | `worker` skaliert nicht von selbst (7.1) | M4, mit den Jobs, die Last machen |
 | Alarm, wenn die Warteschlange einen Job aufgibt, etwa `conversation_purge` (5.9) | M5, mit den Alarmregeln |
 | Ob Owner private Channels verwalten können, ohne sie zu lesen (3.5, 10) | Offene Entscheidung |
-| Antworten in Threads und der Zähler für Ungelesenes: Bisher ist ungelesen, was nach dem Lesestand in der Konversation steht (3.13) | M3, das entscheidet, ob Antworten in Threads mitzählen |
+| Antworten in Threads und der Zähler für Ungelesenes: Bisher ist ungelesen, was nach dem Lesestand in der Konversation steht (3.13) | M3; erledigt: Antworten zählen nicht am Channel, gefolgte Threads zählen eigens (3.8) |
 
 **Stand M1.** Umgesetzt und getestet: Profil mit Name und Sprache, der Name beim ersten Login; Spaces anlegen, ändern, löschen und wiederherstellen; Space-Switcher; Mitglieder mit Rollen, mehrere Owner, deaktivieren, entfernen, verlassen; Einladungen per E-Mail und per Link; Hinweise an Owner; Row-Level Security mit Tests, die jede Operation an einem Space aus Sicht von Außenstehenden prüfen; Captcha vor der Registrierung; Abmeldung durch Keycloak über den Rückkanal; Texte der Keycloak-Seiten und -E-Mails in beiden Sprachen.
 
@@ -1170,9 +1211,9 @@ Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
 |---|---|
 | Google und Microsoft mit echten Zugangsdaten: im Chart vorbereitet und abgeschaltet; geprüft ist nur der Weg durch Keycloak mit einem Stellvertreter (5.3, 10) | Erste Umgebung mit öffentlicher Adresse, spätestens M5 |
 | Avatar des Accounts und Icon des Space als Bild; bis dahin Initialen und ein Emoji oder Kürzel (3.1, 3.2) | M4, mit den Dateien |
-| Zähler für Ungelesenes und Mentions im Space-Switcher (3.2) | Ungelesenes mit M2 erledigt; Mentions M3 |
+| Zähler für Ungelesenes und Mentions im Space-Switcher (3.2) | M2 und M3; erledigt |
 | Zuletzt geöffnete Konversation je Space (3.2) | M2; erledigt |
-| Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ kennt die API schon, die Oberfläche zeigt sie erst, wenn sie etwas bewirken (3.3, 3.15) | M2 erledigt; `@channel` M3 |
+| Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ kennt die API schon, die Oberfläche zeigt sie erst, wenn sie etwas bewirken (3.3, 3.15) | M2 und M3; erledigt |
 | Der eine Aufruf, mit dem der Client beim Start alles Nötige lädt (5.12): Bisher sind es Account und Spaces in zwei Aufrufen | M2; erledigt |
 | Aufbewahrung des Audit-Protokolls über die endgültige Löschung eines Space hinaus (5.6) | M5, mit Export und Löschung |
 | Events an verbundene Clients, wenn sich Mitglieder, Rollen oder Einstellungen ändern (5.8): Bis dahin sieht ein zweiter Tab die Änderung beim nächsten Laden | M2; erledigt |

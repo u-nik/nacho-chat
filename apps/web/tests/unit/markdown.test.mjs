@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { breakLines, linkTarget, MARKDOWN_ELEMENTS, restrictSyntax, safeLinkTarget } from "../../src/lib/markdown.ts";
+import {
+  breakLines,
+  codeBlock,
+  linkTarget,
+  MARKDOWN_ELEMENTS,
+  markMentions,
+  restrictSyntax,
+  safeLinkTarget,
+} from "../../src/lib/markdown.ts";
 
 test("Links führen nur ins Web oder ins Mailprogramm", () => {
   assert.equal(safeLinkTarget("https://nacho.example/pfad?x=1#y"), "https://nacho.example/pfad?x=1#y");
@@ -84,4 +92,84 @@ test("ein Zeilenumbruch im Text wird einer in der Darstellung, auch tief im Baum
     { type: "inlineCode", value: "bleibt\nso" },
   ]);
   assert.deepEqual(tree.children[1], { type: "code", value: "auch\ndas" });
+});
+
+const ADA = "11111111-1111-4111-8111-111111111111";
+const GENERAL = "22222222-2222-4222-8222-222222222222";
+
+function mention(properties, token) {
+  return {
+    type: "mention",
+    data: { hName: "span", hProperties: properties },
+    children: [{ type: "text", value: token }],
+  };
+}
+
+test("Kennungen im Text werden eigene Elemente, mit der Kennung als Inhalt", () => {
+  const tree = {
+    type: "root",
+    children: [
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: `Hallo <@${ADA}>, schau in <#${GENERAL}> <@channel>` },
+          { type: "strong", children: [{ type: "text", value: "<@here>!" }] },
+        ],
+      },
+    ],
+  };
+  markMentions()(tree);
+  assert.deepEqual(tree.children[0].children, [
+    { type: "text", value: "Hallo " },
+    mention({ dataMention: "member", dataId: ADA }, `<@${ADA}>`),
+    { type: "text", value: ", schau in " },
+    mention({ dataMention: "conversation", dataId: GENERAL }, `<#${GENERAL}>`),
+    { type: "text", value: " " },
+    mention({ dataMention: "channel" }, "<@channel>"),
+    {
+      type: "strong",
+      children: [mention({ dataMention: "here" }, "<@here>"), { type: "text", value: "!" }],
+    },
+  ]);
+});
+
+test("in Code bleibt eine Kennung, was getippt wurde", () => {
+  const tree = {
+    type: "root",
+    children: [
+      { type: "paragraph", children: [{ type: "inlineCode", value: `<@${ADA}>` }] },
+      { type: "code", value: "<@channel>" },
+    ],
+  };
+  const before = structuredClone(tree);
+  markMentions()(tree);
+  assert.deepEqual(tree, before);
+});
+
+test("was keine Kennung ist, bleibt ein Textknoten", () => {
+  const text = { type: "text", value: "a < b, <@niemand> und <b>fett</b>" };
+  const tree = { type: "root", children: [{ type: "paragraph", children: [text] }] };
+  markMentions()(tree);
+  assert.deepEqual(tree.children[0].children, [text]);
+});
+
+function element(tagName, properties, children) {
+  return { type: "element", tagName, properties, children };
+}
+
+test("ein Codeblock gibt seinen Text und die Sprache hinter den Backticks her", () => {
+  const pre = element("pre", {}, [
+    element("code", { className: ["language-ts"] }, [{ type: "text", value: "const a = 1;\nconst b = 2;\n" }]),
+  ]);
+  assert.deepEqual(codeBlock(pre), { text: "const a = 1;\nconst b = 2;", language: "typescript" });
+});
+
+test("ein Codeblock ohne Sprache oder mit einer unbekannten bleibt Text", () => {
+  const plain = element("pre", {}, [element("code", {}, [{ type: "text", value: "nur Text\n" }])]);
+  assert.deepEqual(codeBlock(plain), { text: "nur Text", language: null });
+  const unknown = element("pre", {}, [
+    element("code", { className: ["language-klingonisch"] }, [{ type: "text", value: "nuqneH\n" }]),
+  ]);
+  assert.deepEqual(codeBlock(unknown), { text: "nuqneH", language: null });
+  assert.deepEqual(codeBlock(undefined), { text: "", language: null });
 });

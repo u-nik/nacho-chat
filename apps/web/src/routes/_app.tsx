@@ -1,6 +1,9 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { NameGate } from "@/components/account/name-gate";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { AccountHotkeys } from "@/components/hotkeys/account-hotkeys";
+import { AppOverlays } from "@/components/hotkeys/app-overlays";
+import { Area } from "@/components/layout/area";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { useVersionReload } from "@/components/layout/use-version-reload";
 import { SpaceRail } from "@/components/space/space-rail";
@@ -63,15 +66,20 @@ function AppLayout() {
     return <NameGate account={account} />;
   }
   return (
-    <div className="flex h-dvh min-w-0" data-testid="app-shell">
-      <SpaceRail />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <ConnectionBanner />
-        {/* In einem schmalen Fenster steht die Seitenleiste eines Space über dem Inhalt statt daneben. */}
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <Outlet />
+    <AccountHotkeys>
+      <div className="flex h-dvh min-w-0" data-testid="app-shell">
+        <SpaceRail />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <ConnectionBanner />
+          {/* In einem schmalen Fenster steht die Seitenleiste eines Space über dem Inhalt statt daneben. */}
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+            <Outlet />
+          </div>
         </div>
       </div>
-    </div>
+      <Area fallback={() => null}>
+        <AppOverlays />
+      </Area>
+    </AccountHotkeys>
   );
 }

@@ -7,7 +7,15 @@ const NOW = new Date("2030-03-05T12:00:00Z");
 test("eine gesendete Nachricht wartet unter ihrer Client-ID, und zwar einmal", () => {
   const outbox = queued([], "a", "Hallo", NOW);
   assert.deepEqual(outbox, [
-    { clientId: "a", body: "Hallo", createdAt: "2030-03-05T12:00:00.000Z", status: "sending", error: null },
+    {
+      clientId: "a",
+      body: "Hallo",
+      createdAt: "2030-03-05T12:00:00.000Z",
+      status: "sending",
+      error: null,
+      mentions: [],
+      mentionsAll: false,
+    },
   ]);
   assert.deepEqual(queued(outbox, "a", "Hallo", NOW), outbox);
   assert.deepEqual(
@@ -81,4 +89,13 @@ test("unterwegs ist, was gerade gesendet wird; Gescheitertes wartet nur auf die 
   assert.equal(isSending(stuck), false);
   assert.equal(isSending(retried(stuck, "a")), true);
   assert.equal(isSending(queued(stuck, "b", "Zweite", NOW)), true);
+});
+
+test("eine wartende Nachricht kennt die Namen derer, die sie erwähnt", () => {
+  const picked = [{ id: "m1", name: "Ada" }];
+  const [entry] = queued([], "a", "Hallo <@m1>", NOW, picked, true);
+  assert.deepEqual(entry.mentions, picked);
+  assert.equal(entry.mentionsAll, true);
+  // Die Liste gehört dem Eintrag: Was das Eingabefeld danach mit seiner Auswahl tut, ändert ihn nicht.
+  assert.notEqual(entry.mentions, picked);
 });

@@ -1,56 +1,229 @@
-import { type KeyboardEvent, type RefObject, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { bodyProblem, isSubmitKey, remainingNearLimit } from "@/lib/composer";
-import { readDraft, writeDraft } from "@/lib/message-drafts";
+import { registerComposer } from "@/lib/composer-focus";
+import {
+  encodeMentions,
+  insertAt,
+  splitMentions,
+  submissionOf,
+  type Trigger,
+  triggerAt,
+  usedPicks,
+  withPick,
+} from "@/lib/mentions";
+import { type Draft, type DraftPlace, readDraft, writeDraft } from "@/lib/message-drafts";
+import { canMentionChannel } from "@/lib/permissions";
+import { useTypingSignal } from "@/lib/realtime/use-typing";
+import { insertOf, type Suggestion, steppedKey, suggestionKey } from "@/lib/suggestions";
 import { storedText } from "@/lib/text";
+import type { CommandReply, Conversation, Space } from "@/types";
 import { useAutosize } from "./use-autosize";
+import { useRunCommand } from "./use-run-command";
 import { useSendMessage } from "./use-send-message";
+import { useSuggestions } from "./use-suggestions";
+
+// Die Auswahlliste über dem Feld, solange an der Schreibmarke etwas steht, das sie öffnet.
+interface OpenSuggestions {
+  kind: Trigger["kind"];
+  items: Suggestion[];
+  activeKey: string | null;
+  setActiveKey: (key: string) => void;
+  pick: (suggestion: Suggestion) => void;
+  dismiss: () => void;
+}
 
 interface Composer {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
-  change: (text: string) => void;
+  change: (text: string, caret: number) => void;
+  // Die Schreibmarke steht woanders, ohne dass sich der Text geändert hat.
+  moveCaret: (caret: number | null) => void;
+  setFocused: (focused: boolean) => void;
   submit: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  insertEmoji: (emoji: string) => void;
   // Leeres und zu Langes geht nicht hinaus.
   canSend: boolean;
+  // Ob die Person hier `@channel` und `@here` verwenden darf.
+  broadcast: boolean;
   // Freie Zeichen, sobald die Grenze in Sicht ist; negativ: zu lang.
   remaining: number | null;
+  suggestions: OpenSuggestions | null;
+  command: {
+    running: boolean;
+    error: unknown;
+    reply: CommandReply | null;
+    dismissReply: () => void;
+  };
 }
 
-// Das Eingabefeld einer Konversation: der Entwurf (am Gerät, je Account und Konversation) und das Absenden.
-export function useComposer(spaceId: string, conversationId: string): Composer {
+// Das Eingabefeld einer Konversation oder eines Threads darin: der Entwurf (am Gerät, je Account und Feld), die Auswahllisten und das Absenden. Im Feld stehen Namen; hinaus gehen die Kennungen dahinter.
+export function useComposer(space: Space, conversation: Conversation, threadRootId: string | null): Composer {
   const account = useSignedInAccount();
+  const spaceId = space.id;
+  const conversationId = conversation.id;
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState(() => readDraft(account.id, conversationId));
-  const { send } = useSendMessage(spaceId, conversationId);
-  const canSend = bodyProblem(text) === null;
+  const place: DraftPlace = threadRootId === null ? conversationId : { conversationId, threadRootId };
+  const [draft, setDraft] = useState<Draft>(() => readDraft(account.id, place));
+  const { text, picks } = draft;
+  // Wo die Schreibmarke steht; null, solange etwas markiert ist oder das Feld den Fokus nicht hat.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [focused, setFocused] = useState(false);
+  // Der Text, zu dem die Person die Liste mit Escape geschlossen hat: Sie bleibt zu, bis er sich ändert.
+  const [dismissedText, setDismissedText] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  // Nach dem Einsetzen steht die Schreibmarke hinter dem Eingesetzten; setzen lässt sie sich erst, wenn der neue Text im Feld steht.
+  const pendingCaret = useRef<number | null>(null);
+  const { send } = useSendMessage(spaceId, conversationId, threadRootId);
+  const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
+  const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
   useAutosize(inputRef);
 
-  const change = (next: string) => {
-    setText(next);
-    writeDraft(account.id, conversationId, next);
+  const store = (next: Draft) => {
+    setDraft(next);
+    writeDraft(account.id, place, next);
+    typing(next.text);
+  };
+
+  const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", picks: [] }));
+
+  // Was der Server bekäme: Daran misst sich, ob der Text hinausgehen darf. Eine Kennung ist länger als der Name, für den sie steht.
+  const body = useMemo(
+    () => encodeMentions(storedText(text), usedPicks(text, picks), broadcast),
+    [text, picks, broadcast],
+  );
+  const canSend = bodyProblem(body) === null && !command.running;
+
+  const trigger = useMemo(
+    () => (focused && caret !== null && text !== dismissedText ? triggerAt(text, caret) : null),
+    [focused, caret, text, dismissedText],
+  );
+  const items = useSuggestions(space, conversation, trigger);
+  const keys = items.map(suggestionKey);
+  const active = activeKey !== null && keys.includes(activeKey) ? activeKey : (keys[0] ?? null);
+
+  // Wer per Tastatur hierher gewechselt ist, schreibt hier weiter. Gemeint ist das Feld der Konversation, nicht das eines Threads.
+  useEffect(() => {
+    if (threadRootId !== null) {
+      return;
+    }
+    return registerComposer(conversationId, () => {
+      const input = inputRef.current;
+      input?.focus();
+      return input !== null && document.activeElement === input;
+    });
+  }, [conversationId, threadRootId]);
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (input !== null && pendingCaret.current !== null) {
+      input.setSelectionRange(pendingCaret.current, pendingCaret.current);
+      pendingCaret.current = null;
+    }
+  });
+
+  const replace = (range: Pick<Trigger, "start" | "end">, inserted: string, pick: Draft["picks"][number] | null) => {
+    const insertion = insertAt(text, range, inserted);
+    pendingCaret.current = insertion.caret;
+    setCaret(insertion.caret);
+    store({ text: insertion.text, picks: pick === null ? picks : withPick(picks, pick) });
+    inputRef.current?.focus();
+  };
+
+  const pick = (suggestion: Suggestion) => {
+    if (trigger !== null) {
+      const insert = insertOf(suggestion);
+      replace(trigger, insert.text, insert.pick);
+    }
   };
 
   const submit = () => {
-    if (canSend) {
-      send(storedText(text));
-      change("");
+    if (!canSend) {
+      return;
     }
+    const submission = submissionOf(body);
+    if (submission.kind === "command") {
+      // Der Text bleibt stehen, bis der Server den Command angenommen hat.
+      command.run(submission.text);
+      return;
+    }
+    const used = usedPicks(text, picks);
+    command.clear();
+    send(submission.body, {
+      mentions: used.filter((entry) => entry.kind === "member"),
+      mentionsAll: splitMentions(submission.body).some((part) => part.kind === "all"),
+    });
+    store({ text: "", picks: [] });
   };
+
+  const open = trigger !== null && items.length > 0;
 
   return {
     inputRef,
     text,
-    change,
+    change: (next, at) => {
+      setCaret(at);
+      // Von der Auswahl bleibt, was noch im Text steht.
+      store({ text: next, picks: usedPicks(next, picks) });
+    },
+    moveCaret: setCaret,
+    setFocused,
     submit,
     onKeyDown: (event) => {
+      if (open) {
+        const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : null;
+        if (step !== null) {
+          event.preventDefault();
+          setActiveKey(steppedKey(keys, active, step));
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setDismissedText(text);
+          return;
+        }
+        const enter = isSubmitKey(event.nativeEvent);
+        if ((event.key === "Tab" && !event.shiftKey) || enter) {
+          const chosen = items.find((entry) => suggestionKey(entry) === active);
+          // Ein Command, der schon ganz dasteht, läuft mit Enter, statt noch einmal eingesetzt zu werden.
+          const typed = chosen?.kind === "command" && trigger?.query === chosen.name;
+          if (chosen !== undefined && !(enter && typed)) {
+            event.preventDefault();
+            pick(chosen);
+            return;
+          }
+        }
+      }
       if (isSubmitKey(event.nativeEvent)) {
         event.preventDefault();
         submit();
       }
     },
+    insertEmoji: (emoji) => {
+      const input = inputRef.current;
+      const at = input?.selectionStart ?? text.length;
+      replace({ start: at, end: input?.selectionEnd ?? at }, emoji, null);
+    },
     canSend,
-    remaining: remainingNearLimit(text),
+    broadcast,
+    remaining: remainingNearLimit(body),
+    suggestions:
+      open && trigger !== null
+        ? {
+            kind: trigger.kind,
+            items,
+            activeKey: active,
+            setActiveKey,
+            pick,
+            dismiss: () => setDismissedText(text),
+          }
+        : null,
+    command: {
+      running: command.running,
+      error: command.error,
+      reply: command.reply,
+      dismissReply: command.clear,
+    },
   };
 }

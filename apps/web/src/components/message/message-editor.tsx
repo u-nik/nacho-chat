@@ -5,31 +5,40 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { bodyProblem, isSubmitKey, remainingNearLimit } from "@/lib/composer";
-import { storedText } from "@/lib/text";
 import { useMessages } from "@/messages";
 
 interface MessageEditorProps {
   // Was im Feld steht. Der Entwurf gehört dem Verlauf: Rollt die Zeile aus dem sichtbaren Ausschnitt und kommt wieder, steht er noch da.
   text: string;
+  // Derselbe Text, wie der Server ihn speichern würde (Kennungen statt Namen): Daran misst sich die Länge, und er geht hinaus.
+  body: string;
   saving: boolean;
   error: unknown;
   // Ob das Feld den Fokus nehmen soll: einmal, wenn die Bearbeitung beginnt, nicht wenn die Zeile nur wieder ins Bild rollt.
   takeFocus: () => boolean;
   onChange: (text: string) => void;
-  // `body` ist der Text, wie der Server ihn speichern würde.
   onSave: (body: string) => void;
   onCancel: () => void;
 }
 
 // Bearbeiten an Ort und Stelle: Enter speichert, Escape bricht ab. Solange gespeichert wird, bleibt das Feld stehen, wie es ist.
-export function MessageEditor({ text, saving, error, takeFocus, onChange, onSave, onCancel }: MessageEditorProps) {
+export function MessageEditor({
+  text,
+  body,
+  saving,
+  error,
+  takeFocus,
+  onChange,
+  onSave,
+  onCancel,
+}: MessageEditorProps) {
   const messages = useMessages();
   const texts = messages.message;
   const id = useId();
   const hintId = `${id}-hint`;
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const remaining = remainingNearLimit(text);
-  const canSave = bodyProblem(text) === null && !saving;
+  const remaining = remainingNearLimit(body);
+  const canSave = bodyProblem(body) === null && !saving;
   useAutosize(inputRef);
 
   // Die Schreibmarke steht am Ende des Textes, wo weitergeschrieben wird.
@@ -46,7 +55,7 @@ export function MessageEditor({ text, saving, error, takeFocus, onChange, onSave
 
   const save = () => {
     if (canSave) {
-      onSave(storedText(text));
+      onSave(body);
     }
   };
 

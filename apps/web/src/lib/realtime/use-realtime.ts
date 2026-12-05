@@ -65,6 +65,10 @@ export function useRealtime(): void {
           const { message } = event;
           useTypingStore.getState().sent(message.conversationId, message.threadRootId, message.author.id);
         }
+        if (event.type === "conversations.changed" || event.type === "memberships.changed") {
+          // Der Server hat vor diesem Event neu sortiert, was die Verbindung hört.
+          signals.regrouped();
+        }
         if (event.type === "hello") {
           setServerBuild(event.build);
           // Erst ab dem ersten Gruß hört der Tab Events; was zwischen dem Start und ihm geschah, holt der Start einmal nach. Spätere Grüße folgen einem Abriss (onReconnected).

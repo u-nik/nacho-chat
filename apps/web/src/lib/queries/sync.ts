@@ -11,10 +11,10 @@ import {
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
-import { type History, newerMessage, placeMessage } from "@/lib/messages";
+import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { withOwnChange } from "@/lib/reactions";
-import type { Conversation, ConversationList, Message, ReactionChange } from "@/types";
+import type { Conversation, ConversationList, Message, ReactionChange, Thread } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { messageQueries } from "./messages";
@@ -159,6 +159,56 @@ function applyRoot(queryClient: QueryClient, spaceId: string, message: Message):
     );
     reloadAfterFetch(queryClient, listKey);
   }
+}
+
+// Der Thread aus der Antwort einer eigenen Aktion (folgen, lesen). Was aus ihm folgt, lädt neu: die Ansicht „Threads“ und der Zähler des Space.
+export function adoptThread(queryClient: QueryClient, spaceId: string, thread: Thread): void {
+  const detailKey = threadQueries.detail(spaceId, thread.root.conversationId, thread.root.id).queryKey;
+  queryClient.setQueryData(detailKey, (current) =>
+    current === undefined ? thread : { ...thread, root: newerMessage(current.root, thread.root) },
+  );
+  reloadAfterFetch(queryClient, detailKey);
+  void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  reloadUnread(queryClient);
+}
+
+// Die Person folgt dem Thread nicht mehr; die Antwort darauf trägt nichts.
+export function dropThreadFollow(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  rootId: string,
+): void {
+  const thread = queryClient.getQueryData(threadQueries.detail(spaceId, conversationId, rootId).queryKey);
+  if (thread !== undefined) {
+    adoptThread(queryClient, spaceId, { ...thread, following: false, unreadCount: 0 });
+  }
+}
+
+// Die Nachricht, wie der Cache sie gerade kennt: als Antwort ihres Threads, im Verlauf ihrer Konversation oder als Ausgangsnachricht eines geöffneten Threads.
+export function cachedMessage(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  messageId: string,
+  threadRootId: string | null,
+): Message | null {
+  const reply =
+    threadRootId === null
+      ? null
+      : findMessage(
+          queryClient.getQueryData<History>(threadQueries.replies(spaceId, conversationId, threadRootId).queryKey),
+          messageId,
+        );
+  return (
+    reply ??
+    findMessage(
+      queryClient.getQueryData<History>(messageQueries.history(spaceId, conversationId).queryKey),
+      messageId,
+    ) ??
+    queryClient.getQueryData(threadQueries.detail(spaceId, conversationId, messageId).queryKey)?.root ??
+    null
+  );
 }
 
 // Eine neue (`created`), bearbeitete oder gelöschte Nachricht, auch eine, an der sich Reactions oder der Thread geändert haben. `change` nennt bei einer Reaction, wer sie gesetzt oder entfernt hat.

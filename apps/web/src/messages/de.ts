@@ -1,8 +1,11 @@
+import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { LoginFailedReason } from "@/lib/auth";
 import type { ChannelField, ChannelLock } from "@/lib/channels";
+import type { EmojiGroup } from "@/lib/emoji";
+import type { Trigger } from "@/lib/mentions";
 import type { ConnectionStatus } from "@/lib/realtime/store";
-import type { ConversationKind, LocaleSetting, MemberStatus, Role } from "@/types";
+import type { ConversationKind, LocaleSetting, MemberStatus, PresenceStatus, Role } from "@/types";
 
 const plural = new Intl.PluralRules("de");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tage`);
@@ -10,7 +13,10 @@ const days = (count: number) => (plural.select(count) === "one" ? `${count} Tag`
 const afterDays = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tagen`);
 const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Nachricht` : `${count} ungelesene Nachrichten`;
+const mentions = (count: number) => (plural.select(count) === "one" ? `${count} Erwähnung` : `${count} Erwähnungen`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
+const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
+const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 
 // Warum sich ein Feld im Formular eines Channels nicht bedienen lässt.
 function channelLock(field: ChannelField, lock: ChannelLock): string {
@@ -168,6 +174,8 @@ export const de = {
     invitationsFailed: "Offene Einladungen konnten nicht geladen werden.",
     spacesFailed: "Deine Spaces konnten nicht geladen werden.",
     spaceWithUnread: (name: string, count: number) => `${name}, ${unread(count)}`,
+    spaceWithMentions: (name: string, count: number, mentioned: number) =>
+      `${name}, ${unread(count)}, ${mentions(mentioned)}`,
   },
   accountMenu: {
     signedInAs: "Angemeldet als",
@@ -244,10 +252,12 @@ export const de = {
     noChannels: "Du gehörst noch keinem Channel an.",
     noDirects: "Noch keine Direktnachrichten.",
     unread,
+    mentions,
     failed: "Deine Unterhaltungen konnten nicht geladen werden.",
     createChannel: "Channel anlegen",
     browseChannels: "Channels durchstöbern",
     newDirect: "Neue Direktnachricht",
+    resize: "Breite der Seitenleiste",
   },
   conversation: {
     channelTitle: (name: string) => `#${name}`,
@@ -464,6 +474,66 @@ export const de = {
     retry: "Erneut versuchen",
     discard: "Verwerfen",
     newTab: "(öffnet in einem neuen Tab)",
+    unknownChannel: "unbekannter Channel",
+  },
+  emoji: {
+    title: "Emoji auswählen",
+    search: "Emoji suchen",
+    none: "Kein Emoji gefunden.",
+    loading: "Emoji werden geladen …",
+    groups: {
+      0: "Smileys und Emotionen",
+      1: "Menschen und Körper",
+      3: "Tiere und Natur",
+      4: "Essen und Trinken",
+      5: "Reisen und Orte",
+      6: "Aktivitäten",
+      7: "Gegenstände",
+      8: "Symbole",
+      9: "Flaggen",
+    } satisfies Record<EmojiGroup, string>,
+  },
+  reactions: {
+    label: "Reaktionen",
+    add: "Reagieren",
+    // Die Beschriftung eines Emoji unter einer Nachricht: Der Zustand „gedrückt“ sagt, ob man selbst so reagiert hat.
+    toggle: (emoji: string, count: number) => `${emoji}, ${reactions(count)}`,
+    show: "Reaktionen anzeigen",
+    title: "Reaktionen",
+    description: "Wer wie auf die Nachricht reagiert hat.",
+    empty: "Auf diese Nachricht hat niemand reagiert.",
+    addFailed: "Die Reaktion wurde nicht gespeichert",
+    removeFailed: "Die Reaktion wurde nicht entfernt",
+    limit: "Mehr verschiedene Emoji nimmt eine Nachricht nicht auf.",
+  },
+  thread: {
+    reply: "Im Thread antworten",
+    replies,
+    lastReply: (when: string) => `Letzte Antwort ${when}`,
+    title: "Thread",
+    label: (name: string) => `Thread in ${name}`,
+    close: "Thread schließen",
+    follow: "Folgen",
+    following: "Du folgst",
+    followHint: "Wer folgt, sieht neue Antworten unter „Threads“.",
+    followFailed: "Das Folgen wurde nicht geändert",
+    loadOlder: "Ältere Antworten laden",
+    loadFailed: "Die Antworten konnten nicht weiter geladen werden.",
+    none: "Noch keine Antworten.",
+    composer: "Antwort im Thread",
+    resize: "Breite der Thread-Spalte",
+  },
+  threads: {
+    title: "Threads",
+    description: "Die Threads, denen du folgst; der mit der jüngsten Antwort steht oben.",
+    empty: {
+      title: "Du folgst noch keinem Thread",
+      text: "Wer in einem Thread antwortet oder ihm folgt, findet ihn hier wieder.",
+    },
+    unread: (count: number) => (plural.select(count) === "one" ? `${count} neue Antwort` : `${count} neue Antworten`),
+    unreadTotal: (count: number) =>
+      plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`,
+    failed: "Die Threads konnten nicht geladen werden.",
   },
   composer: {
     label: (name: string) => `Nachricht an ${name}`,
@@ -471,6 +541,89 @@ export const de = {
     send: "Senden",
     remaining: (count: number) => `Noch ${count} Zeichen`,
     tooLong: (count: number) => `${count} Zeichen zu viel`,
+    emoji: "Emoji einfügen",
+    suggestions: {
+      label: {
+        member: "Mitglieder zum Erwähnen",
+        channel: "Channels zum Verweisen",
+        emoji: "Emoji",
+        command: "Commands",
+      } satisfies Record<Trigger["kind"], string>,
+      broadcast: {
+        channel: "Alle in dieser Konversation",
+        here: "Alle, die gerade da sind",
+      },
+    },
+    command: {
+      onlyYou: "Nur du siehst das.",
+      dismiss: "Antwort ausblenden",
+      failed: "Der Command wurde nicht ausgeführt.",
+    },
+    typing: {
+      one: (name: string) => `${name} tippt …`,
+      two: (first: string, second: string) => `${first} und ${second} tippen …`,
+      three: (first: string, second: string, third: string) => `${first}, ${second} und ${third} tippen …`,
+      several: "Mehrere Personen tippen …",
+    },
+  },
+  presence: {
+    status: {
+      online: "Online",
+      away: "Abwesend",
+      offline: "Offline",
+    } satisfies Record<PresenceStatus, string>,
+    own: {
+      label: (status: string) => `Dein Status in diesem Space: ${status}`,
+      title: "Dein Status in diesem Space",
+      active: "Anwesend",
+      activeHint: "Online, solange du hier etwas tust",
+      away: "Abwesend",
+      awayHint: "Bis du es zurücknimmst",
+      failed: "Der Status wurde nicht geändert",
+    },
+  },
+  hotkeys: {
+    title: "Tastenkürzel",
+    description: "Jedes Kürzel lässt sich neu belegen. Die Belegung gilt an diesem Gerät.",
+    open: "Tastenkürzel",
+    groups: {
+      navigation: "Navigation",
+      help: "Hilfe",
+    } satisfies Record<HotkeyGroup, string>,
+    names: {
+      "switcher.open": "Schnellwechsler öffnen",
+      "conversation.previous": "Vorige Konversation",
+      "conversation.next": "Nächste Konversation",
+      "conversation.previousUnread": "Vorige ungelesene Konversation",
+      "conversation.nextUnread": "Nächste ungelesene Konversation",
+      "threads.open": "Threads öffnen",
+      "shortcuts.show": "Tastenkürzel anzeigen",
+    } satisfies Record<HotkeyId, string>,
+    unbound: "Nicht belegt",
+    custom: "Eigene Belegung",
+    change: "Ändern",
+    changeFor: (name: string) => `Kürzel für „${name}“ ändern`,
+    reset: "Zurücksetzen",
+    resetFor: (name: string) => `Kürzel für „${name}“ zurücksetzen`,
+    cancel: "Abbrechen",
+    recording: "Drücke die neue Tastenkombination. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
+    conflict: (name: string) => `Schon belegt: ${name}`,
+    rejected: "Diese Tastenkombination lässt sich nicht verwenden.",
+  },
+  switcher: {
+    title: "Schnellwechsler",
+    description: "Zu einer Konversation, einer Person oder einem anderen Space wechseln.",
+    open: "Wechseln zu …",
+    placeholder: "Channel, Person oder Space suchen",
+    empty: "Nichts gefunden",
+    groups: {
+      conversations: "Konversationen",
+      people: "Personen",
+      channels: "Weitere Channels",
+      spaces: "Spaces",
+    },
+    unread: (count: number) => `${count} ungelesen`,
+    directFailed: "Die Direktnachricht wurde nicht geöffnet",
   },
   roles: {
     owner: "Owner",
@@ -609,6 +762,10 @@ export const de = {
       membersMayCreateChannels: {
         label: "Mitglieder dürfen Channels anlegen",
         hint: "Sonst legen nur Owner und Admins Channels an.",
+      },
+      membersMayMentionChannel: {
+        label: "Mitglieder dürfen @channel und @here verwenden",
+        hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel. In Direktnachrichten darf es jede Person.",
       },
     },
     saved: "Einstellungen gespeichert",

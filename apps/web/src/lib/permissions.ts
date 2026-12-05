@@ -17,6 +17,15 @@ export function canInvite(role: Role, settings: { membersMayInvite: boolean }): 
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
 }
 
+// `@channel` und `@here`: Owner und Admins immer, Mitglieder nur mit der Einstellung des Space; in einer Direktnachricht jede Person, die ihr angehört.
+export function canMentionChannel(
+  role: Role,
+  settings: { membersMayMentionChannel: boolean },
+  kind: components["schemas"]["ConversationKind"],
+): boolean {
+  return kind === "dm" || role === "owner" || role === "admin" || settings.membersMayMentionChannel;
+}
+
 // Rolle vergeben, deaktivieren, entfernen: Owner bei allen, Admins nie bei einem Owner.
 export function canManageMember(actor: Role, target: Role): boolean {
   return actor === "owner" || (actor === "admin" && target !== "owner");

@@ -2,7 +2,7 @@ import { SETTING_SWITCHES } from "../constants/space.ts";
 import type { Schema, Space, SpaceSettingsDraft } from "../types/index.ts";
 import { trimSpace } from "./text.ts";
 
-// Die Felder des Formulars „Einstellungen“: Name, Icon und die gezeigten Schalter nebeneinander.
+// Die Felder des Formulars „Einstellungen“: Name, Icon und die Schalter nebeneinander.
 export function settingsDraft(space: Space): SpaceSettingsDraft {
   return {
     name: space.name,
@@ -10,6 +10,7 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     membersMayInvite: space.settings.membersMayInvite,
     invitationLinksEnabled: space.settings.invitationLinksEnabled,
     membersMayCreateChannels: space.settings.membersMayCreateChannels,
+    membersMayMentionChannel: space.settings.membersMayMentionChannel,
   };
 }
 

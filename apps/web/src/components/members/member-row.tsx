@@ -6,6 +6,7 @@ import { hasMemberActions, memberActions } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import { MemberMenu } from "./member-menu";
+import { MemberPresence } from "./member-presence";
 import { RoleBadge } from "./role-badge";
 import type { MemberActionHandlers } from "./use-member-actions";
 
@@ -38,6 +39,7 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
             {name}
           </span>
           {self && <Badge variant="accent">{texts.you}</Badge>}
+          {member.status === "active" && <MemberPresence spaceId={space.id} memberId={member.id} />}
         </p>
         {/* Für Mitglieder ohne Admin-Rolle ist die Adresse anderer null: Dann steht hier nichts, auch kein „unbekannt“. */}
         {member.email != null && (

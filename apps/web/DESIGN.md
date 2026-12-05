@@ -3,10 +3,11 @@
 Die Style Reference für alles unter `apps/web/`. Die Werte selbst stehen in `src/globals.css`; diese Datei erklärt,
 wofür sie da sind. `npm run lint` prüft die mechanisch prüfbaren Regeln mit `scripts/check-design.mjs`.
 
-Der Stand ist der von Meilenstein M2: das Grundgerüst aus Space-Leiste, Seitenleiste und Inhalt, dazu Formulare,
+Der Stand ist der von Meilenstein M3: das Grundgerüst aus Space-Leiste, Seitenleiste und Inhalt, dazu Formulare,
 Listen, Dialoge, Menüs und Toasts für Spaces, Mitglieder, Einladungen und das Profil sowie die Ansichten des Chats mit
-Verlauf, Eingabefeld, Channels und Direktnachrichten. Neue Tokens und Rollen kommen zuerst hierher und in
-`globals.css`, dann in die Komponenten.
+Verlauf, Eingabefeld, Channels und Direktnachrichten, der Thread-Spalte, Reactions, Erwähnungen, Auswahllisten,
+Schnellwechsler und Kürzel-Dialog. Neue Tokens und Rollen kommen zuerst hierher und in `globals.css`, dann in die
+Komponenten.
 
 ## Farben
 
@@ -57,6 +58,18 @@ stehen ausschließlich in `globals.css`, Palettenfarben von Tailwind (`bg-gray-1
 - Hinweise und Marken zu einem Zustand liegen auf einer getönten Fläche: `bg-warning/10` oder `bg-danger/10` mit
   Rahmen in derselben Farbe. Der Text darauf bleibt `foreground` oder `muted`; die Statusfarbe tragen nur Rahmen und
   Icon. Andere Deckkraftstufen gibt es nicht.
+- Ob ein Mitglied da ist, zeigt `PresenceIcon` mit Form und Farbe zugleich: ein gefüllter Kreis in `success` für
+  online, ein Mond in `warning` für abwesend, ein leerer Kreis in `muted` für offline, dazu der Status als Text für
+  Screenreader und als Tooltip.
+- Eine Erwähnung im Text ist eine Marke mit Rahmen auf `surface-raised`; die eigene (auch `@channel` und `@here`)
+  liegt wie jeder Hinweis auf `bg-warning/10` mit Rahmen in `warning`. Wen sie meint, sagt ihr Text; die Tönung
+  lässt sie nur schneller finden. Der Zähler für Erwähnungen an einem Channel trägt ein `@` vor der Zahl.
+- Codeblöcke liegen auf `surface-raised`. Ihre Syntaxfarben sind eigene Tokens (`--code-token-keyword`, `-string`,
+  `-string-expression`, `-constant`, `-function`; Kommentare und Satzzeichen in `muted`, alles Übrige in
+  `foreground`) und stehen wie alle Farben nur in `globals.css`, je Schema ein Wert. Jede erreicht auf
+  `surface-raised` mindestens 4,5:1 (hell 5,8:1 bis 6,6:1, dunkel 7,7:1 bis 8,5:1); `contrast.test.mjs` rechnet auch
+  sie nach. Die Hervorhebung setzt nur Farbe, weder Fett noch Kursiv, und trägt keine Information, die der Text nicht
+  hat.
 - Die Login-Seiten liefert Keycloak aus. Ihr Theme (`../keycloak/themes/nacho/`) wiederholt die Farben von
   `background`, `surface`, `foreground`, `border`, `accent` und `focus` als feste Werte; ändert sich hier eines
   davon, zieht das Theme nach. Die Eingabefelder dort behalten den Rahmen von PatternFly; `control` gilt nur im
@@ -109,10 +122,18 @@ Zwischenwerte (`p-5`, `gap-7`) und freie Werte (`p-[18px]`) gibt es nicht.
 | 48 px (`h-12`, `size-12`) | Die große Variante eines Buttons; großes Icon eines Space                 |
 | 16 px (`size-4`)          | Icons in Text, Buttons und Menüs                                          |
 
-Das Grundgerüst hat feste Maße: Die Space-Leiste ist 64 px breit (`w-16`), die Seitenleiste eines Space 256 px
-(`w-64`), die Kopfzeile von Seitenleiste und Inhalt mindestens 64 px hoch (`min-h-16`). Inhalt steht in einer Spalte
+Das Grundgerüst hat feste Maße: Die Space-Leiste ist 64 px breit (`w-16`), die Kopfzeile von Seitenleiste und
+Inhalt mindestens 64 px hoch (`min-h-16`). Die Seitenleiste eines Space ist 256 px breit und lässt sich zwischen 208
+und 416 px ziehen; die Thread-Spalte beginnt mit 400 px und reicht von 320 px bis 60 % der Fläche neben der
+Seitenleiste. Der Griff zwischen zwei Spalten ist eine Linie in `border` mit einer 8 px breiten Fläche zum Greifen;
+beim Überfahren und Ziehen nimmt sie `control` an. Die Konversation behält neben einem Thread mindestens 30 %. Inhalt steht in einer Spalte
 von höchstens `max-w-3xl`, eine Karte oder ein Dialog in `max-w-md`. Unter dem Breakpoint `md` steht die Seitenleiste
-über dem Inhalt statt daneben, ihre Navigation liegt dann in einer Zeile.
+über dem Inhalt statt daneben, ihre Navigation liegt dann in einer Zeile, und ein offener Thread ersetzt die
+Konversation. Der Schnellwechsler ist ein Dialog in `max-w-lg` im oberen Drittel des Fensters.
+
+Die Aktionen einer Nachricht (reagieren, antworten, Menü) stehen mit der Maus erst beim Überfahren oder mit dem
+Fokus da, am oberen Rand ihrer Zeile und halb über ihm, damit sie keinen Text verdecken; unsichtbar nehmen sie keinen
+Klick an. Ohne Maus (`pointer-fine` trifft nicht zu) stehen sie immer neben dem Text.
 
 ## Radien und Schatten
 

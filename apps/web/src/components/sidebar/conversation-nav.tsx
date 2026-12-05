@@ -13,6 +13,7 @@ import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationLink } from "./conversation-link";
 import { SIDEBAR_LINK } from "./sidebar-link";
+import { useConversationHotkeys } from "./use-conversation-hotkeys";
 
 interface SectionProps {
   space: Space;
@@ -62,6 +63,7 @@ export function ConversationNav({ space }: { space: Space }) {
   const { data } = useSuspenseQuery(conversationQueries.list(space.id));
   const nameOf = useConversationName(space);
   const sections = conversationSections(data.items, nameOf, locale);
+  useConversationHotkeys(space, [...sections.channels, ...sections.directs]);
   const [dialog, setDialog] = useState<"channel" | "direct" | null>(null);
   const close = (open: boolean) => {
     if (!open) {

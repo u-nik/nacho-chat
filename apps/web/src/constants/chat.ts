@@ -51,5 +51,15 @@ export const ACTIVITY_SIGNAL_INTERVAL_MS = 60 * 1000;
 export const PRESENCE_WATCH_DELAY_MS = 100;
 export const PRESENCE_WATCH_INTERVAL_MS = 60 * 1000;
 
+// So viele Treffer zeigt die Suche der Emoji-Auswahl, so viele die Auswahlliste im Eingabefeld.
+// So viel vom Text einer Ausgangsnachricht steht in der Ansicht „Threads“.
+export const THREAD_SUMMARY_LENGTH = 200;
+export const EMOJI_SEARCH_RESULTS = 64;
+export const EMOJI_SUGGESTIONS = 8;
+// So viele Einträge zeigt eine Auswahlliste des Eingabefelds höchstens; wer mehr braucht, tippt weiter.
+export const SUGGESTIONS_MAX = 8;
+// So viele Ziele zeigt der Schnellwechsler je Gruppe.
+export const SWITCHER_GROUP_MAX = 6;
+
 // Über diese Frist verteilt laden die Browser eines Space nach, was alle im selben Augenblick hören: dass sich seine Mitglieder geändert haben oder einer seiner öffentlichen Channels.
 export const SPACE_RELOAD_SPREAD_MS = 1000;

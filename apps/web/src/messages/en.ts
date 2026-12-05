@@ -6,7 +6,10 @@ const days = (count: number) => (plural.select(count) === "one" ? `${count} day`
 const times = (count: number) => (plural.select(count) === "one" ? `${count} time` : `${count} times`);
 const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} unread message` : `${count} unread messages`;
+const mentions = (count: number) => (plural.select(count) === "one" ? `${count} mention` : `${count} mentions`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} member` : `${count} members`);
+const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
+const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
 
 function channelLock(field: ChannelField, lock: ChannelLock): string {
   switch (lock) {
@@ -161,6 +164,7 @@ export const en: Messages = {
     invitationsFailed: "Open invitations could not be loaded.",
     spacesFailed: "Your spaces could not be loaded.",
     spaceWithUnread: (name, count) => `${name}, ${unread(count)}`,
+    spaceWithMentions: (name, count, mentioned) => `${name}, ${unread(count)}, ${mentions(mentioned)}`,
   },
   accountMenu: {
     signedInAs: "Signed in as",
@@ -237,10 +241,12 @@ export const en: Messages = {
     noChannels: "You are not in any channel yet.",
     noDirects: "No direct messages yet.",
     unread,
+    mentions,
     failed: "Your conversations could not be loaded.",
     createChannel: "Create channel",
     browseChannels: "Browse channels",
     newDirect: "New direct message",
+    resize: "Width of the sidebar",
   },
   conversation: {
     channelTitle: (name) => `#${name}`,
@@ -455,6 +461,65 @@ export const en: Messages = {
     retry: "Try again",
     discard: "Discard",
     newTab: "(opens in a new tab)",
+    unknownChannel: "unknown channel",
+  },
+  emoji: {
+    title: "Pick an emoji",
+    search: "Search emoji",
+    none: "No emoji found.",
+    loading: "Loading emoji …",
+    groups: {
+      0: "Smileys and emotion",
+      1: "People and body",
+      3: "Animals and nature",
+      4: "Food and drink",
+      5: "Travel and places",
+      6: "Activities",
+      7: "Objects",
+      8: "Symbols",
+      9: "Flags",
+    },
+  },
+  reactions: {
+    label: "Reactions",
+    add: "React",
+    toggle: (emoji, count) => `${emoji}, ${reactions(count)}`,
+    show: "Show reactions",
+    title: "Reactions",
+    description: "Who reacted to the message and how.",
+    empty: "Nobody has reacted to this message.",
+    addFailed: "The reaction was not saved",
+    removeFailed: "The reaction was not removed",
+    limit: "A message does not take more different emoji.",
+  },
+  thread: {
+    reply: "Reply in thread",
+    replies,
+    lastReply: (when) => `Last reply ${when}`,
+    title: "Thread",
+    label: (name) => `Thread in ${name}`,
+    close: "Close thread",
+    follow: "Follow",
+    following: "Following",
+    followHint: "Whoever follows sees new replies under “Threads”.",
+    followFailed: "Following was not changed",
+    loadOlder: "Load older replies",
+    loadFailed: "The replies could not be loaded any further.",
+    none: "No replies yet.",
+    composer: "Reply in thread",
+    resize: "Width of the thread column",
+  },
+  threads: {
+    title: "Threads",
+    description: "The threads you follow; the one with the latest reply comes first.",
+    empty: {
+      title: "You are not following any thread yet",
+      text: "Whoever replies in a thread or follows it finds it here again.",
+    },
+    unread: (count) => (plural.select(count) === "one" ? `${count} new reply` : `${count} new replies`),
+    unreadTotal: (count) =>
+      plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`,
+    failed: "The threads could not be loaded.",
   },
   composer: {
     label: (name) => `Message to ${name}`,
@@ -463,6 +528,89 @@ export const en: Messages = {
     remaining: (count) => (plural.select(count) === "one" ? `${count} character left` : `${count} characters left`),
     tooLong: (count) =>
       plural.select(count) === "one" ? `${count} character too many` : `${count} characters too many`,
+    emoji: "Insert emoji",
+    suggestions: {
+      label: {
+        member: "Members to mention",
+        channel: "Channels to refer to",
+        emoji: "Emoji",
+        command: "Commands",
+      },
+      broadcast: {
+        channel: "Everyone in this conversation",
+        here: "Everyone who is here right now",
+      },
+    },
+    command: {
+      onlyYou: "Only you can see this.",
+      dismiss: "Hide reply",
+      failed: "The command was not run.",
+    },
+    typing: {
+      one: (name) => `${name} is typing …`,
+      two: (first, second) => `${first} and ${second} are typing …`,
+      three: (first, second, third) => `${first}, ${second} and ${third} are typing …`,
+      several: "Several people are typing …",
+    },
+  },
+  presence: {
+    status: {
+      online: "Online",
+      away: "Away",
+      offline: "Offline",
+    },
+    own: {
+      label: (status) => `Your status in this space: ${status}`,
+      title: "Your status in this space",
+      active: "Active",
+      activeHint: "Online for as long as you are doing something here",
+      away: "Away",
+      awayHint: "Until you take it back",
+      failed: "The status was not changed",
+    },
+  },
+  hotkeys: {
+    title: "Keyboard shortcuts",
+    description: "Every shortcut can be reassigned. Your assignments apply on this device.",
+    open: "Keyboard shortcuts",
+    groups: {
+      navigation: "Navigation",
+      help: "Help",
+    },
+    names: {
+      "switcher.open": "Open the quick switcher",
+      "conversation.previous": "Previous conversation",
+      "conversation.next": "Next conversation",
+      "conversation.previousUnread": "Previous unread conversation",
+      "conversation.nextUnread": "Next unread conversation",
+      "threads.open": "Open threads",
+      "shortcuts.show": "Show keyboard shortcuts",
+    },
+    unbound: "Not assigned",
+    custom: "Your assignment",
+    change: "Change",
+    changeFor: (name) => `Change the shortcut for “${name}”`,
+    reset: "Reset",
+    resetFor: (name) => `Reset the shortcut for “${name}”`,
+    cancel: "Cancel",
+    recording: "Press the new key combination. Escape cancels, Backspace removes the shortcut.",
+    conflict: (name) => `Already in use: ${name}`,
+    rejected: "This key combination cannot be used.",
+  },
+  switcher: {
+    title: "Quick switcher",
+    description: "Switch to a conversation, a person or another space.",
+    open: "Jump to …",
+    placeholder: "Search for a channel, person or space",
+    empty: "Nothing found",
+    groups: {
+      conversations: "Conversations",
+      people: "People",
+      channels: "More channels",
+      spaces: "Spaces",
+    },
+    unread: (count) => `${count} unread`,
+    directFailed: "The direct message was not opened",
   },
   roles: {
     owner: "Owner",
@@ -600,6 +748,10 @@ export const en: Messages = {
       membersMayCreateChannels: {
         label: "Members may create channels",
         hint: "Otherwise only owners and admins create channels.",
+      },
+      membersMayMentionChannel: {
+        label: "Members may use @channel and @here",
+        hint: "Otherwise only owners and admins mention a whole channel. In direct messages everybody may.",
       },
     },
     saved: "Settings saved",

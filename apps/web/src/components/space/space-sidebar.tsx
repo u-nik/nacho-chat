@@ -3,10 +3,13 @@ import { MailPlus, Settings, TriangleAlert, Users } from "lucide-react";
 import { Area } from "@/components/layout/area";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
 import { SIDEBAR_LINK } from "@/components/sidebar/sidebar-link";
+import { SwitcherButton } from "@/components/sidebar/switcher-button";
+import { ThreadsLink } from "@/components/sidebar/threads-link";
 import { Button } from "@/components/ui/button";
 import { canEditSpaceSettings, canInvite } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
+import { OwnStatus } from "./own-status";
 import { SpaceIcon } from "./space-icon";
 
 // Die Seitenleiste des aktiven Space: sein Name, die eigenen Konversationen und die Navigation, soweit die eigene Rolle sie erlaubt.
@@ -16,7 +19,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
   const role = space.membership.role;
   return (
     <aside
-      className="flex shrink-0 flex-col border-b border-border bg-background md:w-64 md:border-r md:border-b-0"
+      className="flex shrink-0 flex-col border-b border-border bg-background md:min-h-0 md:flex-1 md:border-b-0"
       data-testid="space-sidebar"
       data-role={role}
     >
@@ -28,8 +31,13 @@ export function SpaceSidebar({ space }: { space: Space }) {
           </p>
           <p className="truncate text-caption text-muted">{messages.roles[role]}</p>
         </div>
+        <OwnStatus space={space} />
       </header>
       <nav aria-label={space.name} className="flex min-h-0 flex-col gap-4 overflow-auto px-3 pb-3 md:flex-1 md:pt-3">
+        <div className="flex flex-col gap-1">
+          <SwitcherButton />
+          <ThreadsLink space={space} />
+        </div>
         {/* Die Liste scheitert für sich: Die Verwaltung darunter bleibt erreichbar. */}
         <Area
           pending={

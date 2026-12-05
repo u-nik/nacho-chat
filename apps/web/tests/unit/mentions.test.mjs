@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  decodeMentions,
+  encodeMentions,
+  insertAt,
+  pickText,
+  splitMentions,
+  submissionOf,
+  triggerAt,
+  usedPicks,
+  withPick,
+} from "../../src/lib/mentions.ts";
+
+const ADA_ID = "11111111-1111-4111-8111-111111111111";
+const ANNA_ID = "22222222-2222-4222-8222-222222222222";
+const DEV_ID = "33333333-3333-4333-8333-333333333333";
+const ADA = { kind: "member", id: ADA_ID, name: "Ada Lovelace" };
+const ANNA = { kind: "member", id: ANNA_ID, name: "Ada" };
+const DEV = { kind: "channel", id: DEV_ID, name: "entwicklung" };
+
+test("ein Text zerfällt in Text und die Kennungen darin", () => {
+  assert.deepEqual(splitMentions(`Hallo <@${ADA_ID}>, siehe <#${DEV_ID}> <@channel><@here>!`), [
+    { kind: "text", text: "Hallo " },
+    { kind: "member", id: ADA_ID },
+    { kind: "text", text: ", siehe " },
+    { kind: "conversation", id: DEV_ID },
+    { kind: "text", text: " " },
+    { kind: "all", scope: "channel" },
+    { kind: "all", scope: "here" },
+    { kind: "text", text: "!" },
+  ]);
+  assert.deepEqual(splitMentions("ohne alles"), [{ kind: "text", text: "ohne alles" }]);
+  assert.deepEqual(splitMentions(""), []);
+});
+
+test("was keine Kennung ist, bleibt Text", () => {
+  for (const text of [
+    "<@alle>",
+    "<@123>",
+    "<#channel>",
+    `<@ ${ADA_ID}>`,
+    "<@AAAAAAAA-1111-4111-8111-111111111111>",
+    "<@channel",
+  ]) {
+    assert.deepEqual(splitMentions(text), [{ kind: "text", text }], text);
+  }
+});
+
+test("aus Namen der Auswahl werden beim Senden Kennungen", () => {
+  assert.equal(
+    encodeMentions("Hallo @Ada Lovelace, siehe #entwicklung.", [ADA, DEV], false),
+    `Hallo <@${ADA_ID}>, siehe <#${DEV_ID}>.`,
+  );
+  assert.equal(encodeMentions("@Ada Lovelace @Ada Lovelace", [ADA], false), `<@${ADA_ID}> <@${ADA_ID}>`);
+});
+
+test("der längere Name gilt vor dem kürzeren, der in ihm steckt", () => {
+  assert.equal(encodeMentions("@Ada Lovelace und @Ada", [ANNA, ADA], false), `<@${ADA_ID}> und <@${ANNA_ID}>`);
+});
+
+test("ein Name gilt nur als ganzes Wort und nicht in einer Adresse", () => {
+  assert.equal(encodeMentions("@Adam", [ANNA], false), "@Adam");
+  assert.equal(encodeMentions("post@Ada", [ANNA], false), "post@Ada");
+  assert.equal(encodeMentions("(@Ada)", [ANNA], false), `(<@${ANNA_ID}>)`);
+  assert.equal(encodeMentions("@Ada's", [ANNA], false), `<@${ANNA_ID}>'s`);
+  assert.equal(encodeMentions("c#entwicklung", [DEV], false), "c#entwicklung");
+});
+
+test("wen niemand ausgewählt hat, der bleibt Text: Namen sind nicht eindeutig", () => {
+  assert.equal(encodeMentions("Hallo @Ada", [], false), "Hallo @Ada");
+  assert.equal(encodeMentions("#entwicklung", [], false), "#entwicklung");
+});
+
+test("@channel und @here werden nur zur Kennung, wo die Person sie verwenden darf", () => {
+  assert.equal(encodeMentions("@channel und @here!", [], true), "<@channel> und <@here>!");
+  assert.equal(encodeMentions("@channel und @here!", [], false), "@channel und @here!");
+  assert.equal(encodeMentions("@channels @hereby x@here", [], true), "@channels @hereby x@here");
+});
+
+test("zum Bearbeiten werden aus Kennungen wieder Namen, und die Auswahl kommt mit", () => {
+  const body = `Hallo <@${ADA_ID}>, siehe <#${DEV_ID}> <@channel> <@${ADA_ID}>`;
+  const decoded = decodeMentions(body, [{ id: ADA_ID, name: "Ada Lovelace" }], (id) =>
+    id === DEV_ID ? "entwicklung" : null,
+  );
+  assert.equal(decoded.text, "Hallo @Ada Lovelace, siehe #entwicklung @channel @Ada Lovelace");
+  assert.deepEqual(decoded.picks, [ADA, DEV]);
+  assert.equal(encodeMentions(decoded.text, decoded.picks, true), body);
+});
+
+test("eine Kennung ohne bekannten Namen bleibt stehen und geht unverändert wieder hinaus", () => {
+  const body = `<@${ADA_ID}> <#${DEV_ID}>`;
+  const decoded = decodeMentions(body, [{ id: ADA_ID, name: "" }], () => null);
+  assert.deepEqual(decoded, { text: body, picks: [] });
+  assert.equal(encodeMentions(decoded.text, decoded.picks, false), body);
+});
+
+test("von der Auswahl bleibt, was noch im Text steht", () => {
+  assert.deepEqual(usedPicks("Hallo @Ada Lovelace", [ADA, DEV]), [ADA]);
+  assert.deepEqual(usedPicks("Hallo @Ada Lovelac", [ADA]), []);
+  assert.deepEqual(usedPicks("#entwicklung", [ADA, DEV]), [DEV]);
+  assert.deepEqual(withPick([ADA], ADA), [ADA]);
+  assert.deepEqual(withPick([ADA], DEV), [ADA, DEV]);
+  assert.equal(pickText(ADA), "@Ada Lovelace");
+  assert.equal(pickText(DEV), "#entwicklung");
+});
+
+function trigger(text) {
+  return triggerAt(text, text.length);
+}
+
+test("@, # und : am Anfang eines Worts öffnen eine Auswahlliste", () => {
+  assert.deepEqual(trigger("Hallo @ad"), { kind: "member", query: "ad", start: 6, end: 9 });
+  assert.deepEqual(trigger("@"), { kind: "member", query: "", start: 0, end: 1 });
+  assert.deepEqual(trigger("siehe #ent"), { kind: "channel", query: "ent", start: 6, end: 10 });
+  assert.deepEqual(trigger("gut :lach"), { kind: "emoji", query: "lach", start: 4, end: 9 });
+  assert.deepEqual(trigger("Zeile\n@ad"), { kind: "member", query: "ad", start: 6, end: 9 });
+});
+
+test("mitten im Wort, nach einem Leerzeichen oder in einer anderen Zeile öffnet sich nichts", () => {
+  for (const text of ["post@ad", "12:30", "@ ad", "# x", "kein Zeichen", "@ada\nweiter", "", "a:b"]) {
+    assert.equal(trigger(text), null, text);
+  }
+});
+
+test("ein Name darf aus zwei Wörtern bestehen; nach einem fertigen Wort endet die Suche", () => {
+  assert.deepEqual(trigger("@Ada Lo")?.query, "Ada Lo");
+  assert.equal(trigger("@Ada "), null, "eben eingesetzt: Die Liste öffnet nicht gleich wieder");
+  assert.equal(trigger("@Ada Lovelace schreibt"), null);
+  assert.equal(trigger("#zwei wörter"), null);
+});
+
+test("ein Emoji sucht erst ab zwei Zeichen und nur nach Wörtern", () => {
+  assert.equal(trigger(":"), null);
+  assert.equal(trigger(":D"), null);
+  assert.equal(trigger("Notiz: a"), null);
+  assert.deepEqual(trigger(":+1")?.query, "+1");
+  assert.equal(trigger(":la)"), null);
+});
+
+test("die Schreibmarke entscheidet, nicht das Ende des Textes", () => {
+  assert.deepEqual(triggerAt("Hallo @ad und mehr", 9), { kind: "member", query: "ad", start: 6, end: 9 });
+  assert.equal(triggerAt("Hallo @ad und mehr", 5), null);
+});
+
+test("ein / als erstes Zeichen öffnet die Commands, bis ein Leerraum folgt", () => {
+  assert.deepEqual(trigger("/"), { kind: "command", query: "", start: 0, end: 1 });
+  assert.deepEqual(trigger("/top"), { kind: "command", query: "top", start: 0, end: 4 });
+  assert.equal(trigger("/topic neu"), null);
+  assert.equal(trigger("//kein Command"), null);
+  assert.equal(trigger(" /top"), null);
+  assert.equal(trigger("a/b"), null);
+  // Hinter dem Command suchen die Argumente wie überall.
+  assert.deepEqual(trigger("/invite @ad")?.kind, "member");
+});
+
+test("die Auswahl ersetzt das Getippte, und dahinter geht es mit einem Leerzeichen weiter", () => {
+  assert.deepEqual(insertAt("Hallo @ad", { start: 6, end: 9 }, "@Ada"), { text: "Hallo @Ada ", caret: 11 });
+  assert.deepEqual(insertAt("Hallo @ad, du", { start: 6, end: 9 }, "@Ada"), { text: "Hallo @Ada , du", caret: 11 });
+  // Steht schon ein Leerzeichen dahinter, kommt kein zweites.
+  assert.deepEqual(insertAt("Hallo @ad du", { start: 6, end: 9 }, "@Ada"), { text: "Hallo @Ada du", caret: 11 });
+  assert.deepEqual(insertAt("/top", { start: 0, end: 4 }, "/topic"), { text: "/topic ", caret: 7 });
+});
+
+test("was mit / beginnt, ist ein Command; // leitet einen Text ein, der mit / beginnt", () => {
+  assert.deepEqual(submissionOf("/topic Neu"), { kind: "command", text: "/topic Neu" });
+  assert.deepEqual(submissionOf("//topic ist kein Command"), { kind: "message", body: "/topic ist kein Command" });
+  assert.deepEqual(submissionOf("a/b"), { kind: "message", body: "a/b" });
+  assert.deepEqual(submissionOf(" /eingerückt"), { kind: "message", body: " /eingerückt" });
+});

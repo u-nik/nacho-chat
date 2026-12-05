@@ -1,9 +1,10 @@
 import { Archive, Ban } from "lucide-react";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { usePageTitle } from "@/components/layout/use-page-title";
+import { MemberPresence } from "@/components/members/member-presence";
 import { Badge } from "@/components/ui/badge";
 import { channelMenu } from "@/lib/channels";
-import { inactiveParticipants, isChannel } from "@/lib/conversations";
+import { directPeer, inactiveParticipants, isChannel } from "@/lib/conversations";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationIcon } from "./conversation-icon";
@@ -24,6 +25,7 @@ export function ConversationHeader({ space, conversation, actions }: Conversatio
   const channel = isChannel(conversation);
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
+  const peer = directPeer(conversation, space.membership.memberId);
   const menu = channelMenu(space.membership, conversation);
   usePageTitle(channel ? texts.channelTitle(name) : name, space.name);
   return (
@@ -39,6 +41,7 @@ export function ConversationHeader({ space, conversation, actions }: Conversatio
           <span className="truncate" data-testid="conversation-name">
             {name}
           </span>
+          {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
           {conversation.archivedAt !== null && (
             <Badge variant="warning" data-testid="conversation-archived">
               <Archive aria-hidden="true" />

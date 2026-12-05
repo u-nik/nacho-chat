@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { returnFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { HotkeyScope } from "./hotkey-scope";
 import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
 
 export function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
@@ -24,8 +25,8 @@ export function DialogClose(props: ComponentProps<typeof DialogPrimitive.Close>)
 }
 
 interface DialogContentProps extends ComponentProps<typeof DialogPrimitive.Content> {
-  // Beschriftung der Schließen-Schaltfläche; der Baustein selbst enthält keine Texte.
-  closeLabel: string;
+  // Beschriftung der Schließen-Schaltfläche; der Baustein selbst enthält keine Texte. null: ohne Schaltfläche, wo eine Auswahl, Escape oder ein Klick daneben schließt.
+  closeLabel: string | null;
 }
 
 export function DialogContent({ className, children, closeLabel, onCloseAutoFocus, ...props }: DialogContentProps) {
@@ -45,14 +46,16 @@ export function DialogContent({ className, children, closeLabel, onCloseAutoFocu
         }}
         {...props}
       >
-        {children}
-        <DialogPrimitive.Close
-          data-slot="dialog-close"
-          aria-label={closeLabel}
-          className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "absolute top-4 right-4 text-muted")}
-        >
-          <X aria-hidden="true" />
-        </DialogPrimitive.Close>
+        <HotkeyScope>{children}</HotkeyScope>
+        {closeLabel !== null && (
+          <DialogPrimitive.Close
+            data-slot="dialog-close"
+            aria-label={closeLabel}
+            className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "absolute top-4 right-4 text-muted")}
+          >
+            <X aria-hidden="true" />
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

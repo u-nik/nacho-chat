@@ -27,6 +27,18 @@
   --success: light-dark(oklch(0.5 0.13 150), oklch(0.75 0.15 150));
   --warning: light-dark(oklch(0.55 0.13 70), oklch(0.8 0.13 80));
   --focus: light-dark(oklch(0.5 0.17 255), oklch(0.75 0.13 250));
+
+  /* Farben der Syntaxhervorhebung in Codeblöcken (shiki, Theme mit CSS-Variablen). Auf surface-raised gelesen. */
+  --code-foreground: var(--foreground);
+  --code-token-comment: var(--muted);
+  --code-token-punctuation: var(--muted);
+  --code-token-parameter: var(--foreground);
+  --code-token-keyword: light-dark(oklch(0.48 0.19 320), oklch(0.8 0.12 320));
+  --code-token-string: light-dark(oklch(0.46 0.12 150), oklch(0.8 0.13 150));
+  --code-token-string-expression: light-dark(oklch(0.46 0.12 150), oklch(0.8 0.13 150));
+  --code-token-constant: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
+  --code-token-function: light-dark(oklch(0.5 0.15 40), oklch(0.82 0.11 65));
+  --code-token-link: var(--focus);
 }
 
 :root[data-theme="light"] {

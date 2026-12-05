@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatDate, formatDateTime, formatDay, formatTime } from "../../src/lib/format.ts";
+import { formatDate, formatDateTime, formatDay, formatRecent, formatTime } from "../../src/lib/format.ts";
 import { memberLabel } from "../../src/lib/members.ts";
 
 test("ein Datum erscheint in der Sprache der Oberfläche", () => {
@@ -50,4 +50,17 @@ test("der Tag stimmt auch über eine Zeitumstellung hinweg", () => {
   const now = new Date(2030, 2, 31, 12, 0);
   assert.equal(formatDay("de", new Date(2030, 2, 30, 12, 0).toISOString(), now), "Gestern");
   assert.equal(formatDay("de", new Date(2030, 9, 26, 12, 0).toISOString(), new Date(2030, 9, 27, 12, 0)), "Gestern");
+});
+
+test("was heute geschah, nennt nur die Uhrzeit, Älteres auch den Tag", () => {
+  const now = new Date(2030, 2, 5, 18, 0);
+  const today = new Date(2030, 2, 5, 9, 30).toISOString();
+  const earlier = new Date(2030, 1, 20, 9, 30).toISOString();
+  const lastYear = new Date(2029, 10, 3, 9, 30).toISOString();
+  assert.equal(formatRecent("de", today, now), formatTime("de", today));
+  assert.equal(formatRecent("de", earlier, now), `20. Feb., ${formatTime("de", earlier)}`);
+  assert.equal(formatRecent("en", earlier, now), `Feb 20, ${formatTime("en", earlier)}`);
+  // Das Jahr steht nur dabei, wenn es nicht das laufende ist.
+  assert.equal(formatRecent("de", lastYear, now), `3. Nov. 2029, ${formatTime("de", lastYear)}`);
+  assert.equal(formatRecent("de", "bald", now), "bald");
 });

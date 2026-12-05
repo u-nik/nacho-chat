@@ -34,7 +34,13 @@ export function clearSession(key: SessionKey): void {
 }
 
 // Am Gerät gemerkte Werte je Account; Abmelden löscht sie (clearAccountStorage). Hinter dem Doppelpunkt steht, wozu der Wert gehört: der Kurzname oder die Kennung eines Space, die Kennung einer Konversation.
-export type AccountKey = "last-space" | `space-id:${string}` | `last-conversation:${string}` | `draft:${string}`;
+export type AccountKey =
+  | "last-space"
+  | `space-id:${string}`
+  | `last-conversation:${string}`
+  | `draft:${string}`
+  | `panels:${string}`
+  | "hotkeys";
 
 function localStore(): Storage | null {
   try {
@@ -63,6 +69,14 @@ export function writeAccountValue(accountId: string, key: AccountKey, value: str
 
 export function removeAccountValue(accountId: string, key: AccountKey): void {
   localStore()?.removeItem(accountPrefix(accountId) + key);
+}
+
+// Die Breiten verstellbarer Spalten: `react-resizable-panels` liest und schreibt sie unter eigenen Schlüsseln; hier stehen sie hinter `panels:` bei den Werten des Accounts.
+export function panelStorage(accountId: string): Pick<Storage, "getItem" | "setItem"> {
+  return {
+    getItem: (key) => readAccountValue(accountId, `panels:${key}`),
+    setItem: (key, value) => writeAccountValue(accountId, `panels:${key}`, value),
+  };
 }
 
 // Welcher Account an diesem Gerät zuletzt angemeldet war: Damit weiß der Start schon vor der ersten Antwort, was er für diesen Account gemerkt hat.

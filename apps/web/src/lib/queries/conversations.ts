@@ -80,6 +80,15 @@ export const conversationKeys = {
   details: () => ["get", CONVERSATION_PATH] as const,
 };
 
+// Der Name eines Channels, soweit der Cache ihn kennt: aus der eigenen Liste oder einzeln geladen (so zeigt ihn eine Nachricht, die auf ihn verweist).
+export function cachedChannelName(queryClient: QueryClient, spaceId: string, conversationId: string): string | null {
+  const listed = queryClient
+    .getQueryData(conversationQueries.list(spaceId).queryKey)
+    ?.items.find((entry) => entry.id === conversationId);
+  const known = listed ?? queryClient.getQueryData(conversationQueries.detail(spaceId, conversationId).queryKey);
+  return known?.name == null || known.name === "" ? null : known.name;
+}
+
 export interface LoadedConversation {
   space: Space;
   conversation: Conversation;

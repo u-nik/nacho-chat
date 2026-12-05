@@ -7,19 +7,18 @@ beibehalten; neue Bibliotheken nur einführen, wenn die vorhandenen und die Plat
 Vorbild ist `apps/frontend/AGENTS.md` aus `storelogix-v2-poc`. Was hier anders ist und warum, steht in
 `../../docs/spezifikation.md`, Abschnitt 5.12.
 
-Stand: Die Meilensteine M0 bis M2 sind umgesetzt: Anmeldung, API-Client, Echtzeit-Verbindung und Design-System,
+Stand: Die Meilensteine M0 bis M3 sind umgesetzt: Anmeldung, API-Client, Echtzeit-Verbindung und Design-System,
 das Grundgerüst mit Space-Leiste und Seitenleiste, Spaces, Mitglieder, Einladungen, Einstellungen und Profil, dazu der
 Chat: der eine Aufruf beim Start, Channels (anlegen, durchstöbern, verwalten, verlassen, löschen), Direktnachrichten,
 der virtualisierte Verlauf, das Eingabefeld mit Entwurf, Senden, Bearbeiten und Löschen, Lesestände und Zähler sowie
-die Events dazu. Es gibt `sonner` mit `meta.errorToast`, `alert(...)` aus `src/lib/alertdialog.ts` und die Bausteine
-Dialog, AlertDialog, DropdownMenu, Switch, Checkbox, Textarea und NativeSelect. Dieses Dokument beschreibt das Ziel.
-Was es nennt, aber bis M2 niemand braucht, fehlt im Code und kommt mit dem Meilenstein, der es braucht
-(`../../docs/spezifikation.md`, Abschnitt 9): Threads, Reactions, Mentions, Slash-Commands, Tipp-Anzeige und Presence
-(M3), Dateien, Suche, Benachrichtigungsstufen und Web Push (M4), außerdem `src/components/motion/` sowie Popover und
-Sheet. Noch nicht eingebaut sind auch drei Bibliotheken, die weiter unten als Regel stehen: `@tanstack/react-hotkeys`
-(Tastenkürzel und `src/constants/hotkeys.ts`), `cmdk` (Auswahllisten im Eingabefeld, Schnellwechsler) und `shiki`
-(Syntaxhervorhebung). Bis dahin kennt das Eingabefeld nur Enter, Umschalt+Enter und Escape, und Codeblöcke stehen
-ohne Farben da. Wer eines davon als Erster braucht, führt es ein und verlässt sich nicht darauf, dass es schon wirkt.
+die Events dazu; seit M3 Threads in einer eigenen Spalte, Reactions mit Emoji-Auswahl, Mentions und Slash-Commands
+mit Auswahllisten im Eingabefeld, Tipp-Anzeige, Presence, Tastenkürzel mit Kürzel-Dialog, der Schnellwechsler,
+verstellbare Spalten und Syntaxhervorhebung. Es gibt `sonner` mit `meta.errorToast`, `alert(...)` aus
+`src/lib/alertdialog.ts` und die Bausteine Dialog, AlertDialog, DropdownMenu, Popover, Command, Resizable, Switch,
+Checkbox, Textarea und NativeSelect. Dieses Dokument beschreibt das Ziel. Was es nennt, aber bis M3 niemand braucht,
+fehlt im Code und kommt mit dem Meilenstein, der es braucht (`../../docs/spezifikation.md`, Abschnitt 9): Dateien,
+Suche, Benachrichtigungsstufen und Web Push (M4), außerdem `src/components/motion/` und Sheet. Wer eines davon als
+Erster braucht, führt es ein und verlässt sich nicht darauf, dass es schon wirkt.
 
 ## Komponenten
 
@@ -72,7 +71,12 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 - Tastenkürzel laufen über `@tanstack/react-hotkeys`: alle stehen mit Namen und Gruppe in `src/constants/hotkeys.ts`,
   Komponenten binden sie mit `useHotkey(HOTKEYS.…)` und zeigen sie mit `useHotkeyLabel`. Kein eigener
   `keydown`-Listener für Tastenkürzel; ausgenommen sind Pfeiltasten in Listen und die Tasten des Eingabefelds (Enter,
-  Umschalt+Enter, Auswahllisten). Der Kürzel-Dialog zeigt alle und nimmt eigene auf.
+  Umschalt+Enter, Auswahllisten). Der Kürzel-Dialog zeigt alle und nimmt eigene auf. Jeder Dialog öffnet über
+  `HotkeyScope` (in `Dialog` und `AlertDialog` eingebaut) einen eigenen Geltungsbereich: Kürzel, die in ihm wirken
+  sollen, bindet eine Komponente in seinem Inneren.
+- Wer per Tastatur zu einer Konversation wechselt, ruft davor `requestComposerFocus` aus `src/lib/composer-focus.ts`:
+  Ihr Eingabefeld nimmt den Fokus, sobald es steht. Ein Dialog, der dabei offen war, gibt den Fokus beim Schließen mit
+  `grantComposerFocus` weiter, statt ihn zurückzuholen.
 - `openapi-typescript` erzeugt aus `../server/openapi/openapi.yaml` die Datei `src/lib/api/schema.ts`
   (`npm run api:generate`), `scripts/api-error-codes.mjs` daneben `src/lib/api/error-codes.ts`. Beide werden nie von
   Hand geändert, Biome ignoriert sie. `npm run api:check` schlägt fehl, sobald sie nicht mehr zur Beschreibung passen.
@@ -84,9 +88,19 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Objektspeichers in `src/lib/files.ts`.
 - Nachrichten rendert `react-markdown` mit `remark-gfm`, ohne HTML und nur mit den Elementen der erlaubten Teilmenge.
   Mentions und Channel-Verweise sind IDs im Text und werden beim Rendern aufgelöst. Links öffnen in einem neuen Tab
-  mit `rel="noopener noreferrer"`. `shiki` wird erst geladen, wenn ein Codeblock sichtbar ist.
+  mit `rel="noopener noreferrer"`. `shiki` wird erst geladen, wenn ein Codeblock sichtbar ist (`import()` in
+  `src/lib/highlight.ts`, je Sprache eine Datei); seine Farben sind die Tokens `--code-*` und kommen als Stil am
+  Element an, nie als `<style>` oder HTML.
 - Das Eingabefeld ist ein Textfeld mit Markdown. `@`, `#`, `/` und `:` öffnen Auswahllisten (`cmdk`). Slash-Commands
   kommen vom Server und werden über die API ausgeführt, nie im Client nachgebaut.
+- Im Eingabefeld stehen Namen, im gespeicherten Text Kennungen (`<@…>`, `<#…>`). Übersetzt wird nur in
+  `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`); keine Komponente baut oder liest Kennungen selbst.
+  Dargestellt werden sie über das Markdown-Plugin `markMentions` und die Komponente `Mention`.
+- Eine Liste, deren Treffer der Server sucht, zeigt beim Weitertippen die vorigen Treffer weiter
+  (`keepPreviousData`), aber nur, soweit sie noch zum Getippten passen (`stillMatching`): Enter darf nichts einsetzen,
+  was mit dem Getippten nichts zu tun hat.
+- Verstellbare Spalten kommen aus `src/components/ui/resizable.tsx` mit `usePanelLayout`. Die Bibliothek setzt die
+  `id` einer Spalte auch als `data-testid`: Sie endet deshalb auf `-column` und gleicht keiner eigenen Kennung.
 - Texte stehen in `src/messages/<sprache>.ts` als typisierte Objekte; jede Sprache muss denselben Typ erfüllen, sonst
   schlägt `typecheck` fehl. Komponenten enthalten keine festen Anzeigetexte. Mehrzahl, Zahlen, Datum und Listen
   formatiert `Intl`. Keine i18n-Bibliothek, solange Übersetzungen im Repository gepflegt werden.
@@ -168,7 +182,8 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   `src/lib/storage.ts`) hält nur, was am Gerät hängt: Entwürfe (`draft:<conversationId>`), den zuletzt geöffneten
   Space (`last-space`) und die zuletzt geöffnete Konversation (`last-conversation:<spaceId>`), die Kennung zum
   Kurznamen eines Space (`space-id:<slug>`: Damit weiß der Start vor der ersten Antwort, welchen Space die Adresse
-  zeigt), Spaltenbreiten, eigene Tastenkürzel, den Cache für das Theme. Diese Schlüssel sind je Account getrennt
+  zeigt), Spaltenbreiten (`panels:<Gruppe>`), eigene Tastenkürzel (`hotkeys`), den Cache für das Theme. Der Entwurf
+  einer Antwort liegt unter `draft:<conversationId>:<Ausgangsnachricht>`. Diese Schlüssel sind je Account getrennt
   (`nacho-<accountId>-…`). Daneben steht einmal je Gerät `nacho-account`, der zuletzt angemeldete Account, über den
   der Start die übrigen findet. Abmelden löscht alles zum Account und diesen Verweis (`clearAccountStorage`); jeder
   neue Schlüssel gehört in `AccountKey` und in diese Liste.

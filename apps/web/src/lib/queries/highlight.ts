@@ -1,0 +1,14 @@
+import { queryOptions } from "@tanstack/react-query";
+import type { CodeLanguage } from "@/lib/code-language";
+import { highlightCode } from "@/lib/highlight";
+
+export const highlightQueries = {
+  // Die farbigen Zeilen eines Codeblocks. Im Cache, weil der Verlauf Zeilen abbaut und wieder aufbaut: Ein Block, der schon Farben hatte, zeigt sie sofort wieder.
+  code: (language: CodeLanguage, code: string) =>
+    queryOptions({
+      queryKey: ["highlight", language, code] as const,
+      queryFn: () => highlightCode(code, language),
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: false,
+    }),
+};
