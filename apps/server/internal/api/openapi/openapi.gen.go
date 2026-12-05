@@ -460,7 +460,8 @@ type AccountUpdate struct {
 //
 // `activity`: Jemand ist am Browser. Der Client sendet es beim Verbinden, wenn in den letzten zehn
 // Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
-// Zehn Minuten ohne gilt die Verbindung als abwesend.
+// Nannte die Meldung beim Verbinden ein Alter (`idleSeconds`), folgt die nächste, sobald wieder
+// etwas bedient wird, ohne die Minute abzuwarten. Zehn Minuten ohne gilt die Verbindung als abwesend.
 type ActivitySignal struct {
 	// IdleSeconds Vor wie vielen Sekunden zuletzt etwas bedient wurde; fehlt es, gilt: gerade eben. Der Client
 	// nennt es beim Verbinden, damit die zehn Minuten nach einer neuen Verbindung nicht von vorn zählen.

@@ -46,7 +46,7 @@ export const TYPING_SHOWN_MS = 5000;
 // Bis zu so vielen Tippenden stehen die Namen da; darüber heißt es „Mehrere Personen“.
 export const TYPING_NAMES_MAX = 3;
 
-// So lange nach der letzten Eingabe gilt jemand als da; so oft höchstens meldet der Tab, dass etwas getan wurde.
+// So lange nach der letzten Eingabe gilt jemand als da; so oft höchstens meldet der Tab, dass etwas getan wurde. Nach einer Meldung, die ein Alter nannte, wartet die nächste nicht (signals.ts).
 export const ACTIVITY_WINDOW_MS = 10 * 60 * 1000;
 export const ACTIVITY_SIGNAL_INTERVAL_MS = 60 * 1000;
 

@@ -2757,7 +2757,8 @@ components:
 
         `activity`: Jemand ist am Browser. Der Client sendet es beim Verbinden, wenn in den letzten zehn
         Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
-        Zehn Minuten ohne gilt die Verbindung als abwesend.
+        Nannte die Meldung beim Verbinden ein Alter (`idleSeconds`), folgt die nächste, sobald wieder
+        etwas bedient wird, ohne die Minute abzuwarten. Zehn Minuten ohne gilt die Verbindung als abwesend.
       required: [type]
       properties:
         type:
