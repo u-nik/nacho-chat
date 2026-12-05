@@ -223,7 +223,7 @@ func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
 			}
 		}
 	}
-	if covered < 29 {
+	if covered < 42 {
 		t.Errorf("only %d operations are bound to a space; the description lost some or the test does not find them", covered)
 	}
 	if after := a.fingerprint(t); after != before {
@@ -296,7 +296,7 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 			}
 		}
 	}
-	if covered < 12 {
+	if covered < 22 {
 		t.Errorf("only %d operations are bound to a conversation; the description lost some or the test does not find them", covered)
 	}
 	if after := a.fingerprint(t); after != before {
@@ -352,7 +352,7 @@ func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing
 			}
 		}
 	}
-	if writing < 20 {
+	if writing < 30 {
 		t.Errorf("only %d writing operations; the description lost some or the test does not find them", writing)
 	}
 	if after := a.fingerprint(t); after != before {

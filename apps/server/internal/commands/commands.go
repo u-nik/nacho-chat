@@ -26,7 +26,7 @@ const (
 	// MaxCommandLength is how long the input of a command may be: a message of full length behind the
 	// longest name of a command.
 	MaxCommandLength = chat.MaxMessageLength + 100
-	// maxNamed bounds how many members one command names.
+	// maxNamed bounds how many members one command names: nobody opens a direct conversation with more.
 	maxNamed = 20
 	// whoShown is how many members /who lists by name.
 	whoShown = 50
@@ -61,11 +61,26 @@ type call struct {
 	threadRootID *uuid.UUID
 }
 
+// argKind is what a command takes behind its name.
+type argKind int
+
+const (
+	// noArgs: nothing. Whatever follows the name is a mistake, not something to pass over: "/leave later"
+	// must not leave.
+	noArgs argKind = iota
+	// plainArgs: text that is stored as it was typed, a topic or a name.
+	plainArgs
+	// mentionArgs: members, channels or the body of a message. A client puts ids in place of the names it
+	// shows, as it does for a message.
+	mentionArgs
+)
+
 type command struct {
 	name string
 	// usage and description are what the input shows, by language.
 	usage       map[string]string
 	description map[string]string
+	args        argKind
 	run         func(ctx context.Context, s *Service, c call) (openapi.CommandResult, error)
 }
 
@@ -84,20 +99,20 @@ var builtin []command
 // The list is filled here because /help reads it.
 func init() {
 	builtin = []command{
-		{"me", texts("/me Text", "/me text"), texts("Sagen, was du gerade machst", "Say what you are doing"), runMe},
-		{"shrug", texts("/shrug [Text]", "/shrug [text]"), texts(`Nachricht mit ¯\_(ツ)_/¯ am Ende senden`, `Send a message ending in ¯\_(ツ)_/¯`), runShrug},
-		{"dm", texts("/dm @mitglied [Text]", "/dm @member [text]"), texts("Direktnachricht öffnen und gleich etwas senden", "Open a direct message and send something right away"), runDM},
-		{"join", both("/join #channel"), texts("Einem öffentlichen Channel beitreten", "Join a public channel"), runJoin},
-		{"leave", both("/leave"), texts("Diesen Channel verlassen", "Leave this channel"), runLeave},
-		{"invite", texts("/invite @mitglied", "/invite @member"), texts("Mitglied zu diesem Channel hinzufügen", "Add a member to this channel"), runInvite},
-		{"remove", texts("/remove @mitglied", "/remove @member"), texts("Mitglied aus diesem Channel entfernen", "Remove a member from this channel"), runRemove},
-		{"topic", texts("/topic [Text]", "/topic [text]"), texts("Thema des Channels setzen oder leeren", "Set or clear the topic of the channel"), runTopic},
-		{"rename", both("/rename name"), texts("Channel umbenennen", "Rename the channel"), runRename},
-		{"archive", both("/archive"), texts("Channel archivieren", "Archive the channel"), runArchive},
-		{"who", both("/who"), texts("Zeigen, wer dieser Konversation angehört", "Show who belongs to this conversation"), runWho},
-		{"away", both("/away"), texts("Sich abwesend melden", "Set yourself away"), runAway},
-		{"active", both("/active"), texts("Wieder da: abwesend zurücknehmen", "Back again: stop being away"), runActive},
-		{"help", both("/help"), texts("Alle Commands zeigen", "Show all commands"), runHelp},
+		{"me", texts("/me Text", "/me text"), texts("Sagen, was du gerade machst", "Say what you are doing"), mentionArgs, runMe},
+		{"shrug", texts("/shrug [Text]", "/shrug [text]"), texts(`Nachricht mit ¯\_(ツ)_/¯ am Ende senden`, `Send a message ending in ¯\_(ツ)_/¯`), mentionArgs, runShrug},
+		{"dm", texts("/dm @mitglied [Text]", "/dm @member [text]"), texts("Direktnachricht öffnen und gleich etwas senden", "Open a direct message and send something right away"), mentionArgs, runDM},
+		{"join", both("/join #channel"), texts("Einem öffentlichen Channel beitreten", "Join a public channel"), mentionArgs, runJoin},
+		{"leave", both("/leave"), texts("Diesen Channel verlassen", "Leave this channel"), noArgs, runLeave},
+		{"invite", texts("/invite @mitglied", "/invite @member"), texts("Mitglied zu diesem Channel hinzufügen", "Add a member to this channel"), mentionArgs, runInvite},
+		{"remove", texts("/remove @mitglied", "/remove @member"), texts("Mitglied aus diesem Channel entfernen", "Remove a member from this channel"), mentionArgs, runRemove},
+		{"topic", texts("/topic [Text]", "/topic [text]"), texts("Thema des Channels setzen oder leeren", "Set or clear the topic of the channel"), plainArgs, runTopic},
+		{"rename", both("/rename name"), texts("Channel umbenennen", "Rename the channel"), plainArgs, runRename},
+		{"archive", both("/archive"), texts("Channel archivieren", "Archive the channel"), noArgs, runArchive},
+		{"who", both("/who"), texts("Zeigen, wer dieser Konversation angehört", "Show who belongs to this conversation"), noArgs, runWho},
+		{"away", both("/away"), texts("Sich abwesend melden", "Set yourself away"), noArgs, runAway},
+		{"active", both("/active"), texts("Wieder da: abwesend zurücknehmen", "Back again: stop being away"), noArgs, runActive},
+		{"help", both("/help"), texts("Alle Commands zeigen", "Show all commands"), noArgs, runHelp},
 	}
 }
 
@@ -134,6 +149,7 @@ func (s *Service) List(ctx context.Context, actor spaces.Actor, spaceID uuid.UUI
 	for _, known := range builtin {
 		list.Items = append(list.Items, openapi.Command{
 			Name: known.name, Usage: known.usage[language], Description: known.description[language],
+			Mentions: known.args == mentionArgs,
 		})
 	}
 	return list, nil
@@ -182,6 +198,9 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 	if !ok {
 		return openapi.CommandResult{}, apierror.UnknownCommand()
 	}
+	if known.args == noArgs && args != "" {
+		return openapi.CommandResult{}, invalidText(apierror.FieldInvalid)
+	}
 	space, err := s.spaces.Get(ctx, actor, spaceID)
 	if err != nil {
 		return openapi.CommandResult{}, err
@@ -216,7 +235,8 @@ func asText(err error) error {
 	return apierror.InvalidFields(fields)
 }
 
-// named reads the members a command names at the start of its arguments, and what follows them.
+// named reads the members a command names at the start of its arguments, with or without commas between
+// them, and what follows them.
 func named(args string) (members []uuid.UUID, rest string, err error) {
 	rest = args
 	for {
@@ -232,7 +252,7 @@ func named(args string) (members []uuid.UUID, rest string, err error) {
 			return nil, "", invalidText(apierror.FieldInvalid)
 		}
 		members = append(members, id)
-		rest = strings.TrimSpace(rest[len(match[0]):])
+		rest = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest[len(match[0]):]), ","))
 	}
 	if len(members) == 0 {
 		// A name that was typed and not chosen is no member: names are not unique.
@@ -245,13 +265,17 @@ func named(args string) (members []uuid.UUID, rest string, err error) {
 	return members, rest, nil
 }
 
-// onlyNamed is named for a command that takes members and nothing else.
-func onlyNamed(args string) ([]uuid.UUID, error) {
+// oneNamed is named for a command that takes one member and nothing else. Several would be several
+// actions of which some could fail after others took effect.
+func oneNamed(args string) (uuid.UUID, error) {
 	members, rest, err := named(args)
-	if err == nil && rest != "" {
-		return nil, invalidText(apierror.FieldInvalid)
+	if err != nil {
+		return uuid.Nil, err
 	}
-	return members, err
+	if len(members) != 1 || rest != "" {
+		return uuid.Nil, invalidText(apierror.FieldInvalid)
+	}
+	return members[0], nil
 }
 
 func (c call) send(ctx context.Context, s *Service, conversationID uuid.UUID, kind openapi.MessageKind, body string, root *uuid.UUID) (openapi.CommandResult, error) {
@@ -286,7 +310,7 @@ func runDM(ctx context.Context, s *Service, c call) (openapi.CommandResult, erro
 	}
 	direct, _, err := s.chat.OpenDirectConversation(ctx, c.actor.AccountID, c.spaceID, openapi.DirectConversationOpen{MemberIds: members})
 	if err != nil {
-		return openapi.CommandResult{}, err
+		return openapi.CommandResult{}, asText(err)
 	}
 	result := openapi.CommandResult{}
 	if text != "" {
@@ -331,37 +355,33 @@ func runLeave(ctx context.Context, s *Service, c call) (openapi.CommandResult, e
 }
 
 func runInvite(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
-	members, err := onlyNamed(c.args)
+	memberID, err := oneNamed(c.args)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	for _, memberID := range members {
-		if _, _, err := s.chat.AddConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, memberID); err != nil {
-			return openapi.CommandResult{}, err
-		}
-	}
-	return openapi.CommandResult{}, nil
+	_, _, err = s.chat.AddConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, memberID)
+	return openapi.CommandResult{}, err
 }
 
 func runRemove(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
-	members, err := onlyNamed(c.args)
+	memberID, err := oneNamed(c.args)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
+	if err := s.chat.RemoveConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, memberID); err != nil {
+		return openapi.CommandResult{}, err
+	}
 	result := openapi.CommandResult{}
-	for _, memberID := range members {
-		if err := s.chat.RemoveConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, memberID); err != nil {
-			return openapi.CommandResult{}, err
-		}
-		if memberID == c.memberID {
-			left := true
-			result.Left = &left
-		}
+	if memberID == c.memberID {
+		left := true
+		result.Left = &left
 	}
 	return result, nil
 }
 
-// change changes the channel the command was typed in, on the version the command saw.
+// change changes the channel the command was typed in. A command says what shall be there, not what to
+// change in something the person looked at: it reads the version itself, and the last word wins. That is
+// the one thing a command does differently from the route (AGENTS.md).
 func (c call) change(ctx context.Context, s *Service, update openapi.ConversationUpdate) (openapi.CommandResult, error) {
 	etag := c.conversation.Etag
 	_, err := s.chat.UpdateConversation(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, &etag, update)

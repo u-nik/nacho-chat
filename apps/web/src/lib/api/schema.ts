@@ -1394,6 +1394,12 @@ export interface components {
             usage: string;
             /** @description Was der Command tut, in der Sprache des Accounts. */
             description: string;
+            /**
+             * @description Ob die Argumente Mitglieder, Channels oder den Text einer Nachricht nennen. Dann sendet der
+             *     Client wie bei einer Nachricht Kennungen statt der Namen, die er zeigt. Sonst (etwa `/topic`)
+             *     geht der Text hinaus, wie er dasteht: Er wird so gespeichert.
+             */
+            mentions: boolean;
         };
         CommandList: {
             items: components["schemas"]["Command"][];
@@ -1687,6 +1693,11 @@ export interface components {
         ActivitySignal: {
             /** @enum {string} */
             type: "activity";
+            /**
+             * @description Vor wie vielen Sekunden zuletzt etwas bedient wurde; fehlt es, gilt: gerade eben. Der Client
+             *     nennt es beim Verbinden, damit die zehn Minuten nach einer neuen Verbindung nicht von vorn zählen.
+             */
+            idleSeconds?: number;
         };
         /**
          * @description Welche Konversation die Verbindung im Vordergrund hat; ohne `conversationId` keine. Nur für sie

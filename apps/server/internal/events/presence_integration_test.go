@@ -119,3 +119,32 @@ func TestThePresenceStoreMakesItsBucketAnewWhenItIsGone(t *testing.T) {
 		t.Fatalf("Put after the pause: %v", err)
 	}
 }
+
+// A caller that gives up while the store is asked says nothing about the store: the next caller is served,
+// without the pause that follows a failure.
+func TestACallerThatGivesUpDoesNotTakeThePresenceStoreFromTheOthers(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	store, _ := probeStore(t)
+	key := uuid.NewString() + "." + uuid.NewString()
+
+	// Before the bucket is open and after: both ways through the store end at a context that is over.
+	gone, giveUp := context.WithCancel(ctx)
+	giveUp()
+	if _, _, err := store.Get(gone, key); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Get of a caller that gave up before the bucket was open = %v, want context.Canceled", err)
+	}
+	revision, err := store.Put(ctx, key, []byte("one"), 0)
+	if err != nil {
+		t.Fatalf("Put right after a caller gave up: %v", err)
+	}
+	if _, _, err := store.Get(gone, key); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Get of a caller that gave up = %v, want context.Canceled", err)
+	}
+	if _, err := store.Put(gone, key, []byte("two"), revision); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Put of a caller that gave up = %v, want context.Canceled", err)
+	}
+	if value, _, err := store.Get(ctx, key); err != nil || string(value) != "one" {
+		t.Fatalf("Get right after a caller gave up = %q, %v; want \"one\"", value, err)
+	}
+}

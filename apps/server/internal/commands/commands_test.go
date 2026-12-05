@@ -61,11 +61,23 @@ func TestMembersAreNamedByTheirIdsAtTheStartOfTheArguments(t *testing.T) {
 	if err != nil || !slices.Equal(members, []uuid.UUID{ada, bob}) || rest != "hello "+mention(ada) {
 		t.Errorf("named = %v, %q, %v", members, rest, err)
 	}
-	if _, err := onlyNamed(mention(ada) + mention(bob)); err != nil {
-		t.Errorf("two members without a space between them: %v", err)
+	// Who lists people puts commas between them: the comma is no text of a message.
+	members, rest, err = named(mention(ada) + ", " + mention(bob) + " ,hello")
+	if err != nil || !slices.Equal(members, []uuid.UUID{ada, bob}) || rest != "hello" {
+		t.Errorf("named with commas = %v, %q, %v", members, rest, err)
 	}
-	if _, err := onlyNamed(mention(ada) + " and more"); fieldCode(t, err) != apierror.FieldInvalid {
-		t.Error("text after the members was taken")
+	if members, _, err := named(mention(ada) + mention(bob)); err != nil || len(members) != 2 {
+		t.Errorf("two members without a space between them = %v, %v", members, err)
+	}
+	if got, err := oneNamed(mention(ada)); err != nil || got != ada {
+		t.Errorf("oneNamed = %v, %v", got, err)
+	}
+	// Several members would be several actions, of which some could fail after others took effect.
+	if _, err := oneNamed(mention(ada) + " " + mention(bob)); fieldCode(t, err) != apierror.FieldInvalid {
+		t.Error("two members were taken where one is meant")
+	}
+	if _, err := oneNamed(mention(ada) + " and more"); fieldCode(t, err) != apierror.FieldInvalid {
+		t.Error("text after the member was taken")
 	}
 	for args, want := range map[string]string{
 		"":           apierror.FieldRequired,
@@ -100,6 +112,19 @@ func TestEveryCommandReadsInEveryLanguage(t *testing.T) {
 	}
 	if _, ok := find("search"); ok {
 		t.Error("a command exists before what it opens")
+	}
+	// What a command takes decides what a client sends and what the server refuses: text that is stored
+	// as typed carries no ids, and a command without arguments has a call that shows none.
+	for _, known := range builtin {
+		bare := known.usage[locale.English] == "/"+known.name
+		if bare != (known.args == noArgs) {
+			t.Errorf("/%s shows the call %q but takes arguments of kind %d", known.name, known.usage[locale.English], known.args)
+		}
+	}
+	for name, want := range map[string]argKind{"topic": plainArgs, "rename": plainArgs, "me": mentionArgs, "invite": mentionArgs, "leave": noArgs} {
+		if found, _ := find(name); found.args != want {
+			t.Errorf("/%s takes arguments of kind %d, want %d", name, found.args, want)
+		}
 	}
 	// Markdown would eat the arm and lean the face without the escapes.
 	if shrug != `¯\\\_(ツ)\_/¯` {

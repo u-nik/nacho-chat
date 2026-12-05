@@ -240,6 +240,25 @@ func TestSignsOfTypingAreHandedOnAtAPace(t *testing.T) {
 	}
 }
 
+// Every list of members to watch may cost the store a question per member. A browser that sends lists
+// faster than ours ever does has the surplus dropped, whoever it names.
+func TestListsOfMembersToWatchAreTakenAtAPace(t *testing.T) {
+	h := newHarness(t, nil)
+	talk := newPlace()
+	h.member(h.identity.AccountID, "Ada", talk)
+	conn := h.connect(t)
+	for range 4 * watchBurst {
+		say(t, conn, fields{"type": "presence.watch", "spaceId": talk.space, "memberIds": []uuid.UUID{uuid.New()}})
+	}
+	say(t, conn, talk.focus())
+	h.listensFor(t, talk.typing(), true)
+	waitForWatches(t, h.server.presence)
+	// The pace gives one more for every second the test took.
+	if gets, _ := h.store.counts(); gets < watchBurst || gets > watchBurst+2 {
+		t.Fatalf("the store was asked %d times for %d lists at once, want about %d", gets, 4*watchBurst, watchBurst)
+	}
+}
+
 func TestWhatThePodDoesNotUnderstandItPassesOver(t *testing.T) {
 	h := newHarness(t, nil)
 	talk := newPlace()

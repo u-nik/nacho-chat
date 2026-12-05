@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -45,6 +46,8 @@ const (
 	storePause   = 5 * time.Second
 	// writeAttempts is how often a write is tried when another pod changes the same entry at the same time.
 	writeAttempts = 3
+	// conflictPause is how long the pod waits with the part of one member that other pods kept changing.
+	conflictPause = time.Second
 )
 
 // Store is where the pods keep who is connected (events.PresenceStore). Put writes only where the entry
@@ -171,23 +174,28 @@ type presence struct {
 	// pausedUntil is until when the store is left alone after it failed.
 	pausedUntil time.Time
 	wake        chan struct{}
+	// failures counts how often the pod left the store alone after it failed.
+	failures prometheus.Counter
+	// asking counts the questions to the store that run next to their connection.
+	asking sync.WaitGroup
 }
 
-func newPresence(store Store, bus Bus) *presence {
+func newPresence(store Store, bus Bus, failures prometheus.Counter) *presence {
 	return &presence{
-		store:  store,
-		bus:    bus,
-		pod:    uuid.NewString(),
-		now:    time.Now,
-		grace:  leaveGrace,
-		delay:  joinDelay,
-		pace:   time.Second,
-		conns:  map[*client]*attached{},
-		served: map[memberKey]*served{},
-		due:    map[memberKey]time.Time{},
-		known:  map[memberKey]known{},
-		spaces: map[uuid.UUID]*watched{},
-		wake:   make(chan struct{}, 1),
+		store:    store,
+		bus:      bus,
+		failures: failures,
+		pod:      uuid.NewString(),
+		now:      time.Now,
+		grace:    leaveGrace,
+		delay:    joinDelay,
+		pace:     time.Second,
+		conns:    map[*client]*attached{},
+		served:   map[memberKey]*served{},
+		due:      map[memberKey]time.Time{},
+		known:    map[memberKey]known{},
+		spaces:   map[uuid.UUID]*watched{},
+		wake:     make(chan struct{}, 1),
 	}
 }
 
@@ -283,8 +291,9 @@ func (p *presence) leave(c *client, key memberKey, now time.Time) {
 	}
 }
 
-// active notes that somebody is at the browser of a connection.
-func (p *presence) active(c *client) {
+// active notes that somebody was at the browser of a connection idle ago: just now, or, where a browser
+// connects anew, when it was last used.
+func (p *presence) active(c *client, idle time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	conn := p.conns[c]
@@ -292,7 +301,11 @@ func (p *presence) active(c *client) {
 		return
 	}
 	now := p.now()
-	conn.activeUntil = now.Add(awayAfter)
+	until := now.Add(awayAfter - min(max(idle, 0), awayAfter))
+	if !until.After(conn.activeUntil) {
+		return
+	}
+	conn.activeUntil = until
 	for space, member := range conn.members {
 		key := memberKey{space, member}
 		if entry := p.served[key]; entry != nil && entry.status(p, now) != entry.written {
@@ -422,10 +435,14 @@ func (p *presence) write(ctx context.Context, key memberKey) {
 
 	p.mu.Lock()
 	if err != nil {
-		p.pausedUntil = p.now().Add(storePause)
-		p.soon(key, p.pausedUntil)
+		// Other pods that keep changing the entry of one member say nothing about the store: only this
+		// member waits, and not for long.
+		retry := p.now().Add(conflictPause)
+		if storeFailed(err) {
+			retry = p.pause(ctx, err)
+		}
+		p.soon(key, retry)
 		p.mu.Unlock()
-		slog.DebugContext(ctx, "presence not written", "error", err)
 		return
 	}
 	changed := want != entry.written
@@ -441,6 +458,26 @@ func (p *presence) write(ctx context.Context, key memberKey) {
 	if changed {
 		p.announce(key, status, revision)
 	}
+}
+
+// storeFailed says whether an error tells something about the store. That another pod was faster does not,
+// and neither does a caller that gave up: a connection that ends while the store is asked for it.
+func storeFailed(err error) bool {
+	return err != nil && !errors.Is(err, events.ErrConflict) && !errors.Is(err, context.Canceled)
+}
+
+// pause leaves the store alone for storePause after it failed and returns until when. The caller holds
+// the lock.
+func (p *presence) pause(ctx context.Context, err error) time.Time {
+	now := p.now()
+	if !now.Before(p.pausedUntil) {
+		// Said once per pause: while it lasts nobody asks the store, and whoever watches members hears
+		// nothing new about them.
+		p.failures.Inc()
+		slog.WarnContext(ctx, "presence store failed, left alone for a moment", "error", err)
+	}
+	p.pausedUntil = now.Add(storePause)
+	return p.pausedUntil
 }
 
 // put writes the part of this pod into the entry of a member: on the entry as the pod last wrote it, or,
@@ -524,6 +561,11 @@ func (p *presence) learn(key memberKey, status openapi.PresenceStatus, revision 
 	if had && before.status == status {
 		return
 	}
+	p.tell(key, status)
+}
+
+// tell hands the status of a member to the connections that watch it. The caller holds the lock.
+func (p *presence) tell(key memberKey, status openapi.PresenceStatus) {
 	space := p.spaces[key.space]
 	if space == nil {
 		return
@@ -601,27 +643,32 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 	p.mu.Unlock()
 
 	// The store is asked next to the connection, which goes on with its events in the meantime.
+	p.asking.Add(1)
 	go func() {
+		defer p.asking.Done()
 		for _, key := range unknown {
 			p.read(ctx, key)
 		}
 		// The answer is what the pod knows in this moment, handed over before anything can change it: a
-		// change that came while the store was asked is in it, and one that comes later follows it.
+		// change that came while the store was asked is in it, and one that comes later follows it. Whom
+		// the store did not answer for is left out: the browser shows no status rather than a wrong one,
+		// and asks again within a minute. Every list is answered, be it with nobody.
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		statuses := make(map[uuid.UUID]openapi.PresenceStatus, len(members))
 		for id := range members {
-			statuses[id] = openapi.Offline
 			if heard, ok := p.known[memberKey{spaceID, id}]; ok {
 				statuses[id] = heard.status
 			}
 		}
-		c.hand(outgoing{payload: presenceEvent(spaceID, statuses)})
+		if ctx.Err() == nil {
+			c.hand(outgoing{payload: presenceEvent(spaceID, statuses)})
+		}
 	}()
 }
 
-// read asks the store about a member and notes the answer. Whoever the store does not answer for is not
-// known, and counts as offline until it does.
+// read asks the store about a member, notes the answer and tells it to whoever watches the member and
+// knew something else. Whoever the store does not answer for is not known.
 func (p *presence) read(ctx context.Context, key memberKey) {
 	p.mu.Lock()
 	asked := p.now()
@@ -644,16 +691,24 @@ func (p *presence) read(ctx context.Context, key memberKey) {
 	switch {
 	case errors.Is(err, events.ErrNoEntry):
 	case err != nil:
-		p.pausedUntil = now.Add(storePause)
+		// The connection that asked may have ended in the meantime: that is no word about the store.
+		if ctx.Err() == nil && storeFailed(err) {
+			p.pause(ctx, err)
+		}
 		delete(p.known, key)
-		slog.DebugContext(ctx, "presence not read", "error", err)
 		return
 	default:
 		status = decodeParts(value).status(now)
 	}
-	if before, had := p.known[key]; had && before.at.After(asked) && before.revision >= revision {
+	before, had := p.known[key]
+	if had && before.at.After(asked) && before.revision >= revision {
 		// A change arrived while the store was asked, and it is the later word.
 		return
 	}
 	p.known[key] = known{status: status, revision: revision, at: now}
+	if had && before.status != status {
+		// The others who watch the member hear it now: the change that follows from another pod carries
+		// this very revision and would count as known.
+		p.tell(key, status)
+	}
 }

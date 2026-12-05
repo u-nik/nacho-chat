@@ -71,16 +71,19 @@ func (p *PresenceStore) open(ctx context.Context) (jetstream.KeyValue, error) {
 		})
 	}
 	if err != nil {
-		p.retryAt = p.now().Add(presenceRetry)
+		if !errors.Is(err, context.Canceled) {
+			p.retryAt = p.now().Add(presenceRetry)
+		}
 		return nil, err
 	}
 	return p.bucket, nil
 }
 
 // failed forgets the bucket after an error that is none of the answers of a store that works: NATS may
-// have lost it, and the next call after a pause makes it anew.
+// have lost it, and the next call after a pause makes it anew. A caller that gave up says nothing about
+// the store: a connection that ended while it asked must not take the store from everybody else.
 func (p *PresenceStore) failed(err error) error {
-	if err == nil || errors.Is(err, ErrNoEntry) || errors.Is(err, ErrConflict) {
+	if err == nil || errors.Is(err, ErrNoEntry) || errors.Is(err, ErrConflict) || errors.Is(err, context.Canceled) {
 		return err
 	}
 	p.mu.Lock()

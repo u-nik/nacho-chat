@@ -465,6 +465,7 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 		}
 		// Saving the text as it stands is no edit: the message keeps looking untouched and nobody hears of it.
 		changed := message.Body != text
+		before := mentionsIn(message.Body)
 		if changed {
 			if err := mayMention(scope, conversation, named); err != nil {
 				return err
@@ -484,7 +485,7 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 			emitMessage(scope, openapi.MessageUpdated, result, nil)
 			if message.ThreadRootID != nil {
 				// Whoever an answer mentions from now on follows its thread.
-				return s.followMentioned(ctx, scope, message, named)
+				return s.followMentioned(ctx, scope, message, named, before)
 			}
 		}
 		return nil

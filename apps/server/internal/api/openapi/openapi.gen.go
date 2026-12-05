@@ -462,7 +462,10 @@ type AccountUpdate struct {
 // Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
 // Zehn Minuten ohne gilt die Verbindung als abwesend.
 type ActivitySignal struct {
-	Type ActivitySignalType `json:"type"`
+	// IdleSeconds Vor wie vielen Sekunden zuletzt etwas bedient wurde; fehlt es, gilt: gerade eben. Der Client
+	// nennt es beim Verbinden, damit die zehn Minuten nach einer neuen Verbindung nicht von vorn zählen.
+	IdleSeconds *int               `json:"idleSeconds,omitempty"`
+	Type        ActivitySignalType `json:"type"`
 }
 
 // ActivitySignalType defines model for ActivitySignal.Type.
@@ -490,6 +493,11 @@ type ChannelCreate struct {
 type Command struct {
 	// Description Was der Command tut, in der Sprache des Accounts.
 	Description string `json:"description"`
+
+	// Mentions Ob die Argumente Mitglieder, Channels oder den Text einer Nachricht nennen. Dann sendet der
+	// Client wie bei einer Nachricht Kennungen statt der Namen, die er zeigt. Sonst (etwa `/topic`)
+	// geht der Text hinaus, wie er dasteht: Er wird so gespeichert.
+	Mentions bool `json:"mentions"`
 
 	// Name Der Name ohne Schrägstrich, etwa `topic`.
 	Name string `json:"name"`
