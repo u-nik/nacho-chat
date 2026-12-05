@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import {
   clearAccountStorage,
+  panelStorage,
   readAccountValue,
   readDeviceAccount,
   removeAccountValue,
@@ -107,4 +108,18 @@ test("ohne Speicher kennt das Gerät keinen Account, und nichts scheitert", () =
   writeDeviceAccount("a1");
   removeAccountValue("a1", "draft:c1");
   assert.equal(readDeviceAccount(), null);
+});
+
+test("gemerkte Spaltenbreiten gelten nur als Objekt aus Zahlen; alles andere ist, als läge nichts da", () => {
+  const storage = panelStorage("acc-1");
+  storage.setItem("space", '{"sidebar-column":22.5,"content-column":77.5}');
+  assert.equal(storage.getItem("space"), '{"sidebar-column":22.5,"content-column":77.5}');
+  assert.equal(storage.getItem("unbekannt"), null);
+  for (const broken of ["{kaputt", "null", "[20,80]", '"20"', '{"sidebar-column":"breit"}', '{"a":null}']) {
+    storage.setItem("space", broken);
+    assert.equal(storage.getItem("space"), null, broken);
+  }
+  // Die Werte liegen beim Account: Ein anderer liest sie nicht.
+  storage.setItem("space", '{"a":50,"b":50}');
+  assert.equal(panelStorage("acc-2").getItem("space"), null);
 });

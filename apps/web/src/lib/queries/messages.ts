@@ -119,7 +119,7 @@ export async function showHistoryAt(
   }
 }
 
-// Die Sequenznummer der verlinkten Nachricht; null, wenn es sie für die Person nicht gibt.
+// Wo die verlinkte Nachricht im Verlauf steht; null, wenn es sie für die Person nicht gibt. Eine Antwort trägt die Nummer ihres Threads: Im Verlauf steht ihre Ausgangsnachricht.
 async function linkedSeq(
   queryClient: QueryClient,
   spaceId: string,
@@ -128,7 +128,11 @@ async function linkedSeq(
 ): Promise<number | null> {
   try {
     const message = await queryClient.ensureQueryData(messageQueries.detail(spaceId, conversationId, messageId));
-    return message.seq;
+    if (message.threadRootId === null) {
+      return message.seq;
+    }
+    const root = messageQueries.detail(spaceId, conversationId, message.threadRootId);
+    return (await queryClient.ensureQueryData(root)).seq;
   } catch (error) {
     if (hasErrorCode(error, "not_found") || hasErrorCode(error, "invalid_request")) {
       return null;

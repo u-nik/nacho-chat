@@ -348,6 +348,7 @@ export async function reloadConversation(
     }
     if (hasErrorCode(error, "not_found")) {
       settle((list) => withoutConversation(list, conversationId));
+      forgetThreads(queryClient, spaceId);
       return null;
     }
     void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
@@ -368,9 +369,16 @@ export function adoptConversation(queryClient: QueryClient, spaceId: string, con
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
 }
 
+// Mit einer Konversation gehen ihre Threads: Der Zähler „Threads“ und die Ansicht dazu führten sie sonst weiter, bis zufällig etwas anderes sie neu lädt.
+function forgetThreads(queryClient: QueryClient, spaceId: string): void {
+  void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  reloadUnread(queryClient);
+}
+
 // Die Person hat die Konversation verlassen oder gelöscht. Was von ihr geladen ist, gilt nicht mehr; nachgeladen wird nichts, denn wer noch hinsieht, bekäme „nicht gefunden“.
 export function dropConversation(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   changeList(queryClient, spaceId, (list) => withoutConversation(list, conversationId));
+  forgetThreads(queryClient, spaceId);
   queryClient.removeQueries({ queryKey: conversationQueries.detail(spaceId, conversationId).queryKey, exact: true });
   const stale = [
     messageQueries.history(spaceId, conversationId).queryKey,

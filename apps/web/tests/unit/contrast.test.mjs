@@ -76,6 +76,11 @@ test("die Farben der Syntaxhervorhebung erreichen auf dem Grund eines Codeblocks
     "code-token-string-expression",
     "code-token-constant",
     "code-token-function",
+    "code-token-inserted",
+    "code-token-deleted",
+    "code-token-changed",
+    // Ein Link im Code (`--code-token-link`) steht in der Farbe des Fokusrings.
+    "focus",
   ];
   for (const color of colors) {
     assertContrast(color, ["surface-raised"], 4.5);

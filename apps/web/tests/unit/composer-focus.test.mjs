@@ -52,6 +52,20 @@ test("hält ein Dialog den Fokus fest, bleibt die Bitte, bis er schließt", () =
   leave();
 });
 
+test("wer zu einem Space wechselt, schreibt in der Konversation weiter, in der er öffnet", () => {
+  const old = field();
+  const leaveOld = registerComposer("c1", old.focus, 1000);
+  requestComposerFocus(null, 1100);
+  assert.equal(grantComposerFocus(1200), false, "das Feld, das noch steht, ist nicht gemeint");
+  assert.equal(old.calls.count, 0);
+  leaveOld();
+  const next = field();
+  const leave = registerComposer("c7", next.focus, 1300);
+  assert.equal(next.calls.count, 1);
+  assert.equal(grantComposerFocus(1400), false, "die Bitte gilt einmal");
+  leave();
+});
+
 test("erscheint das Eingabefeld nicht bald, verfällt die Bitte", () => {
   requestComposerFocus("c1", 1000);
   const late = field();

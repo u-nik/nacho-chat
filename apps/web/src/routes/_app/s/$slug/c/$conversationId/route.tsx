@@ -1,7 +1,6 @@
 import { createFileRoute, notFound, Outlet, useNavigate, useParams } from "@tanstack/react-router";
-import { useCallback, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect } from "react";
 import { toast } from "sonner";
-import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
 import { Composer } from "@/components/composer/composer";
 import { ArchivedNotice } from "@/components/conversation/archived-notice";
@@ -10,7 +9,10 @@ import { ConversationHeader } from "@/components/conversation/conversation-heade
 import { ConversationPending } from "@/components/conversation/conversation-pending";
 import { JoinChannel } from "@/components/conversation/join-channel";
 import { useConversation } from "@/components/conversation/use-conversation";
+import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { useLastConversation } from "@/components/conversation/use-last-conversation";
 import { Area } from "@/components/layout/area";
+import { usePageTitle } from "@/components/layout/use-page-title";
 import { usePanelLayout } from "@/components/layout/use-panel-layout";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { HistoryPending } from "@/components/message/history-pending";
@@ -21,9 +23,8 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { loadConversation } from "@/lib/queries/conversations";
 import { useFocusSignal } from "@/lib/realtime/use-typing";
 import * as z from "@/lib/schema";
-import { writeAccountValue } from "@/lib/storage";
 import { useMessages } from "@/messages";
-import type { Message, Space } from "@/types";
+import type { Conversation, Message, Space } from "@/types";
 
 // Der offene Thread steht in der Adresse: Er übersteht Neuladen und lässt sich teilen. `reply` ist die Antwort darin, an der er öffnet. Was dort keine Kennung ist, gilt als nicht angegeben.
 const searchSchema = z.object({
@@ -57,8 +58,16 @@ function ConversationRoute() {
   // Auch der Thread daneben gehört zur Konversation, die vorn steht. Wer ihr nicht angehört, hört nichts: Das entscheidet der Server.
   useFocusSignal(space.id, conversationId);
 
-  const openThread = useCallback((message: Message) => void navigate({ search: { thread: message.id } }), [navigate]);
-  const closeThread = () => void navigate({ search: {} });
+  // Der Thread kommt und geht, die Adresse darunter bleibt: Auf einem Permalink fiele sonst die verlinkte Nachricht weg, und der Verlauf öffnete neu an anderer Stelle.
+  const showThread = useCallback(
+    (search: { thread?: string }) =>
+      messageId === undefined
+        ? navigate({ search })
+        : navigate({ to: "/s/$slug/c/$conversationId/m/$messageId", params: (now) => ({ ...now, messageId }), search }),
+    [navigate, messageId],
+  );
+  const openThread = useCallback((message: Message) => void showThread({ thread: message.id }), [showThread]);
+  const closeThread = () => void showThread({});
 
   const conversation = (
     <main
@@ -89,7 +98,19 @@ function ConversationRoute() {
 
   if (!wide) {
     // In einem schmalen Fenster steht der Thread statt der Konversation.
-    return thread === undefined ? conversation : threadPanel;
+    return thread === undefined ? (
+      conversation
+    ) : (
+      <Area
+        key={conversationId}
+        pending={<ConversationPending space={space} />}
+        fallback={(error, retry) => <ConversationFailed space={space} error={error} onRetry={retry} />}
+      >
+        <NarrowThread space={space} conversationId={conversationId} conversation={conversation}>
+          {threadPanel}
+        </NarrowThread>
+      </Area>
+    );
   }
   return (
     <ResizablePanelGroup
@@ -120,6 +141,44 @@ function ConversationRoute() {
   );
 }
 
+interface NarrowThreadProps {
+  space: Space;
+  conversationId: string;
+  // Die Ansicht der Konversation, an deren Stelle der Thread steht.
+  conversation: ReactNode;
+  children: ReactNode;
+}
+
+// Der Thread allein in einem schmalen Fenster. Wer der Konversation nicht angehört oder sie verloren hat, liest ihre Threads nicht und sieht stattdessen sie: Sie sagt, warum, und führt weiter.
+function NarrowThread({ space, conversationId, conversation, children }: NarrowThreadProps) {
+  const state = useConversation(space, conversationId, false);
+  if (state.status !== "ready" || state.conversation.membership === null) {
+    return conversation;
+  }
+  return (
+    <ThreadAlone space={space} conversation={state.conversation}>
+      {children}
+    </ThreadAlone>
+  );
+}
+
+// Was die Ansicht der Konversation nebenbei tut, tut für den Thread ohne sie diese Stelle: den Titel des Fensters setzen und die Konversation als zuletzt geöffnet merken.
+function ThreadAlone({
+  space,
+  conversation,
+  children,
+}: {
+  space: Space;
+  conversation: Conversation;
+  children: ReactNode;
+}) {
+  const messages = useMessages();
+  const name = useConversationName(space)(conversation);
+  usePageTitle(messages.thread.label(name), space.name);
+  useLastConversation(space.id, conversation.id, true);
+  return children;
+}
+
 interface ContentProps {
   space: Space;
   conversationId: string;
@@ -129,18 +188,12 @@ interface ContentProps {
 
 function Content({ space, conversationId, anchorId, onOpenThread }: ContentProps) {
   const messages = useMessages();
-  const account = useSignedInAccount();
   const navigate = useNavigate();
   const actions = useChannelActions(space);
   const state = useConversation(space, conversationId, actions.departing);
   const member = state.status === "ready" && state.conversation.membership !== null;
   const gone = state.status === "gone";
-
-  useEffect(() => {
-    if (member) {
-      writeAccountValue(account.id, `last-conversation:${space.id}`, conversationId);
-    }
-  }, [member, account.id, space.id, conversationId]);
+  useLastConversation(space.id, conversationId, member);
 
   // Die offene Konversation gibt es für die Person nicht mehr: zurück zur Übersicht des Space, mit einem Wort dazu.
   useEffect(() => {

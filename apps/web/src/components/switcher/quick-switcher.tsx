@@ -60,7 +60,7 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
 function SwitcherContent({ onDone }: { onDone: () => void }) {
   const texts = useMessages().switcher;
   const [query, setQuery] = useState("");
-  const { groups, pick, busy } = useSwitcher(query, onDone);
+  const { groups, pick, busy, searching, error } = useSwitcher(query, onDone);
   useHotkey(HOTKEYS["switcher.open"], onDone);
   return (
     // Was passt, entscheidet `switcherGroups` (und für Personen und Channels der Server), nicht die Liste.
@@ -72,8 +72,18 @@ function SwitcherContent({ onDone }: { onDone: () => void }) {
         readOnly={busy}
         data-testid="switcher-input"
       />
-      <CommandList aria-busy={busy} data-testid="switcher-list">
-        <CommandEmpty data-testid="switcher-empty">{texts.empty}</CommandEmpty>
+      <CommandList label={texts.results} aria-busy={busy || searching} data-testid="switcher-list">
+        {/* Eine gescheiterte Suche ist kein leeres Ergebnis: Was aus dem Cache dasteht, ist dann nicht alles. */}
+        {error != null && (
+          <div className="p-1">
+            <ErrorNote error={error} testId="switcher-search-error" />
+          </div>
+        )}
+        {error == null && (
+          <CommandEmpty data-testid="switcher-empty" data-searching={searching}>
+            {searching ? texts.searching : texts.empty}
+          </CommandEmpty>
+        )}
         {GROUPS.map(
           (group) =>
             groups[group].length > 0 && (

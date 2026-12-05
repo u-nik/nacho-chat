@@ -3,10 +3,12 @@ import { Search } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
+// Ohne die Vim-Tasten von cmdk: Strg+J, K, N und P gehören den Tastenkürzeln der Anwendung, etwa dem, das den Schnellwechsler wieder schließt.
 export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
   return (
     <CommandPrimitive
       data-slot="command"
+      vimBindings={false}
       className={cn("flex w-full flex-col overflow-hidden text-foreground", className)}
       {...props}
     />

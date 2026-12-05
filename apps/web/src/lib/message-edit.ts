@@ -20,9 +20,9 @@ export function startedEdit(message: Editable, channelName: (id: string) => stri
   return { messageId: message.id, ...decodeMentions(message.body, message.mentions, channelName) };
 }
 
-// Eine Eingabe gilt nur der Bearbeitung, die offen ist. Von den Genannten bleibt, wer noch im Text steht.
+// Eine Eingabe gilt nur der Bearbeitung, die offen ist. Wen der Text nannte, bleibt gemerkt, bis gespeichert wird: Wer einen Namen ausschneidet und woanders einfügt, erwähnt weiter.
 export function typedEdit(edit: MessageEdit | null, messageId: string, text: string): MessageEdit | null {
-  return edit !== null && edit.messageId === messageId ? { ...edit, text, picks: usedPicks(text, edit.picks) } : edit;
+  return edit !== null && edit.messageId === messageId ? { ...edit, text } : edit;
 }
 
 // Die Antwort auf das Speichern schließt nur die Bearbeitung der Nachricht, der sie gilt: Wer inzwischen eine andere bearbeitet, behält sein Feld.

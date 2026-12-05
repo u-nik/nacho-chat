@@ -47,9 +47,14 @@ export const TYPING_NAMES_MAX = 3;
 export const ACTIVITY_WINDOW_MS = 10 * 60 * 1000;
 export const ACTIVITY_SIGNAL_INTERVAL_MS = 60 * 1000;
 
-// Wessen Status der Tab zeigt, sagt er dem Server gesammelt kurz nach dem Erscheinen und danach regelmäßig neu: So fällt auf, wenn ein Pod verschwunden ist, der jemanden als online gemeldet hat.
+// Wessen Status der Tab zeigt, sagt er dem Server gesammelt kurz nach dem Erscheinen und danach regelmäßig neu: So fällt auf, wenn ein Pod verschwunden ist, der jemanden als online gemeldet hat. Öfter als einmal je Sekunde nimmt der Server keine Liste an (Spezifikation 5.8).
 export const PRESENCE_WATCH_DELAY_MS = 100;
+export const PRESENCE_WATCH_PACE_MS = 1000;
 export const PRESENCE_WATCH_INTERVAL_MS = 60 * 1000;
+
+// Welche Konversation vorn steht, erfährt der Server kurz nach dem Wechsel und höchstens so oft: Wer mit der Tastatur durch die Seitenleiste läuft, sendet sonst mehr, als der Server einer Verbindung zugesteht.
+export const FOCUS_SIGNAL_DELAY_MS = 50;
+export const FOCUS_SIGNAL_INTERVAL_MS = 250;
 
 // So viele Treffer zeigt die Suche der Emoji-Auswahl, so viele die Auswahlliste im Eingabefeld.
 // So viel vom Text einer Ausgangsnachricht steht in der Ansicht „Threads“.

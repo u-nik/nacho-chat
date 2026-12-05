@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  codeRanges,
+  commandName,
+  commandText,
   decodeMentions,
   encodeMentions,
   insertAt,
@@ -95,6 +98,44 @@ test("eine Kennung ohne bekannten Namen bleibt stehen und geht unverändert wied
   assert.equal(encodeMentions(decoded.text, decoded.picks, false), body);
 });
 
+test("in Code bleibt, was getippt wurde: Der Verlauf zeigt dort keine Namen für Kennungen", () => {
+  const anna = `<@${ANNA_ID}>`;
+  assert.equal(
+    encodeMentions("Im Skript steht `notify('@here')`, also @here", [], true),
+    "Im Skript steht `notify('@here')`, also <@here>",
+  );
+  assert.equal(encodeMentions("`@Ada` und @Ada", [ANNA], false), `\`@Ada\` und ${anna}`);
+  assert.equal(
+    encodeMentions("```\n@Ada in #entwicklung\n```\n@Ada", [ANNA, DEV], false),
+    `\`\`\`\n@Ada in #entwicklung\n\`\`\`\n${anna}`,
+  );
+  // Zwei Backticks schließen nur zwei; ein einzelner dazwischen gehört zum Code.
+  assert.equal(encodeMentions("``a ` @Ada`` @Ada", [ANNA], false), `\`\`a \` @Ada\`\` ${anna}`);
+  // Ein Backtick ohne Gegenstück ist Text, und über eine Leerzeile reicht Code in der Zeile nicht.
+  assert.equal(encodeMentions("`offen @Ada", [ANNA], false), `\`offen ${anna}`);
+  assert.equal(encodeMentions("`a\n\n@Ada `b", [ANNA], false), `\`a\n\n${anna} \`b`);
+  // Ein Zaun, den niemand schließt, reicht bis zum Ende; Tilden schließen nur Tilden.
+  assert.equal(encodeMentions("```js\n@here", [], true), "```js\n@here");
+  assert.equal(
+    encodeMentions("~~~\n@here\n```\n@here\n~~~~\n@here", [], true),
+    "~~~\n@here\n```\n@here\n~~~~\n<@here>",
+  );
+  // Drei Backticks mitten in der Zeile sind kein Zaun.
+  assert.equal(encodeMentions("text ``` @Ada", [ANNA], false), `text \`\`\` ${anna}`);
+  assert.deepEqual(codeRanges("a `b` c\n```\nd\n```"), [
+    [2, 5],
+    [8, 17],
+  ]);
+});
+
+test("eine Kennung in Code bleibt auch beim Bearbeiten stehen: Unverändert gespeichert ist es derselbe Text", () => {
+  const body = `<@${ADA_ID}> schrieb \`<@${ADA_ID}>\` und\n\`\`\`\n<#${DEV_ID}> <@here>\n\`\`\``;
+  const decoded = decodeMentions(body, [{ id: ADA_ID, name: "Ada Lovelace" }], () => "entwicklung");
+  assert.equal(decoded.text, `@Ada Lovelace schrieb \`<@${ADA_ID}>\` und\n\`\`\`\n<#${DEV_ID}> <@here>\n\`\`\``);
+  assert.deepEqual(decoded.picks, [ADA]);
+  assert.equal(encodeMentions(decoded.text, decoded.picks, true), body);
+});
+
 test("von der Auswahl bleibt, was noch im Text steht", () => {
   assert.deepEqual(usedPicks("Hallo @Ada Lovelace", [ADA, DEV]), [ADA]);
   assert.deepEqual(usedPicks("Hallo @Ada Lovelac", [ADA]), []);
@@ -167,4 +208,27 @@ test("was mit / beginnt, ist ein Command; // leitet einen Text ein, der mit / be
   assert.deepEqual(submissionOf("//topic ist kein Command"), { kind: "message", body: "/topic ist kein Command" });
   assert.deepEqual(submissionOf("a/b"), { kind: "message", body: "a/b" });
   assert.deepEqual(submissionOf(" /eingerückt"), { kind: "message", body: " /eingerückt" });
+});
+
+test("der Name eines Commands endet am ersten Leerraum und kennt keine Großschreibung", () => {
+  assert.equal(commandName("/topic Neu"), "topic");
+  assert.equal(commandName("/ME winkt"), "me");
+  assert.equal(commandName("/shrug"), "shrug");
+  assert.equal(commandName("/"), "");
+  assert.equal(commandName("kein Command"), "");
+});
+
+test("Kennungen trägt ein Command nur, wo seine Argumente Mitglieder und Channels nennen", () => {
+  const commands = [
+    { name: "invite", mentions: true },
+    { name: "topic", mentions: false },
+  ];
+  const typed = "/topic Fragen an @Ada, sonst @here";
+  const encoded = encodeMentions(typed, [ANNA], true);
+  assert.equal(commandText(typed, encoded, commands), typed);
+  assert.equal(commandText("/TOPIC @here", "/TOPIC <@here>", commands), "/TOPIC @here");
+  assert.equal(commandText("/invite @Ada", `/invite <@${ANNA_ID}>`, commands), `/invite <@${ANNA_ID}>`);
+  // Was die Liste nicht kennt (noch nicht geladen, ein Tippfehler), geht mit Kennungen hinaus: Der Server entscheidet.
+  assert.equal(commandText("/einladen @Ada", `/einladen <@${ANNA_ID}>`, commands), `/einladen <@${ANNA_ID}>`);
+  assert.equal(commandText("/invite @Ada", `/invite <@${ANNA_ID}>`, []), `/invite <@${ANNA_ID}>`);
 });

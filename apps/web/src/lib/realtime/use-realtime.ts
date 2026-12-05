@@ -65,7 +65,7 @@ export function useRealtime(): void {
           const { message } = event;
           useTypingStore.getState().sent(message.conversationId, message.threadRootId, message.author.id);
         }
-        if (event.type === "conversations.changed" || event.type === "memberships.changed") {
+        if (event.type === "conversations.changed" || event.type === "memberships.changed" || event.type === "resync") {
           // Der Server hat vor diesem Event neu sortiert, was die Verbindung hört.
           signals.regrouped();
         }

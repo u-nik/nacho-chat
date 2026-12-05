@@ -8,6 +8,7 @@ const avatarVariants = cva(
   {
     variants: {
       size: {
+        xs: "size-6 text-caption",
         sm: "size-8 text-caption",
         md: "size-10 text-label",
       },

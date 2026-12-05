@@ -1,6 +1,7 @@
 import { Popover as PopoverPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { HotkeyScope } from "./hotkey-scope";
 
 export function Popover(props: ComponentProps<typeof PopoverPrimitive.Root>) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
@@ -14,13 +15,20 @@ export function PopoverAnchor(props: ComponentProps<typeof PopoverPrimitive.Anch
   return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />;
 }
 
+interface PopoverContentProps extends ComponentProps<typeof PopoverPrimitive.Content> {
+  // Ein Popover, das den Fokus nimmt, hält die Tastenkürzel der Seite auf wie ein Dialog. Eine Liste, die neben einem Textfeld nur mitläuft, tut das nicht: Dort schreibt die Person weiter.
+  keepsHotkeys?: boolean;
+}
+
 export function PopoverContent({
   className,
   align = "center",
   sideOffset = 4,
   collisionPadding = 8,
+  keepsHotkeys = true,
+  children,
   ...props
-}: ComponentProps<typeof PopoverPrimitive.Content>) {
+}: PopoverContentProps) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
@@ -33,7 +41,9 @@ export function PopoverContent({
           className,
         )}
         {...props}
-      />
+      >
+        {keepsHotkeys ? <HotkeyScope>{children}</HotkeyScope> : children}
+      </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   );
 }

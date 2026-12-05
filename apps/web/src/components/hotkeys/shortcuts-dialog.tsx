@@ -1,5 +1,7 @@
 import { useAppHotkeyList, useHotkey } from "@tanstack/react-hotkeys";
 import { useState } from "react";
+import { Area } from "@/components/layout/area";
+import { ErrorNote } from "@/components/layout/error-note";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HOTKEY_GROUPS, HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
 import { useMessages } from "@/messages";
@@ -72,7 +74,9 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
           <DialogTitle>{texts.title}</DialogTitle>
           <DialogDescription>{texts.description}</DialogDescription>
         </DialogHeader>
-        <ShortcutList recording={recording} onRecording={setRecording} onClose={() => onOpenChange(false)} />
+        <Area fallback={(error) => <ErrorNote error={error} testId="shortcuts-error" />}>
+          <ShortcutList recording={recording} onRecording={setRecording} onClose={() => onOpenChange(false)} />
+        </Area>
       </DialogContent>
     </Dialog>
   );

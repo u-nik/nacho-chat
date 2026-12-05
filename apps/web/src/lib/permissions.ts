@@ -1,4 +1,5 @@
 import type { components } from "./api/schema";
+import { isChannel } from "./conversations.ts";
 
 type Role = components["schemas"]["Role"];
 type MemberStatus = components["schemas"]["MemberStatus"];
@@ -17,13 +18,13 @@ export function canInvite(role: Role, settings: { membersMayInvite: boolean }): 
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
 }
 
-// `@channel` und `@here`: Owner und Admins immer, Mitglieder nur mit der Einstellung des Space; in einer Direktnachricht jede Person, die ihr angehört.
+// `@channel` und `@here`: Owner und Admins immer, Mitglieder nur mit der Einstellung des Space; in einer Direktnachricht, auch einer zu mehreren, jede Person, die ihr angehört.
 export function canMentionChannel(
   role: Role,
   settings: { membersMayMentionChannel: boolean },
   kind: components["schemas"]["ConversationKind"],
 ): boolean {
-  return kind === "dm" || role === "owner" || role === "admin" || settings.membersMayMentionChannel;
+  return !isChannel({ kind }) || role === "owner" || role === "admin" || settings.membersMayMentionChannel;
 }
 
 // Rolle vergeben, deaktivieren, entfernen: Owner bei allen, Admins nie bei einem Owner.

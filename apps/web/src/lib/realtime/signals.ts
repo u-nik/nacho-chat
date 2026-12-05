@@ -1,8 +1,11 @@
 import {
   ACTIVITY_SIGNAL_INTERVAL_MS,
   ACTIVITY_WINDOW_MS,
+  FOCUS_SIGNAL_DELAY_MS,
+  FOCUS_SIGNAL_INTERVAL_MS,
   PRESENCE_WATCH_DELAY_MS,
   PRESENCE_WATCH_INTERVAL_MS,
+  PRESENCE_WATCH_PACE_MS,
   TYPING_SIGNAL_INTERVAL_MS,
 } from "../../constants/chat.ts";
 import { LIMITS } from "../../constants/limits.ts";
@@ -51,11 +54,15 @@ export interface Signals {
   active: () => void;
   // Welche Konversation vorn steht; null: keine.
   focus: (target: FocusTarget | null) => void;
-  // Der Server hört für diesen Tab jetzt andere Konversationen (ein Beitritt, ein Austritt): Was vorn steht, erfährt er noch einmal, denn von einer Konversation, die er dem Tab noch nicht zurechnete, nahm er es nicht an.
+  // Der Server hört für diesen Tab jetzt vielleicht andere Konversationen (ein Beitritt, ein Austritt, ein neuer Abgleich): Was vorn steht, erfährt er noch einmal, denn von einer Konversation, die er dem Tab noch nicht zurechnete, nahm er es nicht an.
   regrouped: () => void;
   typing: (place: TypingPlace, stopped: boolean) => void;
   // Der Status dieses Mitglieds wird gezeigt; die Rückgabe meldet es wieder ab.
   watch: (spaceId: string, memberId: string) => () => void;
+}
+
+function sameTarget(left: FocusTarget | null, right: FocusTarget | null): boolean {
+  return left?.spaceId === right?.spaceId && left?.conversationId === right?.conversationId;
 }
 
 // Hält, was der Server über diesen Tab wissen soll, und sagt es ihm: sofort, wenn die Verbindung steht, sonst sobald sie steht. Wie oft etwas hinausgeht, begrenzt diese Stelle; der Server trennt, wer mehr sendet, als ein Mensch auslösen kann.
@@ -64,10 +71,17 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
   let activeAt: number | null = null;
   let activitySentAt: number | null = null;
   let focused: FocusTarget | null = null;
+  // Was der Server über diese Verbindung zuletzt erfahren hat; undefined: Er soll es noch einmal hören.
+  let toldFocus: FocusTarget | null | undefined = null;
+  let focusSentAt: number | null = null;
+  let cancelFocus: (() => void) | null = null;
   let typed: { key: string; at: number } | null = null;
   // Je Space, wie oft jedes Mitglied gerade gezeigt wird. Der Server führt je Verbindung einen Space: den zuletzt gemeldeten.
   const watched = new Map<string, Map<string, number>>();
   let watchedSpace: string | null = null;
+  let watchSentAt: number | null = null;
+  // Wann die nächste Liste hinausgeht; null: Es ist keine geplant.
+  let watchDueAt: number | null = null;
   let cancelWatch: (() => void) | null = null;
 
   const sendActivity = () => {
@@ -79,12 +93,34 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
       return;
     }
     activitySentAt = now;
-    send({ type: "activity" });
+    // Eine neue Verbindung erfährt, wie lange die letzte Handlung her ist: Sonst zählte der Server die zehn Minuten von vorn.
+    const idleSeconds = Math.floor((now - activeAt) / 1000);
+    send(idleSeconds > 0 ? { type: "activity", idleSeconds } : { type: "activity" });
+  };
+
+  const sendFocus = () => {
+    cancelFocus = null;
+    if (send === null || (toldFocus !== undefined && sameTarget(toldFocus, focused))) {
+      return;
+    }
+    toldFocus = focused;
+    focusSentAt = timers.now();
+    send(focused === null ? { type: "focus" } : { type: "focus", ...focused });
+  };
+
+  // Was sich in einem Augenblick mehrfach ändert (ein Wechsel räumt erst ab und setzt dann neu), geht als ein Signal hinaus.
+  const planFocus = () => {
+    if (send === null || cancelFocus !== null) {
+      return;
+    }
+    const since = focusSentAt === null ? Number.POSITIVE_INFINITY : timers.now() - focusSentAt;
+    cancelFocus = timers.after(Math.max(FOCUS_SIGNAL_DELAY_MS, FOCUS_SIGNAL_INTERVAL_MS - since), sendFocus);
   };
 
   const sendWatch = () => {
     cancelWatch?.();
     cancelWatch = null;
+    watchDueAt = null;
     const members = watchedSpace === null ? undefined : watched.get(watchedSpace);
     if (send === null || watchedSpace === null || members === undefined || members.size === 0) {
       return;
@@ -94,7 +130,22 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
       spaceId: watchedSpace,
       memberIds: [...members.keys()].slice(0, LIMITS.presenceWatchMembers),
     });
+    watchSentAt = timers.now();
+    watchDueAt = watchSentAt + PRESENCE_WATCH_INTERVAL_MS;
     cancelWatch = timers.after(PRESENCE_WATCH_INTERVAL_MS, sendWatch);
+  };
+
+  // Was im selben Augenblick erscheint (eine Liste von Mitgliedern), geht als eine Meldung hinaus; wer durch eine lange Liste rollt, meldet höchstens eine je Sekunde, und die wartet nicht, bis das Rollen endet.
+  const planWatch = () => {
+    const now = timers.now();
+    const since = watchSentAt === null ? Number.POSITIVE_INFINITY : now - watchSentAt;
+    const wait = Math.max(PRESENCE_WATCH_DELAY_MS, PRESENCE_WATCH_PACE_MS - since);
+    if (watchDueAt !== null && watchDueAt <= now + wait) {
+      return;
+    }
+    cancelWatch?.();
+    watchDueAt = now + wait;
+    cancelWatch = timers.after(wait, sendWatch);
   };
 
   return {
@@ -102,31 +153,38 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
       send = next;
       activitySentAt = null;
       typed = null;
+      // Die neue Verbindung hat keine Konversation vorn und beobachtet niemanden.
+      toldFocus = null;
+      focusSentAt = null;
+      watchSentAt = null;
+      cancelFocus?.();
       sendActivity();
-      if (focused !== null) {
-        next({ type: "focus", ...focused });
-      }
+      sendFocus();
       sendWatch();
     },
     disconnected: () => {
       send = null;
+      cancelFocus?.();
+      cancelFocus = null;
       cancelWatch?.();
       cancelWatch = null;
+      watchDueAt = null;
     },
     active: () => {
       activeAt = timers.now();
       sendActivity();
     },
     focus: (target) => {
-      if (focused?.spaceId === target?.spaceId && focused?.conversationId === target?.conversationId) {
+      if (sameTarget(focused, target)) {
         return;
       }
       focused = target;
-      send?.(target === null ? { type: "focus" } : { type: "focus", ...target });
+      planFocus();
     },
     regrouped: () => {
       if (focused !== null) {
-        send?.({ type: "focus", ...focused });
+        toldFocus = undefined;
+        planFocus();
       }
     },
     typing: (place, stopped) => {
@@ -161,10 +219,8 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
       const count = members.get(memberId) ?? 0;
       members.set(memberId, count + 1);
       if (count === 0 || watchedSpace !== spaceId) {
-        // Was im selben Augenblick erscheint (eine Liste von Mitgliedern), geht als eine Meldung hinaus.
         watchedSpace = spaceId;
-        cancelWatch?.();
-        cancelWatch = timers.after(PRESENCE_WATCH_DELAY_MS, sendWatch);
+        planWatch();
       }
       let released = false;
       return () => {

@@ -71,10 +71,26 @@ export function removeAccountValue(accountId: string, key: AccountKey): void {
   localStore()?.removeItem(accountPrefix(accountId) + key);
 }
 
-// Die Breiten verstellbarer Spalten: `react-resizable-panels` liest und schreibt sie unter eigenen Schlüsseln; hier stehen sie hinter `panels:` bei den Werten des Accounts.
+// Was am Gerät liegt, hat niemand geprüft: Als Breiten gilt nur ein Objekt aus Zahlen. Alles andere ist, als läge nichts da.
+export function storedLayout(stored: string | null): string | null {
+  if (stored === null) {
+    return null;
+  }
+  try {
+    const value: unknown = JSON.parse(stored);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return null;
+    }
+    return Object.values(value).every((size) => typeof size === "number" && Number.isFinite(size)) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+// Die Breiten verstellbarer Spalten: `react-resizable-panels` liest und schreibt sie unter eigenen Schlüsseln; hier stehen sie hinter `panels:` bei den Werten des Accounts. Die Bibliothek liest ungeprüft: Ein kaputter Wert risse sonst bei jedem Laden die Ansicht mit.
 export function panelStorage(accountId: string): Pick<Storage, "getItem" | "setItem"> {
   return {
-    getItem: (key) => readAccountValue(accountId, `panels:${key}`),
+    getItem: (key) => storedLayout(readAccountValue(accountId, `panels:${key}`)),
     setItem: (key, value) => writeAccountValue(accountId, `panels:${key}`, value),
   };
 }

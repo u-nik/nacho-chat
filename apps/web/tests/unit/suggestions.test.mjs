@@ -39,6 +39,7 @@ test("Channels: eigene vor fremden, Treffer am Anfang zuerst, ohne Direktnachric
     channel("1", "allgemein"),
     channel("2", "team-general", "private"),
     channel("3", "", "dm"),
+    channel("6", "", "group_dm"),
     channel("4", "general-alt", "public", "2030-01-01T00:00:00Z"),
   ];
   const browsed = [channel("5", "general"), channel("1", "allgemein")];
@@ -47,6 +48,11 @@ test("Channels: eigene vor fremden, Treffer am Anfang zuerst, ohne Direktnachric
     { kind: "channel", id: "2", name: "team-general", private: true },
   ]);
   assert.equal(channelSuggestions(own, browsed, "", 1).length, 1);
+  // Eine Direktnachricht hat keinen Namen und ist kein Channel, auch nicht zu mehreren.
+  assert.deepEqual(
+    channelSuggestions(own, browsed, "", 8).map((entry) => entry.id),
+    ["1", "2", "5"],
+  );
 });
 
 test("Commands erscheinen nach dem Anfang ihres Namens", () => {

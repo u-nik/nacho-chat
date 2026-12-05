@@ -16,13 +16,19 @@ export function CommandReply({ space, reply, onDismiss }: CommandReplyProps) {
   return (
     <div
       role="status"
-      className="flex max-h-60 items-start gap-2 overflow-y-auto rounded-control border border-border bg-surface-raised p-3"
+      className="flex items-start gap-2 rounded-control border border-border bg-surface-raised p-3"
       data-testid="command-reply"
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      {/* Eine lange Antwort rollt; mit der Tastatur geht das nur, wenn der Bereich den Fokus nehmen kann. Die Lint-Regel gegen `tabIndex` an Elementen ohne Bedienung ist für diese Datei abgeschaltet (biome.json). */}
+      <section
+        aria-label={texts.onlyYou}
+        tabIndex={0}
+        className="flex max-h-60 min-w-0 flex-1 flex-col gap-1 overflow-y-auto"
+        data-testid="command-reply-body"
+      >
         <p className="text-caption text-muted">{texts.onlyYou}</p>
         <MessageBody body={reply.body} space={space} mentions={reply.mentions} />
-      </div>
+      </section>
       <Button
         variant="ghost"
         size="icon"

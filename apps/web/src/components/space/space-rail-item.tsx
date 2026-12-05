@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
-import { mentionTotal, spaceMentions, spaceUnread, unreadBadge, unreadTotal } from "@/lib/conversations";
+import { mentionTotal, spaceMentions, spaceThreads, spaceUnread, unreadBadge, unreadTotal } from "@/lib/conversations";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { unreadQueries } from "@/lib/queries/unread";
 import { useMessages } from "@/messages";
@@ -13,7 +13,7 @@ const selectCounts = (list: ConversationList) => ({
   mentions: mentionTotal(list.items),
 });
 
-// Ein Space in der Space-Leiste; der aktive trägt eine Marke am Rand, ein gelöschter ein Zeichen, Ungelesenes einen Zähler, der bei Erwähnungen diese nennt.
+// Ein Space in der Space-Leiste; der aktive trägt eine Marke am Rand, ein gelöschter ein Zeichen, Ungelesenes einen Zähler, der bei Erwähnungen diese nennt. Gezählt werden ungelesene Nachrichten und gefolgte Threads mit neuen Antworten.
 export function SpaceRailItem({ space }: { space: Space }) {
   const messages = useMessages();
   const deleted = space.deletion != null;
@@ -29,12 +29,14 @@ export function SpaceRailItem({ space }: { space: Space }) {
   const counts = useQuery(unreadQueries.counts()).data;
   const unread = deleted ? 0 : (listed?.unread ?? spaceUnread(counts, space.id));
   const mentions = deleted ? 0 : (listed?.mentions ?? spaceMentions(counts, space.id));
+  const threads = deleted ? 0 : spaceThreads(counts, space.id);
+  const total = unread + threads;
   const name = deleted ? messages.shell.deletedSpace(space.name) : space.name;
   let label = name;
   if (mentions > 0) {
-    label = messages.shell.spaceWithMentions(name, unread, mentions);
-  } else if (unread > 0) {
-    label = messages.shell.spaceWithUnread(name, unread);
+    label = messages.shell.spaceWithMentions(name, total, mentions);
+  } else if (total > 0) {
+    label = messages.shell.spaceWithUnread(name, total);
   }
   return (
     <Link
@@ -49,6 +51,7 @@ export function SpaceRailItem({ space }: { space: Space }) {
       data-deleted={deleted}
       data-unread={unread}
       data-mentions={mentions}
+      data-threads={threads}
     >
       <span
         aria-hidden="true"
@@ -67,14 +70,14 @@ export function SpaceRailItem({ space }: { space: Space }) {
           <Trash2 className="size-3" />
         </span>
       )}
-      {unread > 0 && (
+      {total > 0 && (
         <span
           aria-hidden="true"
           className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-caption text-accent-foreground"
           data-testid="space-unread"
         >
           {/* Mit Erwähnungen nennt der Zähler sie: In ihnen ist die Person gemeint. */}
-          {mentions > 0 ? `@${unreadBadge(mentions)}` : unreadBadge(unread)}
+          {mentions > 0 ? `@${unreadBadge(mentions)}` : unreadBadge(total)}
         </span>
       )}
     </Link>

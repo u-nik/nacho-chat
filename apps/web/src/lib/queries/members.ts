@@ -28,7 +28,11 @@ export const memberQueries = {
     }),
 };
 
+const MEMBERS_PATH = "/api/v1/spaces/{spaceId}/members" satisfies keyof paths;
+
 export const memberKeys = {
   // Die Mitgliederlisten aller Spaces: Der Name aus dem Profil erscheint in jeder.
-  lists: () => ["get", "/api/v1/spaces/{spaceId}/members" satisfies keyof paths] as const,
+  lists: () => ["get", MEMBERS_PATH] as const,
+  // Alles, was aus den Mitgliedern eines Space geladen ist: die Liste und jede Suche darin.
+  ofSpace: (spaceId: string) => ["get", MEMBERS_PATH, { params: { path: { spaceId } } }] as const,
 };

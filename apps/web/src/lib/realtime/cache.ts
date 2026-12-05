@@ -2,6 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { fetchSettled, isObserved, reloadAfterFetch } from "@/lib/queries/changes";
 import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
+import { emojiKeys } from "@/lib/queries/emoji";
+import { highlightKeys } from "@/lib/queries/highlight";
 import { memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { spaceQueries } from "@/lib/queries/spaces";
@@ -17,12 +19,17 @@ import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
 import type { RealtimeEvent } from "./events";
 
-// Was in der Zwischenzeit geschah, fehlt: Was gerade niemand zeigt, wird verworfen statt später veraltet gezeigt; alles Sichtbare lädt neu.
+// Was der Browser selbst errechnet oder aus dem Build lädt, ändert keine Unterbrechung.
+const LOCAL: readonly unknown[] = [highlightKeys.all()[0], emojiKeys.all()[0]];
+
+// Was in der Zwischenzeit geschah, fehlt: Was gerade niemand zeigt, wird verworfen statt später veraltet gezeigt; alles Sichtbare vom Server lädt neu.
 export function reloadAfterInterruption(queryClient: QueryClient): void {
   queryClient.removeQueries({ queryKey: messageKeys.histories(), type: "inactive" });
   queryClient.removeQueries({ queryKey: threadKeys.replies(), type: "inactive" });
+  // Ein Thread öffnet an seinem Lesestand: Ein alter Stand zeigte die Linie „Neu“ nicht und meldete Ungesehenes als gelesen.
+  queryClient.removeQueries({ queryKey: threadKeys.details(), type: "inactive" });
   queryClient.removeQueries({ queryKey: conversationKeys.lists(), type: "inactive" });
-  void queryClient.invalidateQueries();
+  void queryClient.invalidateQueries({ predicate: (query) => !LOCAL.includes(query.queryKey[0]) });
 }
 
 // Eine Konversation ist neu, geändert oder gelöscht. Betroffen ist nur, wer sie in seiner Liste hat oder gerade ansieht.
@@ -57,6 +64,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   const listKey = conversationQueries.list(spaceId).queryKey;
   const list = { queryKey: listKey, exact: true };
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+  // Ein Thread zählt nur, solange man seiner Konversation angehört.
+  void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
   // Welchen Channels die Person angehört, steht auch unter „Channels durchstöbern“.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // Die Verläufe des Space gelten als veraltet und laden beim nächsten Zeigen. Was gerade zu sehen ist, lädt erst mit der neuen Liste: Nach einem Verlauf, aus dem die Person eben ging, zu fragen brächte nur einen Fehler.
@@ -104,11 +113,18 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
 // Ein Thread ist für die Person etwas anderes als bisher: Es gibt eine neue Antwort in einem, dem sie folgt, oder sie folgt, entfolgt oder hat dort gelesen (auf einem anderen Gerät).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
-  void queryClient.invalidateQueries({
-    queryKey: threadQueries.detail(spaceId, conversationId, messageId).queryKey,
-    exact: true,
-  });
-  reloadUnread(queryClient);
+  const detail = { queryKey: threadQueries.detail(spaceId, conversationId, messageId).queryKey, exact: true };
+  if (isObserved(queryClient, detail.queryKey)) {
+    void queryClient.invalidateQueries(detail);
+  } else if (queryClient.isFetching(detail) > 0) {
+    // Der Thread öffnet gerade: Sein Abruf begann vor diesem Event.
+    reloadAfterFetch(queryClient, detail.queryKey);
+  } else {
+    // Niemand zeigt den Thread: Sein Stand fällt weg, statt beim nächsten Öffnen kurz als der aktuelle zu gelten. Aus ihm entstünde die Linie „Neu“ an der falschen Stelle oder gar nicht.
+    queryClient.removeQueries(detail);
+  }
+  // Eine Antwort in einem belebten Thread hören alle, die ihm folgen, im selben Augenblick; nach den Zählern fragt jeder nach einer eigenen Frist.
+  spread(() => reloadUnread(queryClient));
 }
 
 // Die einzige Stelle, die Events in den Query-Cache überträgt. `hello` trägt nichts für den Cache; was flüchtig ist (`typing`, `presence`), steht in den Stores daneben.
