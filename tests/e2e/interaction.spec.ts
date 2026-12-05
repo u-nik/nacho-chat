@@ -626,9 +626,14 @@ test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht 
   const failed = new Promise<void>((resolve) => {
     fail = resolve;
   });
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  // Nur der erste Abruf scheitert gleich; seine Wiederholungen bleiben unterwegs, bis der Command draußen ist.
   const failing = async (route: Route) => {
     asked += 1;
-    await failed;
+    await (asked === 1 ? failed : finished);
     await route.fulfill(apiError(500, "internal"));
   };
   const isList = (url: URL) => COMMAND_LIST_PATH.test(url.pathname);
@@ -638,19 +643,29 @@ test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht 
   await expect(input).toHaveAttribute("readonly", "");
   await expect.poll(() => asked).toBe(1);
   await expect(page.getByTestId("message")).toHaveCount(0);
+  // Was vorgemerkt ist, ändert auch die Emoji-Auswahl nicht mehr.
+  await expect(page.getByTestId("composer-emoji")).toBeDisabled();
   fail();
   await expect(bodyAt(page, 1)).toContainText("egal");
   await expect(bodyAt(page, 1)).toContainText("ツ");
   await expect(input).toHaveValue("");
+  await expect(page.getByTestId("composer-emoji")).toBeEnabled();
+  finish();
   await page.unroute(isList, failing);
 
   // Meldet der Browser, dass das Netz fehlt, ruht der Abruf. Der Command wartet auch dann, statt mit einer Kennung im Thema hinauszugehen.
   await page.reload();
   await expect(input).toBeEditable();
+  let listed = 0;
+  page.on("request", (request) => {
+    listed += isList(new URL(request.url())) ? 1 : 0;
+  });
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
   await input.fill("/topic @here ist der Stand");
   await input.press("Enter");
   await expect(input).toHaveAttribute("readonly", "");
+  await expect(page.getByTestId("composer-emoji")).toBeDisabled();
+  expect(listed).toBe(0);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByTestId("conversation-topic")).toHaveText("@here ist der Stand");
   await expect(input).toHaveValue("");
