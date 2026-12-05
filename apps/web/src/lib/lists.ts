@@ -8,17 +8,18 @@ interface FetchedPage<TItem> {
   nextCursor?: string | null;
 }
 
-// Holt eine Liste, die seitenweise kommt, bis zum Ende: für das Wenige, das die Oberfläche als Ganzes braucht.
+// Holt eine Liste, die seitenweise kommt, bis zum Ende: für das Wenige, das die Oberfläche als Ganzes braucht. Liegt die erste Seite schon vor (Start), geht es hinter ihr weiter.
 export async function collectPages<TItem>(
   fetchPage: (cursor: string | null) => Promise<FetchedPage<TItem>>,
+  firstPage?: FetchedPage<TItem>,
 ): Promise<TItem[]> {
   const items: TItem[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: FetchedPage<TItem> = await fetchPage(cursor);
+  let page: FetchedPage<TItem> = firstPage ?? (await fetchPage(null));
+  items.push(...page.items);
+  while (page.nextCursor != null) {
+    page = await fetchPage(page.nextCursor);
     items.push(...page.items);
-    cursor = page.nextCursor ?? null;
-  } while (cursor !== null);
+  }
   return items;
 }
 

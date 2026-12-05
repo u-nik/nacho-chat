@@ -6,3 +6,46 @@ export function formatDate(locale: string, iso: string): string {
   }
   return new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(date);
 }
+
+// Die Uhrzeit einer Nachricht.
+export function formatTime(locale: string, iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(date);
+}
+
+// Datum und Uhrzeit ausgeschrieben, für den Tooltip an der Uhrzeit.
+export function formatDateTime(locale: string, iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium" }).format(date);
+}
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Der Tag über den Nachrichten: „heute“ und „gestern“ in Worten, sonst das Datum mit Wochentag; das Jahr nur, wenn es nicht das laufende ist.
+export function formatDay(locale: string, iso: string, now: Date): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MS);
+  if (daysAgo === 0 || daysAgo === 1) {
+    const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-daysAgo, "day");
+    return relative.charAt(0).toLocaleUpperCase(locale) + relative.slice(1);
+  }
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  }).format(date);
+}

@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route, type WebSocketRoute } from "@playwright/test";
 import { type Person, register } from "./keycloak.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { unique } from "./unique.ts";
@@ -90,6 +90,11 @@ export function spacePath(slug: string, view: SpaceView = "members"): string {
   return `/s/${slug}/${view}`;
 }
 
+/** Die Adresse einer Konversation in einem Space; ohne Kennung passt jede. Die Anwendung baut sie selbst, der Test erkennt sie daran. */
+export function conversationUrl(slug: string, conversationId = "[0-9a-f-]{36}"): RegExp {
+  return new RegExp(`/s/${slug}/c/${conversationId}$`);
+}
+
 /** Wechselt über die Seitenleiste des Space in eine seiner Ansichten. */
 export async function openView(page: Page, view: SpaceView): Promise<void> {
   await page.getByTestId(`nav-${view}`).click();
@@ -173,6 +178,55 @@ export async function addMember(owner: Page, member: Page, space: SpaceSeed): Pr
   await openView(owner, "invitations");
   const link = await createInvitationLink(owner);
   await acceptInvitation(member, link, space);
+}
+
+/**
+ * Lässt die Seite ab ihrem nächsten Laden keine Events mehr hören: Die Verbindung steht, aber außer dem Gruß kommt
+ * nichts an. So bleibt ihr Stand veraltet, bis sie selbst nachlädt, wie nach einem verlorenen Event.
+ */
+export async function muteEvents(page: Page): Promise<void> {
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (typeof message === "string" && (JSON.parse(message) as { type?: string }).type === "hello") {
+        socket.send(message);
+      }
+    });
+  });
+}
+
+/** Die Echtzeit-Verbindung einer Seite in der Hand des Tests. */
+export interface EventLine {
+  /** Kappt die Verbindung; neue Versuche der Seite scheitern, bis `restore` sie wieder zulässt. */
+  cut: () => Promise<void>;
+  restore: () => void;
+}
+
+/** Führt die Echtzeit-Verbindung der Seite ab ihrem nächsten Laden über den Test, der sie kappen und wieder zulassen kann. */
+export async function controlEvents(page: Page): Promise<EventLine> {
+  let online = true;
+  const open = new Set<{ socket: WebSocketRoute; server: WebSocketRoute }>();
+  await page.routeWebSocket(/\/ws$/, async (socket) => {
+    if (!online) {
+      await socket.close({ code: 1013, reason: "e2e: getrennt" });
+      return;
+    }
+    open.add({ socket, server: socket.connectToServer() });
+  });
+  return {
+    cut: async () => {
+      online = false;
+      const closing = [...open];
+      open.clear();
+      for (const { socket, server } of closing) {
+        await server.close();
+        await socket.close({ code: 1012, reason: "e2e: getrennt" });
+      }
+    },
+    restore: () => {
+      online = true;
+    },
+  };
 }
 
 /** Bestätigt die Rückfrage, die gerade offen ist. */

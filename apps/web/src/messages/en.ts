@@ -3,6 +3,8 @@ import type { Messages } from "./de";
 const plural = new Intl.PluralRules("en");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} day` : `${count} days`);
 const times = (count: number) => (plural.select(count) === "one" ? `${count} time` : `${count} times`);
+const unread = (count: number) =>
+  plural.select(count) === "one" ? `${count} unread message` : `${count} unread messages`;
 
 export const en: Messages = {
   common: {
@@ -122,6 +124,7 @@ export const en: Messages = {
     deletedSpace: (name) => `${name} (deleted)`,
     invitationsFailed: "Open invitations could not be loaded.",
     spacesFailed: "Your spaces could not be loaded.",
+    spaceWithUnread: (name, count) => `${name}, ${unread(count)}`,
   },
   accountMenu: {
     signedInAs: "Signed in as",
@@ -191,6 +194,89 @@ export const en: Messages = {
       invitations: "Invitations",
       settings: "Settings",
     },
+  },
+  sidebar: {
+    channels: "Channels",
+    directs: "Direct messages",
+    noChannels: "You are not in any channel yet.",
+    noDirects: "No direct messages yet.",
+    unread,
+    failed: "Your conversations could not be loaded.",
+  },
+  conversation: {
+    channelTitle: (name) => `#${name}`,
+    kinds: {
+      public: "Public channel",
+      private: "Private channel",
+      dm: "Direct message",
+      group_dm: "Group direct message",
+    },
+    members: (count) => (plural.select(count) === "one" ? `${count} member` : `${count} members`),
+    archived: "Archived",
+    inactive: "Not everyone is still active in the space",
+    archivedNotice: {
+      title: "This channel is archived",
+      text: "You can still read it, but it no longer takes messages.",
+    },
+    join: {
+      title: (name) => `You have not joined #${name} yet`,
+      text: "Join to read the history and take part.",
+      submit: "Join",
+      submitting: "Joining …",
+      failed: "Joining did not work",
+    },
+    gone: "This conversation no longer exists for you.",
+  },
+  history: {
+    label: (name) => `History: ${name}`,
+    empty: {
+      title: "No messages yet",
+      text: "Write the first one.",
+    },
+    start: "This is where the conversation begins.",
+    loadingOlder: "Loading older messages …",
+    loadingNewer: "Loading newer messages …",
+    loadFailed: "The history could not be loaded any further.",
+    newMessages: "New messages",
+    unreadDivider: "New",
+    announce: (author, text) => `${author}: ${text}`,
+  },
+  message: {
+    edited: "(edited)",
+    deleted: "Message deleted",
+    actionsFor: (author) => `Actions for the message from ${author}`,
+    copyLink: "Copy link",
+    linkCopied: "Link copied",
+    copyFailed: "The link was not copied",
+    copyRefused: "The browser refused access to the clipboard.",
+    markUnread: "Mark as unread",
+    markUnreadFailed: "The message was not marked as unread",
+    edit: "Edit",
+    editLabel: "Edit message",
+    editHint: "Enter saves, Shift+Enter starts a new line, Escape cancels.",
+    editFailed: "The message was not changed",
+    delete: "Delete",
+    deleteFailed: "The message was not deleted",
+    confirmDelete: {
+      title: "Delete message?",
+      own: "The text is gone for everyone right away. This cannot be undone.",
+      other: (author) =>
+        `You are deleting a message from ${author}. The text is gone for everyone right away. This cannot be undone.`,
+      confirm: "Delete",
+    },
+    sending: "Sending …",
+    notSent: (reason) => `Not sent: ${reason}`,
+    retry: "Try again",
+    discard: "Discard",
+    newTab: "(opens in a new tab)",
+  },
+  composer: {
+    label: (name) => `Message to ${name}`,
+    hint: "Enter sends, Shift+Enter starts a new line.",
+    send: "Send",
+    remaining: (count) => (plural.select(count) === "one" ? `${count} character left` : `${count} characters left`),
+    tooLong: (count) =>
+      plural.select(count) === "one" ? `${count} character too many` : `${count} characters too many`,
   },
   roles: {
     owner: "Owner",

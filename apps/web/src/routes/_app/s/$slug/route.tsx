@@ -21,12 +21,15 @@ function SpaceLayout() {
   const navigating = useRouterState({ select: (state) => state.isLoading });
   const usableSpaceId = space !== null && space.deletion == null ? space.id : null;
 
-  // Die Startseite führt beim nächsten Besuch wieder hierher.
+  const slug = space?.slug;
+
+  // Die Startseite führt beim nächsten Besuch wieder hierher, und der Start kennt dann die Kennung zum Kurznamen der Adresse.
   useEffect(() => {
-    if (usableSpaceId !== null) {
+    if (usableSpaceId !== null && slug !== undefined) {
       writeAccountValue(account.id, "last-space", usableSpaceId);
+      writeAccountValue(account.id, `space-id:${slug}`, usableSpaceId);
     }
-  }, [account.id, usableSpaceId]);
+  }, [account.id, usableSpaceId, slug]);
 
   if (space === null) {
     // Wer den Space eben verlassen hat, ist schon unterwegs zur Startseite und soll kein „nicht gefunden“ aufblitzen sehen.

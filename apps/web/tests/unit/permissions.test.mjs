@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assignableRoles,
+  canDeleteMessage,
   canDeleteSpace,
+  canEditMessage,
   canEditSpaceSettings,
   canInvite,
   canManageMember,
@@ -87,4 +89,21 @@ test("herabgestuft ist, wer danach weniger darf als vorher", () => {
   for (const role of ROLES) {
     assert.equal(isDemotion(role, role), false, role);
   }
+});
+
+test("eine Nachricht bearbeitet nur, wer sie schrieb", () => {
+  for (const role of ROLES) {
+    assert.equal(canEditMessage({ memberId: "ich", role }, "ich"), true);
+    assert.equal(canEditMessage({ memberId: "ich", role }, "jemand"), false);
+  }
+});
+
+test("eine Nachricht löscht, wer sie schrieb; fremde löschen Owner und Admins", () => {
+  for (const role of ROLES) {
+    assert.equal(canDeleteMessage({ memberId: "ich", role }, "ich"), true);
+  }
+  assert.deepEqual(
+    ROLES.map((role) => canDeleteMessage({ memberId: "ich", role }, "jemand")),
+    [true, true, false],
+  );
 });

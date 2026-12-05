@@ -20,6 +20,9 @@ import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
 import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
+import { Route as AppSSlugCConversationIdRouteRouteImport } from './routes/_app/s/$slug/c/$conversationId/route'
+import { Route as AppSSlugCConversationIdIndexRouteImport } from './routes/_app/s/$slug/c/$conversationId/index'
+import { Route as AppSSlugCConversationIdMMessageIdRouteImport } from './routes/_app/s/$slug/c/$conversationId/m/$messageId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -75,6 +78,24 @@ const AppSSlugSettingsRoute = AppSSlugSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugCConversationIdRouteRoute =
+  AppSSlugCConversationIdRouteRouteImport.update({
+    id: '/c/$conversationId',
+    path: '/c/$conversationId',
+    getParentRoute: () => AppSSlugRouteRoute,
+  } as any)
+const AppSSlugCConversationIdIndexRoute =
+  AppSSlugCConversationIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AppSSlugCConversationIdRouteRoute,
+  } as any)
+const AppSSlugCConversationIdMMessageIdRoute =
+  AppSSlugCConversationIdMMessageIdRouteImport.update({
+    id: '/m/$messageId',
+    path: '/m/$messageId',
+    getParentRoute: () => AppSSlugCConversationIdRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -87,6 +108,9 @@ export interface FileRoutesByFullPath {
   '/s/$slug/members': typeof AppSSlugMembersRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/s/$slug/': typeof AppSSlugIndexRoute
+  '/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdRouteRouteWithChildren
+  '/s/$slug/c/$conversationId/': typeof AppSSlugCConversationIdIndexRoute
+  '/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
 export interface FileRoutesByTo {
   '/login-failed': typeof LoginFailedRoute
@@ -98,6 +122,8 @@ export interface FileRoutesByTo {
   '/s/$slug/members': typeof AppSSlugMembersRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/s/$slug': typeof AppSSlugIndexRoute
+  '/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdIndexRoute
+  '/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -112,6 +138,9 @@ export interface FileRoutesById {
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
   '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/_app/s/$slug/': typeof AppSSlugIndexRoute
+  '/_app/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdRouteRouteWithChildren
+  '/_app/s/$slug/c/$conversationId/': typeof AppSSlugCConversationIdIndexRoute
+  '/_app/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -126,6 +155,9 @@ export interface FileRouteTypes {
     | '/s/$slug/members'
     | '/s/$slug/settings'
     | '/s/$slug/'
+    | '/s/$slug/c/$conversationId'
+    | '/s/$slug/c/$conversationId/'
+    | '/s/$slug/c/$conversationId/m/$messageId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login-failed'
@@ -137,6 +169,8 @@ export interface FileRouteTypes {
     | '/s/$slug/members'
     | '/s/$slug/settings'
     | '/s/$slug'
+    | '/s/$slug/c/$conversationId'
+    | '/s/$slug/c/$conversationId/m/$messageId'
   id:
     | '__root__'
     | '/_app'
@@ -150,6 +184,9 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/members'
     | '/_app/s/$slug/settings'
     | '/_app/s/$slug/'
+    | '/_app/s/$slug/c/$conversationId'
+    | '/_app/s/$slug/c/$conversationId/'
+    | '/_app/s/$slug/c/$conversationId/m/$messageId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -237,14 +274,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugSettingsRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/c/$conversationId': {
+      id: '/_app/s/$slug/c/$conversationId'
+      path: '/c/$conversationId'
+      fullPath: '/s/$slug/c/$conversationId'
+      preLoaderRoute: typeof AppSSlugCConversationIdRouteRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/c/$conversationId/': {
+      id: '/_app/s/$slug/c/$conversationId/'
+      path: '/'
+      fullPath: '/s/$slug/c/$conversationId/'
+      preLoaderRoute: typeof AppSSlugCConversationIdIndexRouteImport
+      parentRoute: typeof AppSSlugCConversationIdRouteRoute
+    }
+    '/_app/s/$slug/c/$conversationId/m/$messageId': {
+      id: '/_app/s/$slug/c/$conversationId/m/$messageId'
+      path: '/m/$messageId'
+      fullPath: '/s/$slug/c/$conversationId/m/$messageId'
+      preLoaderRoute: typeof AppSSlugCConversationIdMMessageIdRouteImport
+      parentRoute: typeof AppSSlugCConversationIdRouteRoute
+    }
   }
 }
+
+interface AppSSlugCConversationIdRouteRouteChildren {
+  AppSSlugCConversationIdIndexRoute: typeof AppSSlugCConversationIdIndexRoute
+  AppSSlugCConversationIdMMessageIdRoute: typeof AppSSlugCConversationIdMMessageIdRoute
+}
+
+const AppSSlugCConversationIdRouteRouteChildren: AppSSlugCConversationIdRouteRouteChildren =
+  {
+    AppSSlugCConversationIdIndexRoute: AppSSlugCConversationIdIndexRoute,
+    AppSSlugCConversationIdMMessageIdRoute:
+      AppSSlugCConversationIdMMessageIdRoute,
+  }
+
+const AppSSlugCConversationIdRouteRouteWithChildren =
+  AppSSlugCConversationIdRouteRoute._addFileChildren(
+    AppSSlugCConversationIdRouteRouteChildren,
+  )
 
 interface AppSSlugRouteRouteChildren {
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
   AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
   AppSSlugIndexRoute: typeof AppSSlugIndexRoute
+  AppSSlugCConversationIdRouteRoute: typeof AppSSlugCConversationIdRouteRouteWithChildren
 }
 
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
@@ -252,6 +328,8 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugMembersRoute: AppSSlugMembersRoute,
   AppSSlugSettingsRoute: AppSSlugSettingsRoute,
   AppSSlugIndexRoute: AppSSlugIndexRoute,
+  AppSSlugCConversationIdRouteRoute:
+    AppSSlugCConversationIdRouteRouteWithChildren,
 }
 
 const AppSSlugRouteRouteWithChildren = AppSSlugRouteRoute._addFileChildren(

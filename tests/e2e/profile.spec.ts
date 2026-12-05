@@ -1,4 +1,4 @@
-import { createSpace, expectShell, memberRow, openProfile, signUp } from "./support/app.ts";
+import { createSpace, expectShell, memberRow, openProfile, openView, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
@@ -33,6 +33,7 @@ test("ein neuer Name im Profil gilt in den Spaces der Person", async ({ page }) 
   const person = newPerson();
   await signUp(page, person);
   const space = await createSpace(page);
+  await openView(page, "members");
   await expect(memberRow(page, person)).toBeVisible();
 
   await openProfile(page);
@@ -42,6 +43,7 @@ test("ein neuer Name im Profil gilt in den Spaces der Person", async ({ page }) 
   await expect(page.getByTestId("toast-profile-saved")).toBeVisible();
 
   await page.getByTestId("space-rail-item").click();
+  await openView(page, "members");
   await expect(memberRow(page, renamed)).toBeVisible();
   await expect(page).toHaveTitle(`Mitglieder · ${space.name} · Nacho`);
   await page.getByTestId("account-menu").click();
@@ -157,6 +159,7 @@ test("ungespeicherte Eingaben im Profil: Der Wechsel der Seite fragt nach", asyn
   await page.getByTestId("space-rail-item").click();
   await page.getByTestId("alert-confirm").click();
   await expect(page.getByTestId("space-name")).toHaveText(space.name);
+  await openView(page, "members");
   await expect(memberRow(page, person)).toBeVisible();
 });
 

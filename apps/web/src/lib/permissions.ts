@@ -80,3 +80,17 @@ export function memberActions(actor: MemberActor, target: MemberTarget): MemberA
 export function hasMemberActions(actions: MemberActions): boolean {
   return actions.roles.length > 0 || actions.setStatus || actions.remove || actions.rename || actions.leave;
 }
+
+// Nachrichten (apps/server/internal/authz): bearbeiten nur, wer sie schrieb; löschen außerdem Owner und Admins. Das Mitglied gehört der Konversation an.
+export interface MessageActor {
+  memberId: string;
+  role: Role;
+}
+
+export function canEditMessage(actor: MessageActor, authorId: string): boolean {
+  return actor.memberId === authorId;
+}
+
+export function canDeleteMessage(actor: MessageActor, authorId: string): boolean {
+  return actor.memberId === authorId || actor.role === "owner" || actor.role === "admin";
+}

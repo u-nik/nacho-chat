@@ -1,12 +1,14 @@
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { LoginFailedReason } from "@/lib/auth";
 import type { ConnectionStatus } from "@/lib/realtime/store";
-import type { LocaleSetting, MemberStatus, Role } from "@/types";
+import type { ConversationKind, LocaleSetting, MemberStatus, Role } from "@/types";
 
 const plural = new Intl.PluralRules("de");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tage`);
 // Nach „nach“ steht der Dativ.
 const afterDays = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tagen`);
+const unread = (count: number) =>
+  plural.select(count) === "one" ? `${count} ungelesene Nachricht` : `${count} ungelesene Nachrichten`;
 
 export const de = {
   common: {
@@ -126,6 +128,7 @@ export const de = {
     deletedSpace: (name: string) => `${name} (gelöscht)`,
     invitationsFailed: "Offene Einladungen konnten nicht geladen werden.",
     spacesFailed: "Deine Spaces konnten nicht geladen werden.",
+    spaceWithUnread: (name: string, count: number) => `${name}, ${unread(count)}`,
   },
   accountMenu: {
     signedInAs: "Angemeldet als",
@@ -195,6 +198,88 @@ export const de = {
       invitations: "Einladungen",
       settings: "Einstellungen",
     },
+  },
+  sidebar: {
+    channels: "Channels",
+    directs: "Direktnachrichten",
+    noChannels: "Du gehörst noch keinem Channel an.",
+    noDirects: "Noch keine Direktnachrichten.",
+    unread,
+    failed: "Deine Unterhaltungen konnten nicht geladen werden.",
+  },
+  conversation: {
+    channelTitle: (name: string) => `#${name}`,
+    kinds: {
+      public: "Öffentlicher Channel",
+      private: "Privater Channel",
+      dm: "Direktnachricht",
+      group_dm: "Direktnachricht in der Gruppe",
+    } satisfies Record<ConversationKind, string>,
+    members: (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`),
+    archived: "Archiviert",
+    inactive: "Nicht mehr alle sind im Space aktiv",
+    archivedNotice: {
+      title: "Dieser Channel ist archiviert",
+      text: "Er lässt sich weiter lesen, nimmt aber keine Nachrichten mehr an.",
+    },
+    join: {
+      title: (name: string) => `Du bist #${name} noch nicht beigetreten`,
+      text: "Tritt bei, um den Verlauf zu lesen und mitzuschreiben.",
+      submit: "Beitreten",
+      submitting: "Wird beigetreten …",
+      failed: "Der Beitritt hat nicht geklappt",
+    },
+    gone: "Diese Unterhaltung gibt es für dich nicht mehr.",
+  },
+  history: {
+    label: (name: string) => `Verlauf: ${name}`,
+    empty: {
+      title: "Noch keine Nachrichten",
+      text: "Schreib die erste.",
+    },
+    start: "Hier beginnt die Unterhaltung.",
+    loadingOlder: "Ältere Nachrichten werden geladen …",
+    loadingNewer: "Neuere Nachrichten werden geladen …",
+    loadFailed: "Der Verlauf konnte nicht weiter geladen werden.",
+    newMessages: "Neue Nachrichten",
+    unreadDivider: "Neu",
+    announce: (author: string, text: string) => `${author}: ${text}`,
+  },
+  message: {
+    edited: "(bearbeitet)",
+    deleted: "Nachricht gelöscht",
+    actionsFor: (author: string) => `Aktionen für die Nachricht von ${author}`,
+    copyLink: "Link kopieren",
+    linkCopied: "Link kopiert",
+    copyFailed: "Der Link wurde nicht kopiert",
+    copyRefused: "Der Browser hat den Zugriff auf die Zwischenablage abgelehnt.",
+    markUnread: "Als ungelesen markieren",
+    markUnreadFailed: "Die Nachricht wurde nicht als ungelesen markiert",
+    edit: "Bearbeiten",
+    editLabel: "Nachricht bearbeiten",
+    editHint: "Enter speichert, Umschalt+Enter beginnt eine neue Zeile, Escape bricht ab.",
+    editFailed: "Die Nachricht wurde nicht geändert",
+    delete: "Löschen",
+    deleteFailed: "Die Nachricht wurde nicht gelöscht",
+    confirmDelete: {
+      title: "Nachricht löschen?",
+      own: "Der Text ist sofort für alle weg. Das lässt sich nicht zurücknehmen.",
+      other: (author: string) =>
+        `Du löschst eine Nachricht von ${author}. Der Text ist sofort für alle weg. Das lässt sich nicht zurücknehmen.`,
+      confirm: "Löschen",
+    },
+    sending: "Wird gesendet …",
+    notSent: (reason: string) => `Nicht gesendet: ${reason}`,
+    retry: "Erneut versuchen",
+    discard: "Verwerfen",
+    newTab: "(öffnet in einem neuen Tab)",
+  },
+  composer: {
+    label: (name: string) => `Nachricht an ${name}`,
+    hint: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
+    send: "Senden",
+    remaining: (count: number) => `Noch ${count} Zeichen`,
+    tooLong: (count: number) => `${count} Zeichen zu viel`,
   },
   roles: {
     owner: "Owner",

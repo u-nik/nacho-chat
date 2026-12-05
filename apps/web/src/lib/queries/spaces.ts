@@ -7,18 +7,18 @@ import { spaceBySlug } from "@/lib/spaces";
 import type { Space, SpaceList } from "@/types";
 import { cursorQuery } from "./cursor";
 
-// Leiste, Navigation und Startseite brauchen alle Spaces des Accounts; der Cache hält deshalb die ganze Liste, nicht ihre Seiten.
-async function fetchSpaces(signal: AbortSignal): Promise<SpaceList> {
+// Leiste, Navigation und Startseite brauchen alle Spaces des Accounts; der Cache hält deshalb die ganze Liste, nicht ihre Seiten. Der Start bringt ihre erste Seite mit.
+export async function fetchSpaces(signal?: AbortSignal, firstPage?: SpaceList): Promise<SpaceList> {
   const items = await collectPages(async (cursor) => {
     const { data } = await api.GET("/api/v1/spaces", {
       params: { query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax } },
-      signal,
+      ...(signal === undefined ? {} : { signal }),
     });
     if (data === undefined) {
       throw clientError("unknown", "Antwort ohne Körper");
     }
     return data;
-  });
+  }, firstPage);
   return { items, nextCursor: null };
 }
 

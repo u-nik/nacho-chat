@@ -17,6 +17,7 @@ import {
   inviteByEmail,
   linkRow,
   memberRow,
+  muteEvents,
   openView,
   railItem,
   signUp,
@@ -548,6 +549,9 @@ test("sind Einladungslinks inzwischen abgeschaltet, zeigt die Seite das nach dem
 }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
+  // Der erste Tab hört keine Events: Was der zweite ändert, erfährt er erst aus der Antwort auf seinen eigenen Versuch.
+  await muteEvents(page);
+  await page.reload();
   await openView(page, "invitations");
   await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
 
@@ -792,6 +796,8 @@ test("fehlt beim erneuten Senden inzwischen das Recht einzuladen, zeigt die Seit
   await page.getByTestId("setting-membersMayInvite").click();
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  // Bens Seite hört keine Events: Dass er nicht mehr einladen darf, erfährt er erst aus seinem eigenen Versuch.
+  await muteEvents(bensPage);
   await bensPage.reload();
   await openView(bensPage, "invitations");
   await inviteByEmail(bensPage, carla.email);

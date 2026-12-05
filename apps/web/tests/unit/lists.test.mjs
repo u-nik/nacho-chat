@@ -89,3 +89,24 @@ test("scheitert eine Seite, scheitert die Liste", async () => {
     failure,
   );
 });
+
+test("eine mitgebrachte erste Seite wird nicht noch einmal geholt, die Liste von ihr aus weitergelesen", async () => {
+  const asked = [];
+  const items = await collectPages(
+    async (cursor) => {
+      asked.push(cursor);
+      return { items: ["c"], nextCursor: null };
+    },
+    { items: ["a", "b"], nextCursor: "c1" },
+  );
+  assert.deepEqual(items, ["a", "b", "c"]);
+  assert.deepEqual(asked, ["c1"]);
+
+  const complete = await collectPages(
+    async () => {
+      throw new Error("nicht nötig");
+    },
+    { items: ["a"], nextCursor: null },
+  );
+  assert.deepEqual(complete, ["a"]);
+});

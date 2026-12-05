@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatDate } from "../../src/lib/format.ts";
+import { formatDate, formatDateTime, formatDay, formatTime } from "../../src/lib/format.ts";
 import { memberLabel } from "../../src/lib/members.ts";
 
 test("ein Datum erscheint in der Sprache der Oberfläche", () => {
@@ -16,4 +16,38 @@ test("ein unlesbarer Wert bleibt sichtbar", () => {
 test("ein Mitglied ohne Namen bekommt den Ersatztext", () => {
   assert.equal(memberLabel({ name: "Ada" }, "Gelöschter Account"), "Ada");
   assert.equal(memberLabel({ name: "" }, "Gelöschter Account"), "Gelöschter Account");
+});
+
+test("die Uhrzeit einer Nachricht steht kurz da, der volle Zeitpunkt ausgeschrieben", () => {
+  // Die Stunde hängt an der Zeitzone des Rechners, die Form an der Sprache.
+  const local = new Date(2030, 2, 5, 14, 7, 9).toISOString();
+  assert.equal(formatTime("de", local), "14:07");
+  assert.match(formatTime("en", local), /^2:07\sPM$/);
+  assert.match(formatDateTime("de", local), /^Dienstag, 5\. März 2030\D+14:07:09$/);
+  assert.match(formatDateTime("en", local), /^Tuesday, March 5, 2030\D+2:07:09\sPM$/);
+  assert.equal(formatTime("de", "gleich"), "gleich");
+  assert.equal(formatDateTime("de", "gleich"), "gleich");
+});
+
+test("der Tag über den Nachrichten heißt heute und gestern beim Namen", () => {
+  const now = new Date(2030, 2, 5, 9, 0);
+  assert.equal(formatDay("de", new Date(2030, 2, 5, 0, 1).toISOString(), now), "Heute");
+  assert.equal(formatDay("de", new Date(2030, 2, 4, 23, 59).toISOString(), now), "Gestern");
+  assert.equal(formatDay("en", new Date(2030, 2, 5, 8, 0).toISOString(), now), "Today");
+  assert.equal(formatDay("en", new Date(2030, 2, 4, 8, 0).toISOString(), now), "Yesterday");
+});
+
+test("ältere Tage tragen Wochentag und Datum, das Jahr nur, wenn es ein anderes ist", () => {
+  const now = new Date(2030, 2, 5, 9, 0);
+  assert.equal(formatDay("de", new Date(2030, 2, 3, 12, 0).toISOString(), now), "Sonntag, 3. März");
+  assert.equal(formatDay("en", new Date(2030, 2, 3, 12, 0).toISOString(), now), "Sunday, March 3");
+  assert.equal(formatDay("de", new Date(2029, 11, 31, 12, 0).toISOString(), now), "Montag, 31. Dezember 2029");
+  assert.equal(formatDay("de", "neulich", now), "neulich");
+});
+
+test("der Tag stimmt auch über eine Zeitumstellung hinweg", () => {
+  // Zwischen beiden Mitternächten liegen je nach Zeitzone 23, 24 oder 25 Stunden; es bleibt ein Tag.
+  const now = new Date(2030, 2, 31, 12, 0);
+  assert.equal(formatDay("de", new Date(2030, 2, 30, 12, 0).toISOString(), now), "Gestern");
+  assert.equal(formatDay("de", new Date(2030, 9, 26, 12, 0).toISOString(), new Date(2030, 9, 27, 12, 0)), "Gestern");
 });

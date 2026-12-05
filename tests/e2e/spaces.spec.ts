@@ -1,5 +1,6 @@
 import {
   apiError,
+  conversationUrl,
   createSpace,
   expectInSpace,
   newSpace,
@@ -9,6 +10,7 @@ import {
   spacePath,
   submitSpace,
 } from "./support/app.ts";
+import { mainChannel } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
@@ -24,9 +26,12 @@ test("ein angelegter Space steht in der Leiste und übersteht das Neuladen", asy
   await page.getByTestId("start-create-space").click();
   await submitSpace(page, space);
   await expectInSpace(page, space);
-  await expect(page).toHaveURL(new RegExp(`${spacePath(space.slug)}$`));
+  // Ein neuer Space öffnet in seinem Haupt-Channel.
+  await expect(page).toHaveURL(conversationUrl(space.slug));
   await expect(page.getByTestId("space-sidebar")).toHaveAttribute("data-role", "owner");
   // Wer anlegt, ist das erste Mitglied.
+  await openView(page, "members");
+  await expect(page).toHaveURL(new RegExp(`${spacePath(space.slug)}$`));
   await expect(page.getByTestId("member-row")).toHaveCount(1);
 
   await page.reload();
@@ -42,6 +47,20 @@ test("die Liste der Spaces kommt in Seiten, und die Leiste zeigt alle", async ({
   // Mehr als eine Seite hat nur, wer in über hundert Spaces ist. Der Test teilt die Antwort des Servers deshalb selbst
   // in Seiten von einem Space; dass der Server blättert, prüft sein Integrationstest.
   const asked: (string | null)[] = [];
+  // Die erste Seite bringt der Aufruf beim Start mit; von dort liest die Leiste auf der Route der Liste weiter.
+  await page.route(
+    (url) => url.pathname === "/api/v1/bootstrap",
+    async (route) => {
+      const response = await route.fetch();
+      const whole = (await response.json()) as { spaces: SpaceList };
+      asked.push(null);
+      const nextCursor = whole.spaces.items.length > 1 ? "1" : null;
+      await route.fulfill({
+        response,
+        json: { ...whole, spaces: { items: whole.spaces.items.slice(0, 1), nextCursor } },
+      });
+    },
+  );
   await page.route(
     (url) => url.pathname === "/api/v1/spaces",
     async (route) => {
@@ -162,7 +181,11 @@ test("das Fenster trägt den Titel der Ansicht und den Namen des Space", async (
   await signUp(page, newPerson());
   await expect(page).toHaveTitle("Start · Nacho");
 
+  // Ein Space öffnet in seinem Haupt-Channel.
   const first = await createSpace(page);
+  const firstMain = await mainChannel(page, first);
+  await expect(page).toHaveTitle(`#${firstMain.name} · ${first.name} · Nacho`);
+  await openView(page, "members");
   await expect(page).toHaveTitle(`Mitglieder · ${first.name} · Nacho`);
   await openView(page, "invitations");
   await expect(page).toHaveTitle(`Einladungen · ${first.name} · Nacho`);
@@ -171,9 +194,14 @@ test("das Fenster trägt den Titel der Ansicht und den Namen des Space", async (
 
   // Ein anderer Space, dieselbe Ansicht: Der Titel nennt den neuen.
   const second = await createSpace(page);
+  const secondMain = await mainChannel(page, second);
+  await expect(page).toHaveTitle(`#${secondMain.name} · ${second.name} · Nacho`);
+  await openView(page, "members");
   await expect(page).toHaveTitle(`Mitglieder · ${second.name} · Nacho`);
   await railItem(page, first.slug).click();
   await expectInSpace(page, first);
+  await expect(page).toHaveTitle(`#${firstMain.name} · ${first.name} · Nacho`);
+  await openView(page, "members");
   await expect(page).toHaveTitle(`Mitglieder · ${first.name} · Nacho`);
 
   // Auch eine Seite ohne Space hat ihren Titel, und er bleibt nicht vom letzten Space stehen.
@@ -274,6 +302,9 @@ test("ein fremder Space ist nicht zu finden und gibt nichts preis", async ({ pag
   const anna = newPerson();
   await signUp(page, anna);
   const annasSpace = await createSpace(page);
+  // Anna steht im Haupt-Channel ihres Space; seine Adresse ist die, die Ben gleich probiert.
+  await expect(page).toHaveURL(conversationUrl(annasSpace.slug));
+  const annasChannel = new URL(page.url()).pathname;
 
   const ben = newPerson();
   const bensPage = await newSession();
@@ -281,14 +312,16 @@ test("ein fremder Space ist nicht zu finden und gibt nichts preis", async ({ pag
   const bensSpace = await createSpace(bensPage);
 
   // Jede Ansicht des fremden Space sagt dasselbe, im eigenen Grundgerüst und ohne ein Stück seines Inhalts.
-  for (const view of ["members", "invitations", "settings"] as const) {
-    await bensPage.goto(spacePath(annasSpace.slug, view));
+  const views = (["members", "invitations", "settings"] as const).map((view) => spacePath(annasSpace.slug, view));
+  for (const path of [...views, annasChannel]) {
+    await bensPage.goto(path);
     await expect(bensPage.getByTestId("space-not-found")).toBeVisible();
     await expect(bensPage.getByTestId("space-rail")).toBeVisible();
     await expect(bensPage.getByTestId("space-sidebar")).toHaveCount(0);
     await expect(bensPage.getByTestId("member-row")).toHaveCount(0);
     await expect(bensPage.getByTestId("invitation-row")).toHaveCount(0);
     await expect(bensPage.getByTestId("space-settings-form")).toHaveCount(0);
+    await expect(bensPage.getByTestId("conversation")).toHaveCount(0);
   }
   await expect(bensPage.getByTestId("space-rail-item")).toHaveCount(1);
   await expect(railItem(bensPage, bensSpace.slug)).toBeVisible();
@@ -299,7 +332,7 @@ test("ein fremder Space ist nicht zu finden und gibt nichts preis", async ({ pag
   expect(annasId).toBeTruthy();
   const bensList = (await (await bensPage.request.get("/api/v1/spaces")).json()) as SpaceList;
   expect(bensList.items.map((space) => space.slug)).toEqual([bensSpace.slug]);
-  for (const path of ["", "/members", "/invitations"]) {
+  for (const path of ["", "/members", "/invitations", "/conversations"]) {
     const response = await bensPage.request.get(`/api/v1/spaces/${annasId}${path}`);
     expect(response.status(), `GET /api/v1/spaces/{Annas Space}${path}`).toBe(404);
   }
@@ -307,5 +340,6 @@ test("ein fremder Space ist nicht zu finden und gibt nichts preis", async ({ pag
   // Für Anna hat sich nichts geändert.
   await page.reload();
   await expectInSpace(page, annasSpace);
+  await openView(page, "members");
   await expect(page.getByTestId("member-row")).toHaveCount(1);
 });

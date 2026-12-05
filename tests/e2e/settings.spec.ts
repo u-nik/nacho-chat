@@ -12,6 +12,7 @@ import {
   invitationRow,
   inviteByEmail,
   memberRow,
+  muteEvents,
   openProfile,
   openView,
   railItem,
@@ -315,6 +316,8 @@ test("fehlt beim Löschen inzwischen das Recht, bleibt die Meldung stehen, auch 
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
   await openView(page, "members");
+  // Annas Seite hört keine Events: Was Ben gleich tut, erfährt sie erst aus der Antwort auf ihren eigenen Versuch.
+  await muteEvents(page);
   await page.reload();
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "owner").click();
@@ -325,6 +328,7 @@ test("fehlt beim Löschen inzwischen das Recht, bleibt die Meldung stehen, auch 
   await page.getByTestId("delete-space").click();
   await page.getByTestId("delete-space-confirmation").fill(space.slug);
   await bensPage.reload();
+  await openView(bensPage, "members");
   await memberRow(bensPage, anna).getByTestId("member-menu").click();
   await roleOption(bensPage, "admin").click();
   await expect(bensPage.getByTestId("toast-role-changed")).toBeVisible();
@@ -351,6 +355,8 @@ test("ist beim Löschen inzwischen die Mitgliedschaft weg, bleibt die Meldung st
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
   await openView(page, "members");
+  // Annas Seite hört keine Events: Was Ben gleich tut, erfährt sie erst aus der Antwort auf ihren eigenen Versuch.
+  await muteEvents(page);
   await page.reload();
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "owner").click();
@@ -361,6 +367,7 @@ test("ist beim Löschen inzwischen die Mitgliedschaft weg, bleibt die Meldung st
   await page.getByTestId("delete-space").click();
   await page.getByTestId("delete-space-confirmation").fill(space.slug);
   await bensPage.reload();
+  await openView(bensPage, "members");
   await memberRow(bensPage, anna).getByTestId("member-menu").click();
   await bensPage.getByTestId("member-remove").click();
   await confirmAlert(bensPage);
@@ -470,7 +477,9 @@ test("scheitert das Wiederherstellen an einem veralteten Stand, zeigt die Seite 
   const space = await createSpace(page);
   await openView(page, "settings");
   await deleteSpace(page, space);
+  // Der zweite Tab hört keine Events: Dass der erste wiederherstellt, erfährt er erst aus seinem eigenen Versuch.
   const secondTab = await context.newPage();
+  await muteEvents(secondTab);
   await secondTab.goto(page.url());
   await expect(secondTab.getByTestId("deleted-space")).toBeVisible();
 

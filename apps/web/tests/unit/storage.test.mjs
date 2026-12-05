@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
-import { clearAccountStorage, readAccountValue, writeAccountValue } from "../../src/lib/storage.ts";
+import {
+  clearAccountStorage,
+  readAccountValue,
+  readDeviceAccount,
+  removeAccountValue,
+  writeAccountValue,
+  writeDeviceAccount,
+} from "../../src/lib/storage.ts";
 
 // Gerade so viel Web Storage, wie storage.ts verwendet.
 function fakeStorage() {
@@ -59,4 +66,45 @@ test("ein voller Speicher lässt das Merken still ausfallen", () => {
   globalThis.window = { localStorage: storage };
   writeAccountValue("a1", "last-space", "s1");
   assert.equal(readAccountValue("a1", "last-space"), null);
+});
+
+test("ein einzelner Wert lässt sich wieder entfernen", () => {
+  writeAccountValue("a1", "draft:c1", "halb");
+  writeAccountValue("a1", "draft:c2", "bleibt");
+  removeAccountValue("a1", "draft:c1");
+  assert.equal(readAccountValue("a1", "draft:c1"), null);
+  assert.equal(readAccountValue("a1", "draft:c2"), "bleibt");
+  removeAccountValue("a1", "draft:gab-es-nie");
+});
+
+test("Werte zu Spaces und Konversationen stehen je Kennung getrennt", () => {
+  writeAccountValue("a1", "last-conversation:s1", "c1");
+  writeAccountValue("a1", "last-conversation:s2", "c2");
+  writeAccountValue("a1", "space-id:mein-space", "s1");
+  assert.equal(readAccountValue("a1", "last-conversation:s1"), "c1");
+  assert.equal(readAccountValue("a1", "last-conversation:s2"), "c2");
+  assert.equal(readAccountValue("a1", "space-id:mein-space"), "s1");
+  assert.equal(readAccountValue("a1", "space-id:anderer"), null);
+});
+
+test("das Gerät merkt sich den zuletzt angemeldeten Account, bis er sich abmeldet", () => {
+  assert.equal(readDeviceAccount(), null);
+  writeDeviceAccount("a1");
+  assert.equal(readDeviceAccount(), "a1");
+  // Das Abmelden eines anderen Accounts lässt den Hinweis stehen.
+  clearAccountStorage("a2");
+  assert.equal(readDeviceAccount(), "a1");
+  clearAccountStorage("a1");
+  assert.equal(readDeviceAccount(), null);
+});
+
+test("ohne Speicher kennt das Gerät keinen Account, und nichts scheitert", () => {
+  globalThis.window = {
+    get localStorage() {
+      throw new DOMException("denied", "SecurityError");
+    },
+  };
+  writeDeviceAccount("a1");
+  removeAccountValue("a1", "draft:c1");
+  assert.equal(readDeviceAccount(), null);
 });

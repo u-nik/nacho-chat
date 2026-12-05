@@ -48,3 +48,8 @@ test("Einladungslinks: Laufzeit, Nutzungen und Länge des Tokens", () => {
   assert.equal(token.minLength, INVITATION_TOKEN_LENGTH);
   assert.equal(token.maxLength, INVITATION_TOKEN_LENGTH);
 });
+
+test("Nachrichten sind beim Senden und Bearbeiten gleich lang begrenzt", () => {
+  assert.equal(schemas.MessageCreate.properties.body.maxLength, LIMITS.messageLength);
+  assert.equal(schemas.MessageUpdate.properties.body.maxLength, LIMITS.messageLength);
+});

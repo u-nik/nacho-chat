@@ -73,10 +73,14 @@ test("solange der Account lädt, steht ein Ladezustand statt einer leeren Seite"
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/api/v1/account", async (route) => {
-    await held;
-    await route.continue();
-  });
+  // Der eine Aufruf beim Start bringt den Account mit.
+  await page.route(
+    (url) => url.pathname === "/api/v1/bootstrap",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
 
   await page.goto("/");
   await expect(page.getByTestId("pending")).toBeVisible();
@@ -90,7 +94,7 @@ test("ein Link wird vorgeladen, ohne dass der Mauszeiger darüber zur Anmeldung 
   await page.goto("/gibt-es-nicht");
   await expect(page.getByTestId("not-found")).toBeVisible();
 
-  const preloaded = page.waitForResponse("**/api/v1/account");
+  const preloaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/bootstrap");
   await page.getByTestId("not-found-home").hover();
   expect((await preloaded).status()).toBe(401);
   // Eine Weiterleitung zur Anmeldung wäre jetzt unterwegs.
