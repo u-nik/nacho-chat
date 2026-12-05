@@ -10,6 +10,14 @@ where space_id = @space_id
   and id = @id
   and deleted_at is null;
 
+-- name: GetChannelByName :one
+-- Namen von Channels sind je Space eindeutig und klein geschrieben.
+select *
+from conversations
+where space_id = @space_id
+  and name = @name::text
+  and deleted_at is null;
+
 -- name: LockConversation :one
 select *
 from conversations

@@ -110,6 +110,9 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   Typen der API-Beschreibung zurück; die Handler in `internal/api` übersetzen nur zwischen HTTP und diesen
   Aufrufen. `internal/spaces` ruft `internal/chat` für das, was Konversationen bei einem Eintritt oder Austritt
   folgen lässt, nie umgekehrt.
+- Ein Slash-Command ist ein zweiter Weg zu einer Aktion, die es schon gibt: `internal/commands` ruft dafür den
+  Einstieg des Fachpakets, dem die Aktion gehört, und fasst die Datenbank nicht selbst an. Ein Command prüft
+  nichts, was die Route dazu nicht auch prüft, und umgeht nichts davon.
 - Jede mandantenbezogene Tabelle trägt `space_id` als Teil ihrer Schlüssel und Fremdschlüssel.
 - Events werden erst nach dem Commit veröffentlicht: Die Transaktion sammelt sie (`Scope.Emit`), `internal/tenant`
   gibt sie danach an NATS, und nur dieses Paket hält den Publisher. Folgeaktionen sind Jobs, die in derselben

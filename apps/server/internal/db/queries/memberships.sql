@@ -7,7 +7,7 @@ where space_id = @space_id
 
 -- name: GetMembershipOfAccount :one
 -- Gesperrt wie LockMember: Zeilen, die auf das Mitglied verweisen, warten nicht darauf.
-select id, role, status
+select id, role, status, away
 from memberships
 where space_id = @space_id
   and account_id = @account_id

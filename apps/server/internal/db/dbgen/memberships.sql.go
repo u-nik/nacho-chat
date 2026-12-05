@@ -117,7 +117,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 }
 
 const getMembershipOfAccount = `-- name: GetMembershipOfAccount :one
-select id, role, status
+select id, role, status, away
 from memberships
 where space_id = $1
   and account_id = $2
@@ -133,13 +133,19 @@ type GetMembershipOfAccountRow struct {
 	ID     uuid.UUID
 	Role   string
 	Status string
+	Away   bool
 }
 
 // Gesperrt wie LockMember: Zeilen, die auf das Mitglied verweisen, warten nicht darauf.
 func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipOfAccountParams) (GetMembershipOfAccountRow, error) {
 	row := q.db.QueryRow(ctx, getMembershipOfAccount, arg.SpaceID, arg.AccountID)
 	var i GetMembershipOfAccountRow
-	err := row.Scan(&i.ID, &i.Role, &i.Status)
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.Status,
+		&i.Away,
+	)
 	return i, err
 }
 

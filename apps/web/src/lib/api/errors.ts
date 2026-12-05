@@ -36,6 +36,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   precondition_required: { tone: "error", retryable: false },
   slug_taken: { tone: "warning", retryable: false },
   unauthenticated: { tone: "info", retryable: false },
+  unknown_command: { tone: "warning", retryable: false },
   network: { tone: "warning", retryable: true },
   timeout: { tone: "warning", retryable: true },
   unknown: { tone: "error", retryable: false },

@@ -98,6 +98,7 @@ export const en: Messages = {
     precondition_required: "The version to save against is missing. Please reload the page.",
     slug_taken: "This address is already taken.",
     unauthenticated: "You are no longer signed in.",
+    unknown_command: "There is no such command. /help shows them all.",
     network: "The server cannot be reached. Please check your connection.",
     timeout: "The server took too long to answer.",
     unknown: "Something went wrong.",

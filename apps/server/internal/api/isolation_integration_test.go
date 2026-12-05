@@ -70,6 +70,7 @@ func (w world) bodies() map[string]struct {
 		"updateMessage":          {object{"body": "rewritten"}, nil},
 		"createReply":            {object{"clientId": uuid.NewString(), "body": "planted"}, nil},
 		"putThreadReadState":     {object{"lastReadSeq": 0}, nil},
+		"runCommand":             {object{"clientId": uuid.NewString(), "text": "/me planted"}, nil},
 	}
 }
 

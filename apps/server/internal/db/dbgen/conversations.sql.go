@@ -195,6 +195,45 @@ func (q *Queries) DecrementConversationMemberCounts(ctx context.Context, arg Dec
 	return items, nil
 }
 
+const getChannelByName = `-- name: GetChannelByName :one
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+from conversations
+where space_id = $1
+  and name = $2::text
+  and deleted_at is null
+`
+
+type GetChannelByNameParams struct {
+	SpaceID uuid.UUID
+	Name    string
+}
+
+// Namen von Channels sind je Space eindeutig und klein geschrieben.
+func (q *Queries) GetChannelByName(ctx context.Context, arg GetChannelByNameParams) (Conversation, error) {
+	row := q.db.QueryRow(ctx, getChannelByName, arg.SpaceID, arg.Name)
+	var i Conversation
+	err := row.Scan(
+		&i.SpaceID,
+		&i.ID,
+		&i.Kind,
+		&i.Name,
+		&i.Topic,
+		&i.Description,
+		&i.IsDefault,
+		&i.IsMain,
+		&i.DmKey,
+		&i.CreatedBy,
+		&i.Version,
+		&i.LastSeq,
+		&i.MemberCount,
+		&i.ArchivedAt,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getConversation = `-- name: GetConversation :one
 select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
 from conversations

@@ -25,6 +25,9 @@ type Member struct {
 	SpaceID   uuid.UUID
 	AccountID uuid.UUID
 	Role      Role
+	// Away says that the member has set themselves away by hand (docs/spezifikation.md 3.13). No right
+	// depends on it; it is here because it is part of how members see their own membership.
+	Away bool
 }
 
 // Settings are the parts of a space that widen or narrow what plain members may do.

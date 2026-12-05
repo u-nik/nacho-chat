@@ -245,6 +245,21 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			}
 			next.Status = string(*body.Status)
 		}
+		if body.Away != nil {
+			// Away is what somebody says about themselves; nobody says it for them.
+			if target.ID != scope.Member.ID {
+				return apierror.Forbidden()
+			}
+			rows, err := scope.Queries.SetMemberAway(ctx, dbgen.SetMemberAwayParams{SpaceID: spaceID, ID: memberID, Away: *body.Away})
+			if err != nil {
+				return fmt.Errorf("set member away: %w", err)
+			}
+			if rows > 0 {
+				// The other members see it in the status of the member, which realtime reads anew for the
+				// connections of the account; its own tabs load their spaces again (docs/spezifikation.md 5.8).
+				membershipsChanged(scope.Outbox, target.AccountID)
+			}
+		}
 		if next.Role == target.Role && next.Status == target.Status && next.DisplayName == target.DisplayName {
 			view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
 			return err

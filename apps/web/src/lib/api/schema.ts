@@ -262,10 +262,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rolle, Status oder Anzeigename ändern
+         * Rolle, Status, Anzeigename oder Abwesenheit ändern
          * @description `role` und `status` ändern Owner und Admins nach der Tabelle der Rechte: Admins nicht bei Ownern,
-         *     und nur Owner ernennen Owner oder stufen sie herab. `displayName` ändert nur das Mitglied selbst,
-         *     den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
+         *     und nur Owner ernennen Owner oder stufen sie herab. `displayName` und `away` ändert nur das
+         *     Mitglied selbst, den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
          *     das Recht dazu, auch wenn der Wert gleich bleibt. Der letzte Owner lässt sich weder herabstufen
          *     noch deaktivieren (`last_owner`). Entfernte Mitglieder lassen sich nicht ändern (`not_found`).
          *     Die Höchstzahl an Spaces je Account gilt hier nicht: Sie begrenzt, was ein Account selbst tut, und
@@ -863,6 +863,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Die Slash-Commands des Space
+         * @description Was im Eingabefeld nach einem `/` zur Auswahl steht, mit Aufruf und Beschreibung in der Sprache
+         *     des Accounts. Die Liste kommt vom Server, damit ein Space später eigene Commands bekommen kann,
+         *     ohne dass sich der Client ändert. Sie ist kurz und blättert nicht.
+         */
+        get: operations["listCommands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Slash-Command ausführen
+         * @description Führt aus, was jemand im Eingabefeld der Konversation nach einem `/` geschrieben hat. Ein Command
+         *     wird nie als Nachricht gespeichert: Einen, den es nicht gibt, beantwortet der Server mit
+         *     `unknown_command`, fehlende oder falsche Argumente mit `invalid_request` am Feld `text`.
+         *
+         *     Jeder Command prüft dieselben Rechte wie die Route, die dasselbe tut, und antwortet mit deren
+         *     Fehlern. Mitglieder und Channels stehen in den Argumenten als Kennungen (`<@id>`, `<#id>`), wie in
+         *     einer Nachricht; ein Channel lässt sich auch beim Namen nennen.
+         *
+         *     Das Ergebnis ist eine Wirkung ohne Ausgabe, eine Nachricht (`message`) oder eine Antwort, die nur
+         *     die ausführende Person sieht und die niemand speichert (`reply`). Sendet der Command eine
+         *     Nachricht, gilt `clientId` wie beim Senden: Derselbe Aufruf ein zweites Mal legt keine zweite an.
+         */
+        post: operations["runCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/threads": {
         parameters: {
             query?: never;
@@ -942,6 +999,11 @@ export interface components {
             /** Format: uuid */
             memberId: string;
             role: components["schemas"]["Role"];
+            /**
+             * @description Von Hand abwesend: Das Mitglied gilt als abwesend, solange es verbunden ist, bis es das wieder
+             *     abschaltet. Andere sehen das am Status (`PresenceEvent`), nicht an diesem Feld.
+             */
+            away: boolean;
         };
         SpaceDeletion: {
             /** Format: date-time */
@@ -1020,6 +1082,8 @@ export interface components {
             status?: "active" | "deactivated";
             /** @description Leer setzt auf den Namen des Accounts zurück. */
             displayName?: string;
+            /** @description Von Hand abwesend oder wieder da; nur für das Mitglied selbst. */
+            away?: boolean;
         };
         /** @enum {string} */
         InvitationKind: "email" | "link";
@@ -1322,6 +1386,53 @@ export interface components {
         };
         MessageUpdate: {
             body: string;
+        };
+        Command: {
+            /** @description Der Name ohne Schrägstrich, etwa `topic`. */
+            name: string;
+            /** @description Der Aufruf mit seinen Argumenten in der Sprache des Accounts, etwa `/topic Text`. */
+            usage: string;
+            /** @description Was der Command tut, in der Sprache des Accounts. */
+            description: string;
+        };
+        CommandList: {
+            items: components["schemas"]["Command"][];
+        };
+        CommandRun: {
+            /**
+             * Format: uuid
+             * @description Wie bei `MessageCreate`; zählt, wenn der Command eine Nachricht sendet.
+             */
+            clientId: string;
+            /** @description Die Eingabe ab dem Schrägstrich, etwa `/topic Neues Thema`. */
+            text: string;
+            /**
+             * Format: uuid
+             * @description Die Ausgangsnachricht, wenn der Command im Eingabefeld eines Threads stand: Eine Nachricht, die
+             *     er sendet, ist dann eine Antwort dort.
+             */
+            threadRootId?: string;
+        };
+        /** @description Eine Antwort nur für die ausführende Person. Niemand speichert sie. */
+        CommandReply: {
+            /** @description Text wie der einer Nachricht, in der Sprache des Accounts. */
+            body: string;
+            /** @description Die Mitglieder, deren Kennung im Text steht. */
+            mentions: components["schemas"]["MemberRef"][];
+        };
+        CommandResult: {
+            /** @description Der Name des Commands, der gelaufen ist. */
+            command: string;
+            /** @description Die Nachricht, die der Command gesendet hat. */
+            message?: components["schemas"]["Message"];
+            reply?: components["schemas"]["CommandReply"];
+            /**
+             * Format: uuid
+             * @description Die Konversation, in die der Command führt, etwa der Channel, dem man beigetreten ist.
+             */
+            conversationId?: string;
+            /** @description Die ausführende Person gehört der Konversation, in der der Command lief, nicht mehr an. */
+            left?: boolean;
         };
         /** @description Ein Thread, wie ihn das anfragende Mitglied sieht. */
         Thread: {
@@ -2939,6 +3050,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listCommands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Commands, in der Reihenfolge der Anzeige */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    runCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandRun"];
+            };
+        };
+        responses: {
+            /** @description Was der Command bewirkt hat */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResult"];
+                };
             };
             default: components["responses"]["Error"];
         };

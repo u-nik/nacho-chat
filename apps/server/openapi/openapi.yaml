@@ -65,6 +65,7 @@ tags:
   - name: invitations
   - name: conversations
   - name: messages
+  - name: commands
 paths:
   /api/version:
     get:
@@ -435,11 +436,11 @@ paths:
     patch:
       operationId: updateMember
       tags: [members]
-      summary: Rolle, Status oder Anzeigename ändern
+      summary: Rolle, Status, Anzeigename oder Abwesenheit ändern
       description: |
         `role` und `status` ändern Owner und Admins nach der Tabelle der Rechte: Admins nicht bei Ownern,
-        und nur Owner ernennen Owner oder stufen sie herab. `displayName` ändert nur das Mitglied selbst,
-        den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
+        und nur Owner ernennen Owner oder stufen sie herab. `displayName` und `away` ändert nur das
+        Mitglied selbst, den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
         das Recht dazu, auch wenn der Wert gleich bleibt. Der letzte Owner lässt sich weder herabstufen
         noch deaktivieren (`last_owner`). Entfernte Mitglieder lassen sich nicht ändern (`not_found`).
         Die Höchstzahl an Spaces je Account gilt hier nicht: Sie begrenzt, was ein Account selbst tut, und
@@ -1359,6 +1360,75 @@ paths:
           description: Das Mitglied reagiert nicht mit diesem Emoji.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/commands:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listCommands
+      tags: [commands]
+      summary: Die Slash-Commands des Space
+      description: |
+        Was im Eingabefeld nach einem `/` zur Auswahl steht, mit Aufruf und Beschreibung in der Sprache
+        des Accounts. Die Liste kommt vom Server, damit ein Space später eigene Commands bekommen kann,
+        ohne dass sich der Client ändert. Sie ist kurz und blättert nicht.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Die Commands, in der Reihenfolge der Anzeige
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: runCommand
+      tags: [commands]
+      summary: Slash-Command ausführen
+      description: |
+        Führt aus, was jemand im Eingabefeld der Konversation nach einem `/` geschrieben hat. Ein Command
+        wird nie als Nachricht gespeichert: Einen, den es nicht gibt, beantwortet der Server mit
+        `unknown_command`, fehlende oder falsche Argumente mit `invalid_request` am Feld `text`.
+
+        Jeder Command prüft dieselben Rechte wie die Route, die dasselbe tut, und antwortet mit deren
+        Fehlern. Mitglieder und Channels stehen in den Argumenten als Kennungen (`<@id>`, `<#id>`), wie in
+        einer Nachricht; ein Channel lässt sich auch beim Namen nennen.
+
+        Das Ergebnis ist eine Wirkung ohne Ausgabe, eine Nachricht (`message`) oder eine Antwort, die nur
+        die ausführende Person sieht und die niemand speichert (`reply`). Sendet der Command eine
+        Nachricht, gilt `clientId` wie beim Senden: Derselbe Aufruf ein zweites Mal legt keine zweite an.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - unknown_command
+        - conversation_archived
+        - channel_name_taken
+        - default_channel
+        - main_channel
+        - precondition_failed
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommandRun"
+      responses:
+        "200":
+          description: Was der Command bewirkt hat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/threads:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -1581,13 +1651,18 @@ components:
     SpaceMembership:
       type: object
       description: Die eigene Mitgliedschaft im Space.
-      required: [memberId, role]
+      required: [memberId, role, away]
       properties:
         memberId:
           type: string
           format: uuid
         role:
           $ref: "#/components/schemas/Role"
+        away:
+          type: boolean
+          description: |
+            Von Hand abwesend: Das Mitglied gilt als abwesend, solange es verbunden ist, bis es das wieder
+            abschaltet. Andere sehen das am Status (`PresenceEvent`), nicht an diesem Feld.
     SpaceDeletion:
       type: object
       required: [deletedAt, purgeAt]
@@ -1729,6 +1804,9 @@ components:
           type: string
           maxLength: 80
           description: Leer setzt auf den Namen des Accounts zurück.
+        away:
+          type: boolean
+          description: Von Hand abwesend oder wieder da; nur für das Mitglied selbst.
     InvitationKind:
       type: string
       enum: [email, link]
@@ -2255,6 +2333,79 @@ components:
           type: string
           minLength: 1
           maxLength: 10000
+    Command:
+      type: object
+      required: [name, usage, description]
+      properties:
+        name:
+          type: string
+          description: Der Name ohne Schrägstrich, etwa `topic`.
+        usage:
+          type: string
+          description: Der Aufruf mit seinen Argumenten in der Sprache des Accounts, etwa `/topic Text`.
+        description:
+          type: string
+          description: Was der Command tut, in der Sprache des Accounts.
+    CommandList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Command"
+    CommandRun:
+      type: object
+      required: [clientId, text]
+      properties:
+        clientId:
+          type: string
+          format: uuid
+          description: Wie bei `MessageCreate`; zählt, wenn der Command eine Nachricht sendet.
+        text:
+          type: string
+          minLength: 2
+          maxLength: 10100
+          description: Die Eingabe ab dem Schrägstrich, etwa `/topic Neues Thema`.
+        threadRootId:
+          type: string
+          format: uuid
+          description: |
+            Die Ausgangsnachricht, wenn der Command im Eingabefeld eines Threads stand: Eine Nachricht, die
+            er sendet, ist dann eine Antwort dort.
+    CommandReply:
+      type: object
+      description: Eine Antwort nur für die ausführende Person. Niemand speichert sie.
+      required: [body, mentions]
+      properties:
+        body:
+          type: string
+          description: Text wie der einer Nachricht, in der Sprache des Accounts.
+        mentions:
+          type: array
+          description: Die Mitglieder, deren Kennung im Text steht.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+    CommandResult:
+      type: object
+      required: [command]
+      properties:
+        command:
+          type: string
+          description: Der Name des Commands, der gelaufen ist.
+        message:
+          allOf:
+            - $ref: "#/components/schemas/Message"
+          description: Die Nachricht, die der Command gesendet hat.
+        reply:
+          $ref: "#/components/schemas/CommandReply"
+        conversationId:
+          type: string
+          format: uuid
+          description: Die Konversation, in die der Command führt, etwa der Channel, dem man beigetreten ist.
+        left:
+          type: boolean
+          description: Die ausführende Person gehört der Konversation, in der der Command lief, nicht mehr an.
     Thread:
       type: object
       description: Ein Thread, wie ihn das anfragende Mitglied sieht.

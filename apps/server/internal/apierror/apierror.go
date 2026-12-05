@@ -34,6 +34,7 @@ const (
 	CodePreconditionRequired Code = "precondition_required"
 	CodeSlugTaken            Code = "slug_taken"
 	CodeUnauthenticated      Code = "unauthenticated"
+	CodeUnknownCommand       Code = "unknown_command"
 )
 
 // Codes lists every code the backend can answer with.
@@ -41,7 +42,7 @@ var Codes = []Code{
 	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeForbidden, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeSlugTaken, CodeUnauthenticated,
+	CodePreconditionFailed, CodePreconditionRequired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 }
 
 // Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
@@ -130,6 +131,11 @@ func ConversationArchived() *Error {
 
 func LastOwner() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeLastOwner, Message: "a space keeps at least one owner"}
+}
+
+// UnknownCommand answers a slash command that does not exist. It is never stored as a message.
+func UnknownCommand() *Error {
+	return &Error{Status: http.StatusBadRequest, Code: CodeUnknownCommand, Message: "there is no such command"}
 }
 
 func LimitReached(message string) *Error {

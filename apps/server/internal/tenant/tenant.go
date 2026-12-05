@@ -77,6 +77,7 @@ func (s *Scope) Lock(ctx context.Context) error {
 		return fmt.Errorf("check membership: %w", err)
 	}
 	s.Member.Role = authz.Role(membership.Role)
+	s.Member.Away = membership.Away
 	if !admits(space, s.Member, s.access) {
 		return apierror.NotFound()
 	}
@@ -214,7 +215,7 @@ func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, acc
 		if err != nil {
 			return fmt.Errorf("load space: %w", err)
 		}
-		member := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: accountID, Role: authz.Role(membership.Role)}
+		member := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: accountID, Role: authz.Role(membership.Role), Away: membership.Away}
 		if !admits(space, member, access) {
 			return apierror.NotFound()
 		}
