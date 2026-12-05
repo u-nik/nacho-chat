@@ -82,6 +82,25 @@ test("eine neue Verbindung erfährt von der Aktivität der letzten zehn Minuten,
   assert.deepEqual(take(), []);
 });
 
+test("was nach einer Meldung mit Alter getan wird, erfährt der Server sofort", () => {
+  const { signals, send, take, pass } = world();
+  signals.active();
+  pass(9 * 60_000 + 30_000);
+  signals.connected(send);
+  assert.deepEqual(take(), [{ type: "activity", idleSeconds: 570 }]);
+  // Der Server zählt bis hierher vom alten Zeitpunkt: Wer fünf Sekunden später tippt, gälte sonst nach einer halben Minute als abwesend.
+  pass(5_000);
+  signals.active();
+  assert.deepEqual(take(), [{ type: "activity" }]);
+  // Danach gilt wieder die Pause zwischen zwei Meldungen.
+  pass(5_000);
+  signals.active();
+  assert.deepEqual(take(), []);
+  pass(60_000);
+  signals.active();
+  assert.deepEqual(take(), [{ type: "activity" }]);
+});
+
 test("der Fokus geht kurz nach dem Wechsel hinaus, derselbe nicht noch einmal", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);

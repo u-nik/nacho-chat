@@ -122,21 +122,39 @@ test("in Code bleibt, was getippt wurde: Der Verlauf zeigt dort keine Namen für
   );
   // Drei Backticks mitten in der Zeile sind kein Zaun.
   assert.equal(encodeMentions("text ``` @Ada", [ANNA], false), `text \`\`\` ${anna}`);
-  // Ein Zaun steht auch auf der Zeile eines Listenpunkts oder Zitats, und eingerückt darunter.
-  for (const [open, close] of [
-    ["- ```", "  ```"],
-    ["1. ```js", "   ```"],
-    ["2) ~~~", "   ~~~"],
-    ["> ```", "> ```"],
-    ["- > ```", "  > ```"],
-    ["      ```", "      ```"],
+  // Ein Zaun steht auch auf der Zeile eines Listenpunkts oder Zitats; sein Inhalt steht dann so eingerückt wie der des Behälters.
+  for (const [open, inside, close] of [
+    ["- ```", "  ", "  ```"],
+    ["* ```", "  ", "  ```"],
+    ["1. ```js", "   ", "   ```"],
+    ["2) ~~~", "   ", "   ~~~"],
+    ["> ```", "> ", "> ```"],
+    [">```", ">", ">```"],
+    ["- > ```", "  > ", "  > ```"],
+    ["-     ```", "      ", "      ```"],
+    ["   ```", "", "   ```"],
   ]) {
     assert.equal(
-      encodeMentions(`${open}\n@Ada\n${close}\n@Ada`, [ANNA], false),
-      `${open}\n@Ada\n${close}\n${anna}`,
+      encodeMentions(`${open}\n${inside}@Ada\n${close}\n@Ada`, [ANNA], false),
+      `${open}\n${inside}@Ada\n${close}\n${anna}`,
       open,
     );
   }
+  // Ein offener Zaun endet mit seinem Behälter: Was hinter dem Zitat oder dem Listenpunkt steht, ist wieder Text. Eine Leerzeile beendet ein Zitat, einen Listenpunkt nicht.
+  assert.equal(encodeMentions("> ```\n> code\n@Ada", [ANNA], false), `> \`\`\`\n> code\n${anna}`);
+  assert.equal(encodeMentions("> ```\n> code\n\n@Ada", [ANNA], false), `> \`\`\`\n> code\n\n${anna}`);
+  assert.equal(encodeMentions("- ```\n@Ada", [ANNA], false), `- \`\`\`\n${anna}`);
+  assert.equal(encodeMentions("- ```\n  code\n\n  @Ada\n@Ada", [ANNA], false), `- \`\`\`\n  code\n\n  @Ada\n${anna}`);
+  assert.equal(encodeMentions("> > ```\n> > @Ada\n> @Ada", [ANNA], false), `> > \`\`\`\n> > @Ada\n> ${anna}`);
+  // In einem Zaun ist die Zeile eines Listenpunkts Code und schließt nichts; eine weiter eingerückte Zeile auch nicht.
+  assert.equal(encodeMentions("```\n- ```\n@Ada\n```\n@Ada", [ANNA], false), `\`\`\`\n- \`\`\`\n@Ada\n\`\`\`\n${anna}`);
+  assert.equal(
+    encodeMentions("```\ntext\n    ```\n@Ada\n```\n@Ada", [ANNA], false),
+    `\`\`\`\ntext\n    \`\`\`\n@Ada\n\`\`\`\n${anna}`,
+  );
+  // Vier Leerzeichen eingerückt ist es kein Zaun, der bis zum Ende des Textes reichte.
+  assert.equal(encodeMentions("      ```\n@Ada", [ANNA], false), `      \`\`\`\n${anna}`);
+  assert.equal(encodeMentions("Hallo\n    ``` @Ada bitte", [ANNA], false), `Hallo\n    \`\`\` ${anna} bitte`);
   // Ein Strich oder eine Zahl ohne Leerzeichen dahinter beginnt keine Liste.
   assert.equal(encodeMentions("-``` @Ada", [ANNA], false), `-\`\`\` ${anna}`);
   // Ein maskierter Backtick ist ein Zeichen und beginnt keinen Code; ein maskierter Rückstrich maskiert nichts.
@@ -265,4 +283,13 @@ test("Kennungen trägt ein Command nur, wo seine Argumente Mitglieder und Channe
   // Was die Liste nicht kennt (noch nicht geladen, ein Tippfehler), geht mit Kennungen hinaus: Der Server entscheidet.
   assert.equal(commandText("/einladen @Ada", `/einladen <@${ANNA_ID}>`, commands), `/einladen <@${ANNA_ID}>`);
   assert.equal(commandText("/invite @Ada", `/invite <@${ANNA_ID}>`, []), `/invite <@${ANNA_ID}>`);
+});
+
+test("eine Zeile aus Leerraum kostet nicht mehr, als sie lang ist", () => {
+  // Die Nachricht eines anderen darf so aussehen, und jede Ansicht liest sie beim Zeichnen: Ein Muster, das sich an Leerraum festliest, fröre sie ein (mit dem früheren dauerte dieser Aufruf Sekunden).
+  const started = performance.now();
+  assert.deepEqual(codeRanges(`${" ".repeat(200_000)}x`), []);
+  assert.deepEqual(codeRanges(`${"> ".repeat(100_000)}x`), []);
+  assert.deepEqual(codeRanges(`${"- ".repeat(100_000)}x`), []);
+  assert.ok(performance.now() - started < 1_000);
 });

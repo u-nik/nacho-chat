@@ -92,9 +92,9 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
     if (activitySentAt !== null && now - activitySentAt < ACTIVITY_SIGNAL_INTERVAL_MS) {
       return;
     }
-    activitySentAt = now;
-    // Eine neue Verbindung erfährt, wie lange die letzte Handlung her ist: Sonst zählte der Server die zehn Minuten von vorn.
+    // Eine neue Verbindung erfährt, wie lange die letzte Handlung her ist: Sonst zählte der Server die zehn Minuten von vorn. Was danach getan wird, erfährt er sofort und nicht erst nach der Pause zwischen zwei Meldungen: Bis dahin zählte er vom alten Zeitpunkt, und wer gerade tippt, gälte als abwesend.
     const idleSeconds = Math.floor((now - activeAt) / 1000);
+    activitySentAt = idleSeconds > 0 ? null : now;
     send(idleSeconds > 0 ? { type: "activity", idleSeconds } : { type: "activity" });
   };
 

@@ -60,8 +60,91 @@ function standsAt(text: string, index: number, word: string): boolean {
   return text.startsWith(word, index) && !isWord(text[index - 1]) && !isWord(text[index + word.length]);
 }
 
-// Vor einem Zaun darf stehen, was seine Zeile zum Teil einer Liste oder eines Zitats macht. Wie weit er eingerückt ist, zählt nicht: Was dahinter steht, ist so oder so Code.
-const FENCE = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]?)*[ \t]*(`{3,}|~{3,})(.*)$/u;
+// Ein Behälter, in dem ein Zaun stehen kann: ein Zitat oder ein Listenpunkt, dessen Inhalt um `indent` Zeichen eingerückt ist.
+type Container = { kind: "quote" } | { kind: "item"; indent: number };
+
+interface OpenFence {
+  start: number;
+  char: string;
+  length: number;
+  containers: readonly Container[];
+}
+
+const ITEM_MARKER = /(?:[-*+]|\d{1,9}[.)])(?=[ \t])/uy;
+const FENCE_MARK = /(`{3,}|~{3,})(.*)$/uy;
+
+// Wie viele Leerzeichen und Tabs ab der Stelle stehen. Gezählt wird von Hand: Die Zeile einer fremden Nachricht darf aus zehntausend Leerzeichen bestehen, ohne dass ein Muster sich daran festliest.
+function indentAt(line: string, at: number): number {
+  let end = at;
+  while (line[end] === " " || line[end] === "\t") {
+    end += 1;
+  }
+  return end - at;
+}
+
+// Ob die Zeile einen Zaun öffnet, und in welchen Behältern: hinter den Zeichen von Zitaten und Listenpunkten, jeweils höchstens drei Leerzeichen eingerückt. Weiter eingerückt ist es kein Zaun.
+function openingFence(line: string): { containers: Container[]; mark: string; rest: string } | null {
+  const containers: Container[] = [];
+  let at = 0;
+  for (;;) {
+    const indent = indentAt(line, at);
+    if (indent > 3) {
+      return null;
+    }
+    const next = at + indent;
+    if (line[next] === ">") {
+      containers.push({ kind: "quote" });
+      at = next + (line[next + 1] === " " ? 2 : 1);
+      continue;
+    }
+    ITEM_MARKER.lastIndex = next;
+    const marker = ITEM_MARKER.exec(line);
+    if (marker !== null) {
+      const after = next + marker[0].length;
+      const gap = indentAt(line, after);
+      // Mehr als vier Leerzeichen hinter dem Zeichen: Der Inhalt beginnt nach einem, der Rest ist Einrückung.
+      const width = gap > 4 ? 1 : gap;
+      containers.push({ kind: "item", indent: after + width - at });
+      at = after + width;
+      continue;
+    }
+    FENCE_MARK.lastIndex = next;
+    const fence = FENCE_MARK.exec(line);
+    return fence === null ? null : { containers, mark: fence[1] ?? "", rest: fence[2] ?? "" };
+  }
+}
+
+// Wo in der Zeile der Inhalt der Behälter beginnt; null, wenn sie einem davon nicht mehr angehört. Ein Zitat endet mit der ersten Zeile ohne sein Zeichen, ein Listenpunkt mit der ersten, die weniger eingerückt ist als sein Inhalt und nicht leer.
+function insideContainers(line: string, containers: readonly Container[]): number | null {
+  let at = 0;
+  for (const container of containers) {
+    const indent = indentAt(line, at);
+    if (container.kind === "quote") {
+      if (indent > 3 || line[at + indent] !== ">") {
+        return null;
+      }
+      at += indent + (line[at + indent + 1] === " " ? 2 : 1);
+    } else if (at + indent >= line.length) {
+      return line.length;
+    } else if (indent < container.indent) {
+      return null;
+    } else {
+      at += container.indent;
+    }
+  }
+  return at;
+}
+
+// Ob die Zeile ab der Stelle den Zaun schließt: dasselbe Zeichen, mindestens so oft, und dahinter nichts.
+function closesFence(line: string, at: number, fence: OpenFence): boolean {
+  const indent = indentAt(line, at);
+  let end = at + indent;
+  while (line[end] === fence.char) {
+    end += 1;
+  }
+  return indent <= 3 && end - at - indent >= fence.length && line.slice(end).trim() === "";
+}
+
 const BLANK_LINE = /^[ \t]*(?:\n|$)/u;
 
 // Ob vor der Stelle eine ungerade Zahl von Rückstrichen steht: Dann ist das Zeichen dort maskiert und nur ein Zeichen.
@@ -97,7 +180,7 @@ function closingTicks(text: string, from: number, to: number, length: number): n
   return -1;
 }
 
-// Wo im Text Code steht, von vorn nach hinten: zwischen Zäunen aus mindestens drei Backticks oder Tilden am Anfang einer Zeile, auch der eines Listenpunkts oder Zitats (ein offener Zaun reicht bis zum Ende), und zwischen zwei gleich langen Folgen von Backticks in einem Absatz. Code, den nur seine Einrückung dazu macht, zählt nicht dazu: Ob eine Einrückung Code ist, hängt an der Liste darüber.
+// Wo im Text Code steht, von vorn nach hinten: zwischen Zäunen aus mindestens drei Backticks oder Tilden am Anfang einer Zeile, auch der eines Listenpunkts oder Zitats, und zwischen zwei gleich langen Folgen von Backticks in einem Absatz. Ein offener Zaun reicht bis zum Ende seines Behälters, ohne einen bis zum Ende des Textes. Code, den nur seine Einrückung dazu macht, zählt nicht dazu: Ob eine Einrückung Code ist, hängt an der Liste darüber.
 export function codeRanges(text: string): [start: number, end: number][] {
   const ranges: [number, number][] = [];
   const inline = (from: number, to: number) => {
@@ -119,21 +202,36 @@ export function codeRanges(text: string): [start: number, end: number][] {
       index = close < 0 ? end : close + end - index;
     }
   };
-  let fence: { start: number; mark: string } | null = null;
+  let fence: OpenFence | null = null;
   let prose = 0;
   let offset = 0;
   for (const line of text.split("\n")) {
-    const [, mark = "", rest = ""] = FENCE.exec(line) ?? [];
-    if (fence === null) {
-      // Hinter einem Zaun aus Backticks steht keiner mehr: Sonst ist es Code in der Zeile.
-      if (mark !== "" && !(mark.startsWith("`") && rest.includes("`"))) {
-        inline(prose, offset);
-        fence = { start: offset, mark };
+    const inside = fence === null ? null : insideContainers(line, fence.containers);
+    if (fence !== null && inside !== null) {
+      if (closesFence(line, inside, fence)) {
+        ranges.push([fence.start, offset + line.length]);
+        fence = null;
+        prose = offset + line.length;
       }
-    } else if (mark.startsWith(fence.mark.charAt(0)) && mark.length >= fence.mark.length && rest.trim() === "") {
-      ranges.push([fence.start, offset + line.length]);
+      offset += line.length + 1;
+      continue;
+    }
+    if (fence !== null) {
+      // Der Behälter endet vor dieser Zeile und der Zaun mit ihm; die Zeile selbst ist wieder Text.
+      ranges.push([fence.start, offset - 1]);
       fence = null;
-      prose = offset + line.length;
+      prose = offset;
+    }
+    const opening = openingFence(line);
+    // Hinter einem Zaun aus Backticks steht keiner mehr: Sonst ist es Code in der Zeile.
+    if (opening !== null && !(opening.mark.startsWith("`") && opening.rest.includes("`"))) {
+      inline(prose, offset);
+      fence = {
+        start: offset,
+        char: opening.mark.charAt(0),
+        length: opening.mark.length,
+        containers: opening.containers,
+      };
     }
     offset += line.length + 1;
   }

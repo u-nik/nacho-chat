@@ -22,7 +22,7 @@ interface ShortcutRowProps {
   onRecording: (recording: boolean) => void;
 }
 
-// Ein Tastenkürzel im Kürzel-Dialog: sein Name, seine Belegung und der Weg, sie zu ändern. Aufgenommen wird die nächste Tastenkombination; abgelehnt wird, was schon vergeben ist oder ohne Strg, Alt oder Meta auskäme. Auch die Vorgabe kommt nur zurück, wenn sie noch frei ist.
+// Ein Tastenkürzel im Kürzel-Dialog: sein Name, seine Belegung und der Weg, sie zu ändern. Aufgenommen wird die nächste Tastenkombination; abgelehnt wird, was schon vergeben ist oder beim Schreiben auslöste (`needsModifier`). Auch die Vorgabe kommt nur zurück, wenn sie noch frei ist.
 export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
   const texts = useMessages().hotkeys;
   const format = useFormatForDisplay();

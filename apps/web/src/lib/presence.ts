@@ -1,7 +1,7 @@
+import type { PresenceStatus } from "../types/index.ts";
 import type { components } from "./api/schema";
 
 type Schemas = components["schemas"];
-type PresenceStatus = Schemas["PresenceStatus"];
 
 // Was der Tab über ein Mitglied zuletzt hörte, und wann (Millisekunden seit 1970).
 export interface HeardStatus {
