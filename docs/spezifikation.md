@@ -16,6 +16,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Mitglieder lassen sich über einen Teil ihres Namens suchen (3.15).
 - Slash-Commands im Einzelnen: Route, Argumente, Antworten in der Sprache des Accounts; `/mute`, `/unmute` und `/search` folgen mit M4 (3.10). Von Hand abwesend gehört zur Mitgliedschaft (3.13).
 - Echtzeit: `message.updated` auch für Reactions und neue Antworten, das Event `threads.changed` (5.8).
+- Tipp-Anzeige und Presence im Einzelnen: was der Client über die Verbindung meldet und wie viel davon, wer welches Tipp-Signal hört, wie mehrere Pods den Status eines Mitglieds gemeinsam führen, was beim Ausfall eines Pods oder von NATS geschieht (3.13, 5.8). NATS läuft dafür mit JetStream, nur im Arbeitsspeicher (6, 7.1).
 
 **v0.8** (Umsetzung von M2). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -401,6 +402,8 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 - Lesestand je Mitglied und Konversation, synchron über alle Geräte und Tabs. Daraus ergeben sich Ungelesen-Markierung, Mention-Zähler und die Trennlinie „Neu“ im Verlauf.
 - Konversation als ungelesen markieren.
 
+Status im Einzelnen (Vorschlag, in M3 so umgesetzt): Online ist, wer mit mindestens einem Tab verbunden ist und dort in den letzten zehn Minuten etwas getan hat (Maus, Tastatur, Berührung, bei sichtbarem Fenster). Abwesend ist, wer verbunden ist, aber so lange nichts getan hat oder sich von Hand abwesend gemeldet hat. Offline ist, wer nicht verbunden ist; das zeigt sich wenige Sekunden nach dem Schließen des letzten Tabs, damit ein Neuladen der Seite niemanden kurz verschwinden lässt. Der Status gilt je Space und ist für alle Mitglieder des Space sichtbar, für niemanden sonst. Er wird nirgends gespeichert, es gibt also kein „zuletzt online“.
+
 Von Hand abwesend (Vorschlag, in M3 so umgesetzt): Die Angabe gehört zur Mitgliedschaft, gilt also je Space, und bleibt, bis das Mitglied sie zurücknimmt, auch über eine Abmeldung hinweg. Sie macht aus „online“ „abwesend“; wer nicht verbunden ist, ist offline. Setzen kann sie nur das Mitglied selbst, über das Menü am eigenen Namen oder `/away` und `/active`.
 
 Im Einzelnen (Vorschlag, in M2 so umgesetzt): Der Lesestand ist die Sequenznummer der letzten gelesenen Nachricht; ungelesen ist, was danach kommt. Als ungelesen markieren heißt, ihn zurückzusetzen. Eine gelöschte Nachricht zählt weiter mit: Was als neu gezählt wurde, verschwindet nicht nachträglich aus dem Zähler. Der Zähler im Space-Switcher ist die Summe über die Konversationen des Space, denen jemand angehört. Seit M3 nennt er daneben, in wie vielen ungelesenen Nachrichten das Mitglied erwähnt ist (3.9) und wie viele gefolgte Threads Ungelesenes haben (3.8); beides liefert auch jede Konversation beziehungsweise die Ansicht „Threads“ selbst.
@@ -724,7 +727,18 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 
 ### 5.8 Echtzeit
 
-**Verbindung.** Jeder Tab öffnet eine WebSocket-Verbindung zu `realtime`. Sie gilt für alle Spaces des Accounts; dadurch aktualisieren sich die Zähler im Space-Switcher live. Über die Verbindung sendet der Server Events. Der Client sendet nur Flüchtiges: Lebenszeichen, welche Konversation im Vordergrund ist, Tipp-Signal, Aktivität.
+**Verbindung.** Jeder Tab öffnet eine WebSocket-Verbindung zu `realtime`. Sie gilt für alle Spaces des Accounts; dadurch aktualisieren sich die Zähler im Space-Switcher live. Über die Verbindung sendet der Server Events. Der Client sendet nur Flüchtiges: welche Konversation im Vordergrund ist, Tipp-Signal, Aktivität und wessen Status er gerade zeigt.
+
+Was der Client sendet (Vorschlag, in M3 so umgesetzt), steht mit dem Suffix `Signal` in der API-Beschreibung:
+
+| Signal | Bedeutung |
+|---|---|
+| `activity` | Jemand ist an diesem Tab. Der Client sendet es nach dem Verbinden, wenn dort in den letzten zehn Minuten etwas getan wurde (das Laden der Seite in einem sichtbaren Fenster zählt), und danach höchstens einmal je Minute, solange etwas getan wird |
+| `focus` | Welche Konversation der Tab im Vordergrund hat, oder keine. Nur für sie hört die Verbindung Tipp-Signale |
+| `typing` | Jemand tippt in einer Konversation, gegebenenfalls in einem Thread; mit `stopped`, wenn das Eingabefeld geleert wurde |
+| `presence.watch` | Die Mitglieder eines Space, deren Status der Tab gerade zeigt (höchstens 200). Ersetzt die vorige Meldung und wird mit dem Status aller genannten beantwortet |
+
+Nichts davon ändert etwas in der Datenbank, und nichts wird mit einem Fehler beantwortet: Was der Pod nicht versteht oder nicht erlaubt, übergeht er, damit ein älterer Pod einen neueren Client übersteht. Eine Meldung ist höchstens 16 KiB groß. Eine Verbindung darf 30 Meldungen auf einmal und auf Dauer 10 je Sekunde senden; wer mehr sendet, ist kein Client von uns und wird mit dem Code 1008 getrennt. Ein Lebenszeichen sendet der Client nicht: Der Server prüft die Verbindung mit Pings.
 
 **Verteilung.** `api` speichert eine Änderung in PostgreSQL und veröffentlicht danach ein Event auf NATS. Jeder `realtime`-Pod abonniert genau die Subjects, für die er verbundene Empfänger hat:
 
@@ -738,11 +752,11 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 | `pres.<space>` | Statuswechsel von Mitgliedern |
 | `sess.<session>.ended` | Die Session ist beendet. Jeder `realtime`-Pod schließt ihre Verbindungen mit dem Code 4401; der Client meldet sich dann nicht neu an, sondern zeigt die Abmeldung |
 
-Das ist einfaches Publish/Subscribe ohne Speicherung: Was niemand abonniert hat, verwirft NATS sofort. Dauerhaftes läuft nie über NATS, sondern über PostgreSQL und die Job-Warteschlange (5.9).
+Das ist einfaches Publish/Subscribe ohne Speicherung: Was niemand abonniert hat, verwirft NATS sofort. Dauerhaftes läuft nie über NATS, sondern über PostgreSQL und die Job-Warteschlange (5.9). Die beiden letzten Subjects vor `sess.` beschreibt `realtime` selbst, alle anderen `api` nach dem Commit einer Änderung.
 
 Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungsaufbau aus der Datenbank und hält es über die persönlichen Events aktuell. Wird ein Mitglied entfernt, kündigt der Pod dessen Abonnements sofort.
 
-**Events in M2** (Vorschlag). Außer einer Nachricht und dem eigenen Lesestand trägt kein Event Daten: Es sagt, was sich geändert hat, und der Client lädt es über REST neu, mit der Rechteprüfung dieser Routen. So kann ein Event niemandem etwas zeigen, was er nicht sehen darf, und es gibt für jede Darstellung genau eine Quelle. Eine Nachricht kommt ganz, weil sie häufig ist und nur an die geht, die die Konversation lesen dürfen; der Lesestand kommt ganz, weil er nur an die Geräte des Mitglieds geht, dem er gehört.
+**Events in M2** (Vorschlag). Außer einer Nachricht und dem eigenen Lesestand trägt kein Event Daten: Es sagt, was sich geändert hat, und der Client lädt es über REST neu, mit der Rechteprüfung dieser Routen. So kann ein Event niemandem etwas zeigen, was er nicht sehen darf, und es gibt für jede Darstellung genau eine Quelle. Eine Nachricht kommt ganz, weil sie häufig ist und nur an die geht, die die Konversation lesen dürfen; der Lesestand kommt ganz, weil er nur an die Geräte des Mitglieds geht, dem er gehört. Seit M3 gibt es daneben das Flüchtige, zu dem es nichts zu laden gibt, weil es nirgends gespeichert ist: `typing` nennt Mitglied und Namen, `presence` den Status. Beides entsteht in `realtime`, nicht in `api`, und geht nur an Verbindungen, die danach gefragt haben und es sehen dürfen.
 
 | Event | Wer es hört | Was der Client tut |
 |---|---|---|
@@ -755,6 +769,8 @@ Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungs
 | `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
 | `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden; bei `members.changed` auch die Liste der eigenen Konversationen, über eine Sekunde verteilt |
 | `memberships.changed` | der Account, in allen Tabs: wenn er einem Space neu oder nicht mehr angehört, dort eine andere Rolle hat oder sich abwesend meldet (M3) | Die Liste der eigenen Spaces neu laden |
+| `typing` (M3) | Verbindungen von Mitgliedern der Konversation, die sie als im Vordergrund gemeldet haben, auch die der tippenden Person | Die Person fünf Sekunden lang als tippend zeigen, sich selbst nie |
+| `presence` (M3) | Verbindungen von Mitgliedern des Space, die das Mitglied als gezeigt gemeldet haben | Den Status der genannten Mitglieder übernehmen |
 
 Eine Nachricht in einem Event zeigt die Zähler je Emoji, aber nicht, ob der Empfänger selbst reagiert hat: Das Event geht an alle gleich. Der Client behält, was er dazu weiß, und liest aus der genannten Reaction, wenn ein anderes eigenes Gerät sie gesetzt hat. Bei einer neuen Antwort kommen drei Events in dieser Reihenfolge: die Antwort (`message.created`), die Ausgangsnachricht mit einer Antwort mehr (`message.updated`) und `threads.changed` an jeden, der folgt. Das letzte ist ein Event je Folgendem; bei Threads mit sehr vielen Folgenden zeigen die Lasttests (M5), ob das trägt.
 
@@ -789,14 +805,34 @@ Was dabei schiefgehen kann, und was dann geschieht (Vorschlag, M2):
 **Tipp-Anzeige.** Rein flüchtig, ohne Datenbank und ohne REST-Aufruf:
 
 1. Solange jemand tippt, sendet der Client über die WebSocket-Verbindung höchstens alle 3 Sekunden ein Tipp-Signal mit Konversation und gegebenenfalls Thread.
-2. Der `realtime`-Pod prüft anhand der bereits geladenen Mitgliedschaften, ob das Mitglied dort schreiben darf, begrenzt die Rate und veröffentlicht das Signal auf `typ.<space>.conv.<konversation>`.
+2. Der `realtime`-Pod prüft, ob die Verbindung die Konversation hört (das weiß er aus dem Abgleich mit der Datenbank, siehe „Was eine Verbindung hört“), begrenzt die Rate und veröffentlicht das Signal auf `typ.<space>.conv.<konversation>`.
 3. Jeder Pod abonniert dieses Subject nur für Konversationen, die einer seiner Clients gerade im Vordergrund hat. Sieht niemand die Konversation, verwirft NATS das Signal ohne weitere Kosten.
 4. Der empfangende Client zeigt die Person als tippend und startet für sie einen Timer von 5 Sekunden. Jedes weitere Signal setzt ihn zurück. Läuft er ab oder trifft eine Nachricht der Person ein, verschwindet die Anzeige.
 5. Ein Stopp-Signal gibt es nur als Beschleunigung, wenn das Eingabefeld geleert wird. Verlassen kann sich darauf niemand, deshalb der Timer.
 
 Der Zustand liegt im Client in einem kleinen Store neben dem Daten-Cache, nicht in React Query, und überlebt keinen Seitenwechsel.
 
+Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+
+- Das Signal auf NATS ist schon das Event für die Browser: Der Pod der tippenden Person setzt Mitglied und Namen ein, die empfangenden Pods reichen es ungelesen weiter. Der Name ist der, den die Verbindung beim letzten Abgleich gelesen hat; nach einer Umbenennung kann er bis zu fünf Minuten alt sein.
+- Tippen darf, wer die Konversation hört, also ihr angehört. Ob jemand dort schreiben darf (archivierter Channel), prüft der Pod nicht: Das Eingabefeld gibt es dort nicht, und ein Signal ohne Nachricht schadet nicht.
+- Eine Verbindung hat höchstens eine Konversation im Vordergrund und hört Tipp-Signale nur von einer, die sie auch sonst hört. Verlässt das Mitglied die Konversation oder wird entfernt, endet das mit dem nächsten Abgleich.
+- Von den Tipp-Signalen einer Verbindung gibt der Pod fünf auf einmal und auf Dauer eines je Sekunde weiter; der Rest entfällt.
+- Auch die tippende Person bekommt ihr Signal, wenn sie die Konversation im Vordergrund hat; der Client zeigt sich selbst nicht. Ein zweites Gerät derselben Person zeigt sie ebenfalls nicht.
+
 **Presence.** Solange ein Account mindestens eine Verbindung hat, hält der `realtime`-Pod dessen Status in einem Schlüssel-Wert-Speicher von NATS frisch. Der Speicher liegt nur im Arbeitsspeicher und verwirft Einträge, die 60 Sekunden lang nicht aufgefrischt wurden. Wechsel zwischen online, abwesend und offline werden auf `pres.<space>` veröffentlicht. Clients melden, welche Mitglieder sie gerade sehen, bekommen nur deren Wechsel und fragen den Status dieser Mitglieder einmal je Minute ab; fällt ein Pod aus, verfällt der Status von selbst und fällt bei der nächsten Abfrage auf.
+
+Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+
+- Ein Mitglied kann über mehrere Tabs mit mehreren Pods verbunden sein. Sein Eintrag im Speicher (Schlüssel `<space>.<mitglied>`) hält deshalb je Pod einen Teil: dessen Sicht (online oder abwesend) und wann er sie zuletzt geschrieben hat. Jeder Pod ändert nur seinen Teil, und zwar nur, wenn der Eintrag seit dem Lesen unverändert ist; sonst liest er neu und versucht es wieder. Der Status des Mitglieds ist, was die Teile zusammen sagen: online, wenn ein Pod es sagt, sonst abwesend, wenn es einen Teil gibt, sonst offline. Teile, die älter als eine Minute sind, zählen nicht; wer als Nächster schreibt, nimmt sie heraus.
+- Ein Pod sagt „online“ für ein Mitglied, wenn es sich nicht von Hand abwesend gemeldet hat und eine seiner Verbindungen in den letzten zehn Minuten `activity` gesendet hat. Er schreibt seinen Teil bei jedem Wechsel und sonst alle 20 Sekunden neu.
+- Zwei Fristen halten die Anzeige ruhig: Nach dem Ende der letzten Verbindung eines Mitglieds wartet der Pod fünf Sekunden, bevor er seinen Teil herausnimmt, und über eine neue Verbindung schreibt er erst nach einer Sekunde, in der ihr Browser sagt, ob jemand da ist. Wer die Seite neu lädt oder beim Rollout den Pod wechselt, ist dazwischen weder offline noch abwesend. Ein Pod, der herunterfährt, nimmt aus demselben Grund nichts heraus; seine Teile verfallen.
+- Ändert ein Pod seinen Teil, veröffentlicht er den neuen Status des Mitglieds mit der Revision des Eintrags auf `pres.<space>`. Ein Pod hört dieses Subject, solange eine seiner Verbindungen Mitglieder des Space beobachtet, behält je Mitglied das Wort mit der höchsten Revision und reicht einen Wechsel an die Verbindungen weiter, die das Mitglied beobachten.
+- Eine Verbindung beobachtet höchstens 200 Mitglieder eines Space, dem ihr Account angehört. Die Antwort auf `presence.watch` nennt den Status aller; was der Pod in den letzten 30 Sekunden gelesen oder gehört hat, fragt er nicht erneut ab. Die Abfrage läuft neben der Verbindung, die inzwischen weiter Events zustellt.
+- Fällt ein Pod aus, sagt niemand, dass seine Mitglieder offline sind: Ihre Teile verfallen nach einer Minute, und die Clients merken es mit ihrer nächsten Abfrage. Deshalb wiederholt der Client `presence.watch` einmal je Minute.
+- Antwortet der Speicher nicht, läuft alles andere weiter. Der Pod lässt ihn fünf Sekunden in Ruhe und zeigt in dieser Zeit alle, nach denen gefragt wird, als offline. Verliert NATS den Speicher ganz (Neustart aller Knoten), legt der nächste Zugriff ihn neu an, und binnen einer halben Minute haben die Pods ihn wieder gefüllt; bis zu einer Minute lang kann ein Wechsel untergehen, weil die Revisionen von vorn zählen.
+- Last: ein Schreibvorgang je verbundenem Mitglied und Space alle 20 Sekunden, ein Lesevorgang je beobachtetem Mitglied und Pod höchstens alle 30 Sekunden. Ob das bei 100 000 Verbindungen trägt, zeigen die Lasttests (M5); ein Eintrag belegt etwa 200 Byte.
+- Geprüft mit drei Knoten ohne Volumes (NATS 2.15.3 in Containern): Der Neustart eines Knotens, auch dessen, mit dem der Pod verbunden ist, unterbricht den Speicher nicht; nach dem Neustart aller drei war er nach etwa fünf Sekunden wieder benutzbar. Im lokalen Cluster läuft nur ein Knoten.
 
 **Rollouts.** Ein Pod, der beendet wird, nimmt keine neuen Verbindungen an und fordert seine Clients gestaffelt zum Neuverbinden auf. Clients verbinden sich mit zufälliger Verzögerung neu, damit nicht alle gleichzeitig auf die verbleibenden Pods treffen. Der Pod verteilt die Aufforderungen gleichmäßig über 60 % der Zeit, die ihm bleibt (Vorschlag, M2); der Rest gehört dem Abbau der Verbindungen.
 
@@ -929,7 +965,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | Datenbankzugriff | SQL mit generiertem, typisiertem Go-Code (sqlc auf pgx) | Ausgeschriebene Abfragen passen zu Row-Level Security; kein ORM, das Filter versteckt |
 | Web-Client | React, TypeScript, Vite, TanStack | Siehe 5.12 |
 | Datenbank | PostgreSQL, betrieben mit CloudNativePG | Row-Level Security, Volltextsuche, Job-Warteschlange: ein System für alles Dauerhafte. Der Operator liefert Replikat, laufende Sicherung und Wiederherstellung auf einen Zeitpunkt (7.4) |
-| Verteilung von Events, Presence | NATS | Für genau diese Aufgabe gebaut: Subjects mit Platzhaltern passen auf das Mandantenschema, und ein Cluster aus drei gleichberechtigten Knoten hat keinen Primärknoten als Engpass. Presence liegt im Schlüssel-Wert-Speicher von NATS, nur im Arbeitsspeicher; NATS braucht deshalb keine Volumes |
+| Verteilung von Events, Presence | NATS | Für genau diese Aufgabe gebaut: Subjects mit Platzhaltern passen auf das Mandantenschema, und ein Cluster aus drei gleichberechtigten Knoten hat keinen Primärknoten als Engpass. Presence liegt im Schlüssel-Wert-Speicher von NATS (JetStream), nur im Arbeitsspeicher und auf allen Knoten; NATS braucht deshalb keine Volumes. JetStream dient allein dazu: Events bleiben einfaches Publish/Subscribe |
 | Rate Limits | PostgreSQL, Arbeitsspeicher der Pods, Ingress | Kein eigener Speicher; siehe 5.7 |
 | Jobs | River in PostgreSQL | Job und fachliche Änderung in einer Transaktion |
 | Objektspeicher | S3-Schnittstelle, im Cluster RustFS | Wie lokal in Storelogix; Eignung für Produktion wird in M5 geprüft (10) |
@@ -1011,7 +1047,7 @@ Alles läuft im Namespace `nacho`.
   - `worker` skaliert noch nicht von selbst: Es gibt bis M3 keinen Job, der Last macht. Das kommt mit der Dateiprüfung (M4), zusammen mit einer Metrik für den Rückstand.
 - PodDisruptionBudgets, NetworkPolicies und Verteilung über Knoten für alle Rollen.
 - Datenspeicher, alle im Cluster: PostgreSQL (Datenbanken `nacho` und `keycloak`), Objektspeicher für Dateien, getrennter Objektspeicher für Sicherungen.
-- NATS mit drei Knoten, ohne Volumes.
+- NATS mit drei Knoten, ohne Volumes. Seit M3 mit JetStream, nur im Arbeitsspeicher (höchstens 256 MiB je Knoten) und nur für Presence (5.8); `realtime` erfährt die Zahl der Knoten (`NACHO_NATS_REPLICAS`) und verteilt den Speicher auf alle. Ein NATS außerhalb des Charts braucht dasselbe.
 - Keycloak und ClamAV.
 - E-Mail: Keycloak und `worker` verschicken über denselben SMTP-Server. Er steht einmal im Chart (`smtp`), mit Absender, Art der Verschlüsselung und einem Secret für die Anmeldung.
 - Der interne Port von `api` (9090) ist als zweiter Port des Service im Cluster erreichbar, damit Keycloak beendete Sitzungen melden kann (5.3). Der Ingress leitet nur den öffentlichen Port weiter.

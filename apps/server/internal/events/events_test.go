@@ -61,6 +61,39 @@ func TestSessionOfEndedRejectsOtherSubjects(t *testing.T) {
 	}
 }
 
+// What is fleeting has subjects of its own: a pod tells a sign of typing from an event without reading it,
+// and nothing that listens to the events of a space or a conversation hears who is typing or online.
+func TestTheSubjectsOfWhatIsFleetingAreApartFromTheEvents(t *testing.T) {
+	space := uuid.MustParse("0193a5b0-7c1e-7000-8000-000000000001")
+	conversation := uuid.MustParse("0193a5b0-7c1e-7000-8000-000000000002")
+	typing, presence := ToTyping(space, conversation), ToPresence(space)
+	if typing != "typ.0193a5b0-7c1e-7000-8000-000000000001.conv.0193a5b0-7c1e-7000-8000-000000000002" {
+		t.Errorf("ToTyping = %q", typing)
+	}
+	if presence != "pres.0193a5b0-7c1e-7000-8000-000000000001" {
+		t.Errorf("ToPresence = %q", presence)
+	}
+	if !IsTyping(typing) || IsConversation(typing) || IsSpace(typing) {
+		t.Errorf("%q is typing %v, a conversation %v, a space %v", typing, IsTyping(typing), IsConversation(typing), IsSpace(typing))
+	}
+	for _, subject := range []string{presence, ToConversation(space, conversation), ToSpace(space), ToMember(space, conversation), ToAccount(space)} {
+		if IsTyping(subject) {
+			t.Errorf("IsTyping(%q) = true", subject)
+		}
+	}
+	if IsConversation(presence) || IsSpace(presence) {
+		t.Errorf("%q counts as an event of a conversation or a space", presence)
+	}
+	if got, ok := SpaceOfPresence(presence); !ok || got != space {
+		t.Errorf("SpaceOfPresence(%q) = %v, %v", presence, got, ok)
+	}
+	for _, subject := range []string{"", "pres.", "pres.not-a-uuid", typing, ToSpace(space), presence + ".more"} {
+		if _, ok := SpaceOfPresence(subject); ok {
+			t.Errorf("SpaceOfPresence(%q) accepted the subject", subject)
+		}
+	}
+}
+
 func TestEventSubjectsNameWhoHears(t *testing.T) {
 	space := uuid.MustParse("0193a5b0-7c1e-7000-8000-000000000001")
 	other := uuid.MustParse("0193a5b0-7c1e-7000-8000-000000000002")

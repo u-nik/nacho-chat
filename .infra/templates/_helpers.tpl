@@ -52,6 +52,20 @@ nats://{{ .Values.nats.fullnameOverride }}:4222
 {{- end -}}
 {{- end }}
 
+{{/* Auf so vielen Knoten von NATS liegt, wer online ist: auf allen des Clusters. */}}
+{{- define "nacho.natsReplicas" -}}
+{{- $replicas := 1 -}}
+{{- if not .Values.nats.enabled -}}
+{{- $replicas = int .Values.externalNats.replicas -}}
+{{- else if .Values.nats.config.cluster.enabled -}}
+{{- $replicas = int .Values.nats.config.cluster.replicas -}}
+{{- end -}}
+{{- if not (has $replicas (list 1 3 5)) -}}
+{{- fail (printf "NATS hat %d Knoten; JetStream verteilt einen Speicher auf 1, 3 oder 5" $replicas) -}}
+{{- end -}}
+{{- $replicas -}}
+{{- end }}
+
 {{/* Verbindung zur Datenbank der Anwendung, ohne Login. */}}
 {{- define "nacho.dbEnv" -}}
 - name: NACHO_DB_HOST

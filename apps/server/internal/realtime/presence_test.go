@@ -1,0 +1,601 @@
+package realtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+)
+
+// clock is the time of a test; it moves when the test says so.
+type clock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *clock) advance(by time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(by)
+}
+
+// world is what the pods of a test share: the store, the time, and a bus each that reaches the others.
+type world struct {
+	t     *testing.T
+	store *fakeStore
+	clock *clock
+	buses []*fakeBus
+	space uuid.UUID
+}
+
+func newWorld(t *testing.T) *world {
+	return &world{t: t, store: newFakeStore(), clock: &clock{at: time.Unix(1_800_000_000, 0)}, space: uuid.New()}
+}
+
+// pod adds a pod. Its timing is the one of production; the tests move the clock instead.
+func (w *world) pod() (*presence, *fakeBus) {
+	bus := newFakeBus()
+	for _, other := range w.buses {
+		other.peers = append(other.peers, bus)
+		bus.peers = append(bus.peers, other)
+	}
+	w.buses = append(w.buses, bus)
+	p := newPresence(w.store, bus)
+	p.now = w.clock.now
+	return p, bus
+}
+
+// connection returns a connection of a member of the space of the test to pod p.
+func (w *world) connection(p *presence, member uuid.UUID) *client {
+	c := newClient(uuid.New())
+	p.attach(c, []events.Member{{SpaceID: w.space, ID: member}})
+	return c
+}
+
+func (w *world) status(member uuid.UUID) openapi.PresenceStatus {
+	return w.store.parts(memberKey{w.space, member}.store()).status(w.clock.now())
+}
+
+func (w *world) want(member uuid.UUID, want openapi.PresenceStatus, when string) {
+	w.t.Helper()
+	if got := w.status(member); got != want {
+		w.t.Fatalf("%s: status = %q, want %q", when, got, want)
+	}
+}
+
+func step(pods ...*presence) {
+	for _, p := range pods {
+		p.step(context.Background())
+	}
+}
+
+// handed returns the statuses of the next event a connection was handed.
+func handed(t *testing.T, c *client) map[uuid.UUID]openapi.PresenceStatus {
+	t.Helper()
+	select {
+	case event := <-c.out:
+		var got openapi.PresenceEvent
+		if err := json.Unmarshal(event.payload, &got); err != nil || got.Type != openapi.Presence {
+			t.Fatalf("handed %q (%v), want an event about presence", event.payload, err)
+		}
+		statuses := map[uuid.UUID]openapi.PresenceStatus{}
+		for _, member := range got.Members {
+			statuses[member.MemberId] = member.Status
+		}
+		return statuses
+	case <-time.After(5 * time.Second):
+		t.Fatal("the connection was handed nothing")
+		return nil
+	}
+}
+
+func nothingHanded(t *testing.T, c *client, when string) {
+	t.Helper()
+	select {
+	case event := <-c.out:
+		t.Fatalf("%s: the connection was handed %q", when, event.payload)
+	default:
+	}
+}
+
+func TestWhatThePodsSayTogetherIsTheStatusOfAMember(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	fresh, old := now.Add(-30*time.Second).Unix(), now.Add(-events.PresenceTTL-time.Second).Unix()
+	cases := map[string]struct {
+		parts parts
+		want  openapi.PresenceStatus
+	}{
+		"nobody says anything":             {parts{}, openapi.Offline},
+		"connected, nobody there":          {parts{"a": {openapi.Away, fresh}}, openapi.Away},
+		"somebody there on one pod":        {parts{"a": {openapi.Away, fresh}, "b": {openapi.Online, fresh}}, openapi.Online},
+		"a pod that has not written since": {parts{"a": {openapi.Online, old}}, openapi.Offline},
+		"only the living pods count":       {parts{"a": {openapi.Online, old}, "b": {openapi.Away, fresh}}, openapi.Away},
+	}
+	for name, tc := range cases {
+		if got := tc.parts.status(now); got != tc.want {
+			t.Errorf("%s: status = %q, want %q", name, got, tc.want)
+		}
+	}
+
+	next := parts{"dead": {openapi.Online, old}, "other": {openapi.Away, fresh}, "self": {openapi.Away, fresh}}.with("self", openapi.Online, now)
+	if len(next) != 2 || next["self"] != (part{openapi.Online, now.Unix()}) || next["other"].Status != openapi.Away {
+		t.Errorf("with = %v, want the own part replaced, the living one kept and the dead one gone", next)
+	}
+	if left := next.with("self", "", now); len(left) != 1 || left["other"].Status != openapi.Away {
+		t.Errorf("with an empty status = %v, want the own part gone", left)
+	}
+	if got := decodeParts([]byte("not json")); len(got) != 0 {
+		t.Errorf("an entry nobody can read = %v, want none", got)
+	}
+}
+
+func TestAMemberIsOnlineWhileSomebodyIsAtOneOfTheirBrowsers(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	member := uuid.New()
+
+	c := w.connection(pod, member)
+	step(pod)
+	w.want(member, openapi.Offline, "before the browser had its moment to say whether somebody is there")
+	w.clock.advance(joinDelay)
+	step(pod)
+	w.want(member, openapi.Away, "connected, and nobody said that somebody is there")
+
+	pod.active(c)
+	step(pod)
+	w.want(member, openapi.Online, "after the browser said that somebody is there")
+
+	w.clock.advance(awayAfter - time.Second)
+	step(pod)
+	w.want(member, openapi.Online, "shortly before ten minutes without a sign")
+	w.clock.advance(2 * time.Second)
+	step(pod)
+	w.want(member, openapi.Away, "after ten minutes without a sign")
+
+	pod.active(c)
+	step(pod)
+	w.want(member, openapi.Online, "back at the browser")
+
+	pod.detach(c)
+	step(pod)
+	w.want(member, openapi.Online, "a moment after the connection ended")
+	w.clock.advance(leaveGrace)
+	step(pod)
+	w.want(member, openapi.Offline, "once nobody came back")
+	if len(pod.served) != 0 || len(pod.conns) != 0 || len(pod.due) != 0 {
+		t.Errorf("the pod keeps %d members, %d connections and %d writes of somebody who is gone", len(pod.served), len(pod.conns), len(pod.due))
+	}
+}
+
+// A page that is loaded again ends its connection and opens another. Without the grace for the one and the
+// delay for the other, everybody who watches would see the member go and come.
+func TestWhoLoadsThePageAgainIsNeitherGoneNorAwayInBetween(t *testing.T) {
+	w := newWorld(t)
+	pod, bus := w.pod()
+	member := uuid.New()
+	first := w.connection(pod, member)
+	w.clock.advance(joinDelay)
+	pod.active(first)
+	step(pod)
+	w.want(member, openapi.Online, "at the browser")
+	said := len(bus.published())
+
+	pod.detach(first)
+	step(pod)
+	w.clock.advance(500 * time.Millisecond)
+	second := w.connection(pod, member)
+	step(pod)
+	w.want(member, openapi.Online, "the new connection is there, its browser has not spoken yet")
+	w.clock.advance(200 * time.Millisecond)
+	pod.active(second)
+	step(pod)
+	w.clock.advance(leaveGrace + joinDelay)
+	step(pod)
+	w.want(member, openapi.Online, "after the page is back")
+	if got := len(bus.published()); got != said {
+		t.Errorf("the pod announced %d changes while the page loaded again, want none", got-said)
+	}
+}
+
+func TestWhoSetsThemselvesAwayIsAwayWhateverTheirBrowserSays(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	member := uuid.New()
+	c := newClient(uuid.New())
+	pod.attach(c, []events.Member{{SpaceID: w.space, ID: member, Away: true}})
+	pod.active(c)
+	w.clock.advance(joinDelay)
+	step(pod)
+	w.want(member, openapi.Away, "set away by hand, with somebody at the browser")
+
+	pod.attach(c, []events.Member{{SpaceID: w.space, ID: member}})
+	step(pod)
+	w.want(member, openapi.Online, "back by hand")
+
+	pod.attach(c, []events.Member{{SpaceID: w.space, ID: member, Away: true}})
+	step(pod)
+	w.want(member, openapi.Away, "away by hand again")
+}
+
+func TestAMemberOnTwoPodsIsOnlineWhileOneOfThemSaysSo(t *testing.T) {
+	w := newWorld(t)
+	here, _ := w.pod()
+	there, _ := w.pod()
+	member := uuid.New()
+	atDesk := w.connection(here, member)
+	inPocket := w.connection(there, member)
+	w.clock.advance(joinDelay)
+	here.active(atDesk)
+	step(here, there)
+	w.want(member, openapi.Online, "somebody at one of two browsers")
+	if got := w.store.parts(memberKey{w.space, member}.store()); len(got) != 2 {
+		t.Fatalf("the entry holds %d parts, want one of each pod", len(got))
+	}
+
+	here.detach(atDesk)
+	w.clock.advance(leaveGrace)
+	step(here, there)
+	w.want(member, openapi.Away, "the browser somebody was at is gone, the other is still connected")
+
+	there.detach(inPocket)
+	w.clock.advance(leaveGrace)
+	step(here, there)
+	w.want(member, openapi.Offline, "both gone")
+}
+
+// Two pods change the same entry in the same moment. Whoever is second must not write over the first.
+func TestTwoPodsThatWriteAtOnceBothKeepTheirPart(t *testing.T) {
+	w := newWorld(t)
+	here, _ := w.pod()
+	there, _ := w.pod()
+	member := uuid.New()
+	w.connection(here, member)
+	c := w.connection(there, member)
+	there.active(c)
+	w.clock.advance(joinDelay)
+
+	w.store.mu.Lock()
+	w.store.beforePut = func() { step(there) }
+	w.store.mu.Unlock()
+	step(here)
+
+	got := w.store.parts(memberKey{w.space, member}.store())
+	if len(got) != 2 || got[here.pod].Status != openapi.Away || got[there.pod].Status != openapi.Online {
+		t.Fatalf("the entry = %v, want the parts of both pods", got)
+	}
+	w.want(member, openapi.Online, "after both wrote")
+
+	// The pod that was second knows the entry as it is now: its next write needs no second try.
+	_, before := w.store.counts()
+	w.clock.advance(presenceRefresh)
+	step(here)
+	if _, after := w.store.counts(); after != before+1 {
+		t.Errorf("the next write took %d tries, want 1", after-before)
+	}
+}
+
+func TestAPodThatDiedTakesNobodyWithItForLongerThanAMinute(t *testing.T) {
+	w := newWorld(t)
+	dead, _ := w.pod()
+	alive, _ := w.pod()
+	member, watcher := uuid.New(), uuid.New()
+	c := w.connection(dead, member)
+	dead.active(c)
+	w.clock.advance(joinDelay)
+	step(dead)
+	w.want(member, openapi.Online, "while the pod lives")
+
+	// The pod is gone without a word: nothing takes its part out of the entry.
+	w.clock.advance(events.PresenceTTL + time.Second)
+	watching := w.connection(alive, watcher)
+	alive.watch(context.Background(), watching, w.space, []uuid.UUID{member})
+	if got := handed(t, watching); got[member] != openapi.Offline {
+		t.Fatalf("a minute after the pod died its member is %q, want offline", got[member])
+	}
+
+	// Whoever writes the entry next takes the dead part out.
+	again := w.connection(alive, member)
+	alive.active(again)
+	w.clock.advance(joinDelay)
+	step(alive)
+	if got := w.store.parts(memberKey{w.space, member}.store()); len(got) != 1 || got[alive.pod].Status != openapi.Online {
+		t.Errorf("the entry = %v, want the part of the living pod alone", got)
+	}
+}
+
+func TestAPodWritesAgainBeforeItsWordGrowsOld(t *testing.T) {
+	w := newWorld(t)
+	pod, bus := w.pod()
+	member := uuid.New()
+	c := w.connection(pod, member)
+	pod.active(c)
+	w.clock.advance(joinDelay)
+	step(pod)
+	_, written := w.store.counts()
+	said := len(bus.published())
+
+	w.clock.advance(presenceRefresh - time.Second)
+	step(pod)
+	if _, got := w.store.counts(); got != written {
+		t.Fatalf("the pod wrote %d times before its word grew old", got-written)
+	}
+	w.clock.advance(time.Second)
+	step(pod)
+	if _, got := w.store.counts(); got != written+1 {
+		t.Fatalf("the pod wrote %d times after %s, want once", got-written, presenceRefresh)
+	}
+	if got := len(bus.published()); got != said {
+		t.Errorf("the pod announced %d changes for saying the same again", got-said)
+	}
+
+	// The store forgets what nobody has written for a minute; an entry that is gone is made anew.
+	w.store.expire(memberKey{w.space, member}.store())
+	w.clock.advance(presenceRefresh)
+	step(pod)
+	w.want(member, openapi.Online, "after the entry had expired")
+}
+
+func TestWhoLeavesASpaceIsOfflineThere(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	other := uuid.New()
+	here, there := uuid.New(), uuid.New()
+	c := newClient(uuid.New())
+	pod.attach(c, []events.Member{{SpaceID: w.space, ID: here}, {SpaceID: other, ID: there}})
+	pod.active(c)
+	w.clock.advance(joinDelay)
+	step(pod)
+	elsewhere := func() openapi.PresenceStatus {
+		return w.store.parts(memberKey{other, there}.store()).status(w.clock.now())
+	}
+	if got := elsewhere(); got != openapi.Online {
+		t.Fatalf("status in the second space = %q, want online", got)
+	}
+
+	// The account is told that its spaces have changed, and its connection asks who it is now.
+	pod.attach(c, []events.Member{{SpaceID: w.space, ID: here}})
+	w.clock.advance(leaveGrace)
+	step(pod)
+	if got := elsewhere(); got != openapi.Offline {
+		t.Errorf("status in the space the account left = %q, want offline", got)
+	}
+	w.want(here, openapi.Online, "in the space the account stayed in")
+}
+
+func TestAConnectionHearsTheStatusOfWhomItWatches(t *testing.T) {
+	w := newWorld(t)
+	here, bus := w.pod()
+	there, _ := w.pod()
+	ada, grace, linus, watcher := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	atAda := w.connection(there, ada)
+	there.active(atAda)
+	w.clock.advance(joinDelay)
+	step(there)
+
+	watching := w.connection(here, watcher)
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada, grace})
+	got := handed(t, watching)
+	if len(got) != 2 || got[ada] != openapi.Online || got[grace] != openapi.Offline {
+		t.Fatalf("the answer = %v, want ada online and grace offline", got)
+	}
+
+	// Somebody the connection watches arrives on another pod.
+	atGrace := w.connection(there, grace)
+	w.clock.advance(joinDelay)
+	step(there)
+	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Away {
+		t.Fatalf("after grace connected: %v, want grace away", got)
+	}
+	there.active(atGrace)
+	step(there)
+	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Online {
+		t.Fatalf("after grace came to her browser: %v, want grace online", got)
+	}
+
+	// Saying the same again is no change, and nobody is told about somebody they do not watch.
+	w.clock.advance(presenceRefresh)
+	step(there)
+	atLinus := w.connection(there, linus)
+	there.active(atLinus)
+	w.clock.advance(joinDelay)
+	step(there)
+	nothingHanded(t, watching, "after a member nobody watches came online")
+
+	// What the connection watches next replaces what it watched.
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{linus})
+	if got := handed(t, watching); len(got) != 1 || got[linus] != openapi.Online {
+		t.Fatalf("the second answer = %v, want linus online", got)
+	}
+	there.detach(atGrace)
+	w.clock.advance(leaveGrace)
+	step(there)
+	nothingHanded(t, watching, "after a member the connection watches no more went offline")
+	there.detach(atLinus)
+	w.clock.advance(leaveGrace)
+	step(there)
+	if got := handed(t, watching); got[linus] != openapi.Offline {
+		t.Fatalf("after linus left: %v, want linus offline", got)
+	}
+
+	// The pod listens for the changes of a space for as long as one of its connections watches it.
+	if now, _ := bus.listening(events.ToPresence(w.space)); !now {
+		t.Fatal("the pod does not listen for the changes of a space it has a watcher for")
+	}
+	here.detach(watching)
+	if now, _ := bus.listening(events.ToPresence(w.space)); now {
+		t.Error("the pod still listens for the changes of a space nobody watches")
+	}
+}
+
+// The status of a member is what the store last said. Two changes may arrive in the wrong order.
+func TestALaterWordAboutAMemberIsNotOverwrittenByAnEarlierOne(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	member := uuid.New()
+	watching := w.connection(pod, uuid.New())
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{member})
+	handed(t, watching)
+
+	say := func(status string, revision uint64) {
+		payload, err := json.Marshal(map[string]any{"memberId": member, "status": status, "revision": revision})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pod.heard(events.ToPresence(w.space), payload)
+	}
+	say("online", 7)
+	if got := handed(t, watching); got[member] != openapi.Online {
+		t.Fatalf("handed %v, want online", got)
+	}
+	say("away", 5)
+	nothingHanded(t, watching, "after an earlier word arrived late")
+	say("invisible", 9)
+	nothingHanded(t, watching, "after a word that is no status")
+	pod.heard("pres.not-a-space", []byte(`{}`))
+	pod.heard(events.ToPresence(w.space), []byte(`not json`))
+	nothingHanded(t, watching, "after what nobody can read")
+	say("offline", 9)
+	if got := handed(t, watching); got[member] != openapi.Offline {
+		t.Fatalf("handed %v, want offline", got)
+	}
+}
+
+func TestOnlyAMemberOfASpaceWatchesIt(t *testing.T) {
+	w := newWorld(t)
+	pod, bus := w.pod()
+	member := uuid.New()
+	c := w.connection(pod, member)
+	pod.active(c)
+	w.clock.advance(joinDelay)
+	step(pod)
+
+	stranger := newClient(uuid.New())
+	pod.attach(stranger, []events.Member{{SpaceID: uuid.New(), ID: uuid.New()}})
+	gets, _ := w.store.counts()
+	pod.watch(context.Background(), stranger, w.space, []uuid.UUID{member})
+	// What a connection asks is answered next to it; a second question that is answered has waited for
+	// the first.
+	own := w.connection(pod, uuid.New())
+	pod.watch(context.Background(), own, w.space, nil)
+	handed(t, own)
+	nothingHanded(t, stranger, "after watching a space of others")
+	if after, _ := w.store.counts(); after != gets {
+		t.Errorf("the store was asked %d times for somebody who may not know", after-gets)
+	}
+	pod.detach(own)
+	if now, _ := bus.listening(events.ToPresence(w.space)); now {
+		t.Error("the pod listens for the changes of a space on behalf of a stranger")
+	}
+
+	// Who leaves the space stops watching it.
+	watching := w.connection(pod, uuid.New())
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{member})
+	handed(t, watching)
+	pod.attach(watching, nil)
+	pod.detach(c)
+	w.clock.advance(leaveGrace)
+	step(pod)
+	nothingHanded(t, watching, "after leaving the space")
+	if now, _ := bus.listening(events.ToPresence(w.space)); now {
+		t.Error("the pod still listens for a connection that left the space")
+	}
+}
+
+func TestNoMoreThanTheLimitOfMembersIsWatched(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	watching := w.connection(pod, uuid.New())
+	members := make([]uuid.UUID, MaxWatchedMembers+50)
+	for i := range members {
+		members[i] = uuid.New()
+	}
+	pod.watch(context.Background(), watching, w.space, members)
+	got := handed(t, watching)
+	if len(got) != MaxWatchedMembers {
+		t.Fatalf("the answer names %d members, want %d", len(got), MaxWatchedMembers)
+	}
+	for _, member := range members[:MaxWatchedMembers] {
+		if got[member] != openapi.Offline {
+			t.Fatalf("member %s = %q, want offline", member, got[member])
+		}
+	}
+}
+
+// What the pod has just read or heard, it does not ask the store for again.
+func TestThePodBelievesForAMomentWhatItKnows(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	member := uuid.New()
+	first, second := w.connection(pod, uuid.New()), w.connection(pod, uuid.New())
+	pod.watch(context.Background(), first, w.space, []uuid.UUID{member})
+	handed(t, first)
+	gets, _ := w.store.counts()
+
+	w.clock.advance(statusFresh - time.Second)
+	pod.watch(context.Background(), second, w.space, []uuid.UUID{member})
+	handed(t, second)
+	if after, _ := w.store.counts(); after != gets {
+		t.Fatalf("the store was asked %d times for what the pod knew", after-gets)
+	}
+	w.clock.advance(2 * time.Second)
+	pod.watch(context.Background(), second, w.space, []uuid.UUID{member})
+	handed(t, second)
+	if after, _ := w.store.counts(); after != gets+1 {
+		t.Fatalf("the store was asked %d times for what the pod knew for too long, want once", after-gets)
+	}
+
+	// What nobody asked about for a while is forgotten.
+	w.clock.advance(2*statusFresh + time.Second)
+	step(pod)
+	if _, kept := pod.known[memberKey{w.space, member}]; kept {
+		t.Error("the pod remembers a member nobody asked about for a while")
+	}
+}
+
+func TestWithoutTheStoreEverybodyIsOfflineAndThePodAsksAgainLater(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	member := uuid.New()
+	c := w.connection(pod, member)
+	pod.active(c)
+	w.store.failing(errors.New("nats is down"))
+	w.clock.advance(joinDelay)
+	step(pod)
+	gets, puts := w.store.counts()
+	if gets+puts != 1 {
+		t.Fatalf("the pod asked the store %d times, want once", gets+puts)
+	}
+
+	// While the store is left alone, nothing waits for it: neither the writes nor who asks.
+	w.clock.advance(time.Second)
+	step(pod)
+	watching := w.connection(pod, uuid.New())
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{member})
+	if got := handed(t, watching); got[member] != openapi.Offline {
+		t.Fatalf("without the store the member is %q, want offline", got[member])
+	}
+	if after, afterPuts := w.store.counts(); after+afterPuts != 1 {
+		t.Fatalf("the pod asked the store %d more times while it left it alone", after+afterPuts-1)
+	}
+
+	w.store.failing(nil)
+	w.clock.advance(storePause)
+	step(pod)
+	w.want(member, openapi.Online, "once the store is back")
+	if got := handed(t, watching); got[member] != openapi.Online {
+		t.Fatalf("once the store is back the watcher hears %v, want online", got)
+	}
+}

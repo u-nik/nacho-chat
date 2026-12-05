@@ -53,6 +53,8 @@ type Realtime struct {
 	HTTPAddr  string
 	PublicURL *url.URL
 	NATSURL   string
+	// NATSReplicas is on how many nodes of NATS the store for presence lies: all of a cluster, 1 without one.
+	NATSReplicas int
 }
 
 // Mail is the server the application hands its e-mails to, and who they come from.
@@ -272,6 +274,13 @@ func LoadRealtime() (Realtime, error) {
 		HTTPAddr:  r.optional("NACHO_HTTP_ADDR", ":8080"),
 		PublicURL: r.publicURL(),
 		NATSURL:   r.required("NACHO_NATS_URL"),
+	}
+	// NATS replicates a stream over one, three or five nodes.
+	switch replicas := r.optional("NACHO_NATS_REPLICAS", "1"); replicas {
+	case "1", "3", "5":
+		cfg.NATSReplicas = int(replicas[0] - '0')
+	default:
+		r.fail("NACHO_NATS_REPLICAS", "expected 1, 3 or 5")
 	}
 	return cfg, r.err()
 }

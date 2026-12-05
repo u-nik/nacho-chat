@@ -49,7 +49,8 @@ func TestSignOutClosesTheConnectionsOfThatSession(t *testing.T) {
 	audience := chat.NewAudience(tenant.New(database.Pool, nil))
 	bus := events.NewListener(subscriber)
 	t.Cleanup(bus.Close)
-	server := NewServer(auth.NewStore(database.Pool), audience, bus, urls.New(base), prometheus.NewRegistry())
+	store := events.NewPresenceStore(subscriber, 1)
+	server := NewServer(auth.NewStore(database.Pool), audience, bus, store, urls.New(base), prometheus.NewRegistry())
 	stop, err := server.Start()
 	if err != nil {
 		t.Fatal(err)

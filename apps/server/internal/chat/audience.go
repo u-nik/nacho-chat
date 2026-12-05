@@ -25,11 +25,24 @@ func NewAudience(tenants *tenant.Tenants) *Audience {
 	return &Audience{tenants: tenants}
 }
 
-// Subjects returns what the connections of an account listen to: the account itself, every space it is
-// an active member of, itself as a member there, and every conversation it belongs to.
-func (a *Audience) Subjects(ctx context.Context, accountID uuid.UUID) ([]string, error) {
+// maxAudienceSpaces bounds in how many spaces a connection stands for its account. The limit of spaces
+// per account keeps the number far below it.
+const maxAudienceSpaces = 1000
+
+// Of returns what the connections of an account listen to: the account itself, every space it is an
+// active member of, itself as a member there, and every conversation it belongs to. Next to that it says
+// who the account is in each of those spaces.
+func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience, error) {
 	subjects := []string{events.ToAccount(accountID)}
+	var members []events.Member
 	err := a.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		memberships, err := work.Queries.ListOwnMemberships(ctx, maxAudienceSpaces)
+		if err != nil {
+			return fmt.Errorf("list memberships of account: %w", err)
+		}
+		for _, membership := range memberships {
+			members = append(members, events.Member{SpaceID: membership.SpaceID, ID: membership.ID, Name: membership.Name, Away: membership.Away})
+		}
 		rows, err := work.Queries.ListOwnConversations(ctx, maxAudienceRows)
 		if err != nil {
 			return fmt.Errorf("list conversations of account: %w", err)
@@ -50,5 +63,5 @@ func (a *Audience) Subjects(ctx context.Context, accountID uuid.UUID) ([]string,
 		}
 		return nil
 	})
-	return subjects, err
+	return events.Audience{Subjects: subjects, Members: members}, err
 }

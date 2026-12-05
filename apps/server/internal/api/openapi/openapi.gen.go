@@ -17,6 +17,21 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ActivitySignalType.
+const (
+	Activity ActivitySignalType = "activity"
+)
+
+// Valid indicates whether the value is a known member of the ActivitySignalType enum.
+func (e ActivitySignalType) Valid() bool {
+	switch e {
+	case Activity:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConversationChangedEventType.
 const (
 	ConversationChanged ConversationChangedEventType = "conversation.changed"
@@ -65,6 +80,21 @@ const (
 func (e ConversationsChangedEventType) Valid() bool {
 	switch e {
 	case ConversationsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FocusSignalType.
+const (
+	Focus FocusSignalType = "focus"
+)
+
+// Valid indicates whether the value is a known member of the FocusSignalType enum.
+func (e FocusSignalType) Valid() bool {
+	switch e {
+	case Focus:
 		return true
 	default:
 		return false
@@ -215,6 +245,57 @@ func (e MessageKind) Valid() bool {
 	}
 }
 
+// Defines values for PresenceEventType.
+const (
+	Presence PresenceEventType = "presence"
+)
+
+// Valid indicates whether the value is a known member of the PresenceEventType enum.
+func (e PresenceEventType) Valid() bool {
+	switch e {
+	case Presence:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PresenceStatus.
+const (
+	Away    PresenceStatus = "away"
+	Offline PresenceStatus = "offline"
+	Online  PresenceStatus = "online"
+)
+
+// Valid indicates whether the value is a known member of the PresenceStatus enum.
+func (e PresenceStatus) Valid() bool {
+	switch e {
+	case Away:
+		return true
+	case Offline:
+		return true
+	case Online:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PresenceWatchSignalType.
+const (
+	PresenceWatch PresenceWatchSignalType = "presence.watch"
+)
+
+// Valid indicates whether the value is a known member of the PresenceWatchSignalType enum.
+func (e PresenceWatchSignalType) Valid() bool {
+	switch e {
+	case PresenceWatch:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReadStateEventType.
 const (
 	ReadUpdated ReadStateEventType = "read.updated"
@@ -299,6 +380,36 @@ func (e ThreadsChangedEventType) Valid() bool {
 	}
 }
 
+// Defines values for TypingEventType.
+const (
+	TypingEventTypeTyping TypingEventType = "typing"
+)
+
+// Valid indicates whether the value is a known member of the TypingEventType enum.
+func (e TypingEventType) Valid() bool {
+	switch e {
+	case TypingEventTypeTyping:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TypingSignalType.
+const (
+	TypingSignalTypeTyping TypingSignalType = "typing"
+)
+
+// Valid indicates whether the value is a known member of the TypingSignalType enum.
+func (e TypingSignalType) Valid() bool {
+	switch e {
+	case TypingSignalTypeTyping:
+		return true
+	default:
+		return false
+	}
+}
+
 // Account defines model for Account.
 type Account struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -342,6 +453,20 @@ type AccountUpdate struct {
 	Locale *Locale `json:"locale,omitempty"`
 	Name   *string `json:"name,omitempty"`
 }
+
+// ActivitySignal Die Schemas mit dem Suffix `Signal` beschreiben, was der Client über die WebSocket-Verbindung
+// sendet: nur Flüchtiges. Was der Server nicht versteht, übergeht er; wer mehr sendet, als ein Mensch
+// auslösen kann, wird getrennt (Code 1008).
+//
+// `activity`: Jemand ist am Browser. Der Client sendet es beim Verbinden, wenn in den letzten zehn
+// Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
+// Zehn Minuten ohne gilt die Verbindung als abwesend.
+type ActivitySignal struct {
+	Type ActivitySignalType `json:"type"`
+}
+
+// ActivitySignalType defines model for ActivitySignal.Type.
+type ActivitySignalType string
 
 // Bootstrap defines model for Bootstrap.
 type Bootstrap struct {
@@ -577,6 +702,17 @@ type FieldError struct {
 	Field string `json:"field"`
 }
 
+// FocusSignal Welche Konversation die Verbindung im Vordergrund hat; ohne `conversationId` keine. Nur für sie
+// bekommt die Verbindung `TypingEvent`.
+type FocusSignal struct {
+	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
+	SpaceId        *openapi_types.UUID `json:"spaceId,omitempty"`
+	Type           FocusSignalType     `json:"type"`
+}
+
+// FocusSignalType defines model for FocusSignal.Type.
+type FocusSignalType string
+
 // HelloEvent Erste Nachricht jeder WebSocket-Verbindung.
 type HelloEvent struct {
 	// Build Build des `realtime`-Pods; wie `Version.build`.
@@ -679,6 +815,15 @@ type MemberList struct {
 	NextCursor *string  `json:"nextCursor"`
 }
 
+// MemberPresence defines model for MemberPresence.
+type MemberPresence struct {
+	MemberId openapi_types.UUID `json:"memberId"`
+
+	// Status `online`: verbunden und in den letzten zehn Minuten aktiv. `away`: verbunden, aber seit zehn Minuten
+	// ohne Aktivität oder von Hand abwesend. `offline`: nicht verbunden.
+	Status PresenceStatus `json:"status"`
+}
+
 // MemberReaction defines model for MemberReaction.
 type MemberReaction struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -714,8 +859,8 @@ type MemberUpdate struct {
 // MemberUpdateStatus defines model for MemberUpdate.Status.
 type MemberUpdateStatus string
 
-// MembershipsChangedEvent Der Account ist in anderen Spaces Mitglied als bisher, oder seine Rolle in einem hat sich geändert;
-// der Client lädt seine Spaces neu. Geht nur an diesen Account.
+// MembershipsChangedEvent Der Account ist in anderen Spaces Mitglied als bisher, seine Rolle in einem hat sich geändert, oder
+// er hat sich dort abwesend gemeldet; der Client lädt seine Spaces neu. Geht nur an diesen Account.
 type MembershipsChangedEvent struct {
 	Type MembershipsChangedEventType `json:"type"`
 }
@@ -808,6 +953,36 @@ type MessageList struct {
 type MessageUpdate struct {
 	Body string `json:"body"`
 }
+
+// PresenceEvent Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es alle
+// gemeldeten Mitglieder, danach bei jedem Wechsel das eine, das ihn vollzogen hat. Flüchtig: Es gibt
+// dazu nichts zu laden. Geht nur an Verbindungen, die diese Mitglieder gemeldet haben und dem Space
+// angehören.
+type PresenceEvent struct {
+	Members []MemberPresence   `json:"members"`
+	SpaceId openapi_types.UUID `json:"spaceId"`
+	Type    PresenceEventType  `json:"type"`
+}
+
+// PresenceEventType defines model for PresenceEvent.Type.
+type PresenceEventType string
+
+// PresenceStatus `online`: verbunden und in den letzten zehn Minuten aktiv. `away`: verbunden, aber seit zehn Minuten
+// ohne Aktivität oder von Hand abwesend. `offline`: nicht verbunden.
+type PresenceStatus string
+
+// PresenceWatchSignal Die Mitglieder eines Space, deren Status die Verbindung gerade zeigt. Jede Meldung ersetzt die
+// vorige, auch die für einen anderen Space, und wird mit einem `PresenceEvent` für alle beantwortet.
+// Der Client wiederholt sie einmal je Minute: So fällt auf, wessen Status verfallen ist. Mehr als
+// `presenceWatchMembers` Mitglieder nimmt der Server nicht an.
+type PresenceWatchSignal struct {
+	MemberIds []openapi_types.UUID    `json:"memberIds"`
+	SpaceId   openapi_types.UUID      `json:"spaceId"`
+	Type      PresenceWatchSignalType `json:"type"`
+}
+
+// PresenceWatchSignalType defines model for PresenceWatchSignal.Type.
+type PresenceWatchSignalType string
 
 // Reaction defines model for Reaction.
 type Reaction struct {
@@ -1030,6 +1205,46 @@ type ThreadsChangedEvent struct {
 
 // ThreadsChangedEventType defines model for ThreadsChangedEvent.Type.
 type ThreadsChangedEventType string
+
+// TypingEvent Jemand tippt in einer Konversation oder einem Thread. Der Client zeigt das fünf Sekunden lang oder
+// bis eine Nachricht der Person eintrifft; `stopped` nimmt die Anzeige sofort weg. Flüchtig: Es gibt
+// dazu nichts zu laden, deshalb trägt das Event den Namen selbst. Geht an Mitglieder der
+// Konversation, deren Verbindung sie als im Vordergrund gemeldet hat (`FocusSignal`), auch an die
+// tippende Person selbst.
+type TypingEvent struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	Member         TypingMember       `json:"member"`
+	SpaceId        openapi_types.UUID `json:"spaceId"`
+	Stopped        bool               `json:"stopped"`
+
+	// ThreadRootId Die Ausgangsnachricht, wenn im Eingabefeld eines Threads getippt wird.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+	Type         TypingEventType     `json:"type"`
+}
+
+// TypingEventType defines model for TypingEvent.Type.
+type TypingEventType string
+
+// TypingMember defines model for TypingMember.
+type TypingMember struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Der Name im Space, wie ihn die Verbindung der tippenden Person zuletzt gelesen hat.
+	Name string `json:"name"`
+}
+
+// TypingSignal Die Person tippt in einer Konversation, der sie angehört. Der Client sendet es höchstens alle drei
+// Sekunden, solange getippt wird, und mit `stopped`, wenn das Eingabefeld geleert wird.
+type TypingSignal struct {
+	ConversationId openapi_types.UUID  `json:"conversationId"`
+	SpaceId        openapi_types.UUID  `json:"spaceId"`
+	Stopped        *bool               `json:"stopped,omitempty"`
+	ThreadRootId   *openapi_types.UUID `json:"threadRootId,omitempty"`
+	Type           TypingSignalType    `json:"type"`
+}
+
+// TypingSignalType defines model for TypingSignal.Type.
+type TypingSignalType string
 
 // UnreadCount defines model for UnreadCount.
 type UnreadCount struct {

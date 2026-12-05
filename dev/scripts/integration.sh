@@ -21,7 +21,8 @@ trap 'exit 130' INT TERM
 
 docker run --detach --name "$postgres" --publish 127.0.0.1::5432 \
   --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" >/dev/null
-docker run --detach --name "$nats" --publish 127.0.0.1::4222 "$nats_image" >/dev/null
+# Mit JetStream: Darin liegt, wer online ist (Spezifikation 5.8). Ohne Volume, wie im Cluster.
+docker run --detach --name "$nats" --publish 127.0.0.1::4222 "$nats_image" --jetstream >/dev/null
 
 host_port() {
   docker port "$1" "$2" | head -n 1 | sed 's/.*://'

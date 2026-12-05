@@ -193,6 +193,25 @@ func TestMailConfiguration(t *testing.T) {
 	}
 }
 
+// The store for presence lies on all nodes of NATS, and NATS spreads a stream over one, three or five.
+func TestLoadRealtimeTakesTheNumberOfNodesOfNATS(t *testing.T) {
+	setAPIEnv(t, map[string]string{"NACHO_NATS_REPLICAS": ""})
+	cfg, err := LoadRealtime()
+	if err != nil || cfg.NATSReplicas != 1 {
+		t.Fatalf("without a number: %d nodes, %v; want 1", cfg.NATSReplicas, err)
+	}
+	t.Setenv("NACHO_NATS_REPLICAS", "3")
+	if cfg, err = LoadRealtime(); err != nil || cfg.NATSReplicas != 3 {
+		t.Fatalf("with 3: %d nodes, %v", cfg.NATSReplicas, err)
+	}
+	for _, wrong := range []string{"0", "2", "4", "33", "three"} {
+		t.Setenv("NACHO_NATS_REPLICAS", wrong)
+		if _, err := LoadRealtime(); err == nil || !strings.Contains(err.Error(), "NACHO_NATS_REPLICAS") {
+			t.Errorf("with %q: %v, want the variable named as invalid", wrong, err)
+		}
+	}
+}
+
 func TestLoadMigrateUsesItsOwnLogin(t *testing.T) {
 	setAPIEnv(t, map[string]string{"NACHO_MIGRATE_DB_USER": "nacho_migrate", "NACHO_MIGRATE_DB_PASSWORD": "migrate-password"})
 	cfg, err := LoadMigrate()

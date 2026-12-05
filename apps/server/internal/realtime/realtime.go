@@ -1,6 +1,7 @@
 // Package realtime holds the WebSocket connections of the browsers. A connection greets with hello, then
 // carries the events of the account it belongs to: of its spaces, of its conversations and of itself. It
-// ends when its session ends. The browser sends nothing; what it has to say goes through the API.
+// ends when its session ends. What a browser has to say goes through the API; over the connection it only
+// sends what is fleeting (signals.go): that somebody is there, where, and that they are typing.
 package realtime
 
 import (
@@ -60,16 +61,18 @@ type Sessions interface {
 	Active(ctx context.Context, sessionID uuid.UUID) (bool, error)
 }
 
-// Audience says which events an account is meant to hear, as subjects on the bus (chat.Audience).
+// Audience says which events an account is meant to hear, as subjects on the bus, and who the account is
+// in each of its spaces (chat.Audience).
 type Audience interface {
-	Subjects(ctx context.Context, accountID uuid.UUID) ([]string, error)
+	Of(ctx context.Context, accountID uuid.UUID) (events.Audience, error)
 }
 
-// Bus is the part of NATS realtime uses: listening to a subject until told to stop, and waiting until
-// the bus knows what is listened to (events.Listener).
+// Bus is the part of NATS realtime uses: listening to a subject until told to stop, waiting until the bus
+// knows what is listened to, and saying something fleeting to the other pods (events.Listener).
 type Bus interface {
 	Listen(subject string, handle func(subject string, payload []byte)) (stop func(), err error)
 	Sync(ctx context.Context) error
+	Publish(subject string, payload []byte) error
 }
 
 type Server struct {
@@ -77,6 +80,7 @@ type Server struct {
 	audience Audience
 	bus      Bus
 	hub      *hub
+	presence *presence
 	public   *urls.Public
 	gauge    prometheus.Gauge
 	slow     prometheus.Counter
@@ -95,7 +99,7 @@ type Server struct {
 	stopping bool
 }
 
-func NewServer(sessions Sessions, audience Audience, bus Bus, public *urls.Public, reg prometheus.Registerer) *Server {
+func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, public *urls.Public, reg prometheus.Registerer) *Server {
 	gauge := prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "nacho_realtime_connections",
 		Help: "Open WebSocket connections of this pod.",
@@ -117,6 +121,7 @@ func NewServer(sessions Sessions, audience Audience, bus Bus, public *urls.Publi
 		audience:      audience,
 		bus:           bus,
 		hub:           hub,
+		presence:      newPresence(store, bus),
 		public:        public,
 		gauge:         gauge,
 		slow:          slow,
@@ -134,8 +139,17 @@ func (s *Server) SetSpread(space, resync time.Duration) {
 	s.hub.spaceSpread, s.hub.resyncSpread = space, resync
 }
 
-// Start listens for ended sessions. One subscription serves all connections of the pod.
+// SetPresenceTiming sets how long the pod waits before it writes about somebody who has just connected,
+// how long somebody whose last connection ended still counts as connected, and how often it looks what is
+// to be written. Tests that wait for single changes shorten all three.
+func (s *Server) SetPresenceTiming(join, leave, pace time.Duration) {
+	s.presence.delay, s.presence.grace, s.presence.pace = join, leave, pace
+}
+
+// Start listens for ended sessions, one subscription serving all connections of the pod, and keeps
+// writing who is connected to it until the server stops.
 func (s *Server) Start() (stop func(), err error) {
+	go s.presence.run(s.base)
 	return s.bus.Listen(events.SessionEndedAll, func(subject string, _ []byte) {
 		if sessionID, ok := events.SessionOfEnded(subject); ok {
 			s.closeSession(sessionID)
@@ -290,9 +304,12 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	}
 	defer s.drop(identity.SessionID, conn)
 
-	// The client sends nothing. CloseRead answers pings and close frames and ends ctx when the connection
-	// is gone.
-	ctx := conn.CloseRead(s.base)
+	// Reading takes the signals of the browser, answers pings and close frames, and ends ctx when the
+	// connection is gone.
+	ctx, gone := context.WithCancel(s.base)
+	defer gone()
+	signals := make(chan signal, signalBacklog)
+	go read(ctx, gone, conn, signals)
 
 	// A session that ended between the lookup of the handshake and add found no connection to close.
 	checkCtx, cancel := context.WithTimeout(ctx, writeTimeout)
@@ -310,6 +327,8 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	// than kept deaf; the browser tries again.
 	listener := newClient(identity.AccountID)
 	defer s.hub.forget(listener)
+	defer s.presence.detach(listener)
+	typing := newBucket(typingBurst, typingRate)
 	if _, err := s.regroup(ctx, listener); err != nil {
 		slog.WarnContext(ctx, "connection cannot listen", "error", err)
 		_ = conn.Close(websocket.StatusTryAgainLater, "try again")
@@ -448,6 +467,8 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		case <-listener.slow:
 			tooSlow()
 			return
+		case said := <-signals:
+			s.heed(ctx, listener, typing, said)
 		case <-retry.C:
 			// The session may be what the database did not answer about.
 			if sessionOver() {
@@ -478,16 +499,21 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	}
 }
 
-// regroup makes a connection listen to what its account is meant to hear as of now. joined reports that
-// it listens to something it did not before.
+// regroup makes a connection listen to what its account is meant to hear as of now, and stand for the
+// members the account is as of now. joined reports that it listens to something it did not before.
 func (s *Server) regroup(ctx context.Context, listener *client) (joined bool, err error) {
 	loadCtx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
-	subjects, err := s.audience.Subjects(loadCtx, listener.accountID)
+	audience, err := s.audience.Of(loadCtx, listener.accountID)
 	if err != nil {
 		return false, err
 	}
-	joined, err = s.hub.listen(listener, subjects)
+	listener.members = make(map[uuid.UUID]events.Member, len(audience.Members))
+	for _, member := range audience.Members {
+		listener.members[member.SpaceID] = member
+	}
+	s.presence.attach(listener, audience.Members)
+	joined, err = s.hub.listen(listener, audience.Subjects)
 	if joined {
 		// Listening takes effect once NATS has heard of it, whichever connection of the pod asked for the
 		// subject first. Whoever is greeted after this misses nothing that is published from now on.
