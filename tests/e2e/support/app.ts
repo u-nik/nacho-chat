@@ -336,45 +336,6 @@ export async function holdResponses(page: Page, path: RegExp): Promise<HeldRespo
   };
 }
 
-/** Die Events einer Seite in der Hand des Tests. */
-export interface EventGate {
-  /** Ab jetzt erreicht die Seite kein Event mehr, bis `release` sie nachreicht. */
-  hold: () => void;
-  release: () => void;
-}
-
-/**
- * Führt die Events der Seite ab ihrem nächsten Laden über den Test: Er hält sie zurück und reicht sie später in ihrer
- * Reihenfolge nach, wie bei einer Verbindung, die stockt.
- */
-export async function gateEvents(page: Page): Promise<EventGate> {
-  let holding = false;
-  let late: (() => void)[] = [];
-  await page.routeWebSocket(/\/ws$/, (socket) => {
-    const server = socket.connectToServer();
-    server.onMessage((message) => {
-      if (holding) {
-        late.push(() => socket.send(message));
-      } else {
-        socket.send(message);
-      }
-    });
-  });
-  return {
-    hold: () => {
-      holding = true;
-    },
-    release: () => {
-      holding = false;
-      const pending = late;
-      late = [];
-      for (const deliver of pending) {
-        deliver();
-      }
-    },
-  };
-}
-
 /** Eine Fehlerantwort der API im einheitlichen Format, für Tests, die sie dem Client vorspielen (`route.fulfill`). */
 export function apiError(
   status: number,

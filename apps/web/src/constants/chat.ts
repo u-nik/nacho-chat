@@ -36,5 +36,5 @@ export const ANNOUNCEMENT_LENGTH = 160;
 // So lange ruht die Eingabe im Suchfeld von „Channels durchstöbern“, bevor sie zur Adresse und damit zur Abfrage wird.
 export const CHANNEL_SEARCH_DELAY_MS = 300;
 
-// Über diese Frist verteilt laden die Browser eines Space nach, wenn sich seine Mitglieder ändern: Alle hören das Event im selben Augenblick.
-export const MEMBERS_RELOAD_SPREAD_MS = 1000;
+// Über diese Frist verteilt laden die Browser eines Space nach, was alle im selben Augenblick hören: dass sich seine Mitglieder geändert haben oder einer seiner öffentlichen Channels.
+export const SPACE_RELOAD_SPREAD_MS = 1000;

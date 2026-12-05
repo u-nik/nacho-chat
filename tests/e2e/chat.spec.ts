@@ -9,6 +9,7 @@ import {
   expectInSpace,
   expectShell,
   holdReads,
+  holdResponses,
   muteEvents,
   openView,
   railItem,
@@ -22,6 +23,7 @@ import {
   type Conversation,
   conversationLink,
   createChannel,
+  deleteChannel,
   editMessage,
   expectConversation,
   history,
@@ -45,6 +47,8 @@ import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
 
+// Die eigenen Konversationen eines Space.
+const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 // Die Nachrichten einer Konversation, eine einzelne Nachricht, eine einzelne Konversation und der Lesestand in ihr.
 const MESSAGE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages$/;
 const MESSAGE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+$/;
@@ -194,12 +198,47 @@ test("Ungelesenes aus einem Channel, in den jemand eben erst aufgenommen wurde, 
   await expect(railUnread(rail)).toHaveText("2");
   await expect(railItem(bensPage, elsewhere.slug)).toHaveAttribute("data-unread", "0");
 
-  // Zurück im Space steht der Channel mit seinem Zähler in der Seitenleiste.
+  // Ben wechselt zurück. Die Liste des Space ist schon beantwortet, als die nächste Nachricht eintrifft: Die Antwort kennt sie nicht.
+  const held = await holdResponses(bensPage, CONVERSATION_LIST_PATH);
   await rail.click();
+  await expect.poll(() => held.waiting()).toBeGreaterThan(0);
+  await postMessages(page, closed, ["drei"]);
+  await expect(rail).toHaveAttribute("data-unread", "3");
+  await held.release();
+
+  // Zurück im Space steht der Channel mit seinem Zähler in der Seitenleiste, auch mit dem, was unterwegs dazukam.
   await expectInSpace(bensPage, space);
   await expectConversation(bensPage, main.name);
-  await expect(conversationLink(bensPage, closed.name)).toHaveAttribute("data-unread", "2");
-  await expect(rail).toHaveAttribute("data-unread", "2");
+  await expect(conversationLink(bensPage, closed.name)).toHaveAttribute("data-unread", "3");
+  await expect(rail).toHaveAttribute("data-unread", "3");
+});
+
+test("der Zähler eines Space, den die Seite nicht zeigt, fällt mit der eigenen Antwort von anderswo und mit einem gelöschten Channel", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const rail = railItem(bensPage, space.slug);
+  const first = await createChannel(page, space, `eins-${unique()}`);
+  const second = await createChannel(page, space, `zwei-${unique()}`);
+  await joinChannel(bensPage, space, first);
+  await joinChannel(bensPage, space, second);
+  await expect(conversationLink(bensPage, second.name)).toBeVisible();
+  // Ben zeigt einen anderen Space; im ersten sammelt sich Ungelesenes in zwei Channels.
+  await createSpace(bensPage);
+  await postMessages(page, first, ["a", "b"]);
+  await postMessages(page, second, ["c"]);
+  await expect(rail).toHaveAttribute("data-unread", "3");
+
+  // Er antwortet von einem anderen Gerät: Damit ist der Channel gelesen, und kein Event nennt den Lesestand.
+  await postMessages(bensPage, first, ["Antwort von unterwegs"]);
+  await expect(rail).toHaveAttribute("data-unread", "1");
+
+  // Der andere Channel wird gelöscht: Sein Ungelesenes zählt nicht mehr. Annas Seite führt ihn in ihrer Liste, fragt nach ihm und erfährt so, dass es ihn nicht mehr gibt.
+  guard.allowStatus(404, CONVERSATION_PATH);
+  await deleteChannel(page, second);
+  await expect(rail).toHaveAttribute("data-unread", "0");
 });
 
 test("ein Fenster im Hintergrund meldet nichts als gelesen", async ({ page, newSession }) => {
@@ -904,6 +943,71 @@ test("ein langer Verlauf lädt nach oben nach und hält dabei die Stelle", async
   await expect(bodyAt(page, 151)).toHaveText("Von Ben");
   await expect(view).toHaveAttribute("data-at-bottom", "true");
   await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+});
+
+test("eine Bearbeitung, die eintrifft, während die Seite mit ihrer Nachricht lädt, steht danach im Verlauf", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  // Anna schreibt selbst: Ihr Verlauf öffnet danach am Ende.
+  const posted = await postMessages(page, main, numbered(120));
+  const changing = posted[68];
+  if (changing === undefined) {
+    throw new Error("die Nachrichten wurden nicht angelegt");
+  }
+  expect(changing.seq).toBe(69);
+  await page.reload();
+  await expectConversation(page, main.name);
+  const view = history(page);
+  await expect(view).toHaveAttribute("data-first-seq", "71");
+  await expect(view).toHaveAttribute("data-at-bottom", "true");
+
+  // Sie blättert zurück. Die ältere Seite hat der Server schon beantwortet, als sie auf einem anderen Gerät eine ihrer Nachrichten ändert.
+  const held = await holdResponses(page, MESSAGE_LIST_PATH);
+  await page.getByTestId("history-scroller").hover();
+  await page.mouse.wheel(0, -100_000);
+  await expect(page.getByTestId("history-loading-older")).toBeVisible();
+  await expect.poll(() => held.waiting()).toBeGreaterThan(0);
+  await editMessage(page, main, changing, "Nachricht 69, geändert");
+  // Events derselben Konversation kommen in ihrer Reihenfolge an: Ist die neue Nachricht da, war es die Änderung auch.
+  await postMessages(bensPage, main, ["Marke"]);
+  await expect(page.getByTestId("new-messages")).toBeVisible();
+  await held.release();
+
+  // Die Seite von vorher bringt den alten Text; die Änderung steht trotzdem da.
+  await expect(view).toHaveAttribute("data-first-seq", "21");
+  await expect(async () => {
+    await page.mouse.wheel(0, -200);
+    await expect(messageAt(page, 69)).toBeInViewport({ timeout: 1_000 });
+  }).toPass();
+  await expect(bodyAt(page, 69)).toHaveText("Nachricht 69, geändert");
+});
+
+test("lässt sich die Konversation zur Adresse nicht laden, trägt das Fenster den Titel des Fehlers", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const open = await createChannel(page, space, `offen-${unique()}`);
+  await openConversation(page, open.name);
+  const openPath = new URL(page.url()).pathname;
+
+  // Ben gehört dem Channel nicht an: Seine Seite fragt einzeln nach ihm. Ein Fehler, den sie nicht von selbst wiederholt; React meldet, was die Ansicht abfängt, in der Konsole.
+  guard.allowStatus(403, CONVERSATION_PATH);
+  guard.allowConsole(/^ApiError: forbidden/);
+  await bensPage.route(
+    (url) => CONVERSATION_PATH.test(url.pathname),
+    (route) => route.fulfill(apiError(403, "forbidden")),
+  );
+  await bensPage.goto(openPath);
+  await expect(bensPage.getByTestId("conversation").getByTestId("error-panel")).toHaveAttribute(
+    "data-code",
+    "forbidden",
+  );
+  // Vor dem Namen des Space steht der Fehler, nicht nichts und nicht der Titel einer Ansicht davor.
+  await expect(bensPage).toHaveTitle(new RegExp(`^.+ · ${space.name} · Nacho$`));
 });
 
 test("scheitert das Senden, bleibt die Nachricht stehen und geht mit „Erneut versuchen“ genau einmal hinaus", async ({

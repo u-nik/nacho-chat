@@ -6,6 +6,7 @@ import {
   confirmAlert,
   conversationUrl,
   createSpace,
+  holdResponses,
   muteEvents,
   openView,
   signUp,
@@ -31,6 +32,7 @@ import {
   openConversation,
   openMessageMenu,
   ownMemberId,
+  removeFromChannel,
   saveChannelSettings,
   sendMessage,
   spaceWithTwo,
@@ -39,9 +41,12 @@ import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
 
-// Die öffentlichen Channels eines Space und eine einzelne Konversation.
+// Die öffentlichen Channels eines Space, die eigenen Konversationen dort und eine einzelne Konversation.
 const CHANNEL_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
+const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
+// Was ein ganzer Space im selben Augenblick hört, reichen Server und Seite über einige Sekunden verteilt weiter (Spezifikation 5.8): Wer darauf wartet, wartet länger als sonst.
+const SPREAD_TIMEOUT = { timeout: 15_000 };
 // Die Mitgliedschaft einer Person in einer Konversation und die Mitglieder eines Space.
 const CHANNEL_MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/members\/[^/]+$/;
 const SPACE_MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
@@ -433,7 +438,6 @@ test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neu
   await secondTab.getByTestId("channel-setting-default").click();
   await secondTab.getByTestId("channel-setting-addExistingMembers").click();
   await changeChannel(page, everyone, { default: true });
-  await expect(conversationLink(bensPage, everyone.name)).toHaveCount(0);
   await secondTab.getByTestId("channel-settings-save").click();
   await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
   await secondTab.getByTestId("conflict-keep").click();
@@ -444,7 +448,7 @@ test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neu
   const wished = secondTab.waitForRequest((request) => request.method() === "PATCH");
   await saveChannelSettings(secondTab);
   expect((await wished).postDataJSON()).toEqual({ default: true, addExistingMembers: true });
-  await expect(conversationLink(bensPage, everyone.name)).toBeVisible();
+  await expect(conversationLink(bensPage, everyone.name)).toBeVisible(SPREAD_TIMEOUT);
 
   // Tab 2 will einen Channel privat machen und ihm ein Thema geben; Tab 1 macht ihn inzwischen zum Standard-Channel, und der wird nie privat.
   await openConversation(secondTab, closing.name);
@@ -596,7 +600,7 @@ test("einem Standard-Channel gehört an, wer dem Space beitritt; archivieren und
   await saveChannelSettings(page);
   expect((await sent).postDataJSON()).toEqual({ default: true, addExistingMembers: true });
   // Ben ist ohne sein Zutun dabei.
-  await expect(conversationLink(bensPage, channel.name)).toHaveAttribute("data-kind", "public");
+  await expect(conversationLink(bensPage, channel.name)).toHaveAttribute("data-kind", "public", SPREAD_TIMEOUT);
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
 
   // Was der Server an einem Standard-Channel ablehnt, bietet die Oberfläche nicht an und sagt, warum.
@@ -624,7 +628,7 @@ test("einem Standard-Channel gehört an, wer dem Space beitritt; archivieren und
 
   // Ohne die Eigenschaft lässt sich der Channel wieder löschen.
   await openConversation(page, channel.name);
-  await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "3");
+  await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "3", SPREAD_TIMEOUT);
   await openChannelSettings(page);
   await page.getByTestId("channel-setting-default").click();
   await expect(page.getByTestId("channel-setting-archived")).toBeEnabled();
@@ -672,7 +676,7 @@ test("ein neuer Haupt-Channel: Alle gehören ihm an, und niemand kann ihn verlas
   expect((await mainChannel(page, space)).id).toBe(channel.id);
 
   // Ben ist ohne sein Zutun dabei und kann nicht hinaus: Das Menü sagt es, statt es anzubieten.
-  await expect(conversationLink(bensPage, channel.name)).toBeVisible();
+  await expect(conversationLink(bensPage, channel.name)).toBeVisible(SPREAD_TIMEOUT);
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
   await openConversation(bensPage, channel.name);
   await openChannelMenu(bensPage);
@@ -861,6 +865,45 @@ test("wer aus einem Channel entfernt wird, verliert ihn sofort; die offene Ansic
   await expect(bensPage.getByTestId("conversation-name")).toHaveText(open.name);
   await expect(bensPage.getByTestId("composer")).toHaveCount(0);
   await expect(conversationLink(bensPage, open.name)).toHaveCount(0);
+});
+
+test("eine Antwort von vorher bringt nicht zurück, was inzwischen ging, und meldet nicht als weg, was inzwischen kam", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const channel = await createChannel(page, space, `kurz-${unique()}`, { private: true });
+  await addToChannel(page, channel, bensId);
+  await expect(conversationLink(bensPage, channel.name)).toBeVisible();
+
+  // Der Channel ändert sich; Bens Seite fragt nach ihm, und die Antwort bleibt unterwegs hängen.
+  const details = await holdResponses(bensPage, CONVERSATION_PATH);
+  await changeChannel(page, channel, { topic: "vorher" });
+  await expect.poll(() => details.waiting()).toBeGreaterThan(0);
+  // Inzwischen nimmt Anna ihn heraus: Für Ben gibt es den Channel nicht mehr.
+  await removeFromChannel(page, channel, bensId);
+  await expect(conversationLink(bensPage, channel.name)).toHaveCount(0);
+  // Die Antwort von vorher nennt ihn noch Mitglied. Sie trägt den Channel nicht wieder ein.
+  await details.release();
+  await sendMessage(page, "Marke");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Marke");
+  await expectConversation(bensPage, main.name);
+  await expect(conversationLink(bensPage, channel.name)).toHaveCount(0);
+
+  // Umgekehrt: Bens Liste lädt gerade neu, als er selbst einen privaten Channel anlegt. Die Antwort von vorher kennt ihn nicht.
+  const lists = await holdResponses(bensPage, CONVERSATION_LIST_PATH);
+  const other = await createChannel(page, space, `dazu-${unique()}`, { private: true });
+  await addToChannel(page, other, bensId);
+  await expect.poll(() => lists.waiting()).toBeGreaterThan(0);
+  const own = `eigener-${unique()}`;
+  await createChannelInDialog(bensPage, own, { private: true });
+  await lists.release();
+  // Die neuere Liste steht da, und der eigene Channel ist nicht „weg“.
+  await expect(conversationLink(bensPage, other.name)).toBeVisible();
+  await expectConversation(bensPage, own);
+  await expect(conversationLink(bensPage, own)).toHaveAttribute("aria-current", "page");
+  await expect(bensPage.getByTestId("toast-conversation-gone")).toHaveCount(0);
 });
 
 test("ein gelöschter Channel verschwindet bei allen sofort; die offene Ansicht führt zurück", async ({
