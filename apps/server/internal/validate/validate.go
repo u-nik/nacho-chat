@@ -153,6 +153,40 @@ func (f *Fields) Line(field, value string, minLen, maxLen int) string {
 	return value
 }
 
+// Text checks text of several lines, such as a message, and returns it the way it is stored: line ends
+// as a single line feed, without blank lines in front and without space behind. The indentation of the
+// first line stays, because Markdown reads it. Control characters other than line feed and tab are out;
+// characters nobody sees are not, since scripts written from right to left and emoji need them, and a
+// message is shown in a block of its own that they cannot reach beyond. Lengths count characters.
+func (f *Fields) Text(field, value string, minLen, maxLen int) string {
+	if !utf8.ValidString(value) {
+		f.Add(field, apierror.FieldInvalid)
+		return value
+	}
+	value = strings.ReplaceAll(value, "\r\n", "\n")
+	value = strings.ReplaceAll(value, "\r", "\n")
+	value = strings.TrimRightFunc(value, unicode.IsSpace)
+	for {
+		end := strings.IndexByte(value, '\n')
+		if end < 0 || strings.TrimSpace(value[:end]) != "" {
+			break
+		}
+		value = value[end+1:]
+	}
+	length := utf8.RuneCountInString(value)
+	switch {
+	case strings.ContainsFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }):
+		f.Add(field, apierror.FieldInvalid)
+	case length == 0 && minLen > 0:
+		f.Add(field, apierror.FieldRequired)
+	case length < minLen:
+		f.Add(field, apierror.FieldTooShort)
+	case length > maxLen:
+		f.Add(field, apierror.FieldTooLong)
+	}
+	return value
+}
+
 const maxEmailLength = 255
 
 // Email checks an address as somebody types it into a form and returns it trimmed: one address, nothing

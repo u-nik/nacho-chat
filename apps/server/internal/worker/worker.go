@@ -14,6 +14,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
@@ -82,7 +83,8 @@ func periodic(interval time.Duration, args river.JobArgs) *river.PeriodicJob {
 
 // NewClient builds the job client of the worker role.
 func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], error) {
-	tenants := tenant.New(pool)
+	// The worker has no connection to NATS: its jobs change nothing a browser shows live.
+	tenants := tenant.New(pool, nil)
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
 		return nil, err
@@ -100,6 +102,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewPurgeWorker(tenants)); err != nil {
 		return nil, err
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{

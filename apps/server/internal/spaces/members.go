@@ -14,6 +14,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -290,6 +291,10 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return err
 		}
+		membersChanged(scope.Outbox, spaceID)
+		if next.Role != target.Role || next.Status != target.Status {
+			membershipsChanged(scope.Outbox, target.AccountID)
+		}
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
 		return err
 	})
@@ -336,6 +341,12 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return err
 		}
+		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID}
+		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
+			return err
+		}
+		membersChanged(scope.Outbox, spaceID)
+		membershipsChanged(scope.Outbox, target.AccountID)
 		// Also for an owner who was deactivated: the role was still theirs.
 		if holdsOwnerRole(target.Role) {
 			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)

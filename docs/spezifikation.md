@@ -2,11 +2,20 @@
 
 Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
 
-Status: v0.7, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 und M1 umgesetzt · Stand: 2026-12-05
+Status: v0.8, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 und M1 umgesetzt, M2 in Arbeit · Stand: 2026-12-05
 
 Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Änderungen
+
+**v0.8** (Umsetzung von M2). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+
+- Channels im Einzelnen: Namen, Sichtbarkeit, wer was darf, was Archivieren und Löschen bedeuten, der Haupt-Channel und sein Name, leere private Channels (3.3, 3.5).
+- Direktnachrichten haben einen festen Kreis von Teilnehmern und überdauern den Austritt eines von ihnen (3.6).
+- Nachrichten: was gespeichert wird, Bearbeiten und Löschen, wiederholtes Senden, Seiten des Verlaufs, Permalink (3.7).
+- Lesestand als Sequenznummer; gelöschte Nachrichten zählen weiter mit (3.13).
+- Sperren und Sicht über Spaces hinweg für Konversationen (5.5), Tabellen (5.6), neue Fehlercodes und der Aufruf zum Start (5.7), der Job `conversation_purge` (5.9).
+- Echtzeit: die Events von M2 und wer sie hört, das Subject `acct.<account>`, Reihenfolge, Verlust und `resync`, Clients im Rückstand, gestaffeltes Trennen (5.8).
 
 **v0.7** (Umsetzung von M1). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -167,8 +176,15 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 | Standard-Channels festlegen | ja | ja | nein |
 | Öffentlichen Channels beitreten, Nachrichten schreiben | ja | ja | ja |
 | Channels archivieren oder löschen | ja | ja | nein |
+| Channel umbenennen oder privat machen | ja | ja | wer ihn angelegt hat |
+| Thema und Beschreibung eines Channels setzen | ja | ja | als Mitglied des Channels |
+| Andere einem Channel hinzufügen | als Mitglied; in öffentliche Channels immer | wie Owner | als Mitglied des Channels |
+| Andere aus einem Channel entfernen | ja | ja | nein |
+| Eigene Nachrichten bearbeiten und löschen | ja | ja | ja |
 | Fremde Nachrichten löschen | ja | ja | nein |
 | `@channel` und `@here` verwenden | ja | ja | einstellbar je Space |
+
+Rechte an Channels und Nachrichten gelten in den Konversationen, die jemand sieht (Vorschlag): Ein privater Channel und eine Direktnachricht sind auch für Owner und Admins nicht vorhanden, solange sie nicht dazugehören, und fremde Nachrichten löscht nur, wer die Konversation lesen kann. Fremde Nachrichten bearbeitet niemand.
 
 **Mehrere Owner.** Ein Space hat einen oder mehrere gleichberechtigte Owner, damit bei Krankheit oder Ausfall jemand handlungsfähig bleibt.
 
@@ -222,10 +238,30 @@ Im Einzelnen (Vorschlag, in M1 so umgesetzt):
 - Die übrigen Standard-Channels lassen sich verlassen.
 - Solange ein Channel Standard-Channel ist, kann er weder archiviert noch gelöscht noch privat gemacht werden.
 
+Im Einzelnen (Vorschlag, in M2 so umgesetzt):
+
+- Ein Name hat 1 bis 80 Zeichen: Kleinbuchstaben und Ziffern jeder Schrift, Schriftzeichen ohne Groß- und Kleinschreibung und der Bindestrich, mindestens ein Zeichen davon kein Bindestrich. Der Server schreibt nichts um: Einen Namen mit Großbuchstaben lehnt er ab, statt ihn umzuwandeln, damit gespeichert ist, was gesendet wurde; das Umwandeln beim Tippen ist Sache des Clients. Eindeutig ist der Name unter allen Channels des Space, auch den privaten und archivierten. Dass ein Name vergeben ist, erfährt damit auch, wer den privaten Channel dieses Namens nicht sieht; das ist der Preis eindeutiger Namen.
+- Das Thema ist eine Zeile von höchstens 250 Zeichen, die Beschreibung ein Text von höchstens 1000 Zeichen.
+- Der Haupt-Channel heißt `allgemein`, wenn der Space auf Deutsch angelegt wird, sonst `general`. Er lässt sich umbenennen wie jeder andere.
+- Einen öffentlichen Channel sieht jedes Mitglied des Space mit Name, Thema, Beschreibung und Mitgliedern. Den Verlauf liest und den Lesestand führt nur, wer beigetreten ist; der Beitritt ist ein Klick. Einen privaten Channel gibt es für alle anderen nicht: Die API antwortet wie für einen Channel, den es nicht gibt.
+- Wer einem Channel beitritt oder hinzugefügt wird, beginnt ohne Ungelesenes. Was vorher geschrieben wurde, kann die Person lesen; es zählt nur nicht als neu.
+- Hinzufügen lässt sich nur, wer im Space aktiv ist. Wer den Space verlässt oder entfernt wird, verlässt alle Channels; wer wiederkommt, tritt den Standard-Channels neu bei. Deaktivieren ändert an den Channels nichts.
+- Ein archivierter Channel ist eingefroren: keine neuen Nachrichten, kein Bearbeiten und Löschen von Nachrichten, kein Beitritt, keine Änderung an Name, Thema oder Art. Er lässt sich lesen, verlassen, löschen und zurückholen; das Zurückholen kann in derselben Anfrage weitere Änderungen mitbringen.
+- Löschen ist endgültig und hat keine Frist: Der Channel ist für alle sofort weg und sein Name frei, ein Job entfernt ihn mit allem, was darin geschrieben wurde (5.9). Der Client fragt vorher nach.
+- Verlässt das letzte Mitglied einen privaten Channel, wird er gelöscht: Niemand könnte ihn je wieder betreten. Ein öffentlicher Channel ohne Mitglieder bleibt und lässt sich wieder betreten.
+- Wird ein anderer Standard-Channel zum Haupt-Channel, gehören ihm von da an alle Mitglieder des Space an; der bisherige bleibt ein Standard-Channel. Ein privater oder archivierter Channel wird weder Standard- noch Haupt-Channel.
+- Eine Obergrenze für die Zahl der Channels eines Space gibt es noch nicht; sie kommt mit den Rate Limits (M5).
+
 ### 3.6 Direktnachrichten
 
 - 1:1 und Gruppen bis 8 Personen, immer innerhalb eines Space. Dieselben zwei Personen haben in zwei Spaces zwei getrennte Unterhaltungen.
 - Zwischen denselben Teilnehmern gibt es je Space genau eine Unterhaltung.
+
+Im Einzelnen (Vorschlag, in M2 so umgesetzt):
+
+- Der Kreis der Teilnehmer steht fest: Niemand kommt dazu, niemand geht. Mit einer Person mehr oder weniger ist es eine andere Unterhaltung. Eine Direktnachricht hat weder Namen noch Thema und lässt sich nicht archivieren oder löschen.
+- Eröffnen lässt sie sich nur mit aktiven Mitgliedern des Space, und nicht mit sich allein. Wer sie ein zweites Mal eröffnet, bekommt die bestehende, auch wenn inzwischen jemand daraus deaktiviert ist.
+- Verlässt jemand den Space oder wird entfernt, bleibt die Unterhaltung für die anderen, wie sie ist; die Person steht weiter als Teilnehmer darin, als entfernt gekennzeichnet. Kommt sie zurück, hat sie die Unterhaltung wieder.
 
 ### 3.7 Nachrichten
 
@@ -236,6 +272,18 @@ Im Einzelnen (Vorschlag, in M1 so umgesetzt):
 - Verlauf wird rückwärts nachgeladen; jede Nachricht hat einen Permalink.
 - Ein Entwurf je Konversation bleibt im Browser erhalten.
 - Doppeltes Senden bei Netzwerkfehlern wird über eine vom Client vergebene ID verhindert.
+
+Im Einzelnen (Vorschlag, in M2 so umgesetzt):
+
+- Der Server speichert den Text, wie er ist, und deutet ihn nicht: Markdown stellt der Client dar, HTML darin bleibt Text. Vereinheitlicht werden nur die Zeilenenden; Leerraum am Ende und Leerzeilen am Anfang entfallen, die Einrückung der ersten Zeile bleibt, weil Markdown sie liest. Die Länge zählt in Zeichen (Codepoints), nach diesem Schritt.
+- Steuerzeichen außer Zeilenumbruch und Tabulator lehnt der Server ab. Unsichtbare Zeichen bleiben anders als in Namen erlaubt: Schriften von rechts nach links und Emoji brauchen sie, und eine Nachricht steht in einem eigenen Block, über den sie nicht hinauswirkt.
+- Bearbeiten kann nur, wer die Nachricht geschrieben hat, ohne Frist. Frühere Fassungen werden nicht aufbewahrt. Unverändert gespeichert ist eine Nachricht nicht bearbeitet.
+- Eine gelöschte Nachricht verliert ihren Text sofort, auch in der Datenbank. Ihr Platz im Verlauf bleibt als „Nachricht gelöscht“ stehen, damit die Reihenfolge keine Lücke bekommt. Löscht jemand eine fremde Nachricht, steht das im Audit-Protokoll, ohne den Text.
+- Die ID des Clients gilt je Verfasser und Konversation. Dieselbe Nachricht ein zweites Mal gesendet liefert die gespeicherte zurück, was auch immer inzwischen mit ihr geschah.
+- Der Verlauf wird in Seiten nach der Sequenznummer gelesen, rückwärts von einer Nachricht aus oder vorwärts; gelöschte Nachrichten stehen als Platzhalter darin.
+- Der Permalink ist `/s/<slug>/c/<konversation>/m/<nachricht>` und öffnet die Konversation an dieser Stelle. Wer sie nicht lesen darf, bekommt dasselbe zu sehen wie für eine Adresse, die es nicht gibt.
+- Wer etwas sendet, hat die Konversation bis dahin gelesen.
+- Eine Bremse gegen zu häufiges Senden kommt mit den Rate Limits (M5).
 
 ### 3.8 Threads
 
@@ -300,6 +348,8 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 - Tipp-Anzeige je Konversation und Thread: „Anna tippt …“, bei mehr als drei Personen „Mehrere Personen tippen …“. Technik in 5.8.
 - Lesestand je Mitglied und Konversation, synchron über alle Geräte und Tabs. Daraus ergeben sich Ungelesen-Markierung, Mention-Zähler und die Trennlinie „Neu“ im Verlauf.
 - Konversation als ungelesen markieren.
+
+Im Einzelnen (Vorschlag, in M2 so umgesetzt): Der Lesestand ist die Sequenznummer der letzten gelesenen Nachricht; ungelesen ist, was danach kommt. Als ungelesen markieren heißt, ihn zurückzusetzen. Eine gelöschte Nachricht zählt weiter mit: Was als neu gezählt wurde, verschwindet nicht nachträglich aus dem Zähler. Der Zähler im Space-Switcher ist die Summe über die Konversationen des Space, denen jemand angehört; Mentions zählt er ab M3.
 
 ### 3.14 Benachrichtigungen
 
@@ -546,6 +596,13 @@ So ist es umgesetzt (M1):
 - Die Regeln der Datenbank sind die zweite Linie, nicht die Fachlogik: Ob eine Einladung noch gilt, entscheidet die Anwendung, und die Regel dazu ist bewusst gröber. Endgültig löschen lässt die Datenbank einen Space nur, wenn seine Frist abgelaufen ist.
 - Der Login der Anwendung besitzt keine Tabelle und kann die Regeln nicht umgehen; sonst startet keine Rolle (7.4).
 
+Dazu mit M2:
+
+- Konversationen, ihre Mitglieder und Nachrichten sehen die Regeln der Datenbank nur im Space der Transaktion. Ob ein Mitglied eine Konversation lesen darf, prüft die Anwendung: Das hängt an Art und Mitgliedschaft der Konversation und wäre als Regel in jeder Abfrage teuer.
+- Über Spaces hinweg zeigt eine Sicht dem Account der Transaktion, welchen Konversationen er angehört und wie viel dort ungelesen ist, als IDs und Zahlen. Daraus entstehen die Zähler im Space-Switcher und die Liste dessen, was eine Echtzeit-Verbindung hört (5.8). Gelöschte Spaces und beendete oder deaktivierte Mitgliedschaften zeigt sie nicht.
+- Was ändert, wer einer Konversation angehört oder was für ein Channel sie ist, sperrt wie jede Änderung an Mitgliedern zuerst den Space. Senden, Bearbeiten und Löschen einer Nachricht sperren nur die Konversation: Unter dieser Sperre entsteht die Sequenznummer, und ein belebter Channel hält den Rest des Space nicht auf. Die Reihenfolge ist Account, Space, Konversation, dann Mitglied, Einladung oder Nachricht.
+- Mitglieder und Nachrichten einer Konversation verweisen neben der Konversation auch direkt auf den Space. Beim endgültigen Entfernen eines Space löscht die Datenbank sie so in einem Schritt, statt an den Verweisen auf die Mitglieder des Space zu scheitern, die im selben Zug verschwinden.
+
 ### 5.6 Datenmodell (Kern)
 
 | Tabelle | Inhalt |
@@ -555,9 +612,9 @@ So ist es umgesetzt (M1):
 | `spaces` | Slug, Name, Icon, Einstellungen, Plan, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
 | `memberships` | Account in Space: Rolle, Anzeigename, Status. Die ID ist die Mitglieds-ID, auf die alles andere im Space verweist |
 | `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen, Widerruf |
-| `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein |
-| `conversation_members` | Mitglied in Konversation: Lesestand, Benachrichtigungsstufe |
-| `messages` | Text, Verfasser, Thread-Wurzel, Sequenznummer, Bearbeitungs- und Löschzeitpunkt, Volltext-Index |
+| `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Beschreibung, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein, wer sie angelegt hat, Zahl der Mitglieder, letzte Sequenznummer, bei Direktnachrichten ein Schlüssel aus den Teilnehmern, Version, Zeitpunkt der Löschung |
+| `conversation_members` | Mitglied in Konversation: Lesestand; Benachrichtigungsstufe ab M4 |
+| `messages` | Text, Verfasser, ID des Clients, Sequenznummer, Bearbeitungs- und Löschzeitpunkt; Thread-Wurzel ab M3, Volltext-Index ab M4 |
 | `reactions`, `mentions` | Je Nachricht |
 | `thread_subscriptions` | Wer welchem Thread folgt, mit Lesestand |
 | `files`, `message_attachments` | Metadaten, Speicherort, Prüfstatus, Vorschaubilder |
@@ -588,6 +645,10 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 - Das Icon eines Space ist genau ein Emoji: eine Flagge, eine Taste oder Bildzeichen, die der Verbinder zu einem Bild fügt, je mit höchstens einem Hautton und einem Variantenselektor. Ohne Tabelle aller Emoji prüft der Server den Aufbau, nicht, ob eine Schrift die Folge als ein Bild zeichnet; die Oberfläche gibt dem Icon deshalb den Platz eines Zeichens und schneidet ab, was darüber hinausgeht.
 - Prüfungen im Client spiegeln die des Servers und sind nie strenger. Zeichen, die der Browser noch nicht kennt, lässt der Client durch; der Server entscheidet.
 - Was eine Voraussetzung im eigenen Profil verletzt, ist `409` mit eigenem Code: `name_required`, wenn der Account noch keinen Namen hat.
+- Mehrzeiliger Text (Nachricht, Beschreibung eines Channels) wird geprüft und gespeichert wie in 3.7 beschrieben.
+- Was am Zustand einer Konversation scheitert, ist ebenfalls `409` mit eigenem Code: `channel_name_taken`, `default_channel` (ein Standard-Channel wird nicht archiviert, gelöscht oder privat), `main_channel` (den Haupt-Channel verlässt niemand, und er bleibt Standard-Channel), `conversation_archived`.
+- Ein Aufruf, der etwas anlegt, was es schon geben kann, antwortet beim ersten Mal mit `201` und danach mit `200` und dem Bestehenden: eine Direktnachricht eröffnen, einem Channel beitreten, eine Nachricht mit derselben ID des Clients senden. So lässt sich jeder dieser Aufrufe gefahrlos wiederholen.
+- Zum Start lädt der Client mit `GET /api/v1/bootstrap` Account, Spaces, Zähler und, für den geöffneten Space, die erste Seite der Konversationen in einem Aufruf (5.12). Jeder Teil ist die Antwort der Route, die ihn auch einzeln liefert.
 
 **Rate Limits** kommen ohne eigenen Speicher aus:
 
@@ -606,6 +667,7 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 | `evt.<space>.conv.<konversation>` | Nachrichten, Reactions, Änderungen an der Konversation |
 | `evt.<space>.member.<mitglied>` | Persönliches: zu Konversation hinzugefügt, Lesestand von anderem Gerät, Benachrichtigung |
 | `evt.<space>.space` | Space-weites: neue Mitglieder, neue öffentliche Channels, Einstellungen |
+| `acct.<account>` | Was den Account über alle Spaces betrifft: Er gehört einem Space neu an oder nicht mehr (Vorschlag, M2) |
 | `typ.<space>.conv.<konversation>` | Tipp-Signale |
 | `pres.<space>` | Statuswechsel von Mitgliedern |
 | `sess.<session>.ended` | Die Session ist beendet. Jeder `realtime`-Pod schließt ihre Verbindungen mit dem Code 4401; der Client meldet sich dann nicht neu an, sondern zeigt die Abmeldung |
@@ -614,7 +676,35 @@ Das ist einfaches Publish/Subscribe ohne Speicherung: Was niemand abonniert hat,
 
 Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungsaufbau aus der Datenbank und hält es über die persönlichen Events aktuell. Wird ein Mitglied entfernt, kündigt der Pod dessen Abonnements sofort.
 
+**Events in M2** (Vorschlag). Außer einer Nachricht trägt kein Event Daten: Es sagt, was sich geändert hat, und der Client lädt es über REST neu, mit der Rechteprüfung dieser Routen. So kann ein Event niemandem etwas zeigen, was er nicht sehen darf, und es gibt für jede Darstellung genau eine Quelle. Eine Nachricht kommt ganz, weil sie häufig ist und nur an die geht, die die Konversation lesen dürfen.
+
+| Event | Wer es hört | Was der Client tut |
+|---|---|---|
+| `hello` | die Verbindung, als Erstes | Die Verbindung steht. Nach einer Unterbrechung lädt er, was er zeigt, neu |
+| `resync` | alle Verbindungen eines Pods | Events können verloren sein: neu laden wie nach einer Unterbrechung |
+| `message.created`, `message.updated` | Mitglieder der Konversation | Die Nachricht in den Verlauf setzen; bearbeitete und gelöschte ersetzen die bisherige |
+| `conversation.changed` | bei einem öffentlichen Channel alle im Space, sonst die Mitglieder der Konversation | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
+| `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden |
+| `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
+| `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden |
+| `memberships.changed` | der Account, in allen Tabs | Die Liste der eigenen Spaces neu laden |
+
+Wird ein öffentlicher Channel privat, geht `conversation.changed` noch einmal an den ganzen Space: Wer nicht dazugehört, erfährt so, dass es den Channel für ihn nicht mehr gibt. Events für Einladungen und für den geänderten Namen eines Accounts gibt es noch nicht; diese Listen laden beim Öffnen.
+
+**Was eine Verbindung hört.** `realtime` fragt die Datenbank, welchen Spaces und Konversationen der Account angehört (5.5), und hört für die Verbindung genau diese Subjects. Der Abgleich läuft beim Verbindungsaufbau, bei jedem `conversations.changed` und `memberships.changed` für diesen Account und zur Sicherheit etwa alle fünf Minuten zusammen mit der Prüfung der Session. Ein Pod hält je Subject ein Abonnement für alle seine Verbindungen.
+
+- Das Event, das eine Verbindung an andere Subjects hängt, ist das letzte seiner Änderung, und `realtime` gibt es dem Browser erst weiter, wenn die Verbindung die neuen Subjects hört und NATS das bestätigt hat. Was der Browser daraufhin lädt, ist damit nie älter als das, was er von da an hört.
+- Alle Events eines Pods laufen durch eine Warteschlange und kommen in der Reihenfolge an, in der `api` sie veröffentlicht hat, auch über Subjects hinweg.
+- Wird ein Mitglied entfernt oder verlässt es einen Channel, hört seine Verbindung nach dem nächsten Abgleich nichts mehr davon. Bis dahin, für Millisekunden, kann sie noch eine Nachricht erhalten, die in diesem Augenblick geschrieben wird. Das ist hingenommen: Bis zu diesem Augenblick durfte die Person alles dort lesen.
+
 **Zustellgarantie.** Events sind eine Beschleunigung, nicht die Quelle der Wahrheit. Geht eines verloren oder war der Client getrennt, erkennt er die Lücke an der Sequenznummer oder am Neuaufbau der Verbindung und lädt über REST nach: Konversationsliste mit Lesestand und den sichtbaren Ausschnitt des Verlaufs.
+
+Was dabei schiefgehen kann, und was dann geschieht (Vorschlag, M2):
+
+- `api` erreicht NATS nicht: Die Änderung ist gespeichert, das Event entfällt und wird gezählt (`nacho_events_failed_total`). Niemand wiederholt es.
+- Ein `realtime`-Pod verliert die Verbindung zu NATS oder bekommt mehr, als er verarbeiten kann: Er weiß nicht, was fehlt, und schickt deshalb allen seinen Clients `resync`. Sie laden neu wie nach einer eigenen Unterbrechung.
+- Ein Browser nimmt Events langsamer ab, als sie kommen: Der Pod wartet nie auf ihn. Sind 256 Events für eine Verbindung aufgelaufen, schließt er sie mit dem Code 1013 („später wieder“); der Client verbindet sich neu und lädt nach.
+- Unbekannte Typen von Events übergeht der Client, damit ein neuerer Server ihn nicht stört (4.4).
 
 **Tipp-Anzeige.** Rein flüchtig, ohne Datenbank und ohne REST-Aufruf:
 
@@ -628,13 +718,13 @@ Der Zustand liegt im Client in einem kleinen Store neben dem Daten-Cache, nicht 
 
 **Presence.** Solange ein Account mindestens eine Verbindung hat, hält der `realtime`-Pod dessen Status in einem Schlüssel-Wert-Speicher von NATS frisch. Der Speicher liegt nur im Arbeitsspeicher und verwirft Einträge, die 60 Sekunden lang nicht aufgefrischt wurden. Wechsel zwischen online, abwesend und offline werden auf `pres.<space>` veröffentlicht. Clients melden, welche Mitglieder sie gerade sehen, bekommen nur deren Wechsel und fragen den Status dieser Mitglieder einmal je Minute ab; fällt ein Pod aus, verfällt der Status von selbst und fällt bei der nächsten Abfrage auf.
 
-**Rollouts.** Ein Pod, der beendet wird, nimmt keine neuen Verbindungen an und fordert seine Clients gestaffelt zum Neuverbinden auf. Clients verbinden sich mit zufälliger Verzögerung neu, damit nicht alle gleichzeitig auf die verbleibenden Pods treffen.
+**Rollouts.** Ein Pod, der beendet wird, nimmt keine neuen Verbindungen an und fordert seine Clients gestaffelt zum Neuverbinden auf. Clients verbinden sich mit zufälliger Verzögerung neu, damit nicht alle gleichzeitig auf die verbleibenden Pods treffen. Der Pod verteilt die Aufforderungen gleichmäßig über 60 % der Zeit, die ihm bleibt (Vorschlag, M2); der Rest gehört dem Abbau der Verbindungen.
 
 ### 5.9 Hintergrundverarbeitung
 
 Folgeaktionen einer Änderung (Benachrichtigungen berechnen, E-Mail senden, Datei prüfen, Vorschaubild erzeugen) sind Jobs in einer Warteschlange, die in PostgreSQL liegt (River). Der Job wird in derselben Transaktion wie die Änderung eingetragen: Entweder gibt es beides oder keines, ohne eigene Outbox-Tabelle und ohne zweites System für Warteschlangen. Worker verarbeiten Jobs mindestens einmal; jeder Job ist so gebaut, dass eine Wiederholung nichts doppelt auslöst.
 
-Jobs bis M1:
+Jobs bis M2:
 
 | Job | Wann | Aufgabe |
 |---|---|---|
@@ -644,6 +734,7 @@ Jobs bis M1:
 | `owner_notice` | Owner ernannt, herabgestuft, deaktiviert oder reaktiviert, Space gelöscht oder wiederhergestellt | Je Owner eine E-Mail (3.3); auch an die Person, die gerade herabgestuft oder deaktiviert wurde. Ist der Space wiederhergestellt, bevor der Hinweis auf die Löschung hinausging, entfällt dieser |
 | `space_purge` | stündlich | Gelöschte Spaces nach Ablauf der Frist endgültig entfernen. Scheitert einer, kommen die übrigen trotzdem dran, und der Job meldet den Fehler |
 | `invitation_cleanup` | täglich | Einladungen löschen, die seit 30 Tagen abgelaufen oder zurückgezogen sind (3.4) |
+| `conversation_purge` | ein Channel wird gelöscht | Den Channel mit Mitgliedschaften und Nachrichten entfernen (3.5). Sichtbar ist er schon seit der Löschung nicht mehr; der Job räumt nur auf, damit das Entfernen vieler Nachrichten keine Anfrage aufhält. Ist der Space inzwischen endgültig entfernt, ist nichts mehr zu tun |
 
 **E-Mails der Anwendung** (Vorschlag). Einladungen und Hinweise an Owner verschickt `worker` über SMTP, mit der Standardbibliothek von Go. Sie sind reiner Text: ohne HTML, ohne Bilder, ohne Zählpixel, und der Link steht ausgeschrieben da. Die Sprache ist die des Empfängers, wenn sein Account eine gewählt hat; sonst die der Person, die die E-Mail ausgelöst hat (ihre gewählte Sprache, ersatzweise die ihres Browsers); sonst Englisch. Meldet der Mailserver, dass es an der Adresse liegt (erweiterter Statuscode für ein unbekanntes, geschlossenes oder umgezogenes Postfach oder eine Domain ohne Postfächer), gibt der Job auf, statt es tagelang zu wiederholen. Alles andere wird wiederholt, auch ein nicht erreichbarer Server und jede Ablehnung ohne diesen Grund: Mailserver lehnen den Empfänger auch dann endgültig ab, wenn sie Absender, Relay oder Kontingent meinen, und ein solcher Fehler in der eigenen Einrichtung darf die E-Mails dieser Zeit nicht kosten. Was der Mailserver antwortet, steht weder im Log noch in der Warteschlange, nur Antwortcode und Statuscode: Die Antwort nennt oft die Adresse. Gestaltete E-Mails kommen mit den Benachrichtigungen (M4). Die E-Mails zu Registrierung, Passwort und Adresse verschickt weiterhin Keycloak.
 

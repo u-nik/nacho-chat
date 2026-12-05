@@ -1,0 +1,184 @@
+package realtime
+
+import (
+	"encoding/json"
+	"sync"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+)
+
+// outboxSize is how many events may wait for one browser. One that falls further behind is disconnected:
+// it connects again and loads what it missed, which is cheaper than keeping its backlog.
+const outboxSize = 256
+
+// client is one connection as the hub sees it.
+type client struct {
+	accountID uuid.UUID
+	// out takes the events for the browser; the loop of the connection writes them.
+	out chan []byte
+	// regroup tells the loop that the account belongs to other spaces or conversations than before.
+	regroup chan struct{}
+	// slow is closed once the browser has fallen too far behind.
+	slow     chan struct{}
+	slowOnce sync.Once
+	// subjects is what the connection listens to; only the hub touches it, under its lock.
+	subjects map[string]struct{}
+}
+
+func newClient(accountID uuid.UUID) *client {
+	return &client{
+		accountID: accountID,
+		out:       make(chan []byte, outboxSize),
+		regroup:   make(chan struct{}, 1),
+		slow:      make(chan struct{}),
+		subjects:  map[string]struct{}{},
+	}
+}
+
+// topic is one subject on NATS and the connections of this pod that listen to it.
+type topic struct {
+	stop    func()
+	clients map[*client]struct{}
+}
+
+// hub hands the events from NATS to the connections they are meant for. The pod listens to exactly the
+// subjects somebody connected to it should hear, each once, however many connections share it
+// (docs/spezifikation.md 5.8).
+type hub struct {
+	bus Bus
+
+	mu     sync.Mutex
+	topics map[string]*topic
+	// clients are the connections of the pod, whatever they listen to.
+	clients map[*client]struct{}
+}
+
+func newHub(bus Bus) *hub {
+	return &hub{bus: bus, topics: map[string]*topic{}, clients: map[*client]struct{}{}}
+}
+
+// hand gives one event to the connection without waiting for its browser. With regroup the connection
+// first asks again what it listens to: the word goes ahead of the event, so that the browser hears of a
+// change only when the connection already follows it.
+func (c *client) hand(payload []byte, regroup bool) {
+	if regroup {
+		select {
+		case c.regroup <- struct{}{}:
+		default:
+		}
+	}
+	select {
+	case c.out <- payload:
+	default:
+		c.slowOnce.Do(func() { close(c.slow) })
+	}
+}
+
+// regroups reports whether an event changes what its receivers listen to. Conversations never carry one,
+// so what is said in them is handed on unread.
+func regroups(subject string, payload []byte) bool {
+	if events.IsConversation(subject) {
+		return false
+	}
+	var head struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(payload, &head); err != nil {
+		return false
+	}
+	return head.Type == string(openapi.ConversationsChanged) || head.Type == string(openapi.MembershipsChanged)
+}
+
+// deliver hands one event to everybody who listens to its subject. It never waits for a browser.
+func (h *hub) deliver(subject string, payload []byte) {
+	regroup := regroups(subject, payload)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	listening := h.topics[subject]
+	if listening == nil {
+		return
+	}
+	for c := range listening.clients {
+		c.hand(payload, regroup)
+	}
+}
+
+// resync hands an event to every connection of the pod and makes each ask again what it listens to.
+func (h *hub) resync(payload []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients {
+		c.hand(payload, true)
+	}
+}
+
+// listen makes c listen to exactly subjects: it joins the ones that are new and leaves the ones that are
+// gone. A subject the pod cannot listen to is left out; the next call tries again. fresh reports that the
+// pod started listening to a subject on the bus for it.
+func (h *hub) listen(c *client, subjects []string) (fresh bool, err error) {
+	wanted := make(map[string]struct{}, len(subjects))
+	for _, subject := range subjects {
+		wanted[subject] = struct{}{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.clients[c] = struct{}{}
+	for subject := range c.subjects {
+		if _, keep := wanted[subject]; !keep {
+			h.leave(c, subject)
+		}
+	}
+	for subject := range wanted {
+		if _, joined := c.subjects[subject]; joined {
+			continue
+		}
+		listening := h.topics[subject]
+		if listening == nil {
+			stop, listenErr := h.bus.Listen(subject, h.deliver)
+			if listenErr != nil {
+				err = listenErr
+				continue
+			}
+			listening = &topic{stop: stop, clients: map[*client]struct{}{}}
+			h.topics[subject] = listening
+			fresh = true
+		}
+		listening.clients[c] = struct{}{}
+		c.subjects[subject] = struct{}{}
+	}
+	return fresh, err
+}
+
+// leave takes c off one subject; the pod stops listening when nobody is left. The caller holds the lock.
+func (h *hub) leave(c *client, subject string) {
+	delete(c.subjects, subject)
+	listening := h.topics[subject]
+	if listening == nil {
+		return
+	}
+	delete(listening.clients, c)
+	if len(listening.clients) == 0 {
+		listening.stop()
+		delete(h.topics, subject)
+	}
+}
+
+// forget takes a connection that has ended off everything.
+func (h *hub) forget(c *client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.clients, c)
+	for subject := range c.subjects {
+		h.leave(c, subject)
+	}
+}
+
+// size returns how many subjects the pod listens to.
+func (h *hub) size() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.topics)
+}

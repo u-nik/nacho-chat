@@ -1,5 +1,6 @@
-// Package realtime holds the WebSocket connections of the browsers. In this milestone a connection
-// carries one message, hello, and ends when its session ends; events of conversations follow with M2.
+// Package realtime holds the WebSocket connections of the browsers. A connection greets with hello, then
+// carries the events of the account it belongs to: of its spaces, of its conversations and of itself. It
+// ends when its session ends. The browser sends nothing; what it has to say goes through the API.
 package realtime
 
 import (
@@ -14,7 +15,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
@@ -33,10 +33,18 @@ const (
 	pingInterval = 25 * time.Second
 	pingTimeout  = 10 * time.Second
 	writeTimeout = 10 * time.Second
+	// syncTimeout is how long a connection waits for NATS to confirm what it listens to.
+	syncTimeout = 2 * time.Second
 	// Events on NATS can get lost. Every connection therefore asks the database now and then whether its
-	// session still exists.
+	// session still exists and what it should be listening to.
 	sessionCheckInterval = 5 * time.Minute
+	// shutdownSpread is the part of the time a stopping pod has that it spreads its clients over; the rest
+	// is for the last of them to say goodbye.
+	shutdownSpread = 0.6
 )
+
+// CloseTooSlow tells the client that it fell too far behind the events and should connect again.
+const CloseTooSlow = websocket.StatusTryAgainLater
 
 // Sessions is what realtime needs to know about sessions.
 type Sessions interface {
@@ -44,10 +52,26 @@ type Sessions interface {
 	Active(ctx context.Context, sessionID uuid.UUID) (bool, error)
 }
 
+// Audience says which events an account is meant to hear, as subjects on the bus (chat.Audience).
+type Audience interface {
+	Subjects(ctx context.Context, accountID uuid.UUID) ([]string, error)
+}
+
+// Bus is the part of NATS realtime uses: listening to a subject until told to stop, and waiting until
+// the bus knows what is listened to (events.Listener).
+type Bus interface {
+	Listen(subject string, handle func(subject string, payload []byte)) (stop func(), err error)
+	Sync(ctx context.Context) error
+}
+
 type Server struct {
 	sessions Sessions
+	audience Audience
+	bus      Bus
+	hub      *hub
 	public   *urls.Public
 	gauge    prometheus.Gauge
+	slow     prometheus.Counter
 	// checkInterval is sessionCheckInterval; tests shorten it.
 	checkInterval time.Duration
 
@@ -62,17 +86,30 @@ type Server struct {
 	stopping bool
 }
 
-func NewServer(sessions Sessions, public *urls.Public, reg prometheus.Registerer) *Server {
+func NewServer(sessions Sessions, audience Audience, bus Bus, public *urls.Public, reg prometheus.Registerer) *Server {
 	gauge := prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "nacho_realtime_connections",
 		Help: "Open WebSocket connections of this pod.",
 	})
-	reg.MustRegister(gauge)
+	slow := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "nacho_realtime_slow_clients_total",
+		Help: "Connections closed because the browser fell too far behind the events.",
+	})
+	hub := newHub(bus)
+	subjects := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "nacho_realtime_subjects",
+		Help: "Subjects on NATS this pod listens to for its connections.",
+	}, func() float64 { return float64(hub.size()) })
+	reg.MustRegister(gauge, slow, subjects)
 	base, stop := context.WithCancel(context.Background())
 	return &Server{
 		sessions:      sessions,
+		audience:      audience,
+		bus:           bus,
+		hub:           hub,
 		public:        public,
 		gauge:         gauge,
+		slow:          slow,
 		checkInterval: sessionCheckInterval,
 		base:          base,
 		stop:          stop,
@@ -80,13 +117,25 @@ func NewServer(sessions Sessions, public *urls.Public, reg prometheus.Registerer
 	}
 }
 
-// Subscribe listens for ended sessions. One subscription serves all connections of the pod.
-func (s *Server) Subscribe(conn *nats.Conn) (*nats.Subscription, error) {
-	return conn.Subscribe(events.SessionEndedAll, func(msg *nats.Msg) {
-		if sessionID, ok := events.SessionOfEnded(msg.Subject); ok {
+// Start listens for ended sessions. One subscription serves all connections of the pod.
+func (s *Server) Start() (stop func(), err error) {
+	return s.bus.Listen(events.SessionEndedAll, func(subject string, _ []byte) {
+		if sessionID, ok := events.SessionOfEnded(subject); ok {
 			s.closeSession(sessionID)
 		}
 	})
+}
+
+// Resync is for when events may have been lost on the way to the pod (events.Listener.OnGap). Every
+// connection asks again what it listens to, and its browser is told to load what it shows anew, as it
+// does after connecting.
+func (s *Server) Resync() {
+	payload, err := json.Marshal(openapi.ResyncEvent{Type: openapi.Resync})
+	if err != nil {
+		slog.Error("encode resync event", "error", err)
+		return
+	}
+	s.hub.resync(payload)
 }
 
 // add registers the connection; it reports false when the server is stopping.
@@ -134,6 +183,8 @@ func (s *Server) closeSession(sessionID uuid.UUID) {
 }
 
 // Shutdown asks every client to reconnect elsewhere and waits until the connections are gone or ctx ends.
+// The clients are not told all at once: spread over most of the time ctx leaves, they arrive at the
+// remaining pods as a trickle (docs/spezifikation.md 5.8).
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	s.stopping = true
@@ -144,9 +195,22 @@ func (s *Server) Shutdown(ctx context.Context) {
 		}
 	}
 	s.mu.Unlock()
-	for _, conn := range conns {
-		go func() { _ = conn.Close(websocket.StatusGoingAway, "server is restarting") }()
+	var step time.Duration
+	if deadline, ok := ctx.Deadline(); ok && len(conns) > 1 {
+		step = time.Duration(float64(time.Until(deadline)) * shutdownSpread / float64(len(conns)-1))
 	}
+	go func() {
+		for i, conn := range conns {
+			if i > 0 && step > 0 {
+				select {
+				case <-time.After(step):
+				case <-ctx.Done():
+					return
+				}
+			}
+			go func() { _ = conn.Close(websocket.StatusGoingAway, "server is restarting") }()
+		}
+	}()
 	done := make(chan struct{})
 	go func() {
 		s.wg.Wait()
@@ -204,8 +268,8 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	}
 	defer s.drop(identity.SessionID, conn)
 
-	// The client sends nothing yet. CloseRead answers pings and close frames and ends ctx when the
-	// connection is gone.
+	// The client sends nothing. CloseRead answers pings and close frames and ends ctx when the connection
+	// is gone.
 	ctx := conn.CloseRead(s.base)
 
 	// A session that ended between the lookup of the handshake and add found no connection to close.
@@ -217,15 +281,28 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		return
 	}
 
+	// Listening comes before the greeting: a browser loads its state when it is greeted, and whatever
+	// changes after that must reach it. If the database does not answer, the connection is refused rather
+	// than kept deaf; the browser tries again.
+	listener := newClient(identity.AccountID)
+	defer s.hub.forget(listener)
+	if err := s.regroup(ctx, listener); err != nil {
+		slog.WarnContext(ctx, "connection cannot listen", "error", err)
+		_ = conn.Close(websocket.StatusTryAgainLater, "try again")
+		return
+	}
+
 	hello, err := json.Marshal(openapi.HelloEvent{Type: openapi.Hello, Build: buildinfo.Build})
 	if err != nil {
 		slog.Error("encode hello event", "error", err)
 		return
 	}
-	writeCtx, cancel := context.WithTimeout(ctx, writeTimeout)
-	err = conn.Write(writeCtx, websocket.MessageText, hello)
-	cancel()
-	if err != nil {
+	write := func(payload []byte) error {
+		writeCtx, cancel := context.WithTimeout(ctx, writeTimeout)
+		defer cancel()
+		return conn.Write(writeCtx, websocket.MessageText, payload)
+	}
+	if err := write(hello); err != nil {
 		return
 	}
 
@@ -234,10 +311,45 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	check := time.NewTimer(s.nextCheck())
 	defer check.Stop()
 
+	tooSlow := func() {
+		s.slow.Inc()
+		_ = conn.Close(CloseTooSlow, "too far behind")
+	}
+	// The change is committed before its event goes out, so the database already knows it. If it does not
+	// answer, the connection keeps what it has until the next check.
+	regroup := func() {
+		if err := s.regroup(ctx, listener); err != nil {
+			slog.WarnContext(ctx, "connection keeps listening to what it knew", "error", err)
+		}
+	}
 	for {
+		// A browser that fell behind has events waiting as well; it is told to come back before any more
+		// of them are written to it.
+		select {
+		case <-listener.slow:
+			tooSlow()
+			return
+		default:
+		}
 		select {
 		case <-ctx.Done():
 			return
+		case payload := <-listener.out:
+			// An event that moves the account elsewhere is written once the connection listens there: the
+			// browser loads again when it reads it, and what happens after that must reach it.
+			select {
+			case <-listener.regroup:
+				regroup()
+			default:
+			}
+			if err := write(payload); err != nil {
+				return
+			}
+		case <-listener.slow:
+			tooSlow()
+			return
+		case <-listener.regroup:
+			regroup()
 		case <-ping.C:
 			pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 			err := conn.Ping(pingCtx)
@@ -254,7 +366,31 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 				_ = conn.Close(CloseSessionEnded, "session ended")
 				return
 			}
+			// An event that tells the connection to listen elsewhere can get lost as well.
+			regroup()
 			check.Reset(s.nextCheck())
 		}
 	}
+}
+
+// regroup makes a connection listen to what its account is meant to hear as of now.
+func (s *Server) regroup(ctx context.Context, listener *client) error {
+	loadCtx, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	subjects, err := s.audience.Subjects(loadCtx, listener.accountID)
+	if err != nil {
+		return err
+	}
+	fresh, err := s.hub.listen(listener, subjects)
+	if fresh {
+		// Listening takes effect once NATS has heard of it. Whoever is greeted after this misses nothing
+		// that is published from now on. Without NATS there is nothing to wait for: the connection is worth
+		// having for the greeting alone, and it listens once NATS is back.
+		syncCtx, cancel := context.WithTimeout(ctx, syncTimeout)
+		defer cancel()
+		if syncErr := s.bus.Sync(syncCtx); syncErr != nil {
+			slog.DebugContext(ctx, "nats did not confirm the subjects in time", "error", syncErr)
+		}
+	}
+	return err
 }

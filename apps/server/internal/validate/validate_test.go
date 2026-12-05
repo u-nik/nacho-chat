@@ -97,6 +97,63 @@ func TestAnOptionalLineMayBeEmpty(t *testing.T) {
 	}
 }
 
+func TestText(t *testing.T) {
+	cases := []struct {
+		name, value, want, wantCode string
+	}{
+		{"plain", "hello", "hello", ""},
+		{"several lines", "one\ntwo\n\nfour", "one\ntwo\n\nfour", ""},
+		{"line ends of other systems", "one\r\ntwo\rthree", "one\ntwo\nthree", ""},
+		{"space behind is dropped", "hello \t\n\n ", "hello", ""},
+		{"blank lines in front are dropped", "\n  \n\t\nhello", "hello", ""},
+		// Markdown reads the indentation of the first line: four spaces are code.
+		{"the indentation of the first line stays", "\n    code\nmore", "    code\nmore", ""},
+		{"space inside a line stays", "a  b\tc", "a  b\tc", ""},
+		{"space at the end of a line inside stays", "one  \ntwo", "one  \ntwo", ""},
+		{"empty", "", "", "required"},
+		{"only space and line breaks", " \r\n\t\n ", "", "required"},
+		{"one character is too short", "a", "a", "too_short"},
+		{"the limit counts characters, not bytes", strings.Repeat("🎉", 20), strings.Repeat("🎉", 20), ""},
+		{"one over the limit", strings.Repeat("a", 21), strings.Repeat("a", 21), "too_long"},
+		{"the limit counts what is stored", strings.Repeat("a", 20) + "  \n\n", strings.Repeat("a", 20), ""},
+		{"line breaks count", "a" + strings.Repeat("\n", 19) + "b", "a" + strings.Repeat("\n", 19) + "b", "too_long"},
+		{"a line end of two characters counts once", strings.Repeat("a", 9) + "\r\n" + strings.Repeat("b", 10), strings.Repeat("a", 9) + "\n" + strings.Repeat("b", 10), ""},
+		// PostgreSQL stores no NUL, and no terminal or log should meet the others.
+		{"NUL", "a\x00b", "a\x00b", "invalid"},
+		{"escape", "a\x1bb", "a\x1bb", "invalid"},
+		{"backspace", "a\bb", "a\bb", "invalid"},
+		{"form feed", "a\fb", "a\fb", "invalid"},
+		{"delete", "a\x7fb", "a\x7fb", "invalid"},
+		{"a control character of the second set", "a\u0085b", "a\u0085b", "invalid"},
+		{"broken encoding", "a\xffb", "a\xffb", "invalid"},
+		{"half a surrogate pair", "a\xed\xa0\x80", "a\xed\xa0\x80", "invalid"},
+		// Unlike a name, a text keeps what nobody sees: scripts and emoji need it, and a message stands in
+		// a block of its own that it cannot reach beyond.
+		{"zero-width joiner", "👩\u200d💻", "👩\u200d💻", ""},
+		{"right-to-left mark", "a\u200fb", "a\u200fb", ""},
+		{"line separator", "a\u2028b", "a\u2028b", ""},
+		{"markup", "<b>&amp;</b>", "<b>&amp;</b>", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := &validate.Fields{}
+			if got := fields.Text("field", tc.value, 2, 20); got != tc.want {
+				t.Errorf("value = %q, want %q", got, tc.want)
+			}
+			if got := code(t, fields); got != tc.wantCode {
+				t.Errorf("code = %q, want %q", got, tc.wantCode)
+			}
+		})
+	}
+}
+
+func TestAnOptionalTextMayBeEmpty(t *testing.T) {
+	fields := &validate.Fields{}
+	if got := fields.Text("field", " \n ", 0, 10); got != "" || fields.Err() != nil {
+		t.Errorf("value = %q, error = %v, want an accepted empty value", got, fields.Err())
+	}
+}
+
 func TestEmail(t *testing.T) {
 	cases := map[string]string{
 		"ada@example.com":                       "",

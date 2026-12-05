@@ -372,6 +372,325 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alles, was der Web-Client beim Start braucht
+         * @description Account, die erste Seite der eigenen Spaces, das Ungelesene je Space und, mit `spaceId`, die erste
+         *     Seite der Konversationen dieses Space: ein Aufruf statt vier. Jeder Teil hat dieselbe Form wie die
+         *     Antwort seiner eigenen Route; wessen `nextCursor` gesetzt ist, den liest der Client dort weiter.
+         *     Ist der Account in dem genannten Space kein aktives Mitglied, fehlt `conversations`.
+         */
+        get: operations["getBootstrap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ungelesenes je Space
+         * @description Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
+         *     Konversationen dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher.
+         */
+        get: operations["getUnread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Die eigenen Konversationen in einem Space
+         * @description Channels, denen das Mitglied angehört, und seine Direktnachrichten, jeweils mit Lesestand. Die
+         *     Reihenfolge ist die der IDs; der Client sortiert für die Anzeige selbst.
+         */
+        get: operations["listConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Öffentliche Channels zum Stöbern
+         * @description Alle öffentlichen Channels des Space nach Namen, auch archivierte und solche, denen das Mitglied
+         *     nicht angehört (`membership` ist dann `null`). `query` schränkt auf Namen ein, die den Text enthalten.
+         */
+        get: operations["listChannels"];
+        put?: never;
+        /**
+         * Channel anlegen
+         * @description Owner und Admins legen Channels an, Mitglieder, wenn der Space es erlaubt
+         *     (`settings.membersMayCreateChannels`). Wer anlegt, gehört dem Channel an. Namen sind je Space
+         *     eindeutig (`channel_name_taken`).
+         */
+        post: operations["createChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/direct-conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Direktnachricht öffnen
+         * @description Liefert die Unterhaltung mit genau diesen Mitgliedern und legt sie an, wenn es sie noch nicht gibt:
+         *     Zwischen denselben Teilnehmern gibt es je Space genau eine. `memberIds` nennt die anderen, höchstens
+         *     sieben, alle aktive Mitglieder des Space. Die eigene ID, eine doppelte oder eine, die kein aktives
+         *     Mitglied des Space meint, ist `invalid_request` am Feld `memberIds`. Eine bestehende Unterhaltung
+         *     kommt auch dann zurück, wenn inzwischen jemand daraus nicht mehr aktiv ist.
+         */
+        post: operations["openDirectConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Eine Konversation
+         * @description Sichtbar ist, wem man angehört, und jeder öffentliche Channel. Alles andere ist `not_found`, auch
+         *     ein privater Channel, den es gibt.
+         */
+        get: operations["getConversation"];
+        put?: never;
+        post?: never;
+        /**
+         * Channel löschen
+         * @description Nur Owner und Admins. Der Channel ist sofort für alle weg, seine Nachrichten entfernt ein Job. Ein
+         *     Standard-Channel lässt sich nicht löschen (`default_channel`), eine Direktnachricht nie (`forbidden`).
+         */
+        delete: operations["deleteConversation"];
+        options?: never;
+        head?: never;
+        /**
+         * Channel ändern
+         * @description Thema und Beschreibung setzt jedes Mitglied des Channels. Umbenennen und in einen privaten Channel
+         *     umwandeln dürfen Owner, Admins und wer den Channel angelegt hat; archivieren, wiederherstellen und
+         *     als Standard- oder Haupt-Channel festlegen nur Owner und Admins. Wer ein Feld mitschickt, braucht
+         *     das Recht dazu, auch wenn der Wert gleich bleibt.
+         *
+         *     Ein Standard-Channel lässt sich weder archivieren noch privat machen (`default_channel`), der
+         *     Haupt-Channel verliert den Rang nur, indem ein anderer ihn bekommt (`main_channel`). `main: true`
+         *     macht den Channel zum Standard-Channel und fügt alle Mitglieder des Space hinzu;
+         *     `addExistingMembers` tut das beim Festlegen als Standard-Channel. Ein archivierter Channel nimmt
+         *     außer der Wiederherstellung keine Änderung an (`conversation_archived`). Direktnachrichten lassen
+         *     sich nicht ändern (`forbidden`).
+         */
+        patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Mitglieder einer Konversation
+         * @description Nach Namen sortiert. Sichtbar wie die Konversation selbst.
+         */
+        get: operations["listConversationMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Channel beitreten oder jemanden hinzufügen
+         * @description Mit der eigenen Mitglieds-ID tritt man einem öffentlichen Channel bei. Andere fügt hinzu, wer dem
+         *     Channel angehört, bei öffentlichen Channels auch Owner und Admins. Hinzugefügt werden nur aktive
+         *     Mitglieder des Space (`not_found` sonst). Ein archivierter Channel nimmt niemanden auf
+         *     (`conversation_archived`), eine Direktnachricht behält ihre Teilnehmer (`forbidden`).
+         */
+        put: operations["putConversationMember"];
+        post?: never;
+        /**
+         * Channel verlassen oder jemanden entfernen
+         * @description Mit der eigenen Mitglieds-ID verlässt man den Channel; andere entfernen Owner und Admins. Den
+         *     Haupt-Channel verlässt niemand (`main_channel`), eine Direktnachricht auch nicht (`forbidden`).
+         *     Wer dem Channel nicht angehört, ist `not_found`. Verlässt das letzte Mitglied einen privaten
+         *     Channel, ist er damit gelöscht: Niemand könnte ihn wieder betreten.
+         */
+        delete: operations["deleteConversationMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Lesestand setzen
+         * @description `lastReadSeq` ist die Sequenznummer der letzten gelesenen Nachricht. Ein kleinerer Wert als bisher
+         *     markiert die Nachrichten danach wieder als ungelesen. Der Stand gilt für alle Geräte des Mitglieds.
+         *     Wer der Konversation nicht angehört, hat keinen (`forbidden` bei einem öffentlichen Channel).
+         */
+        put: operations["putReadState"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Verlauf einer Konversation
+         * @description Ohne `before` und `after` die jüngsten Nachrichten; mit `before` die davor, mit `after` die danach.
+         *     Die Antwort ist immer aufsteigend nach `seq` sortiert. Die Sequenz ist je Konversation lückenlos und
+         *     beginnt bei 1: Ob es davor oder danach mehr gibt, liest der Client an `seq` und an `lastSeq` der
+         *     Konversation ab. Gelöschte Nachrichten erscheinen als Platzhalter ohne Text. Den Verlauf liest nur,
+         *     wer der Konversation angehört (`forbidden` bei einem öffentlichen Channel).
+         */
+        get: operations["listMessages"];
+        put?: never;
+        /**
+         * Nachricht senden
+         * @description `clientId` vergibt der Client je Nachricht. Kommt dieselbe ein zweites Mal an, etwa nach einem
+         *     Netzwerkfehler, antwortet der Server mit der schon gespeicherten (200) und legt keine zweite an.
+         *     Wer sendet, hat die Konversation bis zu dieser Nachricht gelesen; ein eigenes `read.updated` gibt
+         *     es dafür nicht, die anderen Geräte lesen es aus `message.created`. Ein archivierter Channel nimmt
+         *     keine Nachrichten an (`conversation_archived`).
+         */
+        post: operations["createMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Eine Nachricht
+         * @description Eine gelöschte Nachricht ist `not_found`.
+         */
+        get: operations["getMessage"];
+        put?: never;
+        post?: never;
+        /**
+         * Nachricht löschen
+         * @description Die eigene Nachricht löscht jedes Mitglied, fremde löschen Owner und Admins, beides nur in einer
+         *     Konversation, der man angehört. Der Text ist sofort weg; im Verlauf bleibt ein Platzhalter, damit
+         *     die Sequenz lückenlos bleibt. Wer löschen darf, bekommt für eine schon gelöschte Nachricht wieder
+         *     204. In einem archivierten Channel bleibt alles, wie es ist (`conversation_archived`).
+         */
+        delete: operations["deleteMessage"];
+        options?: never;
+        head?: never;
+        /**
+         * Eigene Nachricht bearbeiten
+         * @description Nur wer die Nachricht geschrieben hat. Sie trägt danach `editedAt`. Derselbe Text noch einmal ist
+         *     keine Bearbeitung: `editedAt` bleibt, und niemand hört davon. In einem archivierten Channel bleibt
+         *     alles, wie es ist (`conversation_archived`).
+         */
+        patch: operations["updateMessage"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -593,12 +912,257 @@ export interface components {
              */
             code: string;
         };
+        /** @description Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht. */
+        MemberRef: {
+            /** Format: uuid */
+            id: string;
+            /** @description Der Name, unter dem das Mitglied im Space auftritt; leer, wenn sein Account gelöscht ist. */
+            name: string;
+            status: components["schemas"]["MemberStatus"];
+        };
+        /**
+         * @description Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+         * @enum {string}
+         */
+        ConversationKind: "public" | "private" | "dm" | "group_dm";
+        /** @description Was die Konversation für das anfragende Mitglied ist. */
+        ConversationMembership: {
+            /** Format: date-time */
+            joinedAt: string;
+            /**
+             * Format: int64
+             * @description Sequenznummer der letzten gelesenen Nachricht; 0, wenn noch keine gelesen ist.
+             */
+            lastReadSeq: number;
+            /**
+             * Format: int64
+             * @description Nachrichten nach dem Lesestand.
+             */
+            unreadCount: number;
+        };
+        Conversation: {
+            /** Format: uuid */
+            id: string;
+            etag: components["schemas"]["ETag"];
+            kind: components["schemas"]["ConversationKind"];
+            /** @description Name des Channels; leer bei Direktnachrichten. */
+            name: string;
+            topic: string;
+            description: string;
+            /** @description Standard-Channel, dem neue Mitglieder des Space von selbst beitreten. */
+            isDefault: boolean;
+            /** @description Der Haupt-Channel des Space, dem alle angehören. */
+            isMain: boolean;
+            /** Format: date-time */
+            archivedAt: string | null;
+            /**
+             * Format: uuid
+             * @description Mitglieds-ID; leer beim Haupt-Channel eines Space, der älter ist als die Channels.
+             */
+            createdBy: string | null;
+            memberCount: number;
+            /** @description Die Teilnehmer einer Direktnachricht, höchstens acht; leer bei Channels. */
+            participants: components["schemas"]["MemberRef"][];
+            /**
+             * Format: int64
+             * @description Sequenznummer der jüngsten Nachricht; 0 ohne Nachrichten.
+             */
+            lastSeq: number;
+            /** @description `null`, wenn das anfragende Mitglied dem öffentlichen Channel nicht angehört. */
+            membership: components["schemas"]["ConversationMembership"] | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ConversationList: {
+            items: components["schemas"]["Conversation"][];
+            nextCursor: string | null;
+        };
+        ChannelCreate: {
+            /** @description Kleinbuchstaben, Ziffern und Bindestrich; je Space eindeutig. */
+            name: string;
+            /** @default false */
+            private: boolean;
+            topic?: string;
+            description?: string;
+        };
+        ConversationUpdate: {
+            name?: string;
+            topic?: string;
+            description?: string;
+            /** @description Nur `true`; ein privater Channel wird nie öffentlich. */
+            private?: boolean;
+            archived?: boolean;
+            /** @description Standard-Channel ja oder nein. */
+            default?: boolean;
+            /** @description Nur `true`; der bisherige Haupt-Channel bleibt Standard-Channel. */
+            main?: boolean;
+            /** @description Nur zusammen mit `default: true`; fügt alle Mitglieder des Space hinzu. */
+            addExistingMembers?: boolean;
+        };
+        DirectConversationOpen: {
+            memberIds: string[];
+        };
+        ConversationMember: {
+            member: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            joinedAt: string;
+        };
+        ConversationMemberList: {
+            items: components["schemas"]["ConversationMember"][];
+            nextCursor: string | null;
+        };
+        ReadStateUpdate: {
+            /**
+             * Format: int64
+             * @description Höchstens `lastSeq` der Konversation.
+             */
+            lastReadSeq: number;
+        };
+        ReadState: {
+            /** Format: int64 */
+            lastReadSeq: number;
+            /** Format: int64 */
+            unreadCount: number;
+        };
+        Message: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: int64
+             * @description Platz in der Konversation, lückenlos ab 1.
+             */
+            seq: number;
+            /**
+             * Format: uuid
+             * @description Die Kennung, die der sendende Client vergeben hat.
+             */
+            clientId: string;
+            author: components["schemas"]["MemberRef"];
+            /** @description Markdown; leer bei einer gelöschten Nachricht. */
+            body: string;
+            /** Format: date-time */
+            editedAt: string | null;
+            /** Format: date-time */
+            deletedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Adresse der Nachricht im Web-Client, zum Kopieren. */
+            permalink: string;
+        };
+        MessageList: {
+            items: components["schemas"]["Message"][];
+        };
+        MessageCreate: {
+            /** Format: uuid */
+            clientId: string;
+            body: string;
+        };
+        MessageUpdate: {
+            body: string;
+        };
+        UnreadCount: {
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: int64 */
+            unreadCount: number;
+        };
+        UnreadCounts: {
+            /** @description Ein Eintrag je Space, in dem der Account aktives Mitglied ist. */
+            spaces: components["schemas"]["UnreadCount"][];
+        };
+        Bootstrap: {
+            account: components["schemas"]["Account"];
+            spaces: components["schemas"]["SpaceList"];
+            unread: components["schemas"]["UnreadCounts"];
+            conversations?: components["schemas"]["ConversationList"];
+        };
         /** @description Erste Nachricht jeder WebSocket-Verbindung. */
         HelloEvent: {
             /** @enum {string} */
             type: "hello";
             /** @description Build des `realtime`-Pods; wie `Version.build`. */
             build: string;
+        };
+        /**
+         * @description Dem `realtime`-Pod können Events entgangen sein, etwa nach einer Unterbrechung seiner Verbindung zu
+         *     NATS. Der Client lädt neu, was er zeigt, wie nach dem Aufbau der Verbindung.
+         */
+        ResyncEvent: {
+            /** @enum {string} */
+            type: "resync";
+        };
+        /**
+         * @description Eine Nachricht ist neu (`message.created`), bearbeitet oder gelöscht (`message.updated`; die
+         *     gelöschte trägt `deletedAt` und keinen Text). Geht an alle Mitglieder der Konversation.
+         */
+        MessageEvent: {
+            /** @enum {string} */
+            type: "message.created" | "message.updated";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            message: components["schemas"]["Message"];
+        };
+        /**
+         * @description Eine Konversation ist neu, geändert oder gelöscht; der Client lädt sie neu. Bei einem öffentlichen
+         *     Channel geht das Event an alle Mitglieder des Space, sonst an die der Konversation.
+         */
+        ConversationChangedEvent: {
+            /** @enum {string} */
+            type: "conversation.changed";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+        };
+        /**
+         * @description Dem Mitglied gehören andere Konversationen an als bisher (beigetreten, hinzugefügt, entfernt, neue
+         *     Direktnachricht); der Client lädt seine Liste neu. Geht an dieses Mitglied auf allen Geräten;
+         *     treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den ganzen Space. Es
+         *     ist das letzte Event einer Änderung: Die Verbindung hört die neuen Konversationen, bevor der Client
+         *     davon erfährt.
+         */
+        ConversationsChangedEvent: {
+            /** @enum {string} */
+            type: "conversations.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
+         * @description Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an
+         *     dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines.
+         */
+        ReadStateEvent: {
+            /** @enum {string} */
+            type: "read.updated";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: int64 */
+            lastReadSeq: number;
+        };
+        /**
+         * @description Am Space hat sich etwas geändert: Name, Icon, Einstellungen, Löschung oder Wiederherstellung
+         *     (`space.changed`) oder seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`).
+         *     Der Client lädt neu, was er davon zeigt. Geht an alle Mitglieder des Space.
+         */
+        SpaceChangedEvent: {
+            /** @enum {string} */
+            type: "space.changed" | "members.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
+         * @description Der Account ist in anderen Spaces Mitglied als bisher, oder seine Rolle in einem hat sich geändert;
+         *     der Client lädt seine Spaces neu. Geht nur an diesen Account.
+         */
+        MembershipsChangedEvent: {
+            /** @enum {string} */
+            type: "memberships.changed";
         };
     };
     responses: {
@@ -635,6 +1199,8 @@ export interface components {
         SpaceId: string;
         MemberId: string;
         InvitationId: string;
+        ConversationId: string;
+        MessageId: string;
         /** @description Das Token aus dem Einladungslink. */
         InvitationToken: string;
         /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
@@ -1254,6 +1820,519 @@ export interface operations {
         responses: {
             200: components["responses"]["AcceptanceExisting"];
             201: components["responses"]["AcceptanceCreated"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getBootstrap: {
+        parameters: {
+            query?: {
+                /** @description Der Space, den der Client gerade zeigt. */
+                spaceId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Stand zum Start */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bootstrap"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getUnread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Zähler */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCounts"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listConversations: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Konversationen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listChannels: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Teil des Namens. */
+                query?: string;
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelCreate"];
+            };
+        };
+        responses: {
+            /** @description Der angelegte Channel */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    openDirectConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectConversationOpen"];
+            };
+        };
+        responses: {
+            /** @description Die Unterhaltung gab es schon. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description Die angelegte Unterhaltung */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Konversation */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Channel ist gelöscht. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
+                 *     `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Der geänderte Channel */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listConversationMembers: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Mitglieder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMemberList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putConversationMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Mitglied gehörte dem Channel schon an. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMember"];
+                };
+            };
+            /** @description Das Mitglied gehört dem Channel jetzt an. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMember"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteConversationMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Mitglied gehört dem Channel nicht mehr an. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putReadState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadStateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Der neue Lesestand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadState"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMessages: {
+        parameters: {
+            query?: {
+                /** @description Nur Nachrichten mit kleinerer Sequenznummer. */
+                before?: number;
+                /** @description Nur Nachrichten mit größerer Sequenznummer. */
+                after?: number;
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite des Verlaufs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageCreate"];
+            };
+        };
+        responses: {
+            /** @description Die Nachricht war schon gespeichert. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Die gespeicherte Nachricht */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Nachricht */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Nachricht ist gelöscht. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageUpdate"];
+            };
+        };
+        responses: {
+            /** @description Die geänderte Nachricht */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

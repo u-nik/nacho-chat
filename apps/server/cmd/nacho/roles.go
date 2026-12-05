@@ -13,6 +13,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -99,7 +100,9 @@ func runAPI(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	spaceService := spaces.NewService(tenant.New(pool), jobs, box, public)
+	tenants := tenant.New(pool, events.NewPublisher(nats, registry))
+	chatService := chat.NewService(tenants, jobs, public)
+	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)
 	// The sign-in asks the invitation somebody arrives with whom it is for.
 	invited := func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
@@ -109,7 +112,7 @@ func runAPI(ctx context.Context) error {
 
 	mux := http.NewServeMux()
 	signIn.Register(mux)
-	api.Register(mux, sessions, public, accounts.NewService(pool), spaceService)
+	api.Register(mux, sessions, public, accounts.NewService(pool), spaceService, chatService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -150,8 +153,14 @@ func runRealtime(ctx context.Context) error {
 	}
 	defer nats.Close()
 
-	connections := realtime.NewServer(auth.NewStore(pool), urls.New(cfg.PublicURL), registry)
-	if _, err := connections.Subscribe(nats); err != nil {
+	// realtime only reads: it never emits, so its way into tenant data has no publisher.
+	audience := chat.NewAudience(tenant.New(pool, nil))
+	listener := events.NewListener(nats)
+	defer listener.Close()
+	connections := realtime.NewServer(auth.NewStore(pool), audience, listener, urls.New(cfg.PublicURL), registry)
+	// After a break in the connection to NATS nobody knows what was missed: the browsers load again.
+	listener.OnGap(connections.Resync)
+	if _, err := connections.Start(); err != nil {
 		return err
 	}
 

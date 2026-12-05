@@ -98,14 +98,23 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   ihrer Aufrufer, und ein neuer Aufrufer braucht dort eine Zeile und im Review eine Begründung. Der
   Datenbanknutzer der Anwendung darf Row-Level Security nicht umgehen; Migrationen laufen unter einem eigenen Nutzer.
 - Was Mitglieder, Rollen, Einladungen oder die Löschung eines Space ändert, ruft zuerst `Scope.Lock` und prüft
-  Rechte erst danach. Sperren immer in der Reihenfolge Account, Space, Mitglied oder Einladung. Ein Job, der über
-  alle Spaces aufräumt, sperrt keinen Space: Er übergeht Zeilen, die jemand hält (`for update skip locked`), und
-  prüft seine Bedingung an der gesperrten Zeile.
-- Die Fachpakete (`internal/spaces`, `internal/accounts`) prüfen Rechte und Eingaben und geben die Typen der
-  API-Beschreibung zurück; die Handler in `internal/api` übersetzen nur zwischen HTTP und diesen Aufrufen.
+  Rechte erst danach. Dasselbe gilt für alles, was ändert, wer einer Konversation angehört oder was für ein
+  Channel sie ist. Sperren immer in der Reihenfolge Account, Space, Konversation, dann Mitglied, Einladung oder
+  Nachricht. Senden, Bearbeiten und Löschen einer Nachricht sperren nur die Konversation, damit ein belebter
+  Channel den Space nicht aufhält. Ein Job, der über alle Spaces aufräumt, sperrt keinen Space: Er übergeht
+  Zeilen, die jemand hält (`for update skip locked`), und prüft seine Bedingung an der gesperrten Zeile.
+- Die Fachpakete (`internal/spaces`, `internal/accounts`, `internal/chat`) prüfen Rechte und Eingaben und geben die
+  Typen der API-Beschreibung zurück; die Handler in `internal/api` übersetzen nur zwischen HTTP und diesen
+  Aufrufen. `internal/spaces` ruft `internal/chat` für das, was Konversationen bei einem Eintritt oder Austritt
+  folgen lässt, nie umgekehrt.
 - Jede mandantenbezogene Tabelle trägt `space_id` als Teil ihrer Schlüssel und Fremdschlüssel.
-- Events werden erst nach dem Commit veröffentlicht. Folgeaktionen sind Jobs, die in derselben Transaktion wie die
-  Änderung eingetragen werden.
+- Events werden erst nach dem Commit veröffentlicht: Die Transaktion sammelt sie (`Scope.Emit`), `internal/tenant`
+  gibt sie danach an NATS, und nur dieses Paket hält den Publisher. Folgeaktionen sind Jobs, die in derselben
+  Transaktion wie die Änderung eingetragen werden.
+- Ein Event außer einer Nachricht trägt keine Daten, nur den Hinweis, was der Client neu lädt; die Daten kommen
+  über REST mit dessen Rechteprüfung. Subjects baut nur `internal/events`. Was Verbindungen an andere Subjects
+  hängt (`conversations.changed`, `memberships.changed`), ist das letzte Event einer Änderung. Wer ein Event hört,
+  steht in der API-Beschreibung am Schema des Events und in der Spezifikation (5.8).
 - Keycloak bekommt kein User-Storage-SPI und keinen eigenen Java-Code. Fremde Erweiterungen im Image nur mit
   Entscheidung in der Spezifikation, mit fester Version und Prüfsumme im Dockerfile. Das Theme setzt Farben und
   Texte; eine Vorlage von Keycloak kopiert es nur, wenn die Spezifikation sie nennt (5.3). Realm-Änderungen gehören

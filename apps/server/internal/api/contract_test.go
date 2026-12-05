@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 )
@@ -97,6 +98,11 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"emailInvitationDays":       spaces.EmailInvitationDays,
 		"pageSizeDefault":           page.DefaultLimit,
 		"pageSizeMax":               page.MaxLimit,
+		"channelNameLength":         chat.MaxChannelNameLength,
+		"channelTopicLength":        chat.MaxChannelTopicLength,
+		"channelDescriptionLength":  chat.MaxChannelDescriptionLength,
+		"directConversationMembers": chat.MaxDirectConversationMembers,
+		"messageLength":             chat.MaxMessageLength,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

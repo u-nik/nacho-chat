@@ -32,6 +32,34 @@ type AuditEvent struct {
 	CreatedAt  time.Time
 }
 
+type Conversation struct {
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	Kind        string
+	Name        *string
+	Topic       string
+	Description string
+	IsDefault   bool
+	IsMain      bool
+	DmKey       *string
+	CreatedBy   *uuid.UUID
+	Version     int32
+	LastSeq     int64
+	MemberCount int32
+	ArchivedAt  *time.Time
+	DeletedAt   *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type ConversationMember struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+	LastReadSeq    int64
+	JoinedAt       time.Time
+}
+
 type Invitation struct {
 	SpaceID       uuid.UUID
 	ID            uuid.UUID
@@ -56,6 +84,26 @@ type Membership struct {
 	DisplayName string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type Message struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Seq            int64
+	AuthorID       uuid.UUID
+	ClientID       uuid.UUID
+	Body           string
+	EditedAt       *time.Time
+	DeletedAt      *time.Time
+	CreatedAt      time.Time
+}
+
+type OwnConversation struct {
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID *uuid.UUID
+	Unread         int64
 }
 
 type Session struct {

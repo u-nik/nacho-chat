@@ -22,6 +22,9 @@ type world struct {
 	member     uuid.UUID
 	invitation uuid.UUID
 	token      string
+	// channel is the main channel of the space, with both members in it, message something said there.
+	channel openapi.Conversation
+	message uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -32,7 +35,13 @@ func (a *app) world(t *testing.T) world {
 	invitation := a.invite(t, ada, acme, "invited@example.com")
 	_, token := a.link(t, ada, acme, nil)
 	current := into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK)
-	return world{space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token}
+	channel := a.mainChannel(t, ada, acme)
+	message := a.say(t, ada, acme, channel.Id, "hello")
+	channel = a.conversation(t, ada, acme, channel.Id)
+	return world{
+		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
+		channel: channel, message: message.Id,
+	}
 }
 
 // bodies are requests the owner of the space could send with success, one for every operation of the
@@ -52,6 +61,13 @@ func (w world) bodies() map[string]struct {
 		"putSpaceDeletion": {object{"slug": w.space.Slug}, nil},
 		"updateMember":     {object{"role": "admin"}, nil},
 		"createInvitation": {object{"kind": "link"}, nil},
+
+		"createChannel":          {object{"name": "planted"}, nil},
+		"openDirectConversation": {object{"memberIds": []string{w.member.String()}}, nil},
+		"updateConversation":     {object{"topic": "Taken over"}, ifMatch(w.channel.Etag)},
+		"putReadState":           {object{"lastReadSeq": 0}, nil},
+		"createMessage":          {object{"clientId": uuid.NewString(), "body": "planted"}, nil},
+		"updateMessage":          {object{"body": "rewritten"}, nil},
 	}
 }
 
@@ -62,6 +78,8 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{memberId}", member.String(),
 		"{invitationId}", w.invitation.String(),
 		"{token}", w.token,
+		"{conversationId}", w.channel.Id.String(),
+		"{messageId}", w.message.String(),
 	).Replace(pattern)
 }
 
@@ -93,8 +111,8 @@ func (a *app) send(t *testing.T, client *http.Client, w world, op api.Operation,
 	return a.request(t, client, op.Method, path, all, payload)
 }
 
-// fingerprint is everything the database holds about the spaces, their members and invitations, the audit
-// log and the queue: equal before and after means nothing was written.
+// fingerprint is everything the database holds about the spaces, their members and invitations, what is
+// said in them, the audit log and the queue: equal before and after means nothing was written.
 func (a *app) fingerprint(t *testing.T) string {
 	t.Helper()
 	if a.owner == nil {
@@ -107,6 +125,9 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'membership ' || t::text from memberships t
 			union all select 'invitation ' || t::text from invitations t
 			union all select 'audit ' || t::text from audit_events t
+			union all select 'conversation ' || t::text from conversations t
+			union all select 'conversation member ' || t::text from conversation_members t
+			union all select 'message ' || t::text from messages t
 			union all select 'account ' || t::text from accounts t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
@@ -195,7 +216,7 @@ func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
 			}
 		}
 	}
-	if covered < 13 {
+	if covered < 29 {
 		t.Errorf("only %d operations are bound to a space; the description lost some or the test does not find them", covered)
 	}
 	if after := a.fingerprint(t); after != before {
@@ -249,7 +270,7 @@ func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing
 			}
 		}
 	}
-	if writing < 10 {
+	if writing < 20 {
 		t.Errorf("only %d writing operations; the description lost some or the test does not find them", writing)
 	}
 	if after := a.fingerprint(t); after != before {

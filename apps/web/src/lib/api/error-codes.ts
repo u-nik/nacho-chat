@@ -1,5 +1,8 @@
 // Erzeugt von scripts/api-error-codes.mjs aus ../server/openapi/openapi.yaml. Nicht von Hand ändern.
 export const ERROR_CODES = [
+  "channel_name_taken",
+  "conversation_archived",
+  "default_channel",
   "forbidden",
   "internal",
   "invalid_request",
@@ -7,6 +10,7 @@ export const ERROR_CODES = [
   "invitation_not_for_you",
   "last_owner",
   "limit_reached",
+  "main_channel",
   "member_deactivated",
   "name_required",
   "not_found",

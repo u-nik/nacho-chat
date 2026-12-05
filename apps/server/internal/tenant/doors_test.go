@@ -23,6 +23,7 @@ var doors = map[string][]string{
 	},
 	// Jobs, which act for the system.
 	"InSpaceAsSystem": {
+		"internal/chat/purge.go: PurgeWorker.Work",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
 		"internal/spaces/purge.go: PurgeWorker.Work",

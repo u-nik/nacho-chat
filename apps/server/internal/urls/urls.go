@@ -52,8 +52,10 @@ func (p *Public) Absolute(path string) string {
 // The routes of the web client that the server links to. They are the only places where a path of the
 // client is spelled out on the server (apps/web/src/routes).
 const (
-	invitationPrefix = "/invitations/"
-	spacePrefix      = "/s/"
+	invitationPrefix    = "/invitations/"
+	spacePrefix         = "/s/"
+	conversationSegment = "/c/"
+	messageSegment      = "/m/"
 )
 
 // Invitation is the address behind which somebody accepts the invitation with this token; it goes into
@@ -65,6 +67,12 @@ func (p *Public) Invitation(token string) string {
 // Space is the address of a space.
 func (p *Public) Space(slug string) string {
 	return p.Absolute(spacePrefix + url.PathEscape(slug))
+}
+
+// Message is the address of a message: the conversation it stands in, scrolled to it. It is what "copy
+// link" hands out.
+func (p *Public) Message(slug, conversationID, messageID string) string {
+	return p.Space(slug) + conversationSegment + url.PathEscape(conversationID) + messageSegment + url.PathEscape(messageID)
 }
 
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
