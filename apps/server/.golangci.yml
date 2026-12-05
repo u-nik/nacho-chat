@@ -15,6 +15,11 @@ linters:
     - nilerr
     - noctx
     - unconvert
+  settings:
+    misspell:
+      # Die Texte der Slash-Commands sind auch deutsch; das Wort hält die Prüfung für ein falsch
+      # geschriebenes englisches.
+      ignore-rules: [konversation]
   exclusions:
     rules:
       # Tests bauen Anfragen ohne Kontext und lesen Antworten aus dem Recorder, der nichts offen hält.

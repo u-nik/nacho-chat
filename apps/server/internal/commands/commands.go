@@ -84,7 +84,7 @@ var builtin []command
 // The list is filled here because /help reads it.
 func init() {
 	builtin = []command{
-		{"me", texts("/me Text", "/me text"), texts("Sagen, was du gerade tust", "Say what you are doing"), runMe},
+		{"me", texts("/me Text", "/me text"), texts("Sagen, was du gerade machst", "Say what you are doing"), runMe},
 		{"shrug", texts("/shrug [Text]", "/shrug [text]"), texts(`Nachricht mit ¯\_(ツ)_/¯ am Ende senden`, `Send a message ending in ¯\_(ツ)_/¯`), runShrug},
 		{"dm", texts("/dm @mitglied [Text]", "/dm @member [text]"), texts("Direktnachricht öffnen und gleich etwas senden", "Open a direct message and send something right away"), runDM},
 		{"join", both("/join #channel"), texts("Einem öffentlichen Channel beitreten", "Join a public channel"), runJoin},
@@ -363,7 +363,7 @@ func runRemove(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 
 // change changes the channel the command was typed in, on the version the command saw.
 func (c call) change(ctx context.Context, s *Service, update openapi.ConversationUpdate) (openapi.CommandResult, error) {
-	etag := string(c.conversation.Etag)
+	etag := c.conversation.Etag
 	_, err := s.chat.UpdateConversation(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, &etag, update)
 	return openapi.CommandResult{}, asText(err)
 }
