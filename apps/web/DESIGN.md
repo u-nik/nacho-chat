@@ -134,6 +134,8 @@ Andere Radien und Schatten von Tailwind sind abgeschaltet.
 - Dialoge und Menüs erscheinen ohne Animation. Toasts bringen die Bewegung von `sonner` mit; sie entfällt mit
   `prefers-reduced-motion`. Ihr Aussehen kommt aus den Tokens (`src/components/ui/sonner.tsx`), nicht aus dem Theme
   der Bibliothek.
+- Toasts stehen oben in der Mitte. Am unteren Rand enden Seiten mit ihren Schaltflächen, und dort steht das
+  Eingabefeld des Chats; ein Toast läge über beidem und bliebe liegen, solange der Mauszeiger auf ihm ruht.
 
 ## Was `check-design.mjs` prüft
 

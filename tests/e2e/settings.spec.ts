@@ -377,6 +377,34 @@ test("ist beim Löschen inzwischen die Mitgliedschaft weg, bleibt die Meldung st
   await expectInSpace(bensPage, space);
 });
 
+// Unten rechts lag der Toast über „Space löschen“ und schluckte den Klick darauf.
+test("ein Toast liegt über keiner Schaltfläche am Ende der Seite", async ({ page }) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openView(page, "settings");
+  await page.getByTestId("setting-membersMayInvite").click();
+  await page.getByTestId("settings-save").click();
+  const toast = page.getByTestId("toast-settings-saved");
+  await expect(toast).toBeVisible();
+
+  const remove = page.getByTestId("delete-space");
+  await remove.scrollIntoViewIfNeeded();
+  const toastBox = await toast.boundingBox();
+  const buttonBox = await remove.boundingBox();
+  const viewport = page.viewportSize();
+  if (toastBox === null || buttonBox === null || viewport === null) {
+    throw new Error("Toast, Schaltfläche oder Fenster haben keine Maße");
+  }
+  // Oben in der Mitte: in der oberen Hälfte des Fensters und über der Schaltfläche am Ende der Seite.
+  expect(toastBox.y + toastBox.height).toBeLessThan(viewport.height / 2);
+  expect(toastBox.y + toastBox.height).toBeLessThan(buttonBox.y);
+  expect(Math.abs(toastBox.x + toastBox.width / 2 - viewport.width / 2)).toBeLessThan(viewport.width / 10);
+
+  // Der Klick kommt an, während der Toast noch steht.
+  await remove.click();
+  await expect(page.getByTestId("delete-space-dialog")).toBeVisible();
+});
+
 test("die Antwort 201 auf das Löschen ist ein Erfolg", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
