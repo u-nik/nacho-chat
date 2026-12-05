@@ -150,8 +150,8 @@ func (h *hub) resync(payload []byte) {
 
 // listen makes c listen to exactly subjects: it joins the ones that are new and leaves the ones that are
 // gone. A subject the pod cannot listen to is left out; the next call tries again. joined reports that c
-// listens to something it did not before, changed that what it listens to is not what it was.
-func (h *hub) listen(c *client, subjects []string) (joined, changed bool, err error) {
+// listens to something it did not before.
+func (h *hub) listen(c *client, subjects []string) (joined bool, err error) {
 	wanted := make(map[string]struct{}, len(subjects))
 	for _, subject := range subjects {
 		wanted[subject] = struct{}{}
@@ -162,7 +162,6 @@ func (h *hub) listen(c *client, subjects []string) (joined, changed bool, err er
 	for subject := range c.subjects {
 		if _, keep := wanted[subject]; !keep {
 			h.leave(c, subject)
-			changed = true
 		}
 	}
 	for subject := range wanted {
@@ -183,7 +182,7 @@ func (h *hub) listen(c *client, subjects []string) (joined, changed bool, err er
 		c.subjects[subject] = struct{}{}
 		joined = true
 	}
-	return joined, changed || joined, err
+	return joined, err
 }
 
 // leave takes c off one subject; the pod stops listening when nobody is left. The caller holds the lock.

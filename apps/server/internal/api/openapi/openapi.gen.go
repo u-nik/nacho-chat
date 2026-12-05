@@ -434,11 +434,12 @@ type ConversationUpdate struct {
 }
 
 // ConversationsChangedEvent Dem Mitglied gehören andere Konversationen an als bisher (beigetreten, hinzugefügt, entfernt, neue
-// Direktnachricht); der Client lädt seine Liste neu. Geht an dieses Mitglied auf allen Geräten;
-// treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den ganzen Space.
-// Kommt eine Konversation dazu, ist es das letzte Event der Änderung: Die Verbindung hört die neue
-// Konversation, bevor der Client davon erfährt. Fällt eine weg, ist es das erste, und was der Abgang
-// dort auslöst, hört das Mitglied nicht mehr.
+// Direktnachricht); der Client lädt seine Liste neu und den Verlauf, den er in diesem Space zeigt,
+// denn den hat er womöglich geladen, bevor die Verbindung ihm folgte. Geht an dieses Mitglied auf
+// allen Geräten; treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den
+// ganzen Space. Kommt eine Konversation dazu, ist es das letzte Event der Änderung: Die Verbindung
+// hört die neue Konversation, bevor der Client davon erfährt. Fällt eine weg, ist es das erste, und
+// was der Abgang dort auslöst, hört das Mitglied nicht mehr.
 type ConversationsChangedEvent struct {
 	SpaceId openapi_types.UUID            `json:"spaceId"`
 	Type    ConversationsChangedEventType `json:"type"`
@@ -693,8 +694,8 @@ type ReadStateUpdate struct {
 
 // ResyncEvent Der Verbindung können Events entgangen sein: dem ganzen `realtime`-Pod, etwa nach einer
 // Unterbrechung seiner Verbindung zu NATS, oder ihr allein, wenn sie erst nachträglich erfahren hat,
-// welchen Spaces und Konversationen ihr Account angehört. Der Client lädt neu, was er zeigt, wie nach
-// dem Aufbau der Verbindung.
+// dass ihr Account einem weiteren Space oder einer weiteren Konversation angehört. Der Client lädt
+// neu, was er zeigt, wie nach dem Aufbau der Verbindung.
 type ResyncEvent struct {
 	Type ResyncEventType `json:"type"`
 }

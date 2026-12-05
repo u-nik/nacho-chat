@@ -342,34 +342,46 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		s.slow.Inc()
 		_ = conn.Close(CloseTooSlow, "too far behind")
 	}
+	// What the connection still owes because the database did not answer: asking whether its session
+	// exists, and telling the browser to load again. An event came, the browser loaded on reading it, and
+	// the connection did not yet listen where that event sent it.
+	sessionUnknown, owesResync := false, false
 	// If the database does not answer, the connection stays: an outage must not disconnect everybody.
 	sessionOver := func() bool {
 		checkCtx, cancel := context.WithTimeout(ctx, writeTimeout)
 		defer cancel()
 		active, err := s.sessions.Active(checkCtx, identity.SessionID)
+		sessionUnknown = err != nil
 		return err == nil && !active
 	}
 	// A change is committed before its event goes out, so the database already knows it. If it does not
-	// answer, the connection keeps what it has and asks again soon.
-	regroup := func() (changed bool) {
-		changed, err := s.regroup(ctx, listener)
+	// answer, the connection keeps what it has and asks again soon. joined says that it listens to
+	// something it did not before.
+	regroup := func() (joined, ok bool) {
+		joined, err := s.regroup(ctx, listener)
 		if err != nil {
 			slog.WarnContext(ctx, "connection keeps listening to what it knew", "error", err)
+		}
+		if err != nil || sessionUnknown {
 			retry.Reset(wait/2 + rand.N(wait))
 			wait = min(2*wait, regroupRetryMax)
-			return changed
+			return joined, err == nil
 		}
 		retry.Stop()
 		wait = s.retryInterval
-		return changed
+		return joined, true
 	}
 	// catchUp is the regroup no event stands for: the event got lost, or the database did not answer when
-	// it came. The browser has not loaded since the connection listens differently and is told to.
+	// it came. Where the connection listens to something new, its browser has not loaded since and is told
+	// to. Where it only stopped listening, the browser is told nothing: mostly the channel or the space is
+	// gone, and of that it has heard (docs/spezifikation.md 5.8).
 	catchUp := func() error {
-		if !regroup() {
-			return nil
+		joined, ok := regroup()
+		if ok && (joined || owesResync) {
+			owesResync = false
+			return write(resyncEvent())
 		}
-		return write(resyncEvent())
+		return nil
 	}
 	for {
 		// A browser that fell behind has events waiting as well; it is told to come back before any more
@@ -384,6 +396,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		case <-ctx.Done():
 			return
 		case event := <-listener.out:
+			resync := false
 			if event.regroup {
 				// What the pod itself says follows a gap, and the end of the session may be what it missed.
 				if event.subject == "" && sessionOver() {
@@ -392,20 +405,35 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 				}
 				// An event that moves the account elsewhere is written once the connection listens there:
 				// the browser loads again when it reads it, and what happens after that must reach it.
-				regroup()
+				if _, ok := regroup(); !ok {
+					owesResync = true
+				} else if owesResync {
+					// An earlier event went out before the connection could follow it.
+					owesResync = false
+					resync = event.subject != ""
+				}
 			}
 			// What arrived where the connection has stopped listening in the meantime is dropped: the event
 			// that took it away went ahead of what its leaving caused (docs/spezifikation.md 5.8).
-			if !s.hub.follows(listener, event) {
-				continue
+			if s.hub.follows(listener, event) {
+				if err := write(event.payload); err != nil {
+					return
+				}
 			}
-			if err := write(event.payload); err != nil {
-				return
+			if resync {
+				if err := write(resyncEvent()); err != nil {
+					return
+				}
 			}
 		case <-listener.slow:
 			tooSlow()
 			return
 		case <-retry.C:
+			// The session may be what the database did not answer about.
+			if sessionOver() {
+				_ = conn.Close(CloseSessionEnded, "session ended")
+				return
+			}
 			if err := catchUp(); err != nil {
 				return
 			}
@@ -430,16 +458,16 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	}
 }
 
-// regroup makes a connection listen to what its account is meant to hear as of now. changed reports that
-// this is not what it listened to before.
-func (s *Server) regroup(ctx context.Context, listener *client) (changed bool, err error) {
+// regroup makes a connection listen to what its account is meant to hear as of now. joined reports that
+// it listens to something it did not before.
+func (s *Server) regroup(ctx context.Context, listener *client) (joined bool, err error) {
 	loadCtx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 	subjects, err := s.audience.Subjects(loadCtx, listener.accountID)
 	if err != nil {
 		return false, err
 	}
-	joined, changed, err := s.hub.listen(listener, subjects)
+	joined, err = s.hub.listen(listener, subjects)
 	if joined {
 		// Listening takes effect once NATS has heard of it, whichever connection of the pod asked for the
 		// subject first. Whoever is greeted after this misses nothing that is published from now on.
@@ -451,5 +479,5 @@ func (s *Server) regroup(ctx context.Context, listener *client) (changed bool, e
 			slog.DebugContext(ctx, "nats did not confirm the subjects in time", "error", syncErr)
 		}
 	}
-	return changed, err
+	return joined, err
 }

@@ -698,10 +698,10 @@ Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungs
 | Event | Wer es hört | Was der Client tut |
 |---|---|---|
 | `hello` | die Verbindung, als Erstes | Die Verbindung steht. Nach einer Unterbrechung lädt er, was er zeigt, neu |
-| `resync` | alle Verbindungen eines Pods, oder eine einzelne, deren Abgleich etwas nachgeholt hat | Events können verloren sein: neu laden wie nach einer Unterbrechung |
+| `resync` | alle Verbindungen eines Pods, oder eine einzelne, die erst nachträglich etwas Neues hört | Events können verloren sein: neu laden wie nach einer Unterbrechung |
 | `message.created`, `message.updated` | Mitglieder der Konversation | Die Nachricht in den Verlauf setzen; bearbeitete und gelöschte ersetzen die bisherige |
 | `conversation.changed` | Ändert sich der Channel selbst (neu, Name, Thema, Art, archiviert, gelöscht): bei einem öffentlichen Channel alle im Space, sonst die Mitglieder. Kommt oder geht jemand: nur die Mitglieder der Konversation | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
-| `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden |
+| `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden, dazu den Verlauf, den er in diesem Space zeigt |
 | `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
 | `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden; bei `members.changed` auch die Liste der eigenen Konversationen, über eine Sekunde verteilt |
 | `memberships.changed` | der Account, in allen Tabs | Die Liste der eigenen Spaces neu laden |
@@ -713,8 +713,9 @@ Wer in einem Channel kommt und geht, erfahren nur dessen Mitglieder, auch wenn e
 **Was eine Verbindung hört.** `realtime` fragt die Datenbank, welchen Spaces und Konversationen der Account angehört (5.5), und hört für die Verbindung genau diese Subjects. Der Abgleich läuft beim Verbindungsaufbau, bei jedem `conversations.changed` und `memberships.changed` für diesen Account, bei `resync` und zur Sicherheit etwa alle fünf Minuten zusammen mit der Prüfung der Session. Ein Pod hält je Subject ein Abonnement für alle seine Verbindungen.
 
 - Antwortet die Datenbank beim Abgleich nicht, behält die Verbindung, was sie hat, und fragt nach zwei Sekunden erneut, danach in wachsenden Abständen bis zu einer Minute.
-- Holt ein Abgleich etwas nach, für das kein Event kam oder bei dessen Event die Datenbank nicht antwortete, hat der Browser seitdem nicht neu geladen. Diese eine Verbindung bekommt dann `resync`.
-- `resync` prüft für jede Verbindung auch die Session: Das Event, das eine Session beendet, kann in derselben Lücke verloren gegangen sein.
+- Hört eine Verbindung nach einem Abgleich etwas Neues, für das kein Event kam, hat der Browser seitdem nicht neu geladen. Diese eine Verbindung bekommt dann `resync`. Dasselbe gilt, wenn bei einem Event die Datenbank nicht antwortete: Der Browser lud, bevor die Verbindung dem Event folgen konnte, und bekommt `resync`, sobald sie es kann.
+- Hört eine Verbindung nach einem Abgleich nur weniger als vorher, bekommt der Browser nichts. Meist gibt es den Channel oder den Space nicht mehr, und davon hat er gehört; ein `resync` ließe sonst nach jeder Löschung alle Beteiligten Minuten später alles neu laden. Ging stattdessen das Event zum eigenen Abgang verloren, zeigt der Browser die Konversation, bis er das nächste Mal lädt; der Server lehnt dort alles ab, und wer sie öffnet, erfährt, dass es sie für ihn nicht mehr gibt.
+- `resync` prüft für jede Verbindung auch die Session: Das Event, das eine Session beendet, kann in derselben Lücke verloren gegangen sein. Antwortet die Datenbank dabei nicht, fragt die Verbindung in denselben Abständen erneut wie beim Abgleich.
 - Was viele Verbindungen im selben Augenblick die Datenbank fragen ließe, gibt der Pod verteilt weiter: ein `conversations.changed` an einen ganzen Space über etwa zwei Sekunden, `resync` an alle über etwa zehn.
 
 - Kommt jemand dazu, ist das Event, das seine Verbindung an neue Subjects hängt, das letzte seiner Änderung, und `realtime` gibt es dem Browser erst weiter, wenn die Verbindung die neuen Subjects hört und NATS das bestätigt hat. Was der Browser daraufhin lädt, ist damit nie älter als das, was er von da an hört.
@@ -844,6 +845,7 @@ Der Preis: Der erste Bildaufbau kommt nicht fertig vom Server. Stattdessen lädt
 - Die Echtzeit-Verbindung steht erst danach. Was zwischen der Antwort und dem ersten Event `hello` geschah, hätte der Client verpasst; deshalb lädt er nach dem ersten `hello` denselben Aufruf einmal im Hintergrund nach. Das kostet je Seitenstart einen zweiten Aufruf und verzögert den ersten Bildaufbau nicht. Die Verbindung zuerst aufzubauen und dann zu laden, wäre ein Aufruf weniger, ließe die Oberfläche aber auf den Verbindungsaufbau warten.
 - Events schreibt eine einzige Stelle in den Cache; die Antworten eigener Aufrufe laufen durch denselben Code, weil Antwort und Event in beliebiger Reihenfolge eintreffen. Eine Nachricht kommt nur in den Verlauf, wenn sie lückenlos an das Geladene anschließt; sonst lädt der Verlauf neu.
 - Nach jeder Unterbrechung der Verbindung und bei `resync` verwirft der Client, was gerade niemand zeigt, und lädt alles Sichtbare neu.
+- Eine Antwort, die älter ist als das, was der Cache seit ihrem Abruf erfahren hat, überschreibt es nicht: Der Client merkt sich den Stand vor dem Abruf, und was während eines Abrufs eintrifft, lässt die Abfrage danach als veraltet gelten. Die Liste eines Space, den gerade niemand zeigt, schreibt er nicht fort, sondern verwirft sie; der Zähler dieses Space zählt neue Nachrichten selbst mit und wird neu geholt, wenn dort etwas geschieht, das sich nicht nachrechnen lässt (die eigene Antwort von einem anderen Gerät, ein geänderter oder gelöschter Channel).
 - Gesendet wird optimistisch: Die Nachricht steht sofort mit der ID des Clients im Verlauf, Nachrichten einer Konversation gehen nacheinander hinaus, und ein Fehlschlag bleibt mit „Erneut versuchen“ stehen. Der erneute Versuch trägt dieselbe ID, sodass keine zweite Nachricht entsteht, wenn der erste doch ankam.
 - Entwürfe und die zuletzt geöffnete Konversation je Space liegen im Browser, je Account, und werden beim Abmelden gelöscht.
 

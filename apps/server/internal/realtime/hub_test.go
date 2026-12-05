@@ -214,13 +214,13 @@ func TestWhatWaitsForABrowserIsDroppedOnceItsConnectionHasLeftTheSubject(t *test
 	bus := &fakeBus{handlers: map[string]func(string, []byte){}, listened: map[string]int{}}
 	h := newHub(bus)
 	c := newClient(uuid.New())
-	if _, _, err := h.listen(c, []string{"account", "space"}); err != nil {
+	if _, err := h.listen(c, []string{"account", "space"}); err != nil {
 		t.Fatal(err)
 	}
 	bus.publish("space", `{"type":"members.changed"}`)
 	bus.publish("account", `{"type":"read.updated"}`)
 	h.resync([]byte(`{"type":"resync"}`))
-	if _, _, err := h.listen(c, []string{"account"}); err != nil {
+	if _, err := h.listen(c, []string{"account"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -332,6 +332,89 @@ func TestAConnectionAsksAgainSoonWhenTheDatabaseDidNotAnswerAnEvent(t *testing.T
 	}
 }
 
+// A deleted channel or space is gone from what its members listen to, and no event says so to their
+// connections: their browsers heard of the deletion itself. The check that takes them off the subject
+// must not make every one of them load everything again.
+func TestAConnectionThatOnlyStopsListeningWithoutAnEventTellsItsBrowserNothing(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.checkInterval = 20 * time.Millisecond })
+	h.audience.set(h.identity.AccountID, "member", "deleted")
+	conn := h.connect(t)
+
+	h.audience.set(h.identity.AccountID, "member")
+	until(t, "the connection has left the subject", func() bool {
+		now, _ := h.bus.listening("deleted")
+		return !now
+	})
+	h.bus.publish("member", `{"type":"marker"}`)
+	if got := next(t, conn); got != `{"type":"marker"}` {
+		t.Errorf("received %q; leaving alone is nothing a browser loads again for", got)
+	}
+}
+
+// The database did not answer the first event, and before the connection asks again a second event
+// arrives and is answered. The browser loaded on the first one, before the connection listened where it
+// was sent: it is still owed the word to load again.
+func TestABrowserIsToldToLoadAgainOnceALaterEventMakesUpForOneTheDatabaseDidNotAnswer(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.retryInterval = time.Hour })
+	h.audience.set(h.identity.AccountID, "member")
+	conn := h.connect(t)
+
+	h.audience.mu.Lock()
+	h.audience.fail = errors.New("database is down")
+	h.audience.mu.Unlock()
+	h.bus.publish("member", `{"type":"conversations.changed","spaceId":"first"}`)
+	if got := next(t, conn); got != `{"type":"conversations.changed","spaceId":"first"}` {
+		t.Fatalf("received %q, want the first event", got)
+	}
+
+	h.audience.mu.Lock()
+	h.audience.fail = nil
+	h.audience.mu.Unlock()
+	h.audience.set(h.identity.AccountID, "member", "conversation")
+	h.bus.publish("member", `{"type":"memberships.changed"}`)
+	if got := next(t, conn); got != `{"type":"memberships.changed"}` {
+		t.Fatalf("received %q, want the second event", got)
+	}
+	if got := next(t, conn); got != `{"type":"resync"}` {
+		t.Fatalf("received %q, want resync for what the first event could not follow", got)
+	}
+	if now, _ := h.bus.listening("conversation"); !now {
+		t.Error("the browser was told to load again before its connection listened to the conversation")
+	}
+	// The debt is paid once.
+	h.bus.publish("member", `{"type":"conversations.changed","spaceId":"third"}`)
+	if got := next(t, conn); got != `{"type":"conversations.changed","spaceId":"third"}` {
+		t.Fatalf("received %q, want the third event", got)
+	}
+	h.bus.publish("member", `{"type":"marker"}`)
+	if got := next(t, conn); got != `{"type":"marker"}` {
+		t.Errorf("received %q; the browser was told to load again twice", got)
+	}
+}
+
+// After a gap the database does not say whether the session still exists. The connection must not go on
+// until the next check, minutes later: it asks again soon.
+func TestAConnectionAsksAgainSoonWhetherItsSessionExistsWhenTheDatabaseDidNotAnswerAfterAGap(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.retryInterval = 10 * time.Millisecond })
+	conn := h.connect(t)
+
+	h.sessions.end(h.identity.SessionID)
+	h.sessions.mu.Lock()
+	h.sessions.fail = errors.New("database is down")
+	h.sessions.mu.Unlock()
+	h.server.Resync()
+	if got := next(t, conn); got != `{"type":"resync"}` {
+		t.Fatalf("received %q, want resync while nobody knows of the session", got)
+	}
+
+	h.sessions.mu.Lock()
+	h.sessions.fail = nil
+	h.sessions.mu.Unlock()
+	if status := closeStatus(t, conn); status != CloseSessionEnded {
+		t.Errorf("closed with %d, want %d", status, CloseSessionEnded)
+	}
+}
+
 // The event that ends a session is as easy to lose as any other.
 func TestAfterAGapAConnectionWhoseSessionEndedUnheardIsClosed(t *testing.T) {
 	h := newHarness(t, nil)
@@ -376,7 +459,7 @@ func TestWhatMakesManyConnectionsAskTheDatabaseIsHandedOnOverTime(t *testing.T) 
 	h := newHub(bus)
 	h.spaceSpread, h.resyncSpread = time.Hour, time.Hour
 	c := newClient(uuid.New())
-	if _, _, err := h.listen(c, []string{ofSpace, ofMember}); err != nil {
+	if _, err := h.listen(c, []string{ofSpace, ofMember}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -457,36 +540,39 @@ func TestASubjectTheBusRefusesIsTriedAgainAndTheOthersAreKept(t *testing.T) {
 	h := newHub(bus)
 	c := newClient(uuid.New())
 
-	joined, changed, err := h.listen(c, []string{"a", "b"})
-	if err == nil || !joined || !changed {
-		t.Fatalf("listen = %t, %t, %v; want the failure reported and a kept", joined, changed, err)
+	joined, err := h.listen(c, []string{"a", "b"})
+	if err == nil || !joined {
+		t.Fatalf("listen = %t, %v; want the failure reported and a kept", joined, err)
 	}
 	if _, listens := c.subjects["a"]; !listens || len(c.subjects) != 1 {
 		t.Fatalf("the client listens to %v, want a alone", c.subjects)
 	}
 	bus.failing["b"] = false
-	if joined, changed, err := h.listen(c, []string{"a", "b"}); err != nil || !joined || !changed {
-		t.Fatalf("second listen = %t, %t, %v", joined, changed, err)
+	if joined, err := h.listen(c, []string{"a", "b"}); err != nil || !joined {
+		t.Fatalf("second listen = %t, %v", joined, err)
 	}
 	if _, times := bus.listening("a"); times != 1 {
 		t.Errorf("the pod started listening to a %d times, want once", times)
 	}
 	// Asking for what is there already is nothing new.
-	if joined, changed, err := h.listen(c, []string{"b", "a", "a"}); err != nil || joined || changed {
-		t.Errorf("third listen = %t, %t, %v; want nothing new", joined, changed, err)
+	if joined, err := h.listen(c, []string{"b", "a", "a"}); err != nil || joined {
+		t.Errorf("third listen = %t, %v; want nothing new", joined, err)
 	}
 	// Another connection of the pod joins what the pod already listens to: new to it, not to the bus.
 	second := newClient(uuid.New())
-	if joined, changed, err := h.listen(second, []string{"a"}); err != nil || !joined || !changed {
-		t.Errorf("listen of a second connection = %t, %t, %v; want it to have joined", joined, changed, err)
+	if joined, err := h.listen(second, []string{"a"}); err != nil || !joined {
+		t.Errorf("listen of a second connection = %t, %v; want it to have joined", joined, err)
 	}
 	if _, times := bus.listening("a"); times != 1 {
 		t.Errorf("the pod started listening to a %d times for two connections, want once", times)
 	}
 	h.forget(second)
-	// Leaving alone is a change, and nothing to wait for.
-	if joined, changed, err := h.listen(c, []string{"a"}); err != nil || joined || !changed {
-		t.Errorf("listen that only leaves = %t, %t, %v; want changed without joined", joined, changed, err)
+	// Leaving alone is nothing to wait for.
+	if joined, err := h.listen(c, []string{"a"}); err != nil || joined {
+		t.Errorf("listen that only leaves = %t, %v; want nothing joined", joined, err)
+	}
+	if _, listens := c.subjects["b"]; listens {
+		t.Error("the client still listens to b")
 	}
 	h.forget(c)
 	if h.size() != 0 || len(c.subjects) != 0 {
@@ -499,7 +585,7 @@ func TestTheHubNeverWaitsForABrowser(t *testing.T) {
 	h := newHub(bus)
 	stuck, fine := newClient(uuid.New()), newClient(uuid.New())
 	for _, c := range []*client{stuck, fine} {
-		if _, _, err := h.listen(c, []string{"busy"}); err != nil {
+		if _, err := h.listen(c, []string{"busy"}); err != nil {
 			t.Fatal(err)
 		}
 	}
