@@ -46,6 +46,9 @@ export const de = {
     closed: "Keine Verbindung. Nacho versucht es erneut.",
   } satisfies Record<ConnectionStatus, string>,
   errors: {
+    channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
+    conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
+    default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     forbidden: "Dafür fehlt dir das Recht.",
     internal: "Auf dem Server ist ein Fehler aufgetreten.",
     invalid_request: "Die Eingaben wurden nicht angenommen.",
@@ -53,6 +56,7 @@ export const de = {
     invitation_not_for_you: "Diese Einladung ist für eine andere E-Mail-Adresse.",
     last_owner: "Ein Space braucht mindestens einen Owner. Ernenne zuerst einen weiteren.",
     limit_reached: "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
+    main_channel: "Dem Haupt-Channel gehören alle an. Er lässt sich nicht verlassen.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
     name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",

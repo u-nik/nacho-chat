@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
@@ -25,6 +26,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
@@ -49,6 +52,8 @@ type app struct {
 	box      *secret.Box
 	public   *urls.Public
 	owner    *pgx.Conn
+	// bus is the connection to NATS the events of the API go out on.
+	bus *nats.Conn
 }
 
 func newApp(t *testing.T) *app {
@@ -77,15 +82,18 @@ func newApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions := auth.NewManager(database.Pool, idp, box, testenv.NATS(t), jobs)
-	spaceService := spaces.NewService(tenant.New(database.Pool), jobs, box, public)
+	bus := testenv.NATS(t)
+	sessions := auth.NewManager(database.Pool, idp, box, bus, jobs)
+	tenants := tenant.New(database.Pool, events.NewPublisher(bus, prometheus.NewRegistry()))
+	chatService := chat.NewService(tenants, jobs, public)
+	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)
 	signIn := auth.NewHandlers(sessions, idp, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
 	})
 	mux := http.NewServeMux()
 	signIn.Register(mux)
-	api.Register(mux, sessions, public, accounts.NewService(database.Pool), spaceService)
+	api.Register(mux, sessions, public, accounts.NewService(database.Pool), spaceService, chatService)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)
@@ -94,7 +102,7 @@ func newApp(t *testing.T) *app {
 	internal.Handle("POST "+auth.BackchannelLogoutPath, httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic))
 	return &app{
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
-		outbox: &mailtest.Outbox{}, box: box, public: public,
+		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus,
 	}
 }
 
@@ -404,4 +412,56 @@ func (a *app) join(t *testing.T, inviter *person, space openapi.Space, who *pers
 
 func authTokens(subject, email string) auth.Tokens {
 	return authtest.Tokens(subject, email, "refresh-"+subject)
+}
+
+// conversations returns the conversations who belongs to in the space.
+func (a *app) conversations(t *testing.T, who *person, space openapi.Space) []openapi.Conversation {
+	t.Helper()
+	return into[openapi.ConversationList](t, a.call(t, who, http.MethodGet, spacePath(space, "/conversations"), nil), http.StatusOK).Items
+}
+
+// mainChannel returns the channel every member of the space belongs to.
+func (a *app) mainChannel(t *testing.T, who *person, space openapi.Space) openapi.Conversation {
+	t.Helper()
+	for _, conversation := range a.conversations(t, who, space) {
+		if conversation.IsMain {
+			return conversation
+		}
+	}
+	t.Fatalf("%s is in no main channel of %s", who.name, space.Slug)
+	return openapi.Conversation{}
+}
+
+func conversationPath(space openapi.Space, conversation uuid.UUID, rest ...string) string {
+	return spacePath(space, "/conversations/", conversation.String()) + strings.Join(rest, "")
+}
+
+// conversation returns a conversation as who sees it now.
+func (a *app) conversation(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID) openapi.Conversation {
+	t.Helper()
+	return into[openapi.Conversation](t, a.call(t, who, http.MethodGet, conversationPath(space, conversation), nil), http.StatusOK)
+}
+
+// channel creates a channel in the space; body may add to or replace what is sent.
+func (a *app) channel(t *testing.T, who *person, space openapi.Space, name string, body object) openapi.Conversation {
+	t.Helper()
+	request := object{"name": name}
+	for key, value := range body {
+		request[key] = value
+	}
+	return into[openapi.Conversation](t, a.call(t, who, http.MethodPost, spacePath(space, "/channels"), request), http.StatusCreated)
+}
+
+// say sends a message as who.
+func (a *app) say(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID, text string) openapi.Message {
+	t.Helper()
+	sent := a.call(t, who, http.MethodPost, conversationPath(space, conversation, "/messages"), object{"clientId": uuid.NewString(), "body": text})
+	return into[openapi.Message](t, sent, http.StatusCreated)
+}
+
+// history returns what who can read of a conversation, oldest first; query narrows it down.
+func (a *app) history(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID, query string) []openapi.Message {
+	t.Helper()
+	listed := a.call(t, who, http.MethodGet, conversationPath(space, conversation, "/messages")+query, nil)
+	return into[openapi.MessageList](t, listed, http.StatusOK).Items
 }

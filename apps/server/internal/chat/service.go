@@ -1,0 +1,225 @@
+// Package chat holds the conversations of a space and what is said in them: channels with their default
+// and main channel, direct messages, messages and the read state. Every entry point checks the right of
+// the acting member itself (docs/spezifikation.md 3.5 to 3.7, 3.13).
+//
+// Locks are taken in the order space, then conversation. Whatever changes who belongs to a conversation
+// or what kind of channel it is waits behind the lock of the space (Scope.Lock), like every change to the
+// members of the space; sending and editing only lock the conversation, so that a busy channel does not
+// hold up the rest of the space.
+package chat
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+)
+
+// Limits. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in step.
+const (
+	MaxChannelNameLength         = 80
+	MaxChannelTopicLength        = 250
+	MaxChannelDescriptionLength  = 1000
+	MaxDirectConversationMembers = 8
+	MaxMessageLength             = 10000
+)
+
+// Kinds of a conversation as the database stores them.
+const (
+	kindPublic  = "public"
+	kindPrivate = "private"
+	kindDM      = "dm"
+	kindGroupDM = "group_dm"
+)
+
+const statusActive = "active"
+
+// Jobs is the part of the job client the service needs.
+type Jobs interface {
+	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+}
+
+type Service struct {
+	tenants *tenant.Tenants
+	jobs    Jobs
+	public  *urls.Public
+	now     func() time.Time
+}
+
+func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public) *Service {
+	return &Service{tenants: tenants, jobs: jobs, public: public, now: time.Now}
+}
+
+func isChannel(conversation dbgen.Conversation) bool {
+	return conversation.Kind == kindPublic || conversation.Kind == kindPrivate
+}
+
+// nameTaken reports whether err is the refusal of a name another channel of the space already has.
+func nameTaken(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "conversations_name_key"
+}
+
+func unread(lastSeq, lastReadSeq int64) int64 {
+	return max(lastSeq-lastReadSeq, 0)
+}
+
+func memberRef(id uuid.UUID, name, status string) openapi.MemberRef {
+	return openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
+}
+
+// conversationView shows a conversation to one member: own is their membership in it, nil without one.
+func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef) openapi.Conversation {
+	view := openapi.Conversation{
+		Id:           conversation.ID,
+		Etag:         etag.Of(conversation.Version),
+		Kind:         openapi.ConversationKind(conversation.Kind),
+		Topic:        conversation.Topic,
+		Description:  conversation.Description,
+		IsDefault:    conversation.IsDefault,
+		IsMain:       conversation.IsMain,
+		ArchivedAt:   conversation.ArchivedAt,
+		CreatedBy:    conversation.CreatedBy,
+		MemberCount:  int(conversation.MemberCount),
+		Participants: []openapi.MemberRef{},
+		LastSeq:      conversation.LastSeq,
+		CreatedAt:    conversation.CreatedAt,
+	}
+	if conversation.Name != nil {
+		view.Name = *conversation.Name
+	}
+	if participants != nil {
+		view.Participants = participants
+	}
+	if own != nil {
+		view.Membership = &openapi.ConversationMembership{
+			JoinedAt:    own.JoinedAt,
+			LastReadSeq: own.LastReadSeq,
+			UnreadCount: unread(conversation.LastSeq, own.LastReadSeq),
+		}
+	}
+	return view
+}
+
+// membershipOf returns what the conversation is to the member, nil if they do not belong to it.
+func membershipOf(ctx context.Context, queries *dbgen.Queries, spaceID, conversationID, memberID uuid.UUID) (*dbgen.GetConversationMemberRow, error) {
+	row, err := queries.GetConversationMember(ctx, dbgen.GetConversationMemberParams{
+		SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load membership in conversation: %w", err)
+	}
+	return &row, nil
+}
+
+// visible finishes loading a conversation for the acting member: it returns their membership, or
+// not_found for what they must not know about. A member sees the conversations they belong to and every
+// public channel; a private channel or a direct message of others is as good as not there.
+func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, err error) (*dbgen.GetConversationMemberRow, error) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apierror.NotFound()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load conversation: %w", err)
+	}
+	own, err := membershipOf(ctx, scope.Queries, scope.Space.ID, conversation.ID, scope.Member.ID)
+	if err != nil {
+		return nil, err
+	}
+	if own == nil && conversation.Kind != kindPublic {
+		return nil, apierror.NotFound()
+	}
+	return own, nil
+}
+
+// find returns a conversation the acting member can see, and their membership in it.
+func find(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) (dbgen.Conversation, *dbgen.GetConversationMemberRow, error) {
+	conversation, err := scope.Queries.GetConversation(ctx, dbgen.GetConversationParams{SpaceID: scope.Space.ID, ID: conversationID})
+	own, err := visible(ctx, scope, conversation, err)
+	return conversation, own, err
+}
+
+// lock is find for a change: the conversation stays as it is until the transaction ends.
+func lock(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) (dbgen.Conversation, *dbgen.GetConversationMemberRow, error) {
+	conversation, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: scope.Space.ID, ID: conversationID})
+	own, err := visible(ctx, scope, conversation, err)
+	return conversation, own, err
+}
+
+// participantsOf returns the people in the given direct messages. Channels have none: their members are
+// a list of its own.
+func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, conversations []dbgen.Conversation) (map[uuid.UUID][]openapi.MemberRef, error) {
+	var ids []uuid.UUID
+	for _, conversation := range conversations {
+		if !isChannel(conversation) {
+			ids = append(ids, conversation.ID)
+		}
+	}
+	found := map[uuid.UUID][]openapi.MemberRef{}
+	if len(ids) == 0 {
+		return found, nil
+	}
+	rows, err := queries.ListParticipants(ctx, dbgen.ListParticipantsParams{SpaceID: spaceID, ConversationIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list participants: %w", err)
+	}
+	for _, row := range rows {
+		found[row.ConversationID] = append(found[row.ConversationID], memberRef(row.ID, row.Name, row.Status))
+	}
+	return found, nil
+}
+
+// view shows one conversation to the acting member.
+func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow) (openapi.Conversation, error) {
+	participants, err := participantsOf(ctx, scope.Queries, scope.Space.ID, []dbgen.Conversation{conversation})
+	if err != nil {
+		return openapi.Conversation{}, err
+	}
+	return conversationView(conversation, own, participants[conversation.ID]), nil
+}
+
+// conversationChanged tells everybody who can see the conversation to load it again: the whole space for
+// a public channel, and for one that was public until this change, its members otherwise.
+func conversationChanged(outbox *tenant.Outbox, conversation dbgen.Conversation, wasPublic bool) {
+	subject := events.ToConversation(conversation.SpaceID, conversation.ID)
+	if conversation.Kind == kindPublic || wasPublic {
+		subject = events.ToSpace(conversation.SpaceID)
+	}
+	outbox.Emit(subject, openapi.ConversationChangedEvent{
+		Type: openapi.ConversationChanged, SpaceId: conversation.SpaceID, ConversationId: conversation.ID,
+	})
+}
+
+// conversationsChanged tells one member that they belong to other conversations than before. It makes
+// their connections listen elsewhere, so it goes out after the other events of the change: who hears
+// those is then the same on every run, whoever is quicker.
+func conversationsChanged(outbox *tenant.Outbox, spaceID, memberID uuid.UUID) {
+	outbox.Emit(events.ToMember(spaceID, memberID), openapi.ConversationsChangedEvent{
+		Type: openapi.ConversationsChanged, SpaceId: spaceID,
+	})
+}
+
+// everyonesConversationsChanged tells all members of a space at once, after all of them were added to a
+// channel: one event instead of one per member.
+func everyonesConversationsChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
+	outbox.Emit(events.ToSpace(spaceID), openapi.ConversationsChangedEvent{
+		Type: openapi.ConversationsChanged, SpaceId: spaceID,
+	})
+}

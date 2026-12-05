@@ -17,6 +17,9 @@ interface ErrorPolicy {
 
 // Ein Code ohne Eintrag lässt `typecheck` scheitern; die Titel stehen unter `errors` in den Textkatalogen.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
+  channel_name_taken: { tone: "warning", retryable: false },
+  conversation_archived: { tone: "warning", retryable: false },
+  default_channel: { tone: "warning", retryable: false },
   forbidden: { tone: "warning", retryable: false },
   internal: { tone: "error", retryable: true },
   invalid_request: { tone: "error", retryable: false },
@@ -24,6 +27,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   invitation_not_for_you: { tone: "warning", retryable: false },
   last_owner: { tone: "warning", retryable: false },
   limit_reached: { tone: "warning", retryable: false },
+  main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },

@@ -15,6 +15,9 @@ import (
 type Code string
 
 const (
+	CodeChannelNameTaken     Code = "channel_name_taken"
+	CodeConversationArchived Code = "conversation_archived"
+	CodeDefaultChannel       Code = "default_channel"
 	CodeForbidden            Code = "forbidden"
 	CodeInternal             Code = "internal"
 	CodeInvalidRequest       Code = "invalid_request"
@@ -22,6 +25,7 @@ const (
 	CodeInvitationNotForYou  Code = "invitation_not_for_you"
 	CodeLastOwner            Code = "last_owner"
 	CodeLimitReached         Code = "limit_reached"
+	CodeMainChannel          Code = "main_channel"
 	CodeMemberDeactivated    Code = "member_deactivated"
 	CodeNameRequired         Code = "name_required"
 	CodeNotFound             Code = "not_found"
@@ -34,8 +38,9 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeForbidden, CodeInternal, CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner,
-	CodeLimitReached, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeForbidden, CodeInternal,
+	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
+	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeSlugTaken, CodeUnauthenticated,
 }
 
@@ -101,6 +106,26 @@ func PreconditionFailed() *Error {
 
 func SlugTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeSlugTaken, Message: "slug is taken"}
+}
+
+func ChannelNameTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeChannelNameTaken, Message: "another channel of the space has this name"}
+}
+
+// DefaultChannel answers what a default channel cannot be: archived, deleted or private.
+func DefaultChannel() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeDefaultChannel, Message: "a default channel stays public and in use"}
+}
+
+// MainChannel answers what the main channel does not allow: nobody leaves it, and it stays the main
+// channel until another one takes its place.
+func MainChannel() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeMainChannel, Message: "everybody belongs to the main channel"}
+}
+
+// ConversationArchived answers a change to an archived channel or to what is said in it.
+func ConversationArchived() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeConversationArchived, Message: "the channel is archived"}
 }
 
 func LastOwner() *Error {

@@ -17,7 +17,10 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
@@ -42,13 +45,16 @@ func TestSignOutClosesTheConnectionsOfThatSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := NewServer(auth.NewStore(database.Pool), urls.New(base), prometheus.NewRegistry())
 	subscriber := testenv.NATS(t)
-	subscription, err := server.Subscribe(subscriber)
+	audience := chat.NewAudience(tenant.New(database.Pool, nil))
+	bus := events.NewListener(subscriber)
+	t.Cleanup(bus.Close)
+	server := NewServer(auth.NewStore(database.Pool), audience, bus, urls.New(base), prometheus.NewRegistry())
+	stop, err := server.Start()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = subscription.Unsubscribe() })
+	t.Cleanup(stop)
 	listener := httptest.NewServer(server)
 	t.Cleanup(listener.Close)
 	t.Cleanup(func() {

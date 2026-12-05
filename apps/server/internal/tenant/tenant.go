@@ -16,7 +16,25 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 )
+
+// Outbox collects the events of a transaction. They go out once the transaction is committed and not at
+// all when it is not: nobody hears of a change that did not happen (AGENTS.md, Mandantentrennung).
+type Outbox struct {
+	batch []events.Event
+}
+
+// Emit notes an event for whoever listens on subject (events.ToConversation and its siblings); payload is
+// one of the event schemas of the API description.
+func (o *Outbox) Emit(subject string, payload any) {
+	o.batch = append(o.batch, events.Event{Subject: subject, Payload: payload})
+}
+
+// Publisher sends what a transaction has collected (events.Publisher).
+type Publisher interface {
+	Publish(ctx context.Context, batch []events.Event)
+}
 
 // Scope is a transaction bound to one space.
 type Scope struct {
@@ -25,7 +43,14 @@ type Scope struct {
 	// Member is who acts. It is the zero value when the system acts (InSpaceAsSystem).
 	Member authz.Member
 	Space  dbgen.Space
+	// Outbox takes the events of the change (Emit).
+	Outbox *Outbox
 	access Access
+}
+
+// Emit notes an event that goes out when the transaction is committed.
+func (s *Scope) Emit(subject string, payload any) {
+	s.Outbox.Emit(subject, payload)
 }
 
 // Lock puts the transaction in a row with everything else that changes members, roles and invitations of
@@ -68,24 +93,32 @@ func (s *Scope) Settings() authz.Settings {
 }
 
 type Tenants struct {
-	pool *pgxpool.Pool
+	pool      *pgxpool.Pool
+	publisher Publisher
 }
 
-func New(pool *pgxpool.Pool) *Tenants {
-	return &Tenants{pool: pool}
+// New returns the way into tenant data. publisher sends the events of committed transactions; a role
+// without a connection to NATS passes nil, and what its transactions emit goes nowhere.
+func New(pool *pgxpool.Pool, publisher Publisher) *Tenants {
+	return &Tenants{pool: pool, publisher: publisher}
 }
 
-func (t *Tenants) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+func (t *Tenants) inTx(ctx context.Context, fn func(tx pgx.Tx, outbox *Outbox) error) error {
 	tx, err := t.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := fn(tx); err != nil {
+	outbox := &Outbox{}
+	if err := fn(tx, outbox); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
+	}
+	if t.publisher != nil && len(outbox.batch) > 0 {
+		// The change is committed; a caller who has gone away in the meantime does not take its events back.
+		t.publisher.Publish(context.WithoutCancel(ctx), outbox.batch)
 	}
 	return nil
 }
@@ -105,14 +138,22 @@ func setSpace(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
 	return nil
 }
 
+// Account is a transaction that knows who acts, but no space.
+type Account struct {
+	Tx      pgx.Tx
+	Queries *dbgen.Queries
+	// Outbox takes the events of the change.
+	Outbox *Outbox
+}
+
 // AsAccount runs fn in a transaction that knows who acts, but no space: for what an account sees across
 // spaces (its memberships, invitations addressed to it) and for the steps that lead into a space (Enter).
-func (t *Tenants) AsAccount(ctx context.Context, accountID uuid.UUID, fn func(tx pgx.Tx, queries *dbgen.Queries) error) error {
-	return t.inTx(ctx, func(tx pgx.Tx) error {
+func (t *Tenants) AsAccount(ctx context.Context, accountID uuid.UUID, fn func(work *Account) error) error {
+	return t.inTx(ctx, func(tx pgx.Tx, outbox *Outbox) error {
 		if err := setAccount(ctx, tx, accountID); err != nil {
 			return err
 		}
-		return fn(tx, dbgen.New(tx))
+		return fn(&Account{Tx: tx, Queries: dbgen.New(tx), Outbox: outbox})
 	})
 }
 
@@ -151,7 +192,7 @@ func admits(space dbgen.Space, member authz.Member, access Access) bool {
 // active member. Whoever is not gets the same answer as for a space that does not exist: nothing reveals
 // that the space is there. This is the central check for access to a space (docs/spezifikation.md 5.3).
 func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, access Access, fn func(scope *Scope) error) error {
-	return t.inTx(ctx, func(tx pgx.Tx) error {
+	return t.inTx(ctx, func(tx pgx.Tx, outbox *Outbox) error {
 		if err := setAccount(ctx, tx, accountID); err != nil {
 			return err
 		}
@@ -177,7 +218,7 @@ func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, acc
 		if !admits(space, member, access) {
 			return apierror.NotFound()
 		}
-		return fn(&Scope{Tx: tx, Queries: queries, Member: member, Space: space, access: access})
+		return fn(&Scope{Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, access: access})
 	})
 }
 
@@ -187,7 +228,7 @@ var ErrSpaceGone = errors.New("tenant: space does not exist")
 // InSpaceAsSystem runs fn bound to the space without a member: for jobs, which act on behalf of the system.
 // A deleted space is included; the job decides what that means for it.
 func (t *Tenants) InSpaceAsSystem(ctx context.Context, spaceID uuid.UUID, fn func(scope *Scope) error) error {
-	return t.inTx(ctx, func(tx pgx.Tx) error {
+	return t.inTx(ctx, func(tx pgx.Tx, outbox *Outbox) error {
 		if err := setSpace(ctx, tx, spaceID); err != nil {
 			return err
 		}
@@ -199,7 +240,7 @@ func (t *Tenants) InSpaceAsSystem(ctx context.Context, spaceID uuid.UUID, fn fun
 		if err != nil {
 			return fmt.Errorf("load space: %w", err)
 		}
-		return fn(&Scope{Tx: tx, Queries: queries, Space: space, access: IncludingDeleted})
+		return fn(&Scope{Tx: tx, Queries: queries, Space: space, Outbox: outbox, access: IncludingDeleted})
 	})
 }
 
@@ -207,7 +248,7 @@ func (t *Tenants) InSpaceAsSystem(ctx context.Context, spaceID uuid.UUID, fn fun
 // is for the few questions across spaces that the schema answers through functions of their own, and for
 // looking at an invitation whose token somebody presents before signing in (PresentInvitationToken).
 func (t *Tenants) Unbound(ctx context.Context, fn func(tx pgx.Tx, queries *dbgen.Queries) error) error {
-	return t.inTx(ctx, func(tx pgx.Tx) error {
+	return t.inTx(ctx, func(tx pgx.Tx, _ *Outbox) error {
 		return fn(tx, dbgen.New(tx))
 	})
 }

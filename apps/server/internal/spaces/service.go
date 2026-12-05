@@ -18,8 +18,10 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -49,11 +51,36 @@ type Service struct {
 	jobs    Jobs
 	box     *secret.Box
 	public  *urls.Public
-	now     func() time.Time
+	// channels follow who comes and goes: the main channel of a new space, the default channels of a new
+	// member, and out of all of them for whoever leaves.
+	channels *chat.Service
+	now      func() time.Time
 }
 
-func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public) *Service {
-	return &Service{tenants: tenants, jobs: jobs, box: box, public: public, now: time.Now}
+func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public, channels *chat.Service) *Service {
+	return &Service{tenants: tenants, jobs: jobs, box: box, public: public, channels: channels, now: time.Now}
+}
+
+// What the browsers of the people concerned hear about a change (docs/spezifikation.md 5.8). The events
+// carry no content: whoever receives one loads again what it shows.
+
+// spaceChanged tells the members of a space that its name, icon, settings or deletion have changed.
+func spaceChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
+	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.SpaceChanged, SpaceId: spaceID})
+}
+
+// membersChanged tells the members of a space that somebody came or went, or changed role, status or name.
+func membersChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
+	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.MembersChanged, SpaceId: spaceID})
+}
+
+// membershipsChanged tells an account that it is in other spaces than before, or in another role. A
+// member whose account is gone has nobody to tell.
+func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
+	if accountID == nil {
+		return
+	}
+	outbox.Emit(events.ToAccount(*accountID), openapi.MembershipsChangedEvent{Type: openapi.MembershipsChanged})
 }
 
 // Actor is who asks for something.

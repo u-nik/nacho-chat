@@ -14,7 +14,7 @@ func member(role authz.Role) authz.Member {
 
 // The table of docs/spezifikation.md 3.3, row by row.
 func TestActionsOnTheSpace(t *testing.T) {
-	open := authz.Settings{MembersMayInvite: true}
+	open := authz.Settings{MembersMayInvite: true, MembersMayCreateChannels: true}
 	closed := authz.Settings{}
 	cases := []struct {
 		name                 string
@@ -26,6 +26,11 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"delete the space", authz.DeleteSpace, open, true, false, false},
 		{"invite, members may", authz.Invite, open, true, true, true},
 		{"invite, members may not", authz.Invite, closed, true, true, false},
+		{"create a channel, members may", authz.CreateChannel, open, true, true, true},
+		{"create a channel, members may not", authz.CreateChannel, closed, true, true, false},
+		{"create a channel, members may only invite", authz.CreateChannel, authz.Settings{MembersMayInvite: true}, true, true, false},
+		{"invite, members may only create channels", authz.Invite, authz.Settings{MembersMayCreateChannels: true}, true, true, false},
+		{"manage channels", authz.ManageChannels, open, true, true, false},
 		{"an action nobody defined", authz.Action(999), open, false, false, false},
 	}
 	for _, tc := range cases {
@@ -146,6 +151,62 @@ func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
 		}
 		if !actor.SeesEmail(actor.ID) {
 			t.Errorf("%s does not see their own address", role)
+		}
+	}
+}
+
+// docs/spezifikation.md 3.5: who created a channel renames it and closes it off, next to who manages
+// the space.
+func TestChannelsAreRenamedByTheirCreatorAndByManagers(t *testing.T) {
+	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {
+		actor := member(role)
+		other := uuid.New()
+		if got := actor.CanRenameChannel(&other); got != manages {
+			t.Errorf("%q renames a channel of somebody else: allowed = %t, want %t", role, got, manages)
+		}
+		if got := actor.CanRenameChannel(nil); got != manages {
+			t.Errorf("%q renames a channel nobody created: allowed = %t, want %t", role, got, manages)
+		}
+		if got, want := actor.CanRenameChannel(&actor.ID), role != "guest"; got != want {
+			t.Errorf("%q renames a channel of their own: allowed = %t, want %t", role, got, want)
+		}
+	}
+}
+
+func TestMembersOfAChannelAddOthersAndManagersAddToPublicChannels(t *testing.T) {
+	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {
+		actor := member(role)
+		for _, tc := range []struct {
+			name              string
+			inChannel, public bool
+			want              bool
+		}{
+			{"member of a public channel", true, true, true},
+			{"member of a private channel", true, false, true},
+			{"outside a public channel", false, true, manages},
+			// Managing the space opens no private channel.
+			{"outside a private channel", false, false, false},
+		} {
+			if got := actor.CanAddToChannel(tc.inChannel, tc.public); got != tc.want {
+				t.Errorf("%q, %s: allowed = %t, want %t", role, tc.name, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestMessagesAreEditedByTheirAuthorAndDeletedByManagersToo(t *testing.T) {
+	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {
+		actor := member(role)
+		other := uuid.New()
+		if !actor.CanEditMessage(actor.ID) || !actor.CanDeleteMessage(actor.ID) {
+			t.Errorf("%q may not edit or delete a message of their own", role)
+		}
+		// Nobody puts words into the mouth of somebody else.
+		if actor.CanEditMessage(other) {
+			t.Errorf("%q may edit a message of somebody else", role)
+		}
+		if got := actor.CanDeleteMessage(other); got != manages {
+			t.Errorf("%q deletes a message of somebody else: allowed = %t, want %t", role, got, manages)
 		}
 	}
 }

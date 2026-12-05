@@ -29,13 +29,24 @@ const (
 	InvitationCreated = "invitation.created"
 	InvitationRenewed = "invitation.renewed"
 	InvitationRevoked = "invitation.revoked"
+	ChannelCreated    = "channel.created"
+	ChannelUpdated    = "channel.updated"
+	ChannelDeleted    = "channel.deleted"
+	// A member was added to a channel or taken out of it by somebody else; joining and leaving on one's own
+	// leaves no entry.
+	ChannelMemberAdded   = "channel.member_added"
+	ChannelMemberRemoved = "channel.member_removed"
+	// A message was deleted by somebody other than its author.
+	MessageDeleted = "message.deleted"
 )
 
 // Kinds of objects an entry can point at.
 const (
-	TargetSpace      = "space"
-	TargetMember     = "member"
-	TargetInvitation = "invitation"
+	TargetSpace        = "space"
+	TargetMember       = "member"
+	TargetInvitation   = "invitation"
+	TargetConversation = "conversation"
+	TargetMessage      = "message"
 )
 
 type Event struct {

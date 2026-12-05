@@ -42,6 +42,9 @@ export const en: Messages = {
     closed: "No connection. Nacho keeps trying.",
   },
   errors: {
+    channel_name_taken: "There is already a channel with this name.",
+    conversation_archived: "This channel is archived. Nothing changes here any more.",
+    default_channel: "This is not possible while the channel is a default channel.",
     forbidden: "You do not have permission to do this.",
     internal: "Something went wrong on the server.",
     invalid_request: "Your input was not accepted.",
@@ -49,6 +52,7 @@ export const en: Messages = {
     invitation_not_for_you: "This invitation is for a different email address.",
     last_owner: "A space needs at least one owner. Appoint another one first.",
     limit_reached: "A limit has been reached. Please try again later.",
+    main_channel: "Everyone belongs to the main channel. It cannot be left.",
     member_deactivated: "Your membership in this space is deactivated.",
     name_required: "Please enter your name first.",
     not_found: "This does not exist, or not any more.",

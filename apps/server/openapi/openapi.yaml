@@ -47,6 +47,11 @@ x-limits:
   emailInvitationDays: 7
   pageSizeDefault: 50
   pageSizeMax: 100
+  channelNameLength: 80
+  channelTopicLength: 250
+  channelDescriptionLength: 1000
+  directConversationMembers: 8
+  messageLength: 10000
 security:
   - session: []
 tags:
@@ -56,6 +61,8 @@ tags:
   - name: spaces
   - name: members
   - name: invitations
+  - name: conversations
+  - name: messages
 paths:
   /api/version:
     get:
@@ -590,6 +597,517 @@ paths:
           $ref: "#/components/responses/AcceptanceCreated"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/bootstrap:
+    get:
+      operationId: getBootstrap
+      tags: [system]
+      summary: Alles, was der Web-Client beim Start braucht
+      description: |
+        Account, die erste Seite der eigenen Spaces, das Ungelesene je Space und, mit `spaceId`, die erste
+        Seite der Konversationen dieses Space: ein Aufruf statt vier. Jeder Teil hat dieselbe Form wie die
+        Antwort seiner eigenen Route; wessen `nextCursor` gesetzt ist, den liest der Client dort weiter.
+        Ist der Account in dem genannten Space kein aktives Mitglied, fehlt `conversations`.
+      x-error-codes: [unauthenticated, invalid_request, internal]
+      parameters:
+        - name: spaceId
+          in: query
+          description: Der Space, den der Client gerade zeigt.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Der Stand zum Start
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bootstrap"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/unread:
+    get:
+      operationId: getUnread
+      tags: [system]
+      summary: Ungelesenes je Space
+      description: |
+        Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
+        Konversationen dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher.
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Die Zähler
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCounts"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listConversations
+      tags: [conversations]
+      summary: Die eigenen Konversationen in einem Space
+      description: |
+        Channels, denen das Mitglied angehört, und seine Direktnachrichten, jeweils mit Lesestand. Die
+        Reihenfolge ist die der IDs; der Client sortiert für die Anzeige selbst.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Konversationen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/channels:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listChannels
+      tags: [conversations]
+      summary: Öffentliche Channels zum Stöbern
+      description: |
+        Alle öffentlichen Channels des Space nach Namen, auch archivierte und solche, denen das Mitglied
+        nicht angehört (`membership` ist dann `null`). `query` schränkt auf Namen ein, die den Text enthalten.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: query
+          in: query
+          description: Teil des Namens.
+          schema:
+            type: string
+            maxLength: 80
+      responses:
+        "200":
+          description: Eine Seite der Channels
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createChannel
+      tags: [conversations]
+      summary: Channel anlegen
+      description: |
+        Owner und Admins legen Channels an, Mitglieder, wenn der Space es erlaubt
+        (`settings.membersMayCreateChannels`). Wer anlegt, gehört dem Channel an. Namen sind je Space
+        eindeutig (`channel_name_taken`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - channel_name_taken
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelCreate"
+      responses:
+        "201":
+          description: Der angelegte Channel
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/direct-conversations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    post:
+      operationId: openDirectConversation
+      tags: [conversations]
+      summary: Direktnachricht öffnen
+      description: |
+        Liefert die Unterhaltung mit genau diesen Mitgliedern und legt sie an, wenn es sie noch nicht gibt:
+        Zwischen denselben Teilnehmern gibt es je Space genau eine. `memberIds` nennt die anderen, höchstens
+        sieben, alle aktive Mitglieder des Space. Die eigene ID, eine doppelte oder eine, die kein aktives
+        Mitglied des Space meint, ist `invalid_request` am Feld `memberIds`. Eine bestehende Unterhaltung
+        kommt auch dann zurück, wenn inzwischen jemand daraus nicht mehr aktiv ist.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DirectConversationOpen"
+      responses:
+        "200":
+          description: Die Unterhaltung gab es schon.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "201":
+          description: Die angelegte Unterhaltung
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getConversation
+      tags: [conversations]
+      summary: Eine Konversation
+      description: |
+        Sichtbar ist, wem man angehört, und jeder öffentliche Channel. Alles andere ist `not_found`, auch
+        ein privater Channel, den es gibt.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Die Konversation
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateConversation
+      tags: [conversations]
+      summary: Channel ändern
+      description: |
+        Thema und Beschreibung setzt jedes Mitglied des Channels. Umbenennen und in einen privaten Channel
+        umwandeln dürfen Owner, Admins und wer den Channel angelegt hat; archivieren, wiederherstellen und
+        als Standard- oder Haupt-Channel festlegen nur Owner und Admins. Wer ein Feld mitschickt, braucht
+        das Recht dazu, auch wenn der Wert gleich bleibt.
+
+        Ein Standard-Channel lässt sich weder archivieren noch privat machen (`default_channel`), der
+        Haupt-Channel verliert den Rang nur, indem ein anderer ihn bekommt (`main_channel`). `main: true`
+        macht den Channel zum Standard-Channel und fügt alle Mitglieder des Space hinzu;
+        `addExistingMembers` tut das beim Festlegen als Standard-Channel. Ein archivierter Channel nimmt
+        außer der Wiederherstellung keine Änderung an (`conversation_archived`). Direktnachrichten lassen
+        sich nicht ändern (`forbidden`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - channel_name_taken
+        - default_channel
+        - main_channel
+        - conversation_archived
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationUpdate"
+      responses:
+        "200":
+          description: Der geänderte Channel
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteConversation
+      tags: [conversations]
+      summary: Channel löschen
+      description: |
+        Nur Owner und Admins. Der Channel ist sofort für alle weg, seine Nachrichten entfernt ein Job. Ein
+        Standard-Channel lässt sich nicht löschen (`default_channel`), eine Direktnachricht nie (`forbidden`).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, default_channel, internal]
+      responses:
+        "204":
+          description: Der Channel ist gelöscht.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/members:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listConversationMembers
+      tags: [conversations]
+      summary: Mitglieder einer Konversation
+      description: Nach Namen sortiert. Sichtbar wie die Konversation selbst.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Mitglieder
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMemberList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MemberId"
+    put:
+      operationId: putConversationMember
+      tags: [conversations]
+      summary: Channel beitreten oder jemanden hinzufügen
+      description: |
+        Mit der eigenen Mitglieds-ID tritt man einem öffentlichen Channel bei. Andere fügt hinzu, wer dem
+        Channel angehört, bei öffentlichen Channels auch Owner und Admins. Hinzugefügt werden nur aktive
+        Mitglieder des Space (`not_found` sonst). Ein archivierter Channel nimmt niemanden auf
+        (`conversation_archived`), eine Direktnachricht behält ihre Teilnehmer (`forbidden`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - internal
+      responses:
+        "200":
+          description: Das Mitglied gehörte dem Channel schon an.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMember"
+        "201":
+          description: Das Mitglied gehört dem Channel jetzt an.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMember"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteConversationMember
+      tags: [conversations]
+      summary: Channel verlassen oder jemanden entfernen
+      description: |
+        Mit der eigenen Mitglieds-ID verlässt man den Channel; andere entfernen Owner und Admins. Den
+        Haupt-Channel verlässt niemand (`main_channel`), eine Direktnachricht auch nicht (`forbidden`).
+        Wer dem Channel nicht angehört, ist `not_found`. Verlässt das letzte Mitglied einen privaten
+        Channel, ist er damit gelöscht: Niemand könnte ihn wieder betreten.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, main_channel, internal]
+      responses:
+        "204":
+          description: Das Mitglied gehört dem Channel nicht mehr an.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    put:
+      operationId: putReadState
+      tags: [conversations]
+      summary: Lesestand setzen
+      description: |
+        `lastReadSeq` ist die Sequenznummer der letzten gelesenen Nachricht. Ein kleinerer Wert als bisher
+        markiert die Nachrichten danach wieder als ungelesen. Der Stand gilt für alle Geräte des Mitglieds.
+        Wer der Konversation nicht angehört, hat keinen (`forbidden` bei einem öffentlichen Channel).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReadStateUpdate"
+      responses:
+        "200":
+          description: Der neue Lesestand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadState"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listMessages
+      tags: [messages]
+      summary: Verlauf einer Konversation
+      description: |
+        Ohne `before` und `after` die jüngsten Nachrichten; mit `before` die davor, mit `after` die danach.
+        Die Antwort ist immer aufsteigend nach `seq` sortiert. Die Sequenz ist je Konversation lückenlos und
+        beginnt bei 1: Ob es davor oder danach mehr gibt, liest der Client an `seq` und an `lastSeq` der
+        Konversation ab. Gelöschte Nachrichten erscheinen als Platzhalter ohne Text. Den Verlauf liest nur,
+        wer der Konversation angehört (`forbidden` bei einem öffentlichen Channel).
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - name: before
+          in: query
+          description: Nur Nachrichten mit kleinerer Sequenznummer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: after
+          in: query
+          description: Nur Nachrichten mit größerer Sequenznummer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite des Verlaufs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createMessage
+      tags: [messages]
+      summary: Nachricht senden
+      description: |
+        `clientId` vergibt der Client je Nachricht. Kommt dieselbe ein zweites Mal an, etwa nach einem
+        Netzwerkfehler, antwortet der Server mit der schon gespeicherten (200) und legt keine zweite an.
+        Wer sendet, hat die Konversation bis zu dieser Nachricht gelesen; ein eigenes `read.updated` gibt
+        es dafür nicht, die anderen Geräte lesen es aus `message.created`. Ein archivierter Channel nimmt
+        keine Nachrichten an (`conversation_archived`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageCreate"
+      responses:
+        "200":
+          description: Die Nachricht war schon gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "201":
+          description: Die gespeicherte Nachricht
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getMessage
+      tags: [messages]
+      summary: Eine Nachricht
+      description: Eine gelöschte Nachricht ist `not_found`.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Die Nachricht
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateMessage
+      tags: [messages]
+      summary: Eigene Nachricht bearbeiten
+      description: |
+        Nur wer die Nachricht geschrieben hat. Sie trägt danach `editedAt`. Derselbe Text noch einmal ist
+        keine Bearbeitung: `editedAt` bleibt, und niemand hört davon. In einem archivierten Channel bleibt
+        alles, wie es ist (`conversation_archived`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageUpdate"
+      responses:
+        "200":
+          description: Die geänderte Nachricht
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteMessage
+      tags: [messages]
+      summary: Nachricht löschen
+      description: |
+        Die eigene Nachricht löscht jedes Mitglied, fremde löschen Owner und Admins, beides nur in einer
+        Konversation, der man angehört. Der Text ist sofort weg; im Verlauf bleibt ein Platzhalter, damit
+        die Sequenz lückenlos bleibt. Wer löschen darf, bekommt für eine schon gelöschte Nachricht wieder
+        204. In einem archivierten Channel bleibt alles, wie es ist (`conversation_archived`).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, conversation_archived, internal]
+      responses:
+        "204":
+          description: Die Nachricht ist gelöscht.
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     session:
@@ -613,6 +1131,20 @@ components:
         format: uuid
     InvitationId:
       name: invitationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MessageId:
+      name: messageId
       in: path
       required: true
       schema:
@@ -1069,6 +1601,307 @@ components:
             Was an dem Feld nicht stimmt: `required`, `too_short`, `too_long`, `invalid` (Format oder
             Wertebereich), `reserved` (reservierter Name) oder `not_allowed` (in dieser Kombination nicht
             erlaubt). Clients behandeln einen unbekannten Wert wie `invalid`.
+    MemberRef:
+      type: object
+      description: Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
+      required: [id, name, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Der Name, unter dem das Mitglied im Space auftritt; leer, wenn sein Account gelöscht ist.
+        status:
+          $ref: "#/components/schemas/MemberStatus"
+    ConversationKind:
+      type: string
+      enum: [public, private, dm, group_dm]
+      description: Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+    ConversationMembership:
+      type: object
+      description: Was die Konversation für das anfragende Mitglied ist.
+      required: [joinedAt, lastReadSeq, unreadCount]
+      properties:
+        joinedAt:
+          type: string
+          format: date-time
+        lastReadSeq:
+          type: integer
+          format: int64
+          description: Sequenznummer der letzten gelesenen Nachricht; 0, wenn noch keine gelesen ist.
+        unreadCount:
+          type: integer
+          format: int64
+          description: Nachrichten nach dem Lesestand.
+    Conversation:
+      type: object
+      required:
+        - id
+        - etag
+        - kind
+        - name
+        - topic
+        - description
+        - isDefault
+        - isMain
+        - archivedAt
+        - createdBy
+        - memberCount
+        - participants
+        - lastSeq
+        - membership
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        etag:
+          $ref: "#/components/schemas/ETag"
+        kind:
+          $ref: "#/components/schemas/ConversationKind"
+        name:
+          type: string
+          description: Name des Channels; leer bei Direktnachrichten.
+        topic:
+          type: string
+        description:
+          type: string
+        isDefault:
+          type: boolean
+          description: Standard-Channel, dem neue Mitglieder des Space von selbst beitreten.
+        isMain:
+          type: boolean
+          description: Der Haupt-Channel des Space, dem alle angehören.
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+          description: Mitglieds-ID; leer beim Haupt-Channel eines Space, der älter ist als die Channels.
+        memberCount:
+          type: integer
+        participants:
+          type: array
+          description: Die Teilnehmer einer Direktnachricht, höchstens acht; leer bei Channels.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        lastSeq:
+          type: integer
+          format: int64
+          description: Sequenznummer der jüngsten Nachricht; 0 ohne Nachrichten.
+        membership:
+          allOf:
+            - $ref: "#/components/schemas/ConversationMembership"
+          nullable: true
+          description: "`null`, wenn das anfragende Mitglied dem öffentlichen Channel nicht angehört."
+        createdAt:
+          type: string
+          format: date-time
+    ConversationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Conversation"
+        nextCursor:
+          type: string
+          nullable: true
+    ChannelCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Kleinbuchstaben, Ziffern und Bindestrich; je Space eindeutig.
+        private:
+          type: boolean
+          default: false
+        topic:
+          type: string
+          maxLength: 250
+        description:
+          type: string
+          maxLength: 1000
+    ConversationUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        topic:
+          type: string
+          maxLength: 250
+        description:
+          type: string
+          maxLength: 1000
+        private:
+          type: boolean
+          description: Nur `true`; ein privater Channel wird nie öffentlich.
+        archived:
+          type: boolean
+        default:
+          type: boolean
+          description: Standard-Channel ja oder nein.
+        main:
+          type: boolean
+          description: Nur `true`; der bisherige Haupt-Channel bleibt Standard-Channel.
+        addExistingMembers:
+          type: boolean
+          description: "Nur zusammen mit `default: true`; fügt alle Mitglieder des Space hinzu."
+    DirectConversationOpen:
+      type: object
+      required: [memberIds]
+      properties:
+        memberIds:
+          type: array
+          minItems: 1
+          maxItems: 7
+          items:
+            type: string
+            format: uuid
+    ConversationMember:
+      type: object
+      required: [member, joinedAt]
+      properties:
+        member:
+          $ref: "#/components/schemas/MemberRef"
+        joinedAt:
+          type: string
+          format: date-time
+    ConversationMemberList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationMember"
+        nextCursor:
+          type: string
+          nullable: true
+    ReadStateUpdate:
+      type: object
+      required: [lastReadSeq]
+      properties:
+        lastReadSeq:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Höchstens `lastSeq` der Konversation.
+    ReadState:
+      type: object
+      required: [lastReadSeq, unreadCount]
+      properties:
+        lastReadSeq:
+          type: integer
+          format: int64
+        unreadCount:
+          type: integer
+          format: int64
+    Message:
+      type: object
+      required: [id, conversationId, seq, clientId, author, body, editedAt, deletedAt, createdAt, permalink]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        seq:
+          type: integer
+          format: int64
+          description: Platz in der Konversation, lückenlos ab 1.
+        clientId:
+          type: string
+          format: uuid
+          description: Die Kennung, die der sendende Client vergeben hat.
+        author:
+          $ref: "#/components/schemas/MemberRef"
+        body:
+          type: string
+          description: Markdown; leer bei einer gelöschten Nachricht.
+        editedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        permalink:
+          type: string
+          description: Adresse der Nachricht im Web-Client, zum Kopieren.
+    MessageList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+    MessageCreate:
+      type: object
+      required: [clientId, body]
+      properties:
+        clientId:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          maxLength: 10000
+    MessageUpdate:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 10000
+    UnreadCount:
+      type: object
+      required: [spaceId, unreadCount]
+      properties:
+        spaceId:
+          type: string
+          format: uuid
+        unreadCount:
+          type: integer
+          format: int64
+    UnreadCounts:
+      type: object
+      required: [spaces]
+      properties:
+        spaces:
+          type: array
+          description: Ein Eintrag je Space, in dem der Account aktives Mitglied ist.
+          items:
+            $ref: "#/components/schemas/UnreadCount"
+    Bootstrap:
+      type: object
+      required: [account, spaces, unread]
+      properties:
+        account:
+          $ref: "#/components/schemas/Account"
+        spaces:
+          $ref: "#/components/schemas/SpaceList"
+        unread:
+          $ref: "#/components/schemas/UnreadCounts"
+        conversations:
+          $ref: "#/components/schemas/ConversationList"
     HelloEvent:
       type: object
       description: Erste Nachricht jeder WebSocket-Verbindung.
@@ -1080,3 +1913,106 @@ components:
         build:
           type: string
           description: Build des `realtime`-Pods; wie `Version.build`.
+    ResyncEvent:
+      type: object
+      description: |
+        Dem `realtime`-Pod können Events entgangen sein, etwa nach einer Unterbrechung seiner Verbindung zu
+        NATS. Der Client lädt neu, was er zeigt, wie nach dem Aufbau der Verbindung.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [resync]
+    MessageEvent:
+      type: object
+      description: |
+        Eine Nachricht ist neu (`message.created`), bearbeitet oder gelöscht (`message.updated`; die
+        gelöschte trägt `deletedAt` und keinen Text). Geht an alle Mitglieder der Konversation.
+      required: [type, spaceId, conversationId, message]
+      properties:
+        type:
+          type: string
+          enum: [message.created, message.updated]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        message:
+          $ref: "#/components/schemas/Message"
+    ConversationChangedEvent:
+      type: object
+      description: |
+        Eine Konversation ist neu, geändert oder gelöscht; der Client lädt sie neu. Bei einem öffentlichen
+        Channel geht das Event an alle Mitglieder des Space, sonst an die der Konversation.
+      required: [type, spaceId, conversationId]
+      properties:
+        type:
+          type: string
+          enum: [conversation.changed]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+    ConversationsChangedEvent:
+      type: object
+      description: |
+        Dem Mitglied gehören andere Konversationen an als bisher (beigetreten, hinzugefügt, entfernt, neue
+        Direktnachricht); der Client lädt seine Liste neu. Geht an dieses Mitglied auf allen Geräten;
+        treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den ganzen Space. Es
+        ist das letzte Event einer Änderung: Die Verbindung hört die neuen Konversationen, bevor der Client
+        davon erfährt.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [conversations.changed]
+        spaceId:
+          type: string
+          format: uuid
+    ReadStateEvent:
+      type: object
+      description: |
+        Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an
+        dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines.
+      required: [type, spaceId, conversationId, lastReadSeq]
+      properties:
+        type:
+          type: string
+          enum: [read.updated]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        lastReadSeq:
+          type: integer
+          format: int64
+    SpaceChangedEvent:
+      type: object
+      description: |
+        Am Space hat sich etwas geändert: Name, Icon, Einstellungen, Löschung oder Wiederherstellung
+        (`space.changed`) oder seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`).
+        Der Client lädt neu, was er davon zeigt. Geht an alle Mitglieder des Space.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [space.changed, members.changed]
+        spaceId:
+          type: string
+          format: uuid
+    MembershipsChangedEvent:
+      type: object
+      description: |
+        Der Account ist in anderen Spaces Mitglied als bisher, oder seine Rolle in einem hat sich geändert;
+        der Client lädt seine Spaces neu. Geht nur an diesen Account.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [memberships.changed]

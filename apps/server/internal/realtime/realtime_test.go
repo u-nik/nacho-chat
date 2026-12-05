@@ -68,9 +68,89 @@ func (f *fakeSessions) end(sessionID uuid.UUID) {
 	f.ended[sessionID] = true
 }
 
+// fakeAudience says what each account listens to.
+type fakeAudience struct {
+	mu       sync.Mutex
+	subjects map[uuid.UUID][]string
+	fail     error
+}
+
+func (f *fakeAudience) Subjects(_ context.Context, accountID uuid.UUID) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil {
+		return nil, f.fail
+	}
+	return append([]string(nil), f.subjects[accountID]...), nil
+}
+
+func (f *fakeAudience) set(accountID uuid.UUID, subjects ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.subjects[accountID] = subjects
+}
+
+// fakeBus stands in for NATS: whoever listens to a subject gets what is published on it.
+type fakeBus struct {
+	mu       sync.Mutex
+	handlers map[string]func(subject string, payload []byte)
+	// listened counts how often the pod started listening to a subject.
+	listened map[string]int
+	// failing names subjects the bus refuses to listen to.
+	failing map[string]bool
+	// synced counts how often the pod waited for the bus to know what it listens to.
+	synced   int
+	syncFail error
+}
+
+func (b *fakeBus) Listen(subject string, handle func(subject string, payload []byte)) (func(), error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.failing[subject] {
+		return nil, errors.New("bus refuses the subject")
+	}
+	b.handlers[subject] = handle
+	b.listened[subject]++
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		delete(b.handlers, subject)
+	}, nil
+}
+
+func (b *fakeBus) Sync(context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.synced++
+	return b.syncFail
+}
+
+func (b *fakeBus) publish(subject string, payload string) {
+	b.mu.Lock()
+	handle := b.handlers[subject]
+	b.mu.Unlock()
+	if handle != nil {
+		handle(subject, []byte(payload))
+	}
+}
+
+func (b *fakeBus) syncs() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.synced
+}
+
+func (b *fakeBus) listening(subject string) (now bool, times int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.handlers[subject] != nil, b.listened[subject]
+}
+
 type harness struct {
 	server   *Server
 	sessions *fakeSessions
+	audience *fakeAudience
+	bus      *fakeBus
 	identity auth.Identity
 	url      string
 }
@@ -83,7 +163,9 @@ func newHarness(t *testing.T, configure func(*Server)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := NewServer(sessions, urls.New(base), prometheus.NewRegistry())
+	audience := &fakeAudience{subjects: map[uuid.UUID][]string{}}
+	bus := &fakeBus{handlers: map[string]func(string, []byte){}, listened: map[string]int{}, failing: map[string]bool{}}
+	server := NewServer(sessions, audience, bus, urls.New(base), prometheus.NewRegistry())
 	if configure != nil {
 		configure(server)
 	}
@@ -94,7 +176,10 @@ func newHarness(t *testing.T, configure func(*Server)) *harness {
 		defer cancel()
 		server.Shutdown(ctx)
 	})
-	return &harness{server: server, sessions: sessions, identity: identity, url: "ws" + strings.TrimPrefix(listener.URL, "http")}
+	return &harness{
+		server: server, sessions: sessions, audience: audience, bus: bus, identity: identity,
+		url: "ws" + strings.TrimPrefix(listener.URL, "http"),
+	}
 }
 
 func (h *harness) dial(t *testing.T, fromOrigin, token string) (*websocket.Conn, *http.Response, error) {

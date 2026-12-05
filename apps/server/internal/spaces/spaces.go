@@ -13,6 +13,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
@@ -42,8 +43,8 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 	if strings.ContainsRune(position.Name, 0) {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.AsAccount(ctx, actor.AccountID, func(_ pgx.Tx, queries *dbgen.Queries) error {
-		rows, err := queries.ListSpacesOfAccount(ctx, dbgen.ListSpacesOfAccountParams{
+	err = s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		rows, err := work.Queries.ListSpacesOfAccount(ctx, dbgen.ListSpacesOfAccountParams{
 			AccountID:    &actor.AccountID,
 			AfterDeleted: position.Deleted,
 			AfterName:    position.Name,
@@ -91,7 +92,8 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 	}
 
 	var view openapi.Space
-	err = s.tenants.AsAccount(ctx, actor.AccountID, func(tx pgx.Tx, queries *dbgen.Queries) error {
+	err = s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		tx, queries := work.Tx, work.Queries
 		// The lock puts everything in a row that changes how many spaces the account has, so two requests
 		// that arrive together cannot both slip under a limit.
 		account, err := lockAccount(ctx, queries, actor.AccountID)
@@ -138,6 +140,15 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 		if err != nil {
 			return fmt.Errorf("create first owner: %w", err)
 		}
+		// The first channel is named in the language of whoever creates the space.
+		language, err := languageOf(ctx, queries, actor)
+		if err != nil {
+			return err
+		}
+		change := chat.Change{Tx: tx, Queries: queries, Outbox: work.Outbox, SpaceID: spaceID}
+		if err := s.channels.SpaceCreated(ctx, change, memberID, language); err != nil {
+			return err
+		}
 		err = audit.Record(ctx, queries, spaceID, audit.Event{
 			Action:     audit.SpaceCreated,
 			Actor:      memberID,
@@ -147,6 +158,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 		if err != nil {
 			return err
 		}
+		membershipsChanged(work.Outbox, &actor.AccountID)
 		view = spaceView(space, memberID, authz.RoleOwner)
 		return nil
 	})
@@ -251,6 +263,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		if err != nil {
 			return err
 		}
+		spaceChanged(scope.Outbox, spaceID)
 		view = spaceView(space, scope.Member.ID, scope.Member.Role)
 		return nil
 	})
@@ -305,6 +318,7 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 		if err := s.notifyOwners(ctx, scope, NoticeSpaceDeleted, uuid.Nil, nil, actor); err != nil {
 			return err
 		}
+		spaceChanged(scope.Outbox, spaceID)
 		deletion, created = deletionView(space)
 		return nil
 	})
@@ -365,6 +379,8 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if err != nil {
 			return err
 		}
+		// Nobody is connected to a deleted space; the other tabs of whoever brings it back hear of it.
+		membershipsChanged(scope.Outbox, &actor.AccountID)
 		return s.notifyOwners(ctx, scope, NoticeSpaceRestored, uuid.Nil, nil, actor)
 	})
 }

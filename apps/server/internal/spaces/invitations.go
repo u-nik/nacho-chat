@@ -13,6 +13,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
@@ -402,7 +403,8 @@ func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token stri
 		return openapi.InvitationPreview{}, apierror.NotFound()
 	}
 	var preview openapi.InvitationPreview
-	err := s.tenants.AsAccount(ctx, actor.AccountID, func(tx pgx.Tx, queries *dbgen.Queries) error {
+	err := s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		tx, queries := work.Tx, work.Queries
 		account, err := queries.GetAccount(ctx, actor.AccountID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apierror.Unauthenticated()
@@ -463,8 +465,9 @@ func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token stri
 // join makes the account a member of the space an invitation leads to. The transaction belongs to the
 // account, holds the lock on it and has entered the space. It reports whether a membership began; somebody
 // who is a member already gets the one they have, and the invitation stays unused.
-func (s *Service) join(ctx context.Context, queries *dbgen.Queries, account dbgen.LockAccountRow, spaceID, invitationID uuid.UUID) (openapi.InvitationAcceptance, bool, error) {
+func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.LockAccountRow, spaceID, invitationID uuid.UUID) (openapi.InvitationAcceptance, bool, error) {
 	var none openapi.InvitationAcceptance
+	queries := work.Queries
 	// Joining waits its turn behind everything else that changes the members of the space, in the same
 	// order as there: account, space, then the invitation. Two people who use the last place of a link at
 	// once take turns, and nobody joins through an invitation that is being revoked.
@@ -560,6 +563,12 @@ func (s *Service) join(ctx context.Context, queries *dbgen.Queries, account dbge
 	if err != nil {
 		return none, false, err
 	}
+	change := chat.Change{Tx: work.Tx, Queries: queries, Outbox: work.Outbox, SpaceID: spaceID}
+	if err := s.channels.MemberJoined(ctx, change, viewer.ID); err != nil {
+		return none, false, err
+	}
+	membersChanged(work.Outbox, spaceID)
+	membershipsChanged(work.Outbox, &account.ID)
 	member, err := loadMember(ctx, queries, viewer, spaceID, viewer.ID)
 	if err != nil {
 		return none, false, err
@@ -586,7 +595,8 @@ func (s *Service) AcceptInvitation(ctx context.Context, actor Actor, token strin
 	}
 	var acceptance openapi.InvitationAcceptance
 	var created bool
-	err := s.tenants.AsAccount(ctx, actor.AccountID, func(tx pgx.Tx, queries *dbgen.Queries) error {
+	err := s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		tx, queries := work.Tx, work.Queries
 		account, err := lockAccount(ctx, queries, actor.AccountID)
 		if err != nil {
 			return err
@@ -606,7 +616,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, actor Actor, token strin
 		if err := tenant.Enter(ctx, tx, found.SpaceID); err != nil {
 			return err
 		}
-		acceptance, created, err = s.join(ctx, queries, account, found.SpaceID, found.ID)
+		acceptance, created, err = s.join(ctx, work, account, found.SpaceID, found.ID)
 		return err
 	})
 	return acceptance, created, err
@@ -629,7 +639,8 @@ func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, curso
 	if err := page.Decode(cursor, &position); err != nil {
 		return list, err
 	}
-	err = s.tenants.AsAccount(ctx, actor.AccountID, func(_ pgx.Tx, queries *dbgen.Queries) error {
+	err = s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		queries := work.Queries
 		account, err := queries.GetAccount(ctx, actor.AccountID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apierror.Unauthenticated()
@@ -672,7 +683,8 @@ func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, curso
 func (s *Service) AcceptAccountInvitation(ctx context.Context, actor Actor, invitationID uuid.UUID) (openapi.InvitationAcceptance, bool, error) {
 	var acceptance openapi.InvitationAcceptance
 	var created bool
-	err := s.tenants.AsAccount(ctx, actor.AccountID, func(tx pgx.Tx, queries *dbgen.Queries) error {
+	err := s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		tx, queries := work.Tx, work.Queries
 		account, err := lockAccount(ctx, queries, actor.AccountID)
 		if err != nil {
 			return err
@@ -687,7 +699,7 @@ func (s *Service) AcceptAccountInvitation(ctx context.Context, actor Actor, invi
 		if err := tenant.Enter(ctx, tx, found.SpaceID); err != nil {
 			return err
 		}
-		acceptance, created, err = s.join(ctx, queries, account, found.SpaceID, found.ID)
+		acceptance, created, err = s.join(ctx, work, account, found.SpaceID, found.ID)
 		return err
 	})
 	return acceptance, created, err
