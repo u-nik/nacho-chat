@@ -310,8 +310,6 @@ func TestWhoWritesInAThreadOrIsMentionedThereFollowsIt(t *testing.T) {
 	}
 }
 
-// The routes below a message find it in its own conversation only: with the address of another
-// conversation one belongs to, a message of a private channel is not there.
 // Following a thread and answering in it both need the conversation and the message it began with: the new
 // row of who follows refers to both, and PostgreSQL locks them for it. Taken in different orders, the two
 // wait for each other until the database ends one of them, and that one fails for no reason of its own.
@@ -346,8 +344,10 @@ func TestFollowingAndAnsweringAtTheSameTimeDoNotWaitForEachOther(t *testing.T) {
 		}()
 		wg.Wait()
 		close(answers)
+		// Every call succeeds: one the database ended would be a 500, and one that was refused would not
+		// have taken the locks this is about.
 		for got := range answers {
-			if got.status >= http.StatusInternalServerError {
+			if got.status < http.StatusOK || got.status >= http.StatusMultipleChoices {
 				t.Fatalf("round %d: status %d, body %q", round, got.status, got.body)
 			}
 		}
@@ -357,6 +357,8 @@ func TestFollowingAndAnsweringAtTheSameTimeDoNotWaitForEachOther(t *testing.T) {
 	}
 }
 
+// The routes below a message find it in its own conversation only: with the address of another
+// conversation one belongs to, a message of a private channel is not there.
 func TestThreadsAndReactionsOfAMessageAreOnlyUnderItsConversation(t *testing.T) {
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
