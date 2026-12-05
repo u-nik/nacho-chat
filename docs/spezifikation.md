@@ -16,6 +16,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Lesestand als Sequenznummer; gelöschte Nachrichten zählen weiter mit (3.13).
 - Sperren und Sicht über Spaces hinweg für Konversationen (5.5), Tabellen (5.6), neue Fehlercodes und der Aufruf zum Start (5.7), der Job `conversation_purge` (5.9).
 - Echtzeit: die Events von M2 und wer sie hört, das Subject `acct.<account>`, Reihenfolge, Verlust und `resync`, Clients im Rückstand, gestaffeltes Trennen (5.8).
+- Autoskalierung für `api` und `realtime` im Chart, abschaltbar; `worker` folgt mit M4 (7.1).
 
 **v0.7** (Umsetzung von M1). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -912,7 +913,12 @@ Rust gewinnt dort, wo Speicher und Latenzspitzen des Verbindungsdienstes die Kos
 Alles läuft im Namespace `nacho`.
 
 - Anwendung: Deployments `api`, `realtime`, `worker`. Der Web-Client steckt als statische Dateien im selben Image und wird von `api` ausgeliefert.
-- Autoskalierung: `api` nach CPU, `realtime` nach Verbindungszahl, `worker` nach Rückstand der Jobs.
+- Autoskalierung: `api` nach CPU, `realtime` nach Verbindungszahl, `worker` nach Rückstand der Jobs. Seit M2 im Chart für `api` und `realtime`, je Rolle einzuschalten (`autoscaling`) und lokal aus (Vorschlag):
+  - `api` skaliert nach der Auslastung der angeforderten CPU.
+  - `realtime` skaliert nach CPU und, wenn der Cluster die Metrik `nacho_realtime_connections` je Pod anbietet, nach der Zahl offener Verbindungen je Pod. Dafür braucht es einen Adapter für eigene Metriken (etwa prometheus-adapter); er gehört zum Observability-Stack des Clusters, nicht zum Chart. Ohne ihn bleibt es bei CPU.
+  - `realtime` wird langsam kleiner: frühestens nach zehn ruhigen Minuten und einen Pod je zwei Minuten, weil jeder Pod, der geht, seine Clients umziehen lässt (5.8).
+  - Mit Autoskalierung steht im Deployment keine Zahl von Pods mehr, damit ein Rollout sie nicht zurücksetzt.
+  - `worker` skaliert noch nicht von selbst: Es gibt bis M3 keinen Job, der Last macht. Das kommt mit der Dateiprüfung (M4), zusammen mit einer Metrik für den Rückstand.
 - PodDisruptionBudgets, NetworkPolicies und Verteilung über Knoten für alle Rollen.
 - Datenspeicher, alle im Cluster: PostgreSQL (Datenbanken `nacho` und `keycloak`), Objektspeicher für Dateien, getrennter Objektspeicher für Sicherungen.
 - NATS mit drei Knoten, ohne Volumes.
@@ -921,7 +927,7 @@ Alles läuft im Namespace `nacho`.
 - Der interne Port von `api` (9090) ist als zweiter Port des Service im Cluster erreichbar, damit Keycloak beendete Sitzungen melden kann (5.3). Der Ingress leitet nur den öffentlichen Port weiter.
 - Hostnamen: `app.nacho.example` (Anwendung), `auth.nacho.example` (Keycloak), `files.nacho.example` (Objektspeicher für Uploads und Downloads). Die echte Domain ist offen (10).
 
-Vorausgesetzt und nicht Teil des Charts: Ingress-Controller, cert-manager, External Secrets mit OpenBao, ArgoCD, Observability-Stack, die Operatoren für PostgreSQL.
+Vorausgesetzt und nicht Teil des Charts: Ingress-Controller, cert-manager, External Secrets mit OpenBao, ArgoCD, Observability-Stack, die Operatoren für PostgreSQL, für die Autoskalierung der metrics-server.
 
 Secrets, die der Chart erwartet und nicht selbst anlegt, außer lokal mit festen Entwicklungswerten: die Zugänge zu PostgreSQL, der Client und der Admin von Keycloak, die Schlüssel für Sessions, der Zugang zum SMTP-Server, seit M1 der Schlüssel des Captchas und, wenn eingeschaltet, die Client-Secrets von Google und Microsoft. Die Namen stehen unter `secrets` in `.infra/values.yaml`.
 
