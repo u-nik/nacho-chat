@@ -596,16 +596,42 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
-  // Solange die Liste unterwegs ist, geht der Command nicht hinaus: Wer schneller tippt, als sie lädt, setzte sonst ein Thema mit einer Kennung darin.
+  // Abgeschickt, bevor die Liste da ist: Der Command wartet auf sie und gilt so lange als unterwegs. Wer schneller tippt, als sie lädt, setzte sonst ein Thema mit einer Kennung darin.
   await expect.poll(() => lists.waiting()).toBeGreaterThan(0);
-  await expect(send).toBeDisabled();
-  await input.press("Enter");
-  await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
-  await lists.release();
   await expect(send).toBeEnabled();
   await input.press("Enter");
+  await expect(send).toBeDisabled();
+  await expect(input).toHaveAttribute("readonly", "");
+  await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
+  await lists.release();
   await expect(bensPage.getByTestId("conversation-topic")).toHaveText(`Danke @${ben.name}`);
   await expect(input).toHaveValue("");
+  await expect(input).toBeEditable();
+});
+
+test("bleibt die Liste der Commands aus, geht ein Command trotzdem hinaus", async ({ page, guard }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+
+  // Der erste Abruf scheitert: Länger wartet der Command nicht. Was seine Argumente bedeuten, entscheidet dann der Server.
+  guard.allowStatus(500, COMMAND_LIST_PATH);
+  let asked = 0;
+  await page.route(
+    (url) => COMMAND_LIST_PATH.test(url.pathname),
+    async (route) => {
+      asked += 1;
+      await route.fulfill(apiError(500, "internal"));
+    },
+  );
+  await input.fill("/shrug egal");
+  await input.press("Enter");
+  await expect(bodyAt(page, 1)).toContainText("egal");
+  await expect(bodyAt(page, 1)).toContainText("ツ");
+  await expect(input).toHaveValue("");
+  expect(asked).toBeGreaterThan(0);
 });
 
 test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine zweite Nachricht an", async ({
