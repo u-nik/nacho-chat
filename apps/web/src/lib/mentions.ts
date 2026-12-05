@@ -60,8 +60,18 @@ function standsAt(text: string, index: number, word: string): boolean {
   return text.startsWith(word, index) && !isWord(text[index - 1]) && !isWord(text[index + word.length]);
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
+// Vor einem Zaun darf stehen, was seine Zeile zum Teil einer Liste oder eines Zitats macht. Wie weit er eingerückt ist, zählt nicht: Was dahinter steht, ist so oder so Code.
+const FENCE = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]?)*[ \t]*(`{3,}|~{3,})(.*)$/u;
 const BLANK_LINE = /^[ \t]*(?:\n|$)/u;
+
+// Ob vor der Stelle eine ungerade Zahl von Rückstrichen steht: Dann ist das Zeichen dort maskiert und nur ein Zeichen.
+function escaped(text: string, index: number): boolean {
+  let slashes = 0;
+  while (text[index - 1 - slashes] === "\\") {
+    slashes += 1;
+  }
+  return slashes % 2 === 1;
+}
 
 // Wo die nächste Folge aus genau `length` Backticks steht; -1, wenn der Absatz vorher endet.
 function closingTicks(text: string, from: number, to: number, length: number): number {
@@ -87,13 +97,14 @@ function closingTicks(text: string, from: number, to: number, length: number): n
   return -1;
 }
 
-// Wo im Text Code steht, von vorn nach hinten: zwischen Zäunen aus mindestens drei Backticks oder Tilden am Zeilenanfang (ein offener Zaun reicht bis zum Ende) und zwischen zwei gleich langen Folgen von Backticks in einem Absatz. Eingerückter Code zählt nicht dazu: Ob eine Einrückung Code ist, hängt an der Liste darüber.
+// Wo im Text Code steht, von vorn nach hinten: zwischen Zäunen aus mindestens drei Backticks oder Tilden am Anfang einer Zeile, auch der eines Listenpunkts oder Zitats (ein offener Zaun reicht bis zum Ende), und zwischen zwei gleich langen Folgen von Backticks in einem Absatz. Code, den nur seine Einrückung dazu macht, zählt nicht dazu: Ob eine Einrückung Code ist, hängt an der Liste darüber.
 export function codeRanges(text: string): [start: number, end: number][] {
   const ranges: [number, number][] = [];
   const inline = (from: number, to: number) => {
     let index = from;
     while (index < to) {
-      if (text[index] !== "`") {
+      // Ein maskierter Backtick beginnt keinen Code; beenden kann er ihn, denn in Code gilt kein Rückstrich.
+      if (text[index] !== "`" || escaped(text, index)) {
         index += 1;
         continue;
       }
@@ -146,7 +157,7 @@ function pieces(text: string): { code: boolean; text: string }[] {
   return parts.filter((part) => part.text !== "");
 }
 
-// Macht aus dem Text des Eingabefelds den, den der Server speichert: Namen aus der Auswahl werden zu Kennungen. `broadcast`: Die Person darf hier `@channel` und `@here` verwenden; sonst bleiben beide Text. Tragen zwei Ausgewählte denselben Namen, gilt die frühere Auswahl. In Code bleibt alles, wie es getippt wurde: Der Verlauf zeigt dort keine Namen für Kennungen.
+// Macht aus dem Text des Eingabefelds den, den der Server speichert: Namen aus der Auswahl werden zu Kennungen. `broadcast`: Die Person darf hier `@channel` und `@here` verwenden; sonst bleiben beide Text. Tragen zwei Ausgewählte denselben Namen (nach dem Bearbeiten einer Nachricht, die beide nennt), gilt die erste. In Code bleibt alles, wie es getippt wurde: Der Verlauf zeigt dort keine Namen für Kennungen.
 export function encodeMentions(text: string, picks: readonly MentionPick[], broadcast: boolean): string {
   // Der längste Name zuerst: `@Anna Schmidt` ist nicht `@Anna` mit einem Wort dahinter.
   const known = [...picks].sort((left, right) => right.name.length - left.name.length);
@@ -238,8 +249,10 @@ export function usedPicks(text: string, picks: readonly MentionPick[]): MentionP
   });
 }
 
+// Merkt eine Auswahl. Unter einem Namen gilt die jüngste: Wer einen Namen löscht und einen anderen wählt, der genauso heißt, meint den zweiten.
 export function withPick(picks: readonly MentionPick[], pick: MentionPick): MentionPick[] {
-  return picks.some((known) => known.kind === pick.kind && known.id === pick.id) ? [...picks] : [...picks, pick];
+  const word = pickText(pick);
+  return [...picks.filter((known) => pickText(known) !== word), pick];
 }
 
 // Was an der Schreibmarke gerade getippt wird und eine Auswahlliste öffnet.

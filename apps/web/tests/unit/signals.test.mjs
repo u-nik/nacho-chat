@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { FOCUS_SIGNAL_INTERVAL_MS } from "../../src/constants/chat.ts";
 import { createSignals } from "../../src/lib/realtime/signals.ts";
 
 // Eine Uhr und Wecker von Hand: Die Zeit vergeht nur, wenn der Test es sagt.
@@ -115,16 +116,28 @@ test("ein Wechsel, der erst abräumt und dann neu setzt, ist ein Signal; zurück
 });
 
 test("wer schnell durch die Konversationen läuft, sendet höchstens vier Signale je Sekunde", () => {
-  const { signals, send, take, pass } = world();
+  const { signals, sent, send, take, pass } = world();
   signals.connected(send);
+  const times = [];
   for (let index = 0; index < 100; index += 1) {
     signals.focus({ spaceId: "s1", conversationId: `c${index}` });
-    pass(10);
+    for (let ms = 0; ms < 10; ms += 1) {
+      pass(1);
+      times.push(...sent.splice(0).map(() => index * 10 + ms + 1));
+    }
   }
-  const during = take();
-  assert.ok(during.length <= 5, `${during.length} Signale in einer Sekunde`);
+  // Zwischen zwei Signalen liegt mindestens der Abstand, den der Tab sich setzt: In keine Sekunde fallen mehr als vier.
+  assert.ok(times.length >= 2, `${times.length} Signale`);
+  for (let index = 1; index < times.length; index += 1) {
+    const gap = times[index] - times[index - 1];
+    assert.ok(gap >= FOCUS_SIGNAL_INTERVAL_MS, `${gap} ms zwischen zwei Signalen`);
+  }
+  for (const start of times) {
+    const within = times.filter((time) => time >= start && time < start + 1_000).length;
+    assert.ok(within <= 4, `${within} Signale in einer Sekunde`);
+  }
   pass(1_000);
-  assert.deepEqual([...during, ...take()].at(-1), { type: "focus", spaceId: "s1", conversationId: "c99" });
+  assert.deepEqual(take().at(-1), { type: "focus", spaceId: "s1", conversationId: "c99" });
 });
 
 test("hört der Server für den Tab andere Konversationen, erfährt er noch einmal, welche vorn steht", () => {

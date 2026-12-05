@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
-import { bodyProblem, isSubmitKey, remainingNearLimit } from "@/lib/composer";
+import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import {
   commandText,
@@ -91,7 +91,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
 
   const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", picks: [] }));
   // Die Liste sagt, welcher Command Kennungen in seinen Argumenten erwartet; gebraucht wird sie, sobald einer im Feld steht.
-  const commands = useQuery({ ...commandQueries.list(spaceId), enabled: text.startsWith("/") }).data?.items;
+  const commands = useQuery({ ...commandQueries.list(spaceId), enabled: storedText(text).startsWith("/") }).data?.items;
 
   // Was der Server bekäme: Daran misst sich, ob der Text hinausgehen darf. Eine Kennung ist länger als der Name, für den sie steht.
   const body = useMemo(
@@ -133,6 +133,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     pendingCaret.current = insertion.caret;
     setCaret(insertion.caret);
     store({ text: insertion.text, picks: pick === null ? picks : withPick(picks, pick) });
+    command.forget();
     inputRef.current?.focus();
   };
 
@@ -171,13 +172,16 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       setCaret(at);
       // Die Auswahl bleibt gemerkt, bis der Text hinausgeht oder das Feld leer ist: Wer einen Namen ausschneidet und woanders einfügt, erwähnt weiter. Was davon beim Senden im Text steht, entscheidet `usedPicks`.
       store({ text: next, picks: next === "" ? [] : picks });
+      if (next !== text) {
+        command.forget();
+      }
     },
     moveCaret: setCaret,
     setFocused,
     submit,
     onKeyDown: (event) => {
       // Solange eine Eingabemethode (IME) ein Zeichen zusammensetzt, gehören ihr alle Tasten, auch die der Auswahlliste.
-      if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      if (isComposing(event.nativeEvent)) {
         return;
       }
       if (open) {

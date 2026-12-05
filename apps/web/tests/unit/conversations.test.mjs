@@ -16,6 +16,7 @@ import {
   startConversation,
   unreadBadge,
   unreadTotal,
+  waitingIn,
   withConversation,
   withMessageSeq,
   withoutConversation,
@@ -315,4 +316,15 @@ test("neben dem Ungelesenen zählt ein Space Erwähnungen und ungelesene Threads
   });
   assert.equal(withSpaceUnread(counts, "s1", 3, 1), counts);
   assert.notEqual(withSpaceUnread(counts, "s1", 3, 0), counts);
+});
+
+test("das Label eines Space nennt, woraus sein Zähler besteht: Ein Thread ist keine ungelesene Nachricht", () => {
+  assert.deepEqual(waitingIn(0, 0, 0), []);
+  assert.deepEqual(waitingIn(0, 2, 0), [{ kind: "threads", count: 2 }]);
+  assert.deepEqual(waitingIn(3, 0, 0), [{ kind: "unread", count: 3 }]);
+  assert.deepEqual(waitingIn(3, 2, 1), [
+    { kind: "unread", count: 3 },
+    { kind: "threads", count: 2 },
+    { kind: "mentions", count: 1 },
+  ]);
 });

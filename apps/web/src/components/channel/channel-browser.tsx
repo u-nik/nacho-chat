@@ -36,6 +36,12 @@ export function ChannelBrowser({ space }: { space: Space }) {
     </p>
   );
 
+  const pending = (
+    <p role="status" className="text-muted" data-testid="channels-pending">
+      {messages.loading}
+    </p>
+  );
+
   return (
     <div className="flex flex-col gap-4" data-testid="channel-browser" data-query={query} data-stale={stale}>
       <Input
@@ -54,15 +60,16 @@ export function ChannelBrowser({ space }: { space: Space }) {
       {search === null ? (
         noMatch
       ) : list.isPending ? (
-        <p role="status" className="text-muted" data-testid="channels-pending">
-          {messages.loading}
-        </p>
+        pending
       ) : list.data === undefined ? (
         <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />
       ) : (
         <>
           {list.isError && <ErrorNote error={list.error} testId="channels-error" />}
-          {channels.length === 0 ? (
+          {/* Die vorige Suche fand nichts, die neue ist unterwegs: Noch weiß niemand, ob es Treffer gibt. */}
+          {channels.length === 0 && stale ? (
+            pending
+          ) : channels.length === 0 ? (
             noMatch
           ) : (
             <ul

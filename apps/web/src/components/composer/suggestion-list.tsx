@@ -69,10 +69,11 @@ export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onP
   const texts = useMessages().composer.suggestions;
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Die Kennungen der Liste und ihrer Einträge vergibt cmdk selbst; die des aktiven steht erst nach dem Zeichnen im Dokument.
+  // Die Kennungen der Liste und ihrer Einträge vergibt cmdk selbst. Gesucht wird der Eintrag über das, wofür er steht: Als gewählt markiert cmdk ihn erst einen Durchgang später, und das Feld nennte den vorigen.
   useEffect(() => {
     const list = listRef.current;
-    const active = activeKey === null ? null : list?.querySelector('[cmdk-item][data-selected="true"]');
+    const entries = activeKey === null || list === null ? [] : [...list.querySelectorAll("[cmdk-item]")];
+    const active = entries.find((entry) => entry.getAttribute("data-key") === activeKey);
     onIds(list?.id ?? null, active?.id ?? null);
   }, [activeKey, onIds]);
 

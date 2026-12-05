@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { EMOJI_SEARCH_RESULTS } from "@/constants/chat";
+import { isComposing } from "@/lib/composer";
 import { type EmojiEntry, emojiByGroup, searchEmoji } from "@/lib/emoji";
 import { emojiQueries } from "@/lib/queries/emoji";
 import { useLocale, useMessages } from "@/messages";
@@ -86,6 +87,10 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
           placeholder={texts.search}
           onChange={(event) => setSearch(event.target.value)}
           onKeyDown={(event) => {
+            // Enter bestätigt während einer Komposition (IME) deren Auswahl und wählt kein Emoji.
+            if (isComposing(event.nativeEvent)) {
+              return;
+            }
             if (event.key === "Enter") {
               event.preventDefault();
               // Enter nimmt den ersten Treffer; ohne Suche wählt es nichts aus Versehen.

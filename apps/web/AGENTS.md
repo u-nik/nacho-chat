@@ -63,7 +63,9 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   wird bei einem Event verworfen, wenn ihn gerade niemand zeigt, nicht nur als veraltet markiert: Eine Ansicht mit
   `useSuspenseQuery` zeigte sonst zuerst den alten.
 - Flüchtiger Zustand (Tipp-Anzeige, Presence, Verbindungsstatus) liegt in zustand-Stores unter `src/lib/realtime/`,
-  nicht im Query-Cache.
+  nicht im Query-Cache. Was ein Event nicht widerruft, verfällt dort von selbst: Der Server sagt nicht, dass er über
+  jemanden nichts mehr weiß. Die Regel dafür ist eine reine Funktion in `src/lib/` mit Unit-Test (`typing.ts`,
+  `presence.ts`), der Store stellt nur den Wecker.
 - Was der Client über die Verbindung meldet, sendet nur `src/lib/realtime/signals.ts`. Es bündelt und drosselt jede
   Meldung (`FOCUS_SIGNAL_*`, `PRESENCE_WATCH_PACE_MS` in `src/constants/chat.ts`), sodass keine Bedienung, auch kein
   gehaltenes Tastenkürzel, an die Grenze der Verbindung kommt (`docs/spezifikation.md` 5.8). Ein neues Signal
@@ -84,10 +86,11 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   öffnet über `HotkeyScope` einen eigenen Geltungsbereich (eingebaut in `Dialog`, `AlertDialog`,
   `DropdownMenuContent` und `PopoverContent`): Kürzel, die in ihr wirken sollen, bindet eine Komponente in ihrem
   Inneren. Ein Popover, das neben einem Textfeld nur mitläuft, schaltet das mit `keepsHotkeys={false}` ab.
-- Eine eigene Belegung braucht Strg, Alt oder Meta (`needsModifier` in `src/lib/shortcuts.ts`). Angenommen wird nur,
-  was `findConflicts` frei meldet; das gilt auch für die Vorgabe beim Zurücksetzen, denn `resetCustomHotkey` prüft
-  selbst nichts. Die Aufnahme fängt jede Taste am Dokument ab: Was währenddessen per Tastatur bedienbar bleiben soll,
-  erkennt `validate` am Ziel des Ereignisses.
+- Eine eigene Belegung braucht Strg oder Meta; Alt genügt nur mit einer Taste, die nichts schreibt (`needsModifier`
+  in `src/lib/shortcuts.ts`). Angenommen wird nur, was `findConflicts` frei meldet; das gilt auch für die Vorgabe beim
+  Zurücksetzen, denn `resetCustomHotkey` prüft selbst nichts. Die Aufnahme fängt die Tasten am Dokument ab (Tab und
+  Umschalt+Tab beenden sie, die Rücktaste entfernt die Belegung): Was währenddessen per Tastatur bedienbar bleiben
+  soll, erkennt `validate` am Ziel des Ereignisses.
 - Wer per Tastatur zu einer Konversation wechselt, ruft davor `requestComposerFocus` aus `src/lib/composer-focus.ts`:
   Ihr Eingabefeld nimmt den Fokus, sobald es steht. Ein Dialog, der dabei offen war, gibt den Fokus beim Schließen mit
   `grantComposerFocus` weiter, statt ihn zurückzuholen.
@@ -107,7 +110,8 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Element an, nie als `<style>` oder HTML.
 - Das Eingabefeld ist ein Textfeld mit Markdown. `@`, `#`, `/` und `:` öffnen Auswahllisten (`cmdk`). Slash-Commands
   kommen vom Server und werden über die API ausgeführt, nie im Client nachgebaut. Solange eine Eingabemethode (IME)
-  ein Zeichen zusammensetzt (`isComposing`), gehören ihr Enter und die Pfeiltasten.
+  ein Zeichen zusammensetzt, gehören ihr alle Tasten: Jeder `keydown`-Handler eines Textfelds, der Enter, Escape oder
+  Pfeiltasten deutet, fragt zuerst `isComposing` aus `src/lib/composer.ts`.
 - `cmdk` nur über `src/components/ui/command.tsx`: Dort ist `vimBindings` aus, weil Strg mit J, K, N und P sonst die
   Tastenkürzel der Anwendung abfängt. Eine Liste bekommt ihren Namen über die Prop `label` an `CommandList`;
   `aria-label` und `id` setzt cmdk selbst und überschreibt, was man ihm mitgibt. Wer die Liste von außen benennt

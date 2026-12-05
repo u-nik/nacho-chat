@@ -10,6 +10,8 @@ const mentions = (count: number) => (plural.select(count) === "one" ? `${count} 
 const members = (count: number) => (plural.select(count) === "one" ? `${count} member` : `${count} members`);
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
+const threadsWithReplies = (count: number) =>
+  plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
 
 function channelLock(field: ChannelField, lock: ChannelLock): string {
   switch (lock) {
@@ -163,8 +165,8 @@ export const en: Messages = {
     deletedSpace: (name) => `${name} (deleted)`,
     invitationsFailed: "Open invitations could not be loaded.",
     spacesFailed: "Your spaces could not be loaded.",
-    spaceWithUnread: (name, count) => `${name}, ${unread(count)}`,
-    spaceWithMentions: (name, count, mentioned) => `${name}, ${unread(count)}, ${mentions(mentioned)}`,
+    waiting: { unread, threads: threadsWithReplies, mentions },
+    spaceLabel: (name, waiting) => [name, ...waiting].join(", "),
   },
   accountMenu: {
     signedInAs: "Signed in as",
@@ -518,8 +520,7 @@ export const en: Messages = {
       text: "Whoever replies in a thread or follows it finds it here again.",
     },
     unread: (count) => (plural.select(count) === "one" ? `${count} new reply` : `${count} new replies`),
-    unreadTotal: (count) =>
-      plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`,
+    unreadTotal: threadsWithReplies,
     failed: "The threads could not be loaded.",
   },
   composer: {
@@ -596,7 +597,8 @@ export const en: Messages = {
     cancel: "Cancel",
     recording: "Press the new key combination. Escape cancels, Backspace removes the shortcut.",
     conflict: (name) => `Already in use: ${name}`,
-    needsModifier: "A shortcut needs Ctrl, Alt or the command key, so that it does not fire while you type.",
+    needsModifier:
+      "A shortcut needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
     rejected: "This key combination cannot be used.",
   },
   switcher: {

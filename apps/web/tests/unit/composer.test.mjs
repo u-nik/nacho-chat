@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
-import { bodyProblem, isSubmitKey, remainingNearLimit } from "../../src/lib/composer.ts";
+import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "../../src/lib/composer.ts";
 
 test("gezählt wird in Zeichen am gespeicherten Text: Zeilenenden und Leerraum am Rand füllen die Grenze nicht", () => {
   const room = "a".repeat(LIMITS.messageLength - 3);
@@ -41,4 +41,10 @@ test("Enter sendet, Umschalt+Enter nicht, und während einer Komposition auch En
   // Manche Browser melden die Komposition nur über den Tastencode.
   assert.equal(isSubmitKey({ ...enter, keyCode: 229 }), false);
   assert.equal(isSubmitKey({ ...enter, key: "a", keyCode: 65 }), false);
+});
+
+test("während einer Komposition gehört jede Taste der Eingabemethode", () => {
+  assert.equal(isComposing({ isComposing: false, keyCode: 27 }), false);
+  assert.equal(isComposing({ isComposing: true, keyCode: 27 }), true);
+  assert.equal(isComposing({ isComposing: false, keyCode: 229 }), true);
 });

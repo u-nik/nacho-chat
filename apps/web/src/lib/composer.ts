@@ -28,7 +28,12 @@ interface KeyPress {
   keyCode: number;
 }
 
-// Enter sendet, Umschalt+Enter beginnt eine neue Zeile. Solange eine Eingabemethode (IME) ein Zeichen zusammensetzt, bestätigt Enter nur deren Auswahl; manche Browser melden das allein über den Tastencode 229.
+// Ob eine Eingabemethode (IME) gerade ein Zeichen zusammensetzt: Dann gehören ihr alle Tasten, auch Enter, Escape und die Pfeile. Manche Browser melden das allein über den Tastencode 229.
+export function isComposing(event: Pick<KeyPress, "isComposing" | "keyCode">): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
+// Enter sendet, Umschalt+Enter beginnt eine neue Zeile; während einer Komposition bestätigt Enter nur deren Auswahl.
 export function isSubmitKey(event: KeyPress): boolean {
-  return event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229;
+  return event.key === "Enter" && !event.shiftKey && !isComposing(event);
 }

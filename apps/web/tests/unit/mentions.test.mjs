@@ -122,6 +122,30 @@ test("in Code bleibt, was getippt wurde: Der Verlauf zeigt dort keine Namen für
   );
   // Drei Backticks mitten in der Zeile sind kein Zaun.
   assert.equal(encodeMentions("text ``` @Ada", [ANNA], false), `text \`\`\` ${anna}`);
+  // Ein Zaun steht auch auf der Zeile eines Listenpunkts oder Zitats, und eingerückt darunter.
+  for (const [open, close] of [
+    ["- ```", "  ```"],
+    ["1. ```js", "   ```"],
+    ["2) ~~~", "   ~~~"],
+    ["> ```", "> ```"],
+    ["- > ```", "  > ```"],
+    ["      ```", "      ```"],
+  ]) {
+    assert.equal(
+      encodeMentions(`${open}\n@Ada\n${close}\n@Ada`, [ANNA], false),
+      `${open}\n@Ada\n${close}\n${anna}`,
+      open,
+    );
+  }
+  // Ein Strich oder eine Zahl ohne Leerzeichen dahinter beginnt keine Liste.
+  assert.equal(encodeMentions("-``` @Ada", [ANNA], false), `-\`\`\` ${anna}`);
+  // Ein maskierter Backtick ist ein Zeichen und beginnt keinen Code; ein maskierter Rückstrich maskiert nichts.
+  assert.equal(encodeMentions("\\`@Ada\\`", [ANNA], false), `\\\`${anna}\\\``);
+  assert.equal(encodeMentions("\\\\`@Ada`", [ANNA], false), "\\\\`@Ada`");
+  // Drei Rückstriche: ein maskierter Rückstrich und ein maskierter Backtick. Der zweite Backtick bleibt ohne Gegenstück.
+  assert.equal(encodeMentions("\\\\\\`@Ada` @Ada", [ANNA], false), `\\\\\\\`${anna}\` ${anna}`);
+  // In Code gilt kein Rückstrich: Der Backtick dahinter schließt.
+  assert.equal(encodeMentions("`a\\` @Ada", [ANNA], false), `\`a\\\` ${anna}`);
   assert.deepEqual(codeRanges("a `b` c\n```\nd\n```"), [
     [2, 5],
     [8, 17],
@@ -144,6 +168,16 @@ test("von der Auswahl bleibt, was noch im Text steht", () => {
   assert.deepEqual(withPick([ADA], DEV), [ADA, DEV]);
   assert.equal(pickText(ADA), "@Ada Lovelace");
   assert.equal(pickText(DEV), "#entwicklung");
+});
+
+test("unter einem Namen gilt, wer zuletzt gewählt wurde", () => {
+  const other = { kind: "member", id: ANNA_ID, name: "Ada Lovelace" };
+  // Der Name wurde gelöscht und neu gewählt: Gemeint ist die zweite Person, und die erste bleibt nicht gemerkt.
+  assert.deepEqual(withPick([ADA, DEV], other), [DEV, other]);
+  assert.equal(encodeMentions("@Ada Lovelace", withPick([ADA], other), false), `<@${ANNA_ID}>`);
+  // Ein Channel und ein Mitglied gleichen Namens stehen unter verschiedenen Zeichen.
+  const channel = { kind: "channel", id: DEV_ID, name: "Ada Lovelace" };
+  assert.deepEqual(withPick([ADA], channel), [ADA, channel]);
 });
 
 function trigger(text) {

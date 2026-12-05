@@ -126,6 +126,21 @@ export function unreadBadge(count: number): string {
   return count > UNREAD_BADGE_MAX ? `${UNREAD_BADGE_MAX}+` : String(count);
 }
 
+export interface Waiting {
+  kind: "unread" | "threads" | "mentions";
+  count: number;
+}
+
+// Was in einem Space wartet, in der Reihenfolge, in der sein Label es nennt. Der Zähler daneben zeigt eine Summe; das Label sagt, woraus sie besteht: Ein Thread mit neuen Antworten ist keine ungelesene Nachricht. Genannt wird nur, wovon es etwas gibt.
+export function waitingIn(unread: number, threads: number, mentions: number): Waiting[] {
+  const all: Waiting[] = [
+    { kind: "unread", count: unread },
+    { kind: "threads", count: threads },
+    { kind: "mentions", count: mentions },
+  ];
+  return all.filter((entry) => entry.count > 0);
+}
+
 // Ungelesen ist, was nach dem Lesestand kommt: Der Zähler wird immer aus beiden Sequenznummern gerechnet, nie fortgeschrieben. In welchen dieser Nachrichten die Person erwähnt ist, weiß nur der Server; der Client zählt neue mit und weiß, dass ohne Ungelesenes auch keine Erwähnung offen ist.
 function positioned(
   conversation: Conversation,

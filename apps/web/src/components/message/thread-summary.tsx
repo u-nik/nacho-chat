@@ -1,6 +1,7 @@
 import { MessagesSquare } from "lucide-react";
 import { Avatar } from "@/components/account/avatar";
-import { formatList, formatRecent } from "@/lib/format";
+import { listNames } from "@/lib/conversations";
+import { formatRecent } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { useLocale, useMessages } from "@/messages";
 import type { Message } from "@/types";
@@ -19,9 +20,9 @@ export function ThreadSummary({ message, onOpen }: ThreadSummaryProps) {
   if (thread === null) {
     return null;
   }
-  const names = formatList(
-    locale,
+  const names = listNames(
     thread.participants.map((member) => memberLabel(member, messages.members.deletedAccount)),
+    locale,
   );
   return (
     <button

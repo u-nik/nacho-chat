@@ -1,7 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
-import { mentionTotal, spaceMentions, spaceThreads, spaceUnread, unreadBadge, unreadTotal } from "@/lib/conversations";
+import {
+  mentionTotal,
+  spaceMentions,
+  spaceThreads,
+  spaceUnread,
+  unreadBadge,
+  unreadTotal,
+  waitingIn,
+} from "@/lib/conversations";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { unreadQueries } from "@/lib/queries/unread";
 import { useMessages } from "@/messages";
@@ -32,12 +40,8 @@ export function SpaceRailItem({ space }: { space: Space }) {
   const threads = deleted ? 0 : spaceThreads(counts, space.id);
   const total = unread + threads;
   const name = deleted ? messages.shell.deletedSpace(space.name) : space.name;
-  let label = name;
-  if (mentions > 0) {
-    label = messages.shell.spaceWithMentions(name, total, mentions);
-  } else if (total > 0) {
-    label = messages.shell.spaceWithUnread(name, total);
-  }
+  const waiting = waitingIn(unread, threads, mentions).map((entry) => messages.shell.waiting[entry.kind](entry.count));
+  const label = messages.shell.spaceLabel(name, waiting);
   return (
     <Link
       to="/s/$slug"
