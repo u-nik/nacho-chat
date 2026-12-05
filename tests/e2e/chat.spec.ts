@@ -1155,6 +1155,8 @@ test("scheitert das Senden, bleibt die Nachricht stehen und geht mit „Erneut v
   guard.allowConsole(/net::ERR_FAILED/);
   const fates = ["lost-request", "lost-response", "arrives", "lost-request"];
   let attempts = 0;
+  // So viele gescheiterte Versuche sind dem Browser gemeldet; bei einer verlorenen Antwort hat der Server dann schon gespeichert.
+  let reported = 0;
   await page.route(
     (url) => MESSAGE_LIST_PATH.test(url.pathname),
     async (route) => {
@@ -1172,6 +1174,7 @@ test("scheitert das Senden, bleibt die Nachricht stehen und geht mit „Erneut v
         await route.fetch();
       }
       await route.abort("failed");
+      reported += 1;
     },
   );
   const input = page.getByTestId("composer-input");
@@ -1185,9 +1188,11 @@ test("scheitert das Senden, bleibt die Nachricht stehen und geht mit „Erneut v
   await expect(input).toHaveValue("");
   await expect(page.getByTestId("message")).toHaveCount(0);
 
+  // Die Nachricht gilt noch vom ersten Versuch her als gescheitert: Erst die gemeldete zweite Absage sagt, dass der Server sie hat.
   await outgoing.getByTestId("outgoing-retry").click();
-  await expect.poll(() => attempts).toBe(2);
+  await expect.poll(() => reported).toBe(2);
   await expect(outgoing).toHaveAttribute("data-status", "failed");
+  expect(attempts).toBe(2);
   expect(await storedMessages(page, main)).toHaveLength(1);
 
   // Der dritte Versuch trägt dieselbe Kennung: Der Server antwortet mit der Nachricht, die er schon hat.
