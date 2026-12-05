@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { failed, pendingOutgoing, queued, retried, settled } from "../../src/lib/outbox.ts";
+import { failed, isSending, pendingOutgoing, queued, retried, settled } from "../../src/lib/outbox.ts";
 
 const NOW = new Date("2030-03-05T12:00:00Z");
 
@@ -57,4 +57,28 @@ test("was schon im Verlauf steht, zeigt sich nicht noch einmal als ausstehend", 
     ["a", "b"],
   );
   assert.deepEqual(pendingOutgoing([], [stored("a", "ich")], "ich"), []);
+});
+
+test("auch eine als gescheitert geltende Nachricht wartet nicht mehr, sobald sie im Verlauf steht", () => {
+  // Die Antwort ging verloren, die Nachricht kam an: Ohne das stünden sie und „Erneut versuchen“ nebeneinander.
+  const outbox = failed(queued(queued([], "a", "Erste", NOW), "b", "Zweite", NOW), "a", new Error("keine Verbindung"));
+  const stored = (clientId, authorId) => ({ clientId, author: { id: authorId } });
+  assert.deepEqual(
+    pendingOutgoing(outbox, [stored("a", "ich")], "ich").map((entry) => [entry.clientId, entry.status]),
+    [["b", "sending"]],
+  );
+  assert.deepEqual(
+    pendingOutgoing(outbox, [stored(null, "ich"), stored("c", "ich")], "ich").map((entry) => entry.clientId),
+    ["a", "b"],
+  );
+});
+
+test("unterwegs ist, was gerade gesendet wird; Gescheitertes wartet nur auf die Person", () => {
+  const sending = queued([], "a", "Erste", NOW);
+  assert.equal(isSending([]), false);
+  assert.equal(isSending(sending), true);
+  const stuck = failed(sending, "a", new Error("keine Verbindung"));
+  assert.equal(isSending(stuck), false);
+  assert.equal(isSending(retried(stuck, "a")), true);
+  assert.equal(isSending(queued(stuck, "b", "Zweite", NOW)), true);
 });

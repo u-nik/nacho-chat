@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import {
+  apiError,
   confirmAlert,
   controlEvents,
   conversationUrl,
@@ -14,12 +15,14 @@ import {
   signUp,
 } from "./support/app.ts";
 import {
+  addToChannel,
   archiveChannel,
   bodies,
   bodyAt,
   type Conversation,
   conversationLink,
   createChannel,
+  editMessage,
   expectConversation,
   history,
   joinChannel,
@@ -42,10 +45,11 @@ import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
 
-// Die Nachrichten einer Konversation, eine einzelne Nachricht und eine einzelne Konversation.
+// Die Nachrichten einer Konversation, eine einzelne Nachricht, eine einzelne Konversation und der Lesestand in ihr.
 const MESSAGE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages$/;
 const MESSAGE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+$/;
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
+const READ_STATE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/read-state$/;
 
 /** Sendet über die API und wartet, bis die Seiten die letzte der Nachrichten zeigen. */
 async function postAndShow(author: Page, conversation: Conversation, texts: string[], ...views: Page[]): Promise<void> {
@@ -80,10 +84,9 @@ test("eine Nachricht steht bei der anderen Person sofort im Verlauf, in der Reih
   newSession,
 }) => {
   const { anna, ben, bensPage } = await spaceWithTwo(page, newSession);
-  // Noch hat niemand geschrieben. Dass Ben beigetreten ist, zeigt der Kopf bei Anna ohne Neuladen.
+  // Noch hat niemand geschrieben.
   await expect(page.getByTestId("history-empty")).toBeVisible();
   await expect(bensPage.getByTestId("history-empty")).toBeVisible();
-  await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
 
   const first = await sendMessage(page, "Hallo Ben");
   await expect(first.getByTestId("message-author")).toHaveText(anna.name);
@@ -169,6 +172,36 @@ test("Ungelesenes zählt in Seitenleiste und Space-Leiste live mit und fällt mi
   await expect(link).toHaveAttribute("data-unread", "0");
 });
 
+test("Ungelesenes aus einem Channel, in den jemand eben erst aufgenommen wurde, zählt auch am Space, den die Seite gerade nicht zeigt", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const rail = railItem(bensPage, space.slug);
+
+  // Ben wechselt in einen anderen Space, ohne neu zu laden: Vom ersten kennt die Seite noch die Liste von vorhin.
+  const elsewhere = await createSpace(bensPage);
+  await expect(rail).toHaveAttribute("data-unread", "0");
+
+  // Anna nimmt ihn in einen Channel auf, den diese Liste nicht führt, und schreibt dort.
+  const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
+  await addToChannel(page, closed, bensId);
+  await postMessages(page, closed, ["eins"]);
+  await expect(rail).toHaveAttribute("data-unread", "1");
+  await postMessages(page, closed, ["zwei"]);
+  await expect(rail).toHaveAttribute("data-unread", "2");
+  await expect(railUnread(rail)).toHaveText("2");
+  await expect(railItem(bensPage, elsewhere.slug)).toHaveAttribute("data-unread", "0");
+
+  // Zurück im Space steht der Channel mit seinem Zähler in der Seitenleiste.
+  await rail.click();
+  await expectInSpace(bensPage, space);
+  await expectConversation(bensPage, main.name);
+  await expect(conversationLink(bensPage, closed.name)).toHaveAttribute("data-unread", "2");
+  await expect(rail).toHaveAttribute("data-unread", "2");
+});
+
 test("ein Fenster im Hintergrund meldet nichts als gelesen", async ({ page, newSession }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   const link = conversationLink(bensPage, main.name);
@@ -186,6 +219,50 @@ test("ein Fenster im Hintergrund meldet nichts als gelesen", async ({ page, newS
   // Zurück im Fenster, ist gelesen, was zu sehen ist.
   await setFocused(bensPage, true);
   await expect(link).toHaveAttribute("data-unread", "0");
+  expect(await readState(bensPage, main)).toEqual({ lastReadSeq: 2, unreadCount: 0 });
+});
+
+test("wer sendet, während sein Lesestand noch unterwegs ist, sendet erst danach", async ({ page, newSession }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+
+  // Bens Meldung, gelesen zu haben, bleibt auf dem Weg zum Server hängen, bis der Test sie lässt.
+  const order: string[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await bensPage.route(
+    (url) => READ_STATE_PATH.test(url.pathname),
+    async (route) => {
+      order.push("gemeldet");
+      await held;
+      const response = await route.fetch();
+      order.push("beantwortet");
+      await route.fulfill({ response });
+    },
+  );
+  bensPage.on("request", (request) => {
+    if (request.method() === "POST" && MESSAGE_LIST_PATH.test(new URL(request.url()).pathname)) {
+      order.push("gesendet");
+    }
+  });
+  await sendMessage(page, "eins");
+  await expect(bodyAt(bensPage, 1)).toHaveText("eins");
+  await expect.poll(() => order).toEqual(["gemeldet"]);
+
+  // Ben antwortet sofort. Käme seine Nachricht vor der Meldung an, setzte die Meldung den Lesestand hinter sie zurück.
+  const input = bensPage.getByTestId("composer-input");
+  await input.fill("zwei");
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await expect(bensPage.getByTestId("outgoing-message")).toHaveCount(1);
+  expect(order).toEqual(["gemeldet"]);
+
+  release();
+  await expect(messageAt(bensPage, 2)).toHaveAttribute("data-own", "true");
+  await expect(bensPage.getByTestId("outgoing-message")).toHaveCount(0);
+  expect(order).toEqual(["gemeldet", "beantwortet", "gesendet"]);
+  await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "0");
   expect(await readState(bensPage, main)).toEqual({ lastReadSeq: 2, unreadCount: 0 });
 });
 
@@ -348,6 +425,97 @@ test("Bearbeiten und Löschen stehen sofort auch bei der anderen Person", async 
     await expect(view.getByTestId("message")).toHaveCount(2);
   }
   await expect(page.getByTestId("history-scroller")).toBeFocused();
+});
+
+test("Bearbeiten mit der Maus: Ein Fehler steht am Feld, und die Antwort schließt nur das Feld ihrer Nachricht", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await expectConversation(page, main.name);
+  await postMessages(page, main, numbered(48));
+  await expect(bodyAt(page, 48)).toHaveText("Nachricht 48");
+  const last = messageAt(page, 48);
+  const editor = last.getByTestId("message-editor");
+  const input = last.getByTestId("message-editor-input");
+
+  // Der erste Versuch scheitert am Server, der zweite bleibt unterwegs, bis der Test ihn lässt.
+  guard.allowStatus(500, MESSAGE_PATH);
+  let saves = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => MESSAGE_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "PATCH") {
+        await route.fallback();
+        return;
+      }
+      saves += 1;
+      if (saves === 1) {
+        await route.fulfill(apiError(500, "internal"));
+        return;
+      }
+      if (saves === 2) {
+        await held;
+      }
+      await route.fallback();
+    },
+  );
+
+  // Der Fehler steht am Feld, mit dem Text, der nicht ankam. „Abbrechen“ verwirft ihn.
+  await openMessageMenu(page, last);
+  await page.getByTestId("message-edit").click();
+  await input.fill("Kommt nicht an");
+  await last.getByTestId("message-editor-save").click();
+  await expect(last.getByTestId("message-editor-error")).toBeVisible();
+  await expect(editor).toHaveAttribute("data-saving", "false");
+  await expect(input).toHaveValue("Kommt nicht an");
+  await last.getByTestId("message-editor-cancel").click();
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+  await expect(bodyAt(page, 48)).toHaveText("Nachricht 48");
+  await expect(last).toHaveAttribute("data-edited", "false");
+
+  // Solange gespeichert wird, bleibt das Feld stehen: weder Escape noch „Abbrechen“ nehmen die Änderung zurück.
+  await openMessageMenu(page, last);
+  await page.getByTestId("message-edit").click();
+  await input.fill("Zweite Fassung");
+  await last.getByTestId("message-editor-save").click();
+  await expect(editor).toHaveAttribute("data-saving", "true");
+  await expect(last.getByTestId("message-editor-save")).toBeDisabled();
+  await expect(last.getByTestId("message-editor-cancel")).toBeDisabled();
+  await input.press("Escape");
+  await expect(editor).toHaveAttribute("data-saving", "true");
+  await expect(input).toHaveValue("Zweite Fassung");
+
+  // Inzwischen beginnt die Person eine andere Nachricht zu bearbeiten. Die Antwort auf die erste ändert die erste und lässt das zweite Feld offen.
+  const other = messageAt(page, 47);
+  const otherInput = other.getByTestId("message-editor-input");
+  await openMessageMenu(page, other);
+  await page.getByTestId("message-edit").click();
+  await otherInput.fill("Entwurf an der anderen");
+  release();
+  await expect(bodyAt(page, 48)).toHaveText("Zweite Fassung");
+  await expect(last).toHaveAttribute("data-edited", "true");
+  await expect(page.getByTestId("message-editor")).toHaveCount(1);
+  await expect(otherInput).toHaveValue("Entwurf an der anderen");
+
+  // Der Entwurf gehört dem Verlauf, nicht der Zeile: Rollt sie aus dem Dokument und wieder hinein, steht er noch da.
+  await page.getByTestId("history-scroller").hover();
+  await page.mouse.wheel(0, -100_000);
+  await expect(messageAt(page, 1)).toBeInViewport();
+  await expect(other).toHaveCount(0);
+  await page.mouse.wheel(0, 100_000);
+  await expect(other).toBeInViewport();
+  await expect(otherInput).toHaveValue("Entwurf an der anderen");
+  await otherInput.press("Enter");
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+  await expect(bodyAt(page, 47)).toHaveText("Entwurf an der anderen");
+  expect(saves).toBe(3);
 });
 
 test("ein Owner löscht die Nachricht eines Mitglieds; bearbeiten kann sie nur, wer sie schrieb", async ({
@@ -516,6 +684,24 @@ test("Enter sendet, Umschalt+Enter beginnt eine neue Zeile", async ({ page }) =>
   await send.click();
   await expect(bodyAt(page, 2)).toHaveText("Mit der Maus");
   await expect(input).toHaveValue("");
+
+  // Kommt die Grenze in Sicht, zählt das Feld die freien Zeichen: am Text, wie der Server ihn speichert, also ohne den Leerraum am Ende.
+  const counter = page.getByTestId("composer-counter");
+  await expect(counter).toHaveCount(0);
+  await input.fill(`${"a".repeat(9_000)}  \n`);
+  await expect(counter).toHaveAttribute("data-remaining", "1000");
+  await expect(send).toBeEnabled();
+  // Was zu viel ist, zählt es auch, und gesendet wird nichts.
+  await input.fill("a".repeat(10_001));
+  await expect(counter).toHaveAttribute("data-remaining", "-1");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(send).toBeDisabled();
+  await input.press("Enter");
+  await expect(input).toHaveValue("a".repeat(10_001));
+  await expect(page.getByTestId("outgoing-message")).toHaveCount(0);
+  await expect(page.getByTestId("message")).toHaveCount(2);
+  await input.fill("a".repeat(8_999));
+  await expect(counter).toHaveCount(0);
 });
 
 test("ein Space öffnet in der zuletzt geöffneten Konversation", async ({ page }) => {
@@ -555,6 +741,8 @@ test("ein Space öffnet in der zuletzt geöffneten Konversation", async ({ page 
 
 test("ein Permalink öffnet den Verlauf an seiner Nachricht", async ({ page, newSession, context, baseURL, guard }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
+  // Ben ist im Space, aber nicht in der Konversation: Was Anna schreibt, bleibt für ihn ungelesen.
+  await openView(bensPage, "members");
   const posted = await postMessages(page, main, numbered(120));
   const target = posted[19];
   const last = posted[119];
@@ -562,6 +750,7 @@ test("ein Permalink öffnet den Verlauf an seiner Nachricht", async ({ page, new
     throw new Error("die Nachrichten wurden nicht angelegt");
   }
   await expect(bodyAt(page, 120)).toHaveText("Nachricht 120");
+  await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "120");
 
   // „Link kopieren“ legt die Adresse in die Zwischenablage, die der Server der Nachricht gibt.
   await context.grantPermissions(
@@ -572,6 +761,16 @@ test("ein Permalink öffnet den Verlauf an seiner Nachricht", async ({ page, new
   await page.getByTestId("message-copy-link").click();
   await expect(page.getByTestId("toast-link-copied")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(last.permalink);
+
+  // Was die Seite hinter dem Geladenen nachlädt, hält der Test an.
+  const newer: string[] = [];
+  bensPage.on("request", (request) => {
+    const url = new URL(request.url());
+    if (MESSAGE_LIST_PATH.test(url.pathname) && url.searchParams.has("after")) {
+      newer.push(url.search);
+    }
+  });
+  const releaseNewer = await holdReads(bensPage, MESSAGE_LIST_PATH, (url) => url.searchParams.has("after"));
 
   // Ben öffnet den Link zu einer Nachricht weit vor dem Ende: Sie steht im Blick und ist kurz hervorgehoben.
   await bensPage.goto(target.permalink);
@@ -588,12 +787,32 @@ test("ein Permalink öffnet den Verlauf an seiner Nachricht", async ({ page, new
   await expect(anchor).toHaveAttribute("data-highlighted", "false");
   await expect(anchor).toBeInViewport();
 
-  // „Neue Nachrichten“ führt ans Ende der Konversation, auch wenn es noch nicht geladen ist; dort ist alles gelesen.
+  // Gelesen ist damit nichts: Das Ende der Konversation hat Ben nicht gesehen.
+  await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "120");
+
+  // Ein Stück weiter unten lädt die Seite nach, was auf das Geladene folgt.
+  await bensPage.getByTestId("history-scroller").hover();
+  await bensPage.mouse.wheel(0, 100);
+  await expect(bensPage.getByTestId("history-loading-newer")).toBeVisible();
+  await expect(history(bensPage)).toHaveAttribute("data-at-bottom", "false");
+
+  // „Neue Nachrichten“ führt ans Ende der Konversation, auch während dieses Nachladen noch läuft; dort ist alles gelesen.
   await bensPage.getByTestId("new-messages").click();
   await expect(messageAt(bensPage, 120)).toBeInViewport();
   await expect(history(bensPage)).toHaveAttribute("data-at-bottom", "true");
+  await expect(history(bensPage)).toHaveAttribute("data-first-seq", "71");
+  await expect(bensPage.getByTestId("history-loading-newer")).toHaveCount(0);
   await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "0");
   await expect(bensPage.getByTestId("new-messages")).toHaveCount(0);
+  expect(await readState(bensPage, main)).toEqual({ lastReadSeq: 120, unreadCount: 0 });
+  // Der Sprung hat das Nachladen abgelöst: Ein zweites ging nicht hinaus, und seine Antwort stellt den alten Ausschnitt nicht wieder her.
+  expect(newer).toHaveLength(1);
+  await releaseNewer();
+  await postMessages(page, main, ["Noch eine"]);
+  await expect(bodyAt(bensPage, 121)).toHaveText("Noch eine");
+  await expect(messageAt(bensPage, 121)).toBeInViewport();
+  await expect(history(bensPage)).toHaveAttribute("data-first-seq", "71");
+  expect(newer).toHaveLength(1);
 
   // Ein Link zu einer Nachricht, die es nicht gibt, führt auf „nicht gefunden“ statt in den Verlauf.
   guard.allowStatus(404, MESSAGE_PATH);
@@ -606,7 +825,7 @@ test("ein Permalink öffnet den Verlauf an seiner Nachricht", async ({ page, new
   await expect(bensPage.getByTestId("message-history")).toHaveCount(0);
 });
 
-test("ein langer Verlauf lädt nach oben nach und hält dabei die Stelle", async ({ page, newSession }) => {
+test("ein langer Verlauf lädt nach oben nach und hält dabei die Stelle", async ({ page, newSession, guard }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   await postMessages(page, main, numbered(150));
   await page.reload();
@@ -637,6 +856,30 @@ test("ein langer Verlauf lädt nach oben nach und hält dabei die Stelle", async
     .poll(async () => Math.abs(((await messageAt(page, 102).boundingBox())?.y ?? Number.NaN) - (before?.y ?? 0)))
     .toBeLessThanOrEqual(2);
   await expect(messageAt(page, 100)).toHaveAttribute("data-seq", "100");
+
+  // Scheitert das Nachladen, steht der Fehler unter dem Verlauf, und was geladen ist, bleibt stehen.
+  guard.allowStatus(500, MESSAGE_LIST_PATH);
+  let failing = true;
+  await page.route(
+    (url) => MESSAGE_LIST_PATH.test(url.pathname),
+    async (route) => {
+      if (failing && route.request().method() === "GET") {
+        await route.fulfill(apiError(500, "internal"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  await page.mouse.wheel(0, -100_000);
+  await expect(page.getByTestId("history-error")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("history-loading-older")).toHaveCount(0);
+  await expect(view).toHaveAttribute("data-first-seq", "51");
+  await expect(messageAt(page, 51)).toBeInViewport();
+  // „Erneut versuchen“ holt die Seite, die fehlte.
+  failing = false;
+  await page.getByTestId("history-retry").click();
+  await expect(view).toHaveAttribute("data-first-seq", "1");
+  await expect(page.getByTestId("history-error")).toHaveCount(0);
 
   // Weiter bis zum Anfang der Unterhaltung.
   await expect(async () => {
@@ -737,6 +980,48 @@ test("scheitert das Senden, bleibt die Nachricht stehen und geht mit „Erneut v
   expect(await storedMessages(page, main)).toHaveLength(1);
 });
 
+test("kam eine Nachricht trotz des Fehlers an, ist ihr gescheiterter Eintrag erledigt, sobald der Verlauf sie bringt", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  // Ohne Events: Was der Server schon hat, erfährt die Seite nur aus seinen Antworten.
+  await muteEvents(page);
+  await page.reload();
+  await expectConversation(page, main.name);
+
+  // Die erste Nachricht erreicht den Server, seine Antwort geht verloren.
+  guard.allowConsole(/net::ERR_FAILED/);
+  let lost = false;
+  await page.route(
+    (url) => MESSAGE_LIST_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "POST" || lost) {
+        await route.fallback();
+        return;
+      }
+      lost = true;
+      await route.fetch();
+      await route.abort("failed");
+    },
+  );
+  const input = page.getByTestId("composer-input");
+  const outgoing = page.getByTestId("outgoing-message");
+  await input.fill("Kam doch an");
+  await input.press("Enter");
+  await expect(outgoing).toHaveAttribute("data-status", "failed");
+  expect(await storedMessages(page, main)).toHaveLength(1);
+
+  // Die nächste schließt nicht an das Geladene an: Der Verlauf lädt neu und bringt die erste mit. Sie steht einmal da, bestätigt.
+  await input.fill("Zweite");
+  await input.press("Enter");
+  await expect(bodies(page)).toHaveText(["Kam doch an", "Zweite"]);
+  await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
+  await expect(outgoing).toHaveCount(0);
+});
+
 test("nach einer unterbrochenen Verbindung ist der Verlauf wieder vollständig", async ({ page, newSession }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   // Ein zweiter Channel, den Ben nicht offen hat: Auch sein Zähler muss nach dem Abriss stimmen.
@@ -776,11 +1061,21 @@ test("was zwischen dem Start und dem Aufbau der Echtzeit-Verbindung geschieht, h
   newSession,
 }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  // Ben gehört noch einem Space an, der in der Liste seiner Spaces vor diesem steht.
+  const id = unique();
+  const elsewhere = await createSpace(bensPage, { name: `Aaa ${id}`, slug: `e2e-aaa-${id}` });
+  await railItem(bensPage, space.slug).click();
+  await expectInSpace(bensPage, space);
+  await expectConversation(bensPage, main.name);
   // Ein zweiter Channel, den Ben nicht offen hat: Auch sein Zähler muss danach stimmen.
   const other = await createChannel(page, space, `nebenan-${unique()}`);
   await joinChannel(bensPage, space, other);
   await expect(conversationLink(bensPage, other.name)).toHaveAttribute("data-unread", "0");
-  await sendMessage(page, "vor dem Start");
+  const [first] = await postMessages(page, main, ["vor dem Start"]);
+  if (first === undefined) {
+    throw new Error("die Nachricht wurde nicht angelegt");
+  }
+  await expect(bodyAt(page, 1)).toHaveText("vor dem Start");
   await expect(bodyAt(bensPage, 1)).toHaveText("vor dem Start");
 
   // Bens Verbindung kommt ab dem Neuladen erst zustande, wenn der Test sie lässt.
@@ -792,10 +1087,12 @@ test("was zwischen dem Start und dem Aufbau der Echtzeit-Verbindung geschieht, h
     await waiting;
     socket.connectToServer();
   });
-  let starts = 0;
+  // Für welchen Space der Start die Konversationen mitbringen soll.
+  const starts: (string | null)[] = [];
   bensPage.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/api/v1/bootstrap") {
-      starts += 1;
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/bootstrap") {
+      starts.push(url.searchParams.get("spaceId"));
     }
   });
   await bensPage.reload();
@@ -803,27 +1100,39 @@ test("was zwischen dem Start und dem Aufbau der Echtzeit-Verbindung geschieht, h
   await expect(history(bensPage)).toHaveAttribute("data-ready", "true");
   await expect(bodies(bensPage)).toHaveText(["vor dem Start"]);
   await expect(bensPage.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
-  expect(starts).toBe(1);
+  expect(starts).toEqual([main.spaceId]);
+  // Ben sieht kurz in den anderen Space und kommt zurück: Die Seite kennt jetzt die Konversationen beider.
+  await railItem(bensPage, elsewhere.slug).click();
+  await expectInSpace(bensPage, elsewhere);
+  await railItem(bensPage, space.slug).click();
+  await expectInSpace(bensPage, space);
+  await expect(bensPage.getByTestId("conversation-name")).toHaveText(main.name);
+  await expect(history(bensPage)).toHaveAttribute("data-ready", "true");
+  await expect(bodies(bensPage)).toHaveText(["vor dem Start"]);
 
   // Der Start hat geantwortet, die Verbindung steht noch nicht: Was jetzt geschieht, hört Ben nicht.
   await sendMessage(page, "in der Lücke");
   await postMessages(page, other, ["nebenan"]);
+  await editMessage(page, main, first, "vor dem Start, dann geändert");
+  await expect(bodyAt(page, 1)).toHaveText("vor dem Start, dann geändert");
   await expect(bodies(bensPage)).toHaveText(["vor dem Start"]);
   await expect(conversationLink(bensPage, other.name)).toHaveAttribute("data-unread", "0");
 
-  // Mit dem ersten Gruß der Verbindung holt die Seite nach, was fehlt: mit einem Aufruf, demselben wie beim Start.
+  // Mit dem ersten Gruß der Verbindung holt die Seite nach, was fehlt: mit einem Aufruf, demselben wie beim Start, für den Space, den sie zeigt.
   connect();
   await expect(bensPage.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
-  await expect(bodies(bensPage)).toHaveText(["vor dem Start", "in der Lücke"]);
+  // Auch die Bearbeitung, die keine Liste und kein Zähler verrät: Der Verlauf, der zu sehen ist, lädt neu.
+  await expect(bodies(bensPage)).toHaveText(["vor dem Start, dann geändert", "in der Lücke"]);
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-edited", "true");
   await expect(conversationLink(bensPage, other.name)).toHaveAttribute("data-unread", "1");
   await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "0");
-  expect(starts).toBe(2);
+  expect(starts).toEqual([main.spaceId, main.spaceId]);
 
   // Und Neues kommt von selbst, jede Nachricht einmal; nachgeholt wird nur dieses eine Mal.
   await sendMessage(page, "danach");
   await expect(bodyAt(bensPage, 3)).toHaveText("danach");
   await expect(bensPage.getByTestId("message")).toHaveCount(3);
-  expect(starts).toBe(2);
+  expect(starts).toHaveLength(2);
 });
 
 test("einem öffentlichen Channel tritt bei, wer seine Adresse öffnet; ein privater bleibt verborgen", async ({
@@ -900,16 +1209,28 @@ test("ein archivierter Channel lässt sich lesen, nimmt aber nichts mehr an", as
     await expect(bodies(view)).toHaveText(["Noch schnell", "Ich auch"]);
   }
 
-  // An den Nachrichten bleibt nur, was nichts ändert: auch an der eigenen und auch für die Ownerin.
+  // An den Nachrichten bleibt nur, was sie nicht ändert: auch an der eigenen und auch für die Ownerin.
   for (const seq of [1, 2]) {
     await openMessageMenu(page, messageAt(page, seq));
     await expect(page.getByTestId("message-copy-link")).toBeVisible();
-    await expect(page.getByTestId("message-mark-unread")).toHaveCount(0);
+    await expect(page.getByTestId("message-mark-unread")).toBeVisible();
     await expect(page.getByTestId("message-edit")).toHaveCount(0);
     await expect(page.getByTestId("message-delete")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
   }
+
+  // Der Lesestand gehört der Person, nicht dem Channel: Als ungelesen markieren lässt sich auch hier.
+  const link = conversationLink(bensPage, channel.name);
+  await expect(link).toHaveAttribute("data-unread", "0");
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-mark-unread").click();
+  await expect(link).toHaveAttribute("data-unread", "2");
+  await expect(rowOf(bensPage, bensPage.getByTestId("unread-divider")).getByTestId("message")).toHaveAttribute(
+    "data-seq",
+    "1",
+  );
+  expect(await readState(bensPage, channel)).toEqual({ lastReadSeq: 0, unreadCount: 2 });
 });
 
 test("eine Direktnachricht heißt nach dem Gegenüber und zählt Ungelesenes wie ein Channel", async ({

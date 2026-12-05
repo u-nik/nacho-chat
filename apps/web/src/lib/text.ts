@@ -7,6 +7,15 @@ export function trimSpace(value: string): string {
   return value.replace(EDGE_SPACE, "");
 }
 
+const LINE_END = /\r\n?/g;
+const TRAILING_SPACE = /\p{White_Space}+$/u;
+const LEADING_BLANK_LINES = /^(?:\p{White_Space}*\n)+/u;
+
+// Mehrzeiliger Text, wie der Server ihn speichert und zählt (apps/server/internal/validate, Text): Zeilenenden als ein Zeilenvorschub, ohne Leerzeilen davor und ohne Leerraum dahinter. Die Einrückung der ersten Zeile bleibt.
+export function storedText(value: string): string {
+  return value.replace(LINE_END, "\n").replace(TRAILING_SPACE, "").replace(LEADING_BLANK_LINES, "");
+}
+
 // Längen zählen wie im Server in Zeichen (Codepoints), nicht in den Einheiten von `length`.
 export function lengthOf(value: string): number {
   return [...value].length;

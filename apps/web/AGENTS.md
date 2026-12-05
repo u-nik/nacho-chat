@@ -161,8 +161,13 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 - Menüs und Auswahl-Panels nutzen die Popover-Bausteine, modale Ebenen Dialog, AlertDialog oder Sheet. Keine nativen
   `window.alert`, `window.confirm`, `window.prompt`; Rückfragen laufen über `alert(...)` aus `src/lib/alertdialog.ts`.
 - Einstellungen der Benutzer:in liegen in PostgreSQL und laufen über die API. `localStorage` (`nacho-*`, nur über
-  `src/lib/storage.ts`) hält nur, was am Gerät hängt: Entwürfe, zuletzt geöffneter Space und Konversation, Spaltenbreiten,
-  eigene Tastenkürzel, den Cache für das Theme. Schlüssel sind je Account getrennt und werden beim Abmelden gelöscht.
+  `src/lib/storage.ts`) hält nur, was am Gerät hängt: Entwürfe (`draft:<conversationId>`), den zuletzt geöffneten
+  Space (`last-space`) und die zuletzt geöffnete Konversation (`last-conversation:<spaceId>`), die Kennung zum
+  Kurznamen eines Space (`space-id:<slug>`: Damit weiß der Start vor der ersten Antwort, welchen Space die Adresse
+  zeigt), Spaltenbreiten, eigene Tastenkürzel, den Cache für das Theme. Diese Schlüssel sind je Account getrennt
+  (`nacho-<accountId>-…`). Daneben steht einmal je Gerät `nacho-account`, der zuletzt angemeldete Account, über den
+  der Start die übrigen findet. Abmelden löscht alles zum Account und diesen Verweis (`clearAccountStorage`); jeder
+  neue Schlüssel gehört in `AccountKey` und in diese Liste.
 - Formulare prüfen Eingaben vor dem Senden und zeigen Feldfehler aus `ApiError.fields` am betreffenden Feld. Fehler
   an Feldern erscheinen in allen Formularen erst nach dem ersten Absenden, danach folgen sie der Eingabe. Solange
   gespeichert wird, sind wiederholtes Absenden und konkurrierende Aktionen gesperrt.

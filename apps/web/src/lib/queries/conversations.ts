@@ -10,6 +10,7 @@ import { loadSpaceBySlug } from "./spaces";
 
 const CONVERSATIONS_PATH = "/api/v1/spaces/{spaceId}/conversations" satisfies keyof paths;
 const CHANNELS_PATH = "/api/v1/spaces/{spaceId}/channels" satisfies keyof paths;
+const CONVERSATION_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}" satisfies keyof paths;
 const MEMBERS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members" satisfies keyof paths;
 
 // Seitenleiste, Zähler und Startansicht brauchen alle eigenen Konversationen des Space; der Cache hält deshalb die ganze Liste. Der Start bringt ihre erste Seite mit.
@@ -39,7 +40,7 @@ export const conversationQueries = {
     }),
   detail: (spaceId: string, conversationId: string) =>
     queryOptions(
-      $api.queryOptions("get", "/api/v1/spaces/{spaceId}/conversations/{conversationId}", {
+      $api.queryOptions("get", CONVERSATION_PATH, {
         params: { path: { spaceId, conversationId } },
       }),
     ),
@@ -75,6 +76,8 @@ export const conversationKeys = {
   channels: (spaceId: string) => $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId } } }).queryKey,
   // Die Mitglieder aller Konversationen: Name und Status eines Mitglieds stehen in jeder, der es angehört.
   memberLists: () => ["get", MEMBERS_PATH] as const,
+  // Alle einzeln geladenen Konversationen.
+  details: () => ["get", CONVERSATION_PATH] as const,
 };
 
 export interface LoadedConversation {

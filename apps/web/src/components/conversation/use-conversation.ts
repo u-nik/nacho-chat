@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
-import { withConversation } from "@/lib/conversations";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { reloadConversation } from "@/lib/queries/sync";
 import type { Conversation, Space } from "@/types";
 
 export type ConversationState =
@@ -15,8 +15,8 @@ export type ConversationState =
 export function useConversation(space: Space, conversationId: string, departing: boolean): ConversationState {
   const queryClient = useQueryClient();
   const spaceId = space.id;
-  const { data } = useSuspenseQuery(conversationQueries.list(spaceId));
-  const own = data.items.find((entry) => entry.id === conversationId);
+  const list = useSuspenseQuery(conversationQueries.list(spaceId));
+  const own = list.data.items.find((entry) => entry.id === conversationId);
   // Was nur seine Mitglieder sehen (privater Channel, Direktnachricht), ist für die Person weg, sobald es nicht mehr in der eigenen Liste steht. Nachfragen brächte nur „nicht gefunden“.
   const closed = own !== undefined && own.kind !== "public";
   const [wasClosed, setWasClosed] = useState(closed);
@@ -24,21 +24,24 @@ export function useConversation(space: Space, conversationId: string, departing:
     setWasClosed(closed);
   }
   const lost = own === undefined && wasClosed;
+  const asking = own === undefined && !lost && !departing;
   const detail = useQuery({
     ...conversationQueries.detail(spaceId, conversationId),
-    enabled: own === undefined && !lost && !departing,
+    enabled: asking,
     throwOnError: (error) => !hasErrorCode(error, "not_found"),
   });
-  const joined = own === undefined && !departing && detail.data?.membership != null ? detail.data : undefined;
+  // Der Einzelabruf nennt die Person Mitglied, die Liste führt die Konversation nicht: Einer der beiden Stände ist älter. Welcher, zeigt erst ein neuer Abruf.
+  const unsettled = asking && detail.data !== undefined && detail.data.membership !== null;
+  // Der Stand der Liste, zu dem der Widerspruch besteht; null ohne Widerspruch.
+  const unsettledAt = unsettled ? list.dataUpdatedAt : null;
 
-  // Eben beigetreten oder hinzugefügt: Die Liste erfährt es sonst erst mit ihrem nächsten Laden, und nur dort stehen Lesestand und Zähler.
+  // Mit jedem Stand der Liste, der den Widerspruch nicht auflöst, noch einmal: Eine Antwort, die älter ist als das, was die Liste seither erfahren hat, trägt `reloadConversation` nicht ein.
   useEffect(() => {
-    if (joined !== undefined) {
-      queryClient.setQueryData(conversationQueries.list(spaceId).queryKey, (current) =>
-        withConversation(current, joined),
-      );
+    if (unsettledAt !== null) {
+      // Scheitert der Abruf, lädt die Liste neu (reloadConversation); mehr ist hier nicht zu tun.
+      reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
     }
-  }, [queryClient, spaceId, joined]);
+  }, [queryClient, spaceId, conversationId, unsettledAt]);
 
   if (own !== undefined) {
     return { status: "ready", conversation: own };
@@ -49,5 +52,7 @@ export function useConversation(space: Space, conversationId: string, departing:
   if (lost || detail.isError) {
     return { status: "gone" };
   }
-  return detail.data === undefined ? { status: "pending" } : { status: "ready", conversation: detail.data };
+  return detail.data === undefined || unsettled
+    ? { status: "pending" }
+    : { status: "ready", conversation: detail.data };
 }

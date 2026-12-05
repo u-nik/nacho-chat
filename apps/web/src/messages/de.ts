@@ -22,6 +22,8 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       return field === "topic" || field === "description"
         ? "Das ändern die Mitglieder des Channels sowie Owner und Admins."
         : "Das legen Owner und Admins fest.";
+    case "member":
+      return "Privat macht einen Channel nur, wer ihm angehört. Tritt vorher bei.";
     case "archived":
       return "Das geht nicht, solange der Channel archiviert ist.";
     case "private":
@@ -311,6 +313,9 @@ export const de = {
       joinChannel: (name: string) => `#${name} beitreten`,
       open: "Öffnen",
       openChannel: (name: string) => `#${name} öffnen`,
+      leave: "Verlassen",
+      leaving: "Wird verlassen …",
+      leaveChannel: (name: string) => `#${name} verlassen`,
     },
     menu: {
       label: (name: string) => `Aktionen für #${name}`,
@@ -348,11 +353,8 @@ export const de = {
       confirmPrivate: {
         title: (name: string) => `#${name} privat machen?`,
         text: "Nur die jetzigen Mitglieder sehen den Channel dann noch; neue kommen nur dazu, wenn jemand sie hinzufügt. Das lässt sich nicht zurücknehmen.",
-        outside:
-          "Du gehörst dem Channel nicht an: Danach siehst auch du ihn nicht mehr. Nur die jetzigen Mitglieder sehen ihn dann noch, und das lässt sich nicht zurücknehmen.",
         confirm: "Privat machen",
       },
-      lockedOut: (name: string) => `#${name} ist jetzt privat`,
     },
     members: {
       title: (name: string) => `Mitglieder von #${name}`,
@@ -360,6 +362,7 @@ export const de = {
       count: members,
       add: "Hinzufügen",
       main: "Dem Haupt-Channel gehören alle Mitglieder des Space an.",
+      rolesFailed: "Die Rollen der Mitglieder wurden nicht geladen",
       remove: (name: string) => `${name} aus dem Channel entfernen`,
       removed: (name: string) => `${name} gehört dem Channel nicht mehr an`,
       removeFailed: "Das Mitglied wurde nicht entfernt",

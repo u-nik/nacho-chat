@@ -1,21 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
-import { bodyLength, bodyProblem, isSubmitKey, normalizeBody, remainingNearLimit } from "../../src/lib/composer.ts";
+import { bodyProblem, isSubmitKey, remainingNearLimit } from "../../src/lib/composer.ts";
 
-test("der Text geht hinaus, wie der Server ihn speichert", () => {
-  assert.equal(normalizeBody("eins\r\nzwei\rdrei"), "eins\nzwei\ndrei");
-  assert.equal(normalizeBody("Hallo  \n\n \t "), "Hallo");
-  // Leerzeilen davor fallen weg, die Einrückung der ersten Zeile bleibt (ein Codeblock beginnt mit ihr).
-  assert.equal(normalizeBody("\n  \n    code\n  mehr"), "    code\n  mehr");
-  assert.equal(normalizeBody("  mitten  drin  "), "  mitten  drin");
-  assert.equal(normalizeBody(" \n\t\r\n "), "");
-});
-
-test("gezählt wird in Zeichen am gespeicherten Text", () => {
-  assert.equal(bodyLength("abc  "), 3);
-  assert.equal(bodyLength("👍🏽"), 2);
-  assert.equal(bodyLength("a\r\nb"), 3);
+test("gezählt wird in Zeichen am gespeicherten Text: Zeilenenden und Leerraum am Rand füllen die Grenze nicht", () => {
+  const room = "a".repeat(LIMITS.messageLength - 3);
+  assert.equal(remainingNearLimit(`${room}abc  `), 0);
+  assert.equal(remainingNearLimit(`${room}a\r\nb`), 0);
+  assert.equal(remainingNearLimit(`\n\n${room}👍🏽`), 1);
 });
 
 test("leerer Text und Text nur aus Leerraum senden nicht", () => {

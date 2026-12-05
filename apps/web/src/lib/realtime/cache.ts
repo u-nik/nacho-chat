@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { MEMBERS_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
 import { memberQueries } from "@/lib/queries/members";
 import { messageKeys } from "@/lib/queries/messages";
@@ -33,6 +34,18 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   }
 }
 
+// Mit den Mitgliedern eines Space ändert sich, was seine Konversationen zeigen: Direktnachrichten heißen nach ihren Teilnehmern und zeigen deren Status, Channels zählen ihre Mitglieder, und für den Beitritt zu den Standard-Channels gibt es kein Event je Channel. Jeder Browser des Space hört das Event im selben Augenblick; damit nicht alle zugleich fragen, lädt die Liste nach einer zufälligen Frist.
+function membersChanged(queryClient: QueryClient, spaceId: string): void {
+  void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
+  // Die Mitglieder eines Channels tragen Namen und Status; neu lädt, was davon offen ist.
+  void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+  setTimeout(() => {
+    void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
+    // Ein öffentlicher Channel, den jemand ansieht, ohne ihm anzugehören, steht in keiner Liste.
+    void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
+  }, Math.random() * MEMBERS_RELOAD_SPREAD_MS);
+}
+
 // Die einzige Stelle, die Events in den Query-Cache überträgt. `hello` trägt nichts für den Cache.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
@@ -58,10 +71,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(event.spaceId) });
       return;
     case "members.changed":
-      void queryClient.invalidateQueries({ queryKey: memberQueries.list(event.spaceId).queryKey });
-      // Direktnachrichten heißen nach ihren Teilnehmern und zeigen deren Status; die Mitglieder eines Channels tragen Namen und Status.
-      void queryClient.invalidateQueries({ queryKey: conversationQueries.list(event.spaceId).queryKey, exact: true });
-      void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+      membersChanged(queryClient, event.spaceId);
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

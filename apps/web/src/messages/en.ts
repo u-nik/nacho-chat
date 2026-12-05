@@ -17,6 +17,8 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       return field === "topic" || field === "description"
         ? "The members of the channel, owners and admins change this."
         : "Owners and admins decide this.";
+    case "member":
+      return "Only somebody who belongs to a channel makes it private. Join it first.";
     case "archived":
       return "This is not possible while the channel is archived.";
     case "private":
@@ -303,6 +305,9 @@ export const en: Messages = {
       joinChannel: (name) => `Join #${name}`,
       open: "Open",
       openChannel: (name) => `Open #${name}`,
+      leave: "Leave",
+      leaving: "Leaving …",
+      leaveChannel: (name) => `Leave #${name}`,
     },
     menu: {
       label: (name) => `Actions for #${name}`,
@@ -340,11 +345,8 @@ export const en: Messages = {
       confirmPrivate: {
         title: (name) => `Make #${name} private?`,
         text: "Only the current members will still see the channel; new ones only join when somebody adds them. This cannot be undone.",
-        outside:
-          "You are not a member of the channel: afterwards you will not see it either. Only the current members will still see it, and this cannot be undone.",
         confirm: "Make private",
       },
-      lockedOut: (name) => `#${name} is private now`,
     },
     members: {
       title: (name) => `Members of #${name}`,
@@ -352,6 +354,7 @@ export const en: Messages = {
       count: members,
       add: "Add",
       main: "All members of the space belong to the main channel.",
+      rolesFailed: "The roles of the members were not loaded",
       remove: (name) => `Remove ${name} from the channel`,
       removed: (name) => `${name} no longer belongs to the channel`,
       removeFailed: "The member was not removed",

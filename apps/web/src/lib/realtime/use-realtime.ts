@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { type AnyRouter, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
 import { accountQueries } from "@/lib/queries/account";
@@ -12,10 +12,21 @@ import { useRealtimeStore } from "./store";
 // Die Verbindung läuft über dieselbe Origin wie die Anwendung; der Ingress leitet /ws an realtime.
 const SOCKET_PATH = "/ws";
 
+// Der Kurzname des Space, den die Adresse zeigt; während eines Wechsels der, zu dem es geht. null, wo sie keinen zeigt.
+function shownSlug(router: AnyRouter): string | null {
+  const match = router.matchRoute(
+    { to: "/s/$slug" },
+    { fuzzy: true, includeSearch: false, pending: router.state.status === "pending" },
+  );
+  const slug: unknown = match === false ? null : match.slug;
+  return typeof slug === "string" ? slug : null;
+}
+
 // Die einzige Stelle, an der Events gelesen werden: Der Build geht in den Store der Verbindung, alles andere über `applyEvent` in den Query-Cache.
 export function useRealtime(): void {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
   const setStatus = useRealtimeStore((state) => state.setStatus);
   const setServerBuild = useRealtimeStore((state) => state.setServerBuild);
 
@@ -35,7 +46,7 @@ export function useRealtime(): void {
           // Erst ab dem ersten Gruß hört der Tab Events; was zwischen dem Start und ihm geschah, holt der Start einmal nach. Spätere Grüße folgen einem Abriss (onReconnected).
           if (!greeted) {
             greeted = true;
-            void reloadStart(queryClient);
+            void reloadStart(queryClient, shownSlug(router));
           }
         }
         applyEvent(queryClient, event);
@@ -50,5 +61,5 @@ export function useRealtime(): void {
       },
       onSessionEnded: sessionEnded,
     });
-  }, [queryClient, navigate, setStatus, setServerBuild]);
+  }, [queryClient, navigate, router, setStatus, setServerBuild]);
 }

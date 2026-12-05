@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   conversationName,
   conversationSections,
+  countMessage,
   inactiveParticipants,
   isChannel,
   mergeConversation,
@@ -146,6 +147,27 @@ test("dieselbe Nachricht aus Antwort und Event zählt einmal, eine ältere gar n
   assert.deepEqual(state(withMessageSeq(once, "c1", 3, false)), [5, 4, 1]);
   // Die eigene Nachricht, deren Event verspätet kommt, setzt den Lesestand nicht zurück.
   assert.deepEqual(state(withMessageSeq(withReadState(once, "c1", 5), "c1", 4, true)), [5, 5, 0]);
+});
+
+test("eine neue Nachricht zählt in der Liste, die jemand zeigt; sonst zählt der Zähler des Space selbst", () => {
+  const shown = list(channel("c1", "a", { lastSeq: 4, membership: { lastReadSeq: 4, unreadCount: 0 } }));
+  const counted = countMessage(shown, "c1", 5, false);
+  assert.equal(counted.kind, "listed");
+  assert.deepEqual(state(counted.list), [5, 4, 1]);
+  assert.deepEqual(state(countMessage(shown, "c1", 5, true).list), [5, 5, 0]);
+  // Dieselbe Nachricht ein zweites Mal ändert nichts.
+  assert.deepEqual(state(countMessage(counted.list, "c1", 5, false).list), [5, 4, 1]);
+  // Keine Liste, die zählt (der Space ist nicht offen): Die Nachricht eines anderen zählt eins, die eigene nichts.
+  assert.deepEqual(countMessage(undefined, "c1", 5, false), { kind: "unlisted", unread: 1 });
+  assert.deepEqual(countMessage(undefined, "c1", 5, true), { kind: "unlisted", unread: 0 });
+});
+
+test("fehlt der gezeigten Liste die Konversation einer Nachricht, ist die Liste veraltet", () => {
+  // Nachrichten hören nur Mitglieder: Die Konversation gehört in die Liste, also lädt sie neu, statt die Nachricht zu verschlucken.
+  const shown = list(channel("c1", "a"));
+  assert.deepEqual(countMessage(shown, "neu", 1, false), { kind: "missing" });
+  assert.deepEqual(countMessage(shown, "neu", 1, true), { kind: "missing" });
+  assert.deepEqual(countMessage(list(), "neu", 1, false), { kind: "missing" });
 });
 
 test("eine Konversation, die nicht in der Liste steht, ändert sie nicht", () => {

@@ -92,7 +92,6 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
       <ChannelSettingsDialog
         space={space}
         conversation={conversation}
-        actions={actions}
         open={dialog === "settings"}
         onOpenChange={close}
       />

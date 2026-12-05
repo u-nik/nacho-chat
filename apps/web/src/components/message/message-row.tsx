@@ -21,7 +21,8 @@ interface MessageRowProps {
   // Die Nachricht, an der ein Permalink den Verlauf geöffnet hat; hervorgehoben ist sie nur kurz.
   anchor: boolean;
   highlighted: boolean;
-  editing: boolean;
+  // Was im Bearbeitungsfeld dieser Nachricht steht; null, solange sie nicht bearbeitet wird.
+  editText: string | null;
   saving: boolean;
   editError: unknown;
   handlers: MessageActionHandlers;
@@ -35,12 +36,13 @@ export const MessageRow = memo(function MessageRow({
   archived,
   anchor,
   highlighted,
-  editing,
+  editText,
   saving,
   editError,
   handlers,
 }: MessageRowProps) {
   const messages = useMessages();
+  const editing = editText !== null;
   const { message, grouped } = row;
   const author = memberLabel(message.author, messages.members.deletedAccount);
   const deleted = message.deletedAt !== null;
@@ -107,9 +109,11 @@ export const MessageRow = memo(function MessageRow({
         )}
         {editing ? (
           <MessageEditor
-            message={message}
+            text={editText}
             saving={saving}
             error={editError}
+            takeFocus={() => handlers.takeEditFocus(message)}
+            onChange={(text) => handlers.changeEdit(message, text)}
             onSave={(body) => handlers.saveEdit(message, body)}
             onCancel={handlers.cancelEdit}
           />
@@ -129,7 +133,6 @@ export const MessageRow = memo(function MessageRow({
           <MessageMenu
             message={message}
             author={author}
-            canMarkUnread={!archived}
             canEdit={!archived && canEditMessage(actor, message.author.id)}
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
             handlers={handlers}

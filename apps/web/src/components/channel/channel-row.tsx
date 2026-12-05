@@ -2,18 +2,17 @@ import { Link } from "@tanstack/react-router";
 import { Archive, Check, Hash } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
-import type { BrowseJoin } from "./use-browse-join";
+import type { BrowseActions } from "./use-browse-actions";
 
 interface ChannelRowProps {
   space: Space;
   channel: Conversation;
-  actions: BrowseJoin;
+  actions: BrowseActions;
 }
 
-// Ein öffentlicher Channel unter „Channels durchstöbern“: was er ist, und der Weg hinein.
+// Ein öffentlicher Channel unter „Channels durchstöbern“: was er ist, der Weg hinein und der Weg hinaus.
 export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
   const messages = useMessages();
   const texts = messages.channel.browse;
@@ -21,6 +20,7 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
   const archived = channel.archivedAt !== null;
   const about = channel.topic !== "" ? channel.topic : channel.description;
   const joining = actions.joiningId === channel.id;
+  const leaving = actions.leavingId === channel.id;
   return (
     <li
       className="flex flex-wrap items-center gap-3 px-4 py-3"
@@ -66,31 +66,47 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
           )}
         </p>
       </div>
-      {/* Einem archivierten Channel tritt niemand bei; ansehen lässt er sich. */}
-      {joined || archived ? (
-        <Link
-          to="/s/$slug/c/$conversationId"
-          params={{ slug: space.slug, conversationId: channel.id }}
-          aria-label={texts.openChannel(channel.name)}
-          aria-disabled={actions.joiningId !== null}
-          className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "ml-auto")}
-          data-testid="channel-open"
-        >
-          {texts.open}
-        </Link>
-      ) : (
-        <Button
-          size="sm"
-          className="ml-auto"
-          aria-label={texts.joinChannel(channel.name)}
-          aria-busy={joining}
-          disabled={actions.joiningId !== null}
-          onClick={() => actions.join(channel)}
-          data-testid="channel-join"
-        >
-          {joining ? texts.joining : texts.join}
-        </Button>
-      )}
+      <div className="ml-auto flex items-center gap-2">
+        {/* Den Haupt-Channel verlässt niemand. */}
+        {joined && !channel.isMain && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={texts.leaveChannel(channel.name)}
+            aria-busy={leaving}
+            disabled={actions.busy}
+            onClick={() => actions.leave(channel)}
+            data-testid="channel-leave"
+          >
+            {leaving ? texts.leaving : texts.leave}
+          </Button>
+        )}
+        {/* Einem archivierten Channel tritt niemand bei; ansehen lässt er sich. */}
+        {joined || archived ? (
+          <Link
+            to="/s/$slug/c/$conversationId"
+            params={{ slug: space.slug, conversationId: channel.id }}
+            aria-label={texts.openChannel(channel.name)}
+            // Gesperrt für Maus und Tastatur: Ohne Ziel führt auch Enter nirgends hin.
+            disabled={actions.busy}
+            className={buttonVariants({ variant: "secondary", size: "sm" })}
+            data-testid="channel-open"
+          >
+            {texts.open}
+          </Link>
+        ) : (
+          <Button
+            size="sm"
+            aria-label={texts.joinChannel(channel.name)}
+            aria-busy={joining}
+            disabled={actions.busy}
+            onClick={() => actions.join(channel)}
+            data-testid="channel-join"
+          >
+            {joining ? texts.joining : texts.join}
+          </Button>
+        )}
+      </div>
     </li>
   );
 }

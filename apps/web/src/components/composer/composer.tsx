@@ -2,9 +2,10 @@ import { SendHorizontal } from "lucide-react";
 import { useId } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Textarea } from "@/components/ui/textarea";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { CharacterCounter } from "./character-counter";
 import { useComposer } from "./use-composer";
 
 interface ComposerProps {
@@ -36,7 +37,7 @@ export function Composer({ space, conversation }: ComposerProps) {
           {label}
         </label>
         {/* Keine Längengrenze am Feld: Der Server zählt den Text ohne Leerraum am Rand, das Feld zählte ihn mit. */}
-        <textarea
+        <Textarea
           ref={composer.inputRef}
           id={id}
           rows={1}
@@ -44,7 +45,7 @@ export function Composer({ space, conversation }: ComposerProps) {
           placeholder={label}
           aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
           aria-invalid={tooLong ? true : undefined}
-          className="max-h-60 min-h-10 min-w-0 flex-1 resize-none rounded-control border border-control bg-surface px-3 py-2 text-body text-foreground placeholder:text-muted aria-invalid:border-danger"
+          className="max-h-60 min-h-10 flex-1 resize-none"
           onChange={(event) => composer.change(event.target.value)}
           onKeyDown={composer.onKeyDown}
           data-testid="composer-input"
@@ -63,17 +64,7 @@ export function Composer({ space, conversation }: ComposerProps) {
       <p id={hintId} className="sr-only">
         {texts.hint}
       </p>
-      {remaining !== null && (
-        <p
-          id={counterId}
-          role="status"
-          className={cn("text-caption", tooLong ? "text-danger" : "text-muted")}
-          data-testid="composer-counter"
-          data-remaining={remaining}
-        >
-          {remaining < 0 ? texts.tooLong(-remaining) : texts.remaining(remaining)}
-        </p>
-      )}
+      {remaining !== null && <CharacterCounter id={counterId} remaining={remaining} testId="composer-counter" />}
     </form>
   );
 }

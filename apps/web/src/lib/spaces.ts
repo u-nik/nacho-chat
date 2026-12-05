@@ -14,6 +14,12 @@ export function startSpace(spaces: readonly Space[], lastSpaceId: string | null)
   return usable.find((space) => space.id === lastSpaceId) ?? usable[0] ?? null;
 }
 
+// Der Space, den die Adresse gerade zeigt und dessen Konversationen deshalb jemand sieht: der zum Kurznamen der Route, solange er nicht gelöscht ist. Ohne Kurznamen (Startseite, Profil) keiner; die Reihenfolge der Liste entscheidet nie.
+export function shownSpace(spaces: readonly Space[], slug: string | null): Space | null {
+  const space = slug === null ? null : spaceBySlug(spaces, slug);
+  return space === null || space.deletion != null ? null : space;
+}
+
 // Die Antwort einer Aktion in die Liste der Spaces eintragen: ersetzt den Space mit derselben Kennung, ein neuer steht am Ende.
 export function withSpace(list: SpaceList | undefined, space: Space): SpaceList | undefined {
   if (list === undefined) {

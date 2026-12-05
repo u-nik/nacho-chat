@@ -1,24 +1,10 @@
 import { COMPOSER_COUNTER_FROM } from "../constants/chat.ts";
 import { LIMITS } from "../constants/limits.ts";
+import { lengthOf, storedText } from "./text.ts";
 
-const TRAILING_SPACE = /\p{White_Space}+$/u;
-const BLANK = /^\p{White_Space}*$/u;
-
-// Der Text, wie der Server ihn speichert (apps/server/internal/validate, Text): Zeilenenden vereinheitlicht, ohne Leerzeilen davor und Leerraum dahinter; die Einrückung der ersten Zeile bleibt.
-export function normalizeBody(value: string): string {
-  let text = value.replace(/\r\n?/g, "\n").replace(TRAILING_SPACE, "");
-  for (;;) {
-    const end = text.indexOf("\n");
-    if (end < 0 || !BLANK.test(text.slice(0, end))) {
-      return text;
-    }
-    text = text.slice(end + 1);
-  }
-}
-
-// Längen zählen wie im Server in Zeichen (Codepoints), und zwar am gespeicherten Text.
-export function bodyLength(value: string): number {
-  return [...normalizeBody(value)].length;
+// Gezählt wird der Text, wie der Server ihn speichert, nicht wie er im Feld steht.
+function bodyLength(value: string): number {
+  return lengthOf(storedText(value));
 }
 
 export function bodyProblem(value: string): "required" | "too_long" | null {

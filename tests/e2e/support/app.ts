@@ -258,16 +258,21 @@ export async function deleteSpace(page: Page, space: SpaceSeed): Promise<void> {
 }
 
 /**
- * Hält die Antworten auf lesende Aufrufe an, deren Pfad passt, bis der Test sie freigibt. So zeigt er, was die Seite
- * schon aus der Antwort auf eine Änderung weiß, ohne auf das Nachladen zu warten.
+ * Hält lesende Aufrufe an, deren Pfad passt (und für die `only` gilt), bis der Test sie freigibt: Sie erreichen den
+ * Server erst dann. So zeigt er, was die Seite schon aus der Antwort auf eine Änderung weiß, ohne auf das Nachladen
+ * zu warten.
  */
-export async function holdReads(page: Page, path: RegExp): Promise<() => Promise<void>> {
+export async function holdReads(
+  page: Page,
+  path: RegExp,
+  only: (url: URL) => boolean = () => true,
+): Promise<() => Promise<void>> {
   let open = () => {};
   const held = new Promise<void>((resolve) => {
     open = resolve;
   });
   const running: Promise<void>[] = [];
-  const matches = (url: URL) => path.test(url.pathname);
+  const matches = (url: URL) => path.test(url.pathname) && only(url);
   const handler = (route: Route) => {
     const answered = (async () => {
       if (route.request().method() === "GET") {
@@ -283,6 +288,90 @@ export async function holdReads(page: Page, path: RegExp): Promise<() => Promise
     open();
     await Promise.all(running);
     await page.unroute(matches, handler);
+  };
+}
+
+/** Antworten auf lesende Aufrufe, die der Server schon gegeben hat und die der Test noch zurückhält. */
+export interface HeldResponses {
+  /** So viele Antworten liegen vor und haben die Seite noch nicht erreicht. */
+  waiting: () => number;
+  release: () => Promise<void>;
+}
+
+/**
+ * Hält die Antworten auf lesende Aufrufe zurück, deren Pfad passt: Der Server antwortet sofort, die Seite erfährt es
+ * erst mit der Freigabe. So erreicht sie eine Antwort, die älter ist als das, was sie inzwischen selbst getan hat.
+ */
+export async function holdResponses(page: Page, path: RegExp): Promise<HeldResponses> {
+  let open = () => {};
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  let waiting = 0;
+  const running: Promise<void>[] = [];
+  const matches = (url: URL) => path.test(url.pathname);
+  const handler = (route: Route) => {
+    const answered = (async () => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      const response = await route.fetch();
+      waiting += 1;
+      await held;
+      // Einen Aufruf, den die Seite inzwischen verworfen hat, beantwortet niemand mehr.
+      await route.fulfill({ response }).catch(() => {});
+    })();
+    running.push(answered);
+    return answered;
+  };
+  await page.route(matches, handler);
+  return {
+    waiting: () => waiting,
+    release: async () => {
+      open();
+      await Promise.all(running);
+      await page.unroute(matches, handler);
+    },
+  };
+}
+
+/** Die Events einer Seite in der Hand des Tests. */
+export interface EventGate {
+  /** Ab jetzt erreicht die Seite kein Event mehr, bis `release` sie nachreicht. */
+  hold: () => void;
+  release: () => void;
+}
+
+/**
+ * Führt die Events der Seite ab ihrem nächsten Laden über den Test: Er hält sie zurück und reicht sie später in ihrer
+ * Reihenfolge nach, wie bei einer Verbindung, die stockt.
+ */
+export async function gateEvents(page: Page): Promise<EventGate> {
+  let holding = false;
+  let late: (() => void)[] = [];
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (holding) {
+        late.push(() => socket.send(message));
+      } else {
+        socket.send(message);
+      }
+    });
+  });
+  return {
+    hold: () => {
+      holding = true;
+    },
+    release: () => {
+      holding = false;
+      const pending = late;
+      late = [];
+      for (const deliver of pending) {
+        deliver();
+      }
+    },
   };
 }
 

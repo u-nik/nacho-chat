@@ -12,23 +12,21 @@ import type { ChannelField } from "@/lib/channels";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ChannelSwitch } from "./channel-switch";
-import type { ChannelActions } from "./use-channel-actions";
 import { useChannelNameInput } from "./use-channel-name-input";
 import { useChannelSettingsForm } from "./use-channel-settings-form";
 
 interface ChannelSettingsFormProps {
   space: Space;
   conversation: Conversation;
-  actions: ChannelActions;
 }
 
 // Der Inhalt des Dialogs zu einem Channel: seine Angaben und Eigenschaften. Wer nichts ändern darf, sieht sie nur.
-export function ChannelSettingsForm({ space, conversation, actions }: ChannelSettingsFormProps) {
+export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;
   const settings = texts.settings;
   const { form, setField, locks, readOnly, submit, busy, nameError, topicError, descriptionError, error } =
-    useChannelSettingsForm(space, conversation, actions);
+    useChannelSettingsForm(space, conversation);
   const { draft } = form;
   const onNameChange = useChannelNameInput((name) => setField("name", name));
   // Fehlt nur das Recht für alles, sagt es ein Satz am Anfang statt einer je Feld.
@@ -150,8 +148,8 @@ export function ChannelSettingsForm({ space, conversation, actions }: ChannelSet
             onCheckedChange={(next) => setField("default", next)}
             testId="channel-setting-default"
           />
-          {/* Nur beim Schritt zum Standard-Channel: Der Server nimmt die Angabe sonst nicht an. */}
-          {form.changes.default === true && !draft.main && (
+          {/* Beim Schritt zum Standard-Channel, und solange der Wunsch steht, auch wenn der Channel es inzwischen ohne eigenes Zutun ist. */}
+          {draft.default && !draft.main && (form.changes.default === true || draft.addExistingMembers) && (
             <ChannelSwitch
               label={settings.addExistingMembers}
               hint={settings.addExistingMembersHint}

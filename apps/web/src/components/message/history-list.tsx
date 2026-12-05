@@ -42,6 +42,7 @@ export function HistoryList({ space, conversation, anchorId }: HistoryListProps)
     hasOlder: history.hasOlder,
     atEnd: history.atEnd,
     idle: history.idle,
+    landed: history.landed,
     loadOlder: history.loadOlder,
     loadNewer: history.loadNewer,
     showLatest: history.showLatest,
@@ -53,6 +54,7 @@ export function HistoryList({ space, conversation, anchorId }: HistoryListProps)
     atBottom: scroll.atBottom,
     lastLoadedSeq: history.lastSeq,
     held: history.held,
+    sending: history.sending,
     onMarkedUnread: history.holdUnreadAt,
     onMarkUnreadFailed: history.readOn,
   });
@@ -147,9 +149,9 @@ export function HistoryList({ space, conversation, anchorId }: HistoryListProps)
                         archived={archived}
                         anchor={row.message.id === anchorId}
                         highlighted={row.message.id === anchorId && scroll.highlighted}
-                        editing={actions.editingId === row.message.id}
-                        saving={actions.saving}
-                        editError={actions.editingId === row.message.id ? actions.editError : null}
+                        editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
+                        saving={actions.savingId === row.message.id}
+                        editError={actions.edit?.messageId === row.message.id ? actions.editError : null}
                         handlers={actions.handlers}
                       />
                     </>

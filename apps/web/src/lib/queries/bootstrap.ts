@@ -1,8 +1,11 @@
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { $api } from "@/lib/api/client";
+import { shownSpace } from "@/lib/spaces";
 import type { Account, ConversationList, SpaceList } from "@/types";
 import { accountQueries } from "./account";
+import { reloadAfterFetch } from "./changes";
 import { conversationQueries, fetchConversations } from "./conversations";
+import { messageKeys } from "./messages";
 import { fetchSpaces, spaceQueries } from "./spaces";
 import { unreadQueries } from "./unread";
 
@@ -65,22 +68,33 @@ function reload(queryClient: QueryClient, queryKey: QueryKey): void {
   void queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
-// Was der Start brachte, ist beim ersten Gruß der Echtzeit-Verbindung schon etwas alt, und was dazwischen geschah, hat niemand gehört. Derselbe Aufruf holt Spaces, Zähler und die Konversationen des gezeigten Space einmal nach; ein Teil, der inzwischen Neueres weiß, lädt lieber selbst neu, als sich überschreiben zu lassen.
-export async function reloadStart(queryClient: QueryClient): Promise<void> {
+// Was der Start brachte, ist beim ersten Gruß der Echtzeit-Verbindung schon etwas alt, und was dazwischen geschah, hat niemand gehört. Derselbe Aufruf holt Spaces, Zähler und die Konversationen des gezeigten Space einmal nach; ein Teil, der inzwischen Neueres weiß, lädt lieber selbst neu, als sich überschreiben zu lassen. `slug` ist der Kurzname in der Adresse; null, wenn sie keinen Space zeigt.
+export async function reloadStart(queryClient: QueryClient, slug: string | null): Promise<void> {
   // Ohne Account ist der Start noch unterwegs: Er antwortet nach dem Gruß und braucht kein Nachladen.
   if (queryClient.getQueryData(accountQueries.current().queryKey) === undefined) {
     return;
   }
   const spacesKey = spaceQueries.list().queryKey;
   const unreadKey = unreadQueries.counts().queryKey;
-  const listed = (queryClient.getQueryData(spacesKey)?.items ?? []).filter(
-    (space) => queryClient.getQueryState(conversationQueries.list(space.id).queryKey) !== undefined,
-  );
-  const [shown, ...others] = listed;
-  for (const space of others) {
-    reload(queryClient, conversationQueries.list(space.id).queryKey);
+  const spaces = queryClient.getQueryData(spacesKey)?.items ?? [];
+  const shown = shownSpace(spaces, slug);
+  for (const space of spaces) {
+    if (space.id !== shown?.id) {
+      // Die Liste eines Space, den gerade niemand zeigt, hört auch niemand ab: Sie fällt weg und lädt frisch, wenn er wieder erscheint.
+      const otherKey = conversationQueries.list(space.id).queryKey;
+      queryClient.removeQueries({ queryKey: otherKey, exact: true, type: "inactive" });
+      reload(queryClient, otherKey);
+    }
   }
-  const listKey = shown === undefined ? null : conversationQueries.list(shown.id).queryKey;
+  // Verläufe bringt der Start nicht mit: Was gerade zu sehen ist, lädt neu, der Rest fällt weg. Eine Nachricht, die in der Lücke bearbeitet oder gelöscht wurde, stünde sonst weiter da wie zuvor.
+  const histories = { queryKey: messageKeys.histories() };
+  queryClient.removeQueries({ ...histories, type: "inactive" });
+  for (const query of queryClient.getQueryCache().findAll(histories)) {
+    // Ein erster Abruf, der noch unterwegs ist, ging vor dem Gruß hinaus.
+    reloadAfterFetch(queryClient, query.queryKey);
+  }
+  void queryClient.invalidateQueries(histories, { cancelRefetch: false });
+  const listKey = shown === null ? null : conversationQueries.list(shown.id).queryKey;
   const sentAt = Date.now();
   try {
     const start = await queryClient.fetchQuery(bootstrapQueries.start(shown?.id ?? null));
@@ -89,13 +103,13 @@ export async function reloadStart(queryClient: QueryClient): Promise<void> {
     } else {
       queryClient.setQueryData(unreadKey, start.unread);
     }
-    const spaces = await fetchSpaces(undefined, start.spaces);
+    const fetched = await fetchSpaces(undefined, start.spaces);
     if (changedSince(queryClient, spacesKey, sentAt)) {
       reload(queryClient, spacesKey);
     } else {
-      queryClient.setQueryData(spacesKey, spaces);
+      queryClient.setQueryData(spacesKey, fetched);
     }
-    if (shown === undefined || listKey === null) {
+    if (shown === null || listKey === null) {
       return;
     }
     if (start.conversations === undefined) {
