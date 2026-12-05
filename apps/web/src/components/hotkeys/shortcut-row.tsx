@@ -4,11 +4,15 @@ import {
   useFormatForDisplay,
   useHotkeyRecorder,
 } from "@tanstack/react-hotkeys";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { isHotkeyId } from "@/constants/hotkeys";
+import { HOTKEYS, isHotkeyId } from "@/constants/hotkeys";
+import { activates, needsModifier } from "@/lib/shortcuts";
 import { useMessages } from "@/messages";
+
+// Kein Text: das Zeichen, dass die Aufnahme nicht ablehnt, sondern endet.
+const CANCELLED = "\u0000cancelled";
 
 interface ShortcutRowProps {
   item: RegisteredAppHotkeyListItem;
@@ -18,7 +22,7 @@ interface ShortcutRowProps {
   onRecording: (recording: boolean) => void;
 }
 
-// Ein Tastenkürzel im Kürzel-Dialog: sein Name, seine Belegung und der Weg, sie zu ändern. Aufgenommen wird die nächste Tastenkombination; was schon vergeben ist, wird abgelehnt.
+// Ein Tastenkürzel im Kürzel-Dialog: sein Name, seine Belegung und der Weg, sie zu ändern. Aufgenommen wird die nächste Tastenkombination; abgelehnt wird, was schon vergeben ist oder ohne Strg, Alt oder Meta auskäme. Auch die Vorgabe kommt nur zurück, wenn sie noch frei ist.
 export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
   const texts = useMessages().hotkeys;
   const format = useFormatForDisplay();
@@ -26,16 +30,29 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
   const [problem, setProblem] = useState<string | null>(null);
   const { id, hotkey } = item.appHotkey;
   const name = texts.names[id];
-  const stop = () => onRecording(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const stop = () => {
+    setProblem(null);
+    onRecording(false);
+  };
+  const taken = (conflict: { id: string }) =>
+    isHotkeyId(conflict.id) ? texts.conflict(texts.names[conflict.id]) : texts.rejected;
   const recorder = useHotkeyRecorder({
     validate: (recorded, context) => {
-      const [conflict] = findConflicts(id, recorded, context);
-      if (conflict === undefined) {
-        return true;
+      if (needsModifier(context.event)) {
+        // Die Aufnahme fängt jede Taste ab, auch die, mit der jemand „Abbrechen“ bedient.
+        return activates(context.event) && context.event.target === cancelRef.current ? CANCELLED : texts.needsModifier;
       }
-      return isHotkeyId(conflict.id) ? texts.conflict(texts.names[conflict.id]) : texts.rejected;
+      const [conflict] = findConflicts(id, recorded, context);
+      return conflict === undefined ? true : taken(conflict);
     },
-    onReject: (rejection) => setProblem(rejection.message ?? texts.rejected),
+    onReject: (rejection) => {
+      if (rejection.message === CANCELLED) {
+        recorder.cancelRecording();
+      } else {
+        setProblem(rejection.message ?? texts.rejected);
+      }
+    },
     onRecord: (recorded, context) => {
       setCustomHotkey(id, recorded, context);
       stop();
@@ -74,6 +91,7 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
         )}
         {isRecording ? (
           <Button
+            ref={cancelRef}
             variant="secondary"
             size="sm"
             onClick={() => {
@@ -105,7 +123,15 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
           size="sm"
           aria-label={texts.resetFor(name)}
           disabled={!item.isCustom || isRecording || locked}
-          onClick={() => resetCustomHotkey(id)}
+          onClick={() => {
+            // Die Vorgabe kann inzwischen einem anderen Kürzel gehören: Zwei mit derselben Belegung lösten beide aus.
+            const preset = HOTKEYS[id].hotkey;
+            const [conflict] = preset === null ? [] : findConflicts(id, preset);
+            setProblem(conflict === undefined ? null : taken(conflict));
+            if (conflict === undefined) {
+              resetCustomHotkey(id);
+            }
+          }}
           data-testid="shortcut-reset"
         >
           {texts.reset}
@@ -116,7 +142,7 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
           {texts.recording}
         </p>
       )}
-      {isRecording && problem !== null && (
+      {problem !== null && (
         <p role="alert" className="text-caption text-danger" data-testid="shortcut-problem">
           {problem}
         </p>

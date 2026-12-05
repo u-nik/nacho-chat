@@ -60,13 +60,106 @@ function standsAt(text: string, index: number, word: string): boolean {
   return text.startsWith(word, index) && !isWord(text[index - 1]) && !isWord(text[index + word.length]);
 }
 
-// Macht aus dem Text des Eingabefelds den, den der Server speichert: Namen aus der Auswahl werden zu Kennungen. `broadcast`: Die Person darf hier `@channel` und `@here` verwenden; sonst bleiben beide Text. Tragen zwei Ausgewählte denselben Namen, gilt die frühere Auswahl.
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
+const BLANK_LINE = /^[ \t]*(?:\n|$)/u;
+
+// Wo die nächste Folge aus genau `length` Backticks steht; -1, wenn der Absatz vorher endet.
+function closingTicks(text: string, from: number, to: number, length: number): number {
+  let index = from;
+  while (index < to) {
+    const char = text[index];
+    if (char === "\n" && BLANK_LINE.test(text.slice(index + 1, to))) {
+      return -1;
+    }
+    if (char !== "`") {
+      index += 1;
+      continue;
+    }
+    let end = index;
+    while (end < to && text[end] === "`") {
+      end += 1;
+    }
+    if (end - index === length) {
+      return index;
+    }
+    index = end;
+  }
+  return -1;
+}
+
+// Wo im Text Code steht, von vorn nach hinten: zwischen Zäunen aus mindestens drei Backticks oder Tilden am Zeilenanfang (ein offener Zaun reicht bis zum Ende) und zwischen zwei gleich langen Folgen von Backticks in einem Absatz. Eingerückter Code zählt nicht dazu: Ob eine Einrückung Code ist, hängt an der Liste darüber.
+export function codeRanges(text: string): [start: number, end: number][] {
+  const ranges: [number, number][] = [];
+  const inline = (from: number, to: number) => {
+    let index = from;
+    while (index < to) {
+      if (text[index] !== "`") {
+        index += 1;
+        continue;
+      }
+      let end = index;
+      while (end < to && text[end] === "`") {
+        end += 1;
+      }
+      const close = closingTicks(text, end, to, end - index);
+      if (close >= 0) {
+        ranges.push([index, close + end - index]);
+      }
+      index = close < 0 ? end : close + end - index;
+    }
+  };
+  let fence: { start: number; mark: string } | null = null;
+  let prose = 0;
+  let offset = 0;
+  for (const line of text.split("\n")) {
+    const [, mark = "", rest = ""] = FENCE.exec(line) ?? [];
+    if (fence === null) {
+      // Hinter einem Zaun aus Backticks steht keiner mehr: Sonst ist es Code in der Zeile.
+      if (mark !== "" && !(mark.startsWith("`") && rest.includes("`"))) {
+        inline(prose, offset);
+        fence = { start: offset, mark };
+      }
+    } else if (mark.startsWith(fence.mark.charAt(0)) && mark.length >= fence.mark.length && rest.trim() === "") {
+      ranges.push([fence.start, offset + line.length]);
+      fence = null;
+      prose = offset + line.length;
+    }
+    offset += line.length + 1;
+  }
+  if (fence === null) {
+    inline(prose, text.length);
+  } else {
+    ranges.push([fence.start, text.length]);
+  }
+  return ranges;
+}
+
+// Der Text in Stücken, abwechselnd Text und Code.
+function pieces(text: string): { code: boolean; text: string }[] {
+  const parts: { code: boolean; text: string }[] = [];
+  let end = 0;
+  for (const [start, stop] of codeRanges(text)) {
+    parts.push({ code: false, text: text.slice(end, start) }, { code: true, text: text.slice(start, stop) });
+    end = stop;
+  }
+  parts.push({ code: false, text: text.slice(end) });
+  return parts.filter((part) => part.text !== "");
+}
+
+// Macht aus dem Text des Eingabefelds den, den der Server speichert: Namen aus der Auswahl werden zu Kennungen. `broadcast`: Die Person darf hier `@channel` und `@here` verwenden; sonst bleiben beide Text. Tragen zwei Ausgewählte denselben Namen, gilt die frühere Auswahl. In Code bleibt alles, wie es getippt wurde: Der Verlauf zeigt dort keine Namen für Kennungen.
 export function encodeMentions(text: string, picks: readonly MentionPick[], broadcast: boolean): string {
   // Der längste Name zuerst: `@Anna Schmidt` ist nicht `@Anna` mit einem Wort dahinter.
   const known = [...picks].sort((left, right) => right.name.length - left.name.length);
+  const code = codeRanges(text);
   let encoded = "";
   let index = 0;
   while (index < text.length) {
+    const [start, stop] = code.find((range) => range[1] > index) ?? [text.length, text.length];
+    if (start <= index) {
+      encoded += text.slice(index, stop);
+      index = stop;
+      continue;
+    }
     const char = text[index];
     if (char === "@" || char === "#") {
       const pick = known.find((entry) => sign(entry) === char && standsAt(text, index, pickText(entry)));
@@ -95,7 +188,7 @@ export interface DecodedText {
   picks: MentionPick[];
 }
 
-// Macht aus einem gespeicherten Text den, der im Eingabefeld steht. Eine Kennung, zu der kein Name bekannt ist, bleibt stehen, wie sie ist, und geht so auch wieder hinaus.
+// Macht aus einem gespeicherten Text den, der im Eingabefeld steht. Eine Kennung, zu der kein Name bekannt ist, bleibt stehen, wie sie ist, und geht so auch wieder hinaus; ebenso eine in Code.
 export function decodeMentions(
   body: string,
   members: readonly { id: string; name: string }[],
@@ -126,10 +219,13 @@ export function decodeMentions(
       }
     }
   };
-  return { text: splitMentions(body).map(decoded).join(""), picks };
+  const text = pieces(body)
+    .map((piece) => (piece.code ? piece.text : splitMentions(piece.text).map(decoded).join("")))
+    .join("");
+  return { text, picks };
 }
 
-// Von der Auswahl bleibt, was noch im Text steht: Wer einen Namen wieder löscht, erwähnt niemanden.
+// Von der Auswahl zählt, was im Text steht: Wer einen Namen löscht, erwähnt niemanden.
 export function usedPicks(text: string, picks: readonly MentionPick[]): MentionPick[] {
   return picks.filter((pick) => {
     const word = pickText(pick);
@@ -215,4 +311,20 @@ export function submissionOf(body: string): Submission {
     return { kind: "message", body: body.slice(1) };
   }
   return body.startsWith("/") ? { kind: "command", text: body } : { kind: "message", body };
+}
+
+// Der Name des Commands, mit dem ein Text beginnt, wie der Server ihn liest: bis zum ersten Leerraum, ohne Unterschied zwischen Groß- und Kleinschreibung.
+export function commandName(text: string): string {
+  return (/^\/(\S*)/u.exec(text)?.[1] ?? "").toLowerCase();
+}
+
+// Der Text, mit dem ein Command hinausgeht. Kennungen trägt er nur, wo die Argumente Mitglieder und Channels nennen (`mentions` in der Liste des Servers); der Text von `/topic` bleibt, wie er getippt wurde. Einen Command, den die Liste nicht kennt, beurteilt der Server.
+export function commandText(
+  typed: string,
+  encoded: string,
+  commands: readonly { name: string; mentions: boolean }[],
+): string {
+  const name = commandName(typed);
+  const known = commands.find((command) => command.name.toLowerCase() === name);
+  return known?.mentions === false ? typed : encoded;
 }

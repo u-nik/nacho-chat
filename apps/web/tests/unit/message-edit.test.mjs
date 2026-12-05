@@ -26,13 +26,14 @@ test("im Feld stehen Namen statt Kennungen, und gespeichert werden wieder die Ke
   assert.equal(editedBody(edit, false), `Hallo <@${ANNA}>, siehe <#${CHANNEL}> und @channel`);
 });
 
-test("ein Name, den die Person aus dem Text nimmt, erwähnt niemanden mehr, auch wenn sie ihn wieder tippt", () => {
+test("ein Name, der beim Speichern nicht mehr im Text steht, erwähnt niemanden; kommt er zurück, erwähnt er wieder", () => {
   const message = { id: "m-c", body: `<@${ANNA}> schau mal`, mentions: [{ id: ANNA, name: "Anna" }] };
   const started = startedEdit(message, unknown);
   const without = typedEdit(started, "m-c", "@Ann schau mal");
-  assert.deepEqual(without?.picks, []);
-  const retyped = typedEdit(without, "m-c", "@Anna schau mal");
-  assert.equal(retyped === null ? null : editedBody(retyped, true), "@Anna schau mal");
+  assert.equal(without === null ? null : editedBody(without, true), "@Ann schau mal");
+  // Ausgeschnitten und woanders eingefügt, vertippt und korrigiert: Im Feld steht derselbe Name wie zuvor.
+  const moved = typedEdit(typedEdit(without, "m-c", ""), "m-c", "Danke, @Anna schau mal");
+  assert.equal(moved === null ? null : editedBody(moved, true), `Danke, <@${ANNA}> schau mal`);
 });
 
 test("eine Kennung ohne bekannten Namen bleibt stehen und geht so wieder hinaus", () => {

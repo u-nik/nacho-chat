@@ -39,6 +39,10 @@
   --code-token-constant: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
   --code-token-function: light-dark(oklch(0.5 0.15 40), oklch(0.82 0.11 65));
   --code-token-link: var(--focus);
+  /* Zeilen eines Diffs. Was dazukam und was wegfiel, sagt das Zeichen am Zeilenanfang; die Farbe lässt es nur schneller finden. */
+  --code-token-inserted: light-dark(oklch(0.46 0.12 150), oklch(0.8 0.13 150));
+  --code-token-deleted: light-dark(oklch(0.5 0.19 27), oklch(0.78 0.14 25));
+  --code-token-changed: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
 }
 
 :root[data-theme="light"] {

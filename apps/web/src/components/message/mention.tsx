@@ -17,17 +17,25 @@ interface ChannelReferenceProps {
   conversationId: string;
 }
 
+// So lange gilt der Name eines Channels, dem die Person nicht angehört: Ein Verweis, der wieder ins Bild rollt, fragt nicht jedes Mal neu.
+const REFERENCE_STALE_MS = 5 * 60 * 1000;
+
 // Der Verweis auf einen Channel. Den Namen kennt die eigene Liste; einen Channel, dem die Person nicht angehört, fragt sie einzeln ab, und ein privater bleibt ihr unbekannt.
 function ChannelReference({ scope, conversationId }: ChannelReferenceProps) {
   const texts = useMessages().message;
+  // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste.
   const { data: listed, isSuccess: listLoaded } = useQuery({
     ...conversationQueries.list(scope.spaceId),
+    enabled: false,
     select: (list: ConversationList) => list.items.find((entry) => entry.id === conversationId)?.name ?? null,
   });
   const { data: fetched } = useQuery({
     ...conversationQueries.detail(scope.spaceId, conversationId),
     enabled: listLoaded && listed === null,
+    staleTime: REFERENCE_STALE_MS,
     retry: false,
+    // Wonach einmal vergeblich gefragt wurde, das fragt die nächste Zeile mit demselben Verweis nicht erneut.
+    retryOnMount: false,
   });
   const name = listed ?? fetched?.name ?? null;
   if (name === null || name === "") {

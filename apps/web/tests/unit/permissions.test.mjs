@@ -12,6 +12,7 @@ import {
   canInvite,
   canManageChannels,
   canManageMember,
+  canMentionChannel,
   canRenameChannel,
   hasMemberActions,
   isDemotion,
@@ -167,5 +168,20 @@ test("Mitglieder eines Channels holen andere dazu, Verwaltende auch in öffentli
     assert.equal(canAddToChannel(role, false, true), MANAGES[role], `${role}: außerhalb, öffentlich`);
     // Den Space zu verwalten öffnet keinen privaten Channel.
     assert.equal(canAddToChannel(role, false, false), false, `${role}: außerhalb, privat`);
+  }
+});
+
+test("@channel und @here: Verwaltende immer, Mitglieder mit dem Schalter, in Direktnachrichten jede Person", () => {
+  const off = { membersMayMentionChannel: false };
+  const on = { membersMayMentionChannel: true };
+  for (const kind of ["public", "private"]) {
+    assert.equal(canMentionChannel("owner", off, kind), true);
+    assert.equal(canMentionChannel("admin", off, kind), true);
+    assert.equal(canMentionChannel("member", off, kind), false, `${kind}: Mitglied ohne Schalter`);
+    assert.equal(canMentionChannel("member", on, kind), true);
+  }
+  // Der Server fragt das Recht nur in Channels ab; strenger ist der Client nicht.
+  for (const kind of ["dm", "group_dm"]) {
+    assert.equal(canMentionChannel("member", off, kind), true, kind);
   }
 });

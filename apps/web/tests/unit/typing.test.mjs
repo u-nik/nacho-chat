@@ -18,10 +18,12 @@ test("der Ort einer Tipp-Anzeige ist die Konversation oder ein Thread darin", ()
   assert.notEqual(typingKey("c1", "n1"), typingKey("c1", "n2"));
 });
 
-test("wer weitertippt, steht einmal da, mit der späteren Frist", () => {
+test("wer weitertippt, steht einmal da, mit der späteren Frist und an seinem Platz", () => {
   const once = withTypist({}, "c1", ada(5));
   const twice = withTypist(withTypist(once, "c1", ben(6)), "c1", ada(9));
-  assert.deepEqual(twice, { c1: [ben(6), ada(9)] });
+  assert.deepEqual(twice, { c1: [ada(9), ben(6)] });
+  // Wer aufhört und wieder beginnt, reiht sich hinten ein.
+  assert.deepEqual(withTypist(withoutTypist(twice, "c1", "ada"), "c1", ada(12)), { c1: [ben(6), ada(12)] });
 });
 
 test("wer aufhört oder sendet, verschwindet; der letzte nimmt den Ort mit", () => {

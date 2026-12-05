@@ -1,4 +1,5 @@
 import type { components } from "./api/schema";
+import { isChannel } from "./conversations.ts";
 import type { MentionPick } from "./mentions.ts";
 import { pickText } from "./mentions.ts";
 
@@ -51,7 +52,7 @@ export function memberSuggestions(members: readonly Pick<Schemas["Member"], "id"
 
 type Channel = Pick<Schemas["Conversation"], "id" | "name" | "kind" | "archivedAt">;
 
-// Channels, deren Name das Getippte enthält: zuerst die eigenen, dann weitere öffentliche. Archivierte bleiben draußen.
+// Channels, deren Name das Getippte enthält: zuerst die eigenen, dann weitere öffentliche. Archivierte und Direktnachrichten bleiben draußen.
 export function channelSuggestions(
   own: readonly Channel[],
   browsed: readonly Channel[],
@@ -61,7 +62,7 @@ export function channelSuggestions(
   const wanted = query.toLowerCase();
   const found = new Map<string, Suggestion>();
   for (const channel of [...own, ...browsed]) {
-    if (channel.kind === "dm" || channel.archivedAt !== null || found.has(channel.id)) {
+    if (!isChannel(channel) || channel.archivedAt !== null || found.has(channel.id)) {
       continue;
     }
     if (channel.name.toLowerCase().includes(wanted)) {

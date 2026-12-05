@@ -8,14 +8,13 @@ import { type Suggestion, suggestionKey } from "@/lib/suggestions";
 import { useMessages } from "@/messages";
 
 interface SuggestionListProps {
-  id: string;
   kind: Trigger["kind"];
   items: readonly Suggestion[];
   // Der Eintrag, den Enter oder Tab einsetzt.
   activeKey: string | null;
   onActiveKey: (key: string) => void;
-  // Die Kennung des aktiven Eintrags im Dokument: Das Textfeld nennt sie assistiven Techniken.
-  onActiveId: (id: string | null) => void;
+  // Die Kennungen der Liste und ihres aktiven Eintrags im Dokument: Das Textfeld nennt sie assistiven Techniken.
+  onIds: (listId: string | null, activeId: string | null) => void;
   onPick: (suggestion: Suggestion) => void;
 }
 
@@ -66,19 +65,19 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
 }
 
 // Die Auswahlliste über dem Eingabefeld. Der Fokus bleibt im Textfeld: Pfeiltasten, Enter und Tab kommen von dort, die Liste zeigt nur, was gewählt ist, und nimmt Klicks.
-export function SuggestionList({ id, kind, items, activeKey, onActiveKey, onActiveId, onPick }: SuggestionListProps) {
+export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onPick }: SuggestionListProps) {
   const texts = useMessages().composer.suggestions;
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Die Kennungen seiner Einträge vergibt cmdk selbst; die des aktiven steht erst nach dem Zeichnen im Dokument.
+  // Die Kennungen der Liste und ihrer Einträge vergibt cmdk selbst; die des aktiven steht erst nach dem Zeichnen im Dokument.
   useEffect(() => {
-    const active = activeKey === null ? null : listRef.current?.querySelector('[cmdk-item][data-selected="true"]');
-    onActiveId(active?.id ?? null);
-  }, [activeKey, onActiveId]);
+    const list = listRef.current;
+    const active = activeKey === null ? null : list?.querySelector('[cmdk-item][data-selected="true"]');
+    onIds(list?.id ?? null, active?.id ?? null);
+  }, [activeKey, onIds]);
 
   return (
     <Command
-      id={id}
       label={texts.label[kind]}
       shouldFilter={false}
       value={activeKey ?? ""}
@@ -86,7 +85,8 @@ export function SuggestionList({ id, kind, items, activeKey, onActiveKey, onActi
       data-testid="suggestions"
       data-kind={kind}
     >
-      <CommandList ref={listRef} aria-label={texts.label[kind]}>
+      {/* Den Namen der Liste setzt cmdk aus `label`; ein `aria-label` überschriebe es. */}
+      <CommandList ref={listRef} label={texts.label[kind]}>
         {items.map((suggestion) => {
           const key = suggestionKey(suggestion);
           return (

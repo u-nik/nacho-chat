@@ -76,4 +76,6 @@ export const threadQueries = {
 export const threadKeys = {
   // Die Antworten aller Threads.
   replies: () => ["get", REPLIES_PATH] as const,
+  // Jeder einzeln geladene Thread.
+  details: () => ["get", THREAD_PATH] as const,
 };

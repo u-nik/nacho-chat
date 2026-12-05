@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { HotkeyScope } from "./hotkey-scope";
 
 const ITEM =
   "relative flex min-h-9 cursor-default items-center gap-2 rounded-control px-3 text-label select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0";
@@ -14,9 +15,11 @@ export function DropdownMenuTrigger(props: ComponentProps<typeof DropdownMenuPri
   return <DropdownMenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
 }
 
+// Ein offenes Menü hält die Tastenkürzel der Seite auf: Sonst öffnete Mod+K den Schnellwechsler darüber, und das Menü bliebe danach stehen.
 export function DropdownMenuContent({
   className,
   sideOffset = 4,
+  children,
   ...props
 }: ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -29,7 +32,9 @@ export function DropdownMenuContent({
           className,
         )}
         {...props}
-      />
+      >
+        <HotkeyScope>{children}</HotkeyScope>
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   );
 }

@@ -9,6 +9,11 @@ async function loadEmoji(locale: Locale): Promise<EmojiEntry[]> {
   return pickableEmoji(records.default);
 }
 
+export const emojiKeys = {
+  // Die Emoji jeder Sprache: Dateien des Builds, nicht vom Server geholt.
+  all: () => ["emoji"] as const,
+};
+
 export const emojiQueries = {
   all: (locale: Locale) =>
     queryOptions({

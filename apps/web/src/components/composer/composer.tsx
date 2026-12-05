@@ -28,14 +28,17 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const id = useId();
   const hintId = `${id}-hint`;
   const counterId = `${id}-counter`;
-  const listId = `${id}-suggestions`;
   const name = useConversationName(space)(conversation);
   const label = threadRootId === null ? texts.label(name) : messages.thread.composer;
   const composer = useComposer(space, conversation, threadRootId);
   const { remaining, suggestions, command } = composer;
   const tooLong = remaining !== null && remaining < 0;
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const onActiveId = useCallback((next: string | null) => setActiveId(next), []);
+  const [listIds, setListIds] = useState<{ list: string | null; active: string | null }>({ list: null, active: null });
+  const onIds = useCallback(
+    (list: string | null, active: string | null) =>
+      setListIds((ids) => (ids.list === list && ids.active === active ? ids : { list, active })),
+    [],
+  );
   const caretOf = (input: HTMLTextAreaElement) =>
     input.selectionStart === input.selectionEnd ? input.selectionStart : null;
   return (
@@ -85,8 +88,8 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
               aria-invalid={tooLong ? true : undefined}
               aria-autocomplete="list"
-              aria-controls={suggestions === null ? undefined : listId}
-              aria-activedescendant={suggestions === null ? undefined : (activeId ?? undefined)}
+              aria-controls={suggestions === null ? undefined : (listIds.list ?? undefined)}
+              aria-activedescendant={suggestions === null ? undefined : (listIds.active ?? undefined)}
               className="max-h-60 min-h-10 flex-1 resize-none"
               onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
               onSelect={(event) => composer.moveCaret(caretOf(event.currentTarget))}
@@ -125,6 +128,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             side="top"
             align="start"
             className="w-80 p-0"
+            keepsHotkeys={false}
             // Der Fokus bleibt im Textfeld, auch bei einem Klick in die Liste.
             onOpenAutoFocus={(event) => event.preventDefault()}
             onCloseAutoFocus={(event) => event.preventDefault()}
@@ -136,12 +140,11 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             }}
           >
             <SuggestionList
-              id={listId}
               kind={suggestions.kind}
               items={suggestions.items}
               activeKey={suggestions.activeKey}
               onActiveKey={suggestions.setActiveKey}
-              onActiveId={onActiveId}
+              onIds={onIds}
               onPick={suggestions.pick}
             />
           </PopoverContent>

@@ -1,4 +1,4 @@
-import { SmilePlus } from "lucide-react";
+import { Check, SmilePlus } from "lucide-react";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { useMessages } from "@/messages";
 import type { Message } from "@/types";
@@ -13,7 +13,7 @@ interface MessageReactionsProps {
   onToggle: (emoji: string) => void;
 }
 
-// Die Reactions unter einer Nachricht: je Emoji eine Schaltfläche mit der Zahl. Sie ist gedrückt, wenn man selbst so reagiert hat; ein Klick setzt die eigene Reaction oder nimmt sie zurück.
+// Die Reactions unter einer Nachricht: je Emoji eine Schaltfläche mit der Zahl. Sie ist gedrückt und trägt einen Haken, wenn man selbst so reagiert hat; ein Klick setzt die eigene Reaction oder nimmt sie zurück.
 export function MessageReactions({ message, canReact, onToggle }: MessageReactionsProps) {
   const texts = useMessages().reactions;
   if (message.reactions.length === 0) {
@@ -41,6 +41,7 @@ export function MessageReactions({ message, canReact, onToggle }: MessageReactio
               <span aria-hidden="true" className="text-caption text-muted">
                 {reaction.count}
               </span>
+              {reacted && <Check aria-hidden="true" className="size-4" data-testid="reaction-own" />}
             </button>
           </li>
         );

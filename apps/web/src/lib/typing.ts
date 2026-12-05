@@ -15,9 +15,14 @@ export function typingKey(conversationId: string, threadRootId: string | null): 
   return threadRootId === null ? conversationId : `${conversationId}:${threadRootId}`;
 }
 
+// Wer weitertippt, behält seinen Platz: Die Namen stehen in der Reihenfolge, in der sie zu tippen begannen, und springen nicht mit jedem Signal um.
 export function withTypist(state: TypingState, key: string, typist: Typist): TypingState {
-  const others = (state[key] ?? []).filter((entry) => entry.memberId !== typist.memberId);
-  return { ...state, [key]: [...others, typist] };
+  const typists = state[key] ?? [];
+  const known = typists.some((entry) => entry.memberId === typist.memberId);
+  const next = known
+    ? typists.map((entry) => (entry.memberId === typist.memberId ? typist : entry))
+    : [...typists, typist];
+  return { ...state, [key]: next };
 }
 
 export function withoutTypist(state: TypingState, key: string, memberId: string): TypingState {

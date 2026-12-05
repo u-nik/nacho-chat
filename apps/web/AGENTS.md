@@ -56,9 +56,18 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Frames und kennen keine Event-Namen. Unbekannte Event-Typen und zusätzliche Felder werden ignoriert, damit alte
   Tabs neue Server überstehen.
 - Nach jedem Neuaufbau der Verbindung und bei einer Lücke in den Sequenznummern werden die Konversationsliste und der
-  sichtbare Verlauf neu geladen. Das ersetzt `refetchOnWindowFocus`, das für alle Abfragen aus ist.
+  sichtbare Verlauf neu geladen. Das ersetzt `refetchOnWindowFocus`, das für alle Abfragen aus ist. Abfragen, die
+  nichts vom Server holen (Syntaxhervorhebung, Emoji-Daten), stehen in `LOCAL` in `src/lib/realtime/cache.ts` und
+  laden dabei nicht neu.
+- Ein Stand, an dem eine Ansicht beim Öffnen etwas festmacht (der Lesestand eines Threads für den Trenner „Neu“),
+  wird bei einem Event verworfen, wenn ihn gerade niemand zeigt, nicht nur als veraltet markiert: Eine Ansicht mit
+  `useSuspenseQuery` zeigte sonst zuerst den alten.
 - Flüchtiger Zustand (Tipp-Anzeige, Presence, Verbindungsstatus) liegt in zustand-Stores unter `src/lib/realtime/`,
   nicht im Query-Cache.
+- Was der Client über die Verbindung meldet, sendet nur `src/lib/realtime/signals.ts`. Es bündelt und drosselt jede
+  Meldung (`FOCUS_SIGNAL_*`, `PRESENCE_WATCH_PACE_MS` in `src/constants/chat.ts`), sodass keine Bedienung, auch kein
+  gehaltenes Tastenkürzel, an die Grenze der Verbindung kommt (`docs/spezifikation.md` 5.8). Ein neues Signal
+  bekommt dort seine Rate und einen Unit-Test, der sie nachzählt.
 - Der Verlauf ist eine `useInfiniteQuery` je Konversation, dargestellt mit `@tanstack/react-virtual`. Beim Nachladen
   nach oben bleibt die Leseposition stehen; am unteren Ende folgt die Ansicht neuen Nachrichten, sonst erscheint ein
   Hinweis „Neue Nachrichten“.
@@ -71,9 +80,14 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 - Tastenkürzel laufen über `@tanstack/react-hotkeys`: alle stehen mit Namen und Gruppe in `src/constants/hotkeys.ts`,
   Komponenten binden sie mit `useHotkey(HOTKEYS.…)` und zeigen sie mit `useHotkeyLabel`. Kein eigener
   `keydown`-Listener für Tastenkürzel; ausgenommen sind Pfeiltasten in Listen und die Tasten des Eingabefelds (Enter,
-  Umschalt+Enter, Auswahllisten). Der Kürzel-Dialog zeigt alle und nimmt eigene auf. Jeder Dialog öffnet über
-  `HotkeyScope` (in `Dialog` und `AlertDialog` eingebaut) einen eigenen Geltungsbereich: Kürzel, die in ihm wirken
-  sollen, bindet eine Komponente in seinem Inneren.
+  Umschalt+Enter, Auswahllisten). Der Kürzel-Dialog zeigt alle und nimmt eigene auf. Jede Ebene, die den Fokus nimmt,
+  öffnet über `HotkeyScope` einen eigenen Geltungsbereich (eingebaut in `Dialog`, `AlertDialog`,
+  `DropdownMenuContent` und `PopoverContent`): Kürzel, die in ihr wirken sollen, bindet eine Komponente in ihrem
+  Inneren. Ein Popover, das neben einem Textfeld nur mitläuft, schaltet das mit `keepsHotkeys={false}` ab.
+- Eine eigene Belegung braucht Strg, Alt oder Meta (`needsModifier` in `src/lib/shortcuts.ts`). Angenommen wird nur,
+  was `findConflicts` frei meldet; das gilt auch für die Vorgabe beim Zurücksetzen, denn `resetCustomHotkey` prüft
+  selbst nichts. Die Aufnahme fängt jede Taste am Dokument ab: Was währenddessen per Tastatur bedienbar bleiben soll,
+  erkennt `validate` am Ziel des Ereignisses.
 - Wer per Tastatur zu einer Konversation wechselt, ruft davor `requestComposerFocus` aus `src/lib/composer-focus.ts`:
   Ihr Eingabefeld nimmt den Fokus, sobald es steht. Ein Dialog, der dabei offen war, gibt den Fokus beim Schließen mit
   `grantComposerFocus` weiter, statt ihn zurückzuholen.
@@ -92,10 +106,17 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   `src/lib/highlight.ts`, je Sprache eine Datei); seine Farben sind die Tokens `--code-*` und kommen als Stil am
   Element an, nie als `<style>` oder HTML.
 - Das Eingabefeld ist ein Textfeld mit Markdown. `@`, `#`, `/` und `:` öffnen Auswahllisten (`cmdk`). Slash-Commands
-  kommen vom Server und werden über die API ausgeführt, nie im Client nachgebaut.
+  kommen vom Server und werden über die API ausgeführt, nie im Client nachgebaut. Solange eine Eingabemethode (IME)
+  ein Zeichen zusammensetzt (`isComposing`), gehören ihr Enter und die Pfeiltasten.
+- `cmdk` nur über `src/components/ui/command.tsx`: Dort ist `vimBindings` aus, weil Strg mit J, K, N und P sonst die
+  Tastenkürzel der Anwendung abfängt. Eine Liste bekommt ihren Namen über die Prop `label` an `CommandList`;
+  `aria-label` und `id` setzt cmdk selbst und überschreibt, was man ihm mitgibt. Wer die Liste von außen benennt
+  (`aria-controls`, `aria-activedescendant`), liest ihre `id` deshalb aus dem Element.
 - Im Eingabefeld stehen Namen, im gespeicherten Text Kennungen (`<@…>`, `<#…>`). Übersetzt wird nur in
   `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`); keine Komponente baut oder liest Kennungen selbst.
-  Dargestellt werden sie über das Markdown-Plugin `markMentions` und die Komponente `Mention`.
+  Dargestellt werden sie über das Markdown-Plugin `markMentions` und die Komponente `Mention`. In Code wird nicht
+  übersetzt (`codeRanges`), und einem Command, dessen Argumente keine Mentions kennen, geht der getippte Text hinaus
+  (`commandText`).
 - Eine Liste, deren Treffer der Server sucht, zeigt beim Weitertippen die vorigen Treffer weiter
   (`keepPreviousData`), aber nur, soweit sie noch zum Getippten passen (`stillMatching`): Enter darf nichts einsetzen,
   was mit dem Getippten nichts zu tun hat.
@@ -155,7 +176,9 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 ## Datenfluss und Bedienung
 
 - Serverdaten laufen über React Query; keine eigenen Fetch-Effects, Promise-Caches oder Revisionszähler. Lade-,
-  Fehler- und Leerzustände sind in jeder Ansicht sichtbar; Fehler werden nicht verschluckt. Einzige Ausnahme vom
+  Fehler- und Leerzustände sind in jeder Ansicht sichtbar; Fehler werden nicht verschluckt. Still bleiben dürfen nur
+  die Auswahllisten am Eingabefeld (`use-suggestions.ts`): Sie helfen beim Schreiben, und der Text geht auch ohne sie
+  hinaus. Eine Suche, deren Antwort aussteht, zeigt das, statt „keine Treffer“ zu melden. Einzige Ausnahme vom
   Zählen ist `noteChange` in `src/lib/queries/changes.ts`: Es vermerkt im Cache, was zu einer Abfrage eintraf, unter
   der noch nichts liegt (`docs/spezifikation.md` 5.12). Eine zweite solche Stelle kommt nicht dazu.
 - Fehler laufen über den Katalog `ERROR_POLICIES`: Er ordnet jedem Code Ton, Titel und Wiederholbarkeit zu.

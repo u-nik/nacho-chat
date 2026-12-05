@@ -496,6 +496,7 @@ export const en: Messages = {
     reply: "Reply in thread",
     replies,
     lastReply: (when) => `Last reply ${when}`,
+    participants: (names) => `Participants: ${names}.`,
     title: "Thread",
     label: (name) => `Thread in ${name}`,
     close: "Close thread",
@@ -595,6 +596,7 @@ export const en: Messages = {
     cancel: "Cancel",
     recording: "Press the new key combination. Escape cancels, Backspace removes the shortcut.",
     conflict: (name) => `Already in use: ${name}`,
+    needsModifier: "A shortcut needs Ctrl, Alt or the command key, so that it does not fire while you type.",
     rejected: "This key combination cannot be used.",
   },
   switcher: {
@@ -602,7 +604,9 @@ export const en: Messages = {
     description: "Switch to a conversation, a person or another space.",
     open: "Jump to …",
     placeholder: "Search for a channel, person or space",
+    results: "Destinations",
     empty: "Nothing found",
+    searching: "Searching …",
     groups: {
       conversations: "Conversations",
       people: "People",

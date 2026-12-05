@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { $api } from "@/lib/api/client";
 import { applyMessage, dropConversation } from "@/lib/queries/sync";
 import type { CommandReply, Space } from "@/types";
@@ -28,9 +28,16 @@ export function useRunCommand(
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [reply, setReply] = useState<CommandReply | null>(null);
+  // Der letzte Versuch, solange er nicht gelang: Derselbe Text geht unter derselben Kennung noch einmal hinaus. Kam der erste doch an und nur die Antwort nicht, legt der Server keine zweite Nachricht an.
+  const attempt = useRef<{ text: string; clientId: string } | null>(null);
   const { mutate, isPending, error, reset } = $api.useMutation("post", COMMANDS_PATH, {
+    // In der Reihe der Nachrichten dieser Konversation (use-send-message): `/me` steht im Verlauf, wo es getippt wurde.
+    scope: { id: `send:${conversationId}` },
     onSuccess: async (result, variables) => {
       const { path } = variables.params;
+      if (attempt.current?.clientId === variables.body.clientId) {
+        attempt.current = null;
+      }
       if (result.message !== undefined) {
         applyMessage(queryClient, path.spaceId, result.message, true);
       }
@@ -51,9 +58,11 @@ export function useRunCommand(
   return {
     run: (text) => {
       setReply(null);
+      const clientId = attempt.current?.text === text ? attempt.current.clientId : crypto.randomUUID();
+      attempt.current = { text, clientId };
       mutate({
         params: { path: { spaceId: space.id, conversationId } },
-        body: { clientId: crypto.randomUUID(), text, ...(threadRootId === null ? {} : { threadRootId }) },
+        body: { clientId, text, ...(threadRootId === null ? {} : { threadRootId }) },
       });
     },
     running: isPending,

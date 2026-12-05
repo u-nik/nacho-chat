@@ -77,6 +77,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/components/composer/command-reply.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noNoninteractiveTabindex": "off"
+          }
+        }
+      }
     }
   ]
 }

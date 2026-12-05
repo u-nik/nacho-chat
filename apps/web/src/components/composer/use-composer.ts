@@ -1,8 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { bodyProblem, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import {
+  commandText,
   encodeMentions,
   insertAt,
   splitMentions,
@@ -14,6 +16,7 @@ import {
 } from "@/lib/mentions";
 import { type Draft, type DraftPlace, readDraft, writeDraft } from "@/lib/message-drafts";
 import { canMentionChannel } from "@/lib/permissions";
+import { commandQueries } from "@/lib/queries/commands";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
 import { insertOf, type Suggestion, steppedKey, suggestionKey } from "@/lib/suggestions";
 import { storedText } from "@/lib/text";
@@ -87,6 +90,8 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   };
 
   const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", picks: [] }));
+  // Die Liste sagt, welcher Command Kennungen in seinen Argumenten erwartet; gebraucht wird sie, sobald einer im Feld steht.
+  const commands = useQuery({ ...commandQueries.list(spaceId), enabled: text.startsWith("/") }).data?.items;
 
   // Was der Server bekäme: Daran misst sich, ob der Text hinausgehen darf. Eine Kennung ist länger als der Name, für den sie steht.
   const body = useMemo(
@@ -145,7 +150,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     const submission = submissionOf(body);
     if (submission.kind === "command") {
       // Der Text bleibt stehen, bis der Server den Command angenommen hat.
-      command.run(submission.text);
+      command.run(commandText(storedText(text), submission.text, commands ?? []));
       return;
     }
     const used = usedPicks(text, picks);
@@ -164,13 +169,17 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     text,
     change: (next, at) => {
       setCaret(at);
-      // Von der Auswahl bleibt, was noch im Text steht.
-      store({ text: next, picks: usedPicks(next, picks) });
+      // Die Auswahl bleibt gemerkt, bis der Text hinausgeht oder das Feld leer ist: Wer einen Namen ausschneidet und woanders einfügt, erwähnt weiter. Was davon beim Senden im Text steht, entscheidet `usedPicks`.
+      store({ text: next, picks: next === "" ? [] : picks });
     },
     moveCaret: setCaret,
     setFocused,
     submit,
     onKeyDown: (event) => {
+      // Solange eine Eingabemethode (IME) ein Zeichen zusammensetzt, gehören ihr alle Tasten, auch die der Auswahlliste.
+      if (event.nativeEvent.isComposing || event.keyCode === 229) {
+        return;
+      }
       if (open) {
         const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : null;
         if (step !== null) {
@@ -187,7 +196,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
         if ((event.key === "Tab" && !event.shiftKey) || enter) {
           const chosen = items.find((entry) => suggestionKey(entry) === active);
           // Ein Command, der schon ganz dasteht, läuft mit Enter, statt noch einmal eingesetzt zu werden.
-          const typed = chosen?.kind === "command" && trigger?.query === chosen.name;
+          const typed = chosen?.kind === "command" && trigger?.query.toLowerCase() === chosen.name.toLowerCase();
           if (chosen !== undefined && !(enter && typed)) {
             event.preventDefault();
             pick(chosen);

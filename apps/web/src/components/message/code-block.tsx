@@ -10,11 +10,13 @@ export function CodeBlock({ node }: ComponentProps<"pre"> & ExtraProps) {
   const ref = useRef<HTMLPreElement>(null);
   const { text, language } = codeBlock(node);
   const seen = useSeen(ref, language !== null);
-  const { data: lines } = useQuery({
+  const { data } = useQuery({
     // Ohne Sprache ruht die Abfrage; ihr Schlüssel braucht trotzdem eine.
     ...highlightQueries.code(language ?? "bash", text),
     enabled: seen && language !== null,
   });
+  // Auch eine ruhende Abfrage liest den Cache: Ohne Sprache bekäme der Block sonst die Farben eines gleichlautenden in dieser.
+  const lines = language === null ? undefined : data;
   return (
     <pre
       ref={ref}

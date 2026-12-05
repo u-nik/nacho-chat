@@ -64,11 +64,14 @@ stehen ausschließlich in `globals.css`, Palettenfarben von Tailwind (`bg-gray-1
 - Eine Erwähnung im Text ist eine Marke mit Rahmen auf `surface-raised`; die eigene (auch `@channel` und `@here`)
   liegt wie jeder Hinweis auf `bg-warning/10` mit Rahmen in `warning`. Wen sie meint, sagt ihr Text; die Tönung
   lässt sie nur schneller finden. Der Zähler für Erwähnungen an einem Channel trägt ein `@` vor der Zahl.
+- Eine Reaction ist eine Schaltfläche in `rounded-full` mit Emoji und Zahl. Die eigene ist gedrückt (Rahmen in
+  `control` auf `surface-raised`) und trägt einen Haken: Der Rahmen allein sagte es nicht.
 - Codeblöcke liegen auf `surface-raised`. Ihre Syntaxfarben sind eigene Tokens (`--code-token-keyword`, `-string`,
-  `-string-expression`, `-constant`, `-function`; Kommentare und Satzzeichen in `muted`, alles Übrige in
-  `foreground`) und stehen wie alle Farben nur in `globals.css`, je Schema ein Wert. Jede erreicht auf
-  `surface-raised` mindestens 4,5:1 (hell 5,8:1 bis 6,6:1, dunkel 7,7:1 bis 8,5:1); `contrast.test.mjs` rechnet auch
-  sie nach. Die Hervorhebung setzt nur Farbe, weder Fett noch Kursiv, und trägt keine Information, die der Text nicht
+  `-string-expression`, `-constant`, `-function`; für Diffs `-inserted`, `-deleted`, `-changed`; ein Link in der
+  Farbe von `focus`; Kommentare und Satzzeichen in `muted`, alles Übrige in `foreground`) und stehen wie alle Farben
+  nur in `globals.css`, je Schema ein Wert. Jede erreicht auf `surface-raised` mindestens 4,5:1 (hell 5,5:1 bis
+  6,6:1, dunkel 6,8:1 bis 8,5:1); `contrast.test.mjs` rechnet auch sie nach. In einem Diff sagen `+` und `-` am
+  Zeilenanfang, was dazukam und was wegfiel; die Farbe wiederholt es nur. Die Hervorhebung setzt nur Farbe, weder Fett noch Kursiv, und trägt keine Information, die der Text nicht
   hat.
 - Die Login-Seiten liefert Keycloak aus. Ihr Theme (`../keycloak/themes/nacho/`) wiederholt die Farben von
   `background`, `surface`, `foreground`, `border`, `accent` und `focus` als feste Werte; ändert sich hier eines
@@ -116,6 +119,7 @@ Zwischenwerte (`p-5`, `gap-7`) und freie Werte (`p-[18px]`) gibt es nicht.
 
 | Größe                     | Verwendung                                                                |
 | ------------------------- | ------------------------------------------------------------------------- |
+| 24 px (`size-6`)          | Die Beteiligten an der Zusammenfassung eines Threads (Avatar `xs`)        |
 | 32 px (`h-8`, `size-8`)   | Kompakte Bedienelemente in Zeilen und Hinweisen; kleines Icon eines Space |
 | 36 px (`h-9`)             | Einträge der Navigation und von Menüs                                     |
 | 40 px (`h-10`, `size-10`) | Bedienelemente (nur mit Icon: `iconLg`); Avatar und Icon eines Space      |
@@ -126,8 +130,10 @@ Das Grundgerüst hat feste Maße: Die Space-Leiste ist 64 px breit (`w-16`), die
 Inhalt mindestens 64 px hoch (`min-h-16`). Die Seitenleiste eines Space ist 256 px breit und lässt sich zwischen 208
 und 416 px ziehen; die Thread-Spalte beginnt mit 400 px und reicht von 320 px bis 60 % der Fläche neben der
 Seitenleiste. Der Griff zwischen zwei Spalten ist eine Linie in `border` mit einer 8 px breiten Fläche zum Greifen;
-beim Überfahren und Ziehen nimmt sie `control` an. Die Konversation behält neben einem Thread mindestens 30 %. Inhalt steht in einer Spalte
-von höchstens `max-w-3xl`, eine Karte oder ein Dialog in `max-w-md`. Unter dem Breakpoint `md` steht die Seitenleiste
+beim Überfahren und Ziehen nimmt sie `control` an. Der Inhalt behält neben der Seitenleiste mindestens 40 % der
+Breite, die Konversation neben einem Thread mindestens 30 %. Inhalt steht in einer Spalte von höchstens
+`max-w-3xl`, eine Karte oder ein Dialog in `max-w-md`; der Kürzel-Dialog mit seinen Zeilen aus Name, Belegung und
+zwei Schaltflächen in `max-w-xl`. Unter dem Breakpoint `md` steht die Seitenleiste
 über dem Inhalt statt daneben, ihre Navigation liegt dann in einer Zeile, und ein offener Thread ersetzt die
 Konversation. Der Schnellwechsler ist ein Dialog in `max-w-lg` im oberen Drittel des Fensters.
 

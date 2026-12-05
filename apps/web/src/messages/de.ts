@@ -510,6 +510,7 @@ export const de = {
     reply: "Im Thread antworten",
     replies,
     lastReply: (when: string) => `Letzte Antwort ${when}`,
+    participants: (names: string) => `Beteiligt: ${names}.`,
     title: "Thread",
     label: (name: string) => `Thread in ${name}`,
     close: "Thread schließen",
@@ -608,6 +609,7 @@ export const de = {
     cancel: "Abbrechen",
     recording: "Drücke die neue Tastenkombination. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
     conflict: (name: string) => `Schon belegt: ${name}`,
+    needsModifier: "Ein Kürzel braucht Strg, Alt oder die Befehlstaste, damit es beim Schreiben nicht auslöst.",
     rejected: "Diese Tastenkombination lässt sich nicht verwenden.",
   },
   switcher: {
@@ -615,7 +617,9 @@ export const de = {
     description: "Zu einer Konversation, einer Person oder einem anderen Space wechseln.",
     open: "Wechseln zu …",
     placeholder: "Channel, Person oder Space suchen",
+    results: "Ziele",
     empty: "Nichts gefunden",
+    searching: "Suche läuft …",
     groups: {
       conversations: "Konversationen",
       people: "Personen",
