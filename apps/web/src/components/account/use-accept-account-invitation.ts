@@ -2,8 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { $api } from "@/lib/api/client";
+import { removeListItem } from "@/lib/lists";
 import { accountQueries } from "@/lib/queries/account";
 import { spaceQueries } from "@/lib/queries/spaces";
+import { withSpace } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { AccountInvitation } from "@/types";
 
@@ -22,12 +24,14 @@ export function useAcceptAccountInvitation(onAccepted?: () => void): AcceptAccou
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const mutation = $api.useMutation("put", "/api/v1/account/invitations/{invitationId}/acceptance", {
-    onSuccess: async ({ space }) => {
-      // Der neue Space muss in der Liste stehen, bevor seine Route ihn sucht; die Einladung ist damit erledigt.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey }),
-        queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey }),
-      ]);
+    onSuccess: async ({ space }, variables) => {
+      const spacesKey = spaceQueries.list().queryKey;
+      const invitationsKey = accountQueries.invitations().queryKey;
+      // Der neue Space muss in der Liste stehen, bevor seine Route ihn sucht: Die Antwort trägt ihn. Die Einladung ist erledigt.
+      queryClient.setQueryData(spacesKey, (list) => withSpace(list, space));
+      queryClient.setQueryData(invitationsKey, (list) => removeListItem(list, variables.params.path.invitationId));
+      void queryClient.invalidateQueries({ queryKey: spacesKey });
+      void queryClient.invalidateQueries({ queryKey: invitationsKey });
       await navigate({ to: "/s/$slug", params: { slug: space.slug } });
       toast.success(messages.invitation.joined(space.name), { testId: "toast-joined" });
       onAccepted?.();

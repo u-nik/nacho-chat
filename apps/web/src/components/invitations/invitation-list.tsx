@@ -53,6 +53,9 @@ export function InvitationList({ space }: { space: Space }) {
                 data-testid="invitation-row"
                 data-kind={invitation.kind}
                 data-email={invitation.email ?? undefined}
+                data-expires-at={invitation.expiresAt}
+                data-uses={invitation.uses}
+                data-max-uses={invitation.maxUses ?? undefined}
               >
                 <span
                   aria-hidden="true"

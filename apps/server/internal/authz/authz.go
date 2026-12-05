@@ -63,6 +63,12 @@ func (m Member) Can(action Action, settings Settings) bool {
 	}
 }
 
+// SeesDeletedSpace answers whether m still gets into a space that is deleted and can be restored. The list
+// of spaces of an account applies the same rule in SQL (ListSpacesOfAccount).
+func (m Member) SeesDeletedSpace() bool {
+	return m.Role == RoleOwner
+}
+
 // CanSetRole answers whether m may change a member with the role current to the role next. Only owners
 // appoint and demote owners; admins hand out admin and member, but never touch an owner.
 func (m Member) CanSetRole(current, next Role) bool {
@@ -81,6 +87,23 @@ func (m Member) CanManage(target Role) bool {
 		return m.Role == RoleOwner
 	}
 	return m.manages()
+}
+
+// CanSetStatus answers whether m may deactivate or reactivate the member target with the given role. Nobody
+// does that to themselves: whoever wants out leaves the space.
+func (m Member) CanSetStatus(target uuid.UUID, role Role) bool {
+	return m.ID != target && m.CanManage(role)
+}
+
+// CanRemove answers whether m may end the membership of target: one's own to leave, somebody else's with
+// the right to manage them.
+func (m Member) CanRemove(target uuid.UUID, role Role) bool {
+	return m.ID == target || m.CanManage(role)
+}
+
+// CanRename answers whether m may change the name target goes by in the space: only one's own.
+func (m Member) CanRename(target uuid.UUID) bool {
+	return m.ID == target
 }
 
 // SeesEmail answers whether m may see the e-mail address of the member target.

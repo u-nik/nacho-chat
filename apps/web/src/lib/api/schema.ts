@@ -73,7 +73,7 @@ export interface paths {
         /**
          * Einladung an die eigene Adresse annehmen
          * @description Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
-         *     bestehende Mitgliedschaft.
+         *     bestehende Mitgliedschaft. Ohne Namen im Profil tritt niemand bei (`name_required`).
          */
         put: operations["acceptAccountInvitation"];
         post?: never;
@@ -113,15 +113,18 @@ export interface paths {
         };
         /**
          * Die Spaces des Accounts
-         * @description Alle Spaces, in denen der Account aktives Mitglied ist, nach Namen sortiert. Die Liste ist durch die
-         *     Höchstzahl an Mitgliedschaften je Account begrenzt und hat deshalb keine Seiten. Ein gelöschter Space
-         *     erscheint nur noch bei seinen Ownern, mit `deletion`.
+         * @description Die Spaces, in denen der Account aktives Mitglied ist: erst die lebenden, dann die gelöschten, jeweils
+         *     nach Namen. Ein gelöschter Space erscheint nur noch bei seinen Ownern, mit `deletion`. Die Höchstzahl
+         *     an Mitgliedschaften je Account hält die Liste klein, begrenzt sie aber nicht: Gelöschte Spaces zählen
+         *     nicht mit, und andere können den Account in weiteren Spaces reaktivieren. Wer alle Spaces braucht,
+         *     folgt `nextCursor` bis zum Ende.
          */
         get: operations["listSpaces"];
         put?: never;
         /**
          * Space anlegen
-         * @description Legt einen Space an; der Account wird sein erster Owner.
+         * @description Legt einen Space an; der Account wird sein erster Owner. Ohne Namen im Profil geht das nicht
+         *     (`name_required`): Im Space tritt die Person unter ihrem Namen auf.
          */
         post: operations["createSpace"];
         delete?: never;
@@ -177,7 +180,9 @@ export interface paths {
         post?: never;
         /**
          * Löschung zurücknehmen
-         * @description Nur Owner, innerhalb der Frist. Der Space ist danach wieder für alle Mitglieder da.
+         * @description Nur Owner, innerhalb der Frist. Der Space ist danach wieder für alle Mitglieder da. Ein gelöschter
+         *     Space zählt nicht zu den Spaces eines Accounts; wer ihn zurückholt, braucht dafür wie beim Anlegen
+         *     einen freien Platz (`limit_reached`).
          */
         delete: operations["deleteSpaceDeletion"];
         options?: never;
@@ -239,8 +244,8 @@ export interface paths {
          *     den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
          *     das Recht dazu, auch wenn der Wert gleich bleibt. Der letzte Owner lässt sich weder herabstufen
          *     noch deaktivieren (`last_owner`). Entfernte Mitglieder lassen sich nicht ändern (`not_found`).
-         *     `limit_reached`: Das Mitglied soll reaktiviert werden, ist aber schon in so vielen Spaces, wie ein
-         *     Account sein darf.
+         *     Die Höchstzahl an Spaces je Account gilt hier nicht: Sie begrenzt, was ein Account selbst tut, und
+         *     ein Space erfährt nichts über die anderen Spaces eines Mitglieds.
          */
         patch: operations["updateMember"];
         trace?: never;
@@ -356,7 +361,8 @@ export interface paths {
         /**
          * Einladung über ihren Link annehmen
          * @description Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
-         *     bestehende Mitgliedschaft; die Einladung zählt dann nicht als genutzt.
+         *     bestehende Mitgliedschaft; die Einladung zählt dann nicht als genutzt. Ohne Namen im Profil tritt
+         *     niemand bei (`name_required`).
          */
         put: operations["acceptInvitation"];
         post?: never;
@@ -443,7 +449,11 @@ export interface components {
             /** @description Teil der Adresse des Space; ein DNS-Name. */
             slug: string;
             name: string;
-            /** @description Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. */
+            /**
+             * @description Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. Ein Emoji ist eine Flagge, eine
+             *     Taste oder Bildzeichen, die der Verbinder (U+200D) zu einem Bild fügt. Ob eine Schrift die Folge als
+             *     ein Bild zeichnet, prüft der Server nicht: Wer das Icon zeigt, gibt ihm den Platz eines Zeichens.
+             */
             icon: string;
             settings: components["schemas"]["SpaceSettings"];
             membership: components["schemas"]["SpaceMembership"];
@@ -454,6 +464,7 @@ export interface components {
         };
         SpaceList: {
             items: components["schemas"]["Space"][];
+            nextCursor: string | null;
         };
         SpaceCreate: {
             name: string;
@@ -525,7 +536,7 @@ export interface components {
         };
         InvitationCreate: {
             kind: components["schemas"]["InvitationKind"];
-            /** @description Pflicht bei `kind: email`, sonst nicht erlaubt. */
+            /** @description Pflicht bei `kind: email`, sonst nicht erlaubt. Höchstens 255 Bytes (UTF-8). */
             email?: string;
             /** @description Nur bei `kind: link`; ohne Wert 7 Tage. */
             expiresInDays?: number;
@@ -787,14 +798,19 @@ export interface operations {
     };
     listSpaces: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Die Spaces des Accounts */
+            /** @description Eine Seite der Spaces des Accounts */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -929,9 +945,19 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die Löschung; unverändert, wenn der Space schon gelöscht war */
+            /** @description Der Space war schon gelöscht; die bestehende Löschung, unverändert */
             200: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDeletion"];
+                };
+            };
+            /** @description Die neue Löschung */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
                     [name: string]: unknown;
                 };
                 content: {

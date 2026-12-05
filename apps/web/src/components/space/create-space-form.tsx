@@ -5,7 +5,13 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ICON_MAX_LENGTH, LIMITS, NAME_MAX_LENGTH, SLUG_MAX_LENGTH, SLUG_MIN_LENGTH } from "@/constants/limits";
+import {
+  ICON_INPUT_MAX_LENGTH,
+  LIMITS,
+  NAME_INPUT_MAX_LENGTH,
+  SLUG_MAX_LENGTH,
+  SLUG_MIN_LENGTH,
+} from "@/constants/limits";
 import { SPACE_ICON_SUGGESTIONS } from "@/constants/space";
 import { useMessages } from "@/messages";
 import { SpaceIcon } from "./space-icon";
@@ -36,7 +42,7 @@ export function CreateSpaceForm() {
               value={form.name}
               onChange={(event) => form.setName(event.target.value)}
               placeholder={texts.namePlaceholder}
-              maxLength={NAME_MAX_LENGTH}
+              maxLength={NAME_INPUT_MAX_LENGTH}
               autoComplete="off"
               data-testid="space-name-input"
             />
@@ -73,12 +79,12 @@ export function CreateSpaceForm() {
         >
           {(control) => (
             <div className="flex flex-wrap items-center gap-2">
-              <SpaceIcon name={form.name} icon={form.iconError === null ? form.icon.trim() : ""} />
+              <SpaceIcon name={form.name} icon={form.previewIcon} />
               <Input
                 {...control}
                 value={form.icon}
                 onChange={(event) => form.setIcon(event.target.value)}
-                maxLength={ICON_MAX_LENGTH}
+                maxLength={ICON_INPUT_MAX_LENGTH}
                 autoComplete="off"
                 className="w-24"
                 data-testid="space-icon-input"
@@ -92,6 +98,8 @@ export function CreateSpaceForm() {
                   aria-pressed={form.icon === emoji}
                   className="text-title aria-pressed:bg-surface-raised"
                   onClick={() => form.setIcon(emoji)}
+                  data-testid="space-icon-suggestion"
+                  data-icon={emoji}
                 >
                   {emoji}
                 </Button>

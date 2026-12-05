@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Mail } from "lucide-react";
+import { Mail, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Area } from "@/components/layout/area";
 import { buttonVariants } from "@/components/ui/button";
@@ -20,27 +20,44 @@ import { AccountInvitationList } from "./account-invitation-list";
 export function AccountInvitationsButton() {
   const messages = useMessages();
   const [open, setOpen] = useState(false);
-  const { data } = useInfiniteQuery(accountQueries.invitations());
-  const loaded = data?.pages.reduce((sum, page) => sum + page.items.length, 0) ?? 0;
+  const { data, isError } = useInfiniteQuery(accountQueries.invitations());
+  // Ohne Daten gibt es keine Zahl: Ein Fehler beim Laden heißt nicht „keine Einladungen“.
+  const loaded = data?.pages.reduce((sum, page) => sum + page.items.length, 0) ?? null;
+  const failed = data === undefined && isError;
   // Stehen weitere Seiten aus, ist die Zahl eine Untergrenze.
   const more = data?.pages.at(-1)?.nextCursor != null;
   const count = more ? `${loaded}+` : String(loaded);
+  const state = failed ? "error" : loaded === null ? "pending" : "loaded";
+  const label = failed
+    ? messages.shell.invitationsFailed
+    : loaded !== null && loaded > 0
+      ? messages.shell.invitationsWithCount(count)
+      : messages.shell.invitations;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        aria-label={loaded > 0 ? messages.shell.invitationsWithCount(count) : messages.shell.invitations}
-        title={messages.shell.invitations}
-        className={cn(buttonVariants({ variant: "ghost" }), "relative size-10 px-0 text-muted")}
+        aria-label={label}
+        title={failed ? messages.shell.invitationsFailed : messages.shell.invitations}
+        className={cn(buttonVariants({ variant: "ghost", size: "iconLg" }), "relative text-muted")}
         data-testid="account-invitations-button"
-        data-count={loaded}
+        data-state={state}
+        data-count={loaded ?? undefined}
       >
         <Mail aria-hidden="true" />
-        {loaded > 0 && (
+        {loaded !== null && loaded > 0 && (
           <span
             aria-hidden="true"
             className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-caption text-accent-foreground"
           >
             {count}
+          </span>
+        )}
+        {failed && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full border border-warning bg-surface text-warning"
+          >
+            <TriangleAlert className="size-3" />
           </span>
         )}
       </DialogTrigger>

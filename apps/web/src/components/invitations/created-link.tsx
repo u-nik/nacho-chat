@@ -10,11 +10,14 @@ import type { Invitation } from "@/types";
 
 interface CreatedLinkProps {
   invitation: Invitation;
+  // Solange der Link weder kopiert noch bestätigt ist, lädt die Seite nicht von selbst neu (`data-unsaved`).
+  unconfirmed: boolean;
+  onCopied: () => void;
   onDone: () => void;
 }
 
 // Der eben erzeugte Einladungslink. Er steht nur in der Antwort auf das Anlegen und ist danach nicht mehr abrufbar.
-export function CreatedLink({ invitation, onDone }: CreatedLinkProps) {
+export function CreatedLink({ invitation, unconfirmed, onCopied, onDone }: CreatedLinkProps) {
   const messages = useMessages();
   const input = useRef<HTMLInputElement>(null);
   const texts = messages.invitations.link.created;
@@ -26,6 +29,7 @@ export function CreatedLink({ invitation, onDone }: CreatedLinkProps) {
     }
     try {
       await navigator.clipboard.writeText(url);
+      onCopied();
       toast.success(texts.copied, { testId: "toast-link-copied" });
     } catch {
       // Ohne Berechtigung für die Zwischenablage bleibt der Weg von Hand: Der Link ist dafür schon markiert.
@@ -53,7 +57,7 @@ export function CreatedLink({ invitation, onDone }: CreatedLinkProps) {
         </Button>
       }
     >
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3" data-unsaved={unconfirmed ? "" : undefined} data-testid="created-link-body">
         <p>{texts.warning}</p>
         <div className="flex flex-col gap-2">
           <Label htmlFor="created-link-url" className="sr-only">

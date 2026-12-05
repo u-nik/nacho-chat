@@ -52,6 +52,7 @@ func (w *PurgeWorker) Work(ctx context.Context, _ *river.Job[PurgeArgs]) error {
 	if err != nil {
 		return fmt.Errorf("list spaces due for removal: %w", err)
 	}
+	var failed []error
 	for _, spaceID := range due {
 		// One transaction per space: each is bound to the space it removes, and one that fails does not
 		// take the others back.
@@ -70,8 +71,12 @@ func (w *PurgeWorker) Work(ctx context.Context, _ *river.Job[PurgeArgs]) error {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("remove space %s: %w", spaceID, err)
+			failed = append(failed, fmt.Errorf("remove space %s: %w", spaceID, err))
+		}
+		if ctx.Err() != nil {
+			break
 		}
 	}
-	return nil
+	// What failed is reported and tried again with the next run; it did not hold up the others.
+	return errors.Join(failed...)
 }

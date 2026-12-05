@@ -20,6 +20,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -36,8 +37,6 @@ const (
 	// deletionGrace is how long a deleted space can be restored before worker removes it for good.
 	deletionGrace = 30 * 24 * time.Hour
 	day           = 24 * time.Hour
-
-	maxNameLength = 80
 )
 
 // Jobs is the part of the job client the service needs.
@@ -60,9 +59,23 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *url
 // Actor is who asks for something.
 type Actor struct {
 	AccountID uuid.UUID
-	// Language is what the browser of the request prefers, "de" or "en". E-mails that follow from the
-	// request use it for recipients who have not chosen a language themselves.
+	// Language is what the browser of the request prefers, "de" or "en". It only counts while the account
+	// has not chosen a language itself (languageOf).
 	Language string
+}
+
+// languageOf returns the language the acting person reads: the one their account has chosen, otherwise
+// the one their browser prefers. E-mails that follow from what they do are written in it for recipients
+// who have not chosen a language themselves.
+func languageOf(ctx context.Context, queries *dbgen.Queries, actor Actor) (string, error) {
+	account, err := queries.GetAccount(ctx, actor.AccountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apierror.Unauthenticated()
+	}
+	if err != nil {
+		return "", fmt.Errorf("load acting account: %w", err)
+	}
+	return locale.Resolve(account.Locale, actor.Language), nil
 }
 
 // slugTaken reports whether err is the refusal of a slug another space already has.
@@ -71,10 +84,12 @@ func slugTaken(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "spaces_slug_key"
 }
 
-// checkMembershipLimit refuses one more space for an account that is in as many as an account may be. The
-// caller holds the lock on the account, or on the space when it reactivates somebody else.
-func checkMembershipLimit(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) error {
-	count, err := queries.CountActiveMemberships(ctx, accountID)
+// checkMembershipLimit refuses one more space for the account of the transaction when it is in as many as
+// an account may be. The limit bounds what an account does itself: creating a space, joining one and
+// bringing a deleted one back. The caller holds the lock on the account. Spaces that are deleted do not
+// count.
+func checkMembershipLimit(ctx context.Context, queries *dbgen.Queries) error {
+	count, err := queries.CountOwnActiveMemberships(ctx)
 	if err != nil {
 		return fmt.Errorf("count memberships: %w", err)
 	}

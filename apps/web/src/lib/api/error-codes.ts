@@ -8,6 +8,7 @@ export const ERROR_CODES = [
   "last_owner",
   "limit_reached",
   "member_deactivated",
+  "name_required",
   "not_found",
   "origin_rejected",
   "precondition_failed",

@@ -4,7 +4,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { NAME_MAX_LENGTH } from "@/constants/limits";
+import { NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import { useDisplayNameForm } from "./use-display-name-form";
@@ -33,7 +33,7 @@ export function DisplayNameForm({ space, member }: DisplayNameFormProps) {
               {...control}
               value={form.displayName}
               onChange={(event) => form.setDisplayName(event.target.value)}
-              maxLength={NAME_MAX_LENGTH}
+              maxLength={NAME_INPUT_MAX_LENGTH}
               autoComplete="off"
               data-testid="display-name-input"
             />

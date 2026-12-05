@@ -228,6 +228,7 @@ type ListOwnerAccountsRow struct {
 }
 
 // Die Owner eines Space mit ihrer Adresse: An sie geht, was unter gleichberechtigten Ownern auffallen muss.
+// Die Obergrenze kennt auch spaces.maxNoticeRecipients; wer sie erreicht, steht im Log.
 func (q *Queries) ListOwnerAccounts(ctx context.Context, spaceID uuid.UUID) ([]ListOwnerAccountsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnerAccounts, spaceID)
 	if err != nil {

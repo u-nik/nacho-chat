@@ -99,6 +99,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
+		return nil, err
+	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema:  db.JobSchema,
 		Logger:  slog.Default(),
@@ -107,6 +110,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		PeriodicJobs: []*river.PeriodicJob{
 			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
 			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
+			periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
 		},
 	})
 }

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { $api } from "@/lib/api/client";
 import { accountQueries } from "@/lib/queries/account";
 import { spaceQueries } from "@/lib/queries/spaces";
+import { withSpace } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 interface AcceptInvitation {
@@ -21,11 +22,12 @@ export function useAcceptInvitation(token: string): AcceptInvitation {
   const navigate = useNavigate();
   const mutation = $api.useMutation("put", "/api/v1/invitations/{token}/acceptance", {
     onSuccess: async ({ space }) => {
-      // Der Space muss in der Liste stehen, bevor seine Route ihn sucht; eine Einladung an die eigene Adresse ist damit erledigt.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey }),
-        queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey }),
-      ]);
+      const spacesKey = spaceQueries.list().queryKey;
+      // Der Space muss in der Liste stehen, bevor seine Route ihn sucht: Die Antwort trägt ihn, nachgeladen wird im Hintergrund.
+      queryClient.setQueryData(spacesKey, (list) => withSpace(list, space));
+      void queryClient.invalidateQueries({ queryKey: spacesKey });
+      // Eine Einladung an die eigene Adresse ist damit erledigt.
+      void queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey });
       await navigate({ to: "/s/$slug", params: { slug: space.slug }, replace: true });
       toast.success(messages.invitation.joined(space.name), { testId: "toast-joined" });
     },

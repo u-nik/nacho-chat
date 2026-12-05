@@ -19,16 +19,20 @@ func memberRoute(spaceID, memberID uuid.UUID) string {
 	return spaceRoute(spaceID) + "/members/" + memberID.String()
 }
 
+func deletionRoute(spaceID uuid.UUID) string {
+	return spaceRoute(spaceID) + "/deletion"
+}
+
 func invitationRoute(spaceID, invitationID uuid.UUID) string {
 	return spaceRoute(spaceID) + "/invitations/" + invitationID.String()
 }
 
-func (s *Server) ListSpaces(ctx context.Context, _ openapi.ListSpacesRequestObject) (openapi.ListSpacesResponseObject, error) {
+func (s *Server) ListSpaces(ctx context.Context, request openapi.ListSpacesRequestObject) (openapi.ListSpacesResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.spaces.List(ctx, who)
+	list, err := s.spaces.List(ctx, who, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -100,11 +104,17 @@ func (s *Server) PutSpaceDeletion(ctx context.Context, request openapi.PutSpaceD
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	deletion, err := s.spaces.Delete(ctx, who, request.SpaceId, *request.Body)
+	deletion, created, err := s.spaces.Delete(ctx, who, request.SpaceId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
-	return openapi.PutSpaceDeletion200JSONResponse(deletion), nil
+	if !created {
+		return openapi.PutSpaceDeletion200JSONResponse(deletion), nil
+	}
+	return openapi.PutSpaceDeletion201JSONResponse{
+		Body:    deletion,
+		Headers: openapi.PutSpaceDeletion201ResponseHeaders{Location: deletionRoute(request.SpaceId)},
+	}, nil
 }
 
 func (s *Server) DeleteSpaceDeletion(ctx context.Context, request openapi.DeleteSpaceDeletionRequestObject) (openapi.DeleteSpaceDeletionResponseObject, error) {

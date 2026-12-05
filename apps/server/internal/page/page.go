@@ -13,6 +13,10 @@ import (
 const (
 	DefaultLimit = 50
 	MaxLimit     = 100
+	// MaxCursorLength is the longest cursor a list takes; the API description says the same. A cursor
+	// carries the sort key of the last entry: with the longest name, all of it characters that JSON
+	// escapes, it comes to a little over 700.
+	MaxCursorLength = 1000
 )
 
 // Limit returns how many entries a page holds. The generated router has already refused a value that is
@@ -37,6 +41,9 @@ func InvalidCursor() error {
 func Decode(cursor *string, position any) error {
 	if cursor == nil || *cursor == "" {
 		return nil
+	}
+	if len(*cursor) > MaxCursorLength {
+		return InvalidCursor()
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(*cursor)
 	if err != nil {

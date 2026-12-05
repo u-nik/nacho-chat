@@ -21,7 +21,12 @@ function Members() {
   const messages = useMessages();
   const space = useSpace();
   return (
-    <ContentPage title={messages.members.title} description={messages.members.description} testId="members">
+    <ContentPage
+      title={messages.members.title}
+      description={messages.members.description}
+      testId="members"
+      context={space.name}
+    >
       <MemberList space={space} />
     </ContentPage>
   );

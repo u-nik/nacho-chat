@@ -4,7 +4,7 @@ import { initials } from "@/lib/text";
 import { cn } from "@/lib/utils";
 
 const spaceIconVariants = cva(
-  "flex shrink-0 items-center justify-center rounded-control border border-border bg-surface text-foreground select-none [&_svg]:size-4",
+  "flex shrink-0 items-center justify-center overflow-hidden rounded-control border border-border bg-surface text-foreground select-none [&_svg]:size-4",
   {
     variants: {
       size: {
@@ -19,7 +19,7 @@ const spaceIconVariants = cva(
 
 interface SpaceIconProps extends VariantProps<typeof spaceIconVariants> {
   name: string;
-  // Ein Emoji oder leer; dann stehen die Initialen des Namens.
+  // Ein Emoji oder leer; dann stehen die Initialen des Namens. Zeichnet die Schrift es als mehrere Bilder, bleibt es beim Platz von einem.
   icon: string;
   className?: string;
 }
@@ -27,9 +27,9 @@ interface SpaceIconProps extends VariantProps<typeof spaceIconVariants> {
 export function SpaceIcon({ name, icon, size, className }: SpaceIconProps) {
   const letters = initials(name);
   return (
-    <span aria-hidden="true" className={cn(spaceIconVariants({ size }), className)}>
+    <span aria-hidden="true" data-testid="space-icon" className={cn(spaceIconVariants({ size }), className)}>
       {icon !== "" ? (
-        <span className="text-title">{icon}</span>
+        <span className="text-title whitespace-nowrap">{icon}</span>
       ) : letters !== "" ? (
         <span className="text-label">{letters}</span>
       ) : (

@@ -12,15 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
-const countActiveMemberships = `-- name: CountActiveMemberships :one
-select nacho_active_memberships($1)
+const countOwnActiveMemberships = `-- name: CountOwnActiveMemberships :one
+select count(*)::integer
+from memberships m
+join spaces s on s.id = m.space_id
+where m.account_id = nacho_account()
+  and m.status = 'active'
+  and s.deleted_at is null
 `
 
-func (q *Queries) CountActiveMemberships(ctx context.Context, accountID uuid.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, countActiveMemberships, accountID)
-	var nacho_active_memberships int32
-	err := row.Scan(&nacho_active_memberships)
-	return nacho_active_memberships, err
+// In wie vielen Spaces der Account der Transaktion aktives Mitglied ist. Gelöschte Spaces zählen nicht: Für
+// ihre Mitglieder sind sie weg, und verlassen lassen sie sich nicht mehr.
+func (q *Queries) CountOwnActiveMemberships(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, countOwnActiveMemberships)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const createSpace = `-- name: CreateSpace :one
@@ -98,24 +105,44 @@ func (q *Queries) GetSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 }
 
 const listSpacesOfAccount = `-- name: ListSpacesOfAccount :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, m.id as member_id, m.role as member_role
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, m.id as member_id, m.role as member_role, lower(s.name)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = $1
   and m.status = 'active'
   and (s.deleted_at is null or m.role = 'owner')
-order by lower(s.name), s.id
+  and ((s.deleted_at is not null), lower(s.name), s.id) > ($2::boolean, $3::text, $4::uuid)
+order by (s.deleted_at is not null), lower(s.name), s.id
+limit $5
 `
+
+type ListSpacesOfAccountParams struct {
+	AccountID    *uuid.UUID
+	AfterDeleted bool
+	AfterName    string
+	AfterID      uuid.UUID
+	MaxRows      int32
+}
 
 type ListSpacesOfAccountRow struct {
 	Space      Space
 	MemberID   uuid.UUID
 	MemberRole string
+	SortName   string
 }
 
-// Ein gelöschter Space erscheint nur noch bei seinen Ownern.
-func (q *Queries) ListSpacesOfAccount(ctx context.Context, accountID *uuid.UUID) ([]ListSpacesOfAccountRow, error) {
-	rows, err := q.db.Query(ctx, listSpacesOfAccount, accountID)
+// Ein gelöschter Space erscheint nur noch bei seinen Ownern. Erst die lebenden, dann die gelöschten, jeweils
+// nach Namen; after_deleted, after_name und after_id sind der letzte Eintrag der vorigen Seite. Die Grenze von
+// 50 Mitgliedschaften hält die Liste klein, aber nicht streng: Gelöschte Spaces zählen nicht mit, und andere
+// können den Account in weiteren reaktivieren.
+func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccountParams) ([]ListSpacesOfAccountRow, error) {
+	rows, err := q.db.Query(ctx, listSpacesOfAccount,
+		arg.AccountID,
+		arg.AfterDeleted,
+		arg.AfterName,
+		arg.AfterID,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +169,7 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, accountID *uuid.UUID)
 			&i.Space.PurgeAt,
 			&i.MemberID,
 			&i.MemberRole,
+			&i.SortName,
 		); err != nil {
 			return nil, err
 		}
@@ -154,18 +182,36 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, accountID *uuid.UUID)
 }
 
 const lockSpace = `-- name: LockSpace :one
-select id
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at
 from spaces
 where id = $1
-for update
+for no key update
 `
 
-// Reiht alles hintereinander, was Rollen und Mitgliedschaften eines Space ändert.
-func (q *Queries) LockSpace(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+// Reiht alles hintereinander, was Mitglieder, Rollen und Einladungen eines Space ändert. Die Sperre lässt
+// Zeilen zu, die auf den Space verweisen: Wer nur etwas im Space anlegt, wartet nicht auf sie.
+func (q *Queries) LockSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 	row := q.db.QueryRow(ctx, lockSpace, id)
-	var id_2 uuid.UUID
-	err := row.Scan(&id_2)
-	return id_2, err
+	var i Space
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Icon,
+		&i.Plan,
+		&i.SsoOrganization,
+		&i.MembersMayInvite,
+		&i.MembersMayCreateChannels,
+		&i.MembersMayMentionChannel,
+		&i.InvitationLinksEnabled,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.PurgeAt,
+	)
+	return i, err
 }
 
 const markSpaceDeleted = `-- name: MarkSpaceDeleted :one
@@ -209,6 +255,17 @@ func (q *Queries) MarkSpaceDeleted(ctx context.Context, arg MarkSpaceDeletedPara
 	return i, err
 }
 
+const ownSpacesCreatedSince = `-- name: OwnSpacesCreatedSince :one
+select nacho_spaces_created_since($1)
+`
+
+func (q *Queries) OwnSpacesCreatedSince(ctx context.Context, since time.Time) (int32, error) {
+	row := q.db.QueryRow(ctx, ownSpacesCreatedSince, since)
+	var nacho_spaces_created_since int32
+	err := row.Scan(&nacho_spaces_created_since)
+	return nacho_spaces_created_since, err
+}
+
 const purgeSpace = `-- name: PurgeSpace :execrows
 delete from spaces
 where id = $1
@@ -242,22 +299,6 @@ func (q *Queries) RestoreSpace(ctx context.Context, id uuid.UUID) (int64, error)
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const spacesCreatedSince = `-- name: SpacesCreatedSince :one
-select nacho_spaces_created_since($1, $2)
-`
-
-type SpacesCreatedSinceParams struct {
-	AccountID uuid.UUID
-	Since     time.Time
-}
-
-func (q *Queries) SpacesCreatedSince(ctx context.Context, arg SpacesCreatedSinceParams) (int32, error) {
-	row := q.db.QueryRow(ctx, spacesCreatedSince, arg.AccountID, arg.Since)
-	var nacho_spaces_created_since int32
-	err := row.Scan(&nacho_spaces_created_since)
-	return nacho_spaces_created_since, err
 }
 
 const spacesDueForPurge = `-- name: SpacesDueForPurge :many

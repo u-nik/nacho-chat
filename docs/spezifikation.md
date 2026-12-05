@@ -11,7 +11,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 **v0.7** (Umsetzung von M1). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
 - Captcha: ALTCHA, selbst gehostet, als Erweiterung im Keycloak-Image; mit Prüfsummen, Prüfung und bekannten Schwächen (5.3, 6).
-- Google und Microsoft sind im Chart vorbereitet und abgeschaltet, bis Zugangsdaten eingetragen sind. Mit echten Zugangsdaten ist die Anmeldung noch nicht geprüft (5.3, 10).
+- Google und Microsoft sind im Chart vorbereitet und abgeschaltet, bis Zugangsdaten eingetragen sind. Der Weg durch Keycloak ist lokal mit einem Stellvertreter-Anbieter geprüft, die Anmeldung mit echten Zugangsdaten noch nicht (5.3, 10).
 - Keycloak meldet beendete Sitzungen über den Rückkanal an einen internen Port von `api`; die Session merkt sich den Identity Provider aus dem Claim `idp` (5.3).
 - Row-Level Security ist umgesetzt; wie die Datenbank Space, Account und Einladung einer Transaktion kennt, steht in 5.5.
 - Wer kein Mitglied ist, bekommt für alles in einem Space dieselbe Antwort wie für einen Space, den es nicht gibt (5.4).
@@ -20,6 +20,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - E-Mails der Anwendung sind reiner Text in der Sprache des Empfängers; Keycloak und `worker` teilen sich eine SMTP-Konfiguration (5.9, 7.1).
 - Texte der Keycloak-Seiten und -E-Mails in Deutsch und Englisch; eine Vorlage des Themes ist überschrieben (5.3).
 - Was M1 enthält und was bewusst später kommt, steht in 9.
+- Aus dem Review von M1: Ohne Namen im Profil legt niemand einen Space an und tritt keinem bei (3.1); die Grenze von 50 Spaces gilt nur für eigenes Anlegen, Beitreten und Wiederherstellen (3.2); Deaktivieren und Reaktivieren eines Owners gehen an alle Owner (3.3); alte Einladungen werden nach 30 Tagen entfernt (3.4); alles, was Mitglieder, Rollen und Einladungen eines Space ändert, läuft hintereinander und prüft Rechte erst danach (5.5); Größe eines Request-Körpers begrenzt (5.7); die Bausteine des Captchas liegen im Repository (5.3); die Liste der eigenen Spaces blättert über einen Cursor (3.2); das Icon eines Space ist genau ein Emoji, Namen zählen in Zeichen, und ein zu langer Name eines Anbieters wird nicht gekürzt, sondern erfragt (5.7); der Stellvertreter-Anbieter ist ein Browser-Test (5.3).
 
 **v0.6** (Umsetzung von M0)
 
@@ -89,7 +90,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 | 21 | Virenscan | ClamAV, eingebaut in M5 vor dem ersten zahlenden Kunden (5.10) | bestätigt |
 | 22 | Captcha | Alternative aus der EU als fremde Erweiterung im Keycloak-Image | bestätigt |
 | 23 | Captcha-Produkt | ALTCHA, selbst gehostet, ohne Aufruf bei Dritten (5.3) | Vorschlag; in M1 so umgesetzt |
-| 24 | E-Mail-Angabe externer Anbieter | Google wird vertraut, Microsoft nicht (5.3) | Vorschlag; ohne echte Zugangsdaten ungeprüft (10) |
+| 24 | E-Mail-Angabe externer Anbieter | Google wird vertraut, Microsoft nicht (5.3) | Vorschlag; lokal mit einem Stellvertreter geprüft, mit echten Zugangsdaten nicht (5.3, 10) |
 | 25 | Grenzen je Account und Space | 50 Mitgliedschaften und 5 neue Spaces am Tag je Account, 200 Einladungen am Tag je Space (3.2, 3.4) | Vorschlag; in M1 so umgesetzt |
 
 ## 1. Ziel und Abgrenzung
@@ -140,13 +141,13 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 - Die Registrierung ist gegen Missbrauch gesichert: Captcha, Rate Limit je IP-Adresse, Schutz gegen Passwort-Raten.
 - Passwort zurücksetzen, E-Mail-Adresse ändern und Zwei-Faktor-Anmeldung (TOTP, Passkeys) laufen über Keycloak.
 - Ein Login gilt für alle Spaces. Abmelden beendet die Sitzung in allen Spaces und allen Tabs.
-- Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login; liefert der Anbieter der Anmeldung einen mit, übernimmt sie ihn einmal, und danach gehört er der Person. Je Space lassen sich Anzeigename und Avatar überschreiben. Die Sprache steht auf „automatisch“, bis die Person eine wählt: Dann gilt die des Browsers, sonst Englisch.
+- Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login; liefert der Anbieter der Anmeldung einen mit, übernimmt sie ihn einmal, und danach gehört er der Person. Ohne Namen legt niemand einen Space an und tritt keinem bei: Im Space tritt jede Person unter ihrem Namen auf. Je Space lassen sich Anzeigename und Avatar überschreiben. Die Sprache steht auf „automatisch“, bis die Person eine wählt: Dann gilt die des Browsers, sonst Englisch.
 - Mitglieder eines Space sehen nicht, in welchen anderen Spaces eine Person Mitglied ist.
 - Account löschen: entfernt alle Mitgliedschaften, das Profil und den Login. Nachrichten bleiben im Space; als Verfasser steht „Gelöschter Nutzer“. Ist die Person letzter Owner eines Space, muss sie vorher einen weiteren Owner ernennen oder den Space löschen.
 
 ### 3.2 Spaces und Space-Switcher
 
-- Jeder Account mit bestätigter E-Mail-Adresse kann Spaces anlegen und wird deren erster Owner. Ein Account legt höchstens 5 Spaces am Tag an und ist in höchstens 50 Spaces zugleich Mitglied (Vorschlag).
+- Jeder Account mit bestätigter E-Mail-Adresse kann Spaces anlegen und wird deren erster Owner. Ein Account legt höchstens 5 Spaces am Tag an (gezählt über die letzten 24 Stunden) und ist in höchstens 50 Spaces zugleich Mitglied (Vorschlag). Beide Grenzen gelten für das, was ein Account selbst tut: anlegen, beitreten und einen gelöschten Space wiederherstellen. Gelöschte Spaces zählen bei den 50 nicht mit; wer einen zurückholt, braucht deshalb wie beim Anlegen einen freien Platz. Wen ein Owner oder Admin reaktiviert, der kommt auch über die Grenze zurück: Eine Ablehnung würde dem Space verraten, in wie vielen anderen die Person ist. Die Grenze ist damit eine gegen Missbrauch, keine feste Zusage. Die Liste der eigenen Spaces hängt deshalb nicht an ihr: Sie blättert wie jede andere Liste über einen Cursor (erst die lebenden Spaces, dann die gelöschten, jeweils nach Namen), und der Web-Client holt alle Seiten, weil Leiste und Navigation die ganze Liste brauchen.
 - Ein Space hat Name, Icon und einen eindeutigen Slug für die URL. Der Slug ist ein gültiger DNS-Name (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 63 Zeichen) und keiner der reservierten Namen (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` und ähnliche), damit er später als Subdomain dienen kann. Er wird beim Anlegen gewählt und bleibt danach unverändert (Vorschlag): Links bleiben gültig, und niemand übernimmt die Adresse eines umbenannten Space. Umbenennen mit Weiterleitung kommt, wenn es jemand braucht.
 - Der Space-Switcher zeigt alle Spaces des Accounts mit Icon und einem Zähler für Ungelesenes und Mentions. Die Zähler aktualisieren sich live, auch für Spaces, die gerade nicht geöffnet sind.
 - Wechseln geschieht ohne erneute Anmeldung und ohne Neuladen der Seite. Der zuletzt geöffnete Space und die zuletzt geöffnete Konversation je Space werden gemerkt.
@@ -173,11 +174,11 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 
 - Jeder Owner kann weitere Owner ernennen und Owner herabstufen, auch andere.
 - Ein Space hat immer mindestens einen Owner: Der letzte kann weder herabgestuft noch entfernt werden und kann den Space nicht verlassen.
-- Schutz vor Missbrauch unter gleichberechtigten Ownern: Ernennung, Herabstufung und Löschung des Space gehen als E-Mail an alle Owner und ins Audit-Protokoll; die Löschung lässt sich 30 Tage lang von jedem Owner rückgängig machen.
+- Schutz vor Missbrauch unter gleichberechtigten Ownern: Ernennung, Herabstufung, Deaktivierung und Reaktivierung eines Owners sowie Löschung und Wiederherstellung des Space gehen als E-Mail an alle aktiven Owner und ins Audit-Protokoll, außerdem an die Person, die es trifft; die Löschung lässt sich 30 Tage lang von jedem Owner rückgängig machen. Was die E-Mail auslöst, richtet sich nach der Rolle, nicht danach, ob sie gerade gilt: Auch wer einem deaktivierten Owner die Rolle nimmt oder ihn entfernt, löst sie aus. Wer sie bekommt, richtet sich nach dem Zugang: Ein deaktivierter Owner erfährt nur, was ihn selbst betrifft, solange er ausgesperrt ist (Vorschlag).
 
 **Deaktivieren, entfernen, verlassen** (Vorschlag, in M1 so umgesetzt).
 
-- Deaktivieren sperrt jemanden, ohne die Mitgliedschaft zu beenden: Der Space ist für die Person weg, sie bleibt mit Rolle in der Mitgliederliste und lässt sich wieder aktivieren. Eine Einladung bringt sie nicht zurück. Niemand deaktiviert sich selbst.
+- Deaktivieren sperrt jemanden, ohne die Mitgliedschaft zu beenden: Der Space ist für die Person weg, sie bleibt mit Rolle in der Mitgliederliste und lässt sich wieder aktivieren. Eine Einladung bringt sie nicht zurück. Niemand deaktiviert sich selbst. Ein deaktivierter Owner behält die Rolle, zählt aber nicht als Owner: Der letzte aktive Owner lässt sich nicht deaktivieren.
 - Entfernen und Verlassen beenden die Mitgliedschaft. Der Eintrag bleibt stehen, damit Geschriebenes seinen Verfasser behält; die Rolle verfällt. Wer über eine neue Einladung zurückkommt, ist wieder dasselbe Mitglied, mit der Rolle Member.
 - Jedes Mitglied kann den Space verlassen und seinen Anzeigenamen im Space ändern; den Anzeigenamen ändert niemand für andere.
 - E-Mail-Adressen der Mitglieder sehen nur Owner und Admins; jedes Mitglied sieht die eigene.
@@ -198,9 +199,12 @@ Im Einzelnen (Vorschlag, in M1 so umgesetzt):
 - Wer angemeldet ist, bekommt offene Einladungen an die eigene Adresse im Space-Switcher angeboten, ohne den Link aus der E-Mail zu brauchen.
 - Wer einem Link folgt und schon Mitglied ist, landet im Space; die Einladung wird dabei nicht verbraucht.
 - Eine Einladung an die Adresse eines Mitglieds geht hinaus wie jede andere. So erfährt über das Einladen niemand, wessen Adresse schon Mitglied ist.
-- Ein Space verschickt höchstens 200 Einladungen am Tag, E-Mails und Links zusammen. Das begrenzt, wie viele fremde Adressen sich über Nacho anschreiben lassen.
+- Ein Space verschickt höchstens 200 Einladungen am Tag (gezählt über die letzten 24 Stunden), E-Mails und Links zusammen. Das begrenzt, wie viele fremde Adressen sich über Nacho anschreiben lassen.
 - Wer einladen darf, sieht auch die offenen Einladungen und kann sie zurückziehen. Dürfen Member einladen, gilt das auch für sie.
 - Der Link zeigt vor der Annahme nur Name und Icon des Space, und nur angemeldeten Personen. Eine E-Mail-Einladung zeigt auch das nur dem Account mit der eingeladenen Adresse.
+- Schaltet ein Space Einladungslinks ab, gelten seine Links nicht mehr, bleiben aber in der Liste und lassen sich zurückziehen. Schaltet er sie wieder ein, gelten sie wieder, soweit sie nicht abgelaufen sind.
+- Meldet der Mailserver, dass es die eingeladene Adresse nicht gibt, wird die E-Mail nicht noch einmal versucht (5.9). Die Einladung bleibt in der Liste und lässt sich erneut senden oder zurückziehen.
+- Eine Einladung, die abgelaufen oder zurückgezogen ist, wird 30 Tage später gelöscht, und mit ihr die eingeladene Adresse.
 
 ### 3.5 Channels
 
@@ -428,7 +432,19 @@ Der E-Mail-Angabe eines externen Anbieters wird nicht ungeprüft vertraut (Vorsc
 | Google | ja | Google meldet eine Adresse erst als bestätigt, wenn es sie selbst geprüft hat |
 | Microsoft | nein; Keycloak verschickt beim ersten Login den Bestätigungslink | Keycloak nimmt das Feld `mail` des Kontos, ersatzweise dessen Anmeldenamen. Beides trägt der Administrator eines Mandanten in Entra ID ein, auch mit fremden Adressen, und niemand prüft es. Wer der Angabe traut, lässt ihn fremde Accounts übernehmen |
 
-Ohne Zugangsdaten bei beiden Anbietern lässt sich die Anmeldung nicht bis zum Ende prüfen. Geprüft ist, was lokal mit Platzhaltern geht: Der Realm lässt sich mit beiden Anbietern einspielen, die Login-Seite bietet sie an und leitet mit Client-ID, Mandant und Rücksprungadresse zu ihnen weiter, und ein abgeschalteter Anbieter verschwindet wieder. Was offen ist, steht in 10.
+Ohne Zugangsdaten bei beiden Anbietern lässt sich die Anmeldung über Google und Microsoft selbst nicht prüfen. Geprüft ist, was lokal geht:
+
+- Mit Platzhaltern: Der Realm lässt sich mit beiden Anbietern einspielen, die Login-Seite bietet sie an und leitet mit Client-ID, Mandant und Rücksprungadresse zu ihnen weiter, und ein abgeschalteter Anbieter verschwindet wieder.
+- Mit einem Stellvertreter: Ein zweiter Realm desselben Keycloak steht als OpenID-Connect-Anbieter vor dem Realm von Nacho, einmal mit Vertrauen in die Adresse (wie Google) und einmal ohne (wie Microsoft). Das prüft den Weg durch Keycloak und die Anwendung, nicht die Eigenheiten der beiden Anbieter. Ein Browser-Test (`tests/e2e/broker.spec.ts`) richtet sich den Stellvertreter über die Admin-API von Keycloak selbst ein, wiederholt die vier Fälle bei jedem Lauf (den vierten mit beiden Stufen) und räumt ihn wieder ab; was ein abgebrochener Lauf stehen lässt, entfernt ein späterer, bevor er beginnt, sobald es älter als eine Stunde ist. Den Zugang zur Admin-API reicht `task test:e2e` aus dem Cluster durch und bricht ab, wenn er fehlt.
+
+| Fall | Ergebnis mit dem Stellvertreter |
+|---|---|
+| Neue Adresse, Anbieter vertraut | Die Person landet ohne weiteren Schritt in der Anwendung. Der Name des Anbieters ist vorbelegt; dass die Session den Anbieter trägt, ist von Hand geprüft, nicht im Browser-Test |
+| Neue Adresse, Anbieter nicht vertraut | Keycloak verschickt den Bestätigungslink; erst danach geht es in die Anwendung |
+| Anbieter vertraut, meldet die Adresse aber als unbestätigt | Keycloak lässt sie trotzdem bestätigen |
+| Zur Adresse gibt es schon einen Account (beide Stufen) | Keycloak fragt nach und verknüpft erst, nachdem die Person den Link an diese Adresse geöffnet hat. Der Name des bestehenden Accounts bleibt |
+
+Was nur mit echten Zugangsdaten zu klären ist, steht in 10.
 
 **Captcha.** Keycloak bringt nur reCAPTCHA von Google mit. Nacho nutzt stattdessen eine in der EU betriebene oder selbst gehostete Alternative, eingebunden als fremde Erweiterung im Keycloak-Image: auf eine Version festgeschrieben und vor der Übernahme geprüft. Das Verbot eigener Erweiterungen gilt nur dem User-Storage-SPI.
 
@@ -439,7 +455,7 @@ Gewählt ist ALTCHA (Vorschlag, in M1 so umgesetzt). Der Browser löst eine Rech
 | Erweiterung `keycloak-altcha` | 2.0.0, MIT | Release-JAR von `git.lacontrevoie.fr/lacontrevoie/keycloak-altcha` | `78ccf6b9927b8100c5dcd1f1defd35eb86adf59a518652db5e11ca30fc70d559` |
 | Widget `altcha` | 3.0.11, MIT | npm, `dist/main/altcha.min.js` | `8c9f48071aed102577302e6c079bbdd59567a03175603e877ff5a53091b0c761` |
 
-Das Dockerfile lädt beide mit dieser Prüfsumme; weicht eine Datei ab, bricht der Build ab.
+Beide Dateien liegen mit ihren Lizenzen im Repository (`apps/keycloak/vendor/`): Der Build des Images hängt an keinem fremden Server, und im Review steht, was ins Image kommt. Version und Prüfsumme stehen im Dockerfile; der Build prüft sie und bricht ab, wenn eine Datei nicht die veröffentlichte ist.
 
 Geprüft vor der Übernahme: Die Erweiterung besteht aus einer einzigen eigenen Klasse, einem Schritt im Registrierungs-Flow. Ihr Quelltext ist gelesen (Commit `5735b02`), und ihr Bytecode im JAR enthält keine Zugriffe auf Netz, Dateien, Prozesse oder Reflection. Der Rest des JAR sind die Bibliotheken `org.altcha:altcha` 2.0.1 und `org.json:json`, Klasse für Klasse gleich mit den Fassungen auf Maven Central. Gebaut ist sie gegen Keycloak 26.6; unter 26.8 startet sie, und die Registrierung läuft im Browser-Test durch. Bei jedem Update von Keycloak oder der Erweiterung wiederholt sich diese Prüfung.
 
@@ -449,6 +465,9 @@ Bekannte Schwächen, in Kauf genommen:
 - Welche Lösungen schon eingereicht wurden, merkt sich jeder Keycloak-Pod für sich im Arbeitsspeicher. Eine Lösung lässt sich deshalb je Pod einmal und nach dessen Neustart erneut einreichen, bis sie abläuft. Aufgaben gelten darum nur 15 Minuten.
 - Diese Liste leert sich nur mit dem Neustart des Pods. Sie wächst um wenige hundert Byte je Registrierung; bei der erwarteten Menge und einem Neustart mit jedem Release ist das unkritisch. Sollte es anders kommen, ist das ein Fehlerbericht an die Erweiterung, kein eigener Java-Code.
 - Die Erweiterung liest ihre Einstellungen ungeprüft; fehlt eine, scheitert jede Registrierung. Der Chart setzt deshalb alle, und der Browser-Test der Registrierung läuft in CI.
+- Die Erweiterung pflegt ein kleines Projekt, und sie greift auf interne Klassen von Keycloak zu. Ein Update von Keycloak kann sie brechen, bevor es eine passende Fassung gibt. Der Ausweg steht bereit: `keycloak.captcha.enabled=false` nimmt den Schritt aus dem Flow, und die Registrierung läuft ohne Captcha weiter, geschützt durch die Bestätigung der Adresse und das Rate Limit.
+- Widget und Erweiterung müssen zueinander passen: Das Format von Aufgabe und Lösung ist auf beiden Seiten dasselbe. Beide Versionen werden deshalb gemeinsam angehoben.
+- Der Registrierungs-Flow des Realms ist eine Kopie des eingebauten mit einem zusätzlichen Schritt. Ändert Keycloak seinen eingebauten Flow, zieht die Kopie nicht von selbst nach; sie wird bei jedem Update verglichen, wie die Vorlage `register.ftl`.
 
 Der Schritt hängt in einem eigenen Registrierungs-Flow des Realms und lässt sich im Chart abschalten (`keycloak.captcha.enabled`). Den Schlüssel, mit dem Keycloak die Aufgaben signiert, liefert ein Secret (7.1). Das Captcha steht nur vor der Registrierung mit E-Mail-Adresse: Vor dem Login schützt die Sperre nach Fehlversuchen, und wer über Google oder Microsoft kommt, ist dort geprüft.
 
@@ -470,7 +489,7 @@ Spätere native Clients melden sich als öffentliche OIDC-Clients an und senden 
 
 **Konfiguration als Code.** Realm, Clients, Identity Provider und Flows liegen im Repository und werden mit keycloak-config-cli eingespielt; die Login-Seiten bekommen ein eigenes Theme. Beides wie in Storelogix.
 
-Das Theme setzt Farben, Schrift und Texte und lässt Keycloaks Vorlagen sonst unberührt, damit Updates sie mitbringen. Eine Vorlage ist kopiert: `register.ftl`, weil das Captcha einen Platz im Formular braucht. Sie wird bei jedem Update von Keycloak mit dem Original verglichen. Die Texte der Seiten und der E-Mails, die Keycloak verschickt, gibt es in Deutsch und Englisch; Deutsch duzt, wie die Anwendung.
+Das Theme setzt Farben, Schrift und Texte und lässt Keycloaks Vorlagen sonst unberührt, damit Updates sie mitbringen. Eine Vorlage ist kopiert: `register.ftl`, weil das Captcha einen Platz im Formular braucht. Sie wird bei jedem Update von Keycloak mit dem Original verglichen. Vergessen lässt sich das nicht: Der Build des Images prüft die Prüfsumme des JAR, aus dem die Vorlage stammt, und bricht mit einer neuen Keycloak-Version ab, bis jemand verglichen und die Prüfsumme nachgezogen hat (`apps/keycloak/vendor/README.md`). Die Texte der Seiten und der E-Mails, die Keycloak verschickt, gibt es in Deutsch und Englisch; Deutsch duzt, wie die Anwendung.
 
 **Einstellungen des Realms** (Vorschlag, in M0 so umgesetzt; alle stehen in `.infra/templates/keycloak-realm.yaml`):
 
@@ -520,8 +539,11 @@ So ist es umgesetzt (M1):
 
 - Genau ein Paket im Server öffnet Transaktionen auf Mandantendaten. Es prüft die Mitgliedschaft, setzt `nacho.space_id` und `nacho.account_id` für die Dauer der Transaktion und reicht die Rolle des Mitglieds an die Rechteprüfung weiter. Die Regeln lesen die Werte über die Funktionen `nacho_space()` und `nacho_account()`; ohne Wert zeigt eine Tabelle nichts.
 - Über den Space der Transaktion hinaus sieht ein Account nur Eigenes: seine Mitgliedschaften und deren Spaces für den Space-Switcher, Einladungen an seine Adresse und die Einladung, deren Token er vorlegt, mit ihrem Space, solange sie offen ist.
-- Drei Fragen reichen über alle Spaces: wie viele Spaces ein Account am Tag angelegt hat, in wie vielen er Mitglied ist und welche gelöschten Spaces fällig sind. Sie sind Funktionen, die mit den Rechten ihres Eigentümers laufen und nur Zahlen und IDs herausgeben.
+- Drei Aufgaben reichen über alle Spaces und sind Funktionen, die mit den Rechten ihres Eigentümers laufen: wie viele Spaces der Account der Transaktion am Tag angelegt hat (auch gelöschte und verlassene), welche gelöschten Spaces fällig sind, und das Entfernen alter Einladungen. Sie geben nur Zahlen und IDs heraus, und nach einem fremden Account lässt sich über sie nicht fragen. In wie vielen Spaces ein Account Mitglied ist, zählt er aus den Zeilen, die er ohnehin sieht.
 - Jobs handeln ohne Mitglied, aber nie ohne Space: Sie binden ihre Transaktion an den Space, für den sie eingetragen wurden.
+- Die Wege zu Mandantendaten ohne Prüfung der Mitgliedschaft (Eintritt über eine Einladung, Jobs, die Fragen über alle Spaces) sind Funktionen desselben Pakets. Ein Test hält die Liste ihrer Aufrufer fest; ein neuer Aufrufer fällt damit im Review auf.
+- Alles, was Mitglieder, Rollen und Einladungen eines Space ändert oder den Space löscht, sperrt zuerst die Zeile des Space und läuft damit hintereinander. Erst mit der Sperre liest die Transaktion Space und Rolle der handelnden Person neu und prüft dann das Recht: Wer in der Wartezeit Rolle oder Mitgliedschaft verloren hat, handelt mit dem, was übrig ist. Die Reihenfolge der Sperren ist überall dieselbe, Account, dann Space, dann Mitglied oder Einladung, sodass zwei Änderungen nie aufeinander warten. Die Sperre hält niemanden auf, der im Space nur etwas anlegt (Nachrichten, später). Einzige Ausnahme ist der Job, der alte Einladungen entfernt: Er läuft über alle Spaces, sperrt keinen und übergeht stattdessen jede Einladung, die gerade jemand ändert, etwa weil dieselbe Adresse erneut eingeladen wird.
+- Die Regeln der Datenbank sind die zweite Linie, nicht die Fachlogik: Ob eine Einladung noch gilt, entscheidet die Anwendung, und die Regel dazu ist bewusst gröber. Endgültig löschen lässt die Datenbank einen Space nur, wenn seine Frist abgelaufen ist.
 - Der Login der Anwendung besitzt keine Tabelle und kann die Regeln nicht umgehen; sonst startet keine Rolle (7.4).
 
 ### 5.6 Datenmodell (Kern)
@@ -544,6 +566,8 @@ So ist es umgesetzt (M1):
 
 Die Tabellen der Job-Warteschlange (5.9) kommen dazu.
 
+Das Audit-Protokoll gehört zum Space und wird mit ihm endgültig gelöscht. Ob Einträge länger aufbewahrt werden müssen als der Space, entscheidet sich mit Export und Löschung (M5).
+
 Jede Nachricht bekommt eine global eindeutige, zeitlich sortierbare ID (UUIDv7) und eine je Konversation lückenlose Sequenznummer. Die Sequenznummer legt die Reihenfolge fest, dient als Cursor beim Nachladen und als Lesestand, und der Client erkennt an ihr, ob ihm Nachrichten fehlen.
 
 Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintrag ohne Bezug zum Account stehen, damit Nachrichten weiter einen Verfasser haben.
@@ -554,10 +578,16 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 - Die OpenAPI-Beschreibung liegt im Repository und ist die Quelle: Daraus entstehen die Go-Schnittstellen des Servers und, wie in Storelogix mit `openapi-typescript`, die TypeScript-Typen des Clients. Die Typen der WebSocket-Events stehen in derselben Datei.
 - Fehler haben ein einheitliches Format (`code`, `error`, `requestId`, `fields`); die möglichen Codes je Operation stehen als `x-error-codes` in der Beschreibung. Ebenfalls wie in Storelogix.
 - Alle Schreibvorgänge laufen über REST, auch das Senden von Nachrichten und das Ausführen von Slash-Commands. So gibt es genau einen Weg für Validierung, Rechteprüfung, Rate Limits und Idempotenz.
-- Listen blättern über Cursor, nicht über Seitenzahlen. Eine Seite hat 50 Einträge, auf Wunsch bis zu 100.
+- Listen blättern über Cursor, nicht über Seitenzahlen. Eine Seite hat 50 Einträge, auf Wunsch bis zu 100. Ein Cursor ist für den Client eine undurchsichtige Zeichenkette von höchstens 1000 Zeichen; einen längeren oder einen, den keine Liste ausgegeben hat, weist der Server als ungültige Anfrage ab.
 - Was mehrere zugleich bearbeiten können (Profil, Space), trägt eine Version: als `ETag` im Header und als Feld im Körper. Eine Änderung nennt mit `If-Match` die Version, auf der sie beruht. Fehlt die Angabe, antwortet die API mit `428`; ist sie überholt, mit `412`, und der Client zeigt den neuen Stand, statt ihn zu überschreiben. Eine Änderung, die nichts ändert, erhöht die Version nicht und hinterlässt keinen Eintrag im Audit-Protokoll.
 - Die Prüfungen laufen in fester Reihenfolge, damit eine Antwort nichts verrät, was der Aufrufer nicht wissen darf: Format der Anfrage (`400`, `428`), Mitgliedschaft (`404`), Recht (`403`), zuletzt der Vergleich der Version (`412`).
 - Grenzen, die der Client kennen muss (Höchstzahlen, Fristen, Seitengrößen), stehen als `x-limits` in der Beschreibung. Ein Test hält sie mit dem Code gleich, wie die Fehlercodes.
+- Der Körper einer Anfrage ist höchstens 64 KiB groß. Die Grenze greift vor der Prüfung der Session, damit auch Unangemeldete den Server nicht beliebig viel lesen lassen; was darüber liegt, ist `400 invalid_request`. Dateien laufen nicht über die API, sondern direkt zum Objektspeicher (5.10).
+- Text, der angezeigt wird (Namen), enthält keine Steuerzeichen und keine der gängigen unsichtbaren Zeichen wie den breitenlosen Leerraum, die Zeilen- und Absatztrenner von Unicode oder die Marken, die die Schreibrichtung drehen: Ein Name soll den Text um sich herum weder umbrechen noch umdrehen, und er zeigt etwas. Verbinder und Variantenselektoren bleiben erlaubt, weil Emoji und mehrere Schriften sie brauchen, die unsichtbaren Tag-Zeichen nur dort, wo sie die Region einer Flagge buchstabieren. Eindeutig macht das Namen nicht; sie sind Anzeige, kein Schlüssel. Als unsichtbar gilt auch, was Unicode Darstellern auszulassen aufgibt (`Default_Ignorable_Code_Point`, etwa die Hangul-Füllzeichen). Dieselbe Prüfung gilt dem Namen, den Google oder Microsoft bei der ersten Anmeldung mitbringen: Besteht er sie nicht oder ist er länger als erlaubt, fragt die Anwendung selbst nach dem Namen. Gekürzt wird er nicht, weil ein Schnitt mitten in ein Zeichen aus mehreren Teilen fallen kann. In E-Mail-Adressen sind auch die Verbinder und Variantenselektoren nicht erlaubt.
+- Längen von Namen zählen in Zeichen (Codepoints), im Server wie im Client; die Länge einer E-Mail-Adresse zählt in Bytes.
+- Das Icon eines Space ist genau ein Emoji: eine Flagge, eine Taste oder Bildzeichen, die der Verbinder zu einem Bild fügt, je mit höchstens einem Hautton und einem Variantenselektor. Ohne Tabelle aller Emoji prüft der Server den Aufbau, nicht, ob eine Schrift die Folge als ein Bild zeichnet; die Oberfläche gibt dem Icon deshalb den Platz eines Zeichens und schneidet ab, was darüber hinausgeht.
+- Prüfungen im Client spiegeln die des Servers und sind nie strenger. Zeichen, die der Browser noch nicht kennt, lässt der Client durch; der Server entscheidet.
+- Was eine Voraussetzung im eigenen Profil verletzt, ist `409` mit eigenem Code: `name_required`, wenn der Account noch keinen Namen hat.
 
 **Rate Limits** kommen ohne eigenen Speicher aus:
 
@@ -611,10 +641,11 @@ Jobs bis M1:
 | `session_cleanup` | stündlich | Abgelaufene Sessions entfernen |
 | `identity_provider_logout` | bei jeder Abmeldung | Die Sitzung bei Keycloak beenden (5.3) |
 | `invitation_email` | Einladung per E-Mail, auch erneuert | Die E-Mail mit dem Link senden. Der Link steht verschlüsselt im Job, die Einladung selbst kennt nur seinen Hash. Ist die Einladung inzwischen angenommen, zurückgezogen oder erneuert, sendet der Job nichts |
-| `owner_notice` | Owner ernannt oder herabgestuft, Space gelöscht oder wiederhergestellt | Je Owner eine E-Mail (3.3); auch an die Person, die gerade herabgestuft wurde |
-| `space_purge` | stündlich | Gelöschte Spaces nach Ablauf der Frist endgültig entfernen |
+| `owner_notice` | Owner ernannt, herabgestuft, deaktiviert oder reaktiviert, Space gelöscht oder wiederhergestellt | Je Owner eine E-Mail (3.3); auch an die Person, die gerade herabgestuft oder deaktiviert wurde. Ist der Space wiederhergestellt, bevor der Hinweis auf die Löschung hinausging, entfällt dieser |
+| `space_purge` | stündlich | Gelöschte Spaces nach Ablauf der Frist endgültig entfernen. Scheitert einer, kommen die übrigen trotzdem dran, und der Job meldet den Fehler |
+| `invitation_cleanup` | täglich | Einladungen löschen, die seit 30 Tagen abgelaufen oder zurückgezogen sind (3.4) |
 
-**E-Mails der Anwendung** (Vorschlag). Einladungen und Hinweise an Owner verschickt `worker` über SMTP, mit der Standardbibliothek von Go. Sie sind reiner Text: ohne HTML, ohne Bilder, ohne Zählpixel, und der Link steht ausgeschrieben da. Die Sprache ist die des Empfängers, wenn sein Account eine gewählt hat; sonst die der Person, die die E-Mail ausgelöst hat; sonst Englisch. Gestaltete E-Mails kommen mit den Benachrichtigungen (M4). Die E-Mails zu Registrierung, Passwort und Adresse verschickt weiterhin Keycloak.
+**E-Mails der Anwendung** (Vorschlag). Einladungen und Hinweise an Owner verschickt `worker` über SMTP, mit der Standardbibliothek von Go. Sie sind reiner Text: ohne HTML, ohne Bilder, ohne Zählpixel, und der Link steht ausgeschrieben da. Die Sprache ist die des Empfängers, wenn sein Account eine gewählt hat; sonst die der Person, die die E-Mail ausgelöst hat (ihre gewählte Sprache, ersatzweise die ihres Browsers); sonst Englisch. Meldet der Mailserver, dass es an der Adresse liegt (erweiterter Statuscode für ein unbekanntes, geschlossenes oder umgezogenes Postfach oder eine Domain ohne Postfächer), gibt der Job auf, statt es tagelang zu wiederholen. Alles andere wird wiederholt, auch ein nicht erreichbarer Server und jede Ablehnung ohne diesen Grund: Mailserver lehnen den Empfänger auch dann endgültig ab, wenn sie Absender, Relay oder Kontingent meinen, und ein solcher Fehler in der eigenen Einrichtung darf die E-Mails dieser Zeit nicht kosten. Was der Mailserver antwortet, steht weder im Log noch in der Warteschlange, nur Antwortcode und Statuscode: Die Antwort nennt oft die Adresse. Gestaltete E-Mails kommen mit den Benachrichtigungen (M4). Die E-Mails zu Registrierung, Passwort und Adresse verschickt weiterhin Keycloak.
 
 ### 5.10 Dateien und Virenscan
 
@@ -668,7 +699,7 @@ Vorbild ist `apps/frontend` aus `storelogix-v2-poc`. Die vollständigen Regeln s
 | react-resizable-panels | Seitenleiste und Thread-Spalte |
 | Biome, Playwright, Unit-Tests mit `node --test` | unverändert |
 | Laufzeitkonfiguration im HTML statt Build-Variablen; ein Image für jede Umgebung | unverändert, `api` rendert sie in `index.html` |
-| CSP mit Nonce je Dokument | unverändert, die Nonce setzt `api` |
+| CSP mit Nonce je Dokument | unverändert, die Nonce setzt `api`. Zwei Bibliotheken fügen von sich aus `<style>` ohne Nonce ein, was die CSP ablehnt: Bei `sonner` streicht ein Schritt im Build den Aufruf, und das CSS kommt als Datei; die Bausteine von `radix-ui` bekommen die Nonce des Dokuments über `__webpack_nonce__`, das sie dafür vorsehen. Ein Browser-Test schlägt bei jedem Verstoß gegen die CSP fehl |
 | Automatisches Neuladen bei neuer Version, nur im Leerlauf | unverändert; zusätzlich meldet die WebSocket-Verbindung den Build |
 | Design-System über Rollen und Tokens mit Prüfskript | Mechanik übernommen, eigenes Erscheinungsbild |
 
@@ -895,11 +926,13 @@ Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
 
 | Thema | Kommt mit |
 |---|---|
-| Google und Microsoft mit echten Zugangsdaten: im Chart vorbereitet, abgeschaltet und nicht bis zum Ende geprüft (5.3, 10) | Erste Umgebung mit öffentlicher Adresse, spätestens M5 |
+| Google und Microsoft mit echten Zugangsdaten: im Chart vorbereitet und abgeschaltet; geprüft ist nur der Weg durch Keycloak mit einem Stellvertreter (5.3, 10) | Erste Umgebung mit öffentlicher Adresse, spätestens M5 |
 | Avatar des Accounts und Icon des Space als Bild; bis dahin Initialen und ein Emoji oder Kürzel (3.1, 3.2) | M4, mit den Dateien |
 | Zähler für Ungelesenes und Mentions im Space-Switcher (3.2) | M2 und M3 |
 | Zuletzt geöffnete Konversation je Space (3.2) | M2 |
-| Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ sind gespeichert, wirken aber erst mit Channels und Mentions (3.3, 3.15) | M2, M3 |
+| Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ kennt die API schon, die Oberfläche zeigt sie erst, wenn sie etwas bewirken (3.3, 3.15) | M2, M3 |
+| Der eine Aufruf, mit dem der Client beim Start alles Nötige lädt (5.12): Bisher sind es Account und Spaces in zwei Aufrufen | M2, wenn Konversationen dazukommen |
+| Aufbewahrung des Audit-Protokolls über die endgültige Löschung eines Space hinaus (5.6) | M5, mit Export und Löschung |
 | Events an verbundene Clients, wenn sich Mitglieder, Rollen oder Einstellungen ändern (5.8): Bis dahin sieht ein zweiter Tab die Änderung beim nächsten Laden | M2, mit der Event-Infrastruktur |
 | Account löschen (3.1, 5.3) | M5, mit Export und Löschung |
 | Rate Limit je IP-Adresse vor Login und Registrierung (5.7) | M5 |
@@ -911,7 +944,7 @@ Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
 
 | Thema | Kommt mit |
 |---|---|
-| Google und Microsoft, Captcha, Name beim ersten Login, Texte der übrigen Keycloak-Seiten und E-Mails, Abmeldung durch Keycloak über den Rückkanal, Identity Provider an der Session (5.3) | M1; erledigt bis auf die Prüfung von Google und Microsoft |
+| Google und Microsoft, Captcha, Name beim ersten Login, Texte der übrigen Keycloak-Seiten und E-Mails, Abmeldung durch Keycloak über den Rückkanal, Identity Provider an der Session (5.3) | M1; erledigt bis auf die Prüfung von Google und Microsoft mit echten Zugangsdaten |
 | Row-Level Security und Tests der Mandantentrennung (5.5) | M1; erledigt |
 | Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2, sobald es Last gibt, nach der sich skalieren lässt |
 | Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
@@ -929,4 +962,4 @@ Keine dieser Fragen hält M0 bis M4 auf; alle müssen bis M5 beantwortet sein.
 | 1 | Wohin geht die Kopie der Sicherungen außerhalb des Clusters (7.4)? | Ein S3-Dienst bei einem anderen Anbieter oder an einem anderen Standort in der EU; spätestens zu M5 |
 | 2 | Ist RustFS für den Objektspeicher in Produktion reif genug (Betrieb über mehrere Knoten, Ausfall eines Knotens)? | In M5 mit Ausfalltest prüfen; Alternativen sind Garage, SeaweedFS und Ceph. Für die Anwendung ist es dieselbe S3-Schnittstelle |
 | 3 | Unter welcher Domain läuft Nacho? | Bis dahin der Platzhalter `nacho.example` |
-| 4 | Anmeldung über Google und Microsoft: Wer legt die Anwendungen bei beiden Anbietern an, und unter welchem Konto? | Sobald es eine Umgebung mit öffentlicher Adresse gibt. Dort ist zu prüfen, was lokal nicht geht: ob der Name ankommt, ob Keycloak eine von Google als unbestätigt gemeldete Adresse trotz des Vertrauens bestätigen lässt, ob bei Microsoft der Bestätigungslink kommt und welche Konten zugelassen sind (nur Organisationen oder auch private), und die Verknüpfung mit einem bestehenden Account |
+| 4 | Anmeldung über Google und Microsoft: Wer legt die Anwendungen bei beiden Anbietern an, und unter welchem Konto? | Sobald es eine Umgebung mit öffentlicher Adresse gibt. Der Weg durch Keycloak ist lokal mit einem Stellvertreter geprüft (5.3). Dort bleibt zu prüfen, was an den Anbietern selbst hängt: ob Google und Microsoft den Namen und die Adresse so liefern, wie Keycloak sie erwartet, ob Google je eine Adresse als unbestätigt meldet, welche Konten bei Microsoft zugelassen sind (nur Organisationen oder auch private) und ob die Rücksprungadressen bei beiden angenommen werden |

@@ -1,5 +1,5 @@
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
-import { describeError, type ErrorTone, type KnownErrorCode } from "@/lib/api/errors";
+import { describeError, type ErrorTexts, type ErrorTone } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 
@@ -19,13 +19,13 @@ interface ErrorNoteProps {
   error: unknown;
   testId?: string;
   // Texte, die an dieser Stelle genauer sind als der Titel aus dem Katalog.
-  overrides?: Partial<Record<KnownErrorCode, string>>;
+  overrides?: ErrorTexts;
 }
 
 // Fehler einer Aktion neben ihrem Auslöser: Text aus dem Fehlerkatalog und die Referenz für den Support.
 export function ErrorNote({ error, testId, overrides }: ErrorNoteProps) {
   const messages = useMessages();
-  const description = describeError(error, messages.errors);
+  const description = describeError(error, messages.errors, overrides);
   const Icon = ICONS[description.tone];
   return (
     <div
@@ -38,7 +38,7 @@ export function ErrorNote({ error, testId, overrides }: ErrorNoteProps) {
         <Icon aria-hidden="true" className="size-4 shrink-0" />
       </span>
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="text-label">{overrides?.[description.code] ?? description.title}</p>
+        <p className="text-label">{description.title}</p>
         {description.requestId !== "" && (
           <p className="text-caption text-muted">{messages.errorView.reference(description.requestId)}</p>
         )}

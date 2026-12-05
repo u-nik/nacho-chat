@@ -4,7 +4,7 @@ import { SubmitButton } from "@/components/form/submit-button";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Input } from "@/components/ui/input";
-import { NAME_MAX_LENGTH } from "@/constants/limits";
+import { NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { useMessages } from "@/messages";
 import type { Account } from "@/types";
 import { SignOutButton } from "./sign-out-button";
@@ -36,7 +36,7 @@ export function NameGate({ account }: { account: Account }) {
               {...control}
               value={form.name}
               onChange={(event) => form.setName(event.target.value)}
-              maxLength={NAME_MAX_LENGTH}
+              maxLength={NAME_INPUT_MAX_LENGTH}
               ref={input}
               autoComplete="name"
               disabled={form.busy}

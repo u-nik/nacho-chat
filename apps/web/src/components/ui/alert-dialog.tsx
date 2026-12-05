@@ -1,14 +1,26 @@
 import type { VariantProps } from "class-variance-authority";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
+import { returnFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
 
 export function AlertDialog(props: ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
+  const origin = useFocusOrigin(props.open);
+  return (
+    <FocusOriginContext value={origin}>
+      <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+    </FocusOriginContext>
+  );
 }
 
-export function AlertDialogContent({ className, ...props }: ComponentProps<typeof AlertDialogPrimitive.Content>) {
+export function AlertDialogContent({
+  className,
+  onCloseAutoFocus,
+  ...props
+}: ComponentProps<typeof AlertDialogPrimitive.Content>) {
+  const origin = useDialogOrigin();
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Overlay data-slot="alert-dialog-overlay" className="fixed inset-0 z-50 bg-overlay" />
@@ -18,6 +30,10 @@ export function AlertDialogContent({ className, ...props }: ComponentProps<typeo
           "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-3rem)] w-[calc(100%-3rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-6 overflow-y-auto rounded-surface border border-border bg-surface p-6 shadow-raised",
           className,
         )}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          returnFocus(event, origin);
+        }}
         {...props}
       />
     </AlertDialogPrimitive.Portal>

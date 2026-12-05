@@ -4,7 +4,10 @@ import { toast } from "sonner";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
+import { replaceListItem } from "@/lib/lists";
 import { memberQueries } from "@/lib/queries/members";
+import { spaceQueries } from "@/lib/queries/spaces";
+import { trimSpace } from "@/lib/text";
 import { displayNameProblem } from "@/lib/validation";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
@@ -24,16 +27,26 @@ export function useDisplayNameForm(space: Space, member: Member): DisplayNameFor
   const queryClient = useQueryClient();
   const closeDialog = useCloseFormDialog();
   const [displayName, setDisplayName] = useState(member.displayName);
+  // Der Fehler am Feld erscheint erst nach dem ersten Versuch zu speichern.
+  const [checked, setChecked] = useState(false);
 
   const mutation = $api.useMutation("patch", "/api/v1/spaces/{spaceId}/members/{memberId}", {
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: memberQueries.list(space.id).queryKey });
+    onSuccess: (saved) => {
+      const listKey = memberQueries.list(space.id).queryKey;
+      // Die Antwort ist der neue Stand der Zeile; die Liste sortiert nach dem Namen und ordnet sich im Hintergrund neu.
+      queryClient.setQueryData(listKey, (list) => replaceListItem(list, saved));
+      void queryClient.invalidateQueries({ queryKey: listKey });
       toast.success(messages.members.renamed, { testId: "toast-display-name-saved" });
       closeDialog();
     },
+    // Nach einem Fehler gilt der Stand des Servers: Meist ist das Mitglied inzwischen deaktiviert oder entfernt.
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: memberQueries.list(space.id).queryKey });
+      void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
+    },
   });
 
-  const trimmed = displayName.trim();
+  const trimmed = trimSpace(displayName);
   const busy = mutation.isPending || mutation.isSuccess;
   useFormDialogGuard({ dirty: trimmed !== member.displayName, busy });
 
@@ -51,6 +64,7 @@ export function useDisplayNameForm(space: Space, member: Member): DisplayNameFor
     },
     submit: (event) => {
       event.preventDefault();
+      setChecked(true);
       if (busy || localError !== null) {
         return;
       }
@@ -60,7 +74,7 @@ export function useDisplayNameForm(space: Space, member: Member): DisplayNameFor
       });
     },
     busy,
-    fieldError: localError ?? serverError,
+    fieldError: checked ? (localError ?? serverError) : null,
     error: mutation.isError && !fieldOnly ? mutation.error : null,
   };
 }

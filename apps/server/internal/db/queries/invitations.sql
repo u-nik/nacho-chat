@@ -6,9 +6,11 @@ on conflict (space_id, lower(email)) where kind = 'email' and revoked_at is null
     do update set token_hash      = excluded.token_hash,
                   created_by      = excluded.created_by,
                   invited_by_name = excluded.invited_by_name,
-                  expires_at      = excluded.expires_at,
-                  created_at      = now()
+                  expires_at      = excluded.expires_at
 returning *;
+
+-- name: RemoveClosedInvitations :one
+select nacho_remove_closed_invitations(@closed_before, @max_rows);
 
 -- name: CreateLinkInvitation :one
 insert into invitations (space_id, id, kind, token_hash, created_by, invited_by_name, expires_at, max_uses)

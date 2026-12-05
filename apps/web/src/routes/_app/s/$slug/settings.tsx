@@ -25,7 +25,12 @@ function Settings() {
   const space = useSpace();
   const role = space.membership.role;
   return (
-    <ContentPage title={messages.settings.title} description={messages.settings.description} testId="settings">
+    <ContentPage
+      title={messages.settings.title}
+      description={messages.settings.description}
+      testId="settings"
+      context={space.name}
+    >
       {canEditSpaceSettings(role) ? (
         <>
           <Area

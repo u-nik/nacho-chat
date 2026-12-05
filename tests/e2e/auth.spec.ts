@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { expectShell, signOut, signUp } from "./support/app.ts";
+import { apiError, expectShell, signOut, signUp } from "./support/app.ts";
+import { expect, test } from "./support/fixtures.ts";
 import {
   expectSignedOutAtKeycloak,
   expectSignInPage,
@@ -17,12 +17,14 @@ test("Registrierung mit bestätigter E-Mail-Adresse führt in die Anwendung", as
   await expectShell(page, person);
 });
 
-test("ohne Session führt die Anwendung zur Anmeldung", async ({ page }) => {
+test("ohne Session führt die Anwendung zur Anmeldung", async ({ page, guard }) => {
+  guard.allowSignedOut();
   await page.goto("/");
   await expectSignInPage(page);
 });
 
-test("Abmelden beendet die Session in jedem Tab und bei Keycloak", async ({ context, page }) => {
+test("Abmelden beendet die Session in jedem Tab und bei Keycloak", async ({ context, page, guard }) => {
+  guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);
 
@@ -43,7 +45,8 @@ test("Abmelden beendet die Session in jedem Tab und bei Keycloak", async ({ cont
   await expectShell(secondTab, person);
 });
 
-test("meldet Keycloak die Person ab, endet die Session auch in Nacho", async ({ context, page }) => {
+test("meldet Keycloak die Person ab, endet die Session auch in Nacho", async ({ context, page, guard }) => {
+  guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);
 
@@ -64,7 +67,8 @@ test("eine Antwort von Keycloak ohne begonnene Anmeldung zeigt die Fehlerseite",
   await expect(page.getByTestId("login-failed-reason")).toHaveAttribute("data-reason", "expired");
 });
 
-test("solange der Account lädt, steht ein Ladezustand statt einer leeren Seite", async ({ page }) => {
+test("solange der Account lädt, steht ein Ladezustand statt einer leeren Seite", async ({ page, guard }) => {
+  guard.allowSignedOut();
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -81,7 +85,8 @@ test("solange der Account lädt, steht ein Ladezustand statt einer leeren Seite"
   await expectSignInPage(page);
 });
 
-test("ein Link wird vorgeladen, ohne dass der Mauszeiger darüber zur Anmeldung führt", async ({ page }) => {
+test("ein Link wird vorgeladen, ohne dass der Mauszeiger darüber zur Anmeldung führt", async ({ page, guard }) => {
+  guard.allowSignedOut();
   await page.goto("/gibt-es-nicht");
   await expect(page.getByTestId("not-found")).toBeVisible();
 
@@ -93,21 +98,15 @@ test("ein Link wird vorgeladen, ohne dass der Mauszeiger darüber zur Anmeldung 
   await expect(page.getByTestId("not-found")).toBeVisible();
 });
 
-test("scheitert das Abmelden, nennt das Konto-Menü den Fehler und seine Referenz", async ({ page }) => {
+test("scheitert das Abmelden, nennt das Konto-Menü den Fehler und seine Referenz", async ({ page, guard }) => {
   const person = newPerson();
   await signUp(page, person);
-  await page.route("**/api/v1/session", (route) =>
-    route.fulfill({
-      status: 500,
-      contentType: "application/json",
-      headers: { "X-Request-Id": "e2e-reference" },
-      body: JSON.stringify({ code: "internal", error: "internal error", requestId: "e2e-reference", fields: [] }),
-    }),
-  );
+  guard.allowStatus(500, "/api/v1/session");
+  await page.route("**/api/v1/session", (route) => route.fulfill(apiError(500, "internal")));
 
   await page.getByTestId("account-menu").click();
   await page.getByTestId("sign-out").click();
-  await expect(page.getByTestId("sign-out-error")).toContainText("e2e-reference");
+  await expect(page.getByTestId("sign-out-error")).toContainText("e2e-internal");
   // Die Session besteht weiter, und der Versuch lässt sich wiederholen.
   await expect(page.getByTestId("sign-out")).toBeEnabled();
 });

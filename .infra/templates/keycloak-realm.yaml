@@ -241,9 +241,10 @@ data:
         webOrigins: []
         attributes:
           pkce.code.challenge.method: S256
-          # Endet eine Sitzung bei Keycloak (Abmeldung in der Account-Konsole, durch einen Admin, Ablauf),
-          # meldet Keycloak das der Rolle api, und die Session in Nacho endet mit. Der Aufruf bleibt im
-          # Cluster: Die Route gibt es nur auf dem internen Port von api (templates/server.yaml).
+          # Meldet sich jemand bei Keycloak ab (Account-Konsole) oder beendet ein Admin die Sitzung, sagt
+          # Keycloak das der Rolle api, und die Session in Nacho endet mit. Läuft eine Sitzung bei Keycloak
+          # nur ab, kommt keine Meldung; das merkt api beim nächsten Erneuern des Tokens. Der Aufruf bleibt
+          # im Cluster: Die Route gibt es nur auf dem internen Port von api (templates/server.yaml).
           backchannel.logout.url: http://nacho-api:9090/auth/backchannel-logout
           backchannel.logout.session.required: "true"
           backchannel.logout.revoke.offline.tokens: "false"

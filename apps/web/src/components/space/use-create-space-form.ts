@@ -7,6 +7,8 @@ import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { slugFromName, slugProblem } from "@/lib/slug";
+import { withSpace } from "@/lib/spaces";
+import { trimSpace } from "@/lib/text";
 import { iconProblem, nameProblem } from "@/lib/validation";
 import { useMessages } from "@/messages";
 
@@ -25,6 +27,8 @@ interface CreateSpaceForm {
   // `taken`: Der Server meldet die Adresse als vergeben (`slug_taken`).
   slugError: FieldErrorCode | "taken" | null;
   iconError: FieldErrorCode | null;
+  // Das Icon für die Vorschau: leer, solange die Eingabe kein Emoji ist, auch bevor ein Fehler am Feld steht.
+  previewIcon: string;
   // Ein Fehler, der an keinem der Felder hängt; sonst null.
   error: unknown;
 }
@@ -43,8 +47,10 @@ export function useCreateSpaceForm(): CreateSpaceForm {
 
   const mutation = $api.useMutation("post", "/api/v1/spaces", {
     onSuccess: async (space) => {
-      // Die Route des neuen Space sucht ihn in der Liste; ohne sie zeigte sie „nicht gefunden“.
-      await queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
+      const listKey = spaceQueries.list().queryKey;
+      // Die Route des neuen Space sucht ihn in der Liste: Die Antwort trägt ihn, nachgeladen wird im Hintergrund.
+      queryClient.setQueryData(listKey, (list) => withSpace(list, space));
+      void queryClient.invalidateQueries({ queryKey: listKey });
       await navigate({ to: "/s/$slug", params: { slug: space.slug } });
       toast.success(messages.createSpace.created(space.name), { testId: "toast-space-created" });
       closeDialog();
@@ -56,8 +62,8 @@ export function useCreateSpaceForm(): CreateSpaceForm {
   const busy = mutation.isPending || mutation.isSuccess;
   useFormDialogGuard({ dirty, busy });
 
-  const trimmedName = name.trim();
-  const trimmedIcon = icon.trim();
+  const trimmedName = trimSpace(name);
+  const trimmedIcon = trimSpace(icon);
   const local = {
     name: nameProblem(trimmedName),
     slug: slugProblem(slug),
@@ -112,6 +118,7 @@ export function useCreateSpaceForm(): CreateSpaceForm {
     nameError: checked ? (local.name ?? server.name) : null,
     slugError: checked ? (local.slug ?? server.slug) : null,
     iconError: checked ? (local.icon ?? server.icon) : null,
+    previewIcon: local.icon === null ? trimmedIcon : "",
     error: mutation.isError && !fieldOnly ? mutation.error : null,
   };
 }

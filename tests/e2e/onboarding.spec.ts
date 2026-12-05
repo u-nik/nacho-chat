@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { answerName, expectShell } from "./support/app.ts";
+import { expect, test } from "./support/fixtures.ts";
 import { newPerson, register } from "./support/keycloak.ts";
 
 test("beim ersten Login fragt Nacho nach dem Namen, und er steht danach im Profil", async ({ page }) => {
@@ -11,7 +11,10 @@ test("beim ersten Login fragt Nacho nach dem Namen, und er steht danach im Profi
   await expect(page.getByTestId("account-email")).toHaveAttribute("data-email", person.email);
   await expect(page.getByTestId("app-shell")).toHaveCount(0);
 
-  // Ohne Namen geht es nicht weiter, und das Feld sagt, warum.
+  // Ohne Namen geht es nicht weiter, und das Feld sagt, warum: erst nach dem Versuch, nicht schon beim Tippen.
+  await page.getByTestId("name-input").fill("   ");
+  await expect(page.getByTestId("name-input")).toHaveValue("   ");
+  await expect(page.getByTestId("name-input-error")).toHaveCount(0);
   await page.getByTestId("name-submit").click();
   await expect(page.getByTestId("name-input-error")).toHaveAttribute("data-code", "required");
 

@@ -91,8 +91,18 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
 - Keine destruktiven Git-Befehle ohne ausdrückliche Aufforderung. Der lokale kind-Cluster und seine Daten sind
   wegwerfbar.
 - SQL verwendet Parameter. Benutzereingaben und Token-Inhalte stehen nie in SQL-Strings.
-- Jeder Datenbankzugriff auf Mandantendaten läuft in einer Transaktion, die Space und Account setzt. Der
+- Jeder Datenbankzugriff auf Mandantendaten läuft in einer Transaktion, die Space und Account setzt. Solche
+  Transaktionen öffnet nur `internal/tenant`: `InSpace` für alles, was ein Mitglied in einem Space tut (prüft die
+  Mitgliedschaft), `AsAccount` für das, was ein Account über Spaces hinweg sieht. Die übrigen Türen (`Enter`,
+  `InSpaceAsSystem`, `Unbound`, `PresentInvitationToken`) prüfen keine Mitgliedschaft; ein Test führt die Liste
+  ihrer Aufrufer, und ein neuer Aufrufer braucht dort eine Zeile und im Review eine Begründung. Der
   Datenbanknutzer der Anwendung darf Row-Level Security nicht umgehen; Migrationen laufen unter einem eigenen Nutzer.
+- Was Mitglieder, Rollen, Einladungen oder die Löschung eines Space ändert, ruft zuerst `Scope.Lock` und prüft
+  Rechte erst danach. Sperren immer in der Reihenfolge Account, Space, Mitglied oder Einladung. Ein Job, der über
+  alle Spaces aufräumt, sperrt keinen Space: Er übergeht Zeilen, die jemand hält (`for update skip locked`), und
+  prüft seine Bedingung an der gesperrten Zeile.
+- Die Fachpakete (`internal/spaces`, `internal/accounts`) prüfen Rechte und Eingaben und geben die Typen der
+  API-Beschreibung zurück; die Handler in `internal/api` übersetzen nur zwischen HTTP und diesen Aufrufen.
 - Jede mandantenbezogene Tabelle trägt `space_id` als Teil ihrer Schlüssel und Fremdschlüssel.
 - Events werden erst nach dem Commit veröffentlicht. Folgeaktionen sind Jobs, die in derselben Transaktion wie die
   Änderung eingetragen werden.

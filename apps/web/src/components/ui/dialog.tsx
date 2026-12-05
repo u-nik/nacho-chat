@@ -1,11 +1,18 @@
 import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
+import { returnFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
 
 export function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+  const origin = useFocusOrigin(props.open);
+  return (
+    <FocusOriginContext value={origin}>
+      <DialogPrimitive.Root data-slot="dialog" {...props} />
+    </FocusOriginContext>
+  );
 }
 
 export function DialogTrigger(props: ComponentProps<typeof DialogPrimitive.Trigger>) {
@@ -21,7 +28,8 @@ interface DialogContentProps extends ComponentProps<typeof DialogPrimitive.Conte
   closeLabel: string;
 }
 
-export function DialogContent({ className, children, closeLabel, ...props }: DialogContentProps) {
+export function DialogContent({ className, children, closeLabel, onCloseAutoFocus, ...props }: DialogContentProps) {
+  const origin = useDialogOrigin();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-50 bg-overlay" />
@@ -31,6 +39,10 @@ export function DialogContent({ className, children, closeLabel, ...props }: Dia
           "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-3rem)] w-[calc(100%-3rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-6 overflow-y-auto rounded-surface border border-border bg-surface p-6 shadow-raised",
           className,
         )}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          returnFocus(event, origin);
+        }}
         {...props}
       >
         {children}

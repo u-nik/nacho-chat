@@ -2,4 +2,4 @@ export type { Account, AccountInvitation, LocaleSetting, ProfileDraft } from "./
 export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
 export type { Member, MemberStatus } from "./member";
 export type { Schema } from "./schema";
-export type { InvitedSpace, Role, Space, SpaceSettings, SpaceSettingsDraft } from "./space";
+export type { InvitedSpace, Role, Space, SpaceList, SpaceSettings, SpaceSettingsDraft } from "./space";

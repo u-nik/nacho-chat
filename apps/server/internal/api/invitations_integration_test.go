@@ -357,7 +357,7 @@ func TestInvitationLinks(t *testing.T) {
 	// A deleted space takes its invitations with it, for members too.
 	eve := a.person(t, "eve")
 	_, token = a.link(t, ada, acme, nil)
-	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": "acme"}); got.status != http.StatusOK {
+	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": "acme"}); got.status != http.StatusCreated {
 		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
 	}
 	gone("space deleted", eve, token)
@@ -494,7 +494,7 @@ func TestInvitationsToAnAccountAreOfferedWithoutTheLink(t *testing.T) {
 	if got := list(bob, ""); len(got.Items) != 1 || got.Items[0].Id != again.Id {
 		t.Fatalf("a new invitation after the revoked one: %+v", got.Items)
 	}
-	if got := a.call(t, eve, http.MethodPut, spacePath(globex, "/deletion"), object{"slug": "globex"}); got.status != http.StatusOK {
+	if got := a.call(t, eve, http.MethodPut, spacePath(globex, "/deletion"), object{"slug": "globex"}); got.status != http.StatusCreated {
 		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
 	}
 	if got := list(bob, ""); len(got.Items) != 0 {
@@ -657,7 +657,20 @@ func TestSignInThroughAnInvitationStartsWithTheInvitedAddress(t *testing.T) {
 	if finished.status != http.StatusSeeOther || finished.header.Get("Location") != "/invitations/"+forNew {
 		t.Fatalf("/auth/callback: status %d, Location %q", finished.status, finished.header.Get("Location"))
 	}
-	if got := a.call(t, &person{client: newcomer}, http.MethodPut, acceptance(forNew), nil); got.status != http.StatusCreated {
-		t.Errorf("accept after registering: status %d, body %q", got.status, got.body)
+	// Keycloak knew no name for them, and nobody gets into a space without one: the web client asks for it
+	// before anything else, and the API holds the line.
+	fresh := &person{client: newcomer}
+	if got := a.call(t, fresh, http.MethodPut, acceptance(forNew), nil); !got.failed(t, http.StatusConflict, "name_required") {
+		t.Fatalf("accept without a name: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from memberships where space_id = $1", acme.Id); n != 1 {
+		t.Errorf("%d memberships after the refused acceptance, want the owner alone", n)
+	}
+	account, _ := a.account(t, fresh)
+	if got := a.call(t, fresh, http.MethodPatch, "/api/v1/account", object{"name": "Nia"}, ifMatch(account.Etag)); got.status != http.StatusOK {
+		t.Fatalf("choose a name: status %d, body %q", got.status, got.body)
+	}
+	if got := into[openapi.InvitationAcceptance](t, a.call(t, fresh, http.MethodPut, acceptance(forNew), nil), http.StatusCreated); got.Member.Name != "Nia" {
+		t.Errorf("member after accepting with a name = %+v", got.Member)
 	}
 }

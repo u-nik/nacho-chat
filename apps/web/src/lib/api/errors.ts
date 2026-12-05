@@ -25,6 +25,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   last_owner: { tone: "warning", retryable: false },
   limit_reached: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
+  name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },
   precondition_failed: { tone: "warning", retryable: false },
@@ -163,17 +164,19 @@ export interface ErrorDescription {
   requestId: string;
 }
 
-// Der Text zu einem Fehler für Stellen, die nur eine Zeile zeigen (Toast).
-export function errorMessage(error: unknown, titles: Record<KnownErrorCode, string>): string {
-  return titles[asApiError(error).code];
-}
+// Texte, die an einer Stelle genauer sind als der allgemeine Titel eines Codes.
+export type ErrorTexts = Partial<Record<KnownErrorCode, string>>;
 
-export function describeError(error: unknown, titles: Record<KnownErrorCode, string>): ErrorDescription {
+export function describeError(
+  error: unknown,
+  titles: Record<KnownErrorCode, string>,
+  overrides: ErrorTexts = {},
+): ErrorDescription {
   const apiError = asApiError(error);
   const policy = ERROR_POLICIES[apiError.code];
   return {
     code: apiError.code,
-    title: titles[apiError.code],
+    title: overrides[apiError.code] ?? titles[apiError.code],
     tone: policy.tone,
     retryable: policy.retryable,
     requestId: apiError.requestId,

@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,9 +31,65 @@ type Message struct {
 	Body string
 }
 
-// Sender delivers a message or says why not. An error means nothing was accepted; the caller may try again.
+// Sender delivers a message or says why not. An error means nothing was accepted; the caller may try again
+// unless Permanent says that trying again is pointless.
 type Sender interface {
 	Send(ctx context.Context, message Message) error
+}
+
+// Refused is the answer of a mail server that does not take what one step of the conversation offers. It
+// carries the reply code and the enhanced status code only: the text of a reply often repeats the address
+// of the recipient, which has no place in a log or in the job queue.
+type Refused struct {
+	// Step names what was refused: StepRecipient, StepMessage, or an earlier step such as "sender".
+	Step string
+	Code int
+	// Status is the enhanced status code of the reply (RFC 3463), such as "5.1.1"; empty if the server
+	// gave none.
+	Status string
+}
+
+func (e *Refused) Error() string {
+	if e.Status == "" {
+		return fmt.Sprintf("mail: server refused %s with code %d", e.Step, e.Code)
+	}
+	return fmt.Sprintf("mail: server refused %s with code %d (%s)", e.Step, e.Code, e.Status)
+}
+
+const (
+	StepRecipient = "recipient"
+	StepMessage   = "message"
+)
+
+// deadAddress lists the enhanced status codes with which a server says that the address itself is the
+// reason: no such mailbox, no such domain, not an address, moved without forwarding, a domain that takes
+// no mail, a mailbox that is closed.
+var deadAddress = map[string]bool{
+	"5.1.1": true, "5.1.2": true, "5.1.3": true, "5.1.6": true, "5.1.10": true, "5.2.1": true,
+}
+
+// Permanent reports whether err says that this address will never take the message: the server refused
+// the recipient for good and named the address as the reason. Everything else may pass later. That
+// includes a 5xx without such a reason: servers answer the recipient with one as well when they do not
+// like the sender, the relay or the quota, which is ours to fix and must not cost the messages of that time.
+func Permanent(err error) bool {
+	var refused *Refused
+	if !errors.As(err, &refused) {
+		return false
+	}
+	return refused.Step == StepRecipient && refused.Code >= 500 && refused.Code <= 599 && deadAddress[refused.Status]
+}
+
+// enhancedStatus matches the status code a reply starts with, if the server gives one.
+var enhancedStatus = regexp.MustCompile(`^[245]\.\d{1,3}\.\d{1,3}\b`)
+
+// refusal turns the failure of one step into an error that is safe to log.
+func refusal(step string, err error) error {
+	var reply *textproto.Error
+	if errors.As(err, &reply) {
+		return &Refused{Step: step, Code: reply.Code, Status: enhancedStatus.FindString(reply.Msg)}
+	}
+	return fmt.Errorf("mail: %s: %w", step, err)
 }
 
 // Security says how the connection to the mail server is protected.
@@ -138,36 +196,36 @@ func (s *SMTP) Send(ctx context.Context, message Message) error {
 	client, err := smtp.NewClient(conn, s.config.Host)
 	if err != nil {
 		_ = conn.Close()
-		return fmt.Errorf("mail: greet server: %w", err)
+		return refusal("greeting", err)
 	}
 	defer func() { _ = client.Close() }()
 
 	if s.config.Security == StartTLS {
 		if err := client.StartTLS(tlsConfig); err != nil {
-			return fmt.Errorf("mail: start tls: %w", err)
+			return refusal("start of tls", err)
 		}
 	}
 	if s.config.User != "" {
 		// PlainAuth itself refuses to send the password over a connection without TLS.
 		if err := client.Auth(smtp.PlainAuth("", s.config.User, s.config.Password, s.config.Host)); err != nil {
-			return fmt.Errorf("mail: sign in at server: %w", err)
+			return refusal("sign-in", err)
 		}
 	}
 	if err := client.Mail(s.config.From); err != nil {
-		return fmt.Errorf("mail: sender refused: %w", err)
+		return refusal("sender", err)
 	}
 	if err := client.Rcpt(message.To); err != nil {
-		return fmt.Errorf("mail: recipient refused: %w", err)
+		return refusal(StepRecipient, err)
 	}
 	data, err := client.Data()
 	if err != nil {
-		return fmt.Errorf("mail: start message: %w", err)
+		return refusal(StepMessage, err)
 	}
 	if _, err := data.Write(payload); err != nil {
-		return fmt.Errorf("mail: write message: %w", err)
+		return refusal(StepMessage, err)
 	}
 	if err := data.Close(); err != nil {
-		return fmt.Errorf("mail: finish message: %w", err)
+		return refusal(StepMessage, err)
 	}
 	// The server has taken the message; a failed goodbye must not send it a second time.
 	_ = client.Quit()

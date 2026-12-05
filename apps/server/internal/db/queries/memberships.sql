@@ -62,6 +62,7 @@ where space_id = @space_id
 
 -- name: ListOwnerAccounts :many
 -- Die Owner eines Space mit ihrer Adresse: An sie geht, was unter gleichberechtigten Ownern auffallen muss.
+-- Die Obergrenze kennt auch spaces.maxNoticeRecipients; wer sie erreicht, steht im Log.
 select a.id, a.email, a.name, a.locale
 from memberships m
 join accounts a on a.id = m.account_id

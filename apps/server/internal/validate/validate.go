@@ -28,13 +28,120 @@ func (f *Fields) Err() error {
 	return apierror.InvalidFields(f.errors)
 }
 
+const (
+	zeroWidthJoiner    = 0x200d
+	zeroWidthNonJoiner = 0x200c
+	variationSelector  = 0xfe0f
+	enclosingKeycap    = 0x20e3
+	// The tag characters spell out the region of flags such as the one of Scotland: behind the black flag,
+	// digits and lowercase letters, closed by the cancel tag.
+	firstTag  = 0xe0020
+	lastTag   = 0xe007f
+	cancelTag = 0xe007f
+	blackFlag = 0x1f3f4
+	// maxRegionTags is the longest a region gets: a country of two letters or three digits and up to four
+	// more for the part of it (CLDR, unicode_subdivision_id).
+	maxRegionTags = 7
+	// Two regional indicators are the flag of a country.
+	firstRegional = 0x1f1e6
+	lastRegional  = 0x1f1ff
+	// The skin tones follow the person they colour.
+	firstSkinTone = 0x1f3fb
+	lastSkinTone  = 0x1f3ff
+	brailleBlank  = 0x2800
+)
+
+func tag(r rune) bool {
+	return r >= firstTag && r <= lastTag
+}
+
+// flagTags reports whether every tag in value is part of the region of a flag. Tags are invisible; anywhere
+// else, in any other form and at any greater length, they are text that nobody sees.
+func flagTags(value string) bool {
+	const (
+		none   = iota
+		flag   // the black flag: tags may begin
+		region // within the tags of a region, not closed yet
+	)
+	state, tags := none, 0
+	for _, r := range value {
+		switch {
+		case !tag(r):
+			if state == region {
+				return false
+			}
+			state = none
+			if r == blackFlag {
+				state, tags = flag, 0
+			}
+		case state == none:
+			return false
+		case r == cancelTag:
+			if state != region {
+				return false
+			}
+			state = none
+		case (r >= 0xe0030 && r <= 0xe0039) || (r >= 0xe0061 && r <= 0xe007a):
+			if tags++; tags > maxRegionTags {
+				return false
+			}
+			state = region
+		default:
+			return false
+		}
+	}
+	return state != region
+}
+
+// unseen matches what takes no room on screen: format characters such as the zero-width space and the
+// marks that turn the direction of text, the separators of lines and paragraphs, what Unicode tells
+// renderers to leave out (the Hangul fillers, the combining grapheme joiner and their like), and the empty
+// braille pattern. Two names that look the same must not differ in them, and a name must not rearrange or
+// break up the text around it. The joiners stay, because emoji and several scripts are written with them;
+// tags are judged by where they stand (Displayable). Variation selectors stay as well: they choose how the
+// character before them looks.
+func unseen(r rune) bool {
+	switch {
+	case r == zeroWidthJoiner, r == zeroWidthNonJoiner, tag(r):
+		return false
+	case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Zl, r), unicode.Is(unicode.Zp, r):
+		return true
+	case unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
+		return true
+	}
+	return r == brailleBlank
+}
+
+// seen matches what somebody reading the text gets to see: letters, digits, punctuation and symbols.
+func seen(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
+}
+
+// Displayable reports whether value can stand where a name is shown: valid text on one line, without
+// control characters and without the characters nobody sees that unseen knows, and with something to see
+// unless it is empty. Tags are fine where they spell out the region of a flag. This keeps a name from
+// breaking or rearranging the text around it; it does not make names that look alike the same.
+func Displayable(value string) bool {
+	if !utf8.ValidString(value) || !flagTags(value) {
+		return false
+	}
+	shown := false
+	for _, r := range value {
+		if unicode.IsControl(r) || unseen(r) {
+			return false
+		}
+		shown = shown || seen(r)
+	}
+	return shown || value == ""
+}
+
 // Line checks a single line of text meant for display, such as a name, and returns it without surrounding
-// space. Line breaks and other control characters have no place in it. Lengths count characters, not bytes.
+// space (Displayable). Lengths count characters, not bytes.
 func (f *Fields) Line(field, value string, minLen, maxLen int) string {
 	value = strings.TrimSpace(value)
 	length := utf8.RuneCountInString(value)
 	switch {
-	case !utf8.ValidString(value) || strings.ContainsFunc(value, unicode.IsControl):
+	case !Displayable(value):
 		f.Add(field, apierror.FieldInvalid)
 	case length == 0 && minLen > 0:
 		f.Add(field, apierror.FieldRequired)
@@ -69,9 +176,12 @@ func (f *Fields) Email(field, value string) string {
 	return value
 }
 
-// invisible matches what cannot be seen in an address: two addresses that look the same must be the same.
+// invisible matches what cannot be seen in an address, joiners, tags and variation selectors included: an
+// address is no place for emoji, and one that looks like another must not be a different one because of
+// them.
 func invisible(r rune) bool {
-	return unicode.IsControl(r) || unicode.IsSpace(r) || unicode.Is(unicode.Cf, r)
+	return unicode.IsControl(r) || unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) ||
+		unicode.Is(unicode.Variation_Selector, r) || unseen(r)
 }
 
 func validDomain(domain string) bool {
@@ -92,32 +202,94 @@ func validDomain(domain string) bool {
 	return true
 }
 
-const maxEmojiRunes = 16
+// MaxNameLength is the longest name of an account, of a space and of a member in one, counted in
+// characters. Lists sorted by name carry it in their cursor, so the three share one limit; maxLength of
+// the API description says the same.
+const MaxNameLength = 80
 
-// Emoji checks an icon: empty or one emoji. Go has no table of emoji, so the check goes by what an emoji
-// is made of: symbols, the joiner between them, variation selectors and the tag characters of flags.
-// Letters, digits, spaces and punctuation are out, which is what keeps text from standing in for an icon.
-func (f *Fields) Emoji(field, value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return value
+// MaxEmojiRunes is the longest an icon gets; maxLength of the API description says the same.
+const MaxEmojiRunes = 16
+
+// pictograph matches what an emoji shows. Go has no table of emoji, so the check goes by category: emoji
+// are "other symbols", with a handful of exceptions that Unicode files under punctuation, mathematics and
+// letters, and the skin tones. The empty braille pattern is a symbol that shows nothing.
+func pictograph(r rune) bool {
+	switch {
+	case r == brailleBlank:
+		return false
+	case unicode.Is(unicode.So, r):
+		return true
+	case skinTone(r):
+		return true
+	case r >= 0x25fb && r <= 0x25fe:
+		return true
 	}
-	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxEmojiRunes {
-		f.Add(field, apierror.FieldInvalid)
-		return value
+	switch r {
+	case 0x203c, 0x2049, 0x2139, 0x2194, 0x2934, 0x2935, 0x3030, 0x303d:
+		return true
 	}
-	symbols := 0
-	for _, r := range value {
-		switch {
-		case unicode.Is(unicode.So, r) || unicode.Is(unicode.Sk, r):
-			symbols++
-		case r == '‍' || r == '️' || (r >= 0xe0020 && r <= 0xe007f):
-		default:
-			f.Add(field, apierror.FieldInvalid)
-			return value
+	return false
+}
+
+// keycap reports whether value is one of the twelve keys: a digit, # or *, in an enclosing key.
+func keycap(value string) bool {
+	runes := []rune(value)
+	if len(runes) == 3 && runes[1] == variationSelector {
+		runes = []rune{runes[0], runes[2]}
+	}
+	return len(runes) == 2 && strings.ContainsRune("0123456789#*", runes[0]) && runes[1] == enclosingKeycap
+}
+
+func skinTone(r rune) bool {
+	return r >= firstSkinTone && r <= lastSkinTone
+}
+
+func regional(r rune) bool {
+	return r >= firstRegional && r <= lastRegional
+}
+
+// oneEmoji reports whether runes are built the way Unicode builds a single emoji (UTS #51): the flag of a
+// country from two regional indicators, or pictographs with the joiner between them, each followed by at
+// most a skin tone, a variation selector and, behind the black flag, the tags of a region. Whether the
+// tags are a region is for flagTags. Which of the joined sequences fonts draw as one picture no rule
+// tells; whoever shows an icon gives it the room of one and no more.
+func oneEmoji(runes []rune) bool {
+	if len(runes) == 2 && regional(runes[0]) && regional(runes[1]) {
+		return true
+	}
+	for i := 0; ; i++ {
+		if i == len(runes) || !pictograph(runes[i]) {
+			return false
+		}
+		base := runes[i]
+		if i+1 < len(runes) && skinTone(runes[i+1]) {
+			i++
+		}
+		if i+1 < len(runes) && runes[i+1] == variationSelector {
+			i++
+		}
+		for base == blackFlag && i+1 < len(runes) && tag(runes[i+1]) {
+			i++
+		}
+		if i+1 == len(runes) {
+			return true
+		}
+		if i++; runes[i] != zeroWidthJoiner {
+			return false
 		}
 	}
-	if symbols == 0 {
+}
+
+// Emoji checks an icon: empty or one emoji (oneEmoji), or one of the twelve keys. Letters, digits, spaces
+// and punctuation are out, which keeps plain text from standing in for an icon, and so is a second emoji
+// behind the first. The check goes by how an emoji is built, not by a list of them: symbols that are no
+// emoji pass, alone or joined, and whoever shows an icon clips it to the room of one.
+func (f *Fields) Emoji(field, value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" || keycap(value) {
+		return value
+	}
+	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > MaxEmojiRunes || !flagTags(value) || !oneEmoji([]rune(value)) {
 		f.Add(field, apierror.FieldInvalid)
 	}
 	return value

@@ -23,6 +23,7 @@ const (
 	CodeLastOwner            Code = "last_owner"
 	CodeLimitReached         Code = "limit_reached"
 	CodeMemberDeactivated    Code = "member_deactivated"
+	CodeNameRequired         Code = "name_required"
 	CodeNotFound             Code = "not_found"
 	CodeOriginRejected       Code = "origin_rejected"
 	CodePreconditionFailed   Code = "precondition_failed"
@@ -34,8 +35,8 @@ const (
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
 	CodeForbidden, CodeInternal, CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner,
-	CodeLimitReached, CodeMemberDeactivated, CodeNotFound, CodeOriginRejected, CodePreconditionFailed,
-	CodePreconditionRequired, CodeSlugTaken, CodeUnauthenticated,
+	CodeLimitReached, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodePreconditionFailed, CodePreconditionRequired, CodeSlugTaken, CodeUnauthenticated,
 }
 
 // Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
@@ -116,6 +117,12 @@ func InvitationGone() *Error {
 
 func InvitationNotForYou() *Error {
 	return &Error{Status: http.StatusForbidden, Code: CodeInvitationNotForYou, Message: "invitation is bound to another e-mail address"}
+}
+
+// NameRequired answers somebody who wants into a space before the account has a name: inside a space a
+// person appears under it, and an empty name stands for an account that no longer exists.
+func NameRequired() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeNameRequired, Message: "the account needs a name first"}
 }
 
 func MemberDeactivated() *Error {

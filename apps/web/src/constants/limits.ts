@@ -4,12 +4,16 @@ export const LIMITS = {
   spacesCreatedPerDay: 5,
   invitationsPerSpaceAndDay: 200,
   emailInvitationDays: 7,
+  pageSizeMax: 100,
 } as const;
 
+// Längen zählt der Vertrag in Zeichen (Codepoints); ein Zeichen belegt im Eingabefeld bis zu zwei Einheiten.
 export const NAME_MAX_LENGTH = 80;
+export const NAME_INPUT_MAX_LENGTH = NAME_MAX_LENGTH * 2;
 export const SLUG_MIN_LENGTH = 2;
 export const SLUG_MAX_LENGTH = 63;
-export const ICON_MAX_LENGTH = 32;
+export const ICON_MAX_LENGTH = 16;
+export const ICON_INPUT_MAX_LENGTH = ICON_MAX_LENGTH * 2;
 export const EMAIL_MAX_LENGTH = 255;
 export const INVITATION_TOKEN_LENGTH = 43;
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,20 +15,54 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-// List returns the spaces the account is an active member of.
-func (s *Service) List(ctx context.Context, actor Actor) (openapi.SpaceList, error) {
+// spaceCursor is the place of a space in the list of an account: living ones first, then by name.
+type spaceCursor struct {
+	Deleted bool      `json:"d"`
+	Name    string    `json:"n"`
+	ID      uuid.UUID `json:"i"`
+}
+
+// List returns a page of the spaces the account is an active member of.
+func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *int) (openapi.SpaceList, error) {
 	list := openapi.SpaceList{Items: []openapi.Space{}}
-	err := s.tenants.AsAccount(ctx, actor.AccountID, func(_ pgx.Tx, queries *dbgen.Queries) error {
-		rows, err := queries.ListSpacesOfAccount(ctx, &actor.AccountID)
+	size, err := page.Limit(limit)
+	if err != nil {
+		return list, err
+	}
+	var position spaceCursor
+	if err := page.Decode(cursor, &position); err != nil {
+		return list, err
+	}
+	// PostgreSQL takes no text with a zero byte; a cursor the server handed out never has one.
+	if strings.ContainsRune(position.Name, 0) {
+		return list, page.InvalidCursor()
+	}
+	err = s.tenants.AsAccount(ctx, actor.AccountID, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		rows, err := queries.ListSpacesOfAccount(ctx, dbgen.ListSpacesOfAccountParams{
+			AccountID:    &actor.AccountID,
+			AfterDeleted: position.Deleted,
+			AfterName:    position.Name,
+			AfterID:      position.ID,
+			MaxRows:      int32(size + 1),
+		})
 		if err != nil {
 			return fmt.Errorf("list spaces: %w", err)
 		}
+		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, spaceView(row.Space, row.MemberID, authz.Role(row.MemberRole)))
+		}
+		if more {
+			last := rows[len(rows)-1]
+			position := spaceCursor{Deleted: last.Space.DeletedAt != nil, Name: last.SortName, ID: last.Space.ID}
+			if list.NextCursor, err = page.Encode(position); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -37,7 +72,7 @@ func (s *Service) List(ctx context.Context, actor Actor) (openapi.SpaceList, err
 // Create makes a space and its creator the first owner.
 func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCreate) (openapi.Space, error) {
 	fields := &validate.Fields{}
-	name := fields.Line("name", body.Name, 1, maxNameLength)
+	name := fields.Line("name", body.Name, 1, validate.MaxNameLength)
 	slug := checkSlug(fields, "slug", body.Slug)
 	icon := ""
 	if body.Icon != nil {
@@ -59,19 +94,18 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 	err = s.tenants.AsAccount(ctx, actor.AccountID, func(tx pgx.Tx, queries *dbgen.Queries) error {
 		// The lock puts everything in a row that changes how many spaces the account has, so two requests
 		// that arrive together cannot both slip under a limit.
-		if _, err := queries.LockAccount(ctx, actor.AccountID); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return apierror.Unauthenticated()
-			}
-			return fmt.Errorf("lock account: %w", err)
-		}
-		if err := checkMembershipLimit(ctx, queries, actor.AccountID); err != nil {
+		account, err := lockAccount(ctx, queries, actor.AccountID)
+		if err != nil {
 			return err
 		}
-		created, err := queries.SpacesCreatedSince(ctx, dbgen.SpacesCreatedSinceParams{
-			AccountID: actor.AccountID,
-			Since:     s.now().Add(-day),
-		})
+		// Members of a space are shown by name; nobody gets into one without.
+		if account.Name == "" {
+			return apierror.NameRequired()
+		}
+		if err := checkMembershipLimit(ctx, queries); err != nil {
+			return err
+		}
+		created, err := queries.OwnSpacesCreatedSince(ctx, s.now().Add(-day))
 		if err != nil {
 			return fmt.Errorf("count new spaces: %w", err)
 		}
@@ -161,7 +195,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 	fields := &validate.Fields{}
 	update := dbgen.UpdateSpaceParams{ID: spaceID}
 	if body.Name != nil {
-		name := fields.Line("name", *body.Name, 1, maxNameLength)
+		name := fields.Line("name", *body.Name, 1, validate.MaxNameLength)
 		update.Name = &name
 	}
 	if body.Icon != nil {
@@ -185,6 +219,9 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 
 	var view openapi.Space
 	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		if !scope.Member.Can(authz.UpdateSpace, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -196,7 +233,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 			view = scopeView(scope)
 			return nil
 		}
-		// The version is part of the condition again: somebody may have saved since the read above.
+		// The version is part of the condition again, as the second line behind the lock.
 		space, err := scope.Queries.UpdateSpace(ctx, update)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apierror.PreconditionFailed()
@@ -228,10 +265,18 @@ func deletionView(space dbgen.Space) (openapi.SpaceDeletion, bool) {
 }
 
 // Delete takes a space out of use. Its data stays for the grace period, during which any owner can take
-// the deletion back; worker removes the space after that.
-func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, body openapi.SpaceDeletionRequest) (openapi.SpaceDeletion, error) {
+// the deletion back; worker removes the space after that. It reports whether this call deleted the space;
+// for a space that is deleted already it returns the deletion there is.
+func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, body openapi.SpaceDeletionRequest) (openapi.SpaceDeletion, bool, error) {
 	var deletion openapi.SpaceDeletion
+	var created bool
 	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+		// Deleting waits its turn like every change to members and roles: who stopped being an owner a
+		// moment ago deletes nothing any more, and of two owners who delete at once the second finds the
+		// deletion of the first.
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		if !scope.Member.Can(authz.DeleteSpace, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -245,19 +290,6 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 		now := s.now()
 		purgeAt := now.Add(deletionGrace)
 		space, err := scope.Queries.MarkSpaceDeleted(ctx, dbgen.MarkSpaceDeletedParams{ID: spaceID, DeletedAt: &now, PurgeAt: &purgeAt})
-		if errors.Is(err, pgx.ErrNoRows) {
-			// Another owner deleted it between the check above and here; theirs is the deletion.
-			space, err = scope.Queries.GetSpace(ctx, spaceID)
-			if err != nil {
-				return fmt.Errorf("load deleted space: %w", err)
-			}
-			existing, deleted := deletionView(space)
-			if !deleted {
-				return errors.New("space is neither deleted nor could it be")
-			}
-			deletion = existing
-			return nil
-		}
 		if err != nil {
 			return fmt.Errorf("delete space: %w", err)
 		}
@@ -270,13 +302,13 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 		if err != nil {
 			return err
 		}
-		if err := s.notifyOwners(ctx, scope, NoticeSpaceDeleted, uuid.Nil, nil, actor.Language); err != nil {
+		if err := s.notifyOwners(ctx, scope, NoticeSpaceDeleted, uuid.Nil, nil, actor); err != nil {
 			return err
 		}
-		deletion, _ = deletionView(space)
+		deletion, created = deletionView(space)
 		return nil
 	})
-	return deletion, err
+	return deletion, created, err
 }
 
 // Deletion returns since when a space is deleted and until when it can be restored.
@@ -296,21 +328,32 @@ func (s *Service) Deletion(ctx context.Context, actor Actor, spaceID uuid.UUID) 
 	return deletion, err
 }
 
-// Restore takes the deletion of a space back.
+// Restore takes the deletion of a space back. A deleted space does not count towards the spaces of an
+// account, so bringing one back is one more space for whoever does it and is checked like creating one.
 func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+		// The account first, then the space: the order every change keeps.
+		if _, err := lockAccount(ctx, scope.Queries, actor.AccountID); err != nil {
+			return err
+		}
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		if !scope.Member.Can(authz.DeleteSpace, scope.Settings()) {
 			return apierror.Forbidden()
 		}
 		if scope.Space.DeletedAt == nil {
 			return apierror.NotFound()
 		}
+		if err := checkMembershipLimit(ctx, scope.Queries); err != nil {
+			return err
+		}
 		restored, err := scope.Queries.RestoreSpace(ctx, spaceID)
 		if err != nil {
 			return fmt.Errorf("restore space: %w", err)
 		}
 		if restored == 0 {
-			// Restored by another owner a moment ago, or past the grace period.
+			// Past the grace period: the space belongs to the job that removes it.
 			return apierror.NotFound()
 		}
 		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
@@ -322,6 +365,6 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if err != nil {
 			return err
 		}
-		return s.notifyOwners(ctx, scope, NoticeSpaceRestored, uuid.Nil, nil, actor.Language)
+		return s.notifyOwners(ctx, scope, NoticeSpaceRestored, uuid.Nil, nil, actor)
 	})
 }

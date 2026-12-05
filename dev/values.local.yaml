@@ -71,3 +71,9 @@ devSecrets:
     accessKey: nacho-dev
     secretKey: nacho-dev-object-store
   captchaHmacKey: nacho-dev-captcha-hmac-key-nacho-dev-captcha
+  # Platzhalter, damit sich Google und Microsoft lokal einschalten lassen (keycloak.identityProviders): Die
+  # Knöpfe erscheinen und leiten weiter. Echte Werte gehören in eine eigene Values-Datei außerhalb des
+  # Repositorys.
+  identityProviders:
+    googleClientSecret: nacho-dev-placeholder
+    microsoftClientSecret: nacho-dev-placeholder

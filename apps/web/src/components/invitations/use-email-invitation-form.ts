@@ -3,7 +3,10 @@ import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
+import { prependListItem } from "@/lib/lists";
 import { invitationQueries } from "@/lib/queries/invitations";
+import { spaceQueries } from "@/lib/queries/spaces";
+import { trimSpace } from "@/lib/text";
 import { emailProblem } from "@/lib/validation";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -25,15 +28,23 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   const [checked, setChecked] = useState(false);
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/invitations", {
-    onSuccess: async (_invitation, variables) => {
-      await queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });
+    onSuccess: (invitation, variables) => {
+      const listKey = invitationQueries.list(space.id).queryKey;
+      // Die Antwort ist die neue Zeile der Liste; nachgeladen wird im Hintergrund.
+      queryClient.setQueryData(listKey, (list) => prependListItem(list, invitation));
+      void queryClient.invalidateQueries({ queryKey: listKey });
       toast.success(messages.invitations.email.sent(variables.body.email ?? ""), { testId: "toast-invitation-sent" });
       setEmail("");
       setChecked(false);
     },
+    // Nach einem Fehler gilt der Stand des Servers: wer einladen darf und was schon verschickt ist.
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
+      void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });
+    },
   });
 
-  const trimmed = email.trim();
+  const trimmed = trimSpace(email);
   const localError = emailProblem(trimmed);
   const serverError = fieldErrorCode(mutation.error, "email");
   const fieldOnly = serverError !== null && !hasOtherFieldErrors(mutation.error, ["email"]);

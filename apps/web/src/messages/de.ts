@@ -54,6 +54,7 @@ export const de = {
     last_owner: "Ein Space braucht mindestens einen Owner. Ernenne zuerst einen weiteren.",
     limit_reached: "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
+    name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",
     origin_rejected: "Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte lade die Seite neu.",
     precondition_failed: "Jemand hat das inzwischen geändert. Deine Eingaben sind nicht gespeichert.",
@@ -99,6 +100,10 @@ export const de = {
     confirm: "Verlassen",
     cancel: "Bleiben",
   },
+  dialogFailed: {
+    title: "Die Rückfrage konnte nicht angezeigt werden",
+    text: "Es wurde nichts geändert. Bitte versuche es noch einmal.",
+  },
   conflict: {
     title: "Inzwischen hat jemand anderes gespeichert",
     text: "Deine Eingaben stehen noch im Formular, sind aber nicht gespeichert. Entscheide, wie es weitergeht.",
@@ -115,8 +120,8 @@ export const de = {
     invitationsWithCount: (count: string) => `Offene Einladungen: ${count}`,
     account: "Konto",
     deletedSpace: (name: string) => `${name} (gelöscht)`,
+    invitationsFailed: "Offene Einladungen konnten nicht geladen werden.",
     spacesFailed: "Deine Spaces konnten nicht geladen werden.",
-    areaFailed: "Dieser Bereich konnte nicht angezeigt werden.",
   },
   accountMenu: {
     signedInAs: "Angemeldet als",
@@ -132,6 +137,7 @@ export const de = {
     signedInAs: (email: string) => `Angemeldet als ${email}`,
   },
   start: {
+    pageTitle: "Start",
     title: (name: string) => `Willkommen, ${name}`,
     text: "Du bist noch in keinem Space. Lege einen an oder nimm eine Einladung an.",
     create: "Space anlegen",
@@ -155,12 +161,12 @@ export const de = {
     }),
     icon: "Icon",
     iconHint: "Ein Emoji. Ohne Icon zeigt Nacho die Initialen des Namens.",
-    iconInvalid: "Bitte genau ein Emoji.",
+    iconInvalid: "Bitte nur ein Emoji, ohne Buchstaben, Ziffern oder Leerzeichen.",
     pickIcon: (emoji: string) => `Icon ${emoji} wählen`,
     submit: "Space anlegen",
     submitting: "Wird angelegt …",
     limitReached: (perAccount: number, perDay: number) =>
-      `Mehr Spaces gehen gerade nicht: höchstens ${perAccount} je Account und ${perDay} neue am Tag.`,
+      `Mehr Spaces gehen gerade nicht: höchstens ${perAccount} je Account und ${perDay} neue in 24 Stunden.`,
     created: (name: string) => `${name} ist angelegt`,
   },
   space: {
@@ -176,6 +182,8 @@ export const de = {
       restore: "Wiederherstellen",
       restoring: "Wird wiederhergestellt …",
       restored: (name: string) => `${name} ist wiederhergestellt`,
+      limitReached: (perAccount: number) =>
+        `Zum Wiederherstellen fehlt ein freier Platz: Ein Account ist in höchstens ${perAccount} Spaces. Verlasse einen anderen Space und versuche es dann noch einmal.`,
     },
     nav: {
       manage: "Verwaltung",
@@ -216,6 +224,11 @@ export const de = {
       text: "Du verlierst den Zugang zu diesem Space. Zurück kommst du nur mit einer neuen Einladung.",
       confirm: "Verlassen",
     },
+    confirmDemote: {
+      title: (role: string) => `Eigene Rolle auf ${role} herabstufen?`,
+      text: "Du gibst damit Rechte in diesem Space ab und kannst sie dir nicht selbst zurückgeben.",
+      confirm: "Herabstufen",
+    },
     roleChanged: (name: string, role: string) => `${name} ist jetzt ${role}`,
     deactivated: (name: string) => `${name} ist deaktiviert`,
     activated: (name: string) => `${name} ist wieder aktiv`,
@@ -236,7 +249,7 @@ export const de = {
     title: "Einladungen",
     description: "Lade Personen per E-Mail ein oder teile einen Link.",
     limitReached: (perDay: number) =>
-      `Für heute ist die Grenze von ${perDay} Einladungen in diesem Space erreicht. Morgen geht es weiter.`,
+      `In diesem Space wurden in den letzten 24 Stunden schon ${perDay} Einladungen verschickt. Mehr geht erst, wenn die ältesten davon einen Tag zurückliegen.`,
     email: {
       title: "Per E-Mail einladen",
       text: (count: number) =>
@@ -267,6 +280,13 @@ export const de = {
         copyFailed: "Kopieren war nicht möglich. Markiere den Link und kopiere ihn von Hand.",
         done: "Fertig",
         missing: "Der Server hat den Link nicht mitgeliefert. Ziehe die Einladung zurück und erzeuge eine neue.",
+        pending: "Kopiere zuerst den Link oben oder bestätige ihn mit „Fertig“. Ein neuer Link würde ihn ersetzen.",
+        leave: {
+          title: "Einladungslink noch nicht kopiert",
+          text: "Der Link lässt sich später nicht mehr anzeigen. Verlässt du die Seite, ist er weg.",
+          confirm: "Verlassen",
+          cancel: "Bleiben",
+        },
       },
     },
     list: {
@@ -302,14 +322,6 @@ export const de = {
         label: "Mitglieder dürfen einladen",
         hint: "Sonst laden nur Owner und Admins ein.",
       },
-      membersMayCreateChannels: {
-        label: "Mitglieder dürfen Channels anlegen",
-        hint: "Sonst legen nur Owner und Admins Channels an.",
-      },
-      membersMayMentionChannel: {
-        label: "Mitglieder dürfen @channel und @here verwenden",
-        hint: "Sonst benachrichtigen nur Owner und Admins einen ganzen Channel.",
-      },
       invitationLinksEnabled: {
         label: "Einladungslinks erlauben",
         hint: "Abgeschaltet lassen sich Einladungslinks weder erzeugen noch annehmen.",
@@ -331,6 +343,7 @@ export const de = {
         deleting: "Wird gelöscht …",
       },
       deleted: (name: string) => `${name} ist gelöscht`,
+      deleteFailed: "Der Space wurde nicht gelöscht",
     },
   },
   invitation: {

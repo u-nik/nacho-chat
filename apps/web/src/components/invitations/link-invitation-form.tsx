@@ -16,25 +16,37 @@ export function LinkInvitationForm({ space }: { space: Space }) {
   const messages = useMessages();
   const form = useLinkInvitationForm(space);
   const texts = messages.invitations.link;
+  // Ein eben erzeugter Link bleibt stehen, auch wenn jemand Einladungslinks inzwischen abschaltet.
+  const createdLink = form.created !== null && (
+    <CreatedLink
+      invitation={form.created}
+      unconfirmed={form.unconfirmed}
+      onCopied={form.confirmCopied}
+      onDone={form.dismiss}
+    />
+  );
 
   if (!space.settings.invitationLinksEnabled) {
     return (
-      <Notice
-        testId="invitation-links-disabled"
-        actions={
-          canEditSpaceSettings(space.membership.role) ? (
-            <RouterLink
-              to="/s/$slug/settings"
-              params={{ slug: space.slug }}
-              className={buttonVariants({ variant: "secondary", size: "sm" })}
-            >
-              {texts.enable}
-            </RouterLink>
-          ) : undefined
-        }
-      >
-        {texts.disabled}
-      </Notice>
+      <div className="flex flex-col gap-4">
+        <Notice
+          testId="invitation-links-disabled"
+          actions={
+            canEditSpaceSettings(space.membership.role) ? (
+              <RouterLink
+                to="/s/$slug/settings"
+                params={{ slug: space.slug }}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                {texts.enable}
+              </RouterLink>
+            ) : undefined
+          }
+        >
+          {texts.disabled}
+        </Notice>
+        {createdLink}
+      </div>
     );
   }
   return (
@@ -85,20 +97,28 @@ export function LinkInvitationForm({ space }: { space: Space }) {
             overrides={{ limit_reached: messages.invitations.limitReached(LIMITS.invitationsPerSpaceAndDay) }}
           />
         )}
-        <div>
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={form.busy}
-            aria-busy={form.busy}
-            data-testid="invite-link-submit"
-          >
-            <Link2 aria-hidden="true" />
-            {texts.submit}
-          </Button>
+        <div className="flex flex-col gap-2">
+          <div>
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={form.busy || form.unconfirmed}
+              aria-busy={form.busy}
+              aria-describedby={form.unconfirmed ? "invite-link-pending" : undefined}
+              data-testid="invite-link-submit"
+            >
+              <Link2 aria-hidden="true" />
+              {texts.submit}
+            </Button>
+          </div>
+          {form.unconfirmed && (
+            <p id="invite-link-pending" className="text-caption text-muted" data-testid="invite-link-pending">
+              {texts.created.pending}
+            </p>
+          )}
         </div>
       </form>
-      {form.created !== null && <CreatedLink invitation={form.created} onDone={form.dismiss} />}
+      {createdLink}
     </div>
   );
 }

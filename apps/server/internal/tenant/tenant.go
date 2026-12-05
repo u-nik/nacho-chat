@@ -25,6 +25,37 @@ type Scope struct {
 	// Member is who acts. It is the zero value when the system acts (InSpaceAsSystem).
 	Member authz.Member
 	Space  dbgen.Space
+	access Access
+}
+
+// Lock puts the transaction in a row with everything else that changes members, roles and invitations of
+// the space, and reads again what was read before the wait: the space and the role of who acts. Somebody
+// who lost the membership or a role in the meantime acts with what is left of it. Every such change takes
+// this lock before it locks a member or an invitation, so that two of them never wait for each other.
+func (s *Scope) Lock(ctx context.Context) error {
+	space, err := s.Queries.LockSpace(ctx, s.Space.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apierror.NotFound()
+	}
+	if err != nil {
+		return fmt.Errorf("lock space: %w", err)
+	}
+	s.Space = space
+	if s.Member.ID == uuid.Nil {
+		return nil
+	}
+	membership, err := s.Queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: space.ID, AccountID: &s.Member.AccountID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apierror.NotFound()
+	}
+	if err != nil {
+		return fmt.Errorf("check membership: %w", err)
+	}
+	s.Member.Role = authz.Role(membership.Role)
+	if !admits(space, s.Member, s.access) {
+		return apierror.NotFound()
+	}
+	return nil
 }
 
 // Settings returns what the space allows its plain members.
@@ -110,6 +141,12 @@ const (
 	IncludingDeleted
 )
 
+// admits reports whether member gets into space: always into a live one, into a deleted one only as owner
+// and only where the caller asked for deleted spaces.
+func admits(space dbgen.Space, member authz.Member, access Access) bool {
+	return space.DeletedAt == nil || (access == IncludingDeleted && member.SeesDeletedSpace())
+}
+
 // InSpace runs fn in a transaction bound to the space, after it has made sure that the account is an
 // active member. Whoever is not gets the same answer as for a space that does not exist: nothing reveals
 // that the space is there. This is the central check for access to a space (docs/spezifikation.md 5.3).
@@ -137,10 +174,10 @@ func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, acc
 			return fmt.Errorf("load space: %w", err)
 		}
 		member := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: accountID, Role: authz.Role(membership.Role)}
-		if space.DeletedAt != nil && (access != IncludingDeleted || member.Role != authz.RoleOwner) {
+		if !admits(space, member, access) {
 			return apierror.NotFound()
 		}
-		return fn(&Scope{Tx: tx, Queries: queries, Member: member, Space: space})
+		return fn(&Scope{Tx: tx, Queries: queries, Member: member, Space: space, access: access})
 	})
 }
 
@@ -162,7 +199,7 @@ func (t *Tenants) InSpaceAsSystem(ctx context.Context, spaceID uuid.UUID, fn fun
 		if err != nil {
 			return fmt.Errorf("load space: %w", err)
 		}
-		return fn(&Scope{Tx: tx, Queries: queries, Space: space})
+		return fn(&Scope{Tx: tx, Queries: queries, Space: space, access: IncludingDeleted})
 	})
 }
 

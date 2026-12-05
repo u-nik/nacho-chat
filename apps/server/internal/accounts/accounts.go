@@ -18,8 +18,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-const maxNameLength = 80
-
 type Service struct {
 	queries *dbgen.Queries
 }
@@ -65,7 +63,7 @@ func (s *Service) Update(ctx context.Context, accountID uuid.UUID, ifMatch *stri
 	fields := &validate.Fields{}
 	update := dbgen.UpdateAccountProfileParams{ID: accountID}
 	if body.Name != nil {
-		name := fields.Line("name", *body.Name, 1, maxNameLength)
+		name := fields.Line("name", *body.Name, 1, validate.MaxNameLength)
 		update.Name = &name
 	}
 	if body.Locale != nil {

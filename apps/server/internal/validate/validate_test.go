@@ -40,6 +40,42 @@ func TestLine(t *testing.T) {
 		{"line break", "Ada\nKing", "Ada\nKing", "invalid"},
 		{"control character", "Ada\x00", "Ada\x00", "invalid"},
 		{"broken encoding", "Ada\xff", "Ada\xff", "invalid"},
+		// What nobody sees has no place in a name: two names that look alike would differ in it.
+		{"zero-width space", "Ada\u200bKing", "Ada\u200bKing", "invalid"},
+		{"byte order mark in front", "\ufeffAda", "\ufeffAda", "invalid"},
+		{"word joiner", "Ada\u2060King", "Ada\u2060King", "invalid"},
+		{"soft hyphen", "Ada\u00adKing", "Ada\u00adKing", "invalid"},
+		{"blank letter", "Ada\u3164", "Ada\u3164", "invalid"},
+		{"empty braille pattern", "Ada\u2800", "Ada\u2800", "invalid"},
+		{"combining grapheme joiner", "Ada\u034fKing", "Ada\u034fKing", "invalid"},
+		// What Unicode tells renderers to leave out, beyond the format characters.
+		{"khmer inherent vowel", "Ada\u17b4", "Ada\u17b4", "invalid"},
+		{"reserved ignorable", "Ada\u2065", "Ada\u2065", "invalid"},
+		{"ignorable special", "Ada\ufff0", "Ada\ufff0", "invalid"},
+		// Unicode has line breaks of its own, which are no control characters.
+		{"line separator", "Ada\u2028King", "Ada\u2028King", "invalid"},
+		{"paragraph separator", "Ada\u2029King", "Ada\u2029King", "invalid"},
+		// Marks that turn the direction of text would rearrange what stands around the name.
+		{"right-to-left override", "Ada\u202egniK", "Ada\u202egniK", "invalid"},
+		{"left-to-right mark", "Ada\u200e", "Ada\u200e", "invalid"},
+		{"isolate", "\u2067Ada\u2069", "\u2067Ada\u2069", "invalid"},
+		{"arabic letter mark", "Ada\u061c", "Ada\u061c", "invalid"},
+		{"nothing but joiners", "\u200d\u200d", "\u200d\u200d", "invalid"},
+		{"nothing but a variation selector", "\ufe0f\ufe0f", "\ufe0f\ufe0f", "invalid"},
+		// Joiners are how emoji and several scripts are written, tags are what some flags are made of.
+		{"emoji with a joiner", "Ada 👩\u200d💻", "Ada 👩\u200d💻", ""},
+		{"persian with a non-joiner", "می\u200cخواهم", "می\u200cخواهم", ""},
+		{"flag made of tags", "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f", "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f", ""},
+		{"other scripts", "安藤 さくら", "安藤 さくら", ""},
+		// Away from a flag, tags are letters nobody sees.
+		{"tags behind a name", "Ada\U000e0061\U000e0062", "Ada\U000e0061\U000e0062", "invalid"},
+		{"tags behind another emoji", "🚀\U000e0061", "🚀\U000e0061", "invalid"},
+		// Behind the flag, tags are a region and nothing else: closed, and made of digits and lowercase letters.
+		{"flag with a region left open", "Ada 🏴\U000e0067\U000e0062", "Ada 🏴\U000e0067\U000e0062", "invalid"},
+		{"flag closed without a region", "Ada 🏴\U000e007f", "Ada 🏴\U000e007f", "invalid"},
+		{"flag with other tags", "Ada 🏴\U000e0041\U000e007f", "Ada 🏴\U000e0041\U000e007f", "invalid"},
+		{"tags after the region is closed", "🏴\U000e0067\U000e007f\U000e0061", "🏴\U000e0067\U000e007f\U000e0061", "invalid"},
+		{"the black flag alone", "Ada 🏴", "Ada 🏴", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,6 +119,15 @@ func TestEmail(t *testing.T) {
 		"ada@[127.0.0.1]":                         "invalid",
 		"ada lovelace@example.com":                "invalid",
 		"ada\u200b@example.com":                   "invalid",
+		"ada\u3164@example.com":                   "invalid",
+		"ada\u034f@example.com":                   "invalid",
+		"ada\u2800@example.com":                   "invalid",
+		"ada\u200d@example.com":                   "invalid",
+		"ada\ufe0f@example.com":                   "invalid",
+		"ada\u2065@example.com":                   "invalid",
+		"ada\u17b4@example.com":                   "invalid",
+		"ada\U000e0002@example.com":               "invalid",
+		"ada\U000e0100@example.com":               "invalid",
 		"ada@" + strings.Repeat("a", 64) + ".com": "",
 		"ada@example.com.":                        "invalid",
 		"ada@.example.com":                        "invalid",
@@ -126,6 +171,49 @@ func TestEmoji(t *testing.T) {
 		"🌮\n":      "",
 		"🌮\x00":    "invalid",
 		"🌮🌮🌮🌮🌮🌮🌮🌮🌮🌮🌮🌮🌮🌮🌮🌮🌮": "invalid",
+		// One emoji, not several: a second one is out, joined ones are one.
+		strings.Repeat("🌮", validate.MaxEmojiRunes): "invalid",
+		"🌮🚀":                     "invalid",
+		"🇩🇪🇫🇷":                   "invalid",
+		"ⓃⒶⒸⒽⓄ":                  "invalid",
+		"👍🏽🏽":                    "invalid",
+		"🌮\ufe0f\ufe0f":          "invalid",
+		"🌮\u200d":                "invalid",
+		"\u200d🌮":                "invalid",
+		"🌮\u200d\u200d🚀":         "invalid",
+		"👨\u200d👩\u200d👧\u200d👦": "",
+		"🧑🏻\u200d❤\ufe0f\u200d💋\u200d🧑🏽": "",
+		"🏳\ufe0f\u200d🌈":                 "",
+		"🏳\ufe0f\u200d⚧\ufe0f":           "",
+		"🏴\u200d☠\ufe0f":                 "",
+		"🕵🏽\u200d♂\ufe0f":                "",
+		// A symbol that shows nothing is no picture.
+		"\u2800": "invalid",
+		// Tags spell out the region of a flag and nothing longer.
+		"🏴\U000e0075\U000e0073\U000e0063\U000e0061\U000e007f":                                         "",
+		"🏴\U000e0069\U000e0067\U000e006e\U000e006f\U000e0072\U000e0065\U000e0061\U000e006c\U000e007f": "invalid",
+		"🌮\U000e0067\U000e0062\U000e007f":                                                             "invalid",
+		// The keys of a phone are emoji made of a digit, which nothing else may be.
+		"1\ufe0f\u20e3":  "",
+		"#\u20e3":        "",
+		"*\ufe0f\u20e3":  "",
+		"1\ufe0f":        "invalid",
+		"12\u20e3":       "invalid",
+		"a\u20e3":        "invalid",
+		"\u20e3":         "invalid",
+		"1\ufe0f\u20e3🌮": "invalid",
+		// Emoji that Unicode files under punctuation, mathematics and letters.
+		"\u203c\ufe0f": "",
+		"\u2139\ufe0f": "",
+		"\u2194\ufe0f": "",
+		"\u25fe":       "",
+		"\u3030":       "",
+		// Signs that are symbols to Unicode, but not pictures.
+		"^": "invalid",
+		"`": "invalid",
+		"+": "invalid",
+		"=": "invalid",
+		"!": "invalid",
 	}
 	for value, want := range cases {
 		fields := &validate.Fields{}

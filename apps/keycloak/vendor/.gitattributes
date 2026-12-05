@@ -1,0 +1,3 @@
+# Veröffentlichte Dateien, Byte für Byte: keine Umwandlung von Zeilenenden, kein Diff.
+*.jar binary
+*.min.js -text -diff
