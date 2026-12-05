@@ -1076,6 +1076,41 @@ test("was in einem Channel geschah, bevor die Verbindung ihm folgte, steht im ge
   await expect(bodyAt(bensPage, 1)).toHaveText("zweite Fassung");
 });
 
+test("ein Verlauf, der noch lädt, als die Seite von ihren Konversationen hört, lädt neu, sobald er zu sehen ist", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const open = await createChannel(page, space, `offen-${unique()}`);
+  const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
+  const [changing] = await postMessages(page, open, ["erste Fassung"]);
+  if (changing === undefined) {
+    throw new Error("die Nachricht wurde nicht angelegt");
+  }
+  // Bens Verbindung folgt dem Channel erst nach der Bearbeitung: Das Event dazu entgeht seiner Seite.
+  await loseEvents(bensPage, "message.updated");
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  await joinChannel(bensPage, space, open);
+  const link = conversationLink(bensPage, open.name);
+  await expect(link).toBeVisible();
+
+  // Er öffnet den Channel zum ersten Mal. Der Verlauf ist beantwortet, aber noch nicht da und noch nicht zu sehen, als Anna ihre Nachricht ändert und ihn in einen weiteren Channel aufnimmt.
+  const held = await holdResponses(bensPage, MESSAGE_LIST_PATH);
+  await link.click();
+  await expect.poll(() => held.waiting()).toBeGreaterThan(0);
+  await editMessage(page, open, changing, "zweite Fassung");
+  await addToChannel(page, closed, bensId);
+  // Steht der neue Channel in der Seitenleiste, hat die Seite von ihren Konversationen gehört.
+  await expect(conversationLink(bensPage, closed.name)).toBeVisible();
+  await held.release();
+
+  // Die Antwort von vorher bringt den alten Text; mit dem Erscheinen lädt der Verlauf neu.
+  await expectConversation(bensPage, open.name);
+  await expect(bodyAt(bensPage, 1)).toHaveText("zweite Fassung");
+});
+
 test("lässt sich die Konversation zur Adresse nicht laden, trägt das Fenster den Titel des Fehlers", async ({
   page,
   newSession,

@@ -35,7 +35,7 @@ function shownList(queryClient: QueryClient, spaceId: string): ConversationList 
 }
 
 // Eine Liste, die niemand zeigt, lädt auch niemand nach; ihr fehlt womöglich längst eine Konversation. Statt sie fortzuschreiben, fällt sie weg: Wer den Space wieder zeigt, lädt sie frisch.
-function forgetList(queryClient: QueryClient, spaceId: string): void {
+export function forgetList(queryClient: QueryClient, spaceId: string): void {
   const listKey = conversationQueries.list(spaceId).queryKey;
   if (queryClient.isFetching({ queryKey: listKey, exact: true }) > 0) {
     // Ein Loader holt sie gerade: Seine Antwort kennt die Änderung womöglich nicht.
@@ -195,7 +195,7 @@ export async function reloadConversation(
   // Ein Abruf, der vor der Änderung begann, kennt sie womöglich nicht.
   await queryClient.cancelQueries({ queryKey: detail.queryKey, exact: true });
   const before = cacheStamp(queryClient, listKey);
-  const fetchedBefore = queryClient.getQueryState(detail.queryKey)?.dataUpdateCount ?? 0;
+  const fetchedBefore = cacheStamp(queryClient, detail.queryKey);
   // Hat die Liste etwas erfahren, während die Antwort unterwegs war, ist das womöglich das Neuere: Dann überschreibt die Antwort es nicht, und die Liste lädt selbst neu.
   const settle = (change: (list: ConversationList | undefined) => ConversationList | undefined) => {
     if (cacheStamp(queryClient, listKey) === before) {
@@ -206,7 +206,7 @@ export async function reloadConversation(
   };
   try {
     const conversation = await queryClient.fetchQuery({ ...detail, staleTime: 0 });
-    if ((queryClient.getQueryState(detail.queryKey)?.dataUpdateCount ?? 0) === fetchedBefore) {
+    if (cacheStamp(queryClient, detail.queryKey) === fetchedBefore) {
       // Ein späterer Aufruf hat diesen abgelöst: Der abgebrochene Abruf liefert, was vorher im Cache lag. Das Ergebnis trägt jener ein.
       return null;
     }
