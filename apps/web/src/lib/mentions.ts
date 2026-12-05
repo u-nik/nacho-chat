@@ -1,4 +1,4 @@
-import { codeRanges } from "./markdown-syntax.ts";
+import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
 
 // Mentions und Verweise auf Channels stehen im Text einer Nachricht als Kennungen (Spezifikation 3.9): `<@Mitglied>`, `<@channel>`, `<@here>`, `<#Konversation>`. Angezeigt und getippt werden Namen; diese Datei übersetzt in beide Richtungen.
 
@@ -35,6 +35,18 @@ export function splitMentions(text: string): MentionPart[] {
     parts.push({ kind: "text", text: text.slice(end) });
   }
   return parts;
+}
+
+// Die Kennung, wie sie im Text steht.
+export function mentionToken(part: Exclude<MentionPart, { kind: "text" }>): string {
+  switch (part.kind) {
+    case "member":
+      return `<@${part.id}>`;
+    case "all":
+      return `<@${part.scope}>`;
+    case "conversation":
+      return `<#${part.id}>`;
+  }
 }
 
 // Was die Person im Eingabefeld aus einer Auswahlliste eingesetzt hat: Hinter dem Namen im Text steht diese Kennung.
@@ -74,41 +86,45 @@ function pieces(text: string): { code: boolean; text: string }[] {
   return parts.filter((part) => part.text !== "");
 }
 
+const SIGN = /[@#]/g;
+
 // Macht aus dem Text des Eingabefelds den, den der Server speichert: Namen aus der Auswahl werden zu Kennungen. `broadcast`: Die Person darf hier `@channel` und `@here` verwenden; sonst bleiben beide Text. Tragen zwei Ausgewählte denselben Namen (nach dem Bearbeiten einer Nachricht, die beide nennt), gilt die erste. In Code bleibt alles, wie es getippt wurde: Der Verlauf zeigt dort keine Namen für Kennungen.
 export function encodeMentions(text: string, picks: readonly MentionPick[], broadcast: boolean): string {
   // Der längste Name zuerst: `@Anna Schmidt` ist nicht `@Anna` mit einem Wort dahinter.
   const known = [...picks].sort((left, right) => right.name.length - left.name.length);
-  const code = codeRanges(text);
+  // Was an der Stelle zur Kennung würde, und wie viel Text es ersetzt.
+  const tokenAt = (index: number): { token: string; length: number } | null => {
+    const pick = known.find((entry) => standsAt(text, index, pickText(entry)));
+    if (pick !== undefined) {
+      return { token: pick.kind === "member" ? `<@${pick.id}>` : `<#${pick.id}>`, length: pickText(pick).length };
+    }
+    const scope = broadcast
+      ? (["channel", "here"] as const).find((word) => standsAt(text, index, `@${word}`))
+      : undefined;
+    return scope === undefined ? null : { token: `<@${scope}>`, length: scope.length + 1 };
+  };
+  // Ob die Stelle in Code liegt. Gelesen wird der Text erst, wenn es darauf ankommt: Das Eingabefeld fragt bei jedem Tastendruck, und meist steht nichts da, was eine Kennung würde. Die Stellen kommen von vorn nach hinten, die Bereiche auch.
+  let code: readonly CodeRange[] | null = null;
+  let next = 0;
+  const inCode = (index: number): boolean => {
+    code ??= codeRanges(text);
+    while (next < code.length && (code[next]?.[1] ?? 0) <= index) {
+      next += 1;
+    }
+    const range = code[next];
+    return range !== undefined && range[0] <= index;
+  };
   let encoded = "";
-  let index = 0;
-  while (index < text.length) {
-    const [start, stop] = code.find((range) => range[1] > index) ?? [text.length, text.length];
-    if (start <= index) {
-      encoded += text.slice(index, stop);
-      index = stop;
-      continue;
+  let end = 0;
+  for (const { index } of text.matchAll(SIGN)) {
+    // Ein Zeichen im Namen, der eben ersetzt wurde, beginnt nichts.
+    const found = index < end ? null : tokenAt(index);
+    if (found !== null && !inCode(index)) {
+      encoded += text.slice(end, index) + found.token;
+      end = index + found.length;
     }
-    const char = text[index];
-    if (char === "@" || char === "#") {
-      const pick = known.find((entry) => sign(entry) === char && standsAt(text, index, pickText(entry)));
-      if (pick !== undefined) {
-        encoded += pick.kind === "member" ? `<@${pick.id}>` : `<#${pick.id}>`;
-        index += pickText(pick).length;
-        continue;
-      }
-      const scope = broadcast
-        ? (["channel", "here"] as const).find((word) => standsAt(text, index, `@${word}`))
-        : undefined;
-      if (scope !== undefined) {
-        encoded += `<@${scope}>`;
-        index += scope.length + 1;
-        continue;
-      }
-    }
-    encoded += char;
-    index += 1;
   }
-  return encoded;
+  return encoded + text.slice(end);
 }
 
 export interface DecodedText {
@@ -147,6 +163,10 @@ export function decodeMentions(
       }
     }
   };
+  // Ohne Kennung bleibt der Text, wie er ist, und niemand muss ihn lesen.
+  if (!body.includes("<@") && !body.includes("<#")) {
+    return { text: body, picks };
+  }
   const text = pieces(body)
     .map((piece) => (piece.code ? piece.text : splitMentions(piece.text).map(decoded).join("")))
     .join("");

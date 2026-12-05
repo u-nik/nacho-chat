@@ -105,9 +105,10 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Objektspeichers in `src/lib/files.ts`.
 - Nachrichten rendert `react-markdown` mit `remark-gfm`, ohne HTML und nur mit den Elementen der erlaubten Teilmenge.
   Welche Syntax der Parser liest, steht in `src/lib/markdown-syntax.ts`. Wer wissen muss, wo in einem Text Code steht,
-  fragt dort `codeRanges` (derselbe Parser, dieselbe Syntax) und deutet Zäune und Backticks nie selbst. Ein Text, der
-  in einer Zeile zu tief verschachtelt (`nestsTooDeep`), wird überall ohne Zitate und Listen gelesen: Wer den Parser
-  auf fremden Text loslässt, prüft das vorher.
+  fragt dort `codeRanges` (derselbe Parser, dieselbe Syntax) und deutet Zäune und Backticks nie selbst. Vor der
+  Darstellung steht `readMarkdown`: Ein Text, dessen Baum zu tief reicht oder an dem der Parser scheitert, wird als
+  Text gezeigt und nie an `react-markdown` gegeben, denn dessen Weg zum Element ist rekursiv und scheitert an fremdem
+  Text, der mit Absicht verschachtelt.
   Mentions und Channel-Verweise sind IDs im Text und werden beim Rendern aufgelöst. Links öffnen in einem neuen Tab
   mit `rel="noopener noreferrer"`. `shiki` wird erst geladen, wenn ein Codeblock sichtbar ist (`import()` in
   `src/lib/highlight.ts`, je Sprache eine Datei); seine Farben sind die Tokens `--code-*` und kommen als Stil am

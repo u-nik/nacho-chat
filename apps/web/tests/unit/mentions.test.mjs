@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MARKDOWN_DEPTH_MAX, MARKDOWN_LENGTH_MAX } from "../../src/constants/chat.ts";
 import {
   commandName,
   commandText,
   decodeMentions,
   encodeMentions,
   insertAt,
+  mentionToken,
   pickText,
   splitMentions,
   submissionOf,
@@ -156,6 +158,11 @@ test("in Code bleibt, was getippt wurde: Der Verlauf zeigt dort keine Namen für
   );
   // Was nur seine Einrückung zu Code macht, ist auch Code.
   assert.equal(encodeMentions("    @Ada\n\n@Ada", [ANNA], false), `    @Ada\n\n${anna}`);
+  // Ein Text, der sich nicht als Markdown darstellen lässt, steht als Text da: Dann ist auch nichts darin Code.
+  const deep = "- ".repeat(MARKDOWN_DEPTH_MAX);
+  assert.equal(encodeMentions(`${deep}\`@Ada\``, [ANNA], false), `${deep}\`${anna}\``);
+  const long = "x".repeat(MARKDOWN_LENGTH_MAX);
+  assert.equal(encodeMentions(`\`@Ada\` ${long}`, [ANNA], false), `\`${anna}\` ${long}`);
   // In einem Zaun ist die Zeile eines Listenpunkts Code und schließt nichts; eine weiter eingerückte Zeile auch nicht.
   assert.equal(encodeMentions("```\n- ```\n@Ada\n```\n@Ada", [ANNA], false), `\`\`\`\n- \`\`\`\n@Ada\n\`\`\`\n${anna}`);
   assert.equal(
@@ -174,6 +181,19 @@ test("in Code bleibt, was getippt wurde: Der Verlauf zeigt dort keine Namen für
   assert.equal(encodeMentions("\\\\\\`@Ada` @Ada", [ANNA], false), `\\\\\\\`${anna}\` ${anna}`);
   // In Code gilt kein Rückstrich: Der Backtick dahinter schließt.
   assert.equal(encodeMentions("`a\\` @Ada", [ANNA], false), `\`a\\\` ${anna}`);
+});
+
+test("ein Zeichen im Namen, der eben zur Kennung wurde, beginnt keine zweite", () => {
+  const odd = { kind: "member", id: ADA_ID, name: "Ada @here" };
+  assert.equal(encodeMentions("@Ada @here und @here", [odd], true), `<@${ADA_ID}> und <@here>`);
+  const channel = { kind: "channel", id: DEV_ID, name: "a#b" };
+  assert.equal(encodeMentions("#a#b", [channel, { kind: "channel", id: ANNA_ID, name: "b" }], false), `<#${DEV_ID}>`);
+});
+
+test("eine Kennung steht im Text, wie sie gelesen wurde", () => {
+  const body = `a <@${ADA_ID}> b <#${DEV_ID}> c <@channel><@here>`;
+  const parts = splitMentions(body);
+  assert.equal(parts.map((part) => (part.kind === "text" ? part.text : mentionToken(part))).join(""), body);
 });
 
 test("eine Kennung in Code bleibt auch beim Bearbeiten stehen: Unverändert gespeichert ist es derselbe Text", () => {

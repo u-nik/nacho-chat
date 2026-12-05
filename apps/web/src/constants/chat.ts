@@ -6,8 +6,12 @@ export const HISTORY_PAGE_SIZE = LIMITS.pageSizeDefault;
 // Aufeinanderfolgende Nachrichten derselben Person stehen unter einem Kopf, solange sie so dicht folgen.
 export const MESSAGE_GROUP_MS = 5 * 60 * 1000;
 
-// So viele Zitate und Listenpunkte darf eine Zeile ineinander öffnen; darüber stellt der Verlauf den Text ohne Zitate und Listen dar (src/lib/markdown-syntax.ts). Weit über dem, was jemand tippt oder aus einer E-Mail zitiert, weit unter dem, woran der Parser scheitert.
-export const MARKDOWN_NESTING_MAX = 16;
+// So tief darf der Baum reichen, den der Parser aus einer Nachricht liest (ineinander gesteckte Zitate, Listen, Betonungen); darüber steht sie als Text da (src/lib/markdown-syntax.ts). Eine Liste in einer Liste sind vier Ebenen: weit über dem, was jemand tippt, und weit unter den rund zweitausend, an denen die Darstellung scheitert.
+export const MARKDOWN_DEPTH_MAX = 100;
+// Ein Text, der länger ist, wird nicht gelesen: Hinaus kann er ohnehin nicht, und das Eingabefeld läse ihn bei jedem Tastendruck.
+export const MARKDOWN_LENGTH_MAX = 2 * LIMITS.messageLength;
+// So viele gelesene Texte bleiben gemerkt.
+export const MARKDOWN_READINGS_MAX = 200;
 
 // Der Zähler am Eingabefeld erscheint erst, wenn die Grenze in Sicht kommt.
 export const COMPOSER_COUNTER_FROM = 0.9;
