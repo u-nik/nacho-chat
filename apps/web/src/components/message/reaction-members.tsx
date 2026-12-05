@@ -1,0 +1,84 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Avatar } from "@/components/account/avatar";
+import { ErrorNote } from "@/components/layout/error-note";
+import { ErrorPanel } from "@/components/layout/error-panel";
+import { Button } from "@/components/ui/button";
+import { memberLabel } from "@/lib/members";
+import { reactionQueries } from "@/lib/queries/reactions";
+import { useMessages } from "@/messages";
+
+interface ReactionMembersProps {
+  spaceId: string;
+  conversationId: string;
+  messageId: string;
+}
+
+// Wer wie reagiert hat, über die Seiten der API. Die Liste lädt mit jedem Öffnen neu: Events tragen nur die Zähler.
+export function ReactionMembers({ spaceId, conversationId, messageId }: ReactionMembersProps) {
+  const messages = useMessages();
+  const texts = messages.reactions;
+  const query = useInfiniteQuery({
+    ...reactionQueries.members(spaceId, conversationId, messageId),
+    staleTime: 0,
+    gcTime: 0,
+  });
+  if (query.isPending) {
+    return (
+      <p role="status" className="text-muted" data-testid="reaction-members-pending">
+        {messages.loading}
+      </p>
+    );
+  }
+  if (query.data === undefined) {
+    return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
+  }
+  const reactions = query.data.pages.flatMap((page) => page.items);
+  if (reactions.length === 0) {
+    return (
+      <p className="text-muted" data-testid="reaction-members-empty">
+        {texts.empty}
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {query.isError && <ErrorNote error={query.error} testId="reaction-members-error" />}
+      <ul
+        className="flex flex-col divide-y divide-border rounded-surface border border-border"
+        data-testid="reaction-members"
+        data-complete={!query.hasNextPage}
+      >
+        {reactions.map((reaction) => {
+          const name = memberLabel(reaction.member, messages.members.deletedAccount);
+          return (
+            <li
+              key={`${reaction.emoji}:${reaction.member.id}`}
+              className="flex min-h-12 items-center gap-3 px-3 py-2"
+              data-testid="reaction-member"
+              data-emoji={reaction.emoji}
+              data-member-id={reaction.member.id}
+              data-name={name}
+            >
+              <span className="flex size-8 shrink-0 items-center justify-center text-title">{reaction.emoji}</span>
+              <Avatar name={reaction.member.name} size="sm" />
+              <span className="truncate text-label">{name}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {query.hasNextPage && (
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={query.isFetchingNextPage}
+            onClick={() => void query.fetchNextPage()}
+            data-testid="reaction-members-more"
+          >
+            {query.isFetchingNextPage ? messages.common.loadingMore : messages.common.loadMore}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

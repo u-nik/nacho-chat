@@ -68,3 +68,16 @@ test("die Linie zwischen Flächen ist bewusst leiser als der Rahmen eines Eingab
     assert.ok(contrast(values.border, values.surface) < contrast(values.control, values.surface));
   }
 });
+
+test("die Farben der Syntaxhervorhebung erreichen auf dem Grund eines Codeblocks 4,5:1", () => {
+  const colors = [
+    "code-token-keyword",
+    "code-token-string",
+    "code-token-string-expression",
+    "code-token-constant",
+    "code-token-function",
+  ];
+  for (const color of colors) {
+    assertContrast(color, ["surface-raised"], 4.5);
+  }
+});

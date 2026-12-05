@@ -47,6 +47,40 @@ export function inactiveParticipants(
   return otherParticipants(conversation, ownMemberId).filter((participant) => participant.status !== "active");
 }
 
+// Die Konversation, zu der ein Tastenkürzel von der gezeigten aus wechselt: die nächste (`step` 1) oder vorige (-1) in der Reihenfolge der Seitenleiste, am Ende wieder von vorn; mit `unreadOnly` nur unter denen mit Ungelesenem. Ohne gezeigte Konversation ist es die erste oder letzte. null: Es gibt kein anderes Ziel.
+export function neighbourConversation(
+  ordered: readonly Conversation[],
+  currentId: string | null,
+  step: 1 | -1,
+  unreadOnly: boolean,
+): Conversation | null {
+  const count = ordered.length;
+  const current = ordered.findIndex((conversation) => conversation.id === currentId);
+  const start = current >= 0 ? current : step === 1 ? -1 : count;
+  for (let moved = 1; moved <= count; moved += 1) {
+    const candidate = ordered[(((start + step * moved) % count) + count) % count];
+    if (candidate === undefined || candidate.id === currentId) {
+      continue;
+    }
+    if (!unreadOnly || (candidate.membership?.unreadCount ?? 0) > 0) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+// Das Gegenüber einer Direktnachricht zu zweit, solange es dem Space aktiv angehört: Von ihm zeigt sie den Status. Im Gespräch mit sich selbst ist man es selbst.
+export function directPeer(
+  conversation: Pick<Conversation, "kind" | "participants">,
+  ownMemberId: string,
+): MemberRef | undefined {
+  if (conversation.kind !== "dm") {
+    return undefined;
+  }
+  const [peer] = otherParticipants(conversation, ownMemberId);
+  return peer?.status === "active" ? peer : undefined;
+}
+
 export interface ConversationSections {
   channels: Conversation[];
   directs: Conversation[];

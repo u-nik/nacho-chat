@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, type Route, type WebSocketRoute } from "@playwright/test";
+import { expect, type Locator, type Page, type Request, type Route, type WebSocketRoute } from "@playwright/test";
 import { type Person, register } from "./keycloak.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { unique } from "./unique.ts";
@@ -6,6 +6,8 @@ import { unique } from "./unique.ts";
 const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443";
 // So beginnt der Link in der E-Mail zu einer Einladung und der, den „Link erzeugen“ anzeigt.
 const INVITATION_PREFIX = `${APP_ORIGIN}/invitations/`;
+// Der Start der Anwendung: Account, Spaces und die Konversationen des gezeigten Space in einem Abruf.
+const BOOTSTRAP_PATH = /^\/api\/v1\/bootstrap$/;
 
 export interface SpaceSeed {
   name: string;
@@ -183,16 +185,42 @@ export async function addMember(owner: Page, member: Page, space: SpaceSeed): Pr
 /**
  * Lässt die Seite ab ihrem nächsten Laden keine Events mehr hören: Die Verbindung steht, aber außer dem Gruß kommt
  * nichts an. So bleibt ihr Stand veraltet, bis sie selbst nachlädt, wie nach einem verlorenen Event.
+ *
+ * Nach dem Gruß lädt die Seite ihren Start einmal nach. Die Rückgabe wartet, bis das erledigt ist: Wer vorher etwas
+ * am Server ändert, bekommt es mit einer dieser Antworten doch noch zu sehen.
  */
-export async function muteEvents(page: Page): Promise<void> {
+export async function muteEvents(page: Page): Promise<() => Promise<void>> {
+  const asked = new Set<Request>();
+  let greeted = false;
+  let reloaded = false;
+  page.on("request", (request) => {
+    if (greeted && new URL(request.url()).pathname.startsWith("/api/")) {
+      asked.add(request);
+    }
+  });
+  const answered = (request: Request) => {
+    if (asked.delete(request) && BOOTSTRAP_PATH.test(new URL(request.url()).pathname)) {
+      reloaded = true;
+    }
+  };
+  page.on("requestfinished", answered);
+  page.on("requestfailed", answered);
   await page.routeWebSocket(/\/ws$/, (socket) => {
     const server = socket.connectToServer();
     server.onMessage((message) => {
       if (typeof message === "string" && (JSON.parse(message) as { type?: string }).type === "hello") {
+        asked.clear();
+        greeted = true;
+        reloaded = false;
         socket.send(message);
       }
     });
   });
+  return async () => {
+    await expect
+      .poll(() => reloaded && asked.size === 0, { message: "die Seite hat nach dem Gruß nachgeladen" })
+      .toBe(true);
+  };
 }
 
 /**

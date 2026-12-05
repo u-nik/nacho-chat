@@ -51,6 +51,8 @@ export interface Signals {
   active: () => void;
   // Welche Konversation vorn steht; null: keine.
   focus: (target: FocusTarget | null) => void;
+  // Der Server hört für diesen Tab jetzt andere Konversationen (ein Beitritt, ein Austritt): Was vorn steht, erfährt er noch einmal, denn von einer Konversation, die er dem Tab noch nicht zurechnete, nahm er es nicht an.
+  regrouped: () => void;
   typing: (place: TypingPlace, stopped: boolean) => void;
   // Der Status dieses Mitglieds wird gezeigt; die Rückgabe meldet es wieder ab.
   watch: (spaceId: string, memberId: string) => () => void;
@@ -121,6 +123,11 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
       }
       focused = target;
       send?.(target === null ? { type: "focus" } : { type: "focus", ...target });
+    },
+    regrouped: () => {
+      if (focused !== null) {
+        send?.({ type: "focus", ...focused });
+      }
     },
     typing: (place, stopped) => {
       if (send === null) {

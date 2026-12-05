@@ -168,6 +168,24 @@ export async function openHistory(
   );
 }
 
+// Für den Loader eines Permalinks: der Thread, in dem die verlinkte Nachricht als Antwort steht. null: Sie steht im Verlauf, oder es gibt sie nicht; das klärt danach `preloadHistory`.
+export async function linkedThreadRoot(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversation: Conversation,
+  messageId: string,
+): Promise<string | null> {
+  if (conversation.membership === null) {
+    return null;
+  }
+  try {
+    const message = await queryClient.ensureQueryData(messageQueries.detail(spaceId, conversation.id, messageId));
+    return message.threadRootId;
+  } catch {
+    return null;
+  }
+}
+
 // Für die Loader: wärmt den Verlauf vor und sagt, ob es die verlinkte Nachricht gibt. Wo der Verlauf öffnet, entscheidet die Ansicht, wenn sie erscheint.
 export async function preloadHistory(
   queryClient: QueryClient,

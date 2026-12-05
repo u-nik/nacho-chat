@@ -5,10 +5,12 @@ import { describeError } from "@/lib/api/errors";
 import type { OutgoingRow } from "@/lib/messages";
 import type { OutgoingMessage as OutgoingEntry } from "@/lib/outbox";
 import { useMessages } from "@/messages";
+import type { Space } from "@/types";
 import { MessageBody } from "./message-body";
 
 interface OutgoingMessageProps {
   row: OutgoingRow;
+  space: Space;
   // Der Name, unter dem die Person im Space auftritt.
   author: string;
   onRetry: (entry: OutgoingEntry) => void;
@@ -16,7 +18,7 @@ interface OutgoingMessageProps {
 }
 
 // Eine Nachricht, die der Server noch nicht bestätigt hat. Scheitert das Senden, bleibt sie stehen: mit dem Grund, einem neuen Versuch und dem Verwerfen.
-export function OutgoingMessage({ row, author, onRetry, onDiscard }: OutgoingMessageProps) {
+export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: OutgoingMessageProps) {
   const messages = useMessages();
   const texts = messages.message;
   const { entry, grouped } = row;
@@ -33,7 +35,7 @@ export function OutgoingMessage({ row, author, onRetry, onDiscard }: OutgoingMes
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {!grouped && <p className="truncate text-label">{author}</p>}
         <div className={failure === null ? "opacity-50" : undefined}>
-          <MessageBody body={entry.body} />
+          <MessageBody body={entry.body} space={space} mentions={entry.mentions} mentionsAll={entry.mentionsAll} />
         </div>
         {failure === null ? (
           <p role="status" className="flex items-center gap-1 text-caption text-muted">
@@ -42,7 +44,8 @@ export function OutgoingMessage({ row, author, onRetry, onDiscard }: OutgoingMes
           </p>
         ) : (
           <div role="alert" className="flex flex-wrap items-center gap-2" data-code={failure.code}>
-            <p className="flex items-center gap-1 text-caption">
+            {/* Der Grund nimmt in einem schmalen Fenster die Zeile für sich; die Schaltflächen stehen dann zusammen darunter. */}
+            <p className="flex min-w-48 flex-1 items-center gap-1 text-caption">
               <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
               {texts.notSent(failure.title)}
             </p>

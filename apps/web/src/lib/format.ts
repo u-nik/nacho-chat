@@ -25,6 +25,24 @@ export function formatDateTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium" }).format(date);
 }
 
+// Wann etwas zuletzt geschah: heute nur die Uhrzeit, sonst der Tag davor; das Jahr nur, wenn es nicht das laufende ist.
+export function formatRecent(locale: string, iso: string, now: Date): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  const time = formatTime(locale, iso);
+  if (startOfDay(date) === startOfDay(now)) {
+    return time;
+  }
+  const day = new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  }).format(date);
+  return `${day}, ${time}`;
+}
+
 function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }

@@ -8,8 +8,17 @@ export interface OutgoingMessage {
   body: string;
   createdAt: string;
   status: "sending" | "failed";
+  // Wen der Text erwähnt, mit dem Namen aus dem Eingabefeld: Bis der Server bestätigt, kennt nur der Client die Namen hinter den Kennungen.
+  mentions: OutgoingMention[];
+  // Der Text richtet sich an alle (`@channel`, `@here`).
+  mentionsAll: boolean;
   // Woran der letzte Versuch scheiterte; null, solange er läuft.
   error: unknown;
+}
+
+export interface OutgoingMention {
+  id: string;
+  name: string;
 }
 
 export function queued(
@@ -17,11 +26,24 @@ export function queued(
   clientId: string,
   body: string,
   now: Date,
+  mentions: readonly OutgoingMention[] = [],
+  mentionsAll = false,
 ): OutgoingMessage[] {
   if (outbox.some((entry) => entry.clientId === clientId)) {
     return [...outbox];
   }
-  return [...outbox, { clientId, body, createdAt: now.toISOString(), status: "sending", error: null }];
+  return [
+    ...outbox,
+    {
+      clientId,
+      body,
+      createdAt: now.toISOString(),
+      status: "sending",
+      error: null,
+      mentions: [...mentions],
+      mentionsAll,
+    },
+  ];
 }
 
 function changed(

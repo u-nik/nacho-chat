@@ -4,10 +4,12 @@ import {
   conversationName,
   conversationSections,
   countMessage,
+  directPeer,
   inactiveParticipants,
   isChannel,
   mentionTotal,
   mergeConversation,
+  neighbourConversation,
   spaceMentions,
   spaceThreads,
   spaceUnread,
@@ -74,6 +76,34 @@ test("ein Channel heißt, wie er heißt; eine Direktnachricht nach den anderen",
 test("wer von den anderen nicht mehr aktiv ist, wird genannt", () => {
   assert.deepEqual(inactiveParticipants(direct("d1", [ADA, BEN, CY, GONE]), ADA.id), [CY, GONE]);
   assert.deepEqual(inactiveParticipants(direct("d1", [ADA, BEN]), ADA.id), []);
+});
+
+test("den Status zeigt eine Direktnachricht zu zweit vom aktiven Gegenüber, sonst von niemandem", () => {
+  assert.equal(directPeer(direct("d1", [ADA, BEN]), ADA.id), BEN);
+  // Im Gespräch mit sich selbst ist man es selbst.
+  assert.equal(directPeer(direct("d2", [ADA]), ADA.id), ADA);
+  assert.equal(directPeer(direct("d3", [ADA, CY]), ADA.id), undefined, "wer deaktiviert ist, hat keinen Status");
+  assert.equal(directPeer(direct("d4", [ADA, BEN, CY]), ADA.id), undefined, "eine Gruppe hat nicht einen Status");
+  assert.equal(directPeer(channel("c1", "allgemein"), ADA.id), undefined);
+});
+
+test("ein Tastenkürzel wechselt zur nächsten oder vorigen Konversation und beginnt am Ende wieder von vorn", () => {
+  const unread = { membership: { lastReadSeq: 0, unreadCount: 2 } };
+  const ordered = [channel("c1", "a"), channel("c2", "b", unread), channel("c3", "c"), channel("c4", "d", unread)];
+  const to = (currentId, step, unreadOnly = false) =>
+    neighbourConversation(ordered, currentId, step, unreadOnly)?.id ?? null;
+  assert.equal(to("c1", 1), "c2");
+  assert.equal(to("c4", 1), "c1", "nach der letzten kommt die erste");
+  assert.equal(to("c1", -1), "c4");
+  assert.equal(to(null, 1), "c1", "ohne gezeigte Konversation beginnt es vorn");
+  assert.equal(to(null, -1), "c4");
+  assert.equal(to("c2", 1, true), "c4", "Gelesenes wird übersprungen");
+  assert.equal(to("c4", 1, true), "c2");
+  assert.equal(to("c1", -1, true), "c4");
+  // Die gezeigte ist die einzige mit Ungelesenem oder die einzige überhaupt: kein Ziel.
+  assert.equal(neighbourConversation([ordered[0], ordered[1]], "c2", 1, true), null);
+  assert.equal(neighbourConversation([ordered[0]], "c1", 1, false), null);
+  assert.equal(neighbourConversation([], null, 1, false), null);
 });
 
 test("die Seitenleiste trennt Channels und Direktnachrichten und ordnet sie nach Namen", () => {

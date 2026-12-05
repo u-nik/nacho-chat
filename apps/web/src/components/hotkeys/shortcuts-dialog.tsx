@@ -1,0 +1,79 @@
+import { useAppHotkeyList, useHotkey } from "@tanstack/react-hotkeys";
+import { useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { HOTKEY_GROUPS, HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
+import { useMessages } from "@/messages";
+import { ShortcutRow } from "./shortcut-row";
+
+interface ShortcutListProps {
+  recording: HotkeyId | null;
+  onRecording: (id: HotkeyId | null) => void;
+  onClose: () => void;
+}
+
+// Steht im Dialog, weil dessen Tastenkürzel nur dort gelten: Dasselbe Kürzel, das ihn geöffnet hat, schließt ihn wieder.
+function ShortcutList({ recording, onRecording, onClose }: ShortcutListProps) {
+  const texts = useMessages().hotkeys;
+  const items = useAppHotkeyList();
+  useHotkey(HOTKEYS["shortcuts.show"], onClose);
+  return (
+    <div className="flex flex-col gap-4" data-testid="shortcut-list">
+      {HOTKEY_GROUPS.map((group) => (
+        <section key={group} className="flex flex-col">
+          <h3 className="text-caption text-muted">{texts.groups[group]}</h3>
+          <ul className="flex flex-col divide-y divide-border">
+            {items
+              .filter((item) => item.appHotkey.meta?.group === group)
+              .map((item) => (
+                <ShortcutRow
+                  key={item.appHotkey.id}
+                  item={item}
+                  locked={recording !== null && recording !== item.appHotkey.id}
+                  onRecording={(active) => onRecording(active ? item.appHotkey.id : null)}
+                />
+              ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+interface ShortcutsDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+// Der Kürzel-Dialog: alle Tastenkürzel der Anwendung nach Gruppen, jedes mit eigener Belegung.
+export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
+  const messages = useMessages();
+  const texts = messages.hotkeys;
+  const [recording, setRecording] = useState<HotkeyId | null>(null);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setRecording(null);
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        closeLabel={messages.common.close}
+        className="max-w-xl"
+        // Während eine Zeile aufnimmt, bricht Escape die Aufnahme ab und schließt nicht den Dialog.
+        onEscapeKeyDown={(event) => {
+          if (recording !== null) {
+            event.preventDefault();
+          }
+        }}
+        data-testid="shortcuts-dialog"
+      >
+        <DialogHeader>
+          <DialogTitle>{texts.title}</DialogTitle>
+          <DialogDescription>{texts.description}</DialogDescription>
+        </DialogHeader>
+        <ShortcutList recording={recording} onRecording={setRecording} onClose={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+}

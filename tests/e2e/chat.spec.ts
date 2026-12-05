@@ -449,6 +449,8 @@ test("Bearbeiten und Löschen stehen sofort auch bei der anderen Person", async 
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("message-mark-unread")).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("message-reply-in-thread")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("message-edit")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(editor).toBeFocused();
@@ -1219,9 +1221,11 @@ test("kam eine Nachricht trotz des Fehlers an, ist ihr gescheiterter Eintrag erl
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   // Ohne Events: Was der Server schon hat, erfährt die Seite nur aus seinen Antworten.
-  await muteEvents(page);
+  const caughtUp = await muteEvents(page);
   await page.reload();
   await expectConversation(page, main.name);
+  // Auch nicht aus einer, die noch vom Laden der Seite unterwegs ist.
+  await caughtUp();
 
   // Die erste Nachricht erreicht den Server, seine Antwort geht verloren.
   guard.allowConsole(/net::ERR_FAILED/);

@@ -92,6 +92,21 @@ test("der Fokus geht bei jedem Wechsel hinaus, derselbe nicht noch einmal", () =
   ]);
 });
 
+test("hört der Server für den Tab andere Konversationen, erfährt er noch einmal, welche vorn steht", () => {
+  const { signals, send, take } = world();
+  signals.connected(send);
+  signals.regrouped();
+  assert.deepEqual(take(), [], "ohne Konversation vorn gibt es nichts zu sagen");
+  signals.focus({ spaceId: "s1", conversationId: "c1" });
+  take();
+  // Der Beitritt zu c1 kam nach dem Fokus: Der Server hat ihn beim ersten Mal übergangen.
+  signals.regrouped();
+  assert.deepEqual(take(), [{ type: "focus", spaceId: "s1", conversationId: "c1" }]);
+  signals.disconnected();
+  signals.regrouped();
+  assert.deepEqual(take(), []);
+});
+
 test("wer tippt, sagt es höchstens alle drei Sekunden je Ort", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);

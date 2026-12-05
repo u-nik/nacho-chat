@@ -6,11 +6,13 @@ import { useConversationName } from "@/components/conversation/use-conversation-
 import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
 import { authorName } from "@/lib/messages";
+import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
-import type { Conversation, Space } from "@/types";
+import type { Conversation, Message, Space } from "@/types";
 import { DayDivider } from "./day-divider";
 import { MessageRow } from "./message-row";
 import { OutgoingMessage } from "./outgoing-message";
+import { ReactionsDialog } from "./reactions-dialog";
 import { UnreadDivider } from "./unread-divider";
 import { useAnnouncement } from "./use-announcement";
 import { useHistory } from "./use-history";
@@ -26,10 +28,11 @@ interface HistoryListProps {
   conversation: Conversation;
   // Die Nachricht, an der ein Permalink den Verlauf öffnet.
   anchorId: string | null;
+  onOpenThread: (message: Message) => void;
 }
 
 // Die Nachrichten einer Konversation. Im Dokument stehen nur die Zeilen um den sichtbaren Ausschnitt; Datum, Trenner „Neu“ und der Anfang der Unterhaltung gehören zur Zeile der Nachricht, vor der sie stehen, damit das Nachladen nach oben die Leseposition nicht verschiebt.
-export function HistoryList({ space, conversation, anchorId }: HistoryListProps) {
+export function HistoryList({ space, conversation, anchorId, onOpenThread }: HistoryListProps) {
   const messages = useMessages();
   const texts = messages.history;
   const account = useSignedInAccount();
@@ -62,7 +65,10 @@ export function HistoryList({ space, conversation, anchorId }: HistoryListProps)
     spaceId: space.id,
     conversationId: conversation.id,
     ownMemberId,
+    threadRootId: null,
+    broadcast: canMentionChannel(space.membership.role, space.settings, conversation.kind),
     markUnread,
+    openThread: onOpenThread,
     // Mit der Nachricht ist auch ihr Menü weg: Der Fokus bleibt im Verlauf, statt ins Leere zu fallen.
     onDeleted: () => scrollerRef.current?.focus({ preventScroll: true }),
   });
@@ -144,19 +150,25 @@ export function HistoryList({ space, conversation, anchorId }: HistoryListProps)
                       {row.startsUnread && <UnreadDivider />}
                       <MessageRow
                         row={row}
-                        ownMemberId={ownMemberId}
-                        role={space.membership.role}
+                        space={space}
                         archived={archived}
                         anchor={row.message.id === anchorId}
                         highlighted={row.message.id === anchorId && scroll.highlighted}
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
+                        editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
                         saving={actions.savingId === row.message.id}
                         editError={actions.edit?.messageId === row.message.id ? actions.editError : null}
                         handlers={actions.handlers}
                       />
                     </>
                   ) : (
-                    <OutgoingMessage row={row} author={ownName} onRetry={outgoing.retry} onDiscard={outgoing.discard} />
+                    <OutgoingMessage
+                      row={row}
+                      space={space}
+                      author={ownName}
+                      onRetry={outgoing.retry}
+                      onDiscard={outgoing.discard}
+                    />
                   )}
                 </li>
               );
@@ -207,6 +219,12 @@ export function HistoryList({ space, conversation, anchorId }: HistoryListProps)
       <div aria-live="polite" className="sr-only" data-testid="message-announcer">
         {announcement !== null && <p key={announcement.id}>{announcement.text}</p>}
       </div>
+      <ReactionsDialog
+        spaceId={space.id}
+        conversationId={conversation.id}
+        messageId={actions.reactionsOf}
+        onClose={actions.closeReactions}
+      />
     </section>
   );
 }

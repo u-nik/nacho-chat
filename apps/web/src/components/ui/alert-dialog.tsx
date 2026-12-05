@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { returnFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { HotkeyScope } from "./hotkey-scope";
 import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
 
 export function AlertDialog(props: ComponentProps<typeof AlertDialogPrimitive.Root>) {
@@ -17,6 +18,7 @@ export function AlertDialog(props: ComponentProps<typeof AlertDialogPrimitive.Ro
 
 export function AlertDialogContent({
   className,
+  children,
   onCloseAutoFocus,
   ...props
 }: ComponentProps<typeof AlertDialogPrimitive.Content>) {
@@ -35,7 +37,9 @@ export function AlertDialogContent({
           returnFocus(event, origin);
         }}
         {...props}
-      />
+      >
+        <HotkeyScope>{children}</HotkeyScope>
+      </AlertDialogPrimitive.Content>
     </AlertDialogPrimitive.Portal>
   );
 }

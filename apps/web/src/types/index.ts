@@ -12,7 +12,7 @@ export type {
   UnreadCounts,
 } from "./conversation";
 export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
-export type { Member, MemberStatus } from "./member";
+export type { Member, MemberStatus, PresenceStatus } from "./member";
 export type {
   Command,
   CommandReply,
