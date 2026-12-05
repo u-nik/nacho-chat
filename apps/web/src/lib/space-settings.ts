@@ -9,6 +9,7 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     icon: space.icon,
     membersMayInvite: space.settings.membersMayInvite,
     invitationLinksEnabled: space.settings.invitationLinksEnabled,
+    membersMayCreateChannels: space.settings.membersMayCreateChannels,
   };
 }
 

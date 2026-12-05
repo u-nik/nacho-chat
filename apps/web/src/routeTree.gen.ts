@@ -17,6 +17,7 @@ import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
+import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
 import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
@@ -63,6 +64,11 @@ const AppSSlugIndexRoute = AppSSlugIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugChannelsRoute = AppSSlugChannelsRouteImport.update({
+  id: '/channels',
+  path: '/channels',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugInvitationsRoute = AppSSlugInvitationsRouteImport.update({
   id: '/invitations',
   path: '/invitations',
@@ -104,6 +110,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AppAccountRoute
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
@@ -118,6 +125,7 @@ export interface FileRoutesByTo {
   '/account': typeof AppAccountRoute
   '/': typeof AppIndexRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
@@ -134,6 +142,7 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
+  '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
   '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
@@ -151,6 +160,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/s/$slug'
     | '/invitations/$token'
+    | '/s/$slug/channels'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
     | '/s/$slug/settings'
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/'
     | '/invitations/$token'
+    | '/s/$slug/channels'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
     | '/s/$slug/settings'
@@ -180,6 +191,7 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/s/$slug'
     | '/_app/invitations/$token'
+    | '/_app/s/$slug/channels'
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
     | '/_app/s/$slug/settings'
@@ -253,6 +265,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugIndexRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/channels': {
+      id: '/_app/s/$slug/channels'
+      path: '/channels'
+      fullPath: '/s/$slug/channels'
+      preLoaderRoute: typeof AppSSlugChannelsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/invitations': {
       id: '/_app/s/$slug/invitations'
       path: '/invitations'
@@ -316,6 +335,7 @@ const AppSSlugCConversationIdRouteRouteWithChildren =
   )
 
 interface AppSSlugRouteRouteChildren {
+  AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
   AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
@@ -324,6 +344,7 @@ interface AppSSlugRouteRouteChildren {
 }
 
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
+  AppSSlugChannelsRoute: AppSSlugChannelsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,
   AppSSlugSettingsRoute: AppSSlugSettingsRoute,

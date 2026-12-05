@@ -154,6 +154,27 @@ export async function reloadConversation(
     void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
     throw error;
   } finally {
-    void queryClient.invalidateQueries({ queryKey: conversationKeys.members(spaceId, conversationId) });
+    void queryClient.invalidateQueries({ queryKey: conversationQueries.members(spaceId, conversationId).queryKey });
   }
+}
+
+// Die Antwort einer eigenen Aktion ist der neue Stand der Konversation: einzeln, in der eigenen Liste und, im Hintergrund nachgeladen, unter „Channels durchstöbern“.
+export function adoptConversation(queryClient: QueryClient, spaceId: string, conversation: Conversation): void {
+  queryClient.setQueryData(conversationQueries.detail(spaceId, conversation.id).queryKey, conversation);
+  changeList(queryClient, spaceId, (list) => withConversation(list, conversation));
+  void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
+}
+
+// Die Person hat die Konversation verlassen oder gelöscht. Was von ihr geladen ist, gilt nicht mehr; nachgeladen wird nichts, denn wer noch hinsieht, bekäme „nicht gefunden“.
+export function dropConversation(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  changeList(queryClient, spaceId, (list) => withoutConversation(list, conversationId));
+  queryClient.removeQueries({ queryKey: conversationQueries.detail(spaceId, conversationId).queryKey, exact: true });
+  const stale = [
+    messageQueries.history(spaceId, conversationId).queryKey,
+    conversationQueries.members(spaceId, conversationId).queryKey,
+  ];
+  for (const queryKey of stale) {
+    void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
+  }
+  void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
 }

@@ -1,3 +1,4 @@
+import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Messages } from "./de";
 
 const plural = new Intl.PluralRules("en");
@@ -5,6 +6,37 @@ const days = (count: number) => (plural.select(count) === "one" ? `${count} day`
 const times = (count: number) => (plural.select(count) === "one" ? `${count} time` : `${count} times`);
 const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} unread message` : `${count} unread messages`;
+const members = (count: number) => (plural.select(count) === "one" ? `${count} member` : `${count} members`);
+
+function channelLock(field: ChannelField, lock: ChannelLock): string {
+  switch (lock) {
+    case "right":
+      if (field === "name" || field === "private") {
+        return "Owners, admins and whoever created the channel change this.";
+      }
+      return field === "topic" || field === "description"
+        ? "The members of the channel, owners and admins change this."
+        : "Owners and admins decide this.";
+    case "archived":
+      return "This is not possible while the channel is archived.";
+    case "private":
+      return field === "private"
+        ? "A private channel cannot be made public again."
+        : "This is only possible for a public channel.";
+    case "default":
+      return field === "archived"
+        ? "A default channel cannot be archived. Take that property away first."
+        : "A default channel stays public. Take that property away first.";
+    case "main":
+      if (field === "default") {
+        return "The main channel is always a default channel.";
+      }
+      if (field === "main") {
+        return "It stays the main channel until you make another one the main channel.";
+      }
+      return field === "archived" ? "The main channel cannot be archived." : "The main channel stays public.";
+  }
+}
 
 export const en: Messages = {
   common: {
@@ -16,6 +48,7 @@ export const en: Messages = {
     loadingMore: "Loading …",
     home: "Go to start",
     optional: "optional",
+    back: "Back",
   },
   notifications: {
     region: "Notifications",
@@ -202,6 +235,9 @@ export const en: Messages = {
     noDirects: "No direct messages yet.",
     unread,
     failed: "Your conversations could not be loaded.",
+    createChannel: "Create channel",
+    browseChannels: "Browse channels",
+    newDirect: "New direct message",
   },
   conversation: {
     channelTitle: (name) => `#${name}`,
@@ -211,7 +247,7 @@ export const en: Messages = {
       dm: "Direct message",
       group_dm: "Group direct message",
     },
-    members: (count) => (plural.select(count) === "one" ? `${count} member` : `${count} members`),
+    members,
     archived: "Archived",
     inactive: "Not everyone is still active in the space",
     archivedNotice: {
@@ -226,6 +262,152 @@ export const en: Messages = {
       failed: "Joining did not work",
     },
     gone: "This conversation no longer exists for you.",
+  },
+  channel: {
+    name: "Name",
+    nameHint: "Lowercase letters, digits and hyphens. Spaces turn into hyphens.",
+    nameErrors: (max) => ({
+      required: "Please enter a name.",
+      too_short: "This is too short.",
+      too_long: `At most ${max} characters.`,
+      invalid: "Lowercase letters, digits and hyphens only, and not hyphens alone.",
+      reserved: "This name is reserved. Please choose another one.",
+      not_allowed: "This name is not allowed.",
+      taken: "There already is a channel with this name.",
+    }),
+    topic: "Topic",
+    topicHint: "One line that is shown in the header of the channel.",
+    description: "Description",
+    descriptionHint: "What the channel is for. People who have not joined yet see this too.",
+    tooLong: (max) => `At most ${max} characters.`,
+    private: "Private",
+    create: {
+      title: "Create a channel",
+      description: "A channel gathers the conversation about one subject.",
+      namePlaceholder: "e.g. team-design",
+      privateHint: "Only people who are added see the channel. A private channel cannot be made public later.",
+      submit: "Create channel",
+      submitting: "Creating …",
+      created: (name) => `#${name} has been created`,
+    },
+    browse: {
+      title: "Channels",
+      description: "All public channels of this space.",
+      search: "Search channels",
+      searchPlaceholder: "Part of the name",
+      empty: "There is no public channel in this space yet.",
+      noMatch: (query) => `No channel matches “${query}”.`,
+      joined: "Joined",
+      join: "Join",
+      joining: "Joining …",
+      joinChannel: (name) => `Join #${name}`,
+      open: "Open",
+      openChannel: (name) => `Open #${name}`,
+    },
+    menu: {
+      label: (name) => `Actions for #${name}`,
+      settings: "Settings",
+      details: "Details",
+      members: "Members",
+      leave: "Leave channel",
+      leaveMain: "Everyone belongs to the main channel. Nobody can leave it.",
+      delete: "Delete channel",
+      deleteDefault: "A default channel cannot be deleted. Take that property away first.",
+      deleteMain: "The main channel cannot be deleted. Make another channel the main channel first.",
+    },
+    settings: {
+      title: (name) => `#${name}`,
+      description: "Details and properties of this channel.",
+      readOnly: "You cannot change anything about this channel.",
+      readOnlyArchived: "This channel is archived. Owners and admins can restore it.",
+      properties: "Properties",
+      privateHint: "Only its members see the channel.",
+      default: "Default channel",
+      defaultHint: "Whoever joins the space belongs to it automatically.",
+      addExistingMembers: "Also add all current members of the space",
+      addExistingMembersHint: "Otherwise only those who join the space from now on are added.",
+      main: "Main channel",
+      mainHint: "All members of the space belong to it, and nobody can leave it. The space opens here.",
+      archived: "Archived",
+      archivedHint: "The channel stays readable but no longer takes messages.",
+      lock: channelLock,
+      saved: "Channel saved",
+      confirmMain: {
+        title: (name) => `Make #${name} the main channel?`,
+        text: "All members of the space are added, and nobody can leave the channel any more. The previous main channel stays a default channel.",
+        confirm: "Make main channel",
+      },
+      confirmPrivate: {
+        title: (name) => `Make #${name} private?`,
+        text: "Only the current members will still see the channel; new ones only join when somebody adds them. This cannot be undone.",
+        outside:
+          "You are not a member of the channel: afterwards you will not see it either. Only the current members will still see it, and this cannot be undone.",
+        confirm: "Make private",
+      },
+      lockedOut: (name) => `#${name} is private now`,
+    },
+    members: {
+      title: (name) => `Members of #${name}`,
+      description: "Who belongs to this channel.",
+      count: members,
+      add: "Add",
+      main: "All members of the space belong to the main channel.",
+      remove: (name) => `Remove ${name} from the channel`,
+      removed: (name) => `${name} no longer belongs to the channel`,
+      removeFailed: "The member was not removed",
+      confirmRemove: {
+        title: (name, channel) => `Remove ${name} from #${channel}?`,
+        public: "The person can join the channel again.",
+        private: "The person will no longer see the channel until somebody adds them again.",
+        confirm: "Remove",
+      },
+      adding: {
+        title: "Add members",
+        none: "All active members of the space already belong to the channel.",
+        submit: (count) => (count === 0 ? "Add" : `Add ${members(count)}`),
+        submitting: "Adding …",
+        added: (count) => `${members(count)} added`,
+        failed: "Not everyone was added",
+      },
+    },
+    leave: {
+      confirm: {
+        title: (name) => `Leave #${name}?`,
+        public: "You can join the channel again at any time.",
+        private: "You only get back in when somebody adds you again.",
+        archived: "The channel is archived. You can only join it again once somebody restores it.",
+        last: "You are the last member. With you the channel is gone for good, with all its messages.",
+        confirm: "Leave",
+      },
+      done: (name) => `You have left #${name}`,
+      failed: "You have not left the channel",
+    },
+    delete: {
+      confirm: {
+        title: (name) => `Delete #${name}?`,
+        text: (name) => `#${name} and all its messages will be gone for everyone. This is final and cannot be undone.`,
+        confirm: "Delete channel",
+      },
+      done: (name) => `#${name} has been deleted`,
+      failed: "The channel was not deleted",
+    },
+  },
+  memberPicker: {
+    search: "Search people",
+    searchPlaceholder: "Name",
+    options: "People",
+    loading: "Loading more members …",
+    noMatch: "Nobody matches the search.",
+  },
+  direct: {
+    title: "New direct message",
+    description: (max) => `Choose one or up to ${max} people from this space.`,
+    none: "Apart from you nobody is active in this space.",
+    selected: (count, max) => `${count} of ${max} selected`,
+    full: (max) => `No more than ${max} people fit into a direct message.`,
+    unavailable: "At least one of the people you chose is no longer active in this space. Please choose again.",
+    submit: "Open conversation",
+    submitting: "Opening …",
   },
   history: {
     label: (name) => `History: ${name}`,
@@ -410,6 +592,10 @@ export const en: Messages = {
       invitationLinksEnabled: {
         label: "Allow invitation links",
         hint: "When turned off, invitation links can neither be created nor accepted.",
+      },
+      membersMayCreateChannels: {
+        label: "Members may create channels",
+        hint: "Otherwise only owners and admins create channels.",
       },
     },
     saved: "Settings saved",

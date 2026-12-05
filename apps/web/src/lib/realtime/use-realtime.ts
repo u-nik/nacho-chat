@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
 import { accountQueries } from "@/lib/queries/account";
+import { reloadStart } from "@/lib/queries/bootstrap";
 import { forgetSession } from "@/lib/queries/session";
 import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
@@ -24,11 +25,18 @@ export function useRealtime(): void {
       void navigate({ to: "/signed-out", ignoreBlocker: true });
     };
 
+    let greeted = false;
+
     return connectRealtime(SOCKET_PATH, {
       onStatus: setStatus,
       onEvent: (event) => {
         if (event.type === "hello") {
           setServerBuild(event.build);
+          // Erst ab dem ersten Gruß hört der Tab Events; was zwischen dem Start und ihm geschah, holt der Start einmal nach. Spätere Grüße folgen einem Abriss (onReconnected).
+          if (!greeted) {
+            greeted = true;
+            void reloadStart(queryClient);
+          }
         }
         applyEvent(queryClient, event);
       },

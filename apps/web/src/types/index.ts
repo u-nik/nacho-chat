@@ -1,8 +1,11 @@
 export type { Account, AccountInvitation, LocaleSetting, ProfileDraft } from "./account";
 export type {
+  ChannelCreateDraft,
+  ChannelDraft,
   Conversation,
   ConversationKind,
   ConversationList,
+  ConversationMember,
   ConversationMembership,
   MemberRef,
   ReadState,

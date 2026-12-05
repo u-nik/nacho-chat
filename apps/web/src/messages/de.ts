@@ -1,5 +1,6 @@
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { LoginFailedReason } from "@/lib/auth";
+import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { ConnectionStatus } from "@/lib/realtime/store";
 import type { ConversationKind, LocaleSetting, MemberStatus, Role } from "@/types";
 
@@ -9,6 +10,40 @@ const days = (count: number) => (plural.select(count) === "one" ? `${count} Tag`
 const afterDays = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tagen`);
 const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Nachricht` : `${count} ungelesene Nachrichten`;
+const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
+
+// Warum sich ein Feld im Formular eines Channels nicht bedienen lässt.
+function channelLock(field: ChannelField, lock: ChannelLock): string {
+  switch (lock) {
+    case "right":
+      if (field === "name" || field === "private") {
+        return "Das ändern Owner, Admins und wer den Channel angelegt hat.";
+      }
+      return field === "topic" || field === "description"
+        ? "Das ändern die Mitglieder des Channels sowie Owner und Admins."
+        : "Das legen Owner und Admins fest.";
+    case "archived":
+      return "Das geht nicht, solange der Channel archiviert ist.";
+    case "private":
+      return field === "private"
+        ? "Ein privater Channel lässt sich nicht wieder öffentlich machen."
+        : "Das geht nur bei einem öffentlichen Channel.";
+    case "default":
+      return field === "archived"
+        ? "Ein Standard-Channel lässt sich nicht archivieren. Nimm ihm zuerst diese Eigenschaft."
+        : "Ein Standard-Channel bleibt öffentlich. Nimm ihm zuerst diese Eigenschaft.";
+    case "main":
+      if (field === "default") {
+        return "Der Haupt-Channel ist immer ein Standard-Channel.";
+      }
+      if (field === "main") {
+        return "Haupt-Channel bleibt er, bis du einen anderen dazu machst.";
+      }
+      return field === "archived"
+        ? "Der Haupt-Channel lässt sich nicht archivieren."
+        : "Der Haupt-Channel bleibt öffentlich.";
+  }
+}
 
 export const de = {
   common: {
@@ -20,6 +55,7 @@ export const de = {
     loadingMore: "Wird geladen …",
     home: "Zur Startseite",
     optional: "optional",
+    back: "Zurück",
   },
   notifications: {
     region: "Benachrichtigungen",
@@ -206,6 +242,9 @@ export const de = {
     noDirects: "Noch keine Direktnachrichten.",
     unread,
     failed: "Deine Unterhaltungen konnten nicht geladen werden.",
+    createChannel: "Channel anlegen",
+    browseChannels: "Channels durchstöbern",
+    newDirect: "Neue Direktnachricht",
   },
   conversation: {
     channelTitle: (name: string) => `#${name}`,
@@ -215,7 +254,7 @@ export const de = {
       dm: "Direktnachricht",
       group_dm: "Direktnachricht in der Gruppe",
     } satisfies Record<ConversationKind, string>,
-    members: (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`),
+    members,
     archived: "Archiviert",
     inactive: "Nicht mehr alle sind im Space aktiv",
     archivedNotice: {
@@ -230,6 +269,154 @@ export const de = {
       failed: "Der Beitritt hat nicht geklappt",
     },
     gone: "Diese Unterhaltung gibt es für dich nicht mehr.",
+  },
+  channel: {
+    name: "Name",
+    nameHint: "Kleinbuchstaben, Ziffern und Bindestriche. Leerzeichen werden zu Bindestrichen.",
+    nameErrors: (max: number): Record<FieldErrorCode | "taken", string> => ({
+      required: "Bitte gib einen Namen an.",
+      too_short: "Das ist zu kurz.",
+      too_long: `Höchstens ${max} Zeichen.`,
+      invalid: "Nur Kleinbuchstaben, Ziffern und Bindestriche, und nicht nur Bindestriche.",
+      reserved: "Dieser Name ist reserviert. Bitte wähle einen anderen.",
+      not_allowed: "Dieser Name ist nicht erlaubt.",
+      taken: "Einen Channel mit diesem Namen gibt es schon.",
+    }),
+    topic: "Thema",
+    topicHint: "Eine Zeile, die in der Kopfzeile des Channels steht.",
+    description: "Beschreibung",
+    descriptionHint: "Wozu der Channel da ist. Das sieht auch, wer noch nicht beigetreten ist.",
+    tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+    private: "Privat",
+    create: {
+      title: "Channel anlegen",
+      description: "Ein Channel bündelt die Unterhaltung zu einem Thema.",
+      namePlaceholder: "z. B. team-design",
+      privateHint:
+        "Nur wer hinzugefügt wird, sieht den Channel. Ein privater Channel lässt sich später nicht öffentlich machen.",
+      submit: "Channel anlegen",
+      submitting: "Wird angelegt …",
+      created: (name: string) => `#${name} ist angelegt`,
+    },
+    browse: {
+      title: "Channels",
+      description: "Alle öffentlichen Channels dieses Space.",
+      search: "Channels suchen",
+      searchPlaceholder: "Teil des Namens",
+      empty: "In diesem Space gibt es noch keinen öffentlichen Channel.",
+      noMatch: (query: string) => `Kein Channel passt zu „${query}“.`,
+      joined: "Beigetreten",
+      join: "Beitreten",
+      joining: "Wird beigetreten …",
+      joinChannel: (name: string) => `#${name} beitreten`,
+      open: "Öffnen",
+      openChannel: (name: string) => `#${name} öffnen`,
+    },
+    menu: {
+      label: (name: string) => `Aktionen für #${name}`,
+      settings: "Einstellungen",
+      details: "Details",
+      members: "Mitglieder",
+      leave: "Channel verlassen",
+      leaveMain: "Dem Haupt-Channel gehören alle an. Niemand kann ihn verlassen.",
+      delete: "Channel löschen",
+      deleteDefault: "Ein Standard-Channel lässt sich nicht löschen. Nimm ihm zuerst diese Eigenschaft.",
+      deleteMain: "Der Haupt-Channel lässt sich nicht löschen. Mach zuerst einen anderen zum Haupt-Channel.",
+    },
+    settings: {
+      title: (name: string) => `#${name}`,
+      description: "Angaben und Eigenschaften dieses Channels.",
+      readOnly: "Du kannst an diesem Channel nichts ändern.",
+      readOnlyArchived: "Dieser Channel ist archiviert. Zurückholen können ihn Owner und Admins.",
+      properties: "Eigenschaften",
+      privateHint: "Nur seine Mitglieder sehen den Channel.",
+      default: "Standard-Channel",
+      defaultHint: "Wer dem Space neu beitritt, gehört ihm von selbst an.",
+      addExistingMembers: "Auch alle jetzigen Mitglieder des Space hinzufügen",
+      addExistingMembersHint: "Sonst kommen nur dazu, die dem Space künftig beitreten.",
+      main: "Haupt-Channel",
+      mainHint: "Ihm gehören alle Mitglieder des Space an, und niemand kann ihn verlassen. Hier öffnet der Space.",
+      archived: "Archiviert",
+      archivedHint: "Der Channel bleibt lesbar, nimmt aber keine Nachrichten mehr an.",
+      lock: channelLock,
+      saved: "Channel gespeichert",
+      confirmMain: {
+        title: (name: string) => `#${name} zum Haupt-Channel machen?`,
+        text: "Alle Mitglieder des Space werden hinzugefügt, und niemand kann den Channel mehr verlassen. Der bisherige Haupt-Channel bleibt ein Standard-Channel.",
+        confirm: "Zum Haupt-Channel machen",
+      },
+      confirmPrivate: {
+        title: (name: string) => `#${name} privat machen?`,
+        text: "Nur die jetzigen Mitglieder sehen den Channel dann noch; neue kommen nur dazu, wenn jemand sie hinzufügt. Das lässt sich nicht zurücknehmen.",
+        outside:
+          "Du gehörst dem Channel nicht an: Danach siehst auch du ihn nicht mehr. Nur die jetzigen Mitglieder sehen ihn dann noch, und das lässt sich nicht zurücknehmen.",
+        confirm: "Privat machen",
+      },
+      lockedOut: (name: string) => `#${name} ist jetzt privat`,
+    },
+    members: {
+      title: (name: string) => `Mitglieder von #${name}`,
+      description: "Wer diesem Channel angehört.",
+      count: members,
+      add: "Hinzufügen",
+      main: "Dem Haupt-Channel gehören alle Mitglieder des Space an.",
+      remove: (name: string) => `${name} aus dem Channel entfernen`,
+      removed: (name: string) => `${name} gehört dem Channel nicht mehr an`,
+      removeFailed: "Das Mitglied wurde nicht entfernt",
+      confirmRemove: {
+        title: (name: string, channel: string) => `${name} aus #${channel} entfernen?`,
+        public: "Die Person kann dem Channel wieder beitreten.",
+        private: "Die Person sieht den Channel danach nicht mehr, bis jemand sie wieder hinzufügt.",
+        confirm: "Entfernen",
+      },
+      adding: {
+        title: "Mitglieder hinzufügen",
+        none: "Alle aktiven Mitglieder des Space gehören dem Channel schon an.",
+        submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
+        submitting: "Wird hinzugefügt …",
+        added: (count: number) => `${members(count)} hinzugefügt`,
+        failed: "Nicht alle wurden hinzugefügt",
+      },
+    },
+    leave: {
+      confirm: {
+        title: (name: string) => `#${name} verlassen?`,
+        public: "Du kannst dem Channel jederzeit wieder beitreten.",
+        private: "Zurück kommst du nur, wenn dich jemand wieder hinzufügt.",
+        archived: "Der Channel ist archiviert. Beitreten kannst du ihm erst wieder, wenn ihn jemand zurückholt.",
+        last: "Du bist das letzte Mitglied. Mit dir verschwindet der Channel endgültig, mit allen Nachrichten.",
+        confirm: "Verlassen",
+      },
+      done: (name: string) => `Du hast #${name} verlassen`,
+      failed: "Du hast den Channel nicht verlassen",
+    },
+    delete: {
+      confirm: {
+        title: (name: string) => `#${name} löschen?`,
+        text: (name: string) =>
+          `#${name} und alle seine Nachrichten sind danach für alle weg. Das ist endgültig und lässt sich nicht zurücknehmen.`,
+        confirm: "Channel löschen",
+      },
+      done: (name: string) => `#${name} ist gelöscht`,
+      failed: "Der Channel wurde nicht gelöscht",
+    },
+  },
+  memberPicker: {
+    search: "Personen suchen",
+    searchPlaceholder: "Name",
+    options: "Personen",
+    loading: "Weitere Mitglieder werden geladen …",
+    noMatch: "Niemand passt zur Suche.",
+  },
+  direct: {
+    title: "Neue Direktnachricht",
+    description: (max: number) => `Wähle eine oder bis zu ${max} Personen aus diesem Space.`,
+    none: "Außer dir ist niemand in diesem Space aktiv.",
+    selected: (count: number, max: number) => `${count} von ${max} ausgewählt`,
+    full: (max: number) => `Mehr als ${max} Personen passen nicht in eine Direktnachricht.`,
+    unavailable: "Mindestens eine der gewählten Personen ist in diesem Space nicht mehr aktiv. Bitte wähle neu.",
+    submit: "Unterhaltung öffnen",
+    submitting: "Wird geöffnet …",
   },
   history: {
     label: (name: string) => `Verlauf: ${name}`,
@@ -414,6 +601,10 @@ export const de = {
       invitationLinksEnabled: {
         label: "Einladungslinks erlauben",
         hint: "Abgeschaltet lassen sich Einladungslinks weder erzeugen noch annehmen.",
+      },
+      membersMayCreateChannels: {
+        label: "Mitglieder dürfen Channels anlegen",
+        hint: "Sonst legen nur Owner und Admins Channels an.",
       },
     },
     saved: "Einstellungen gespeichert",

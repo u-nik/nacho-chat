@@ -5,10 +5,12 @@ import { clientError, hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
 import { collectPages } from "@/lib/lists";
 import type { Conversation, ConversationList, Space } from "@/types";
-import { cursorQuery } from "./cursor";
+import { cursorQuery, cursorQueryOptions } from "./cursor";
 import { loadSpaceBySlug } from "./spaces";
 
 const CONVERSATIONS_PATH = "/api/v1/spaces/{spaceId}/conversations" satisfies keyof paths;
+const CHANNELS_PATH = "/api/v1/spaces/{spaceId}/channels" satisfies keyof paths;
+const MEMBERS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members" satisfies keyof paths;
 
 // Seitenleiste, Zähler und Startansicht brauchen alle eigenen Konversationen des Space; der Cache hält deshalb die ganze Liste. Der Start bringt ihre erste Seite mit.
 export async function fetchConversations(
@@ -41,16 +43,38 @@ export const conversationQueries = {
         params: { path: { spaceId, conversationId } },
       }),
     ),
+  // Die öffentlichen Channels des Space nach Namen, seitenweise; `query` ist ein Teil des Namens, leer für alle.
+  channels: (spaceId: string, query: string) =>
+    cursorQueryOptions(
+      $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId }, query: { query } } }).queryKey,
+      async (cursor, signal) => {
+        const { data } = await api.GET(CHANNELS_PATH, {
+          params: { path: { spaceId }, query: { ...cursorQuery(cursor), ...(query === "" ? {} : { query }) } },
+          signal,
+        });
+        return data;
+      },
+    ),
+  members: (spaceId: string, conversationId: string) =>
+    cursorQueryOptions(
+      $api.queryOptions("get", MEMBERS_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
+      async (cursor, signal) => {
+        const { data } = await api.GET(MEMBERS_PATH, {
+          params: { path: { spaceId, conversationId }, query: cursorQuery(cursor) },
+          signal,
+        });
+        return data;
+      },
+    ),
 };
 
 export const conversationKeys = {
   // Die Listen aller Spaces: Nach einer Unterbrechung gilt keine mehr, die gerade niemand zeigt.
   lists: () => ["get", CONVERSATIONS_PATH] as const,
-  // Die Mitglieder einer Konversation, wer immer sie zeigt.
-  members: (spaceId: string, conversationId: string) =>
-    $api.queryOptions("get", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members", {
-      params: { path: { spaceId, conversationId } },
-    }).queryKey,
+  // Die öffentlichen Channels eines Space unter jeder Suche.
+  channels: (spaceId: string) => $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId } } }).queryKey,
+  // Die Mitglieder aller Konversationen: Name und Status eines Mitglieds stehen in jeder, der es angehört.
+  memberLists: () => ["get", MEMBERS_PATH] as const,
 };
 
 export interface LoadedConversation {

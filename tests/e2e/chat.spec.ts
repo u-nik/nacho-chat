@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import {
-  addMember,
   confirmAlert,
   controlEvents,
   conversationUrl,
@@ -12,7 +11,6 @@ import {
   muteEvents,
   openView,
   railItem,
-  type SpaceSeed,
   signUp,
 } from "./support/app.ts";
 import {
@@ -37,39 +35,17 @@ import {
   readState,
   rowOf,
   sendMessage,
+  spaceWithTwo,
   storedMessages,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson, type Person } from "./support/keycloak.ts";
+import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
 
 // Die Nachrichten einer Konversation, eine einzelne Nachricht und eine einzelne Konversation.
 const MESSAGE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages$/;
 const MESSAGE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+$/;
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
-
-interface Pair {
-  anna: Person;
-  ben: Person;
-  space: SpaceSeed;
-  bensPage: Page;
-  main: Conversation;
-}
-
-/** Anna legt einen Space an, Ben tritt bei; beide stehen danach im Haupt-Channel, in dem noch nichts steht. */
-async function spaceWithTwo(page: Page, newSession: () => Promise<Page>): Promise<Pair> {
-  const anna = newPerson();
-  const ben = newPerson();
-  await signUp(page, anna);
-  const space = await createSpace(page);
-  const main = await mainChannel(page, space);
-  const bensPage = await newSession();
-  await signUp(bensPage, ben);
-  await addMember(page, bensPage, space);
-  await openConversation(page, main.name);
-  await expectConversation(bensPage, main.name);
-  return { anna, ben, space, bensPage, main };
-}
 
 /** Sendet über die API und wartet, bis die Seiten die letzte der Nachrichten zeigen. */
 async function postAndShow(author: Page, conversation: Conversation, texts: string[], ...views: Page[]): Promise<void> {
@@ -795,6 +771,61 @@ test("nach einer unterbrochenen Verbindung ist der Verlauf wieder vollständig",
   await expect(bensPage.getByTestId("message")).toHaveCount(4);
 });
 
+test("was zwischen dem Start und dem Aufbau der Echtzeit-Verbindung geschieht, holt die Seite einmal nach", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  // Ein zweiter Channel, den Ben nicht offen hat: Auch sein Zähler muss danach stimmen.
+  const other = await createChannel(page, space, `nebenan-${unique()}`);
+  await joinChannel(bensPage, space, other);
+  await expect(conversationLink(bensPage, other.name)).toHaveAttribute("data-unread", "0");
+  await sendMessage(page, "vor dem Start");
+  await expect(bodyAt(bensPage, 1)).toHaveText("vor dem Start");
+
+  // Bens Verbindung kommt ab dem Neuladen erst zustande, wenn der Test sie lässt.
+  let connect = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    connect = resolve;
+  });
+  await bensPage.routeWebSocket(/\/ws$/, async (socket) => {
+    await waiting;
+    socket.connectToServer();
+  });
+  let starts = 0;
+  bensPage.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/bootstrap") {
+      starts += 1;
+    }
+  });
+  await bensPage.reload();
+  await expect(bensPage.getByTestId("conversation-name")).toHaveText(main.name);
+  await expect(history(bensPage)).toHaveAttribute("data-ready", "true");
+  await expect(bodies(bensPage)).toHaveText(["vor dem Start"]);
+  await expect(bensPage.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
+  expect(starts).toBe(1);
+
+  // Der Start hat geantwortet, die Verbindung steht noch nicht: Was jetzt geschieht, hört Ben nicht.
+  await sendMessage(page, "in der Lücke");
+  await postMessages(page, other, ["nebenan"]);
+  await expect(bodies(bensPage)).toHaveText(["vor dem Start"]);
+  await expect(conversationLink(bensPage, other.name)).toHaveAttribute("data-unread", "0");
+
+  // Mit dem ersten Gruß der Verbindung holt die Seite nach, was fehlt: mit einem Aufruf, demselben wie beim Start.
+  connect();
+  await expect(bensPage.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  await expect(bodies(bensPage)).toHaveText(["vor dem Start", "in der Lücke"]);
+  await expect(conversationLink(bensPage, other.name)).toHaveAttribute("data-unread", "1");
+  await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "0");
+  expect(starts).toBe(2);
+
+  // Und Neues kommt von selbst, jede Nachricht einmal; nachgeholt wird nur dieses eine Mal.
+  await sendMessage(page, "danach");
+  await expect(bodyAt(bensPage, 3)).toHaveText("danach");
+  await expect(bensPage.getByTestId("message")).toHaveCount(3);
+  expect(starts).toBe(2);
+});
+
 test("einem öffentlichen Channel tritt bei, wer seine Adresse öffnet; ein privater bleibt verborgen", async ({
   page,
   newSession,
@@ -839,6 +870,12 @@ test("einem öffentlichen Channel tritt bei, wer seine Adresse öffnet; ein priv
   await expect(bensPage.getByTestId("not-found")).toBeVisible();
   await expect(bensPage.getByTestId("join-channel")).toHaveCount(0);
   await expect(bensPage.getByTestId("conversation-name")).toHaveCount(0);
+  const hidden = await bensPage.getByTestId("not-found").innerText();
+  // Die Ansicht ist dieselbe wie unter einer Adresse, hinter der nie etwas stand: Ob es den Channel gibt, verrät sie nicht.
+  await bensPage.goto(closedPath.replace(/[^/]+$/, randomUUID()));
+  await expect(bensPage.getByTestId("not-found")).toBeVisible();
+  expect(await bensPage.getByTestId("not-found").innerText()).toBe(hidden);
+  await expect(bensPage).toHaveTitle(/Nacho/);
 });
 
 test("ein archivierter Channel lässt sich lesen, nimmt aber nichts mehr an", async ({ page, newSession }) => {

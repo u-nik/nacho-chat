@@ -1,11 +1,7 @@
 import { EMAIL_MAX_LENGTH, ICON_MAX_LENGTH, NAME_MAX_LENGTH } from "../constants/limits.ts";
+import { lengthOf } from "./text.ts";
 
 // Prüfungen vor dem Senden, mit den Codes der Feldfehler der API und Regel für Regel wie der Server; erwartet wird der Wert ohne Leerraum am Rand.
-
-// Längen zählen wie im Server in Zeichen (Codepoints), nicht in den Einheiten von `length`.
-function lengthOf(value: string): number {
-  return [...value].length;
-}
 
 export function nameProblem(name: string): "required" | "too_long" | null {
   if (name === "") {

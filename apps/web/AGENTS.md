@@ -7,14 +7,19 @@ beibehalten; neue Bibliotheken nur einführen, wenn die vorhandenen und die Plat
 Vorbild ist `apps/frontend/AGENTS.md` aus `storelogix-v2-poc`. Was hier anders ist und warum, steht in
 `../../docs/spezifikation.md`, Abschnitt 5.12.
 
-Stand: Die Meilensteine M0 und M1 sind umgesetzt: Anmeldung, API-Client, Echtzeit-Verbindung und Design-System,
-dazu das Grundgerüst mit Space-Leiste und Seitenleiste, Spaces, Mitglieder, Einladungen, Einstellungen und Profil.
-Es gibt `sonner` mit `meta.errorToast`, `alert(...)` aus `src/lib/alertdialog.ts` und die Bausteine Dialog,
-AlertDialog und DropdownMenu. Dieses Dokument beschreibt das Ziel. Was es nennt, aber bis M1 niemand
-braucht, fehlt im Code und kommt mit dem Meilenstein, der es braucht (`../../docs/spezifikation.md`, Abschnitt 9):
-alles zu Nachrichten, Eingabefeld, Tastenkürzeln, Dateien und Web Push, außerdem der eine Aufruf beim Start,
-`src/components/motion/` sowie Popover und Sheet. Wer eines davon als Erster braucht, führt es ein und verlässt sich
-nicht darauf, dass es schon wirkt.
+Stand: Die Meilensteine M0 bis M2 sind umgesetzt: Anmeldung, API-Client, Echtzeit-Verbindung und Design-System,
+das Grundgerüst mit Space-Leiste und Seitenleiste, Spaces, Mitglieder, Einladungen, Einstellungen und Profil, dazu der
+Chat: der eine Aufruf beim Start, Channels (anlegen, durchstöbern, verwalten, verlassen, löschen), Direktnachrichten,
+der virtualisierte Verlauf, das Eingabefeld mit Entwurf, Senden, Bearbeiten und Löschen, Lesestände und Zähler sowie
+die Events dazu. Es gibt `sonner` mit `meta.errorToast`, `alert(...)` aus `src/lib/alertdialog.ts` und die Bausteine
+Dialog, AlertDialog, DropdownMenu, Switch, Checkbox, Textarea und NativeSelect. Dieses Dokument beschreibt das Ziel.
+Was es nennt, aber bis M2 niemand braucht, fehlt im Code und kommt mit dem Meilenstein, der es braucht
+(`../../docs/spezifikation.md`, Abschnitt 9): Threads, Reactions, Mentions, Slash-Commands, Tipp-Anzeige und Presence
+(M3), Dateien, Suche, Benachrichtigungsstufen und Web Push (M4), außerdem `src/components/motion/` sowie Popover und
+Sheet. Noch nicht eingebaut sind auch drei Bibliotheken, die weiter unten als Regel stehen: `@tanstack/react-hotkeys`
+(Tastenkürzel und `src/constants/hotkeys.ts`), `cmdk` (Auswahllisten im Eingabefeld, Schnellwechsler) und `shiki`
+(Syntaxhervorhebung). Bis dahin kennt das Eingabefeld nur Enter, Umschalt+Enter und Escape, und Codeblöcke stehen
+ohne Farben da. Wer eines davon als Erster braucht, führt es ein und verlässt sich nicht darauf, dass es schon wirkt.
 
 ## Komponenten
 
@@ -58,6 +63,10 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 - Der Verlauf ist eine `useInfiniteQuery` je Konversation, dargestellt mit `@tanstack/react-virtual`. Beim Nachladen
   nach oben bleibt die Leseposition stehen; am unteren Ende folgt die Ansicht neuen Nachrichten, sonst erscheint ein
   Hinweis „Neue Nachrichten“.
+- Was aus dem Virtualizer oder aus dem DOM gelesen wird (etwa „am Ende“, der sichtbare Bereich, eine Rollposition),
+  ist keine Abhängigkeit eines Effekts: React erfährt von einer Änderung dort nichts, der Effekt liefe mit dem alten
+  Wert oder gar nicht. Solche Werte kommen im Rollen- oder Mess-Handler in React-State (`useState`) und stehen erst
+  von dort aus in Abhängigkeitslisten.
 - Senden ist optimistisch: Die Nachricht steht sofort mit ihrer Client-ID im Cache und wird durch Antwort oder Event
   ersetzt, je nachdem, was zuerst eintrifft. Ein Fehlschlag bleibt sichtbar an der Nachricht, mit erneutem Versuch.
 - Tastenkürzel laufen über `@tanstack/react-hotkeys`: alle stehen mit Namen und Gruppe in `src/constants/hotkeys.ts`,
