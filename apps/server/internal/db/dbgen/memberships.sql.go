@@ -120,7 +120,7 @@ select id, role, status
 from memberships
 where space_id = $1
   and account_id = $2
-for update
+for no key update
 `
 
 type GetMembershipOfAccountParams struct {
@@ -134,6 +134,7 @@ type GetMembershipOfAccountRow struct {
 	Status string
 }
 
+// Gesperrt wie LockMember: Zeilen, die auf das Mitglied verweisen, warten nicht darauf.
 func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipOfAccountParams) (GetMembershipOfAccountRow, error) {
 	row := q.db.QueryRow(ctx, getMembershipOfAccount, arg.SpaceID, arg.AccountID)
 	var i GetMembershipOfAccountRow
@@ -259,7 +260,7 @@ select id, account_id, role, status, display_name
 from memberships
 where space_id = $1
   and id = $2
-for update
+for no key update
 `
 
 type LockMemberParams struct {
@@ -275,6 +276,8 @@ type LockMemberRow struct {
 	DisplayName string
 }
 
+// Die Sperre lässt Zeilen zu, die auf das Mitglied verweisen: Wer gerade schreibt, wartet nicht auf sie.
+// Die ID eines Mitglieds ändert sich nie, und gelöscht wird die Zeile nur mit dem Space.
 func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMemberRow, error) {
 	row := q.db.QueryRow(ctx, lockMember, arg.SpaceID, arg.ID)
 	var i LockMemberRow

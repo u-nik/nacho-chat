@@ -102,7 +102,9 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   Rechte erst danach. Dasselbe gilt für alles, was ändert, wer einer Konversation angehört oder was für ein
   Channel sie ist. Sperren immer in der Reihenfolge Account, Space, Konversation, dann Mitglied, Einladung oder
   Nachricht. Senden, Bearbeiten und Löschen einer Nachricht sperren nur die Konversation, damit ein belebter
-  Channel den Space nicht aufhält. Ein Job, der über alle Spaces aufräumt, sperrt keinen Space: Er übergeht
+  Channel den Space nicht aufhält. Wer mehrere Konversationen braucht, sperrt sie in der Reihenfolge ihrer ID und
+  alle, bevor er ein Mitglied sperrt. Ein Mitglied wird mit `for no key update` gesperrt: Wer gerade schreibt,
+  verweist auf seine Zeile und darf darauf nicht warten. Ein Job, der über alle Spaces aufräumt, sperrt keinen Space: Er übergeht
   Zeilen, die jemand hält (`for update skip locked`), und prüft seine Bedingung an der gesperrten Zeile.
 - Die Fachpakete (`internal/spaces`, `internal/accounts`, `internal/chat`) prüfen Rechte und Eingaben und geben die
   Typen der API-Beschreibung zurück; die Handler in `internal/api` übersetzen nur zwischen HTTP und diesen
@@ -112,8 +114,11 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
 - Events werden erst nach dem Commit veröffentlicht: Die Transaktion sammelt sie (`Scope.Emit`), `internal/tenant`
   gibt sie danach an NATS, und nur dieses Paket hält den Publisher. Folgeaktionen sind Jobs, die in derselben
   Transaktion wie die Änderung eingetragen werden.
-- Ein Event außer einer Nachricht trägt keine Daten, nur den Hinweis, was der Client neu lädt; die Daten kommen
-  über REST mit dessen Rechteprüfung. Subjects baut nur `internal/events`. Was Verbindungen an andere Subjects
+- Ein Event trägt keine Daten, nur den Hinweis, was der Client neu lädt; die Daten kommen über REST mit dessen
+  Rechteprüfung. Ausgenommen sind eine Nachricht und der eigene Lesestand: Beide gehen nur an Subjects, deren
+  Hörer sie ohnehin lesen dürfen. Was an einen ganzen Space geht, lässt jeden seiner Browser nachladen: Dorthin
+  gehört nur, was den ganzen Space betrifft, nicht was sich in einer Konversation bewegt. Subjects baut nur
+  `internal/events`. Was Verbindungen an andere Subjects
   hängt (`conversations.changed`, `memberships.changed`), ist das letzte Event einer Änderung, wenn jemand
   dazukommt, und das erste, wenn jemand geht: Wer dazukommt, hört schon zu, wenn sein Browser nachlädt; wer geht,
   hört nichts mehr von dem, was sein Abgang auslöst. Wer ein Event hört, steht in der API-Beschreibung am Schema

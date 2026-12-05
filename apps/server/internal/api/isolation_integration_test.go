@@ -229,6 +229,81 @@ func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
 	}
 }
 
+// Inside a space the same holds for what is not everybody's: a private channel and a direct conversation
+// are there for who is in them, and for nobody else they do not exist, whatever role they hold in the
+// space. A new operation under /conversations/{conversationId} is covered the moment it enters the
+// description.
+func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
+	a := newApp(t)
+	w := a.world(t)
+	ada := w.owner
+	// An admin is the member of the space who may do the most without being in the conversation.
+	sam := a.person(t, "sam")
+	samMember := a.join(t, ada, w.space, sam, "admin").Id
+
+	secret := a.channel(t, ada, w.space, "secret", object{"private": true})
+	whispered := a.say(t, ada, w.space, secret.Id, "between us")
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(w.space, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{w.member}}), http.StatusCreated)
+	told := a.say(t, ada, w.space, direct.Id, "just you")
+	// The outsider gets the current version of what they aim at, the best case for them.
+	hidden := map[string]world{"a private channel": w, "a direct conversation": w}
+	for name, target := range map[string]struct {
+		conversation, message uuid.UUID
+	}{"a private channel": {secret.Id, whispered.Id}, "a direct conversation": {direct.Id, told.Id}} {
+		aimed := hidden[name]
+		aimed.channel, aimed.message = a.conversation(t, ada, w.space, target.conversation), target.message
+		hidden[name] = aimed
+	}
+	nothing := w
+	nothing.channel.Id, nothing.message = uuid.New(), uuid.New()
+
+	before := a.fingerprint(t)
+	covered := 0
+	for _, op := range api.LoadDescription(t).Operations {
+		if !strings.Contains(op.Path, "{conversationId}") {
+			continue
+		}
+		covered++
+		header := map[string]string{}
+		if op.Method != http.MethodGet {
+			header = a.writing()
+		}
+		// What a conversation that does not exist answers; nobody must be able to tell the difference.
+		nowhere := a.send(t, sam.client, nothing, op, w.space.Id, samMember, header)
+		if !nowhere.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s on a conversation that does not exist: status %d, body %q", op.ID, nowhere.status, nowhere.body)
+			continue
+		}
+		for name, aimed := range hidden {
+			// Aimed at somebody who is in it, and at oneself: to get in, or to be told one is not.
+			for _, member := range []uuid.UUID{w.member, samMember} {
+				got := a.send(t, sam.client, aimed, op, w.space.Id, member, header)
+				if !got.failed(t, http.StatusNotFound, "not_found") {
+					t.Errorf("%s on %s by an admin who is not in it: status %d, body %q, want 404 not_found", op.ID, name, got.status, got.body)
+					continue
+				}
+				if withoutRequestID(t, got.body) != withoutRequestID(t, nowhere.body) {
+					t.Errorf("%s on %s answers %q, a conversation that does not exist answers %q", op.ID, name, got.body, nowhere.body)
+				}
+			}
+		}
+	}
+	if covered < 12 {
+		t.Errorf("only %d operations are bound to a conversation; the description lost some or the test does not find them", covered)
+	}
+	if after := a.fingerprint(t); after != before {
+		t.Error("requests of somebody who is not in a conversation changed something in the database")
+	}
+	// Who is in it can do with the same request what the admin could not.
+	said := a.send(t, ada.client, hidden["a private channel"],
+		api.Operation{ID: "createMessage", Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages"},
+		w.space.Id, w.member, a.writing())
+	if said.status != http.StatusCreated {
+		t.Errorf("the request the admin sent, sent by a member of the channel: status %d, body %q", said.status, said.body)
+	}
+}
+
 // Every operation except the open ones needs a session, and every writing one the header and the origin
 // of the web client (docs/spezifikation.md 5.3), whatever else it checks.
 func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing.T) {

@@ -54,6 +54,9 @@ worker:
 # Autoskalierung für api und realtime (docs/spezifikation.md 7.1). Eingeschaltet bestimmt der
 # HorizontalPodAutoscaler die Zahl der Pods, und `replicas` der Rolle gilt nicht mehr. Der Cluster braucht
 # dafür metrics-server. worker skaliert noch nicht von selbst.
+# Beim ersten Einschalten in einer laufenden Umgebung verschwindet `replicas` aus dem Deployment, und Kubernetes
+# setzt die Zahl der Pods auf 1, bis der Autoscaler Sekunden später nachzieht. Deshalb in einem ruhigen Moment
+# einschalten.
 autoscaling:
   api:
     enabled: false

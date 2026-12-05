@@ -464,6 +464,10 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 			return apierror.Forbidden()
 		case (update.name != nil || update.private) && !scope.Member.CanRenameChannel(conversation.CreatedBy):
 			return apierror.Forbidden()
+		// A private channel is seen by its members alone. Made private by somebody who is not in it, it could
+		// be out of everybody's sight, with nobody to let anybody in.
+		case update.private && conversation.Kind == kindPublic && own == nil:
+			return apierror.Forbidden()
 		case (update.archived != nil || update.standard != nil || update.main) && !manages:
 			return apierror.Forbidden()
 		}
@@ -510,6 +514,11 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 			}
 			if added > 0 {
 				if err := countMembers(ctx, scope.Queries, &updated, int32(added)); err != nil {
+					return err
+				}
+				// Nobody asked to be put there: who did it is on record, as for a single member.
+				err := recordChannel(ctx, scope, audit.ChannelMemberAdded, conversationID, map[string]any{"all": true, "count": added})
+				if err != nil {
 					return err
 				}
 			}

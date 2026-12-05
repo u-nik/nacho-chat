@@ -6,11 +6,12 @@ where space_id = @space_id
   and status = 'active';
 
 -- name: GetMembershipOfAccount :one
+-- Gesperrt wie LockMember: Zeilen, die auf das Mitglied verweisen, warten nicht darauf.
 select id, role, status
 from memberships
 where space_id = @space_id
   and account_id = @account_id
-for update;
+for no key update;
 
 -- name: CreateMembership :exec
 insert into memberships (space_id, id, account_id, role, status)
@@ -25,11 +26,13 @@ where m.space_id = @space_id
   and m.id = @id;
 
 -- name: LockMember :one
+-- Die Sperre lässt Zeilen zu, die auf das Mitglied verweisen: Wer gerade schreibt, wartet nicht auf sie.
+-- Die ID eines Mitglieds ändert sich nie, und gelöscht wird die Zeile nur mit dem Space.
 select id, account_id, role, status, display_name
 from memberships
 where space_id = @space_id
   and id = @id
-for update;
+for no key update;
 
 -- name: ListMembers :many
 -- Nach dem Namen, unter dem das Mitglied auftritt; after_name und after_id sind der letzte Eintrag der vorigen Seite.

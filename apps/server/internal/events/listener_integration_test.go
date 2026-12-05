@@ -5,6 +5,9 @@ package events
 import (
 	"context"
 	"fmt"
+	"io"
+	"net"
+	"net/url"
 	"slices"
 	"sync"
 	"testing"
@@ -257,5 +260,86 @@ func TestMoreThanTheProcessCanTakeIsDroppedAndReportedOnce(t *testing.T) {
 	// Both subjects ran over in the same moment: that is one incident.
 	if extra := len(gaps); extra != 0 {
 		t.Errorf("the flood was reported %d more times", extra)
+	}
+}
+
+// forward makes addr lead to the NATS server of the test run, as if the server had come up there.
+func forward(t *testing.T, addr string) {
+	t.Helper()
+	target, err := url.Parse(testenv.NATSURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	door, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatalf("listen where NATS is expected: %v", err)
+	}
+	t.Cleanup(func() { _ = door.Close() })
+	go func() {
+		for {
+			in, err := door.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", target.Host)
+			if err != nil {
+				_ = in.Close()
+				continue
+			}
+			go func() { _, _ = io.Copy(out, in); _ = out.Close() }()
+			go func() { _, _ = io.Copy(in, out); _ = in.Close() }()
+		}
+	}()
+}
+
+// A pod that starts while NATS is away serves browsers all the same, and they hear nothing. Once NATS is
+// there they have to load again, and nothing but the Listener can know to tell them.
+func TestAProcessThatStartedWithoutNATSHearsOfItsFirstConnection(t *testing.T) {
+	// A port nobody listens on yet.
+	door, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := door.Addr().String()
+	if err := door.Close(); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := Connect("nats://"+addr, "nacho-test-late", prometheus.NewRegistry())
+	if err != nil {
+		t.Fatalf("Connect without NATS: %v", err)
+	}
+	t.Cleanup(conn.Close)
+	if conn.IsConnected() {
+		t.Fatal("connected to a port nobody listens on")
+	}
+	l := listener(t, conn, 1024)
+	gaps := make(chan struct{}, 8)
+	l.OnGap(func() { gaps <- struct{}{} })
+	got := &heard{}
+	if _, err := l.Listen("test.late", got.handle); err != nil {
+		t.Fatalf("Listen without NATS: %v", err)
+	}
+	select {
+	case <-gaps:
+		t.Fatal("a gap was reported while nothing could have been heard at all")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	forward(t, addr)
+	select {
+	case <-gaps:
+	case <-time.After(20 * time.Second):
+		t.Fatal("no word that NATS is there now")
+	}
+	// What it asked to listen to while NATS was away it hears now.
+	settle(t, l)
+	if err := testenv.NATS(t).Publish("test.late", []byte("after")); err != nil {
+		t.Fatal(err)
+	}
+	within(t, "an event after the first connection", func() bool { return len(got.all()) == 1 })
+	select {
+	case <-gaps:
+		t.Error("the first connection was reported twice")
+	case <-time.After(1500 * time.Millisecond):
 	}
 }

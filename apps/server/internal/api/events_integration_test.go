@@ -43,6 +43,8 @@ func (a *app) startRealtime(t *testing.T) *live {
 	audience := chat.NewAudience(tenant.New(a.database.Pool, nil))
 	server := realtime.NewServer(auth.NewStore(a.database.Pool), audience, bus, a.public, prometheus.NewRegistry())
 	bus.OnGap(server.Resync)
+	// The tests wait for single events.
+	server.SetSpread(0, 0)
 	stop, err := server.Start()
 	if err != nil {
 		t.Fatalf("start realtime: %v", err)
@@ -319,19 +321,19 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfChannels(t *testing.T) {
 	if got := a.call(t, bob, http.MethodPut, conversationMemberPath(acme, town.Id, bobMember.Id), nil); got.status != http.StatusCreated {
 		t.Fatalf("join: status %d", got.status)
 	}
+	// Who comes and goes is news for those who are in the channel, public or not: the rest of the space
+	// is not asked to load a channel again each time somebody moves.
 	adaTab.hears(t, "conversation.changed")
-	bobTab.hears(t, "conversation.changed", "conversations.changed")
-	cyTab.hears(t, "conversation.changed")
+	bobTab.hears(t, "conversations.changed")
 	// From the moment the browser hears that it belongs, it misses nothing.
 	said(ada, town.Id, "welcome bob", adaTab, bobTab)
 
 	if got := a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, town.Id, bobMember.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("leave: status %d", got.status)
 	}
-	// Whoever goes hears that first. The channel is public, so its change is news for them like for all.
+	// Whoever goes hears that, and nothing of what it caused in the channel.
 	adaTab.hears(t, "conversation.changed")
-	bobTab.hears(t, "conversations.changed", "conversation.changed")
-	cyTab.hears(t, "conversation.changed")
+	bobTab.hears(t, "conversations.changed")
 	said(ada, town.Id, "bob has left", adaTab)
 
 	// Made a default channel with everybody in it: the whole space hears it at once and listens.
@@ -434,11 +436,12 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
 		l.quiet(t, all...)
 	}
 
-	// Somebody joins: the space hears of a new member and of the channels that grew; the one who came
-	// hears that they belong somewhere new, on a connection that was open before, and listens.
+	// Somebody joins: the space hears of a new member, once and not again for every default channel that
+	// grew; the one who came hears that they belong somewhere new, on a connection that was open before,
+	// and listens.
 	bobMember := a.join(t, ada, acme, bob, "member")
-	adaTab.hears(t, "conversation.changed", "members.changed")
-	cyTab.hears(t, "conversation.changed", "members.changed")
+	adaTab.hears(t, "members.changed")
+	cyTab.hears(t, "members.changed")
 	bobTab.hears(t, "memberships.changed")
 	said("welcome bob", adaTab, bobTab, cyTab)
 
@@ -478,12 +481,12 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
 	cyTab.hears(t, "memberships.changed")
 	said("cy is back", adaTab, bobTab, cyTab)
 
-	// Somebody is removed: the same, and the channels they were in have shrunk.
+	// Somebody is removed: the same.
 	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, bobMember.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove: status %d", got.status)
 	}
-	adaTab.hears(t, "conversation.changed", "members.changed")
-	cyTab.hears(t, "conversation.changed", "members.changed")
+	adaTab.hears(t, "members.changed")
+	cyTab.hears(t, "members.changed")
 	bobTab.hears(t, "memberships.changed")
 	said("bob is gone", adaTab, cyTab)
 

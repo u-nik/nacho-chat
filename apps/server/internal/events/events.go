@@ -17,6 +17,19 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
+const (
+	// A connection that died without a word is noticed after two unanswered pings. Until then a pod
+	// publishes into the void and hears nothing, and nobody is told to load again.
+	pingInterval = 10 * time.Second
+	// writeTimeout is how long a request may wait for NATS to take its events when the connection is stuck.
+	writeTimeout = 2 * time.Second
+	// reconnectBuffer holds what is published during a break: the events of a blip arrive late instead of
+	// never. What does not fit is dropped and counted (Publisher), so an outage ends without a flood.
+	reconnectBuffer = 1 << 20
+	// failureLogInterval is how often a pod that cannot publish says so.
+	failureLogInterval = 10 * time.Second
+)
+
 // Connect returns a connection that keeps reconnecting for as long as the process runs. A role starts and
 // stays ready without NATS; only live delivery pauses.
 func Connect(url, name string, reg prometheus.Registerer) (*nats.Conn, error) {
@@ -31,6 +44,10 @@ func Connect(url, name string, reg prometheus.Registerer) (*nats.Conn, error) {
 		nats.RetryOnFailedConnect(true),
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(2*time.Second),
+		nats.ReconnectBufSize(reconnectBuffer),
+		nats.PingInterval(pingInterval),
+		nats.MaxPingsOutstanding(2),
+		nats.FlusherTimeout(writeTimeout),
 		nats.ConnectHandler(func(*nats.Conn) {
 			connected.Set(1)
 			slog.Info("nats connected")
@@ -114,6 +131,11 @@ func ToAccount(accountID uuid.UUID) string {
 type Publisher struct {
 	conn   *nats.Conn
 	failed prometheus.Counter
+
+	mu sync.Mutex
+	// unreported counts the failures since the log last spoke of them, lastReport is when it did.
+	unreported int
+	lastReport time.Time
 }
 
 func NewPublisher(conn *nats.Conn, reg prometheus.Registerer) *Publisher {
@@ -127,6 +149,8 @@ func NewPublisher(conn *nats.Conn, reg prometheus.Registerer) *Publisher {
 
 // Publish sends the events of a committed change. Nothing waits for them and nothing repeats them: an
 // event that gets lost is one a client makes up for when it loads again (docs/spezifikation.md 5.8).
+// During a break in the connection the events of the first moments are kept and sent when it is back;
+// the rest is dropped.
 func (p *Publisher) Publish(ctx context.Context, batch []Event) {
 	for _, event := range batch {
 		payload, err := json.Marshal(event.Payload)
@@ -135,10 +159,31 @@ func (p *Publisher) Publish(ctx context.Context, batch []Event) {
 		}
 		if err != nil {
 			p.failed.Inc()
-			// The subject names a space and a conversation or member by id; the payload stays out of the log.
-			slog.WarnContext(ctx, "event not published", "subject", event.Subject, "error", err)
+			p.report(ctx, event.Subject, err)
 		}
 	}
+}
+
+// report logs that events are being lost, without a line for each: an outage loses every event of the pod.
+func (p *Publisher) report(ctx context.Context, subject string, err error) {
+	p.mu.Lock()
+	p.unreported++
+	count := p.unreported
+	due := time.Since(p.lastReport) >= failureLogInterval
+	if due {
+		p.unreported = 0
+		p.lastReport = time.Now()
+	}
+	p.mu.Unlock()
+	if due {
+		// The subject names a space and a conversation or member by id; the payload stays out of the log.
+		slog.WarnContext(ctx, "events not published", "count", count, "lastSubject", subject, "error", err)
+	}
+}
+
+// IsSpace reports whether subject is the one of a whole space (ToSpace).
+func IsSpace(subject string) bool {
+	return strings.HasPrefix(subject, eventPrefix) && strings.HasSuffix(subject, spaceSuffix)
 }
 
 // IsConversation reports whether subject is the one of a conversation (ToConversation): the busy ones,
@@ -153,6 +198,8 @@ const (
 	listenerBacklog = 65536
 	// gapDelay collects the reports of one incident: a break or a backlog shows on many subjects at once.
 	gapDelay = time.Second
+	// firstConnectionPoll is how often a Listener that started without NATS looks whether it is there.
+	firstConnectionPoll = time.Second
 )
 
 // Listener receives from NATS. realtime listens through it to exactly the subjects somebody connected to
@@ -206,7 +253,29 @@ func newListener(conn *nats.Conn, backlog int, delay time.Duration) *Listener {
 		l.gap()
 	})
 	go l.run()
+	if !conn.IsConnected() {
+		go l.awaitFirstConnection()
+	}
 	return l
+}
+
+// awaitFirstConnection reports a gap once a process that started without NATS is connected: whoever was
+// served in the meantime heard nothing. nats.go announces a first connection that comes late to the
+// handler given to Connect alone, and that one cannot be replaced afterwards.
+func (l *Listener) awaitFirstConnection() {
+	tick := time.NewTicker(firstConnectionPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-l.done:
+			return
+		case <-tick.C:
+			if l.conn.IsConnected() {
+				l.gap()
+				return
+			}
+		}
+	}
 }
 
 func (l *Listener) gap() {

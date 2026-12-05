@@ -131,7 +131,7 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 			return errors.New("member is missing from the conversation it was added to")
 		}
 		result.JoinedAt = joined.JoinedAt
-		conversationChanged(scope.Outbox, conversation, false)
+		conversationMembersChanged(scope.Outbox, conversation)
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		return nil
 	})
@@ -193,7 +193,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 		}
 		// First what takes the connections of the one who goes off the channel, then what the others hear.
 		conversationsChanged(scope.Outbox, spaceID, memberID)
-		conversationChanged(scope.Outbox, conversation, false)
+		conversationMembersChanged(scope.Outbox, conversation)
 		return nil
 	})
 }

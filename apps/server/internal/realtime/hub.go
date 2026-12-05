@@ -2,7 +2,9 @@ package realtime
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,10 +17,12 @@ import (
 const outboxSize = 256
 
 // outgoing is one event on its way to a browser. subject is where it arrived; it is empty for what the
-// pod itself tells every connection.
+// pod itself tells every connection. With regroup the account belongs to other spaces or conversations
+// than before, or may: the connection asks again what it listens to before the browser reads the event.
 type outgoing struct {
 	subject string
 	payload []byte
+	regroup bool
 }
 
 // client is one connection as the hub sees it.
@@ -26,8 +30,6 @@ type client struct {
 	accountID uuid.UUID
 	// out takes the events for the browser; the loop of the connection writes them.
 	out chan outgoing
-	// regroup tells the loop that the account belongs to other spaces or conversations than before.
-	regroup chan struct{}
 	// slow is closed once the browser has fallen too far behind.
 	slow     chan struct{}
 	slowOnce sync.Once
@@ -39,7 +41,6 @@ func newClient(accountID uuid.UUID) *client {
 	return &client{
 		accountID: accountID,
 		out:       make(chan outgoing, outboxSize),
-		regroup:   make(chan struct{}, 1),
 		slow:      make(chan struct{}),
 		subjects:  map[string]struct{}{},
 	}
@@ -56,6 +57,10 @@ type topic struct {
 // (docs/spezifikation.md 5.8).
 type hub struct {
 	bus Bus
+	// spaceSpread and resyncSpread are over how long the pod hands on what makes many connections ask the
+	// database at once: a whole space that listens anew, or everybody after a gap. Zero hands it on at once.
+	spaceSpread  time.Duration
+	resyncSpread time.Duration
 
 	mu     sync.Mutex
 	topics map[string]*topic
@@ -67,18 +72,10 @@ func newHub(bus Bus) *hub {
 	return &hub{bus: bus, topics: map[string]*topic{}, clients: map[*client]struct{}{}}
 }
 
-// hand gives one event to the connection without waiting for its browser. With regroup the connection
-// first asks again what it listens to: the word goes ahead of the event, so that the browser hears of a
-// change only when the connection already follows it.
-func (c *client) hand(subject string, payload []byte, regroup bool) {
-	if regroup {
-		select {
-		case c.regroup <- struct{}{}:
-		default:
-		}
-	}
+// hand gives one event to the connection without waiting for its browser.
+func (c *client) hand(event outgoing) {
 	select {
-	case c.out <- outgoing{subject: subject, payload: payload}:
+	case c.out <- event:
 	default:
 		c.slowOnce.Do(func() { close(c.slow) })
 	}
@@ -99,9 +96,23 @@ func regroups(subject string, payload []byte) bool {
 	return head.Type == string(openapi.ConversationsChanged) || head.Type == string(openapi.MembershipsChanged)
 }
 
+// later runs do within spread, at a moment of its own, or at once without one.
+func later(spread time.Duration, do func()) {
+	if spread <= 0 {
+		do()
+		return
+	}
+	time.AfterFunc(rand.N(spread), do)
+}
+
 // deliver hands one event to everybody who listens to its subject. It never waits for a browser.
 func (h *hub) deliver(subject string, payload []byte) {
-	regroup := regroups(subject, payload)
+	event := outgoing{subject: subject, payload: payload, regroup: regroups(subject, payload)}
+	// A whole space that listens anew would ask the database in the same moment.
+	spread := time.Duration(0)
+	if event.regroup && events.IsSpace(subject) {
+		spread = h.spaceSpread
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	listening := h.topics[subject]
@@ -109,7 +120,7 @@ func (h *hub) deliver(subject string, payload []byte) {
 		return
 	}
 	for c := range listening.clients {
-		c.hand(subject, payload, regroup)
+		later(spread, func() { c.hand(event) })
 	}
 }
 
@@ -126,19 +137,21 @@ func (h *hub) follows(c *client, event outgoing) bool {
 	return listening
 }
 
-// resync hands an event to every connection of the pod and makes each ask again what it listens to.
+// resync hands an event to every connection of the pod and makes each ask again what it listens to, not
+// all in the same moment.
 func (h *hub) resync(payload []byte) {
+	event := outgoing{payload: payload, regroup: true}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.clients {
-		c.hand("", payload, true)
+		later(h.resyncSpread, func() { c.hand(event) })
 	}
 }
 
 // listen makes c listen to exactly subjects: it joins the ones that are new and leaves the ones that are
-// gone. A subject the pod cannot listen to is left out; the next call tries again. fresh reports that the
-// pod started listening to a subject on the bus for it.
-func (h *hub) listen(c *client, subjects []string) (fresh bool, err error) {
+// gone. A subject the pod cannot listen to is left out; the next call tries again. joined reports that c
+// listens to something it did not before, changed that what it listens to is not what it was.
+func (h *hub) listen(c *client, subjects []string) (joined, changed bool, err error) {
 	wanted := make(map[string]struct{}, len(subjects))
 	for _, subject := range subjects {
 		wanted[subject] = struct{}{}
@@ -149,6 +162,7 @@ func (h *hub) listen(c *client, subjects []string) (fresh bool, err error) {
 	for subject := range c.subjects {
 		if _, keep := wanted[subject]; !keep {
 			h.leave(c, subject)
+			changed = true
 		}
 	}
 	for subject := range wanted {
@@ -164,12 +178,12 @@ func (h *hub) listen(c *client, subjects []string) (fresh bool, err error) {
 			}
 			listening = &topic{stop: stop, clients: map[*client]struct{}{}}
 			h.topics[subject] = listening
-			fresh = true
 		}
 		listening.clients[c] = struct{}{}
 		c.subjects[subject] = struct{}{}
+		joined = true
 	}
-	return fresh, err
+	return joined, changed || joined, err
 }
 
 // leave takes c off one subject; the pod stops listening when nobody is left. The caller holds the lock.

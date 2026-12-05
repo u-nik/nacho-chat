@@ -83,6 +83,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ungelesenes je Space
+         * @description Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
+         *     Konversationen dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher.
+         */
+        get: operations["getUnread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -395,27 +416,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/unread": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Ungelesenes je Space
-         * @description Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
-         *     Konversationen dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher.
-         */
-        get: operations["getUnread"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/spaces/{spaceId}/conversations": {
         parameters: {
             query?: never;
@@ -483,9 +483,9 @@ export interface paths {
          * Direktnachricht öffnen
          * @description Liefert die Unterhaltung mit genau diesen Mitgliedern und legt sie an, wenn es sie noch nicht gibt:
          *     Zwischen denselben Teilnehmern gibt es je Space genau eine. `memberIds` nennt die anderen, höchstens
-         *     sieben, alle aktive Mitglieder des Space. Die eigene ID, eine doppelte oder eine, die kein aktives
-         *     Mitglied des Space meint, ist `invalid_request` am Feld `memberIds`. Eine bestehende Unterhaltung
-         *     kommt auch dann zurück, wenn inzwischen jemand daraus nicht mehr aktiv ist.
+         *     sieben, alle aktive Mitglieder des Space; eine doppelt genannte ID zählt einmal. Die eigene ID oder
+         *     eine, die kein aktives Mitglied des Space meint, ist `invalid_request` am Feld `memberIds`. Eine
+         *     bestehende Unterhaltung kommt auch dann zurück, wenn inzwischen jemand daraus nicht mehr aktiv ist.
          */
         post: operations["openDirectConversation"];
         delete?: never;
@@ -524,8 +524,9 @@ export interface paths {
          * Channel ändern
          * @description Thema und Beschreibung setzt jedes Mitglied des Channels. Umbenennen und in einen privaten Channel
          *     umwandeln dürfen Owner, Admins und wer den Channel angelegt hat; archivieren, wiederherstellen und
-         *     als Standard- oder Haupt-Channel festlegen nur Owner und Admins. Wer ein Feld mitschickt, braucht
-         *     das Recht dazu, auch wenn der Wert gleich bleibt.
+         *     als Standard- oder Haupt-Channel festlegen nur Owner und Admins. Privat macht einen Channel nur, wer
+         *     ihm angehört, welche Rolle er im Space auch hat: Ein privater Channel hat immer ein Mitglied, das
+         *     ihn sieht. Wer ein Feld mitschickt, braucht das Recht dazu, auch wenn der Wert gleich bleibt.
          *
          *     Ein Standard-Channel lässt sich weder archivieren noch privat machen (`default_channel`), der
          *     Haupt-Channel verliert den Rang nur, indem ein anderer ihn bekommt (`main_channel`). `main: true`
@@ -1086,8 +1087,10 @@ export interface components {
             build: string;
         };
         /**
-         * @description Dem `realtime`-Pod können Events entgangen sein, etwa nach einer Unterbrechung seiner Verbindung zu
-         *     NATS. Der Client lädt neu, was er zeigt, wie nach dem Aufbau der Verbindung.
+         * @description Der Verbindung können Events entgangen sein: dem ganzen `realtime`-Pod, etwa nach einer
+         *     Unterbrechung seiner Verbindung zu NATS, oder ihr allein, wenn sie erst nachträglich erfahren hat,
+         *     welchen Spaces und Konversationen ihr Account angehört. Der Client lädt neu, was er zeigt, wie nach
+         *     dem Aufbau der Verbindung.
          */
         ResyncEvent: {
             /** @enum {string} */
@@ -1107,8 +1110,11 @@ export interface components {
             message: components["schemas"]["Message"];
         };
         /**
-         * @description Eine Konversation ist neu, geändert oder gelöscht; der Client lädt sie neu. Bei einem öffentlichen
-         *     Channel geht das Event an alle Mitglieder des Space, sonst an die der Konversation.
+         * @description Eine Konversation ist neu, geändert oder gelöscht, oder jemand ist dazugekommen oder gegangen; der
+         *     Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
+         *     des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
+         *     Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
+         *     gibt es statt eines Events je Channel `members.changed`.
          */
         ConversationChangedEvent: {
             /** @enum {string} */
@@ -1147,9 +1153,12 @@ export interface components {
             lastReadSeq: number;
         };
         /**
-         * @description Am Space hat sich etwas geändert: Name, Icon, Einstellungen, Löschung oder Wiederherstellung
-         *     (`space.changed`) oder seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`).
-         *     Der Client lädt neu, was er davon zeigt. Geht an alle Mitglieder des Space.
+         * @description Am Space hat sich etwas geändert: Name, Icon, Einstellungen oder Löschung (`space.changed`) oder
+         *     seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`). Der Client lädt neu,
+         *     was er davon zeigt; bei `members.changed` auch die Konversation, die er gerade zeigt, weil mit einem
+         *     Mitglied des Space auch Mitglieder seiner Channels kommen und gehen. Geht an alle Mitglieder des
+         *     Space. Die Wiederherstellung eines gelöschten Space meldet kein `space.changed`: Mit einem gelöschten
+         *     Space ist niemand verbunden. Wer ihn zurückholt, hört `memberships.changed`.
          */
         SpaceChangedEvent: {
             /** @enum {string} */
@@ -1339,6 +1348,27 @@ export interface operations {
         responses: {
             200: components["responses"]["AcceptanceExisting"];
             201: components["responses"]["AcceptanceCreated"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getUnread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Zähler */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCounts"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
@@ -1843,27 +1873,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Bootstrap"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    getUnread: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Die Zähler */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UnreadCounts"];
                 };
             };
             default: components["responses"]["Error"];

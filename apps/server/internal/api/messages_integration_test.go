@@ -539,7 +539,7 @@ func TestTheReadStateBelongsToTheMemberAndCountsWhatIsNew(t *testing.T) {
 	}
 	unread := func(who *person) map[uuid.UUID]int64 {
 		t.Helper()
-		counts := into[openapi.UnreadCounts](t, a.call(t, who, http.MethodGet, "/api/v1/unread", nil), http.StatusOK)
+		counts := into[openapi.UnreadCounts](t, a.call(t, who, http.MethodGet, "/api/v1/account/unread", nil), http.StatusOK)
 		found := map[uuid.UUID]int64{}
 		for _, entry := range counts.Spaces {
 			if _, twice := found[entry.SpaceId]; twice {

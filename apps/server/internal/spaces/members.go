@@ -145,6 +145,11 @@ func lockMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (d
 	if err := scope.Lock(ctx); err != nil {
 		return dbgen.LockMemberRow{}, err
 	}
+	return lockedMember(ctx, scope, memberID)
+}
+
+// lockedMember is lockMember for a caller that holds the lock of the space already.
+func lockedMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (dbgen.LockMemberRow, error) {
 	target, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: memberID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dbgen.LockMemberRow{}, apierror.NotFound()
@@ -312,7 +317,16 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 // stays, so that what the member wrote keeps its author.
 func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		target, err := lockMember(ctx, scope, memberID)
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		// The channels the member is taken out of are locked before the member is, as everywhere
+		// (AGENTS.md): a message that is being sent there holds the channel and waits for nobody.
+		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
+		if err := s.channels.MemberLeaving(ctx, change, memberID); err != nil {
+			return err
+		}
+		target, err := lockedMember(ctx, scope, memberID)
 		if err != nil {
 			return err
 		}
@@ -351,7 +365,6 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		// First what takes the connections of the one who goes off the space: nothing the leaving causes
 		// there is for them any more (docs/spezifikation.md 5.8).
 		membershipsChanged(scope.Outbox, target.AccountID)
-		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID}
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err
 		}

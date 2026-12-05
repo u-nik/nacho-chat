@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -533,6 +535,25 @@ func TestChangingAChannelGoesByRightsAndByTheVersionRead(t *testing.T) {
 		}
 	}
 
+	// Only somebody who is in a channel closes it off. Whoever is not would lose sight of it with the
+	// change, and of a channel nobody is in everybody would, with no way back in.
+	if got := a.patchChannel(t, dan, acme, renamed, object{"private": true}); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("an admin who is no member closes the channel off: status %d, body %q", got.status, got.body)
+	}
+	deserted := a.channel(t, bob, acme, "deserted", nil)
+	if got := a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, deserted.Id, bobMember.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
+	}
+	deserted = a.conversation(t, bob, acme, deserted.Id)
+	for _, who := range []*person{ada, bob, dan} {
+		if got := a.patchChannel(t, who, acme, deserted, object{"private": true}); !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("%s closes off a channel nobody is in: status %d, body %q", who.name, got.status, got.body)
+		}
+	}
+	if got := a.conversation(t, cy, acme, deserted.Id); got.Kind != openapi.Public || got.MemberCount != 0 {
+		t.Errorf("the channel nobody is in = %+v, want it public and there for everybody", got)
+	}
+
 	// The creator closes the channel off; it stays what it is from then on.
 	private := into[openapi.Conversation](t, a.patchChannel(t, bob, acme, renamed, object{"private": true}), http.StatusOK)
 	if private.Kind != openapi.Private || private.MemberCount != 2 {
@@ -544,7 +565,6 @@ func TestChangingAChannelGoesByRightsAndByTheVersionRead(t *testing.T) {
 	if got := a.patchChannel(t, bob, acme, private, object{"private": true}); into[openapi.Conversation](t, got, http.StatusOK).Etag != private.Etag {
 		t.Error("closing off a private channel moved the version")
 	}
-	_ = bobMember
 }
 
 func TestArchivedChannelsStayReadableAndTakeNothingNew(t *testing.T) {
@@ -630,6 +650,11 @@ func TestDefaultAndMainChannelsKeepTheirPlace(t *testing.T) {
 	}
 	if got := a.conversation(t, bob, acme, news.Id); got.Membership == nil || got.Membership.UnreadCount != 0 {
 		t.Errorf("somebody who was added has to catch up: %+v", got.Membership)
+	}
+	// Nobody asked to be put there, so who did it is on record.
+	if n := a.count(t, `select count(*) from audit_events where space_id = $1 and action = 'channel.member_added'
+		and target_id = $2 and data ->> 'all' = 'true' and data ->> 'count' = '2'`, acme.Id, news.Id); n != 1 {
+		t.Errorf("%d entries in the audit log for adding everybody, want one that says how many", n)
 	}
 
 	// While it is a default channel it stays public, in use and there.
@@ -870,6 +895,13 @@ func TestAPrivateChannelWithoutMembersIsDeleted(t *testing.T) {
 	if got := a.jobs(t, "conversation_purge"); len(got) != 2 {
 		t.Errorf("jobs to remove the channels: %v, want 2", got)
 	}
+	// Either way it is on record that the channel went, and through whom.
+	for name, tc := range map[string]struct{ channel, actor uuid.UUID }{"lonely": {lonely.Id, bobMember.Id}, "hideout": {hideout.Id, cyMember.Id}} {
+		if n := a.count(t, `select count(*) from audit_events where space_id = $1 and action = 'channel.deleted'
+			and target_id = $2 and actor_id = $3 and data ->> 'reason' = 'empty'`, acme.Id, tc.channel, tc.actor); n != 1 {
+			t.Errorf("%s: %d entries in the audit log for a channel that went with its last member, want 1", name, n)
+		}
+	}
 	// Nobody could have entered them again; their names are free.
 	a.channel(t, ada, acme, "lonely", nil)
 	a.channel(t, ada, acme, "hideout", nil)
@@ -978,5 +1010,52 @@ func TestDirectConversationsAreOnePerGroupOfPeople(t *testing.T) {
 	}
 	if same := into[openapi.Conversation](t, open(ada, bobMember.Id, cyMember.Id), http.StatusOK); same.Id != group.Id {
 		t.Errorf("the group with a deactivated member is conversation %s, want %s", same.Id, group.Id)
+	}
+}
+
+// Whoever is removed from a space is taken out of its channels, and may be writing in one of them in the
+// same moment. Both need the channel and the member. Taken in different orders, the two wait for each
+// other until the database ends one of them, and that one fails for no reason of its own.
+func TestWritingAndBeingRemovedAtTheSameTimeDoNotWaitForEachOther(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	town := a.channel(t, ada, acme, "town", nil)
+
+	for round := range 12 {
+		bobMember := a.join(t, ada, acme, bob, "member")
+		if got := a.call(t, bob, http.MethodPut, conversationMemberPath(acme, town.Id, bobMember.Id), nil); got.status != http.StatusCreated {
+			t.Fatalf("round %d: join: status %d, body %q", round, got.status, got.body)
+		}
+		answers := make(chan answer, 64)
+		var wg sync.WaitGroup
+		for _, channel := range []uuid.UUID{general.Id, town.Id} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for range 8 {
+					answers <- a.post(t, bob, acme, channel, uuid.NewString(), "still here")
+				}
+			}()
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			time.Sleep(time.Duration(round) * time.Millisecond)
+			answers <- a.call(t, ada, http.MethodDelete, memberPath(acme, bobMember.Id), nil)
+		}()
+		wg.Wait()
+		close(answers)
+		for got := range answers {
+			// Sent before the removal, or refused after it: both are answers. A failure of the server is none.
+			if got.status >= http.StatusInternalServerError {
+				t.Fatalf("round %d: status %d, body %q", round, got.status, got.body)
+			}
+		}
+		if n := a.count(t, "select count(*) from conversation_members where space_id = $1 and member_id = $2 and conversation_id = any($3)",
+			acme.Id, bobMember.Id, []uuid.UUID{general.Id, town.Id}); n != 0 {
+			t.Fatalf("round %d: after the removal bob is still in %d channels", round, n)
+		}
 	}
 }
