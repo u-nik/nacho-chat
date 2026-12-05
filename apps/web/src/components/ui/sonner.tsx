@@ -3,10 +3,11 @@ import { Toaster as Sonner, type ToasterProps } from "sonner";
 // Als Datei statt des <style>-Elements, das sonner sonst selbst einfügt: Die CSP erlaubt nur Styles der eigenen Origin (vite.config.ts).
 import "sonner/dist/styles.css";
 
+// Oben in der Mitte: Unten rechts enden Seiten mit ihren Schaltflächen, und ein Toast lag dort über ihnen.
 export function Toaster(props: ToasterProps) {
   return (
     <Sonner
-      position="bottom-right"
+      position="top-center"
       icons={{
         success: <CircleCheck aria-hidden="true" className="size-4 text-success" />,
         error: <CircleAlert aria-hidden="true" className="size-4 text-danger" />,
