@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createSignals } from "../../src/lib/realtime/signals.ts";
+
+// Eine Uhr und Wecker von Hand: Die Zeit vergeht nur, wenn der Test es sagt.
+function world() {
+  let now = 0;
+  let timers = [];
+  const sent = [];
+  const signals = createSignals({
+    now: () => now,
+    after: (ms, run) => {
+      const timer = { at: now + ms, run };
+      timers.push(timer);
+      return () => {
+        timers = timers.filter((entry) => entry !== timer);
+      };
+    },
+  });
+  return {
+    signals,
+    sent,
+    send: (signal) => sent.push(signal),
+    pass: (ms) => {
+      const end = now + ms;
+      for (;;) {
+        const due = timers.filter((entry) => entry.at <= end).sort((left, right) => left.at - right.at)[0];
+        if (due === undefined) {
+          break;
+        }
+        timers = timers.filter((entry) => entry !== due);
+        now = due.at;
+        due.run();
+      }
+      now = end;
+    },
+    take: () => sent.splice(0),
+  };
+}
+
+const PLACE = { spaceId: "s1", conversationId: "c1", threadRootId: null };
+
+test("ohne Verbindung geht nichts hinaus; steht sie, erfährt der Server alles, was gilt", () => {
+  const { signals, send, take } = world();
+  signals.active();
+  signals.focus({ spaceId: "s1", conversationId: "c1" });
+  signals.typing(PLACE, false);
+  assert.deepEqual(take(), []);
+  signals.connected(send);
+  assert.deepEqual(take(), [{ type: "activity" }, { type: "focus", spaceId: "s1", conversationId: "c1" }]);
+});
+
+test("Aktivität wird höchstens einmal je Minute gemeldet, und nur wenn etwas getan wurde", () => {
+  const { signals, send, take, pass } = world();
+  signals.connected(send);
+  assert.deepEqual(take(), [], "wer nichts getan hat, meldet nichts");
+  signals.active();
+  signals.active();
+  assert.deepEqual(take(), [{ type: "activity" }]);
+  pass(59_000);
+  signals.active();
+  assert.deepEqual(take(), []);
+  pass(1_000);
+  signals.active();
+  assert.deepEqual(take(), [{ type: "activity" }]);
+});
+
+test("eine neue Verbindung erfährt von der Aktivität der letzten zehn Minuten, nicht von älterer", () => {
+  const { signals, send, take, pass } = world();
+  signals.active();
+  pass(9 * 60_000);
+  signals.connected(send);
+  assert.deepEqual(take(), [{ type: "activity" }]);
+  signals.disconnected();
+  pass(60_000);
+  signals.connected(send);
+  assert.deepEqual(take(), []);
+});
+
+test("der Fokus geht bei jedem Wechsel hinaus, derselbe nicht noch einmal", () => {
+  const { signals, send, take } = world();
+  signals.connected(send);
+  signals.focus({ spaceId: "s1", conversationId: "c1" });
+  signals.focus({ spaceId: "s1", conversationId: "c1" });
+  signals.focus({ spaceId: "s1", conversationId: "c2" });
+  signals.focus(null);
+  signals.focus(null);
+  assert.deepEqual(take(), [
+    { type: "focus", spaceId: "s1", conversationId: "c1" },
+    { type: "focus", spaceId: "s1", conversationId: "c2" },
+    { type: "focus" },
+  ]);
+});
+
+test("wer tippt, sagt es höchstens alle drei Sekunden je Ort", () => {
+  const { signals, send, take, pass } = world();
+  signals.connected(send);
+  signals.typing(PLACE, false);
+  signals.typing(PLACE, false);
+  pass(2_999);
+  signals.typing(PLACE, false);
+  assert.deepEqual(take(), [{ type: "typing", spaceId: "s1", conversationId: "c1" }]);
+  pass(1);
+  signals.typing(PLACE, false);
+  assert.deepEqual(take(), [{ type: "typing", spaceId: "s1", conversationId: "c1" }]);
+  signals.typing({ ...PLACE, threadRootId: "n1" }, false);
+  assert.deepEqual(take(), [{ type: "typing", spaceId: "s1", conversationId: "c1", threadRootId: "n1" }]);
+});
+
+test("aufgehört hat nur, wer vorher getippt hat; danach zählt das nächste Zeichen sofort", () => {
+  const { signals, send, take } = world();
+  signals.connected(send);
+  signals.typing(PLACE, true);
+  assert.deepEqual(take(), []);
+  signals.typing(PLACE, false);
+  signals.typing(PLACE, true);
+  signals.typing(PLACE, true);
+  signals.typing(PLACE, false);
+  assert.deepEqual(take(), [
+    { type: "typing", spaceId: "s1", conversationId: "c1" },
+    { type: "typing", spaceId: "s1", conversationId: "c1", stopped: true },
+    { type: "typing", spaceId: "s1", conversationId: "c1" },
+  ]);
+});
+
+test("wessen Status gezeigt wird, geht gesammelt hinaus und jede Minute neu", () => {
+  const { signals, send, take, pass } = world();
+  signals.connected(send);
+  const releaseAda = signals.watch("s1", "ada");
+  signals.watch("s1", "ben");
+  signals.watch("s1", "ada");
+  assert.deepEqual(take(), [], "erst nach einem Augenblick, damit eine Liste eine Meldung ergibt");
+  pass(100);
+  assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ada", "ben"] }]);
+  pass(60_000);
+  assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ada", "ben"] }]);
+  // Ada wird noch einmal gezeigt: Erst wenn beide Stellen weg sind, fehlt sie.
+  releaseAda();
+  releaseAda();
+  pass(60_000);
+  assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ada", "ben"] }]);
+});
+
+test("wer nicht mehr gezeigt wird, fehlt in der nächsten Meldung; ohne jemanden gibt es keine", () => {
+  const { signals, send, take, pass } = world();
+  signals.connected(send);
+  const releaseAda = signals.watch("s1", "ada");
+  const releaseBen = signals.watch("s1", "ben");
+  pass(100);
+  take();
+  releaseAda();
+  pass(60_000);
+  assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ben"] }]);
+  releaseBen();
+  pass(120_000);
+  assert.deepEqual(take(), []);
+});
+
+test("nach einem Abriss fragt die neue Verbindung nach allen, die gezeigt werden", () => {
+  const { signals, send, take, pass } = world();
+  signals.connected(send);
+  signals.watch("s1", "ada");
+  pass(100);
+  take();
+  signals.disconnected();
+  pass(120_000);
+  assert.deepEqual(take(), []);
+  signals.connected(send);
+  assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ada"] }]);
+});
+
+test("gemeldet wird der Space, der zuletzt jemanden zeigte, und höchstens so viele wie erlaubt", () => {
+  const { signals, send, take, pass } = world();
+  signals.connected(send);
+  signals.watch("s1", "ada");
+  for (let index = 0; index < 250; index += 1) {
+    signals.watch("s2", `m${index}`);
+  }
+  pass(100);
+  const [watch] = take();
+  assert.equal(watch.spaceId, "s2");
+  assert.equal(watch.memberIds.length, 200);
+});

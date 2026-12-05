@@ -12,7 +12,9 @@ export type RealtimeEvent =
   | Schemas["ReadStateEvent"]
   | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
-  | Schemas["MembershipsChangedEvent"];
+  | Schemas["MembershipsChangedEvent"]
+  | Schemas["TypingEvent"]
+  | Schemas["PresenceEvent"];
 
 type Fields = Record<string, unknown>;
 
@@ -128,6 +130,23 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
   };
 }
 
+const PRESENCE_STATUSES: readonly Schemas["PresenceStatus"][] = ["online", "away", "offline"];
+
+// Ein Eintrag mit unbekanntem Status entfällt: Für das Mitglied gilt weiter, was der Tab zuletzt wusste.
+function parsePresence(value: unknown): Schemas["MemberPresence"][] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const members: Schemas["MemberPresence"][] = [];
+  for (const entry of value) {
+    const status = isRecord(entry) ? PRESENCE_STATUSES.find((candidate) => candidate === entry.status) : undefined;
+    if (isRecord(entry) && isId(entry.memberId) && status !== undefined) {
+      members.push({ memberId: entry.memberId, status });
+    }
+  }
+  return members;
+}
+
 function parseFields(record: Fields): RealtimeEvent | null {
   const { type, spaceId, conversationId } = record;
   switch (type) {
@@ -165,6 +184,30 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "space.changed":
     case "members.changed":
       return isId(spaceId) ? { type, spaceId } : null;
+    case "typing": {
+      const { member } = record;
+      if (
+        !isId(spaceId) ||
+        !isId(conversationId) ||
+        !isRecord(member) ||
+        !isId(member.id) ||
+        typeof member.name !== "string"
+      ) {
+        return null;
+      }
+      return {
+        type,
+        spaceId,
+        conversationId,
+        threadRootId: isId(record.threadRootId) ? record.threadRootId : null,
+        member: { id: member.id, name: member.name },
+        stopped: record.stopped === true,
+      };
+    }
+    case "presence": {
+      const members = parsePresence(record.members);
+      return isId(spaceId) && members !== null ? { type, spaceId, members } : null;
+    }
     default:
       return null;
   }

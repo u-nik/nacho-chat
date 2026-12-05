@@ -122,15 +122,34 @@ function timeOf(iso: string | null): number {
   return Number.isNaN(time) ? 0 : time;
 }
 
-// Antwort und Event derselben Änderung treffen in beliebiger Reihenfolge ein: Gelöscht bleibt gelöscht, die spätere Bearbeitung gilt.
-function newerVersion(current: Message, next: Message): Message {
-  if (current.deletedAt !== null && next.deletedAt === null) {
+// Ob man selbst reagiert hat, sagt nur eine Antwort des Servers; ein Event geht an alle und lässt es offen. Was offen ist, gilt weiter wie bisher.
+function keepOwnReactions(current: Message, next: Message): Message {
+  if (next.reactions.every((reaction) => reaction.reacted !== undefined)) {
+    return next;
+  }
+  const known = new Map(current.reactions.map((reaction) => [reaction.emoji, reaction.reacted]));
+  return {
+    ...next,
+    reactions: next.reactions.map((reaction) =>
+      reaction.reacted === undefined ? { ...reaction, reacted: known.get(reaction.emoji) ?? false } : reaction,
+    ),
+  };
+}
+
+// Antwort und Event derselben Änderung treffen in beliebiger Reihenfolge ein: Es gilt die höhere Fassung. Bei gleicher (ein Server vor M3 zählt sie nicht) bleibt gelöscht gelöscht, und die spätere Bearbeitung gilt.
+export function newerMessage(current: Message, next: Message): Message {
+  if (next.revision < current.revision) {
     return current;
   }
-  if (next.deletedAt === null && timeOf(current.editedAt) > timeOf(next.editedAt)) {
-    return current;
+  if (next.revision === current.revision) {
+    if (current.deletedAt !== null && next.deletedAt === null) {
+      return current;
+    }
+    if (next.deletedAt === null && timeOf(current.editedAt) > timeOf(next.editedAt)) {
+      return current;
+    }
   }
-  return next;
+  return keepOwnReactions(current, next);
 }
 
 export interface Placement {
@@ -157,7 +176,7 @@ export function placeMessage(history: History | undefined, message: Message, kno
   }
   if (history.pages.some((page) => page.items.some((entry) => entry.id === message.id))) {
     const replaced = mapPages(history, (items) =>
-      items.map((entry) => (entry.id === message.id ? newerVersion(entry, message) : entry)),
+      items.map((entry) => (entry.id === message.id ? newerMessage(entry, message) : entry)),
     );
     return { history: replaced, reload: false };
   }

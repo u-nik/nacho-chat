@@ -200,6 +200,52 @@ test("read.updated trägt den Lesestand, auch den vor der ersten Nachricht", () 
   assert.equal(parse({ type: "read.updated", spaceId: "s1", conversationId: "c1" }), null);
 });
 
+test("typing nennt, wer wo tippt; ohne Thread und ohne „aufgehört“ gilt das Eingabefeld der Konversation", () => {
+  const event = { type: "typing", spaceId: "s1", conversationId: "c1", member: { id: "m1", name: "Ada" } };
+  assert.deepEqual(parse({ ...event, member: { ...event.member, avatar: "x" }, mehr: true }), {
+    ...event,
+    threadRootId: null,
+    stopped: false,
+  });
+  assert.deepEqual(parse({ ...event, threadRootId: "n1", stopped: true }), {
+    ...event,
+    threadRootId: "n1",
+    stopped: true,
+  });
+  assert.equal(parse({ ...event, member: { id: "m1" } }), null);
+  assert.equal(parse({ ...event, member: { id: "", name: "Ada" } }), null);
+  assert.equal(parse({ ...event, member: null }), null);
+  assert.equal(parse({ ...event, conversationId: undefined }), null);
+  assert.equal(parse({ ...event, spaceId: undefined }), null);
+});
+
+test("presence nennt den Status von Mitgliedern eines Space; ein unbekannter Status entfällt", () => {
+  const event = {
+    type: "presence",
+    spaceId: "s1",
+    members: [
+      { memberId: "m1", status: "online", seit: "eben" },
+      { memberId: "m2", status: "away" },
+      { memberId: "m3", status: "offline" },
+      { memberId: "m4", status: "busy" },
+      { memberId: "", status: "online" },
+      null,
+    ],
+  };
+  assert.deepEqual(parse(event), {
+    type: "presence",
+    spaceId: "s1",
+    members: [
+      { memberId: "m1", status: "online" },
+      { memberId: "m2", status: "away" },
+      { memberId: "m3", status: "offline" },
+    ],
+  });
+  assert.deepEqual(parse({ ...event, members: [] }), { type: "presence", spaceId: "s1", members: [] });
+  assert.equal(parse({ ...event, members: "alle" }), null);
+  assert.equal(parse({ ...event, spaceId: undefined }), null);
+});
+
 test("Events eines Space nennen ihn", () => {
   for (const type of ["conversations.changed", "space.changed", "members.changed"]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });

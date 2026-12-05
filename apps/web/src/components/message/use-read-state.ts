@@ -51,7 +51,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
     retry: (failures, error) => failures < REPORT_RETRIES && isRetryable(error),
     onSuccess: (state, variables) => {
       const { path } = variables.params;
-      applyReadState(queryClient, path.spaceId, path.conversationId, state.lastReadSeq);
+      applyReadState(queryClient, path.spaceId, path.conversationId, state.lastReadSeq, state.mentionCount);
     },
     // Still: Der Stand wird wieder gemeldet, sobald sich etwas ändert oder die Person neu hinsieht.
     onError: (_error, variables) => setFailedSeq(variables.body.lastReadSeq),
@@ -62,7 +62,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
     meta: { errorToast: messages.message.markUnreadFailed },
     onSuccess: (state, variables) => {
       const { path } = variables.params;
-      applyReadState(queryClient, path.spaceId, path.conversationId, state.lastReadSeq);
+      applyReadState(queryClient, path.spaceId, path.conversationId, state.lastReadSeq, state.mentionCount);
     },
     onError: onMarkUnreadFailed,
   });

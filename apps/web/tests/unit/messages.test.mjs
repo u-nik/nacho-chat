@@ -10,6 +10,7 @@ import {
   historyBounds,
   historyMessages,
   historyRows,
+  newerMessage,
   newerParam,
   olderParam,
   openingRow,
@@ -37,7 +38,14 @@ function message(seq, overrides = {}) {
     seq,
     clientId: `client-${seq}`,
     author: ADA,
+    kind: "text",
     body: `Nachricht ${seq}`,
+    mentions: [],
+    mentionsAll: false,
+    reactions: [],
+    threadRootId: null,
+    thread: null,
+    revision: 1,
     editedAt: null,
     deletedAt: null,
     createdAt: at(0),
@@ -160,6 +168,49 @@ test("eine Bearbeitung ersetzt die Nachricht an ihrer Stelle; die spätere gilt,
   const gone = placeMessage(after.history, deleted, 3).history;
   assert.equal(gone.pages[0].items[1].deletedAt, at(7));
   assert.equal(placeMessage(gone, later, 3).history.pages[0].items[1].deletedAt, at(7));
+});
+
+test("von zwei Fassungen einer Nachricht gilt die höhere, in welcher Reihenfolge sie auch eintreffen", () => {
+  const second = message(2, { body: "zweite", revision: 2, editedAt: at(5) });
+  const third = message(2, { body: "dritte", revision: 3, editedAt: at(4) });
+  assert.equal(newerMessage(second, third), third);
+  assert.equal(newerMessage(third, second), third, "die spätere Uhrzeit der älteren Fassung zählt nicht");
+  // Eine Reaction oder eine neue Antwort ändert weder Text noch Zeitpunkt: Nur die Fassung sagt, was neuer ist.
+  const reacted = message(2, { revision: 4, reactions: [{ emoji: "👍", count: 1, reacted: true }] });
+  assert.equal(newerMessage(third, reacted), reacted);
+  assert.equal(newerMessage(reacted, third), reacted);
+  const deleted = message(2, { body: "", revision: 5, deletedAt: at(9) });
+  assert.equal(newerMessage(deleted, reacted), deleted);
+});
+
+test("ob man selbst reagiert hat, bleibt stehen, wenn ein Event es offen lässt", () => {
+  const known = message(2, {
+    revision: 2,
+    reactions: [
+      { emoji: "👍", count: 2, reacted: true },
+      { emoji: "🎉", count: 1, reacted: false },
+    ],
+  });
+  // Das Event geht an alle und nennt nur die Zähler.
+  const heard = message(2, {
+    revision: 3,
+    reactions: [
+      { emoji: "👍", count: 3 },
+      { emoji: "🎉", count: 1 },
+      { emoji: "👀", count: 1 },
+    ],
+  });
+  assert.deepEqual(newerMessage(known, heard).reactions, [
+    { emoji: "👍", count: 3, reacted: true },
+    { emoji: "🎉", count: 1, reacted: false },
+    { emoji: "👀", count: 1, reacted: false },
+  ]);
+  // Die Antwort des Servers sagt es selbst und gilt, wie sie ist.
+  const answered = message(2, { revision: 3, reactions: [{ emoji: "👍", count: 3, reacted: false }] });
+  assert.equal(newerMessage(known, answered), answered);
+  // Dieselbe Fassung noch einmal als Event nimmt der Antwort nichts.
+  const again = message(2, { revision: 3, reactions: [{ emoji: "👍", count: 3 }] });
+  assert.deepEqual(newerMessage(answered, again).reactions, [{ emoji: "👍", count: 3, reacted: false }]);
 });
 
 test("eine Lücke hinter dem Ende lässt den Verlauf neu laden, statt die Nachricht anzuhängen", () => {
