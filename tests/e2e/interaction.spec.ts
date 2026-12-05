@@ -1,5 +1,14 @@
 import type { Locator, Page } from "@playwright/test";
-import { apiError, createSpace, expectInSpace, memberRow, openView, railItem, signUp } from "./support/app.ts";
+import {
+  apiError,
+  createSpace,
+  expectInSpace,
+  holdResponses,
+  memberRow,
+  openView,
+  railItem,
+  signUp,
+} from "./support/app.ts";
 import {
   bodyAt,
   conversationLink,
@@ -213,6 +222,11 @@ test("wer aus einem Channel genommen wird, bei dem zählt dessen Thread sofort n
   await replyInThread(page, "Ich");
   await expect(bensPage.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
   await expect(rail).toHaveAttribute("data-threads", "1");
+  // Er sieht ihn in der Ansicht „Threads“ und liest woanders weiter: Die Liste ist geladen und bliebe so stehen, wenn nichts sie erneuerte.
+  await bensPage.getByTestId("nav-threads").click();
+  await expect(bensPage.getByTestId("thread-list").getByRole("listitem")).toHaveCount(1);
+  await openConversation(bensPage, main.name);
+  await expect(bensPage.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
 
   // Anna nimmt ihn aus dem Channel. Ohne Neuladen zählt der Thread nicht mehr, und die Ansicht „Threads“ führt ihn nicht: Ein Thread zählt nur, solange man seiner Konversation angehört.
   await removeFromChannel(page, side, bensId);
@@ -575,13 +589,20 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   // Auch hinter einer Leerzeile ist es ein Command: Der Server kürzt sie weg. Die Liste der Commands lädt dann ebenso, und der Name im Thema bleibt ein Name, statt als Kennung hinauszugehen.
   await page.reload();
   await expect(input).toBeEditable();
-  const listed = page.waitForResponse((response) => COMMAND_LIST_PATH.test(new URL(response.url()).pathname));
+  const lists = await holdResponses(page, COMMAND_LIST_PATH);
+  const send = page.getByTestId("composer-send");
   await input.press("Shift+Enter");
   await input.pressSequentially(`/topic Danke @${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
-  await listed;
+  // Solange die Liste unterwegs ist, geht der Command nicht hinaus: Wer schneller tippt, als sie lädt, setzte sonst ein Thema mit einer Kennung darin.
+  await expect.poll(() => lists.waiting()).toBeGreaterThan(0);
+  await expect(send).toBeDisabled();
+  await input.press("Enter");
+  await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
+  await lists.release();
+  await expect(send).toBeEnabled();
   await input.press("Enter");
   await expect(bensPage.getByTestId("conversation-topic")).toHaveText(`Danke @${ben.name}`);
   await expect(input).toHaveValue("");

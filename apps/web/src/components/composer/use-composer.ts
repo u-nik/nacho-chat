@@ -91,14 +91,17 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
 
   const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", picks: [] }));
   // Die Liste sagt, welcher Command Kennungen in seinen Argumenten erwartet; gebraucht wird sie, sobald einer im Feld steht.
-  const commands = useQuery({ ...commandQueries.list(spaceId), enabled: storedText(text).startsWith("/") }).data?.items;
+  const commandList = useQuery({ ...commandQueries.list(spaceId), enabled: storedText(text).startsWith("/") });
+  const commands = commandList.data?.items;
 
   // Was der Server bekäme: Daran misst sich, ob der Text hinausgehen darf. Eine Kennung ist länger als der Name, für den sie steht.
   const body = useMemo(
     () => encodeMentions(storedText(text), usedPicks(text, picks), broadcast),
     [text, picks, broadcast],
   );
-  const canSend = bodyProblem(body) === null && !command.running;
+  // Ein Command wartet auf die Liste: Vorher steht nicht fest, ob ein Name in seinen Argumenten als Kennung hinausgeht. Kommt sie nicht, entscheidet der Server.
+  const awaitsCommands = commandList.isLoading && submissionOf(body).kind === "command";
+  const canSend = bodyProblem(body) === null && !command.running && !awaitsCommands;
 
   const trigger = useMemo(
     () => (focused && caret !== null && text !== dismissedText ? triggerAt(text, caret) : null),
