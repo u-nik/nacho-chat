@@ -4,7 +4,9 @@ export const LIMITS = {
   spacesCreatedPerDay: 5,
   invitationsPerSpaceAndDay: 200,
   emailInvitationDays: 7,
+  pageSizeDefault: 50,
   pageSizeMax: 100,
+  messageLength: 10000,
 } as const;
 
 // Längen zählt der Vertrag in Zeichen (Codepoints); ein Zeichen belegt im Eingabefeld bis zu zwei Einheiten.

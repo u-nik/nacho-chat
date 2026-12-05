@@ -8,6 +8,7 @@ import {
   expectInSpace,
   holdReads,
   memberRow,
+  muteEvents,
   openView,
   ownMemberRow,
   railItem,
@@ -38,6 +39,7 @@ async function spaceWithMember(page: Page, newSession: () => Promise<Page>): Pro
   const bensPage = await newSession();
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
+  await openView(bensPage, "members");
   await openView(page, "members");
   await page.reload();
   await expect(memberRow(page, ben)).toBeVisible();
@@ -111,6 +113,7 @@ test("die Antwort auf eine Aktion steht sofort in der Liste, auch wenn das Nachl
 test("der einzige Owner kann sich weder herabstufen noch den Space verlassen", async ({ page, guard }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
+  await openView(page, "members");
   const own = ownMemberRow(page);
   guard.allowStatus(409, MEMBER_PATH);
 
@@ -260,6 +263,7 @@ test("ungespeicherte Eingaben im Dialog „Anzeigename“: Schließen fragt nach
   const person = newPerson();
   await signUp(page, person);
   await createSpace(page);
+  await openView(page, "members");
   const own = ownMemberRow(page);
 
   await own.getByTestId("member-menu").click();
@@ -295,6 +299,7 @@ test("kann der Dialog „Anzeigename“ nicht gezeichnet werden, bleibt die Seit
   const person = newPerson();
   await signUp(page, person);
   await createSpace(page);
+  await openView(page, "members");
   // Die Liste liefert einen Eintrag, den das Formular nicht verarbeiten kann: Im Vertrag ist der Anzeigename nie null.
   await page.route(
     (url) => MEMBER_LIST_PATH.test(url.pathname),
@@ -352,6 +357,10 @@ test("scheitert eine Aktion an einem veralteten Stand, zeigt die Liste danach de
   guard,
 }) => {
   const { ben, bensPage } = await spaceWithMember(page, newSession);
+  // Annas Seite hört keine Events: Was Ben gleich tut, erfährt sie erst, wenn sie selbst nachlädt.
+  await muteEvents(page);
+  await page.reload();
+  await expect(memberRow(page, ben)).toBeVisible();
 
   // Ben geht; Annas Liste weiß davon nichts.
   await ownMemberRow(bensPage).getByTestId("member-menu").click();

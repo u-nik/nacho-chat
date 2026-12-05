@@ -1,0 +1,169 @@
+import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
+import { HISTORY_PAGE_SIZE } from "@/constants/chat";
+import { $api, api } from "@/lib/api/client";
+import { clientError, hasErrorCode } from "@/lib/api/errors";
+import type { paths } from "@/lib/api/schema";
+import {
+  coversSeq,
+  findMessage,
+  type HistoryParam,
+  newerParam,
+  olderParam,
+  openingSeq,
+  startParam,
+} from "@/lib/messages";
+import type { OutgoingMessage } from "@/lib/outbox";
+import type { Conversation, MessageList } from "@/types";
+
+const MESSAGES_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages" satisfies keyof paths;
+
+export async function fetchHistoryPage(
+  spaceId: string,
+  conversationId: string,
+  param: HistoryParam,
+  signal?: AbortSignal,
+): Promise<MessageList> {
+  const { data } = await api.GET(MESSAGES_PATH, {
+    params: { path: { spaceId, conversationId }, query: { ...param, limit: HISTORY_PAGE_SIZE } },
+    ...(signal === undefined ? {} : { signal }),
+  });
+  if (data === undefined) {
+    throw clientError("unknown", "Antwort ohne Körper");
+  }
+  return data;
+}
+
+export const messageQueries = {
+  // Der Verlauf einer Konversation: ein Ausschnitt, der nach beiden Seiten wächst. `start` zählt nur, solange nichts geladen ist.
+  history: (spaceId: string, conversationId: string, start: HistoryParam = {}) =>
+    infiniteQueryOptions({
+      queryKey: $api.queryOptions("get", MESSAGES_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
+      queryFn: ({ pageParam, signal }) => fetchHistoryPage(spaceId, conversationId, pageParam, signal),
+      initialPageParam: start,
+      getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
+      getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
+      // Events halten den Ausschnitt aktuell; neu geladen wird er nach einer Lücke oder Unterbrechung (src/lib/realtime), nicht nach Zeit.
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+  detail: (spaceId: string, conversationId: string, messageId: string) =>
+    queryOptions(
+      $api.queryOptions("get", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}", {
+        params: { path: { spaceId, conversationId, messageId } },
+      }),
+    ),
+  // Was gesendet, aber noch nicht bestätigt ist. Kein Abruf: Der Eintrag lebt nur im Cache, bis Antwort oder Event ihn ersetzen.
+  outbox: (spaceId: string, conversationId: string) =>
+    queryOptions({
+      queryKey: ["outbox", spaceId, conversationId] as const,
+      enabled: false,
+      initialData: (): OutgoingMessage[] => [],
+      staleTime: Number.POSITIVE_INFINITY,
+      gcTime: Number.POSITIVE_INFINITY,
+    }),
+};
+
+export const messageKeys = {
+  // Die Verläufe aller Konversationen.
+  histories: () => ["get", MESSAGES_PATH] as const,
+};
+
+// Stellt den Ausschnitt des Verlaufs auf die Seite um eine Stelle, wenn er sie nicht enthält: beim Öffnen und beim Sprung ans Ende.
+export async function showHistoryAt(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  targetSeq: number,
+  param: HistoryParam,
+): Promise<void> {
+  const historyKey = messageQueries.history(spaceId, conversationId).queryKey;
+  if (coversSeq(queryClient.getQueryData(historyKey), targetSeq)) {
+    return;
+  }
+  await queryClient.cancelQueries({ queryKey: historyKey, exact: true });
+  const before = queryClient.getQueryData(historyKey);
+  const page = await fetchHistoryPage(spaceId, conversationId, param);
+  // Was während des Abrufs in den alten Ausschnitt geschrieben wurde (eine Bearbeitung aus einem Event), kennt die Seite womöglich nicht: einmal neu laden.
+  const written = queryClient.getQueryData(historyKey) !== before;
+  queryClient.setQueryData(historyKey, { pages: [page], pageParams: [param] });
+  if (written) {
+    void queryClient.invalidateQueries({ queryKey: historyKey, exact: true });
+  }
+}
+
+// Die Sequenznummer der verlinkten Nachricht; null, wenn es sie für die Person nicht gibt.
+async function linkedSeq(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  messageId: string,
+): Promise<number | null> {
+  try {
+    const message = await queryClient.ensureQueryData(messageQueries.detail(spaceId, conversationId, messageId));
+    return message.seq;
+  } catch (error) {
+    if (hasErrorCode(error, "not_found") || hasErrorCode(error, "invalid_request")) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+// Ob der Ausschnitt im Cache schon die Stelle enthält, an der der Verlauf öffnet: die verlinkte Nachricht, sonst die erste ungelesene, sonst das Ende.
+export function historyOpensAt(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversation: Conversation,
+  messageId: string | null,
+): boolean {
+  const history = queryClient.getQueryData(messageQueries.history(spaceId, conversation.id).queryKey);
+  if (messageId !== null) {
+    return findMessage(history, messageId) !== null;
+  }
+  return coversSeq(history, openingSeq(conversation));
+}
+
+// Holt den Ausschnitt, an dem der Verlauf öffnet. Eine verlinkte Nachricht, die es nicht mehr gibt, öffnet ihn wie ohne Link.
+export async function openHistory(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversation: Conversation,
+  messageId: string | null,
+): Promise<void> {
+  const anchorSeq = messageId === null ? null : await linkedSeq(queryClient, spaceId, conversation.id, messageId);
+  await showHistoryAt(
+    queryClient,
+    spaceId,
+    conversation.id,
+    anchorSeq ?? openingSeq(conversation),
+    startParam(conversation, anchorSeq),
+  );
+}
+
+// Für die Loader: wärmt den Verlauf vor und sagt, ob es die verlinkte Nachricht gibt. Wo der Verlauf öffnet, entscheidet die Ansicht, wenn sie erscheint.
+export async function preloadHistory(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversation: Conversation,
+  messageId: string | null,
+): Promise<boolean> {
+  if (conversation.membership === null) {
+    // Den Verlauf darf erst lesen, wer beigetreten ist.
+    return true;
+  }
+  let anchorSeq: number | null = null;
+  if (messageId !== null) {
+    try {
+      anchorSeq = await linkedSeq(queryClient, spaceId, conversation.id, messageId);
+    } catch {
+      // Den Fehler zeigt der Verlauf, der die Nachricht selbst noch einmal sucht.
+      return true;
+    }
+    if (anchorSeq === null) {
+      return false;
+    }
+  }
+  await queryClient.prefetchInfiniteQuery(
+    messageQueries.history(spaceId, conversation.id, startParam(conversation, anchorSeq)),
+  );
+  return true;
+}

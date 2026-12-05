@@ -33,8 +33,8 @@ export function clearSession(key: SessionKey): void {
   sessionStore()?.removeItem(PREFIX + key);
 }
 
-// Am Gerät gemerkte Werte je Account; Abmelden löscht sie (clearAccountStorage).
-export type AccountKey = "last-space";
+// Am Gerät gemerkte Werte je Account; Abmelden löscht sie (clearAccountStorage). Hinter dem Doppelpunkt steht, wozu der Wert gehört: der Kurzname oder die Kennung eines Space, die Kennung einer Konversation.
+export type AccountKey = "last-space" | `space-id:${string}` | `last-conversation:${string}` | `draft:${string}`;
 
 function localStore(): Storage | null {
   try {
@@ -61,6 +61,25 @@ export function writeAccountValue(accountId: string, key: AccountKey, value: str
   }
 }
 
+export function removeAccountValue(accountId: string, key: AccountKey): void {
+  localStore()?.removeItem(accountPrefix(accountId) + key);
+}
+
+// Welcher Account an diesem Gerät zuletzt angemeldet war: Damit weiß der Start schon vor der ersten Antwort, was er für diesen Account gemerkt hat.
+const DEVICE_ACCOUNT_KEY = `${PREFIX}account`;
+
+export function readDeviceAccount(): string | null {
+  return localStore()?.getItem(DEVICE_ACCOUNT_KEY) ?? null;
+}
+
+export function writeDeviceAccount(accountId: string): void {
+  try {
+    localStore()?.setItem(DEVICE_ACCOUNT_KEY, accountId);
+  } catch {
+    // Voller oder gesperrter Speicher: Der Start fragt dann ohne Hinweis auf den Space.
+  }
+}
+
 export function clearAccountStorage(accountId: string): void {
   const store = localStore();
   if (store === null) {
@@ -72,5 +91,8 @@ export function clearAccountStorage(accountId: string): void {
     if (key?.startsWith(prefix)) {
       store.removeItem(key);
     }
+  }
+  if (store.getItem(DEVICE_ACCOUNT_KEY) === accountId) {
+    store.removeItem(DEVICE_ACCOUNT_KEY);
   }
 }

@@ -1,14 +1,15 @@
 import { Link } from "@tanstack/react-router";
-import { MailPlus, Settings, Users } from "lucide-react";
+import { MailPlus, Settings, TriangleAlert, Users } from "lucide-react";
+import { Area } from "@/components/layout/area";
+import { ConversationNav } from "@/components/sidebar/conversation-nav";
+import { SIDEBAR_LINK } from "@/components/sidebar/sidebar-link";
+import { Button } from "@/components/ui/button";
 import { canEditSpaceSettings, canInvite } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { SpaceIcon } from "./space-icon";
 
-const NAV_LINK =
-  "flex h-9 items-center gap-2 rounded-control px-3 text-label text-muted transition-colors hover:bg-surface-raised hover:text-foreground aria-[current=page]:bg-surface-raised aria-[current=page]:text-foreground [&_svg]:size-4 [&_svg]:shrink-0";
-
-// Die Seitenleiste des aktiven Space: sein Name und die Navigation, soweit die eigene Rolle sie erlaubt.
+// Die Seitenleiste des aktiven Space: sein Name, die eigenen Konversationen und die Navigation, soweit die eigene Rolle sie erlaubt.
 export function SpaceSidebar({ space }: { space: Space }) {
   const messages = useMessages();
   const params = { slug: space.slug };
@@ -28,33 +29,55 @@ export function SpaceSidebar({ space }: { space: Space }) {
           <p className="truncate text-caption text-muted">{messages.roles[role]}</p>
         </div>
       </header>
-      {/* Channels und Direktnachrichten (M2) stehen in dieser Spalte über der Verwaltung. */}
-      <nav aria-label={space.name} className="flex min-h-0 flex-col gap-2 overflow-auto px-3 pb-3 md:flex-1 md:pt-3">
-        <p className="hidden px-3 text-caption text-muted md:block">{messages.space.nav.manage}</p>
-        <ul className="flex gap-1 md:flex-col">
-          <li>
-            <Link to="/s/$slug/members" params={params} className={NAV_LINK} data-testid="nav-members">
-              <Users aria-hidden="true" />
-              {messages.space.nav.members}
-            </Link>
-          </li>
-          {canInvite(role, space.settings) && (
+      <nav aria-label={space.name} className="flex min-h-0 flex-col gap-4 overflow-auto px-3 pb-3 md:flex-1 md:pt-3">
+        {/* Die Liste scheitert für sich: Die Verwaltung darunter bleibt erreichbar. */}
+        <Area
+          pending={
+            <p role="status" className="px-3 text-caption text-muted" data-testid="conversation-nav-pending">
+              {messages.loading}
+            </p>
+          }
+          fallback={(_error, retry) => (
+            <div role="alert" className="flex flex-col items-start gap-2 px-3" data-testid="conversation-nav-error">
+              <p className="flex items-center gap-2 text-caption text-muted">
+                <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+                {messages.sidebar.failed}
+              </p>
+              <Button variant="secondary" size="sm" onClick={retry}>
+                {messages.errorView.retry}
+              </Button>
+            </div>
+          )}
+        >
+          <ConversationNav space={space} />
+        </Area>
+        <div className="flex flex-col gap-2">
+          <p className="hidden px-3 text-caption text-muted md:block">{messages.space.nav.manage}</p>
+          <ul className="flex gap-1 md:flex-col">
             <li>
-              <Link to="/s/$slug/invitations" params={params} className={NAV_LINK} data-testid="nav-invitations">
-                <MailPlus aria-hidden="true" />
-                {messages.space.nav.invitations}
+              <Link to="/s/$slug/members" params={params} className={SIDEBAR_LINK} data-testid="nav-members">
+                <Users aria-hidden="true" />
+                {messages.space.nav.members}
               </Link>
             </li>
-          )}
-          {canEditSpaceSettings(role) && (
-            <li>
-              <Link to="/s/$slug/settings" params={params} className={NAV_LINK} data-testid="nav-settings">
-                <Settings aria-hidden="true" />
-                {messages.space.nav.settings}
-              </Link>
-            </li>
-          )}
-        </ul>
+            {canInvite(role, space.settings) && (
+              <li>
+                <Link to="/s/$slug/invitations" params={params} className={SIDEBAR_LINK} data-testid="nav-invitations">
+                  <MailPlus aria-hidden="true" />
+                  {messages.space.nav.invitations}
+                </Link>
+              </li>
+            )}
+            {canEditSpaceSettings(role) && (
+              <li>
+                <Link to="/s/$slug/settings" params={params} className={SIDEBAR_LINK} data-testid="nav-settings">
+                  <Settings aria-hidden="true" />
+                  {messages.space.nav.settings}
+                </Link>
+              </li>
+            )}
+          </ul>
+        </div>
       </nav>
     </aside>
   );

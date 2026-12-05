@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  conversationName,
+  conversationSections,
+  inactiveParticipants,
+  isChannel,
+  mergeConversation,
+  spaceUnread,
+  startConversation,
+  unreadBadge,
+  unreadTotal,
+  withConversation,
+  withMessageSeq,
+  withoutConversation,
+  withReadState,
+  withSpaceUnread,
+} from "../../src/lib/conversations.ts";
+
+const ADA = { id: "m-ada", name: "Ada", status: "active" };
+const BEN = { id: "m-ben", name: "Ben", status: "active" };
+const CY = { id: "m-cy", name: "Cy", status: "deactivated" };
+const GONE = { id: "m-weg", name: "", status: "removed" };
+
+function channel(id, name, overrides = {}) {
+  return {
+    id,
+    kind: "public",
+    name,
+    isMain: false,
+    participants: [],
+    lastSeq: 0,
+    membership: { lastReadSeq: 0, unreadCount: 0 },
+    ...overrides,
+  };
+}
+
+function direct(id, participants, overrides = {}) {
+  return channel(id, "", { kind: participants.length > 2 ? "group_dm" : "dm", participants, ...overrides });
+}
+
+function list(...items) {
+  return { items, nextCursor: null };
+}
+
+function nameOf(conversation) {
+  return conversationName(conversation, ADA.id, "de", "Gelöschter Nutzer");
+}
+
+test("Channels sind die öffentlichen und privaten Konversationen", () => {
+  assert.deepEqual(
+    ["public", "private", "dm", "group_dm"].map((kind) => isChannel({ kind })),
+    [true, true, false, false],
+  );
+});
+
+test("ein Channel heißt, wie er heißt; eine Direktnachricht nach den anderen", () => {
+  assert.equal(nameOf(channel("c1", "allgemein")), "allgemein");
+  assert.equal(nameOf(direct("d1", [ADA, BEN])), "Ben");
+  assert.equal(nameOf(direct("d2", [ADA, BEN, CY])), "Ben und Cy");
+  assert.equal(nameOf(direct("d3", [BEN, ADA, CY, GONE])), "Ben, Cy und Gelöschter Nutzer");
+  assert.equal(
+    conversationName(direct("d3", [ADA, BEN, CY, GONE]), ADA.id, "en", "Deleted user"),
+    "Ben, Cy, and Deleted user",
+  );
+  // Wer allein übrig ist, sieht sich selbst statt einer leeren Zeile.
+  assert.equal(nameOf(direct("d4", [ADA])), "Ada");
+});
+
+test("wer von den anderen nicht mehr aktiv ist, wird genannt", () => {
+  assert.deepEqual(inactiveParticipants(direct("d1", [ADA, BEN, CY, GONE]), ADA.id), [CY, GONE]);
+  assert.deepEqual(inactiveParticipants(direct("d1", [ADA, BEN]), ADA.id), []);
+});
+
+test("die Seitenleiste trennt Channels und Direktnachrichten und ordnet sie nach Namen", () => {
+  const sections = conversationSections(
+    [
+      channel("c3", "Zentrale"),
+      channel("c2", "kanal-10"),
+      direct("d1", [ADA, CY]),
+      channel("c1", "kanal-2"),
+      channel("c4", "ärger", { kind: "private" }),
+      direct("d2", [ADA, BEN]),
+    ],
+    nameOf,
+    "de",
+  );
+  // Ziffern zählen als Zahl, Groß- und Kleinschreibung nicht, Umlaute stehen bei ihrem Grundbuchstaben.
+  assert.deepEqual(
+    sections.channels.map((entry) => entry.name),
+    ["ärger", "kanal-2", "kanal-10", "Zentrale"],
+  );
+  assert.deepEqual(
+    sections.directs.map((entry) => entry.id),
+    ["d2", "d1"],
+  );
+});
+
+test("gleiche Namen behalten eine feste Reihenfolge", () => {
+  const items = [direct("d2", [ADA, BEN]), direct("d1", [ADA, { ...BEN, id: "m-ben-2" }])];
+  assert.deepEqual(
+    conversationSections(items, nameOf, "de").directs.map((entry) => entry.id),
+    ["d1", "d2"],
+  );
+});
+
+test("ein Space öffnet in der zuletzt geöffneten Konversation, sonst im Haupt-Channel", () => {
+  const items = [channel("c1", "allgemein", { isMain: true }), channel("c2", "technik")];
+  assert.equal(startConversation(items, "c2")?.id, "c2");
+  assert.equal(startConversation(items, null)?.id, "c1");
+  // Die gemerkte gibt es in der eigenen Liste nicht mehr.
+  assert.equal(startConversation(items, "weg")?.id, "c1");
+  assert.equal(startConversation([channel("c2", "technik")], null), null);
+  assert.equal(startConversation([], "c2"), null);
+});
+
+test("der Zähler eines Space ist die Summe seiner Konversationen und endet bei 99+", () => {
+  const items = [
+    channel("c1", "a", { membership: { lastReadSeq: 0, unreadCount: 3 } }),
+    channel("c2", "b", { membership: { lastReadSeq: 0, unreadCount: 4 } }),
+    channel("c3", "c", { membership: null }),
+  ];
+  assert.equal(unreadTotal(items), 7);
+  assert.equal(unreadTotal([]), 0);
+  assert.equal(unreadBadge(1), "1");
+  assert.equal(unreadBadge(99), "99");
+  assert.equal(unreadBadge(100), "99+");
+});
+
+function state(data, id = "c1") {
+  const entry = data.items.find((conversation) => conversation.id === id);
+  return [entry.lastSeq, entry.membership.lastReadSeq, entry.membership.unreadCount];
+}
+
+test("die Nachricht eines anderen zählt als ungelesen, die eigene setzt den Lesestand", () => {
+  const before = list(channel("c1", "a", { lastSeq: 4, membership: { lastReadSeq: 2, unreadCount: 2 } }));
+  assert.deepEqual(state(withMessageSeq(before, "c1", 5, false)), [5, 2, 3]);
+  assert.deepEqual(state(withMessageSeq(before, "c1", 5, true)), [5, 5, 0]);
+  assert.deepEqual(state(before), [4, 2, 2], "der alte Stand bleibt unberührt");
+});
+
+test("dieselbe Nachricht aus Antwort und Event zählt einmal, eine ältere gar nicht", () => {
+  const before = list(channel("c1", "a", { lastSeq: 4, membership: { lastReadSeq: 4, unreadCount: 0 } }));
+  const once = withMessageSeq(before, "c1", 5, false);
+  assert.deepEqual(state(withMessageSeq(once, "c1", 5, false)), [5, 4, 1]);
+  assert.deepEqual(state(withMessageSeq(once, "c1", 3, false)), [5, 4, 1]);
+  // Die eigene Nachricht, deren Event verspätet kommt, setzt den Lesestand nicht zurück.
+  assert.deepEqual(state(withMessageSeq(withReadState(once, "c1", 5), "c1", 4, true)), [5, 5, 0]);
+});
+
+test("eine Konversation, die nicht in der Liste steht, ändert sie nicht", () => {
+  const before = list(channel("c1", "a"));
+  assert.equal(withMessageSeq(before, "fremd", 1, false), before);
+  assert.equal(withReadState(before, "fremd", 1), before);
+  assert.equal(withoutConversation(before, "fremd"), before);
+  assert.equal(withMessageSeq(undefined, "c1", 1, false), undefined);
+  assert.equal(withReadState(undefined, "c1", 1), undefined);
+});
+
+test("der Lesestand geht vor und zurück, der Zähler folgt aus beiden Sequenznummern", () => {
+  const before = list(channel("c1", "a", { lastSeq: 9, membership: { lastReadSeq: 4, unreadCount: 5 } }));
+  assert.deepEqual(state(withReadState(before, "c1", 9)), [9, 9, 0]);
+  assert.deepEqual(state(withReadState(before, "c1", 2)), [9, 2, 7]);
+  // Ein Stand hinter dem Ende, das die Liste kennt, ergibt nie einen negativen Zähler.
+  assert.deepEqual(state(withReadState(before, "c1", 12)), [9, 12, 0]);
+});
+
+test("der neu geladene Stand behält, was die Liste aus Events schon weiß", () => {
+  const known = channel("c1", "alt", { lastSeq: 8, membership: { lastReadSeq: 8, unreadCount: 0 } });
+  // Geladen, bevor die eigene Nachricht 8 gespeichert war.
+  const loaded = channel("c1", "neu", { lastSeq: 7, membership: { lastReadSeq: 5, unreadCount: 2 } });
+  const merged = mergeConversation(known, loaded);
+  assert.equal(merged.name, "neu");
+  assert.deepEqual([merged.lastSeq, merged.membership.lastReadSeq, merged.membership.unreadCount], [8, 8, 0]);
+
+  // Der Server ist weiter als die Liste: Sein Stand gilt.
+  const fresh = channel("c1", "neu", { lastSeq: 12, membership: { lastReadSeq: 10, unreadCount: 2 } });
+  const adopted = mergeConversation(known, fresh);
+  assert.deepEqual([adopted.lastSeq, adopted.membership.lastReadSeq, adopted.membership.unreadCount], [12, 10, 2]);
+  assert.equal(mergeConversation(undefined, fresh), fresh);
+});
+
+test("eine Konversation kommt in die Liste, ersetzt ihren Eintrag oder verschwindet", () => {
+  const before = list(channel("c1", "a"));
+  assert.deepEqual(
+    withConversation(before, channel("c2", "b")).items.map((entry) => entry.id),
+    ["c1", "c2"],
+  );
+  assert.equal(withConversation(before, channel("c1", "umbenannt")).items[0].name, "umbenannt");
+  // Wer ihr nicht mehr angehört, führt sie nicht mehr in der eigenen Liste.
+  assert.deepEqual(withConversation(before, channel("c1", "a", { membership: null })).items, []);
+  assert.deepEqual(withoutConversation(before, "c1").items, []);
+  assert.equal(withConversation(undefined, channel("c1", "a")), undefined);
+});
+
+test("der Zähler eines Space lässt sich lesen und setzen; ein unbekannter Space kommt dazu", () => {
+  const counts = { spaces: [{ spaceId: "s1", unreadCount: 3 }] };
+  assert.equal(spaceUnread(counts, "s1"), 3);
+  assert.equal(spaceUnread(counts, "s2"), 0);
+  assert.equal(spaceUnread(undefined, "s1"), 0);
+  assert.deepEqual(withSpaceUnread(counts, "s1", 0).spaces, [{ spaceId: "s1", unreadCount: 0 }]);
+  assert.deepEqual(withSpaceUnread(counts, "s2", 5).spaces, [
+    { spaceId: "s1", unreadCount: 3 },
+    { spaceId: "s2", unreadCount: 5 },
+  ]);
+  assert.equal(withSpaceUnread(counts, "s1", 3), counts, "ohne Änderung bleibt es dasselbe Objekt");
+  assert.equal(withSpaceUnread(undefined, "s1", 3), undefined);
+});

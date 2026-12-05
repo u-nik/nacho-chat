@@ -2,17 +2,126 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseEvent } from "../../src/lib/realtime/events.ts";
 
+function message(overrides = {}) {
+  return {
+    id: "n1",
+    conversationId: "c1",
+    seq: 7,
+    clientId: "k1",
+    author: { id: "m1", name: "Ada", status: "active" },
+    body: "Hallo",
+    editedAt: null,
+    deletedAt: null,
+    createdAt: "2030-03-05T12:00:00Z",
+    permalink: "https://app.example/s/space/c/c1/m/n1",
+    ...overrides,
+  };
+}
+
+function parse(event) {
+  return parseEvent(JSON.stringify(event));
+}
+
 test("liest das hello-Event und lässt zusätzliche Felder fallen", () => {
   assert.deepEqual(parseEvent('{"type":"hello","build":"1.2.3","neu":true}'), { type: "hello", build: "1.2.3" });
 });
 
 test("unbekannte Typen werden ignoriert", () => {
-  assert.equal(parseEvent('{"type":"message.created","id":"x"}'), null);
+  assert.equal(parseEvent('{"type":"typing.started","spaceId":"s1","conversationId":"c1"}'), null);
+  assert.equal(parseEvent('{"spaceId":"s1"}'), null);
 });
 
 test("kaputte und binäre Frames werden ignoriert", () => {
   assert.equal(parseEvent("{"), null);
   assert.equal(parseEvent("null"), null);
+  assert.equal(parseEvent("[]"), null);
   assert.equal(parseEvent(new ArrayBuffer(4)), null);
   assert.equal(parseEvent('{"type":"hello"}'), null);
+});
+
+test("resync und memberships.changed tragen nur ihren Typ", () => {
+  assert.deepEqual(parse({ type: "resync", grund: "langsam" }), { type: "resync" });
+  assert.deepEqual(parse({ type: "memberships.changed" }), { type: "memberships.changed" });
+});
+
+test("eine neue oder geänderte Nachricht kommt vollständig und ohne zusätzliche Felder an", () => {
+  for (const type of ["message.created", "message.updated"]) {
+    const event = parse({
+      type,
+      spaceId: "s1",
+      conversationId: "c1",
+      message: { ...message(), reactions: [], author: { id: "m1", name: "Ada", status: "active", avatar: "x" } },
+      extra: 1,
+    });
+    assert.deepEqual(event, { type, spaceId: "s1", conversationId: "c1", message: message() });
+  }
+});
+
+test("eine gelöschte Nachricht kommt mit leerem Text und Zeitpunkt an, ein gelöschter Account ohne Namen", () => {
+  const deleted = message({
+    body: "",
+    deletedAt: "2030-03-05T12:05:00Z",
+    author: { id: "m1", name: "", status: "removed" },
+  });
+  const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: deleted });
+  assert.deepEqual(event?.message, deleted);
+});
+
+test("einer Nachricht darf kein benötigtes Feld fehlen", () => {
+  const broken = [
+    message({ id: "" }),
+    message({ seq: 0 }),
+    message({ seq: 1.5 }),
+    message({ seq: "7" }),
+    message({ clientId: undefined }),
+    message({ body: null }),
+    message({ editedAt: 5 }),
+    message({ deletedAt: undefined }),
+    message({ createdAt: null }),
+    message({ permalink: undefined }),
+    message({ author: null }),
+    message({ author: { id: "m1", name: "Ada", status: "unbekannt" } }),
+    message({ author: { id: "", name: "Ada", status: "active" } }),
+    message({ author: { id: "m1", status: "active" } }),
+    null,
+    "text",
+  ];
+  for (const entry of broken) {
+    assert.equal(parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: entry }), null);
+  }
+  assert.equal(parse({ type: "message.created", conversationId: "c1", message: message() }), null);
+  assert.equal(parse({ type: "message.created", spaceId: "s1", message: message() }), null);
+});
+
+test("eine Nachricht gehört in die Konversation, für die das Event sie meldet", () => {
+  const event = { type: "message.created", spaceId: "s1", conversationId: "c2", message: message() };
+  assert.equal(parse(event), null);
+});
+
+test("conversation.changed nennt Space und Konversation", () => {
+  assert.deepEqual(parse({ type: "conversation.changed", spaceId: "s1", conversationId: "c1", name: "neu" }), {
+    type: "conversation.changed",
+    spaceId: "s1",
+    conversationId: "c1",
+  });
+  assert.equal(parse({ type: "conversation.changed", spaceId: "s1" }), null);
+  assert.equal(parse({ type: "conversation.changed", conversationId: "c1" }), null);
+});
+
+test("read.updated trägt den Lesestand, auch den vor der ersten Nachricht", () => {
+  const event = { type: "read.updated", spaceId: "s1", conversationId: "c1", lastReadSeq: 0 };
+  assert.deepEqual(parse({ ...event, unreadCount: 3 }), event);
+  assert.deepEqual(parse({ ...event, lastReadSeq: 12 })?.lastReadSeq, 12);
+  assert.equal(parse({ ...event, lastReadSeq: -1 }), null);
+  assert.equal(parse({ ...event, lastReadSeq: "3" }), null);
+  assert.equal(parse({ type: "read.updated", spaceId: "s1", conversationId: "c1" }), null);
+});
+
+test("Events eines Space nennen ihn", () => {
+  for (const type of ["conversations.changed", "space.changed", "members.changed"]) {
+    assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });
+    assert.equal(parse({ type }), null);
+    assert.equal(parse({ type, spaceId: "" }), null);
+    assert.equal(parse({ type, spaceId: 5 }), null);
+  }
 });

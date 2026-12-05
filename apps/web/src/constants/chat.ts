@@ -1,0 +1,34 @@
+import { LIMITS } from "./limits.ts";
+
+// Eine Seite des Verlaufs: so viele Nachrichten, wie der Server ohne Angabe liefert.
+export const HISTORY_PAGE_SIZE = LIMITS.pageSizeDefault;
+
+// Aufeinanderfolgende Nachrichten derselben Person stehen unter einem Kopf, solange sie so dicht folgen.
+export const MESSAGE_GROUP_MS = 5 * 60 * 1000;
+
+// Der Zähler am Eingabefeld erscheint erst, wenn die Grenze in Sicht kommt.
+export const COMPOSER_COUNTER_FROM = 0.9;
+
+// Ab dem nächsten Wert zeigt ein Zähler nur noch „99+“.
+export const UNREAD_BADGE_MAX = 99;
+
+// So lange wartet der Lesestand, bevor er gemeldet wird: Wer nur durchblättert, löst keinen Aufruf je Nachricht aus.
+export const READ_STATE_DELAY_MS = 400;
+
+// So lange bleibt die Nachricht hervorgehoben, an der ein Permalink den Verlauf öffnet.
+export const MESSAGE_HIGHLIGHT_MS = 3000;
+
+// So dicht am unteren Ende gilt der Verlauf als „unten“ und folgt neuen Nachrichten.
+export const HISTORY_END_THRESHOLD_PX = 48;
+
+// So lange nach Rad, Finger, Rolltaste oder Griff zum Rollbalken gilt eine Bewegung des Verlaufs als die der Person.
+export const USER_SCROLL_WINDOW_MS = 500;
+
+// So viele Zeilen vor dem Rand des Geladenen beginnt das Nachladen, damit es beim Rollen selten sichtbar wird.
+export const HISTORY_LOAD_MARGIN_ROWS = 8;
+
+// Geschätzte Höhe einer Zeile des Verlaufs, bis sie gemessen ist.
+export const HISTORY_ROW_ESTIMATE_PX = 48;
+
+// So viel vom Text einer neuen Nachricht hören Screenreader.
+export const ANNOUNCEMENT_LENGTH = 160;

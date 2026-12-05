@@ -1,0 +1,206 @@
+import { randomUUID } from "node:crypto";
+import { expect, type Locator, type Page } from "@playwright/test";
+import type { SpaceSeed } from "./app.ts";
+
+const APP_ORIGIN = new URL(process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443").origin;
+
+/** Eine Konversation, wie die API sie liefert, soweit die Tests sie brauchen. */
+export interface Conversation {
+  id: string;
+  spaceId: string;
+  name: string;
+  etag: string;
+  isMain: boolean;
+}
+
+/** Eine Nachricht, wie die API sie liefert, soweit die Tests sie brauchen. */
+export interface Message {
+  id: string;
+  seq: number;
+  body: string;
+  permalink: string;
+}
+
+/** Der Lesestand der Person in einer Konversation, wie der Server ihn führt. */
+export interface ReadState {
+  lastReadSeq: number;
+  unreadCount: number;
+}
+
+interface SpaceEntry {
+  id: string;
+  slug: string;
+  membership: { memberId: string };
+}
+
+/**
+ * Ein Aufruf an die API in der Session der Seite. Er trägt, was der Server von einem schreibenden Aufruf aus dem
+ * Browser erwartet. Damit legen Tests an, was die Oberfläche (noch) nicht anlegt oder was zu tippen zu lange dauerte.
+ */
+async function call<T>(page: Page, method: string, path: string, data?: unknown, etag?: string): Promise<T> {
+  const response = await page.request.fetch(path, {
+    method,
+    headers: { Origin: APP_ORIGIN, "X-Nacho-Csrf": "1", ...(etag === undefined ? {} : { "If-Match": etag }) },
+    ...(data === undefined ? {} : { data }),
+  });
+  expect(response.ok(), `${method} ${path} antwortet mit ${response.status()}`).toBe(true);
+  return (response.status() === 204 ? undefined : await response.json()) as T;
+}
+
+async function spaceEntry(page: Page, space: SpaceSeed): Promise<SpaceEntry> {
+  const list = await call<{ items: SpaceEntry[] }>(page, "GET", "/api/v1/spaces?limit=100");
+  const entry = list.items.find((candidate) => candidate.slug === space.slug);
+  expect(entry, `${space.slug} steht in den Spaces der Person`).toBeDefined();
+  return entry as SpaceEntry;
+}
+
+/** Die Mitglieds-ID der Person der Seite in diesem Space. */
+export async function ownMemberId(page: Page, space: SpaceSeed): Promise<string> {
+  return (await spaceEntry(page, space)).membership.memberId;
+}
+
+/** Der Haupt-Channel des Space, dem alle angehören. */
+export async function mainChannel(page: Page, space: SpaceSeed): Promise<Conversation> {
+  const { id } = await spaceEntry(page, space);
+  const list = await call<{ items: Conversation[] }>(page, "GET", `/api/v1/spaces/${id}/conversations?limit=100`);
+  const main = list.items.find((conversation) => conversation.isMain);
+  expect(main, "der Space hat einen Haupt-Channel").toBeDefined();
+  return { ...(main as Conversation), spaceId: id };
+}
+
+/** Legt als Person der Seite einen Channel an; sie gehört ihm danach an. */
+export async function createChannel(
+  page: Page,
+  space: SpaceSeed,
+  name: string,
+  options: { private?: boolean; topic?: string; description?: string } = {},
+): Promise<Conversation> {
+  const { id } = await spaceEntry(page, space);
+  const channel = await call<Conversation>(page, "POST", `/api/v1/spaces/${id}/channels`, { name, ...options });
+  return { ...channel, spaceId: id };
+}
+
+/** Archiviert als Person der Seite einen Channel. */
+export async function archiveChannel(page: Page, channel: Conversation): Promise<void> {
+  const path = `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}`;
+  const current = await call<Conversation>(page, "GET", path);
+  await call(page, "PATCH", path, { archived: true }, current.etag);
+}
+
+/** Öffnet als Person der Seite die Direktnachricht mit diesen Mitgliedern. */
+export async function openDirect(page: Page, space: SpaceSeed, memberIds: string[]): Promise<Conversation> {
+  const { id } = await spaceEntry(page, space);
+  const direct = await call<Conversation>(page, "POST", `/api/v1/spaces/${id}/direct-conversations`, { memberIds });
+  return { ...direct, spaceId: id };
+}
+
+/** Tritt als Person der Seite einem öffentlichen Channel bei. */
+export async function joinChannel(page: Page, space: SpaceSeed, channel: Conversation): Promise<void> {
+  const memberId = await ownMemberId(page, space);
+  await call(page, "PUT", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
+}
+
+/** Der Lesestand der Person der Seite in dieser Konversation, frisch vom Server. */
+export async function readState(page: Page, conversation: Conversation): Promise<ReadState> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}`;
+  const current = await call<{ membership: ReadState | null }>(page, "GET", path);
+  expect(current.membership, "die Person gehört der Konversation an").not.toBeNull();
+  const { lastReadSeq, unreadCount } = current.membership as ReadState;
+  return { lastReadSeq, unreadCount };
+}
+
+/** Die jüngsten Nachrichten der Konversation, wie der Server sie führt, die älteste zuerst. */
+export async function storedMessages(page: Page, conversation: Conversation): Promise<Message[]> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages?limit=100`;
+  const list = await call<{ items: Message[] }>(page, "GET", path);
+  return [...list.items].sort((left, right) => left.seq - right.seq);
+}
+
+/** Sendet als Person der Seite Nachrichten über die API, eine nach der anderen; liefert sie in dieser Reihenfolge. */
+export async function postMessages(page: Page, conversation: Conversation, bodies: string[]): Promise<Message[]> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages`;
+  const messages: Message[] = [];
+  for (const body of bodies) {
+    messages.push(await call<Message>(page, "POST", path, { clientId: randomUUID(), body }));
+  }
+  return messages;
+}
+
+/** So viele durchnummerierte Texte, etwa für einen langen Verlauf. */
+export function numbered(count: number, prefix = "Nachricht"): string[] {
+  return Array.from({ length: count }, (_, index) => `${prefix} ${index + 1}`);
+}
+
+/** Der Eintrag einer Konversation in der Seitenleiste, gefunden über den Namen, unter dem sie dort steht. */
+export function conversationLink(page: Page, name: string): Locator {
+  return page.locator(`[data-testid="conversation-link"][data-name=${JSON.stringify(name)}]`);
+}
+
+/** Der Verlauf der offenen Konversation. */
+export function history(page: Page): Locator {
+  return page.getByTestId("message-history");
+}
+
+/**
+ * Wartet, bis die Konversation offen ist: Ihr Name steht im Kopf, der Verlauf an seiner Stelle, und die
+ * Echtzeit-Verbindung steht, sodass ankommt, was andere ab jetzt tun.
+ */
+export async function expectConversation(page: Page, name: string): Promise<void> {
+  await expect(page.getByTestId("conversation-name")).toHaveText(name);
+  await expect(history(page)).toHaveAttribute("data-ready", "true");
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+}
+
+/** Öffnet eine Konversation über die Seitenleiste. */
+export async function openConversation(page: Page, name: string): Promise<void> {
+  await conversationLink(page, name).click();
+  await expectConversation(page, name);
+  await expect(conversationLink(page, name)).toHaveAttribute("aria-current", "page");
+}
+
+/** Die bestätigte Nachricht an diesem Platz der Konversation. */
+export function messageAt(page: Page, seq: number): Locator {
+  return page.locator(`[data-testid="message"][data-seq="${seq}"]`);
+}
+
+/** Die Zeile des Verlaufs, in der dieses Element steht: eine Nachricht mit dem, was über ihr steht (Tag, Trenner „Neu“). */
+export function rowOf(page: Page, inner: Locator): Locator {
+  return history(page).getByRole("listitem").filter({ has: inner });
+}
+
+/** Der dargestellte Text der Nachricht an diesem Platz. */
+export function bodyAt(page: Page, seq: number): Locator {
+  return messageAt(page, seq).getByTestId("message-body");
+}
+
+/** Die Texte aller Nachrichten, die gerade im Dokument stehen, in ihrer Reihenfolge. */
+export function bodies(page: Page): Locator {
+  return page.getByTestId("message").getByTestId("message-body");
+}
+
+/**
+ * Tippt einen Text ins Eingabefeld und sendet ihn mit Enter. Liefert die Nachricht, sobald der Server sie bestätigt
+ * hat. Setzt voraus, dass die Seite den Verlauf bis zum Ende zeigt und gerade niemand sonst sendet.
+ */
+export async function sendMessage(page: Page, text: string): Promise<Locator> {
+  const before = Number(await history(page).getAttribute("data-last-seq"));
+  await page.getByTestId("composer-input").fill(text);
+  await page.getByTestId("composer-input").press("Enter");
+  await expect(page.getByTestId("composer-input")).toHaveValue("");
+  const message = messageAt(page, before + 1);
+  await expect(message).toHaveAttribute("data-own", "true");
+  await expect(page.getByTestId("outgoing-message")).toHaveCount(0);
+  return message;
+}
+
+/** Öffnet das Menü an einer Nachricht. */
+export async function openMessageMenu(page: Page, message: Locator): Promise<void> {
+  await message.hover();
+  await message.getByTestId("message-menu").click();
+  await expect(page.getByTestId("message-menu-content")).toBeVisible();
+}
+
+/** Der Zähler für Ungelesenes am Eintrag eines Space in der Space-Leiste. */
+export function railUnread(railItem: Locator): Locator {
+  return railItem.getByTestId("space-unread");
+}
