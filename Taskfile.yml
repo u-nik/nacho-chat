@@ -18,6 +18,8 @@ vars:
     helm --kubeconfig {{.KUBECONFIG_FILE}} --kube-context {{.CONTEXT}}
     --repository-config {{.LOCAL}}/helm/repositories.yaml --repository-cache {{.LOCAL}}/helm/cache
   ORIGIN: https://app.nacho.localhost:8443
+  # secrets.keycloakAdmin aus .infra/values.yaml
+  KEYCLOAK_ADMIN_SECRET: nacho-keycloak-admin
   OAPI_CODEGEN: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   SQLC: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
   GOLANGCI_LINT: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
@@ -216,7 +218,20 @@ tasks:
       NACHO_E2E_ORIGIN: "{{.ORIGIN}}"
       # Node kennt die lokale Zertifizierungsstelle nicht von selbst; der Browser nimmt sie aus dem System.
       NODE_EXTRA_CA_CERTS: "{{.LOCAL}}/certs/ca.pem"
+      # Der Test der Anmeldung über einen fremden Anbieter (tests/e2e/broker.spec.ts) richtet sich diesen über
+      # die Admin-API von Keycloak selbst ein. Den Zugang holt die Aufgabe aus dem Cluster, nicht aus einer Datei.
+      NACHO_E2E_KEYCLOAK_ADMIN_USERNAME:
+        sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.username}' | base64 --decode"
+      NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD:
+        sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.password}' | base64 --decode"
     cmds:
+      # Ohne den Zugang überspränge Playwright die Tests in broker.spec.ts, und der Lauf bliebe grün.
+      - cmd: |
+          if [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; then
+            echo "Das Secret {{.KEYCLOAK_ADMIN_SECRET}} im Namespace {{.NAMESPACE}} liefert keinen Zugang zur Admin-API von Keycloak." >&2
+            exit 1
+          fi
+        silent: true
       - npx playwright install chromium
       - npx playwright test {{.CLI_ARGS}}
 
