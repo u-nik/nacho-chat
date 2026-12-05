@@ -2338,7 +2338,7 @@ components:
           maxLength: 10000
     Command:
       type: object
-      required: [name, usage, description]
+      required: [name, usage, description, mentions]
       properties:
         name:
           type: string
@@ -2349,6 +2349,12 @@ components:
         description:
           type: string
           description: Was der Command tut, in der Sprache des Accounts.
+        mentions:
+          type: boolean
+          description: |
+            Ob die Argumente Mitglieder, Channels oder den Text einer Nachricht nennen. Dann sendet der
+            Client wie bei einer Nachricht Kennungen statt der Namen, die er zeigt. Sonst (etwa `/topic`)
+            geht der Text hinaus, wie er dasteht: Er wird so gespeichert.
     CommandList:
       type: object
       required: [items]
@@ -2756,6 +2762,12 @@ components:
         type:
           type: string
           enum: [activity]
+        idleSeconds:
+          type: integer
+          minimum: 0
+          description: |
+            Vor wie vielen Sekunden zuletzt etwas bedient wurde; fehlt es, gilt: gerade eben. Der Client
+            nennt es beim Verbinden, damit die zehn Minuten nach einer neuen Verbindung nicht von vorn zählen.
     FocusSignal:
       type: object
       description: |

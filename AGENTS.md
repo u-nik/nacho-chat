@@ -102,7 +102,9 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   Rechte erst danach. Dasselbe gilt für alles, was ändert, wer einer Konversation angehört oder was für ein
   Channel sie ist. Sperren immer in der Reihenfolge Account, Space, Konversation, dann Mitglied, Einladung oder
   Nachricht. Senden, Bearbeiten und Löschen einer Nachricht sperren nur die Konversation, damit ein belebter
-  Channel den Space nicht aufhält. Wer mehrere Konversationen braucht, sperrt sie in der Reihenfolge ihrer ID und
+  Channel den Space nicht aufhält. Eine Reaction sperrt nur ihre Nachricht und liest Mitgliedschaft und Archiv
+  ohne Sperre: Sie kann ein gleichzeitiges Archivieren oder Entfernen um einen Augenblick überleben, mehr nicht.
+  Wer mehrere Konversationen braucht, sperrt sie in der Reihenfolge ihrer ID und
   alle, bevor er ein Mitglied sperrt. Ein Mitglied wird mit `for no key update` gesperrt: Wer gerade schreibt,
   verweist auf seine Zeile und darf darauf nicht warten. Ein Job, der über alle Spaces aufräumt, sperrt keinen Space: Er übergeht
   Zeilen, die jemand hält (`for update skip locked`), und prüft seine Bedingung an der gesperrten Zeile.
@@ -112,7 +114,9 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   folgen lässt, nie umgekehrt.
 - Ein Slash-Command ist ein zweiter Weg zu einer Aktion, die es schon gibt: `internal/commands` ruft dafür den
   Einstieg des Fachpakets, dem die Aktion gehört, und fasst die Datenbank nicht selbst an. Ein Command prüft
-  nichts, was die Route dazu nicht auch prüft, und umgeht nichts davon.
+  nichts, was die Route dazu nicht auch prüft, und umgeht nichts davon. Eine Ausnahme: Was einen Channel ändert
+  (`/topic`, `/rename`, `/archive`), liest dessen Version selbst und gibt sie als `If-Match` weiter. Ein Command
+  sagt, was gelten soll, nicht, was sich an einem gesehenen Stand ändert; das letzte Wort gewinnt.
 - Jede mandantenbezogene Tabelle trägt `space_id` als Teil ihrer Schlüssel und Fremdschlüssel.
 - Events werden erst nach dem Commit veröffentlicht: Die Transaktion sammelt sie (`Scope.Emit`), `internal/tenant`
   gibt sie danach an NATS, und nur dieses Paket hält den Publisher. Folgeaktionen sind Jobs, die in derselben
@@ -124,7 +128,9 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   Browser über die Verbindung meldet (`…Signal` in der API-Beschreibung), ändert keine Daten, wird nie mit
   einem Fehler beantwortet und gilt nur, soweit die Verbindung es nach dem letzten Abgleich mit der Datenbank
   darf: Tippen und Zuhören nur in Konversationen, die sie hört, Status nur von Mitgliedern eigener Spaces. Ein
-  neues Signal braucht eine Grenze für Größe und Häufigkeit.
+  neues Signal braucht eine Grenze für Größe und Häufigkeit; löst es Arbeit außerhalb des Pods aus (Abfragen im
+  Speicher, ein Signal an andere), eine eigene, engere als die der Verbindung. Ein Fehler des Speichers hält nur
+  auf, was den Speicher braucht, und ein abgebrochener Aufruf ist kein Fehler des Speichers.
 - Ein Event trägt keine Daten, nur den Hinweis, was der Client neu lädt; die Daten kommen über REST mit dessen
   Rechteprüfung. Ausgenommen sind eine Nachricht und der eigene Lesestand: Beide gehen nur an Subjects, deren
   Hörer sie ohnehin lesen dürfen. Ausgenommen ist auch das Flüchtige, zu dem es nichts zu laden gibt (`typing`,

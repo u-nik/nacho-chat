@@ -77,9 +77,11 @@ func (s *Service) followReply(ctx context.Context, scope *tenant.Scope, root, re
 	return s.follow(ctx, scope, root.ID, root.ConversationID, others, reply.Seq-1)
 }
 
-// followMentioned makes whoever an edited answer mentions follow its thread, from that answer on.
-func (s *Service) followMentioned(ctx context.Context, scope *tenant.Scope, reply dbgen.Message, named mentioned) error {
-	added, err := s.followAsMembers(ctx, scope, *reply.ThreadRootID, reply.ConversationID, named.members, reply.Seq-1)
+// followMentioned makes whoever an edited answer mentions and did not mention before follow its thread,
+// from that answer on. Whom it mentioned already has decided since whether to follow.
+func (s *Service) followMentioned(ctx context.Context, scope *tenant.Scope, reply dbgen.Message, named, before mentioned) error {
+	fresh := slices.DeleteFunc(slices.Clone(named.members), func(id uuid.UUID) bool { return slices.Contains(before.members, id) })
+	added, err := s.followAsMembers(ctx, scope, *reply.ThreadRootID, reply.ConversationID, fresh, reply.Seq-1)
 	if err != nil {
 		return err
 	}
@@ -165,12 +167,14 @@ func subscription(ctx context.Context, scope *tenant.Scope, rootID uuid.UUID) (*
 
 // inThread runs fn for a thread of a conversation the acting member belongs to, and shows them the thread
 // as it is afterwards. fn gets their read state there, nil if they do not follow it, and reports whether
-// it changed what the thread is to them: their other devices hear of that.
+// it changed what the thread is to them: their other devices hear of that. check is readable, or writable
+// for an fn that adds a row which refers to the conversation.
 func (s *Service) inThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID,
+	check func(context.Context, *tenant.Scope, uuid.UUID) (dbgen.Conversation, error),
 	fn func(scope *tenant.Scope, root dbgen.Message, readSeq *int64) (changed bool, err error)) (openapi.Thread, error) {
 	var result openapi.Thread
 	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if _, err := readable(ctx, scope, conversationID); err != nil {
+		if _, err := check(ctx, scope, conversationID); err != nil {
 			return err
 		}
 		root, err := rootOf(ctx, scope, conversationID, messageID)
@@ -203,14 +207,17 @@ func (s *Service) inThread(ctx context.Context, accountID, spaceID, conversation
 
 // GetThread returns the thread of a message as the acting member sees it.
 func (s *Service) GetThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) (openapi.Thread, error) {
-	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, func(*tenant.Scope, dbgen.Message, *int64) (bool, error) {
+	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, readable, func(*tenant.Scope, dbgen.Message, *int64) (bool, error) {
 		return false, nil
 	})
 }
 
 // FollowThread makes the acting member follow a thread. What was answered until now counts as read.
+// The new row refers to the message and to the conversation, and PostgreSQL locks both for it, the message
+// first. The conversation is locked before that, as everywhere (AGENTS.md): otherwise an answer written
+// at the same moment, which holds the conversation and waits for the message, would wait for ever.
 func (s *Service) FollowThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) (openapi.Thread, error) {
-	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
+	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, writable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
 		rows, err := scope.Queries.FollowThread(ctx, dbgen.FollowThreadParams{
 			SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, ConversationID: conversationID, LastReadSeq: root.LastReplySeq,
 		})
@@ -223,7 +230,7 @@ func (s *Service) FollowThread(ctx context.Context, accountID, spaceID, conversa
 
 // UnfollowThread ends following a thread. Writing in it or being mentioned there starts it again.
 func (s *Service) UnfollowThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) error {
-	_, err := s.inThread(ctx, accountID, spaceID, conversationID, messageID, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
+	_, err := s.inThread(ctx, accountID, spaceID, conversationID, messageID, readable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
 		rows, err := scope.Queries.UnfollowThread(ctx, dbgen.UnfollowThreadParams{SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID})
 		if err != nil {
 			return false, fmt.Errorf("unfollow thread: %w", err)
@@ -239,7 +246,7 @@ func (s *Service) SetThreadReadState(ctx context.Context, accountID, spaceID, co
 	if body.LastReadSeq < 0 {
 		return openapi.Thread{}, invalidField("lastReadSeq", apierror.FieldInvalid)
 	}
-	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, func(scope *tenant.Scope, root dbgen.Message, readSeq *int64) (bool, error) {
+	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, readable, func(scope *tenant.Scope, root dbgen.Message, readSeq *int64) (bool, error) {
 		if body.LastReadSeq > root.LastReplySeq {
 			return false, invalidField("lastReadSeq", apierror.FieldInvalid)
 		}

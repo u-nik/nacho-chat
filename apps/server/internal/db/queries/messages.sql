@@ -253,11 +253,15 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: ListThreadFollowers :many
-select member_id
-from thread_subscriptions
-where space_id = @space_id
-  and root_id = @root_id
-order by member_id;
+-- Wer dem Thread folgt und seiner Konversation noch angehört: Wer sie verlassen hat, behält die Zeile,
+-- hört aber nichts mehr von dem, was dort geschieht.
+select ts.member_id
+from thread_subscriptions ts
+join conversation_members cm
+  on cm.space_id = ts.space_id and cm.conversation_id = ts.conversation_id and cm.member_id = ts.member_id
+where ts.space_id = @space_id
+  and ts.root_id = @root_id
+order by ts.member_id;
 
 -- name: ListThreadsOfMember :many
 -- Die Threads, denen das Mitglied folgt, die jüngste Antwort zuerst; nur aus Konversationen, denen es

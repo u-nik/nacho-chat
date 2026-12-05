@@ -197,9 +197,6 @@ func (s *Service) GetConversation(ctx context.Context, accountID, spaceID, conve
 	return result, err
 }
 
-// addMember puts a member into a conversation, with everything said so far as read. It reports whether
-// they were added; somebody who belongs to it already stays as they are. The caller holds the lock of the
-// space, and conversation is what it has read under that lock.
 // ChannelByName returns the channel of that name as the acting member sees it. A private channel is there
 // only for its members; whoever is not one gets the answer for a name nobody has.
 func (s *Service) ChannelByName(ctx context.Context, accountID, spaceID uuid.UUID, name string) (openapi.Conversation, error) {
@@ -225,6 +222,9 @@ func (s *Service) ChannelByName(ctx context.Context, accountID, spaceID uuid.UUI
 	return result, err
 }
 
+// addMember puts a member into a conversation, with everything said so far as read. It reports whether
+// they were added; somebody who belongs to it already stays as they are. The caller holds the lock of the
+// space, and conversation is what it has read under that lock.
 func addMember(ctx context.Context, queries *dbgen.Queries, conversation *dbgen.Conversation, memberID uuid.UUID) (bool, error) {
 	added, err := queries.AddConversationMember(ctx, dbgen.AddConversationMemberParams{
 		SpaceID:        conversation.SpaceID,

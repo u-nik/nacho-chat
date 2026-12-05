@@ -114,14 +114,18 @@ func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, publi
 		Name: "nacho_realtime_subjects",
 		Help: "Subjects on NATS this pod listens to for its connections.",
 	}, func() float64 { return float64(hub.size()) })
-	reg.MustRegister(gauge, slow, subjects)
+	presenceFailures := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "nacho_presence_store_failures_total",
+		Help: "Times this pod left the store of presence alone after it failed.",
+	})
+	reg.MustRegister(gauge, slow, subjects, presenceFailures)
 	base, stop := context.WithCancel(context.Background())
 	return &Server{
 		sessions:      sessions,
 		audience:      audience,
 		bus:           bus,
 		hub:           hub,
-		presence:      newPresence(store, bus),
+		presence:      newPresence(store, bus, presenceFailures),
 		public:        public,
 		gauge:         gauge,
 		slow:          slow,
@@ -328,7 +332,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	listener := newClient(identity.AccountID)
 	defer s.hub.forget(listener)
 	defer s.presence.detach(listener)
-	typing := newBucket(typingBurst, typingRate)
+	limits := signalLimits{typing: newBucket(typingBurst, typingRate), watch: newBucket(watchBurst, watchRate)}
 	if _, err := s.regroup(ctx, listener); err != nil {
 		slog.WarnContext(ctx, "connection cannot listen", "error", err)
 		_ = conn.Close(websocket.StatusTryAgainLater, "try again")
@@ -468,7 +472,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 			tooSlow()
 			return
 		case said := <-signals:
-			s.heed(ctx, listener, typing, said)
+			s.heed(ctx, listener, limits, said)
 		case <-retry.C:
 			// The session may be what the database did not answer about.
 			if sessionOver() {

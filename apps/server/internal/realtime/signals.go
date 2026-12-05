@@ -33,6 +33,11 @@ const (
 	// in the long run; the rest is dropped. A browser sends one every few seconds.
 	typingBurst = 5
 	typingRate  = 1
+	// A list of members to watch costs the store one question per member the pod knows nothing recent of.
+	// watchBurst lists are taken at once and watchRate a second in the long run; the rest is dropped. A
+	// browser sends one a minute and one when other members come into view, at most one a second.
+	watchBurst = 5
+	watchRate  = 1
 )
 
 // CloseTooManySignals tells a client that it sent more than a browser of ours ever does.
@@ -53,6 +58,7 @@ type signal struct {
 	ThreadRootID   *uuid.UUID  `json:"threadRootId"`
 	Stopped        bool        `json:"stopped"`
 	MemberIDs      []uuid.UUID `json:"memberIds"`
+	IdleSeconds    int64       `json:"idleSeconds"`
 }
 
 // bucket allows something burst times at once and rate times a second in the long run.
@@ -104,19 +110,27 @@ func read(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, 
 	}
 }
 
+// signalLimits bounds, per connection, the signals that cost more than a note in memory.
+type signalLimits struct {
+	typing *bucket
+	watch  *bucket
+}
+
 // heed does what a signal asks for.
-func (s *Server) heed(ctx context.Context, c *client, typing *bucket, said signal) {
+func (s *Server) heed(ctx context.Context, c *client, limits signalLimits, said signal) {
 	switch said.Type {
 	case signalActivity:
-		s.presence.active(c)
+		s.presence.active(c, time.Duration(said.IdleSeconds)*time.Second)
 	case signalFocus:
 		s.focus(ctx, c, said)
 	case signalTyping:
-		if typing.take(time.Now()) {
+		if limits.typing.take(time.Now()) {
 			s.typing(ctx, c, said)
 		}
 	case signalPresenceWatch:
-		s.presence.watch(ctx, c, said.SpaceID, said.MemberIDs)
+		if limits.watch.take(time.Now()) {
+			s.presence.watch(ctx, c, said.SpaceID, said.MemberIDs)
+		}
 	}
 }
 

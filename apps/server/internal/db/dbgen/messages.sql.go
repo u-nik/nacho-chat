@@ -804,11 +804,13 @@ func (q *Queries) ListRepliesBefore(ctx context.Context, arg ListRepliesBeforePa
 }
 
 const listThreadFollowers = `-- name: ListThreadFollowers :many
-select member_id
-from thread_subscriptions
-where space_id = $1
-  and root_id = $2
-order by member_id
+select ts.member_id
+from thread_subscriptions ts
+join conversation_members cm
+  on cm.space_id = ts.space_id and cm.conversation_id = ts.conversation_id and cm.member_id = ts.member_id
+where ts.space_id = $1
+  and ts.root_id = $2
+order by ts.member_id
 `
 
 type ListThreadFollowersParams struct {
@@ -816,6 +818,8 @@ type ListThreadFollowersParams struct {
 	RootID  uuid.UUID
 }
 
+// Wer dem Thread folgt und seiner Konversation noch angehört: Wer sie verlassen hat, behält die Zeile,
+// hört aber nichts mehr von dem, was dort geschieht.
 func (q *Queries) ListThreadFollowers(ctx context.Context, arg ListThreadFollowersParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listThreadFollowers, arg.SpaceID, arg.RootID)
 	if err != nil {

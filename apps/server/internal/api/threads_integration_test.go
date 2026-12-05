@@ -296,6 +296,92 @@ func TestWhoWritesInAThreadOrIsMentionedThereFollowsIt(t *testing.T) {
 	if got := a.thread(t, cy, acme, team.Id, root.Id); !got.Following || got.LastReadSeq != 2 || got.UnreadCount != 1 {
 		t.Errorf("after being mentioned by an edit, the thread is %+v", got)
 	}
+	// An edit that keeps a mention is no new one: whoever stopped following since stays out.
+	if got := a.call(t, cy, http.MethodDelete, subscription, nil); got.status != http.StatusNoContent {
+		t.Fatalf("unfollow: status %d", got.status)
+	}
+	again := a.call(t, ada, http.MethodPatch, messagePath(acme, team.Id, third.Id), object{"body": "friday it is! " + mention(cyMember.Id)})
+	if again.status != http.StatusOK {
+		t.Fatalf("edit again: status %d, body %q", again.status, again.body)
+	}
+	if got := a.thread(t, cy, acme, team.Id, root.Id); got.Following {
+		t.Errorf("an edit that kept the mention made cy follow again: %+v", got)
+	}
+}
+
+// The routes below a message find it in its own conversation only: with the address of another
+// conversation one belongs to, a message of a private channel is not there.
+func TestThreadsAndReactionsOfAMessageAreOnlyUnderItsConversation(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	secret := a.channel(t, ada, acme, "secret", object{"private": true})
+	hidden := a.say(t, ada, acme, secret.Id, "between us")
+	a.reply(t, ada, acme, secret.Id, hidden.Id, "really")
+	if got := a.call(t, ada, http.MethodPut, reactionPath(acme, secret.Id, hidden.Id, "🤫"), nil); got.status != http.StatusOK {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+
+	elsewhere := messagePath(acme, general.Id, hidden.Id)
+	for name, request := range map[string]struct {
+		method, path string
+		body         object
+	}{
+		"the answers":        {http.MethodGet, elsewhere + "/replies", nil},
+		"an answer":          {http.MethodPost, elsewhere + "/replies", object{"clientId": uuid.NewString(), "body": "me too"}},
+		"the thread":         {http.MethodGet, elsewhere + "/thread", nil},
+		"following":          {http.MethodPut, elsewhere + "/thread/subscription", nil},
+		"unfollowing":        {http.MethodDelete, elsewhere + "/thread/subscription", nil},
+		"reading":            {http.MethodPut, elsewhere + "/thread/read-state", object{"lastReadSeq": 1}},
+		"who reacted":        {http.MethodGet, elsewhere + "/reactions", nil},
+		"reacting":           {http.MethodPut, reactionPath(acme, general.Id, hidden.Id, "👀"), nil},
+		"taking a reaction":  {http.MethodDelete, reactionPath(acme, general.Id, hidden.Id, "🤫"), nil},
+		"the message itself": {http.MethodGet, elsewhere, nil},
+	} {
+		if got := a.call(t, bob, request.method, request.path, request.body); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s of a message under another conversation: status %d, body %.200q", name, got.status, got.body)
+		}
+	}
+	// Nothing of it took effect.
+	shown := a.thread(t, ada, acme, secret.Id, hidden.Id).Root
+	if shown.Thread == nil || shown.Thread.ReplyCount != 1 || !slices.Equal(summary(shown.Reactions), []string{"🤫 1 mine"}) {
+		t.Errorf("after the refused calls the message shows %+v with the reactions %v", shown.Thread, summary(shown.Reactions))
+	}
+}
+
+// Whoever left the conversation of a thread they follow hears nothing of what is answered there: the
+// event would tell them when somebody writes in a channel that is none of theirs any more.
+func TestAThreadTellsNothingToWhoLeftItsConversation(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	team := a.channel(t, ada, acme, "team", object{"private": true})
+	a.joinChannel(t, ada, acme, team.Id, bobMember.Id)
+	root := a.say(t, ada, acme, team.Id, "plans?")
+	a.reply(t, bob, acme, team.Id, root.Id, "none")
+	if got := a.thread(t, bob, acme, team.Id, root.Id); !got.Following {
+		t.Fatalf("bob does not follow the thread he wrote in: %+v", got)
+	}
+	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, team.Id, "/members/", bobMember.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove bob: status %d, body %q", got.status, got.body)
+	}
+
+	l := a.startRealtime(t)
+	adaTab, bobTab := l.open(t, ada), l.open(t, bob)
+	a.reply(t, ada, acme, team.Id, root.Id, "then let us make some")
+	adaTab.hears(t, "message.created", "message.updated", "threads.changed")
+	l.quiet(t, adaTab, bobTab)
+
+	// Back in the channel the thread is his again, and he hears of it.
+	a.joinChannel(t, ada, acme, team.Id, bobMember.Id)
+	bobTab.hears(t, "conversations.changed")
+	a.reply(t, ada, acme, team.Id, root.Id, "welcome back")
+	if got := bobTab.hears(t, "message.created", "message.updated", "threads.changed")[2]; got.MessageID != root.Id {
+		t.Errorf("back in the channel bob heard of the thread as %+v", got)
+	}
 }
 
 func TestTheThreadsSomebodyFollowsAreListedByTheirLatestAnswer(t *testing.T) {
@@ -678,6 +764,18 @@ func TestMembersAreFoundByAPartOfTheirName(t *testing.T) {
 	}
 	if got := search("RÖB"); !slices.Equal(got, []string{"Röbert"}) {
 		t.Errorf("search by the name in the space = %v", got)
+	}
+	// Every letter is folded, whatever the database sorts by: a small umlaut finds a capital one.
+	if got := a.call(t, ada, http.MethodPatch, spacePath(acme, "/members/", acme.Membership.MemberId.String()), object{"displayName": "Özlem"}); got.status != http.StatusOK {
+		t.Fatalf("rename: status %d, body %q", got.status, got.body)
+	}
+	for _, query := range []string{"öz", "ÖZ", "özlem", "ÖZLEM", "zLE"} {
+		if got := search(query); !slices.Equal(got, []string{"Özlem"}) {
+			t.Errorf("members with %q in their name = %v, want Özlem", query, got)
+		}
+	}
+	if got := a.call(t, ada, http.MethodPatch, spacePath(acme, "/members/", acme.Membership.MemberId.String()), object{"displayName": ""}); got.status != http.StatusOK {
+		t.Fatalf("rename back: status %d, body %q", got.status, got.body)
 	}
 	if got := search("bob"); len(got) != 0 {
 		t.Errorf("search by the name of the account finds %v", got)

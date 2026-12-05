@@ -96,11 +96,11 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	}
 	search := ""
 	if query != nil {
-		// Checked before the case is folded: folding turns bytes that are no text into a character that is.
 		if !utf8.ValidString(*query) || strings.ContainsRune(*query, 0) || utf8.RuneCountInString(*query) > validate.MaxNameLength {
 			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "query", Code: apierror.FieldInvalid}})
 		}
-		search = strings.ToLower(strings.TrimSpace(*query))
+		// The case is folded where the names are: two ways of folding would not agree on every letter.
+		search = strings.TrimSpace(*query)
 	}
 	var position memberCursor
 	if err := page.Decode(cursor, &position); err != nil {

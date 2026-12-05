@@ -52,6 +52,16 @@ func TestCommandsAreListedInTheLanguageOfWhoAsks(t *testing.T) {
 	if !slices.Equal(listed, want) {
 		t.Errorf("commands = %v, want %v", listed, want)
 	}
+	// A client puts ids in place of names only where the command reads them: a topic is stored as typed.
+	var mentions []string
+	for _, command := range english.Items {
+		if command.Mentions {
+			mentions = append(mentions, command.Name)
+		}
+	}
+	if want := []string{"me", "shrug", "dm", "join", "invite", "remove"}; !slices.Equal(mentions, want) {
+		t.Errorf("commands whose arguments carry ids = %v, want %v", mentions, want)
+	}
 
 	// The browser decides until the account has chosen a language of its own.
 	german := map[string]string{"Accept-Language": "de-DE,de;q=0.9,en;q=0.5"}
@@ -91,18 +101,35 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 			t.Errorf("%s: status %d, body %q", later, got.status, got.body)
 		}
 	}
+	// One more than a direct conversation holds next to oneself.
+	var tooMany string
+	for range 8 {
+		tooMany += mention(uuid.New()) + " "
+	}
 	for text, want := range map[string]string{
-		"/":                                  "text: invalid",
-		"hello":                              "text: invalid",
-		"/me":                                "text: required",
-		"/join":                              "text: required",
-		"/rename":                            "text: required",
-		"/rename No!":                        "text: invalid",
-		"/invite":                            "text: required",
-		"/invite Bob":                        "text: invalid",
-		"/invite @Bob":                       "text: invalid",
-		"/dm":                                "text: required",
-		"/dm Bob hello":                      "text: invalid",
+		"/":             "text: invalid",
+		"hello":         "text: invalid",
+		"/me":           "text: required",
+		"/join":         "text: required",
+		"/rename":       "text: required",
+		"/rename No!":   "text: invalid",
+		"/invite":       "text: required",
+		"/invite Bob":   "text: invalid",
+		"/invite @Bob":  "text: invalid",
+		"/dm":           "text: required",
+		"/dm Bob hello": "text: invalid",
+		// What the action behind a command refuses about its members is wrong with the text as well.
+		"/dm " + mention(acme.Membership.MemberId):                   "text: invalid",
+		"/dm " + mention(uuid.New()):                                 "text: invalid",
+		"/dm " + tooMany:                                             "text: too_long",
+		"/invite " + mention(uuid.New()) + " " + mention(uuid.New()): "text: invalid",
+		// A command that takes nothing does not pass over what follows it.
+		"/leave later":                       "text: invalid",
+		"/archive not yet":                   "text: invalid",
+		"/away for an hour":                  "text: invalid",
+		"/active again":                      "text: invalid",
+		"/who is here":                       "text: invalid",
+		"/help me":                           "text: invalid",
 		"/topic " + strings.Repeat("x", 251): "text: too_long",
 		"/me " + strings.Repeat("x", 10001):  "text: too_long",
 	} {
@@ -259,11 +286,18 @@ func TestCommandsOnChannelsGoByTheRightsOfTheirRoutes(t *testing.T) {
 		t.Errorf("rename to a taken name: status %d, body %q", got.status, got.body)
 	}
 
-	// Members: added and removed by who may, one or several at once.
+	// Members: added and removed by who may, one with each command.
 	if got := a.run(t, bob, acme, secret.Id, "/invite "+mention(cyMember.Id)); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("inviting into a channel one cannot see: status %d, body %q", got.status, got.body)
 	}
-	a.ran(t, ada, acme, secret.Id, "/invite "+mention(bobMember.Id)+" "+mention(cyMember.Id))
+	if got := a.run(t, ada, acme, secret.Id, "/invite "+mention(bobMember.Id)+" "+mention(cyMember.Id)); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("inviting two at once: status %d, body %q", got.status, got.body)
+	}
+	if got := a.conversation(t, ada, acme, secret.Id); got.MemberCount != 1 {
+		t.Errorf("the private channel has %d members after a refused command, want none added", got.MemberCount)
+	}
+	a.ran(t, ada, acme, secret.Id, "/invite "+mention(bobMember.Id))
+	a.ran(t, ada, acme, secret.Id, "/invite "+mention(cyMember.Id))
 	if got := a.conversation(t, ada, acme, secret.Id); got.MemberCount != 3 {
 		t.Errorf("the private channel has %d members after inviting two", got.MemberCount)
 	}

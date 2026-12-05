@@ -163,6 +163,10 @@ type fakeStore struct {
 	puts     int
 	// beforePut runs once before the next write, outside the lock: another pod that is faster.
 	beforePut func()
+	// beforeGet runs once before the next read, outside the lock: something that happens while it is underway.
+	beforeGet func()
+	// conflicts is how many of the next writes lose against another pod.
+	conflicts int
 }
 
 type storedEntry struct {
@@ -174,10 +178,21 @@ func newFakeStore() *fakeStore {
 	return &fakeStore{entries: map[string]storedEntry{}}
 }
 
-func (f *fakeStore) Get(_ context.Context, key string) ([]byte, uint64, error) {
+// Get answers like NATS: a caller that gave up gets the error of its context.
+func (f *fakeStore) Get(ctx context.Context, key string) ([]byte, uint64, error) {
+	f.mu.Lock()
+	hook := f.beforeGet
+	f.beforeGet = nil
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.gets++
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	if f.fail != nil {
 		return nil, 0, f.fail
 	}
@@ -202,6 +217,10 @@ func (f *fakeStore) Put(_ context.Context, key string, value []byte, revision ui
 	if f.fail != nil {
 		return 0, f.fail
 	}
+	if f.conflicts > 0 {
+		f.conflicts--
+		return 0, events.ErrConflict
+	}
 	if f.entries[key].revision != revision {
 		return 0, events.ErrConflict
 	}
@@ -215,6 +234,18 @@ func (f *fakeStore) expire(key string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.entries, key)
+}
+
+func (f *fakeStore) beforeNextGet(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.beforeGet = hook
+}
+
+func (f *fakeStore) conflicting(times int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.conflicts = times
 }
 
 func (f *fakeStore) failing(err error) {
