@@ -6,9 +6,11 @@ import {
   confirmAlert,
   conversationUrl,
   createSpace,
+  expectInSpace,
   holdResponses,
   muteEvents,
   openView,
+  railItem,
   signUp,
 } from "./support/app.ts";
 import {
@@ -50,6 +52,8 @@ const SPREAD_TIMEOUT = { timeout: 15_000 };
 // Die Mitgliedschaft einer Person in einer Konversation und die Mitglieder eines Space.
 const CHANNEL_MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/members\/[^/]+$/;
 const SPACE_MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
+// Das Ungelesene des Accounts je Space.
+const UNREAD_PATH = "/api/v1/account/unread";
 
 /** Die Namen der Channels unter „Channels durchstöbern“, in ihrer Reihenfolge dort. */
 async function shownChannels(page: Page): Promise<(string | null)[]> {
@@ -757,6 +761,32 @@ test("einen Channel verlassen; mit dem letzten Mitglied verschwindet ein private
   await expect(conversationLink(page, closed.name)).toHaveCount(0);
   await expect(page.getByTestId("toast-conversation-gone")).toHaveCount(0);
   expect(await conversationExists(page, closed)).toBe(false);
+});
+
+test("wer aus dem zuletzt geöffneten Channel genommen wird, während die Seite einen anderen Space zeigt, kommt beim Zurückwechseln im Haupt-Channel an", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
+  await addToChannel(page, closed, bensId);
+  await openConversation(bensPage, closed.name);
+  // Ben wechselt in einen anderen Space, ohne neu zu laden: Vom ersten kennt die Seite noch die Liste mit dem Channel.
+  const elsewhere = await createSpace(bensPage);
+  await expectInSpace(bensPage, elsewhere);
+
+  // Anna nimmt ihn heraus. Seine Seite hört davon und fragt als Erstes nach den Zählern.
+  const heard = bensPage.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
+  await removeFromChannel(page, closed, bensId);
+  await heard;
+
+  // Zurück im Space wählt die Seite nicht aus der Liste von vorhin: Den Channel gibt es für ihn nicht mehr.
+  await railItem(bensPage, space.slug).click();
+  await expectInSpace(bensPage, space);
+  await expectConversation(bensPage, main.name);
+  await expect(conversationLink(bensPage, closed.name)).toHaveCount(0);
+  await expect(bensPage.getByTestId("toast-conversation-gone")).toHaveCount(0);
 });
 
 test("„Channels durchstöbern“ bietet auch das Verlassen an; solange ein Beitritt läuft, führt „Öffnen“ nirgends hin", async ({
