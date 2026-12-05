@@ -102,6 +102,8 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           <EmojiPicker
             label={texts.emoji}
             size="iconLg"
+            // Was unterwegs ist, ändert sich nicht mehr: Das Feld ist dann gesperrt, die Auswahl auch.
+            disabled={command.running}
             onPick={composer.insertEmoji}
             // Das Emoji steht im Feld: Dort geht es weiter, nicht an der Schaltfläche.
             onClosed={(event) => {
