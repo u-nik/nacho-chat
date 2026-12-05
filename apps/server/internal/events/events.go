@@ -100,10 +100,29 @@ type Event struct {
 const (
 	eventPrefix       = "evt."
 	accountPrefix     = "acct."
+	typingPrefix      = "typ."
+	presencePrefix    = "pres."
 	conversationInfix = ".conv."
 	memberInfix       = ".member."
 	spaceSuffix       = ".space"
 )
+
+// Audience is what the connections of an account listen to, and who the account is in each of its spaces.
+// realtime asks for it when a browser connects and whenever the account is told that its spaces or
+// conversations have changed.
+type Audience struct {
+	Subjects []string
+	Members  []Member
+}
+
+// Member is an account in one of its spaces, as far as realtime tells others about it: the name next to
+// "is typing", and whether the member has set themselves away.
+type Member struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+	Name    string
+	Away    bool
+}
 
 // ToConversation reaches the members of a conversation: messages and what changes about it.
 func ToConversation(spaceID, conversationID uuid.UUID) string {
@@ -124,6 +143,26 @@ func ToSpace(spaceID uuid.UUID) string {
 // ToAccount reaches an account whatever space its tabs show: the spaces it belongs to have changed.
 func ToAccount(accountID uuid.UUID) string {
 	return accountPrefix + accountID.String()
+}
+
+// ToTyping carries the signs that somebody is typing in a conversation. Only pods with a browser that has
+// the conversation in front listen to it; nothing here is ever stored (docs/spezifikation.md 5.8).
+func ToTyping(spaceID, conversationID uuid.UUID) string {
+	return typingPrefix + spaceID.String() + conversationInfix + conversationID.String()
+}
+
+// ToPresence carries the changes of status of the members of a space, between the pods of realtime.
+func ToPresence(spaceID uuid.UUID) string {
+	return presencePrefix + spaceID.String()
+}
+
+// SpaceOfPresence returns the space a subject of the form ToPresence speaks about.
+func SpaceOfPresence(subject string) (uuid.UUID, bool) {
+	if !strings.HasPrefix(subject, presencePrefix) {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(subject[len(presencePrefix):])
+	return id, err == nil
 }
 
 // Publisher hands events to NATS. Only internal/tenant holds one: it publishes what a transaction has
@@ -190,6 +229,11 @@ func IsSpace(subject string) bool {
 // which only ever carry what is said there.
 func IsConversation(subject string) bool {
 	return strings.HasPrefix(subject, eventPrefix) && strings.Contains(subject, conversationInfix)
+}
+
+// IsTyping reports whether subject carries the signs of typing in a conversation (ToTyping).
+func IsTyping(subject string) bool {
+	return strings.HasPrefix(subject, typingPrefix)
 }
 
 const (
@@ -348,6 +392,13 @@ func (l *Listener) Listen(subject string, handle func(subject string, payload []
 			slog.Debug("unsubscribe from nats", "subject", subject, "error", err)
 		}
 	}, nil
+}
+
+// Publish hands NATS something fleeting that belongs to no change in the database: a sign of typing, a
+// change of status. What a transaction changes goes through the Publisher of internal/tenant instead,
+// after the commit. Nothing waits for the message and nothing repeats it.
+func (l *Listener) Publish(subject string, payload []byte) error {
+	return l.conn.Publish(subject, payload)
 }
 
 // Sync returns once NATS knows of everything Listen was called for, so that whatever is published from

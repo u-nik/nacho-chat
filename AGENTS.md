@@ -117,9 +117,18 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
 - Events werden erst nach dem Commit veröffentlicht: Die Transaktion sammelt sie (`Scope.Emit`), `internal/tenant`
   gibt sie danach an NATS, und nur dieses Paket hält den Publisher. Folgeaktionen sind Jobs, die in derselben
   Transaktion wie die Änderung eingetragen werden.
+- Flüchtiges gehört zu keiner Transaktion und geht einen eigenen Weg: Tipp-Signale und den Status der Mitglieder
+  (Presence) veröffentlicht `internal/realtime` selbst über `events.Listener.Publish`, auf Subjects, die sonst
+  niemand beschreibt (`typ.`, `pres.`). Es wird nirgends gespeichert außer im Schlüssel-Wert-Speicher von NATS,
+  der im Arbeitsspeicher liegt und nach einer Minute vergisst; in die Datenbank schreibt `realtime` nie. Was ein
+  Browser über die Verbindung meldet (`…Signal` in der API-Beschreibung), ändert keine Daten, wird nie mit
+  einem Fehler beantwortet und gilt nur, soweit die Verbindung es nach dem letzten Abgleich mit der Datenbank
+  darf: Tippen und Zuhören nur in Konversationen, die sie hört, Status nur von Mitgliedern eigener Spaces. Ein
+  neues Signal braucht eine Grenze für Größe und Häufigkeit.
 - Ein Event trägt keine Daten, nur den Hinweis, was der Client neu lädt; die Daten kommen über REST mit dessen
   Rechteprüfung. Ausgenommen sind eine Nachricht und der eigene Lesestand: Beide gehen nur an Subjects, deren
-  Hörer sie ohnehin lesen dürfen. Was an einen ganzen Space geht, lässt jeden seiner Browser nachladen: Dorthin
+  Hörer sie ohnehin lesen dürfen. Ausgenommen ist auch das Flüchtige, zu dem es nichts zu laden gibt (`typing`,
+  `presence`): Es nennt nur Mitglied, Namen und Status. Was an einen ganzen Space geht, lässt jeden seiner Browser nachladen: Dorthin
   gehört nur, was den ganzen Space betrifft, nicht was sich in einer Konversation bewegt. Subjects baut nur
   `internal/events`. Was Verbindungen an andere Subjects
   hängt (`conversations.changed`, `memberships.changed`), ist das letzte Event einer Änderung, wenn jemand

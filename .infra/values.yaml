@@ -172,12 +172,28 @@ nats:
   config:
     cluster:
       enabled: true
+      # 1, 3 oder 5: Auf so vielen Knoten liegt auch, wer online ist.
       replicas: 3
+    # JetStream nur im Arbeitsspeicher und nur für den Status der Mitglieder (Presence, Spezifikation 5.8):
+    # ein Schlüssel-Wert-Speicher, dessen Einträge nach einer Minute verfallen. Startet ein Knoten neu,
+    # holt er den Stand von den anderen; starten alle neu, ist der Speicher leer und füllt sich binnen
+    # Sekunden wieder. Nachrichten und Events liegen nie hier.
+    jetstream:
+      enabled: true
+      fileStore:
+        enabled: false
+        pvc:
+          enabled: false
+      memoryStore:
+        enabled: true
+        maxSize: 256Mi
   natsBox:
     enabled: false
-# Nur bei nats.enabled=false: Adresse eines NATS außerhalb des Charts, etwa nats://nats.example:4222.
+# Nur bei nats.enabled=false: Adresse eines NATS außerhalb des Charts, etwa nats://nats.example:4222, und
+# die Zahl seiner Knoten (1, 3 oder 5). Es braucht JetStream mit Speicher im Arbeitsspeicher.
 externalNats:
   url: ""
+  replicas: 1
 
 # Lokales Postfach für E-Mails; nie in Produktion.
 mailpit:

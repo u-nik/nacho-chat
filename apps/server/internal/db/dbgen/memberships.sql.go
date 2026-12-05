@@ -220,6 +220,51 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 	return items, nil
 }
 
+const listOwnMemberships = `-- name: ListOwnMemberships :many
+select m.space_id, m.id, m.away, coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+from memberships m
+join spaces s on s.id = m.space_id and s.deleted_at is null
+join accounts a on a.id = m.account_id
+where m.account_id = nacho_account()
+  and m.status = 'active'
+order by m.space_id
+limit $1
+`
+
+type ListOwnMembershipsRow struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+	Away    bool
+	Name    string
+}
+
+// Wer der Account der Transaktion in seinen Spaces ist: aktive Mitgliedschaften in Spaces, die es noch gibt.
+// realtime liest daraus den Namen neben „tippt“ und ob sich das Mitglied abwesend gemeldet hat (5.8).
+func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]ListOwnMembershipsRow, error) {
+	rows, err := q.db.Query(ctx, listOwnMemberships, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnMembershipsRow
+	for rows.Next() {
+		var i ListOwnMembershipsRow
+		if err := rows.Scan(
+			&i.SpaceID,
+			&i.ID,
+			&i.Away,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnerAccounts = `-- name: ListOwnerAccounts :many
 select a.id, a.email, a.name, a.locale
 from memberships m

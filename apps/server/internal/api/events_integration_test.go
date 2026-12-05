@@ -38,13 +38,16 @@ type live struct {
 
 func (a *app) startRealtime(t *testing.T) *live {
 	t.Helper()
-	bus := events.NewListener(testenv.NATS(t))
+	conn := testenv.NATS(t)
+	bus := events.NewListener(conn)
 	t.Cleanup(bus.Close)
 	audience := chat.NewAudience(tenant.New(a.database.Pool, nil))
-	server := realtime.NewServer(auth.NewStore(a.database.Pool), audience, bus, a.public, prometheus.NewRegistry())
+	store := events.NewPresenceStore(conn, 1)
+	server := realtime.NewServer(auth.NewStore(a.database.Pool), audience, bus, store, a.public, prometheus.NewRegistry())
 	bus.OnGap(server.Resync)
 	// The tests wait for single events.
 	server.SetSpread(0, 0)
+	server.SetPresenceTiming(50*time.Millisecond, 200*time.Millisecond, 20*time.Millisecond)
 	stop, err := server.Start()
 	if err != nil {
 		t.Fatalf("start realtime: %v", err)
@@ -72,6 +75,11 @@ type event struct {
 	MessageID uuid.UUID               `json:"messageId"`
 	Reaction  *openapi.ReactionChange `json:"reaction"`
 	Marker    int                     `json:"marker"`
+	// Member, ThreadRootID and Stopped belong to typing, Members to presence.
+	Member       *openapi.TypingMember    `json:"member"`
+	ThreadRootID *uuid.UUID               `json:"threadRootId"`
+	Stopped      bool                     `json:"stopped"`
+	Members      []openapi.MemberPresence `json:"members"`
 }
 
 // tab is one browser tab of a person with its connection.

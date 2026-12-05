@@ -15,7 +15,9 @@ info:
     `Origin`.
 
     Die Schemas mit dem Suffix `Event` beschreiben die Nachrichten, die `realtime` über die
-    WebSocket-Verbindung unter `/ws` sendet. Die Verbindung authentifiziert sich über das Session-Cookie.
+    WebSocket-Verbindung unter `/ws` sendet, die mit dem Suffix `Signal`, was der Client dort sendet: nur
+    Flüchtiges, alles andere schreibt er über diese API. Die Verbindung authentifiziert sich über das
+    Session-Cookie.
     `realtime` schließt sie mit dem Code 4401, sobald die Session endet, und mit 1001, wenn der Pod
     beendet wird; nur im zweiten Fall verbindet sich der Client neu.
 
@@ -54,6 +56,7 @@ x-limits:
   messageLength: 10000
   mentionsPerMessage: 50
   reactionsPerMessage: 20
+  presenceWatchMembers: 200
 security:
   - session: []
 tags:
@@ -2659,10 +2662,155 @@ components:
     MembershipsChangedEvent:
       type: object
       description: |
-        Der Account ist in anderen Spaces Mitglied als bisher, oder seine Rolle in einem hat sich geändert;
-        der Client lädt seine Spaces neu. Geht nur an diesen Account.
+        Der Account ist in anderen Spaces Mitglied als bisher, seine Rolle in einem hat sich geändert, oder
+        er hat sich dort abwesend gemeldet; der Client lädt seine Spaces neu. Geht nur an diesen Account.
       required: [type]
       properties:
         type:
           type: string
           enum: [memberships.changed]
+    TypingEvent:
+      type: object
+      description: |
+        Jemand tippt in einer Konversation oder einem Thread. Der Client zeigt das fünf Sekunden lang oder
+        bis eine Nachricht der Person eintrifft; `stopped` nimmt die Anzeige sofort weg. Flüchtig: Es gibt
+        dazu nichts zu laden, deshalb trägt das Event den Namen selbst. Geht an Mitglieder der
+        Konversation, deren Verbindung sie als im Vordergrund gemeldet hat (`FocusSignal`), auch an die
+        tippende Person selbst.
+      required: [type, spaceId, conversationId, threadRootId, member, stopped]
+      properties:
+        type:
+          type: string
+          enum: [typing]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Die Ausgangsnachricht, wenn im Eingabefeld eines Threads getippt wird.
+        member:
+          $ref: "#/components/schemas/TypingMember"
+        stopped:
+          type: boolean
+    TypingMember:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Der Name im Space, wie ihn die Verbindung der tippenden Person zuletzt gelesen hat.
+    PresenceStatus:
+      type: string
+      description: |
+        `online`: verbunden und in den letzten zehn Minuten aktiv. `away`: verbunden, aber seit zehn Minuten
+        ohne Aktivität oder von Hand abwesend. `offline`: nicht verbunden.
+      enum: [online, away, offline]
+    MemberPresence:
+      type: object
+      required: [memberId, status]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/PresenceStatus"
+    PresenceEvent:
+      type: object
+      description: |
+        Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es alle
+        gemeldeten Mitglieder, danach bei jedem Wechsel das eine, das ihn vollzogen hat. Flüchtig: Es gibt
+        dazu nichts zu laden. Geht nur an Verbindungen, die diese Mitglieder gemeldet haben und dem Space
+        angehören.
+      required: [type, spaceId, members]
+      properties:
+        type:
+          type: string
+          enum: [presence]
+        spaceId:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/MemberPresence"
+    ActivitySignal:
+      type: object
+      description: |
+        Die Schemas mit dem Suffix `Signal` beschreiben, was der Client über die WebSocket-Verbindung
+        sendet: nur Flüchtiges. Was der Server nicht versteht, übergeht er; wer mehr sendet, als ein Mensch
+        auslösen kann, wird getrennt (Code 1008).
+
+        `activity`: Jemand ist am Browser. Der Client sendet es beim Verbinden, wenn in den letzten zehn
+        Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
+        Zehn Minuten ohne gilt die Verbindung als abwesend.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [activity]
+    FocusSignal:
+      type: object
+      description: |
+        Welche Konversation die Verbindung im Vordergrund hat; ohne `conversationId` keine. Nur für sie
+        bekommt die Verbindung `TypingEvent`.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [focus]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+    TypingSignal:
+      type: object
+      description: |
+        Die Person tippt in einer Konversation, der sie angehört. Der Client sendet es höchstens alle drei
+        Sekunden, solange getippt wird, und mit `stopped`, wenn das Eingabefeld geleert wird.
+      required: [type, spaceId, conversationId]
+      properties:
+        type:
+          type: string
+          enum: [typing]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+        stopped:
+          type: boolean
+    PresenceWatchSignal:
+      type: object
+      description: |
+        Die Mitglieder eines Space, deren Status die Verbindung gerade zeigt. Jede Meldung ersetzt die
+        vorige, auch die für einen anderen Space, und wird mit einem `PresenceEvent` für alle beantwortet.
+        Der Client wiederholt sie einmal je Minute: So fällt auf, wessen Status verfallen ist. Mehr als
+        `presenceWatchMembers` Mitglieder nimmt der Server nicht an.
+      required: [type, spaceId, memberIds]
+      properties:
+        type:
+          type: string
+          enum: [presence.watch]
+        spaceId:
+          type: string
+          format: uuid
+        memberIds:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            format: uuid

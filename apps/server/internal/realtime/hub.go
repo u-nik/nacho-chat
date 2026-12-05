@@ -35,6 +35,13 @@ type client struct {
 	slowOnce sync.Once
 	// subjects is what the connection listens to; only the hub touches it, under its lock.
 	subjects map[string]struct{}
+	// typing is the subject with the signs of typing the connection listens to, for the conversation its
+	// browser has in front, and typingOf the subject of that conversation; both empty for none. They are
+	// among subjects, and like them only the hub touches them.
+	typing, typingOf string
+	// members is who the account is in each of its spaces, as the database last said. Only the loop of
+	// the connection touches it.
+	members map[uuid.UUID]events.Member
 }
 
 func newClient(accountID uuid.UUID) *client {
@@ -84,7 +91,7 @@ func (c *client) hand(event outgoing) {
 // regroups reports whether an event changes what its receivers listen to. Conversations never carry one,
 // so what is said in them is handed on unread.
 func regroups(subject string, payload []byte) bool {
-	if events.IsConversation(subject) {
+	if events.IsConversation(subject) || events.IsTyping(subject) {
 		return false
 	}
 	var head struct {
@@ -128,12 +135,14 @@ func (h *hub) deliver(subject string, payload []byte) {
 // browser for a moment, and in that moment the connection may have been taken off the subject: what is
 // said where somebody has just left is not for them any more.
 func (h *hub) follows(c *client, event outgoing) bool {
-	if event.subject == "" {
-		return true
-	}
+	return event.subject == "" || h.listens(c, event.subject)
+}
+
+// listens reports whether c listens to subject.
+func (h *hub) listens(c *client, subject string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	_, listening := c.subjects[event.subject]
+	_, listening := c.subjects[subject]
 	return listening
 }
 
@@ -150,7 +159,8 @@ func (h *hub) resync(payload []byte) {
 
 // listen makes c listen to exactly subjects: it joins the ones that are new and leaves the ones that are
 // gone. A subject the pod cannot listen to is left out; the next call tries again. joined reports that c
-// listens to something it did not before.
+// listens to something it did not before. The signs of typing c listens to stay for as long as their
+// conversation is among subjects.
 func (h *hub) listen(c *client, subjects []string) (joined bool, err error) {
 	wanted := make(map[string]struct{}, len(subjects))
 	for _, subject := range subjects {
@@ -159,8 +169,11 @@ func (h *hub) listen(c *client, subjects []string) (joined bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.clients[c] = struct{}{}
+	if _, keep := wanted[c.typingOf]; !keep {
+		c.typing, c.typingOf = "", ""
+	}
 	for subject := range c.subjects {
-		if _, keep := wanted[subject]; !keep {
+		if _, keep := wanted[subject]; !keep && subject != c.typing {
 			h.leave(c, subject)
 		}
 	}
@@ -168,21 +181,55 @@ func (h *hub) listen(c *client, subjects []string) (joined bool, err error) {
 		if _, joined := c.subjects[subject]; joined {
 			continue
 		}
-		listening := h.topics[subject]
-		if listening == nil {
-			stop, listenErr := h.bus.Listen(subject, h.deliver)
-			if listenErr != nil {
-				err = listenErr
-				continue
-			}
-			listening = &topic{stop: stop, clients: map[*client]struct{}{}}
-			h.topics[subject] = listening
+		if listenErr := h.join(c, subject); listenErr != nil {
+			err = listenErr
+			continue
 		}
-		listening.clients[c] = struct{}{}
-		c.subjects[subject] = struct{}{}
 		joined = true
 	}
 	return joined, err
+}
+
+// join puts c on one subject; the pod starts listening to it for the first. The caller holds the lock.
+func (h *hub) join(c *client, subject string) error {
+	listening := h.topics[subject]
+	if listening == nil {
+		stop, err := h.bus.Listen(subject, h.deliver)
+		if err != nil {
+			return err
+		}
+		listening = &topic{stop: stop, clients: map[*client]struct{}{}}
+		h.topics[subject] = listening
+	}
+	listening.clients[c] = struct{}{}
+	c.subjects[subject] = struct{}{}
+	return nil
+}
+
+// focus makes c listen to the signs of typing on the subject typing and on no other. They belong to the
+// conversation with the subject of: a connection that does not listen to that one hears no typing either.
+// Both empty end it. Nothing waits for NATS here: a sign of typing that is missed is not missed for long.
+func (h *hub) focus(c *client, typing, of string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, member := c.subjects[of]; !member {
+		typing, of = "", ""
+	}
+	if c.typing == typing {
+		return nil
+	}
+	if c.typing != "" {
+		h.leave(c, c.typing)
+	}
+	c.typing, c.typingOf = "", ""
+	if typing == "" {
+		return nil
+	}
+	if err := h.join(c, typing); err != nil {
+		return err
+	}
+	c.typing, c.typingOf = typing, of
+	return nil
 }
 
 // leave takes c off one subject; the pod stops listening when nobody is left. The caller holds the lock.

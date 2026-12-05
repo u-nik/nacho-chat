@@ -18,6 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -77,26 +78,36 @@ func (f *fakeSessions) end(sessionID uuid.UUID) {
 	f.ended[sessionID] = true
 }
 
-// fakeAudience says what each account listens to.
+// fakeAudience says what each account listens to and who it is in its spaces.
 type fakeAudience struct {
 	mu       sync.Mutex
 	subjects map[uuid.UUID][]string
+	members  map[uuid.UUID][]events.Member
 	fail     error
 }
 
-func (f *fakeAudience) Subjects(_ context.Context, accountID uuid.UUID) ([]string, error) {
+func (f *fakeAudience) Of(_ context.Context, accountID uuid.UUID) (events.Audience, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail != nil {
-		return nil, f.fail
+		return events.Audience{}, f.fail
 	}
-	return append([]string(nil), f.subjects[accountID]...), nil
+	return events.Audience{
+		Subjects: append([]string(nil), f.subjects[accountID]...),
+		Members:  append([]events.Member(nil), f.members[accountID]...),
+	}, nil
 }
 
 func (f *fakeAudience) set(accountID uuid.UUID, subjects ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.subjects[accountID] = subjects
+}
+
+func (f *fakeAudience) setMembers(accountID uuid.UUID, members ...events.Member) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.members[accountID] = members
 }
 
 // fakeBus stands in for NATS: whoever listens to a subject gets what is published on it.
@@ -110,6 +121,122 @@ type fakeBus struct {
 	// synced counts how often the pod waited for the bus to know what it listens to.
 	synced   int
 	syncFail error
+	// said is what the pod published itself, in its order.
+	said []said
+	// peers are the buses of other pods: what this one says, they hear as well.
+	peers []*fakeBus
+}
+
+// said is one message a pod handed to the bus.
+type said struct {
+	subject string
+	payload string
+}
+
+// Publish hands on what a pod says, to itself as well: NATS does the same.
+func (b *fakeBus) Publish(subject string, payload []byte) error {
+	b.mu.Lock()
+	b.said = append(b.said, said{subject, string(payload)})
+	peers := b.peers
+	b.mu.Unlock()
+	b.publish(subject, string(payload))
+	for _, peer := range peers {
+		peer.publish(subject, string(payload))
+	}
+	return nil
+}
+
+func (b *fakeBus) published() []said {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]said(nil), b.said...)
+}
+
+// fakeStore stands in for the key-value store of NATS: an entry is written only at the revision it was
+// read at, and revisions only ever grow.
+type fakeStore struct {
+	mu       sync.Mutex
+	entries  map[string]storedEntry
+	sequence uint64
+	fail     error
+	gets     int
+	puts     int
+	// beforePut runs once before the next write, outside the lock: another pod that is faster.
+	beforePut func()
+}
+
+type storedEntry struct {
+	value    []byte
+	revision uint64
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{entries: map[string]storedEntry{}}
+}
+
+func (f *fakeStore) Get(_ context.Context, key string) ([]byte, uint64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gets++
+	if f.fail != nil {
+		return nil, 0, f.fail
+	}
+	entry, ok := f.entries[key]
+	if !ok {
+		return nil, 0, events.ErrNoEntry
+	}
+	return entry.value, entry.revision, nil
+}
+
+func (f *fakeStore) Put(_ context.Context, key string, value []byte, revision uint64) (uint64, error) {
+	f.mu.Lock()
+	hook := f.beforePut
+	f.beforePut = nil
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.puts++
+	if f.fail != nil {
+		return 0, f.fail
+	}
+	if f.entries[key].revision != revision {
+		return 0, events.ErrConflict
+	}
+	f.sequence++
+	f.entries[key] = storedEntry{value: append([]byte(nil), value...), revision: f.sequence}
+	return f.sequence, nil
+}
+
+// expire takes an entry away, as the store does with one nobody has written for a minute.
+func (f *fakeStore) expire(key string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.entries, key)
+}
+
+func (f *fakeStore) failing(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail = err
+}
+
+func (f *fakeStore) counts() (gets, puts int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.gets, f.puts
+}
+
+func (f *fakeStore) parts(key string) parts {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return decodeParts(f.entries[key].value)
+}
+
+func newFakeBus() *fakeBus {
+	return &fakeBus{handlers: map[string]func(string, []byte){}, listened: map[string]int{}, failing: map[string]bool{}}
 }
 
 func (b *fakeBus) Listen(subject string, handle func(subject string, payload []byte)) (func(), error) {
@@ -160,6 +287,7 @@ type harness struct {
 	sessions *fakeSessions
 	audience *fakeAudience
 	bus      *fakeBus
+	store    *fakeStore
 	identity auth.Identity
 	url      string
 }
@@ -172,9 +300,10 @@ func newHarness(t *testing.T, configure func(*Server)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	audience := &fakeAudience{subjects: map[uuid.UUID][]string{}}
-	bus := &fakeBus{handlers: map[string]func(string, []byte){}, listened: map[string]int{}, failing: map[string]bool{}}
-	server := NewServer(sessions, audience, bus, urls.New(base), prometheus.NewRegistry())
+	audience := &fakeAudience{subjects: map[uuid.UUID][]string{}, members: map[uuid.UUID][]events.Member{}}
+	bus := newFakeBus()
+	store := newFakeStore()
+	server := NewServer(sessions, audience, bus, store, urls.New(base), prometheus.NewRegistry())
 	// The tests wait for single events; what the spread is for has tests of its own.
 	server.SetSpread(0, 0)
 	if configure != nil {
@@ -188,7 +317,7 @@ func newHarness(t *testing.T, configure func(*Server)) *harness {
 		server.Shutdown(ctx)
 	})
 	return &harness{
-		server: server, sessions: sessions, audience: audience, bus: bus, identity: identity,
+		server: server, sessions: sessions, audience: audience, bus: bus, store: store, identity: identity,
 		url: "ws" + strings.TrimPrefix(listener.URL, "http"),
 	}
 }

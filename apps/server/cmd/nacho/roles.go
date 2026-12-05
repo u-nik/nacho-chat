@@ -157,7 +157,9 @@ func runRealtime(ctx context.Context) error {
 	audience := chat.NewAudience(tenant.New(pool, nil))
 	listener := events.NewListener(nats)
 	defer listener.Close()
-	connections := realtime.NewServer(auth.NewStore(pool), audience, listener, urls.New(cfg.PublicURL), registry)
+	// Who is online lies in NATS, in memory alone: every pod writes there whom it serves.
+	presence := events.NewPresenceStore(nats, cfg.NATSReplicas)
+	connections := realtime.NewServer(auth.NewStore(pool), audience, listener, presence, urls.New(cfg.PublicURL), registry)
 	// After a break in the connection to NATS nobody knows what was missed: the browsers load again.
 	listener.OnGap(connections.Resync)
 	if _, err := connections.Start(); err != nil {

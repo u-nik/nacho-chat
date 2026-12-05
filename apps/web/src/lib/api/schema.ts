@@ -1616,12 +1616,117 @@ export interface components {
             spaceId: string;
         };
         /**
-         * @description Der Account ist in anderen Spaces Mitglied als bisher, oder seine Rolle in einem hat sich geändert;
-         *     der Client lädt seine Spaces neu. Geht nur an diesen Account.
+         * @description Der Account ist in anderen Spaces Mitglied als bisher, seine Rolle in einem hat sich geändert, oder
+         *     er hat sich dort abwesend gemeldet; der Client lädt seine Spaces neu. Geht nur an diesen Account.
          */
         MembershipsChangedEvent: {
             /** @enum {string} */
             type: "memberships.changed";
+        };
+        /**
+         * @description Jemand tippt in einer Konversation oder einem Thread. Der Client zeigt das fünf Sekunden lang oder
+         *     bis eine Nachricht der Person eintrifft; `stopped` nimmt die Anzeige sofort weg. Flüchtig: Es gibt
+         *     dazu nichts zu laden, deshalb trägt das Event den Namen selbst. Geht an Mitglieder der
+         *     Konversation, deren Verbindung sie als im Vordergrund gemeldet hat (`FocusSignal`), auch an die
+         *     tippende Person selbst.
+         */
+        TypingEvent: {
+            /** @enum {string} */
+            type: "typing";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: uuid
+             * @description Die Ausgangsnachricht, wenn im Eingabefeld eines Threads getippt wird.
+             */
+            threadRootId: string | null;
+            member: components["schemas"]["TypingMember"];
+            stopped: boolean;
+        };
+        TypingMember: {
+            /** Format: uuid */
+            id: string;
+            /** @description Der Name im Space, wie ihn die Verbindung der tippenden Person zuletzt gelesen hat. */
+            name: string;
+        };
+        /**
+         * @description `online`: verbunden und in den letzten zehn Minuten aktiv. `away`: verbunden, aber seit zehn Minuten
+         *     ohne Aktivität oder von Hand abwesend. `offline`: nicht verbunden.
+         * @enum {string}
+         */
+        PresenceStatus: "online" | "away" | "offline";
+        MemberPresence: {
+            /** Format: uuid */
+            memberId: string;
+            status: components["schemas"]["PresenceStatus"];
+        };
+        /**
+         * @description Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es alle
+         *     gemeldeten Mitglieder, danach bei jedem Wechsel das eine, das ihn vollzogen hat. Flüchtig: Es gibt
+         *     dazu nichts zu laden. Geht nur an Verbindungen, die diese Mitglieder gemeldet haben und dem Space
+         *     angehören.
+         */
+        PresenceEvent: {
+            /** @enum {string} */
+            type: "presence";
+            /** Format: uuid */
+            spaceId: string;
+            members: components["schemas"]["MemberPresence"][];
+        };
+        /**
+         * @description Die Schemas mit dem Suffix `Signal` beschreiben, was der Client über die WebSocket-Verbindung
+         *     sendet: nur Flüchtiges. Was der Server nicht versteht, übergeht er; wer mehr sendet, als ein Mensch
+         *     auslösen kann, wird getrennt (Code 1008).
+         *
+         *     `activity`: Jemand ist am Browser. Der Client sendet es beim Verbinden, wenn in den letzten zehn
+         *     Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
+         *     Zehn Minuten ohne gilt die Verbindung als abwesend.
+         */
+        ActivitySignal: {
+            /** @enum {string} */
+            type: "activity";
+        };
+        /**
+         * @description Welche Konversation die Verbindung im Vordergrund hat; ohne `conversationId` keine. Nur für sie
+         *     bekommt die Verbindung `TypingEvent`.
+         */
+        FocusSignal: {
+            /** @enum {string} */
+            type: "focus";
+            /** Format: uuid */
+            spaceId?: string;
+            /** Format: uuid */
+            conversationId?: string;
+        };
+        /**
+         * @description Die Person tippt in einer Konversation, der sie angehört. Der Client sendet es höchstens alle drei
+         *     Sekunden, solange getippt wird, und mit `stopped`, wenn das Eingabefeld geleert wird.
+         */
+        TypingSignal: {
+            /** @enum {string} */
+            type: "typing";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            threadRootId?: string;
+            stopped?: boolean;
+        };
+        /**
+         * @description Die Mitglieder eines Space, deren Status die Verbindung gerade zeigt. Jede Meldung ersetzt die
+         *     vorige, auch die für einen anderen Space, und wird mit einem `PresenceEvent` für alle beantwortet.
+         *     Der Client wiederholt sie einmal je Minute: So fällt auf, wessen Status verfallen ist. Mehr als
+         *     `presenceWatchMembers` Mitglieder nimmt der Server nicht an.
+         */
+        PresenceWatchSignal: {
+            /** @enum {string} */
+            type: "presence.watch";
+            /** Format: uuid */
+            spaceId: string;
+            memberIds: string[];
         };
     };
     responses: {
