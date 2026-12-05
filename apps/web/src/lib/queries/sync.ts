@@ -76,6 +76,10 @@ export function showsList(queryClient: QueryClient, spaceId: string): boolean {
 
 // Eine neue (`created`), bearbeitete oder gelöschte Nachricht. Schließt sie nicht lückenlos an den geladenen Ausschnitt an, lädt er neu.
 export function applyMessage(queryClient: QueryClient, spaceId: string, message: Message, created: boolean): void {
+  if (message.threadRootId !== null) {
+    // Eine Antwort steht in ihrem Thread, nicht im Verlauf der Konversation, und zählt dort nicht als ungelesen.
+    return;
+  }
   const own = message.author.id === ownMemberIdIn(queryClient, spaceId);
   const conversationId = message.conversationId;
   const listKey = conversationQueries.list(spaceId).queryKey;

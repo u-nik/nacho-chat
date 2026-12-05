@@ -1,0 +1,139 @@
+package api
+
+import (
+	"context"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+)
+
+func (s *Server) ListReplies(ctx context.Context, request openapi.ListRepliesRequestObject) (openapi.ListRepliesResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListReplies(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId,
+		request.Params.Before, request.Params.After, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListReplies200JSONResponse(list), nil
+}
+
+func (s *Server) CreateReply(ctx context.Context, request openapi.CreateReplyRequestObject) (openapi.CreateReplyResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	message, created, err := s.chat.CreateReply(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	if !created {
+		return openapi.CreateReply200JSONResponse(message), nil
+	}
+	return openapi.CreateReply201JSONResponse{
+		Body:    message,
+		Headers: openapi.CreateReply201ResponseHeaders{Location: messageRoute(request.SpaceId, request.ConversationId, message.Id)},
+	}, nil
+}
+
+func (s *Server) GetThread(ctx context.Context, request openapi.GetThreadRequestObject) (openapi.GetThreadResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	thread, err := s.chat.GetThread(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetThread200JSONResponse(thread), nil
+}
+
+func (s *Server) PutThreadSubscription(ctx context.Context, request openapi.PutThreadSubscriptionRequestObject) (openapi.PutThreadSubscriptionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	thread, err := s.chat.FollowThread(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutThreadSubscription200JSONResponse(thread), nil
+}
+
+func (s *Server) DeleteThreadSubscription(ctx context.Context, request openapi.DeleteThreadSubscriptionRequestObject) (openapi.DeleteThreadSubscriptionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.UnfollowThread(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId); err != nil {
+		return nil, err
+	}
+	return openapi.DeleteThreadSubscription204Response{}, nil
+}
+
+func (s *Server) PutThreadReadState(ctx context.Context, request openapi.PutThreadReadStateRequestObject) (openapi.PutThreadReadStateResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	thread, err := s.chat.SetThreadReadState(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutThreadReadState200JSONResponse(thread), nil
+}
+
+func (s *Server) ListThreads(ctx context.Context, request openapi.ListThreadsRequestObject) (openapi.ListThreadsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListThreads(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListThreads200JSONResponse(list), nil
+}
+
+func (s *Server) ListReactions(ctx context.Context, request openapi.ListReactionsRequestObject) (openapi.ListReactionsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListReactions(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId,
+		request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListReactions200JSONResponse(list), nil
+}
+
+func (s *Server) PutReaction(ctx context.Context, request openapi.PutReactionRequestObject) (openapi.PutReactionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message, err := s.chat.AddReaction(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, request.Emoji)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutReaction200JSONResponse(message), nil
+}
+
+func (s *Server) DeleteReaction(ctx context.Context, request openapi.DeleteReactionRequestObject) (openapi.DeleteReactionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.RemoveReaction(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, request.Emoji); err != nil {
+		return nil, err
+	}
+	return openapi.DeleteReaction204Response{}, nil
+}

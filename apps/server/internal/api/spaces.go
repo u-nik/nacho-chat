@@ -133,7 +133,7 @@ func (s *Server) ListMembers(ctx context.Context, request openapi.ListMembersReq
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.spaces.ListMembers(ctx, who, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	list, err := s.spaces.ListMembers(ctx, who, request.SpaceId, request.Params.Query, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}

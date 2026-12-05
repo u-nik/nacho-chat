@@ -301,3 +301,46 @@ func TestTheNextStateOfAChannel(t *testing.T) {
 		})
 	}
 }
+
+func TestMentionsAreReadFromTheText(t *testing.T) {
+	ada, bob := uuid.MustParse("0193a7c0-0000-7000-8000-000000000001"), uuid.MustParse("0193a7c0-0000-7000-8000-000000000002")
+	at := func(id uuid.UUID) string { return "<@" + id.String() + ">" }
+	cases := []struct {
+		name, body string
+		members    []uuid.UUID
+		everyone   bool
+	}{
+		{"nothing", "hello @ada, see #general", nil, false},
+		{"one member", "hello " + at(ada), []uuid.UUID{ada}, false},
+		{"each once, in the order they appear", at(bob) + at(ada) + " and " + at(bob), []uuid.UUID{bob, ada}, false},
+		{"the channel", "lunch <@channel>", nil, true},
+		{"who is here", "<@here> anyone?", nil, true},
+		{"both", at(ada) + " <@channel>", []uuid.UUID{ada}, true},
+		{"a channel is no mention", "see <#" + ada.String() + ">", nil, false},
+		{"upper case is no id the client writes", "<@" + strings.ToUpper(ada.String()) + ">", nil, false},
+		{"not quite an id", "<@0193a7c0-0000-7000-8000-00000000000>", nil, false},
+		{"other words", "<@everyone> <@Channel> <@ here>", nil, false},
+		{"without brackets", "@channel @here", nil, false},
+		// The server does not read Markdown: a mention in code is one.
+		{"inside code", "`" + at(ada) + "`", []uuid.UUID{ada}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mentionsIn(tc.body)
+			if !slices.Equal(got.members, tc.members) || got.everyone != tc.everyone {
+				t.Errorf("mentionsIn(%q) = %v, everyone %t; want %v, %t", tc.body, got.members, got.everyone, tc.members, tc.everyone)
+			}
+		})
+	}
+}
+
+func TestAThreadIsReadUpToWhereItsFollowerIs(t *testing.T) {
+	root := openapi.Message{Id: uuid.New()}
+	if got := threadView(root, 5, nil); got.Following || got.LastReadSeq != 0 || got.UnreadCount != 0 || got.Root.Id != root.Id {
+		t.Errorf("a thread nobody follows = %+v", got)
+	}
+	read := int64(3)
+	if got := threadView(root, 5, &read); !got.Following || got.LastReadSeq != 3 || got.UnreadCount != 2 {
+		t.Errorf("a thread read up to 3 of 5 = %+v", got)
+	}
+}

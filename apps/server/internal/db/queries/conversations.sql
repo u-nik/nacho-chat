@@ -227,7 +227,10 @@ limit @max_rows;
 
 -- name: ListUnreadBySpace :many
 -- Ungelesenes je Space des Accounts der Transaktion: höchstens so viele Zeilen, wie ein Account Spaces hat.
-select space_id, sum(unread)::bigint as unread
-from own_conversations
-group by space_id
-order by space_id;
+-- mentions zählt die ungelesenen Nachrichten, die das Mitglied erwähnen, threads die Threads, denen es folgt
+-- und in denen es Ungelesenes gibt.
+select o.space_id, sum(o.unread)::bigint as unread, sum(o.mentions)::bigint as mentions,
+       coalesce((select t.unread from own_threads t where t.space_id = o.space_id), 0)::bigint as threads
+from own_conversations o
+group by o.space_id
+order by o.space_id;

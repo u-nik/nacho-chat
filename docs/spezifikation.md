@@ -2,11 +2,19 @@
 
 Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
 
-Status: v0.8, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M2 umgesetzt · Stand: 2026-12-05
+Status: v0.9, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M2 umgesetzt, M3 in Arbeit · Stand: 2026-12-05
 
 Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Änderungen
+
+**v0.9** (Umsetzung von M3). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+
+- Threads im Einzelnen: Antworten zählen in einer eigenen Folge je Thread, wer wann folgt, der Lesestand je Thread und die Ansicht der gefolgten Threads (3.8).
+- Reactions und Mentions im Einzelnen: Höchstzahlen, Reihenfolge, die Schreibweise der Kennungen im Text, wer `@channel` verwenden darf, was als Mention zählt (3.9, 3.13).
+- Jede Nachricht trägt eine Fassung, die mit jeder Änderung steigt; die Tabellen für Threads, Reactions und Mentions (5.6).
+- Mitglieder lassen sich über einen Teil ihres Namens suchen (3.15).
+- Echtzeit: `message.updated` auch für Reactions und neue Antworten, das Event `threads.changed` (5.8).
 
 **v0.8** (Umsetzung von M2). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -301,12 +309,35 @@ Im Einzelnen (Vorschlag, in M2 so umgesetzt):
 - Wer in einem Thread schreibt oder darin erwähnt wird, folgt ihm automatisch und wird über neue Antworten benachrichtigt. Folgen lässt sich je Thread ab- und anschalten.
 - Antworten in Threads zählen nicht zum Ungelesen-Zähler des Channels.
 
+Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+
+- Eine Antwort ist eine Nachricht derselben Konversation, die auf ihre Ausgangsnachricht zeigt. Sie steht im Verlauf des Threads, nicht in dem der Konversation, und zählt in einer eigenen lückenlosen Folge je Thread, beginnend bei 1. Die Sequenz der Konversation kennt Antworten nicht: Ihr Zähler für Ungelesenes bleibt die Differenz zweier Zahlen (3.13).
+- Geantwortet wird auf eine Nachricht des Verlaufs, nicht auf eine Antwort. Eine gelöschte Nachricht beginnt keinen Thread; hat sie schon Antworten, bleibt er offen. Gelöschte Antworten bleiben als Platzhalter stehen und zählen weiter. In einem archivierten Channel antwortet niemand.
+- Die Ausgangsnachricht führt die Zahl der Antworten, Zeitpunkt und Sequenznummer der letzten und die bis zu fünf Mitglieder, die zuletzt geantwortet haben.
+- Es folgt, wer antwortet; wen eine Antwort mit Namen erwähnt, sofern er der Konversation angehört (`@channel` und `@here` lassen niemanden folgen); und mit der ersten Antwort, wer die Ausgangsnachricht schrieb. Wer das Folgen abschaltet, folgt erst wieder, wenn er selbst antwortet, erneut erwähnt wird oder es wieder anschaltet. Folgen kann jeder, der der Konversation angehört, auch ohne zu schreiben.
+- Der Lesestand je Thread ist die Sequenznummer der letzten gelesenen Antwort. Wer antwortet, hat bis dahin gelesen; wer durch eine Erwähnung folgt, beginnt vor dieser Antwort. Wie in der Konversation lässt sich der Stand zurücksetzen.
+- Die Ansicht „Threads“ eines Space zeigt, welchen Threads jemand folgt, die mit der jüngsten Antwort zuerst. Ungelesen ist ein Thread, in dem nach dem eigenen Lesestand etwas steht; die Seitenleiste und der Space-Switcher zählen ungelesene Threads, nicht Antworten. Ein Thread zählt nur, solange man seiner Konversation angehört.
+- Am Channel selbst zeigt eine Antwort nichts an: weder im Zähler noch als Markierung der Ausgangsnachricht. Wer einem Thread nicht folgt, sieht neue Antworten an der Zahl unter der Ausgangsnachricht.
+- Benachrichtigungen über neue Antworten kommen mit M4 (3.14).
+
 ### 3.9 Reactions und Mentions
 
 - Reactions: Unicode-Emoji, je Mitglied und Emoji einmal pro Nachricht, mit Zähler und Liste der Reagierenden.
 - Mentions: `@mitglied`, `@channel` (alle Mitglieder der Konversation), `@here` (alle, die gerade online sind). Autovervollständigung im Eingabefeld.
 - Verweise auf Channels mit `#channel`.
 - Mentions und Channel-Verweise werden als IDs gespeichert, damit Umbenennungen alte Nachrichten nicht brechen.
+
+Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+
+- Eine Reaction ist genau ein Emoji; der Server prüft seinen Aufbau wie beim Icon eines Space (5.7). Reagieren kann, wer die Konversation lesen kann und ihr angehört, auf Nachrichten und auf Antworten; nicht auf gelöschte Nachrichten und nicht in einem archivierten Channel. Dieselbe Reaction ein zweites Mal zu setzen oder eine zu entfernen, die es nicht gibt, ist kein Fehler.
+- Eine Nachricht trägt höchstens 20 verschiedene Emoji; das nächste ist `429 limit_reached`. Wie viele Mitglieder dasselbe Emoji setzen, ist nicht begrenzt.
+- Die Nachricht zeigt je Emoji die Zahl und ob man selbst so reagiert hat, in der Reihenfolge der ältesten Reaction, die je Emoji noch besteht. Wer reagiert hat, liefert eine eigene Liste, die blättert.
+- Im Text steht eine Mention als Kennung: `<@Mitglieds-ID>`, `<@channel>`, `<@here>`, ein Verweis auf einen Channel als `<#Konversations-ID>`. Der Client zeigt dafür Namen und wandelt beim Schreiben um; im Eingabefeld sieht niemand eine Kennung.
+- Der Server deutet Markdown nicht (3.7) und liest Kennungen deshalb überall im Text, auch in einem Codeblock. Die Nachricht nennt, wen sie erwähnt, mit dem heutigen Namen; eine Kennung, hinter der kein Mitglied des Space steht, bleibt Text. Ein Verweis auf einen Channel ist für den Server Text: Den Namen holt der Client, und wer den Channel nicht sehen darf, sieht keinen.
+- Eine Nachricht erwähnt höchstens 50 Mitglieder mit Namen.
+- `@channel` und `@here` darf in einem Channel verwenden, wer Owner oder Admin ist oder wem die Einstellung des Space es erlaubt (3.15); sonst lehnt der Server die Nachricht mit `403` ab, statt die Kennung still zu übergehen. In Direktnachrichten darf es jeder.
+- Als Mention zählt eine ungelesene Nachricht des Verlaufs, die das Mitglied mit Namen nennt oder alle meint; eigene Nachrichten zählen nicht, Antworten in Threads auch nicht (sie lassen stattdessen dem Thread folgen, 3.8). Wer mit Namen erwähnt wird, ohne der Konversation anzugehören, erfährt davon nichts. Für den Zähler gilt `@here` wie `@channel`; der Unterschied zeigt sich erst bei den Benachrichtigungen (M4).
+- Wird eine Nachricht bearbeitet, gelten die Mentions des neuen Textes. Eine gelöschte Nachricht verliert Mentions und Reactions.
 
 ### 3.10 Slash-Commands
 
@@ -358,7 +389,7 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 - Lesestand je Mitglied und Konversation, synchron über alle Geräte und Tabs. Daraus ergeben sich Ungelesen-Markierung, Mention-Zähler und die Trennlinie „Neu“ im Verlauf.
 - Konversation als ungelesen markieren.
 
-Im Einzelnen (Vorschlag, in M2 so umgesetzt): Der Lesestand ist die Sequenznummer der letzten gelesenen Nachricht; ungelesen ist, was danach kommt. Als ungelesen markieren heißt, ihn zurückzusetzen. Eine gelöschte Nachricht zählt weiter mit: Was als neu gezählt wurde, verschwindet nicht nachträglich aus dem Zähler. Der Zähler im Space-Switcher ist die Summe über die Konversationen des Space, denen jemand angehört; Mentions zählt er ab M3.
+Im Einzelnen (Vorschlag, in M2 so umgesetzt): Der Lesestand ist die Sequenznummer der letzten gelesenen Nachricht; ungelesen ist, was danach kommt. Als ungelesen markieren heißt, ihn zurückzusetzen. Eine gelöschte Nachricht zählt weiter mit: Was als neu gezählt wurde, verschwindet nicht nachträglich aus dem Zähler. Der Zähler im Space-Switcher ist die Summe über die Konversationen des Space, denen jemand angehört. Seit M3 nennt er daneben, in wie vielen ungelesenen Nachrichten das Mitglied erwähnt ist (3.9) und wie viele gefolgte Threads Ungelesenes haben (3.8); beides liefert auch jede Konversation beziehungsweise die Ansicht „Threads“ selbst.
 
 Im Web-Client (Vorschlag, in M2 so umgesetzt):
 
@@ -376,7 +407,7 @@ Im Web-Client (Vorschlag, in M2 so umgesetzt):
 
 ### 3.15 Space-Verwaltung
 
-- Mitgliederliste mit Rolle und Status, Rollen ändern, deaktivieren, entfernen. Die Liste zeigt aktive und deaktivierte Mitglieder; entfernte bleiben einzeln abrufbar, weil Geschriebenes auf sie verweist.
+- Mitgliederliste mit Rolle und Status, Rollen ändern, deaktivieren, entfernen. Die Liste zeigt aktive und deaktivierte Mitglieder; entfernte bleiben einzeln abrufbar, weil Geschriebenes auf sie verweist. Sie lässt sich über einen Teil des Namens durchsuchen, ohne Unterschied zwischen Groß- und Kleinschreibung (Vorschlag, M3): Auswahllisten und die Autovervollständigung für Mentions fragen so den Server, statt die ganze Liste zu laden.
 - Einstellungen: Name, Icon, Standard-Channels, wer einladen darf, wer Channels anlegen darf, wer `@channel` verwenden darf.
 - Audit-Ereignisse (Rollenwechsel, Einladungen, Löschungen, Einstellungsänderungen, blockierte Dateien) werden ab v1 aufgezeichnet. Eine Oberfläche dafür kommt später.
 
@@ -631,8 +662,9 @@ Dazu mit M2:
 | `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen, Widerruf |
 | `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Beschreibung, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein, wer sie angelegt hat, Zahl der Mitglieder, letzte Sequenznummer, bei Direktnachrichten ein Schlüssel aus den Teilnehmern, Version, Zeitpunkt der Löschung |
 | `conversation_members` | Mitglied in Konversation: Lesestand; Benachrichtigungsstufe ab M4 |
-| `messages` | Text, Verfasser, ID des Clients, Sequenznummer, Bearbeitungs- und Löschzeitpunkt; Thread-Wurzel ab M3, Volltext-Index ab M4 |
-| `reactions`, `mentions` | Je Nachricht |
+| `messages` | Text, Verfasser, ID des Clients, Sequenznummer, Bearbeitungs- und Löschzeitpunkt, Art (Text oder Aktion wie `/me`), Fassung; bei einer Antwort die Ausgangsnachricht, an der Ausgangsnachricht Zahl, letzte Sequenznummer, Zeitpunkt und letzte Verfasser der Antworten; Volltext-Index ab M4 |
+| `reactions` | Je Nachricht, Emoji und Mitglied eine Zeile |
+| `mentions` | Abgeleitet aus dem Text: je erwähntem Mitglied eine Zeile, eine ohne Mitglied für `@channel` und `@here`; dient dem Zählen |
 | `thread_subscriptions` | Wer welchem Thread folgt, mit Lesestand |
 | `files`, `message_attachments` | Metadaten, Speicherort, Prüfstatus, Vorschaubilder |
 | `notification_settings`, `push_subscriptions` | Einstellungen und Web-Push-Endpunkte |
@@ -642,7 +674,9 @@ Die Tabellen der Job-Warteschlange (5.9) kommen dazu.
 
 Das Audit-Protokoll gehört zum Space und wird mit ihm endgültig gelöscht. Ob Einträge länger aufbewahrt werden müssen als der Space, entscheidet sich mit Export und Löschung (M5).
 
-Jede Nachricht bekommt eine global eindeutige, zeitlich sortierbare ID (UUIDv7) und eine je Konversation lückenlose Sequenznummer. Die Sequenznummer legt die Reihenfolge fest, dient als Cursor beim Nachladen und als Lesestand, und der Client erkennt an ihr, ob ihm Nachrichten fehlen.
+Jede Nachricht bekommt eine global eindeutige, zeitlich sortierbare ID (UUIDv7) und eine je Konversation lückenlose Sequenznummer. Die Sequenznummer legt die Reihenfolge fest, dient als Cursor beim Nachladen und als Lesestand, und der Client erkennt an ihr, ob ihm Nachrichten fehlen. Antworten zählen je Thread in einer eigenen Folge (3.8); eindeutig ist die Nummer deshalb je Konversation unter den Nachrichten des Verlaufs und je Thread unter dessen Antworten.
+
+Jede Nachricht trägt außerdem eine Fassung (`revision`), die mit jeder Änderung an ihr steigt: Bearbeitung, Löschung, Reaction, neue Antwort (Vorschlag, M3). Antwort und Event derselben Änderung treffen beim Client in beliebiger Reihenfolge ein; von zwei Fassungen behält er die höhere.
 
 Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintrag ohne Bezug zum Account stehen, damit Nachrichten weiter einen Verfasser haben.
 
@@ -699,12 +733,15 @@ Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungs
 |---|---|---|
 | `hello` | die Verbindung, als Erstes | Die Verbindung steht. Nach einer Unterbrechung lädt er, was er zeigt, neu |
 | `resync` | alle Verbindungen eines Pods, oder eine einzelne, die erst nachträglich etwas Neues hört | Events können verloren sein: neu laden wie nach einer Unterbrechung |
-| `message.created`, `message.updated` | Mitglieder der Konversation | Die Nachricht in den Verlauf setzen; bearbeitete und gelöschte ersetzen die bisherige |
+| `message.created`, `message.updated` | Mitglieder der Konversation | Die Nachricht in den Verlauf setzen; bearbeitete und gelöschte ersetzen die bisherige. Seit M3: Eine Antwort gehört in ihren Thread; `message.updated` kommt auch, wenn jemand reagiert oder antwortet, und nennt bei einer Reaction, wer welches Emoji gesetzt oder entfernt hat |
+| `threads.changed` (M3) | ein Mitglied auf allen Geräten: bei einer neuen Antwort jeder, der dem Thread folgt; wer folgt, entfolgt oder dort liest, nur selbst | Die Ansicht „Threads“, ihren Zähler und den Thread neu laden |
 | `conversation.changed` | Ändert sich der Channel selbst (neu, Name, Thema, Art, archiviert, gelöscht): bei einem öffentlichen Channel alle im Space, sonst die Mitglieder. Kommt oder geht jemand: nur die Mitglieder der Konversation | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
 | `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden, dazu den Verlauf, den er in diesem Space zeigt |
 | `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
 | `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden; bei `members.changed` auch die Liste der eigenen Konversationen, über eine Sekunde verteilt |
 | `memberships.changed` | der Account, in allen Tabs | Die Liste der eigenen Spaces neu laden |
+
+Eine Nachricht in einem Event zeigt die Zähler je Emoji, aber nicht, ob der Empfänger selbst reagiert hat: Das Event geht an alle gleich. Der Client behält, was er dazu weiß, und liest aus der genannten Reaction, wenn ein anderes eigenes Gerät sie gesetzt hat. Bei einer neuen Antwort kommen drei Events in dieser Reihenfolge: die Antwort (`message.created`), die Ausgangsnachricht mit einer Antwort mehr (`message.updated`) und `threads.changed` an jeden, der folgt. Das letzte ist ein Event je Folgendem; bei Threads mit sehr vielen Folgenden zeigen die Lasttests (M5), ob das trägt.
 
 Wird ein öffentlicher Channel privat, geht `conversation.changed` noch einmal an den ganzen Space: Wer nicht dazugehört, erfährt so, dass es den Channel für ihn nicht mehr gibt.
 

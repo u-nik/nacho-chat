@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -84,12 +85,22 @@ type memberCursor struct {
 	ID   uuid.UUID `json:"i"`
 }
 
-// ListMembers returns a page of the active and deactivated members of a space, by name.
-func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.MemberList, error) {
+// ListMembers returns a page of the active and deactivated members of a space, by name. query narrows it
+// to names that contain the text, whatever the case: whoever picks or mentions somebody searches this way
+// instead of loading the whole list.
+func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUID, query, cursor *string, limit *int) (openapi.MemberList, error) {
 	list := openapi.MemberList{Items: []openapi.Member{}}
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
+	}
+	search := ""
+	if query != nil {
+		// Checked before the case is folded: folding turns bytes that are no text into a character that is.
+		if !utf8.ValidString(*query) || strings.ContainsRune(*query, 0) || utf8.RuneCountInString(*query) > validate.MaxNameLength {
+			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "query", Code: apierror.FieldInvalid}})
+		}
+		search = strings.ToLower(strings.TrimSpace(*query))
 	}
 	var position memberCursor
 	if err := page.Decode(cursor, &position); err != nil {
@@ -102,6 +113,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListMembers(ctx, dbgen.ListMembersParams{
 			SpaceID:   spaceID,
+			Search:    search,
 			AfterName: position.Name,
 			AfterID:   position.ID,
 			MaxRows:   int32(size + 1),

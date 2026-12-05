@@ -52,6 +52,8 @@ x-limits:
   channelDescriptionLength: 1000
   directConversationMembers: 8
   messageLength: 10000
+  mentionsPerMessage: 50
+  reactionsPerMessage: 20
 security:
   - session: []
 tags:
@@ -177,7 +179,8 @@ paths:
       summary: Ungelesenes je Space
       description: |
         Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
-        Konversationen dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher.
+        Konversationen dort nicht gelesen hat, in wie vielen davon er erwähnt ist und in wie vielen Threads,
+        denen er folgt, es neue Antworten gibt. Daraus entstehen die Zähler im Space-Switcher.
       x-error-codes: [unauthenticated, internal]
       responses:
         "200":
@@ -387,11 +390,20 @@ paths:
       operationId: listMembers
       tags: [members]
       summary: Mitglieder eines Space
-      description: Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht.
+      description: |
+        Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht. `query` schränkt
+        auf Namen ein, die den Text enthalten, ohne Rücksicht auf Groß- und Kleinschreibung: So sucht, wer
+        jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden.
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
+        - name: query
+          in: query
+          description: Teil des Namens.
+          schema:
+            type: string
+            maxLength: 80
       responses:
         "200":
           description: Eine Seite der Mitgliederliste
@@ -1109,6 +1121,267 @@ paths:
           description: Die Nachricht ist gelöscht.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: listReplies
+      tags: [threads]
+      summary: Antworten eines Threads
+      description: |
+        Die Antworten auf eine Nachricht, aufsteigend nach `seq`. Die Sequenz zählt je Thread lückenlos ab 1;
+        die jüngste trägt `thread.lastReplySeq` der Ausgangsnachricht. Geblättert wird wie im Verlauf mit
+        `before` und `after`. Eine Antwort hat selbst keinen Thread (`not_found`).
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - name: before
+          in: query
+          description: Nur Antworten mit kleinerer Sequenznummer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: after
+          in: query
+          description: Nur Antworten mit größerer Sequenznummer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Antworten
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createReply
+      tags: [threads]
+      summary: In einem Thread antworten
+      description: |
+        Wie das Senden einer Nachricht, als Antwort auf `messageId`. Threads sind eine Ebene tief: Auf eine
+        Antwort antwortet niemand (`not_found`), und auf eine gelöschte Nachricht nur, wenn sie schon
+        Antworten hat. Wer antwortet, folgt dem Thread und hat ihn bis dahin gelesen; wer darin erwähnt
+        wird und der Konversation angehört, folgt ihm ebenfalls, und mit der ersten Antwort auch, wer die
+        Ausgangsnachricht geschrieben hat. Der Lesestand der Konversation bleibt, wie er ist.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageCreate"
+      responses:
+        "200":
+          description: Die Antwort war schon gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "201":
+          description: Die gespeicherte Antwort
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getThread
+      tags: [threads]
+      summary: Der Thread einer Nachricht, wie ihn das Mitglied sieht
+      description: |
+        Die Ausgangsnachricht und ob das Mitglied dem Thread folgt, mit seinem Lesestand dort. Jede
+        Nachricht des Verlaufs hat einen Thread, auch ohne Antworten; eine Antwort hat keinen (`not_found`).
+        Die Ausgangsnachricht steht auch gelöscht darin, als Platzhalter.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Der Thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thread"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    put:
+      operationId: putThreadSubscription
+      tags: [threads]
+      summary: Einem Thread folgen
+      description: |
+        Wer folgt, findet den Thread unter seinen Threads und erfährt von neuen Antworten. Was bis dahin
+        geantwortet wurde, gilt als gelesen. Wer schon folgt, behält seinen Lesestand.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Der Thread, dem das Mitglied jetzt folgt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thread"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteThreadSubscription
+      tags: [threads]
+      summary: Einem Thread nicht mehr folgen
+      description: Wer danach im Thread schreibt oder darin erwähnt wird, folgt ihm wieder.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: Das Mitglied folgt dem Thread nicht.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/read-state:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    put:
+      operationId: putThreadReadState
+      tags: [threads]
+      summary: Lesestand in einem Thread setzen
+      description: |
+        `lastReadSeq` ist die Sequenznummer der letzten gelesenen Antwort, höchstens `thread.lastReplySeq`.
+        Einen Lesestand hat nur, wer dem Thread folgt; für alle anderen ändert der Aufruf nichts.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReadStateUpdate"
+      responses:
+        "200":
+          description: Der Thread mit dem neuen Lesestand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thread"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: listReactions
+      tags: [messages]
+      summary: Wer auf eine Nachricht reagiert hat
+      description: Je Mitglied und Emoji ein Eintrag, in der Reihenfolge der Reactions.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Reactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReactionList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+      - $ref: "#/components/parameters/Emoji"
+    put:
+      operationId: putReaction
+      tags: [messages]
+      summary: Mit einem Emoji reagieren
+      description: |
+        Je Mitglied und Emoji einmal; wer schon so reagiert hat, bekommt die Nachricht unverändert zurück.
+        Eine Nachricht trägt höchstens 20 verschiedene Emoji (`limit_reached`). Auf eine gelöschte Nachricht
+        reagiert niemand (`not_found`), in einem archivierten Channel bleibt alles, wie es ist
+        (`conversation_archived`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - internal
+      responses:
+        "200":
+          description: Die Nachricht mit der Reaction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteReaction
+      tags: [messages]
+      summary: Eigene Reaction zurücknehmen
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - internal
+      responses:
+        "204":
+          description: Das Mitglied reagiert nicht mit diesem Emoji.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/threads:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listThreads
+      tags: [threads]
+      summary: Threads, denen das Mitglied folgt
+      description: |
+        Die jüngste Antwort zuerst. Enthalten sind nur Threads aus Konversationen, denen das Mitglied noch
+        angehört.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Threads
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadList"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     session:
@@ -1151,6 +1424,15 @@ components:
       schema:
         type: string
         format: uuid
+    Emoji:
+      name: emoji
+      in: path
+      required: true
+      description: Ein Emoji, gebaut wie das Icon eines Space.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 16
     InvitationToken:
       name: token
       in: path
@@ -1622,7 +1904,7 @@ components:
     ConversationMembership:
       type: object
       description: Was die Konversation für das anfragende Mitglied ist.
-      required: [joinedAt, lastReadSeq, unreadCount]
+      required: [joinedAt, lastReadSeq, unreadCount, mentionCount]
       properties:
         joinedAt:
           type: string
@@ -1634,7 +1916,13 @@ components:
         unreadCount:
           type: integer
           format: int64
-          description: Nachrichten nach dem Lesestand.
+          description: Nachrichten nach dem Lesestand. Antworten in Threads zählen nicht.
+        mentionCount:
+          type: integer
+          format: int64
+          description: |
+            Wie viele dieser Nachrichten das Mitglied erwähnen, selbst oder mit `@channel` und `@here`.
+            Eigene Nachrichten zählen nicht.
     Conversation:
       type: object
       required:
@@ -1800,7 +2088,7 @@ components:
           description: Höchstens `lastSeq` der Konversation.
     ReadState:
       type: object
-      required: [lastReadSeq, unreadCount]
+      required: [lastReadSeq, unreadCount, mentionCount]
       properties:
         lastReadSeq:
           type: integer
@@ -1808,9 +2096,68 @@ components:
         unreadCount:
           type: integer
           format: int64
+        mentionCount:
+          type: integer
+          format: int64
+    MessageKind:
+      type: string
+      enum: [text, action]
+      description: "`action` ist eine Nachricht in der Form von `/me`: Der Text steht als Handlung hinter dem Namen."
+    Reaction:
+      type: object
+      required: [emoji, count]
+      properties:
+        emoji:
+          type: string
+        count:
+          type: integer
+          format: int64
+          description: Wie viele Mitglieder so reagiert haben.
+        reacted:
+          type: boolean
+          description: |
+            Ob das anfragende Mitglied darunter ist. Fehlt in Events: Die gehen an alle, und jeder Client
+            behält, was er über sich weiß, und liest eine eigene Reaction aus `MessageEvent.reaction`.
+    ThreadSummary:
+      type: object
+      description: Was der Verlauf neben einer Nachricht mit Antworten zeigt.
+      required: [replyCount, lastReplySeq, lastReplyAt, participants]
+      properties:
+        replyCount:
+          type: integer
+          description: Zahl der Antworten; gelöschte zählen weiter mit.
+        lastReplySeq:
+          type: integer
+          format: int64
+          description: Sequenznummer der jüngsten Antwort im Thread.
+        lastReplyAt:
+          type: string
+          format: date-time
+        participants:
+          type: array
+          description: Wer zuletzt geantwortet hat, die jüngste Antwort zuerst; höchstens fünf.
+          items:
+            $ref: "#/components/schemas/MemberRef"
     Message:
       type: object
-      required: [id, conversationId, seq, clientId, author, body, editedAt, deletedAt, createdAt, permalink]
+      required:
+        - id
+        - conversationId
+        - seq
+        - clientId
+        - author
+        - kind
+        - body
+        - mentions
+        - mentionsAll
+        - reactions
+        - threadRootId
+        - thread
+        - revision
+        - editedAt
+        - deletedAt
+        - createdAt
+        - permalink
       properties:
         id:
           type: string
@@ -1821,16 +2168,52 @@ components:
         seq:
           type: integer
           format: int64
-          description: Platz in der Konversation, lückenlos ab 1.
+          description: |
+            Platz in der Konversation, lückenlos ab 1. Bei einer Antwort der Platz in ihrem Thread, ebenfalls
+            lückenlos ab 1.
         clientId:
           type: string
           format: uuid
           description: Die Kennung, die der sendende Client vergeben hat.
         author:
           $ref: "#/components/schemas/MemberRef"
+        kind:
+          $ref: "#/components/schemas/MessageKind"
         body:
           type: string
-          description: Markdown; leer bei einer gelöschten Nachricht.
+          description: |
+            Markdown; leer bei einer gelöschten Nachricht. Erwähnungen und Verweise stehen als Kennungen
+            darin: `<@Mitglieds-ID>`, `<@channel>`, `<@here>` und `<#Konversations-ID>`.
+        mentions:
+          type: array
+          description: |
+            Die im Text erwähnten Mitglieder des Space mit ihrem jetzigen Namen, höchstens 50. Eine Kennung,
+            zu der es kein Mitglied gibt, bleibt Text.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        mentionsAll:
+          type: boolean
+          description: Der Text enthält `<@channel>` oder `<@here>`.
+        reactions:
+          type: array
+          description: Je Emoji ein Eintrag, geordnet nach der ältesten Reaction, die je Emoji noch besteht; höchstens 20.
+          items:
+            $ref: "#/components/schemas/Reaction"
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Bei einer Antwort die Nachricht, auf die sie antwortet.
+        thread:
+          allOf:
+            - $ref: "#/components/schemas/ThreadSummary"
+          nullable: true
+          description: Gesetzt an einer Nachricht mit Antworten.
+        revision:
+          type: integer
+          description: |
+            Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten. Von zwei Fassungen
+            derselben Nachricht gilt die mit der höheren.
         editedAt:
           type: string
           format: date-time
@@ -1872,9 +2255,59 @@ components:
           type: string
           minLength: 1
           maxLength: 10000
+    Thread:
+      type: object
+      description: Ein Thread, wie ihn das anfragende Mitglied sieht.
+      required: [root, following, lastReadSeq, unreadCount]
+      properties:
+        root:
+          $ref: "#/components/schemas/Message"
+        following:
+          type: boolean
+        lastReadSeq:
+          type: integer
+          format: int64
+          description: Sequenznummer der letzten gelesenen Antwort; 0, wenn das Mitglied dem Thread nicht folgt.
+        unreadCount:
+          type: integer
+          format: int64
+          description: Antworten nach dem Lesestand; 0, wenn das Mitglied dem Thread nicht folgt.
+    ThreadList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Thread"
+        nextCursor:
+          type: string
+          nullable: true
+    MemberReaction:
+      type: object
+      required: [emoji, member, createdAt]
+      properties:
+        emoji:
+          type: string
+        member:
+          $ref: "#/components/schemas/MemberRef"
+        createdAt:
+          type: string
+          format: date-time
+    ReactionList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MemberReaction"
+        nextCursor:
+          type: string
+          nullable: true
     UnreadCount:
       type: object
-      required: [spaceId, unreadCount]
+      required: [spaceId, unreadCount, mentionCount, threadCount]
       properties:
         spaceId:
           type: string
@@ -1882,6 +2315,14 @@ components:
         unreadCount:
           type: integer
           format: int64
+        mentionCount:
+          type: integer
+          format: int64
+          description: Ungelesene Nachrichten, die das Mitglied erwähnen.
+        threadCount:
+          type: integer
+          format: int64
+          description: Threads, denen das Mitglied folgt und in denen es ungelesene Antworten gibt.
     UnreadCounts:
       type: object
       required: [spaces]
@@ -1929,8 +2370,11 @@ components:
     MessageEvent:
       type: object
       description: |
-        Eine Nachricht ist neu (`message.created`), bearbeitet oder gelöscht (`message.updated`; die
-        gelöschte trägt `deletedAt` und keinen Text). Geht an alle Mitglieder der Konversation.
+        Eine Nachricht ist neu (`message.created`) oder hat sich geändert (`message.updated`): bearbeitet,
+        gelöscht (sie trägt dann `deletedAt` und keinen Text), mit einer Reaction mehr oder weniger oder,
+        als Ausgangsnachricht eines Threads, mit einer weiteren Antwort. Eine Antwort trägt `threadRootId`
+        und gehört in ihren Thread, nicht in den Verlauf. Geht an alle Mitglieder der Konversation;
+        `reactions[].reacted` fehlt deshalb.
       required: [type, spaceId, conversationId, message]
       properties:
         type:
@@ -1944,6 +2388,45 @@ components:
           format: uuid
         message:
           $ref: "#/components/schemas/Message"
+        reaction:
+          $ref: "#/components/schemas/ReactionChange"
+    ReactionChange:
+      type: object
+      description: |
+        Die Reaction, die ein `message.updated` ausgelöst hat. Die Zähler stehen in der Nachricht; hieraus
+        liest ein Client nur, ob es seine eigene war (von einem anderen Gerät).
+      required: [emoji, memberId, added]
+      properties:
+        emoji:
+          type: string
+        memberId:
+          type: string
+          format: uuid
+        added:
+          type: boolean
+          description: "`false`: zurückgenommen."
+    ThreadsChangedEvent:
+      type: object
+      description: |
+        Für das Mitglied hat sich an einem Thread etwas geändert: Es folgt ihm neu oder nicht mehr, sein
+        Lesestand dort ist ein anderer, oder es gibt eine neue Antwort in einem Thread, dem es folgt. Der
+        Client lädt den Thread, die Liste seiner Threads und die Zähler neu. Geht nur an dieses Mitglied,
+        auf allen Geräten.
+      required: [type, spaceId, conversationId, messageId]
+      properties:
+        type:
+          type: string
+          enum: [threads.changed]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+          description: Die Ausgangsnachricht des Threads.
     ConversationChangedEvent:
       type: object
       description: |
@@ -1985,7 +2468,8 @@ components:
       type: object
       description: |
         Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an
-        dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines.
+        dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines. `mentionCount` zählt,
+        was nach dem neuen Stand an Erwähnungen ungelesen ist; es fehlt in Events eines älteren Servers.
       required: [type, spaceId, conversationId, lastReadSeq]
       properties:
         type:
@@ -1998,6 +2482,9 @@ components:
           type: string
           format: uuid
         lastReadSeq:
+          type: integer
+          format: int64
+        mentionCount:
           type: integer
           format: int64
     SpaceChangedEvent:

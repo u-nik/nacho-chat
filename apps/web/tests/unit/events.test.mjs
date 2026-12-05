@@ -9,7 +9,14 @@ function message(overrides = {}) {
     seq: 7,
     clientId: "k1",
     author: { id: "m1", name: "Ada", status: "active" },
+    kind: "text",
     body: "Hallo",
+    mentions: [],
+    mentionsAll: false,
+    reactions: [],
+    threadRootId: null,
+    thread: null,
+    revision: 1,
     editedAt: null,
     deletedAt: null,
     createdAt: "2030-03-05T12:00:00Z",
@@ -50,7 +57,7 @@ test("eine neue oder geänderte Nachricht kommt vollständig und ohne zusätzlic
       type,
       spaceId: "s1",
       conversationId: "c1",
-      message: { ...message(), reactions: [], author: { id: "m1", name: "Ada", status: "active", avatar: "x" } },
+      message: { ...message(), pinned: true, author: { id: "m1", name: "Ada", status: "active", avatar: "x" } },
       extra: 1,
     });
     assert.deepEqual(event, { type, spaceId: "s1", conversationId: "c1", message: message() });
@@ -65,6 +72,79 @@ test("eine gelöschte Nachricht kommt mit leerem Text und Zeitpunkt an, ein gel�
   });
   const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: deleted });
   assert.deepEqual(event?.message, deleted);
+});
+
+test("was mit Threads, Reactions und Mentions dazukam, darf fehlen: Ein älterer Server sendet es nicht", () => {
+  const { kind, mentions, mentionsAll, reactions, threadRootId, thread, revision, ...old } = message();
+  const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
+  assert.deepEqual(event?.message, message());
+});
+
+test("eine Nachricht trägt ihre Art, wen sie erwähnt, ihre Reactions, ihren Thread und ihre Fassung", () => {
+  const bo = { id: "m2", name: "Bo", status: "active" };
+  const full = message({
+    kind: "action",
+    mentions: [bo],
+    mentionsAll: true,
+    reactions: [
+      { emoji: "👍", count: 2 },
+      { emoji: "🎉", count: 1 },
+    ],
+    thread: { replyCount: 3, lastReplySeq: 3, lastReplyAt: "2030-03-05T12:10:00Z", participants: [bo] },
+    revision: 6,
+  });
+  const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: full });
+  assert.deepEqual(event?.message, full);
+  // Eine Antwort nennt ihre Ausgangsnachricht.
+  const reply = parse({
+    type: "message.created",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({ id: "n2", seq: 1, threadRootId: "n1" }),
+  });
+  assert.equal(reply?.message.threadRootId, "n1");
+});
+
+test("was an den neuen Feldern einer Nachricht nicht stimmt, fällt weg, nicht die Nachricht", () => {
+  const odd = message({
+    kind: "poll",
+    mentions: [{ id: "m2", name: "Bo", status: "active" }, { id: "m3" }, "m4"],
+    mentionsAll: "ja",
+    reactions: [{ emoji: "👍", count: 2, reacted: true }, { emoji: "", count: 1 }, { emoji: "🎉", count: 0 }, null],
+    thread: { replyCount: 0 },
+    threadRootId: 5,
+    revision: 0,
+  });
+  const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: odd });
+  assert.deepEqual(
+    event?.message,
+    message({
+      mentions: [{ id: "m2", name: "Bo", status: "active" }],
+      // Ob man selbst reagiert hat, sagt kein Event: Es geht an alle.
+      reactions: [{ emoji: "👍", count: 2 }],
+    }),
+  );
+});
+
+test("message.updated nennt die Reaction, die es auslöste", () => {
+  const base = { type: "message.updated", spaceId: "s1", conversationId: "c1", message: message() };
+  const reaction = { emoji: "👍", memberId: "m2", added: true };
+  assert.deepEqual(parse({ ...base, reaction: { ...reaction, mehr: 1 } }), { ...base, reaction });
+  assert.deepEqual(parse({ ...base, reaction: { ...reaction, added: false } })?.reaction, {
+    ...reaction,
+    added: false,
+  });
+  for (const broken of [{ emoji: "👍", memberId: "m2" }, { emoji: "", memberId: "m2", added: true }, "👍", null]) {
+    assert.deepEqual(parse({ ...base, reaction: broken }), base);
+  }
+});
+
+test("threads.changed nennt Space, Konversation und Ausgangsnachricht", () => {
+  const event = { type: "threads.changed", spaceId: "s1", conversationId: "c1", messageId: "n1" };
+  assert.deepEqual(parse({ ...event, unread: 2 }), event);
+  assert.equal(parse({ ...event, messageId: undefined }), null);
+  assert.equal(parse({ ...event, conversationId: "" }), null);
+  assert.equal(parse({ ...event, spaceId: 5 }), null);
 });
 
 test("einer Nachricht darf kein benötigtes Feld fehlen", () => {
@@ -112,6 +192,9 @@ test("read.updated trägt den Lesestand, auch den vor der ersten Nachricht", () 
   const event = { type: "read.updated", spaceId: "s1", conversationId: "c1", lastReadSeq: 0 };
   assert.deepEqual(parse({ ...event, unreadCount: 3 }), event);
   assert.deepEqual(parse({ ...event, lastReadSeq: 12 })?.lastReadSeq, 12);
+  // Wie oft das Mitglied danach noch erwähnt ist, sendet ein neuerer Server mit.
+  assert.deepEqual(parse({ ...event, mentionCount: 2 }), { ...event, mentionCount: 2 });
+  assert.deepEqual(parse({ ...event, mentionCount: -1 }), event);
   assert.equal(parse({ ...event, lastReadSeq: -1 }), null);
   assert.equal(parse({ ...event, lastReadSeq: "3" }), null);
   assert.equal(parse({ type: "read.updated", spaceId: "s1", conversationId: "c1" }), null);
