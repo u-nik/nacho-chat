@@ -19,6 +19,7 @@ export const ERROR_CODES = [
   "precondition_required",
   "slug_taken",
   "unauthenticated",
+  "unknown_command",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

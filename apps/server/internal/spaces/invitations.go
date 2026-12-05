@@ -496,7 +496,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		return none, false, fmt.Errorf("load membership: %w", err)
 	}
 
-	viewer := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: account.ID, Role: authz.Role(membership.Role)}
+	viewer := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: account.ID, Role: authz.Role(membership.Role), Away: membership.Away}
 	if known && membership.Status == statusActive {
 		if space.DeletedAt != nil {
 			return none, false, apierror.InvitationGone()
@@ -505,7 +505,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		if err != nil {
 			return none, false, err
 		}
-		return openapi.InvitationAcceptance{Space: spaceView(space, viewer.ID, viewer.Role), Member: member}, false, nil
+		return openapi.InvitationAcceptance{Space: spaceView(space, viewer), Member: member}, false, nil
 	}
 	if !s.open(invitation, space) {
 		return none, false, apierror.InvitationGone()
@@ -578,7 +578,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	if err != nil {
 		return none, false, err
 	}
-	return openapi.InvitationAcceptance{Space: spaceView(space, viewer.ID, viewer.Role), Member: member}, true, nil
+	return openapi.InvitationAcceptance{Space: spaceView(space, viewer), Member: member}, true, nil
 }
 
 func lockAccount(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) (dbgen.LockAccountRow, error) {

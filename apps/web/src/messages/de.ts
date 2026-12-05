@@ -105,6 +105,7 @@ export const de = {
     precondition_required: "Der Stand zum Speichern fehlt. Bitte lade die Seite neu.",
     slug_taken: "Diese Adresse ist schon vergeben.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
+    unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",
     network: "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
     timeout: "Der Server hat zu lange nicht geantwortet.",
     unknown: "Etwas ist schiefgegangen.",

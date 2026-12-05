@@ -21,7 +21,7 @@ for no key update;
 -- nach Namen; after_deleted, after_name und after_id sind der letzte Eintrag der vorigen Seite. Die Grenze von
 -- 50 Mitgliedschaften hält die Liste klein, aber nicht streng: Gelöschte Spaces zählen nicht mit, und andere
 -- können den Account in weiteren reaktivieren.
-select sqlc.embed(s), m.id as member_id, m.role as member_role, lower(s.name)::text as sort_name
+select sqlc.embed(s), m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = @account_id

@@ -56,7 +56,8 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
-			list.Items = append(list.Items, spaceView(row.Space, row.MemberID, authz.Role(row.MemberRole)))
+			member := authz.Member{ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Role: authz.Role(row.MemberRole), Away: row.MemberAway}
+			list.Items = append(list.Items, spaceView(row.Space, member))
 		}
 		if more {
 			last := rows[len(rows)-1]
@@ -159,7 +160,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 			return err
 		}
 		membershipsChanged(work.Outbox, &actor.AccountID)
-		view = spaceView(space, memberID, authz.RoleOwner)
+		view = spaceView(space, authz.Member{ID: memberID, SpaceID: spaceID, AccountID: actor.AccountID, Role: authz.RoleOwner})
 		return nil
 	})
 	return view, err
@@ -264,7 +265,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 			return err
 		}
 		spaceChanged(scope.Outbox, spaceID)
-		view = spaceView(space, scope.Member.ID, scope.Member.Role)
+		view = spaceView(space, scope.Member)
 		return nil
 	})
 	return view, err

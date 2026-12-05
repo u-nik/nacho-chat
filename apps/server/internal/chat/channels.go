@@ -200,6 +200,31 @@ func (s *Service) GetConversation(ctx context.Context, accountID, spaceID, conve
 // addMember puts a member into a conversation, with everything said so far as read. It reports whether
 // they were added; somebody who belongs to it already stays as they are. The caller holds the lock of the
 // space, and conversation is what it has read under that lock.
+// ChannelByName returns the channel of that name as the acting member sees it. A private channel is there
+// only for its members; whoever is not one gets the answer for a name nobody has.
+func (s *Service) ChannelByName(ctx context.Context, accountID, spaceID uuid.UUID, name string) (openapi.Conversation, error) {
+	var result openapi.Conversation
+	// Checked before the case is folded: folding turns bytes that are no text into a character that is.
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxChannelNameLength {
+		return result, apierror.NotFound()
+	}
+	// Names are lower case; whoever types one need not think of it.
+	name = strings.ToLower(strings.TrimSpace(name))
+	if !validChannelName(name) {
+		return result, apierror.NotFound()
+	}
+	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		conversation, err := scope.Queries.GetChannelByName(ctx, dbgen.GetChannelByNameParams{SpaceID: spaceID, Name: name})
+		own, err := visible(ctx, scope, conversation, err)
+		if err != nil {
+			return err
+		}
+		result, err = view(ctx, scope, conversation, own)
+		return err
+	})
+	return result, err
+}
+
 func addMember(ctx context.Context, queries *dbgen.Queries, conversation *dbgen.Conversation, memberID uuid.UUID) (bool, error) {
 	added, err := queries.AddConversationMember(ctx, dbgen.AddConversationMemberParams{
 		SpaceID:        conversation.SpaceID,

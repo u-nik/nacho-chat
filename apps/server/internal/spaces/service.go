@@ -126,7 +126,7 @@ func checkMembershipLimit(ctx context.Context, queries *dbgen.Queries) error {
 	return nil
 }
 
-func spaceView(space dbgen.Space, memberID uuid.UUID, role authz.Role) openapi.Space {
+func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 	view := openapi.Space{
 		Id:   space.ID,
 		Etag: etag.Of(space.Version),
@@ -139,7 +139,7 @@ func spaceView(space dbgen.Space, memberID uuid.UUID, role authz.Role) openapi.S
 			MembersMayMentionChannel: space.MembersMayMentionChannel,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,
 		},
-		Membership: openapi.SpaceMembership{MemberId: memberID, Role: openapi.Role(role)},
+		Membership: openapi.SpaceMembership{MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away},
 		CreatedAt:  space.CreatedAt,
 	}
 	if space.DeletedAt != nil && space.PurgeAt != nil {
@@ -149,5 +149,5 @@ func spaceView(space dbgen.Space, memberID uuid.UUID, role authz.Role) openapi.S
 }
 
 func scopeView(scope *tenant.Scope) openapi.Space {
-	return spaceView(scope.Space, scope.Member.ID, scope.Member.Role)
+	return spaceView(scope.Space, scope.Member)
 }

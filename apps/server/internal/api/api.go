@@ -15,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -47,6 +48,7 @@ type Server struct {
 	accounts *accounts.Service
 	spaces   *spaces.Service
 	chat     *chat.Service
+	commands *commands.Service
 }
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
@@ -54,7 +56,10 @@ var _ openapi.StrictServerInterface = (*Server)(nil)
 // Register mounts the API on mux. Paths under /api/ that no operation claims answer in the uniform error
 // format instead of falling through to the web client.
 func Register(mux *http.ServeMux, sessions *auth.Manager, public *urls.Public, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service) {
-	server := &Server{sessions: sessions, accounts: accountService, spaces: spaceService, chat: chatService}
+	server := &Server{
+		sessions: sessions, accounts: accountService, spaces: spaceService, chat: chatService,
+		commands: commands.NewService(accountService, spaceService, chatService),
+	}
 	guard := &guard{sessions: sessions, public: public}
 	strict := openapi.NewStrictHandlerWithOptions(server, []openapi.StrictMiddlewareFunc{guard.middleware},
 		openapi.StrictHTTPServerOptions{

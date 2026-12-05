@@ -1,0 +1,114 @@
+package commands
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+)
+
+func fieldCode(t *testing.T, err error) string {
+	t.Helper()
+	var refusal *apierror.Error
+	if !errors.As(err, &refusal) || len(refusal.Fields) != 1 || refusal.Fields[0].Field != "text" {
+		t.Fatalf("error = %v, want one that blames the text", err)
+	}
+	return refusal.Fields[0].Code
+}
+
+func TestTheInputIsSplitIntoNameAndArguments(t *testing.T) {
+	for text, want := range map[string][2]string{
+		"/me waves":             {"me", "waves"},
+		"/ME   waves  twice  ":  {"me", "waves  twice"},
+		"/topic":                {"topic", ""},
+		"/topic\nline one\ntwo": {"topic", "line one\ntwo"},
+		"/shrug\tno idea":       {"shrug", "no idea"},
+		"//hello":               {"/hello", ""},
+	} {
+		name, args, err := parse(text)
+		if err != nil || name != want[0] || args != want[1] {
+			t.Errorf("parse(%q) = %q, %q, %v; want %q, %q", text, name, args, err, want[0], want[1])
+		}
+	}
+	for text, want := range map[string]string{
+		"":         apierror.FieldInvalid,
+		"/":        apierror.FieldInvalid,
+		"/ me":     apierror.FieldInvalid,
+		"me":       apierror.FieldInvalid,
+		" /me":     apierror.FieldInvalid,
+		"/me\xff":  apierror.FieldInvalid,
+		"/me \x00": apierror.FieldInvalid,
+		"/me " + strings.Repeat("ü", MaxCommandLength): apierror.FieldTooLong,
+	} {
+		if _, _, err := parse(text); fieldCode(t, err) != want {
+			t.Errorf("parse(%.20q) blames the text with %q, want %q", text, fieldCode(t, err), want)
+		}
+	}
+	// The length counts characters, not bytes.
+	if _, _, err := parse("/me " + strings.Repeat("ü", MaxCommandLength-4)); err != nil {
+		t.Errorf("a command of the longest length: %v", err)
+	}
+}
+
+func TestMembersAreNamedByTheirIdsAtTheStartOfTheArguments(t *testing.T) {
+	ada, bob := uuid.New(), uuid.New()
+	members, rest, err := named(mention(ada) + "  " + mention(bob) + " hello " + mention(ada))
+	if err != nil || !slices.Equal(members, []uuid.UUID{ada, bob}) || rest != "hello "+mention(ada) {
+		t.Errorf("named = %v, %q, %v", members, rest, err)
+	}
+	if _, err := onlyNamed(mention(ada) + mention(bob)); err != nil {
+		t.Errorf("two members without a space between them: %v", err)
+	}
+	if _, err := onlyNamed(mention(ada) + " and more"); fieldCode(t, err) != apierror.FieldInvalid {
+		t.Error("text after the members was taken")
+	}
+	for args, want := range map[string]string{
+		"":           apierror.FieldRequired,
+		"Ada":        apierror.FieldInvalid,
+		"@Ada":       apierror.FieldInvalid,
+		"<@channel>": apierror.FieldInvalid,
+		"<@" + strings.ToUpper(ada.String()) + ">": apierror.FieldInvalid,
+		"hello " + mention(ada):                    apierror.FieldInvalid,
+		strings.Repeat(mention(ada), maxNamed+1):   apierror.FieldInvalid,
+	} {
+		if _, _, err := named(args); fieldCode(t, err) != want {
+			t.Errorf("named(%.30q) blames the text with %q, want %q", args, fieldCode(t, err), want)
+		}
+	}
+}
+
+func TestEveryCommandReadsInEveryLanguage(t *testing.T) {
+	seen := map[string]bool{}
+	for _, known := range builtin {
+		if seen[known.name] || known.name != strings.ToLower(known.name) || known.run == nil {
+			t.Errorf("command %q is listed twice, not in lower case or does nothing", known.name)
+		}
+		seen[known.name] = true
+		for _, language := range []string{locale.German, locale.English} {
+			if !strings.HasPrefix(known.usage[language], "/"+known.name) || known.description[language] == "" {
+				t.Errorf("/%s lacks its call or description in %q", known.name, language)
+			}
+		}
+		if found, ok := find(known.name); !ok || found.name != known.name {
+			t.Errorf("/%s is not found by its name", known.name)
+		}
+	}
+	if _, ok := find("search"); ok {
+		t.Error("a command exists before what it opens")
+	}
+	// Markdown would eat the arm and lean the face without the escapes.
+	if shrug != `¯\\\_(ツ)\_/¯` {
+		t.Errorf("shrug = %s", shrug)
+	}
+	if got := whoText(locale.German, "<@a>", 3); got != "In dieser Konversation: <@a> und 3 weitere" {
+		t.Errorf("who = %q", got)
+	}
+	if got := whoText(locale.English, "<@a>", 0); got != "In this conversation: <@a>" {
+		t.Errorf("who = %q", got)
+	}
+}

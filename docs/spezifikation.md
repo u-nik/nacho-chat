@@ -14,6 +14,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Reactions und Mentions im Einzelnen: Höchstzahlen, Reihenfolge, die Schreibweise der Kennungen im Text, wer `@channel` verwenden darf, was als Mention zählt (3.9, 3.13).
 - Jede Nachricht trägt eine Fassung, die mit jeder Änderung steigt; die Tabellen für Threads, Reactions und Mentions (5.6).
 - Mitglieder lassen sich über einen Teil ihres Namens suchen (3.15).
+- Slash-Commands im Einzelnen: Route, Argumente, Antworten in der Sprache des Accounts; `/mute`, `/unmute` und `/search` folgen mit M4 (3.10). Von Hand abwesend gehört zur Mitgliedschaft (3.13).
 - Echtzeit: `message.updated` auch für Reactions und neue Antworten, das Event `threads.changed` (5.8).
 
 **v0.8** (Umsetzung von M2). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
@@ -358,12 +359,23 @@ Eingebaute Commands in v1:
 | `/rename name` | Channel umbenennen |
 | `/archive` | Channel archivieren |
 | `/dm @mitglied [Text]` | Direktnachricht öffnen, optional gleich senden |
-| `/mute`, `/unmute` | Benachrichtigungen der Konversation stumm oder laut |
+| `/mute`, `/unmute` | Benachrichtigungen der Konversation stumm oder laut (mit M4) |
 | `/away`, `/active` | Eigenen Status setzen |
 | `/who` | Mitglieder der Konversation anzeigen (nur für mich sichtbar) |
-| `/search Begriff` | Suche mit Begriff öffnen |
+| `/search Begriff` | Suche mit Begriff öffnen (mit M4) |
 | `/me Text`, `/shrug [Text]` | Nachricht in besonderer Form senden |
 | `/help` | Alle Commands anzeigen (nur für mich sichtbar) |
+
+Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+
+- Ein Command läuft über eine eigene Route der Konversation, in deren Eingabefeld er stand, und ruft dort dieselbe Fachlogik wie die Route, die dasselbe tut: mit deren Rechten und deren Fehlern. Einen Command, den es nicht gibt, beantwortet der Server mit `unknown_command`; fehlende oder falsche Argumente sind `invalid_request` am Text der Eingabe.
+- Der Name zählt ohne Unterschied zwischen Groß- und Kleinschreibung und endet am ersten Leerraum.
+- Mitglieder und Channels stehen in den Argumenten als Kennungen wie in einer Nachricht (3.9); das Eingabefeld setzt sie aus seiner Autovervollständigung ein. Einen Channel nimmt `/join` auch beim Namen, der im Space eindeutig ist. Ein Mitglied lässt sich nicht beim Namen nennen: Namen sind nicht eindeutig.
+- `/invite` und `/remove` nehmen bis zu 20 Mitglieder auf einmal, `/dm` so viele, wie eine Direktnachricht fasst. `/topic` ohne Text leert das Thema.
+- `/me` sendet eine Nachricht der Art „Aktion“, die der Client mit dem Namen in einer Zeile zeigt; `/shrug` hängt ¯\\\_(ツ)\_/¯ an. Im Eingabefeld eines Threads sind beide eine Antwort dort.
+- Die Antworten von `/who` und `/help` schreibt der Server, in der Sprache des Accounts: Eigene Commands eines Space werden später ebenso von außerhalb des Clients antworten. Niemand speichert sie. `/who` nennt die ersten 50 Mitglieder als Mentions und sagt, wie viele es darüber hinaus sind.
+- Die Liste der Commands gehört zum Space und kommt mit Aufruf und Beschreibung in der Sprache des Accounts. Sie blättert nicht; sie ist kurz.
+- `/mute`, `/unmute` und `/search` gibt es erst mit dem, was sie öffnen (M4); bis dahin sind sie unbekannt.
 
 Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine externe URL aufrufen. Das braucht ausgehende Aufrufe mit Signatur, Schutz gegen Aufrufe ins interne Netz und eine Identität für Antworten, also die Grundlage einer Integrationsplattform. Die Command-Liste kommt deshalb schon in v1 vom Server, damit eigene Commands später ohne Änderung am Client erscheinen.
 
@@ -388,6 +400,8 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 - Tipp-Anzeige je Konversation und Thread: „Anna tippt …“, bei mehr als drei Personen „Mehrere Personen tippen …“. Technik in 5.8.
 - Lesestand je Mitglied und Konversation, synchron über alle Geräte und Tabs. Daraus ergeben sich Ungelesen-Markierung, Mention-Zähler und die Trennlinie „Neu“ im Verlauf.
 - Konversation als ungelesen markieren.
+
+Von Hand abwesend (Vorschlag, in M3 so umgesetzt): Die Angabe gehört zur Mitgliedschaft, gilt also je Space, und bleibt, bis das Mitglied sie zurücknimmt, auch über eine Abmeldung hinweg. Sie macht aus „online“ „abwesend“; wer nicht verbunden ist, ist offline. Setzen kann sie nur das Mitglied selbst, über das Menü am eigenen Namen oder `/away` und `/active`.
 
 Im Einzelnen (Vorschlag, in M2 so umgesetzt): Der Lesestand ist die Sequenznummer der letzten gelesenen Nachricht; ungelesen ist, was danach kommt. Als ungelesen markieren heißt, ihn zurückzusetzen. Eine gelöschte Nachricht zählt weiter mit: Was als neu gezählt wurde, verschwindet nicht nachträglich aus dem Zähler. Der Zähler im Space-Switcher ist die Summe über die Konversationen des Space, denen jemand angehört. Seit M3 nennt er daneben, in wie vielen ungelesenen Nachrichten das Mitglied erwähnt ist (3.9) und wie viele gefolgte Threads Ungelesenes haben (3.8); beides liefert auch jede Konversation beziehungsweise die Ansicht „Threads“ selbst.
 
@@ -697,6 +711,7 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 - Prüfungen im Client spiegeln die des Servers und sind nie strenger. Zeichen, die der Browser noch nicht kennt, lässt der Client durch; der Server entscheidet.
 - Was eine Voraussetzung im eigenen Profil verletzt, ist `409` mit eigenem Code: `name_required`, wenn der Account noch keinen Namen hat.
 - Mehrzeiliger Text (Nachricht, Beschreibung eines Channels) wird geprüft und gespeichert wie in 3.7 beschrieben.
+- Ein Slash-Command, den es nicht gibt, ist `400 unknown_command` (3.10).
 - Was am Zustand einer Konversation scheitert, ist ebenfalls `409` mit eigenem Code: `channel_name_taken`, `default_channel` (ein Standard-Channel wird nicht archiviert, gelöscht oder privat), `main_channel` (den Haupt-Channel verlässt niemand, und er bleibt Standard-Channel), `conversation_archived`.
 - Ein Aufruf, der etwas anlegt, was es schon geben kann, antwortet beim ersten Mal mit `201` und danach mit `200` und dem Bestehenden: eine Direktnachricht eröffnen, einem Channel beitreten, eine Nachricht mit derselben ID des Clients senden. So lässt sich jeder dieser Aufrufe gefahrlos wiederholen.
 - Zum Start lädt der Client mit `GET /api/v1/bootstrap` Account, Spaces, Zähler und, für den geöffneten Space, die erste Seite der Konversationen in einem Aufruf (5.12). Jeder Teil ist die Antwort der Route, die ihn auch einzeln liefert.
@@ -739,7 +754,7 @@ Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungs
 | `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden, dazu den Verlauf, den er in diesem Space zeigt |
 | `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
 | `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden; bei `members.changed` auch die Liste der eigenen Konversationen, über eine Sekunde verteilt |
-| `memberships.changed` | der Account, in allen Tabs | Die Liste der eigenen Spaces neu laden |
+| `memberships.changed` | der Account, in allen Tabs: wenn er einem Space neu oder nicht mehr angehört, dort eine andere Rolle hat oder sich abwesend meldet (M3) | Die Liste der eigenen Spaces neu laden |
 
 Eine Nachricht in einem Event zeigt die Zähler je Emoji, aber nicht, ob der Empfänger selbst reagiert hat: Das Event geht an alle gleich. Der Client behält, was er dazu weiß, und liest aus der genannten Reaction, wenn ein anderes eigenes Gerät sie gesetzt hat. Bei einer neuen Antwort kommen drei Events in dieser Reihenfolge: die Antwort (`message.created`), die Ausgangsnachricht mit einer Antwort mehr (`message.updated`) und `threads.changed` an jeden, der folgt. Das letzte ist ein Event je Folgendem; bei Threads mit sehr vielen Folgenden zeigen die Lasttests (M5), ob das trägt.
 
