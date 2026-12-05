@@ -1121,9 +1121,10 @@ export interface components {
         /**
          * @description Dem Mitglied gehören andere Konversationen an als bisher (beigetreten, hinzugefügt, entfernt, neue
          *     Direktnachricht); der Client lädt seine Liste neu. Geht an dieses Mitglied auf allen Geräten;
-         *     treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den ganzen Space. Es
-         *     ist das letzte Event einer Änderung: Die Verbindung hört die neuen Konversationen, bevor der Client
-         *     davon erfährt.
+         *     treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den ganzen Space.
+         *     Kommt eine Konversation dazu, ist es das letzte Event der Änderung: Die Verbindung hört die neue
+         *     Konversation, bevor der Client davon erfährt. Fällt eine weg, ist es das erste, und was der Abgang
+         *     dort auslöst, hört das Mitglied nicht mehr.
          */
         ConversationsChangedEvent: {
             /** @enum {string} */

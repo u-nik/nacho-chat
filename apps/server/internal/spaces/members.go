@@ -291,8 +291,15 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return err
 		}
+		// Whoever is locked out stops listening to the space before it hears of that; whoever is let back in
+		// listens before their browser asks (docs/spezifikation.md 5.8).
+		moved := next.Role != target.Role || next.Status != target.Status
+		lockedOut := next.Status != target.Status && next.Status != statusActive
+		if moved && lockedOut {
+			membershipsChanged(scope.Outbox, target.AccountID)
+		}
 		membersChanged(scope.Outbox, spaceID)
-		if next.Role != target.Role || next.Status != target.Status {
+		if moved && !lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
 		}
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
@@ -341,12 +348,14 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return err
 		}
+		// First what takes the connections of the one who goes off the space: nothing the leaving causes
+		// there is for them any more (docs/spezifikation.md 5.8).
+		membershipsChanged(scope.Outbox, target.AccountID)
 		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID}
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err
 		}
 		membersChanged(scope.Outbox, spaceID)
-		membershipsChanged(scope.Outbox, target.AccountID)
 		// Also for an owner who was deactivated: the role was still theirs.
 		if holdsOwnerRole(target.Role) {
 			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)

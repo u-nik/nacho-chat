@@ -191,8 +191,9 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 				return err
 			}
 		}
-		conversationChanged(scope.Outbox, conversation, false)
+		// First what takes the connections of the one who goes off the channel, then what the others hear.
 		conversationsChanged(scope.Outbox, spaceID, memberID)
+		conversationChanged(scope.Outbox, conversation, false)
 		return nil
 	})
 }

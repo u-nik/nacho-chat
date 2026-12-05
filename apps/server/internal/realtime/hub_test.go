@@ -181,6 +181,61 @@ func TestABrowserHearsOfAChangeOnceItsConnectionFollowsIt(t *testing.T) {
 	}
 }
 
+// Somebody who leaves a space is taken off it first; what their leaving causes there is said to the others.
+func TestWhatALeavingCausesIsNotSaidToTheOneWhoLeft(t *testing.T) {
+	h := newHarness(t, nil)
+	h.audience.set(h.identity.AccountID, "account", "space")
+	conn := h.connect(t)
+	stays := uuid.New()
+	h.audience.set(stays, "space")
+	other := h.connectAs(t, "other", stays)
+
+	for round := range 20 {
+		h.audience.set(h.identity.AccountID, "account")
+		h.bus.publish("account", `{"type":"memberships.changed"}`)
+		h.bus.publish("space", `{"type":"members.changed"}`)
+		h.bus.publish("account", `{"type":"marker"}`)
+		if got := next(t, conn); got != `{"type":"memberships.changed"}` {
+			t.Fatalf("round %d: received %q, want the event that takes the account off the space", round, got)
+		}
+		if got := next(t, conn); got != `{"type":"marker"}` {
+			t.Fatalf("round %d: received %q; what happens in the space is not for somebody who left it", round, got)
+		}
+		if got := next(t, other); got != `{"type":"members.changed"}` {
+			t.Fatalf("round %d: who stays received %q, want to hear that somebody left", round, got)
+		}
+
+		h.audience.set(h.identity.AccountID, "account", "space")
+		h.bus.publish("account", `{"type":"memberships.changed"}`)
+		if got := next(t, conn); got != `{"type":"memberships.changed"}` {
+			t.Fatalf("round %d: received %q on the way back in", round, got)
+		}
+	}
+}
+
+func TestWhatWaitsForABrowserIsDroppedOnceItsConnectionHasLeftTheSubject(t *testing.T) {
+	bus := &fakeBus{handlers: map[string]func(string, []byte){}, listened: map[string]int{}}
+	h := newHub(bus)
+	c := newClient(uuid.New())
+	if _, err := h.listen(c, []string{"account", "space"}); err != nil {
+		t.Fatal(err)
+	}
+	bus.publish("space", `{"type":"members.changed"}`)
+	bus.publish("account", `{"type":"read.updated"}`)
+	h.resync([]byte(`{"type":"resync"}`))
+	if _, err := h.listen(c, []string{"account"}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]bool{"space": false, "account": true, "": true}
+	for range 3 {
+		event := <-c.out
+		if got := h.follows(c, event); got != want[event.subject] {
+			t.Errorf("event from %q: still for the connection = %t, want %t", event.subject, got, want[event.subject])
+		}
+	}
+}
+
 // After a break in the connection to NATS nobody knows what the pod has missed.
 func TestResyncMakesEveryConnectionAskAgainAndEveryBrowserLoadAgain(t *testing.T) {
 	h := newHarness(t, nil)
