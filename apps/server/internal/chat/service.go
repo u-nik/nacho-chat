@@ -207,6 +207,15 @@ func conversationChanged(outbox *tenant.Outbox, conversation dbgen.Conversation,
 	})
 }
 
+// conversationMembersChanged tells the members of a conversation that somebody came or went. The rest of
+// the space does not hear of it, public channel or not: a channel with much coming and going would have
+// every browser of the space load it again each time.
+func conversationMembersChanged(outbox *tenant.Outbox, conversation dbgen.Conversation) {
+	outbox.Emit(events.ToConversation(conversation.SpaceID, conversation.ID), openapi.ConversationChangedEvent{
+		Type: openapi.ConversationChanged, SpaceId: conversation.SpaceID, ConversationId: conversation.ID,
+	})
+}
+
 // conversationsChanged tells one member that they belong to other conversations than before. It makes
 // their connections listen elsewhere. Where it adds a conversation it goes out after the other events of
 // the change, so that the browser asks once the connection follows; where it takes one away it goes out

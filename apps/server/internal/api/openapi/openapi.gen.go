@@ -366,8 +366,11 @@ type Conversation struct {
 	Topic        string      `json:"topic"`
 }
 
-// ConversationChangedEvent Eine Konversation ist neu, geändert oder gelöscht; der Client lädt sie neu. Bei einem öffentlichen
-// Channel geht das Event an alle Mitglieder des Space, sonst an die der Konversation.
+// ConversationChangedEvent Eine Konversation ist neu, geändert oder gelöscht, oder jemand ist dazugekommen oder gegangen; der
+// Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
+// des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
+// Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
+// gibt es statt eines Events je Channel `members.changed`.
 type ConversationChangedEvent struct {
 	ConversationId openapi_types.UUID           `json:"conversationId"`
 	SpaceId        openapi_types.UUID           `json:"spaceId"`
@@ -688,8 +691,10 @@ type ReadStateUpdate struct {
 	LastReadSeq int64 `json:"lastReadSeq"`
 }
 
-// ResyncEvent Dem `realtime`-Pod können Events entgangen sein, etwa nach einer Unterbrechung seiner Verbindung zu
-// NATS. Der Client lädt neu, was er zeigt, wie nach dem Aufbau der Verbindung.
+// ResyncEvent Der Verbindung können Events entgangen sein: dem ganzen `realtime`-Pod, etwa nach einer
+// Unterbrechung seiner Verbindung zu NATS, oder ihr allein, wenn sie erst nachträglich erfahren hat,
+// welchen Spaces und Konversationen ihr Account angehört. Der Client lädt neu, was er zeigt, wie nach
+// dem Aufbau der Verbindung.
 type ResyncEvent struct {
 	Type ResyncEventType `json:"type"`
 }
@@ -726,9 +731,12 @@ type Space struct {
 	Slug string `json:"slug"`
 }
 
-// SpaceChangedEvent Am Space hat sich etwas geändert: Name, Icon, Einstellungen, Löschung oder Wiederherstellung
-// (`space.changed`) oder seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`).
-// Der Client lädt neu, was er davon zeigt. Geht an alle Mitglieder des Space.
+// SpaceChangedEvent Am Space hat sich etwas geändert: Name, Icon, Einstellungen oder Löschung (`space.changed`) oder
+// seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`). Der Client lädt neu,
+// was er davon zeigt; bei `members.changed` auch die Konversation, die er gerade zeigt, weil mit einem
+// Mitglied des Space auch Mitglieder seiner Channels kommen und gehen. Geht an alle Mitglieder des
+// Space. Die Wiederherstellung eines gelöschten Space meldet kein `space.changed`: Mit einem gelöschten
+// Space ist niemand verbunden. Wer ihn zurückholt, hört `memberships.changed`.
 type SpaceChangedEvent struct {
 	SpaceId openapi_types.UUID    `json:"spaceId"`
 	Type    SpaceChangedEventType `json:"type"`
@@ -1006,6 +1014,9 @@ type ServerInterface interface {
 	// AcceptAccountInvitation Einladung an die eigene Adresse annehmen
 	// (PUT /api/v1/account/invitations/{invitationId}/acceptance)
 	AcceptAccountInvitation(w http.ResponseWriter, r *http.Request, invitationId InvitationId)
+	// GetUnread Ungelesenes je Space
+	// (GET /api/v1/account/unread)
+	GetUnread(w http.ResponseWriter, r *http.Request)
 	// GetBootstrap Alles, was der Web-Client beim Start braucht
 	// (GET /api/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request, params GetBootstrapParams)
@@ -1114,9 +1125,6 @@ type ServerInterface interface {
 	// UpdateMember Rolle, Status oder Anzeigename ändern
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
-	// GetUnread Ungelesenes je Space
-	// (GET /api/v1/unread)
-	GetUnread(w http.ResponseWriter, r *http.Request)
 	// GetVersion Build des antwortenden Servers
 	// (GET /api/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
@@ -1249,6 +1257,20 @@ func (siw *ServerInterfaceWrapper) AcceptAccountInvitation(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AcceptAccountInvitation(w, r, invitationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUnread operation middleware
+func (siw *ServerInterfaceWrapper) GetUnread(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUnread(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2652,20 +2674,6 @@ func (siw *ServerInterfaceWrapper) UpdateMember(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// GetUnread operation middleware
-func (siw *ServerInterfaceWrapper) GetUnread(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetUnread(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetVersion operation middleware
 func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Request) {
 
@@ -2805,6 +2813,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/invitations", wrapper.ListAccountInvitations)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/invitations/{invitationId}/acceptance", wrapper.AcceptAccountInvitation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/unread", wrapper.GetUnread)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/session", wrapper.DeleteSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces", wrapper.ListSpaces)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces", wrapper.CreateSpace)
@@ -2825,7 +2834,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/invitations/{token}", wrapper.GetInvitation)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/invitations/{token}/acceptance", wrapper.AcceptInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/bootstrap", wrapper.GetBootstrap)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/unread", wrapper.GetUnread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations", wrapper.ListConversations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.ListChannels)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.CreateChannel)
@@ -3053,6 +3061,44 @@ type AcceptAccountInvitationdefaultJSONResponse struct {
 }
 
 func (response AcceptAccountInvitationdefaultJSONResponse) VisitAcceptAccountInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnreadRequestObject struct {
+}
+
+type GetUnreadResponseObject interface {
+	VisitGetUnreadResponse(w http.ResponseWriter) error
+}
+
+type GetUnread200JSONResponse UnreadCounts
+
+func (response GetUnread200JSONResponse) VisitGetUnreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnreaddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetUnreaddefaultJSONResponse) VisitGetUnreadResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -4733,44 +4779,6 @@ func (response UpdateMemberdefaultJSONResponse) VisitUpdateMemberResponse(w http
 	return err
 }
 
-type GetUnreadRequestObject struct {
-}
-
-type GetUnreadResponseObject interface {
-	VisitGetUnreadResponse(w http.ResponseWriter) error
-}
-
-type GetUnread200JSONResponse UnreadCounts
-
-func (response GetUnread200JSONResponse) VisitGetUnreadResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetUnreaddefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetUnreaddefaultJSONResponse) VisitGetUnreadResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetVersionRequestObject struct {
 }
 
@@ -4823,6 +4831,9 @@ type StrictServerInterface interface {
 	// AcceptAccountInvitation Einladung an die eigene Adresse annehmen
 	// (PUT /api/v1/account/invitations/{invitationId}/acceptance)
 	AcceptAccountInvitation(ctx context.Context, request AcceptAccountInvitationRequestObject) (AcceptAccountInvitationResponseObject, error)
+	// GetUnread Ungelesenes je Space
+	// (GET /api/v1/account/unread)
+	GetUnread(ctx context.Context, request GetUnreadRequestObject) (GetUnreadResponseObject, error)
 	// GetBootstrap Alles, was der Web-Client beim Start braucht
 	// (GET /api/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
@@ -4931,9 +4942,6 @@ type StrictServerInterface interface {
 	// UpdateMember Rolle, Status oder Anzeigename ändern
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(ctx context.Context, request UpdateMemberRequestObject) (UpdateMemberResponseObject, error)
-	// GetUnread Ungelesenes je Space
-	// (GET /api/v1/unread)
-	GetUnread(ctx context.Context, request GetUnreadRequestObject) (GetUnreadResponseObject, error)
 	// GetVersion Build des antwortenden Servers
 	// (GET /api/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
@@ -5083,6 +5091,30 @@ func (sh *strictHandler) AcceptAccountInvitation(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AcceptAccountInvitationResponseObject); ok {
 		if err := validResponse.VisitAcceptAccountInvitationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUnread operation middleware
+func (sh *strictHandler) GetUnread(w http.ResponseWriter, r *http.Request) {
+	var request GetUnreadRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUnread(ctx, request.(GetUnreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUnread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUnreadResponseObject); ok {
+		if err := validResponse.VisitGetUnreadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6123,30 +6155,6 @@ func (sh *strictHandler) UpdateMember(w http.ResponseWriter, r *http.Request, sp
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMemberResponseObject); ok {
 		if err := validResponse.VisitUpdateMemberResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetUnread operation middleware
-func (sh *strictHandler) GetUnread(w http.ResponseWriter, r *http.Request) {
-	var request GetUnreadRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetUnread(ctx, request.(GetUnreadRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetUnread")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetUnreadResponseObject); ok {
-		if err := validResponse.VisitGetUnreadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

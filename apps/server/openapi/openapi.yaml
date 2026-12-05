@@ -170,6 +170,24 @@ paths:
           $ref: "#/components/responses/AcceptanceCreated"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/unread:
+    get:
+      operationId: getUnread
+      tags: [account]
+      summary: Ungelesenes je Space
+      description: |
+        Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
+        Konversationen dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher.
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Die Zähler
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCounts"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/session:
     delete:
       operationId: deleteSession
@@ -624,24 +642,6 @@ paths:
                 $ref: "#/components/schemas/Bootstrap"
         default:
           $ref: "#/components/responses/Error"
-  /api/v1/unread:
-    get:
-      operationId: getUnread
-      tags: [system]
-      summary: Ungelesenes je Space
-      description: |
-        Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
-        Konversationen dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher.
-      x-error-codes: [unauthenticated, internal]
-      responses:
-        "200":
-          description: Die Zähler
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UnreadCounts"
-        default:
-          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -740,9 +740,9 @@ paths:
       description: |
         Liefert die Unterhaltung mit genau diesen Mitgliedern und legt sie an, wenn es sie noch nicht gibt:
         Zwischen denselben Teilnehmern gibt es je Space genau eine. `memberIds` nennt die anderen, höchstens
-        sieben, alle aktive Mitglieder des Space. Die eigene ID, eine doppelte oder eine, die kein aktives
-        Mitglied des Space meint, ist `invalid_request` am Feld `memberIds`. Eine bestehende Unterhaltung
-        kommt auch dann zurück, wenn inzwischen jemand daraus nicht mehr aktiv ist.
+        sieben, alle aktive Mitglieder des Space; eine doppelt genannte ID zählt einmal. Die eigene ID oder
+        eine, die kein aktives Mitglied des Space meint, ist `invalid_request` am Feld `memberIds`. Eine
+        bestehende Unterhaltung kommt auch dann zurück, wenn inzwischen jemand daraus nicht mehr aktiv ist.
       x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, internal]
       requestBody:
         required: true
@@ -804,8 +804,9 @@ paths:
       description: |
         Thema und Beschreibung setzt jedes Mitglied des Channels. Umbenennen und in einen privaten Channel
         umwandeln dürfen Owner, Admins und wer den Channel angelegt hat; archivieren, wiederherstellen und
-        als Standard- oder Haupt-Channel festlegen nur Owner und Admins. Wer ein Feld mitschickt, braucht
-        das Recht dazu, auch wenn der Wert gleich bleibt.
+        als Standard- oder Haupt-Channel festlegen nur Owner und Admins. Privat macht einen Channel nur, wer
+        ihm angehört, welche Rolle er im Space auch hat: Ein privater Channel hat immer ein Mitglied, das
+        ihn sieht. Wer ein Feld mitschickt, braucht das Recht dazu, auch wenn der Wert gleich bleibt.
 
         Ein Standard-Channel lässt sich weder archivieren noch privat machen (`default_channel`), der
         Haupt-Channel verliert den Rang nur, indem ein anderer ihn bekommt (`main_channel`). `main: true`
@@ -1916,8 +1917,10 @@ components:
     ResyncEvent:
       type: object
       description: |
-        Dem `realtime`-Pod können Events entgangen sein, etwa nach einer Unterbrechung seiner Verbindung zu
-        NATS. Der Client lädt neu, was er zeigt, wie nach dem Aufbau der Verbindung.
+        Der Verbindung können Events entgangen sein: dem ganzen `realtime`-Pod, etwa nach einer
+        Unterbrechung seiner Verbindung zu NATS, oder ihr allein, wenn sie erst nachträglich erfahren hat,
+        welchen Spaces und Konversationen ihr Account angehört. Der Client lädt neu, was er zeigt, wie nach
+        dem Aufbau der Verbindung.
       required: [type]
       properties:
         type:
@@ -1944,8 +1947,11 @@ components:
     ConversationChangedEvent:
       type: object
       description: |
-        Eine Konversation ist neu, geändert oder gelöscht; der Client lädt sie neu. Bei einem öffentlichen
-        Channel geht das Event an alle Mitglieder des Space, sonst an die der Konversation.
+        Eine Konversation ist neu, geändert oder gelöscht, oder jemand ist dazugekommen oder gegangen; der
+        Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
+        des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
+        Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
+        gibt es statt eines Events je Channel `members.changed`.
       required: [type, spaceId, conversationId]
       properties:
         type:
@@ -1996,9 +2002,12 @@ components:
     SpaceChangedEvent:
       type: object
       description: |
-        Am Space hat sich etwas geändert: Name, Icon, Einstellungen, Löschung oder Wiederherstellung
-        (`space.changed`) oder seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`).
-        Der Client lädt neu, was er davon zeigt. Geht an alle Mitglieder des Space.
+        Am Space hat sich etwas geändert: Name, Icon, Einstellungen oder Löschung (`space.changed`) oder
+        seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`). Der Client lädt neu,
+        was er davon zeigt; bei `members.changed` auch die Konversation, die er gerade zeigt, weil mit einem
+        Mitglied des Space auch Mitglieder seiner Channels kommen und gehen. Geht an alle Mitglieder des
+        Space. Die Wiederherstellung eines gelöschten Space meldet kein `space.changed`: Mit einem gelöschten
+        Space ist niemand verbunden. Wer ihn zurückholt, hört `memberships.changed`.
       required: [type, spaceId]
       properties:
         type:

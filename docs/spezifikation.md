@@ -16,6 +16,8 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Lesestand als Sequenznummer; gelöschte Nachrichten zählen weiter mit (3.13).
 - Sperren und Sicht über Spaces hinweg für Konversationen (5.5), Tabellen (5.6), neue Fehlercodes und der Aufruf zum Start (5.7), der Job `conversation_purge` (5.9).
 - Echtzeit: die Events von M2 und wer sie hört, das Subject `acct.<account>`, Reihenfolge, Verlust und `resync`, Clients im Rückstand, gestaffeltes Trennen (5.8).
+- Privat macht einen Channel nur, wer ihm angehört; was daraus folgt, dass auch Owner private Channels nicht sehen, steht als offene Entscheidung in 10 (3.3, 3.5).
+- Wer in einem Channel kommt und geht, erfahren nur dessen Mitglieder; Events, die viele Verbindungen zugleich die Datenbank fragen lassen, verteilt `realtime` über Sekunden; die Anbindung an NATS hat Zeitgrenzen und einen begrenzten Puffer (5.8).
 - Autoskalierung für `api` und `realtime` im Chart, abschaltbar; `worker` folgt mit M4 (7.1).
 - Web-Client: was beim Öffnen einer Konversation zu sehen ist, wann etwas als gelesen gilt, Hilfe beim Tippen von Channel-Namen (3.5, 3.13), der Start in einem Aufruf und das Nachladen nach dem ersten Event (5.12).
 - Stand und Aufgeschobenes von M2 (9).
@@ -179,7 +181,8 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 | Standard-Channels festlegen | ja | ja | nein |
 | Öffentlichen Channels beitreten, Nachrichten schreiben | ja | ja | ja |
 | Channels archivieren oder löschen | ja | ja | nein |
-| Channel umbenennen oder privat machen | ja | ja | wer ihn angelegt hat |
+| Channel umbenennen | ja | ja | wer ihn angelegt hat |
+| Channel privat machen | als Mitglied des Channels | als Mitglied des Channels | wer ihn angelegt hat und ihm angehört |
 | Thema und Beschreibung eines Channels setzen | ja | ja | als Mitglied des Channels |
 | Andere einem Channel hinzufügen | als Mitglied; in öffentliche Channels immer | wie Owner | als Mitglied des Channels |
 | Andere aus einem Channel entfernen | ja | ja | nein |
@@ -252,9 +255,11 @@ Im Einzelnen (Vorschlag, in M2 so umgesetzt):
 - Ein archivierter Channel ist eingefroren: keine neuen Nachrichten, kein Bearbeiten und Löschen von Nachrichten, kein Beitritt, keine Änderung an Name, Thema oder Art. Er lässt sich lesen, verlassen, löschen und zurückholen; das Zurückholen kann in derselben Anfrage weitere Änderungen mitbringen.
 - Löschen ist endgültig und hat keine Frist: Der Channel ist für alle sofort weg und sein Name frei, ein Job entfernt ihn mit allem, was darin geschrieben wurde (5.9). Der Client fragt vorher nach.
 - Verlässt das letzte Mitglied einen privaten Channel, wird er gelöscht: Niemand könnte ihn je wieder betreten. Ein öffentlicher Channel ohne Mitglieder bleibt und lässt sich wieder betreten.
+- Privat macht einen Channel nur, wer ihm angehört, auch als Owner oder Admin. Wer nicht dazugehört, verlöre ihn mit der Änderung selbst aus dem Blick, und einen Channel ohne Mitglieder sähe danach niemand mehr. Ein privater Channel hat so immer mindestens ein Mitglied. Wer ihn privat machen will, tritt vorher bei.
+- Weil auch Owner und Admins einen privaten Channel nicht sehen, dem sie nicht angehören, kann ihn in zwei Fällen niemand verwalten. Ist sein einziges Mitglied deaktiviert, bleibt er bestehen und sein Name belegt, bis die Person wieder aktiv ist oder den Space verlässt. Und wer das letzte Mitglied eines privaten Channels aus dem Space entfernt, löscht damit den Channel und alles darin, ohne von ihm zu wissen; das Audit-Protokoll hält die Löschung fest. Ob Owner private Channels verwalten können sollen, ohne sie zu lesen, ist offen (10).
 - Wird ein anderer Standard-Channel zum Haupt-Channel, gehören ihm von da an alle Mitglieder des Space an; der bisherige bleibt ein Standard-Channel. Ein privater oder archivierter Channel wird weder Standard- noch Haupt-Channel.
 - Eine Obergrenze für die Zahl der Channels eines Space gibt es noch nicht; sie kommt mit den Rate Limits (M5).
-- Im Web-Client hilft das Namensfeld beim Tippen: Es schreibt klein und macht aus Leerraum einen Bindestrich. Mehr ändert es nicht; ein Zeichen, das nicht erlaubt ist, bleibt stehen und wird als Fehler gezeigt. Was jemand an einem Channel nicht darf, ist dort nicht bedienbar und sagt, woran es liegt (Recht, archiviert, privat, Standard- oder Haupt-Channel). Vor „privat machen“, „Haupt-Channel“, Verlassen, Entfernen und Löschen fragt er nach; Archivieren lässt sich zurücknehmen und fragt nicht.
+- Im Web-Client hilft das Namensfeld beim Tippen: Es schreibt klein und macht aus Leerraum einen Bindestrich. Mehr ändert es nicht; ein Zeichen, das nicht erlaubt ist, bleibt stehen und wird als Fehler gezeigt. Was jemand an einem Channel nicht darf, ist dort nicht bedienbar und sagt, woran es liegt (Recht, kein Mitglied, archiviert, privat, Standard- oder Haupt-Channel). Vor „privat machen“, „Haupt-Channel“, Verlassen, Entfernen und Löschen fragt er nach; Archivieren lässt sich zurücknehmen und fragt nicht.
 
 ### 3.6 Direktnachrichten
 
@@ -612,6 +617,7 @@ Dazu mit M2:
 - Konversationen, ihre Mitglieder und Nachrichten sehen die Regeln der Datenbank nur im Space der Transaktion. Ob ein Mitglied eine Konversation lesen darf, prüft die Anwendung: Das hängt an Art und Mitgliedschaft der Konversation und wäre als Regel in jeder Abfrage teuer.
 - Über Spaces hinweg zeigt eine Sicht dem Account der Transaktion, welchen Konversationen er angehört und wie viel dort ungelesen ist, als IDs und Zahlen. Daraus entstehen die Zähler im Space-Switcher und die Liste dessen, was eine Echtzeit-Verbindung hört (5.8). Gelöschte Spaces und beendete oder deaktivierte Mitgliedschaften zeigt sie nicht.
 - Was ändert, wer einer Konversation angehört oder was für ein Channel sie ist, sperrt wie jede Änderung an Mitgliedern zuerst den Space. Senden, Bearbeiten und Löschen einer Nachricht sperren nur die Konversation: Unter dieser Sperre entsteht die Sequenznummer, und ein belebter Channel hält den Rest des Space nicht auf. Die Reihenfolge ist Account, Space, Konversation, dann Mitglied, Einladung oder Nachricht.
+- Die Reihenfolge gilt auch dort, wo ein Mitglied mehrere Channels zugleich betritt oder verlässt: Wer dem Space beitritt, sperrt die Standard-Channels, bevor Einladung und Mitglied gesperrt sind; wer ihn verlässt oder entfernt wird, sperrt zuerst alle seine Channels, in fester Reihenfolge. Die Sperre auf einem Mitglied lässt Zeilen zu, die auf es verweisen. Eine Nachricht, die gerade geschrieben wird, hält ihren Channel und wartet auf niemanden; ohne das warteten Senden und Entfernen aufeinander, bis die Datenbank eines von beiden abbricht.
 - Mitglieder und Nachrichten einer Konversation verweisen neben der Konversation auch direkt auf den Space. Beim endgültigen Entfernen eines Space löscht die Datenbank sie so in einem Schritt, statt an den Verweisen auf die Mitglieder des Space zu scheitern, die im selben Zug verschwinden.
 
 ### 5.6 Datenmodell (Kern)
@@ -687,22 +693,29 @@ Das ist einfaches Publish/Subscribe ohne Speicherung: Was niemand abonniert hat,
 
 Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungsaufbau aus der Datenbank und hält es über die persönlichen Events aktuell. Wird ein Mitglied entfernt, kündigt der Pod dessen Abonnements sofort.
 
-**Events in M2** (Vorschlag). Außer einer Nachricht trägt kein Event Daten: Es sagt, was sich geändert hat, und der Client lädt es über REST neu, mit der Rechteprüfung dieser Routen. So kann ein Event niemandem etwas zeigen, was er nicht sehen darf, und es gibt für jede Darstellung genau eine Quelle. Eine Nachricht kommt ganz, weil sie häufig ist und nur an die geht, die die Konversation lesen dürfen.
+**Events in M2** (Vorschlag). Außer einer Nachricht und dem eigenen Lesestand trägt kein Event Daten: Es sagt, was sich geändert hat, und der Client lädt es über REST neu, mit der Rechteprüfung dieser Routen. So kann ein Event niemandem etwas zeigen, was er nicht sehen darf, und es gibt für jede Darstellung genau eine Quelle. Eine Nachricht kommt ganz, weil sie häufig ist und nur an die geht, die die Konversation lesen dürfen; der Lesestand kommt ganz, weil er nur an die Geräte des Mitglieds geht, dem er gehört.
 
 | Event | Wer es hört | Was der Client tut |
 |---|---|---|
 | `hello` | die Verbindung, als Erstes | Die Verbindung steht. Nach einer Unterbrechung lädt er, was er zeigt, neu |
-| `resync` | alle Verbindungen eines Pods | Events können verloren sein: neu laden wie nach einer Unterbrechung |
+| `resync` | alle Verbindungen eines Pods, oder eine einzelne, deren Abgleich etwas nachgeholt hat | Events können verloren sein: neu laden wie nach einer Unterbrechung |
 | `message.created`, `message.updated` | Mitglieder der Konversation | Die Nachricht in den Verlauf setzen; bearbeitete und gelöschte ersetzen die bisherige |
-| `conversation.changed` | bei einem öffentlichen Channel alle im Space, sonst die Mitglieder der Konversation | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
+| `conversation.changed` | Ändert sich der Channel selbst (neu, Name, Thema, Art, archiviert, gelöscht): bei einem öffentlichen Channel alle im Space, sonst die Mitglieder. Kommt oder geht jemand: nur die Mitglieder der Konversation | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
 | `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden |
 | `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
-| `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden |
+| `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden; bei `members.changed` auch die Konversation, die er gerade zeigt |
 | `memberships.changed` | der Account, in allen Tabs | Die Liste der eigenen Spaces neu laden |
 
-Wird ein öffentlicher Channel privat, geht `conversation.changed` noch einmal an den ganzen Space: Wer nicht dazugehört, erfährt so, dass es den Channel für ihn nicht mehr gibt. Events für Einladungen und für den geänderten Namen eines Accounts gibt es noch nicht; diese Listen laden beim Öffnen.
+Wird ein öffentlicher Channel privat, geht `conversation.changed` noch einmal an den ganzen Space: Wer nicht dazugehört, erfährt so, dass es den Channel für ihn nicht mehr gibt.
 
-**Was eine Verbindung hört.** `realtime` fragt die Datenbank, welchen Spaces und Konversationen der Account angehört (5.5), und hört für die Verbindung genau diese Subjects. Der Abgleich läuft beim Verbindungsaufbau, bei jedem `conversations.changed` und `memberships.changed` für diesen Account und zur Sicherheit etwa alle fünf Minuten zusammen mit der Prüfung der Session. Ein Pod hält je Subject ein Abonnement für alle seine Verbindungen.
+Wer in einem Channel kommt und geht, erfahren nur dessen Mitglieder, auch wenn er öffentlich ist: Sonst lüde bei jedem Beitritt jeder Browser des Space den Channel neu. Die Mitgliederzahl eines öffentlichen Channels, dem jemand nicht angehört, stimmt deshalb erst beim nächsten Laden. Tritt jemand dem Space bei, verlässt ihn oder wird entfernt, gibt es kein Event je Channel: Der Space hört `members.changed`, und ein Channel, in dem alle sind, sagte ihm dasselbe noch einmal. Events für Einladungen und für den geänderten Namen eines Accounts gibt es noch nicht; diese Listen laden beim Öffnen.
+
+**Was eine Verbindung hört.** `realtime` fragt die Datenbank, welchen Spaces und Konversationen der Account angehört (5.5), und hört für die Verbindung genau diese Subjects. Der Abgleich läuft beim Verbindungsaufbau, bei jedem `conversations.changed` und `memberships.changed` für diesen Account, bei `resync` und zur Sicherheit etwa alle fünf Minuten zusammen mit der Prüfung der Session. Ein Pod hält je Subject ein Abonnement für alle seine Verbindungen.
+
+- Antwortet die Datenbank beim Abgleich nicht, behält die Verbindung, was sie hat, und fragt nach zwei Sekunden erneut, danach in wachsenden Abständen bis zu einer Minute.
+- Holt ein Abgleich etwas nach, für das kein Event kam oder bei dessen Event die Datenbank nicht antwortete, hat der Browser seitdem nicht neu geladen. Diese eine Verbindung bekommt dann `resync`.
+- `resync` prüft für jede Verbindung auch die Session: Das Event, das eine Session beendet, kann in derselben Lücke verloren gegangen sein.
+- Was viele Verbindungen im selben Augenblick die Datenbank fragen ließe, gibt der Pod verteilt weiter: ein `conversations.changed` an einen ganzen Space über etwa zwei Sekunden, `resync` an alle über etwa zehn.
 
 - Kommt jemand dazu, ist das Event, das seine Verbindung an neue Subjects hängt, das letzte seiner Änderung, und `realtime` gibt es dem Browser erst weiter, wenn die Verbindung die neuen Subjects hört und NATS das bestätigt hat. Was der Browser daraufhin lädt, ist damit nie älter als das, was er von da an hört.
 - Geht jemand (Space verlassen, entfernt, deaktiviert, Channel verlassen), ist dieses Event das erste seiner Änderung, und `realtime` verwirft für die Verbindung, was danach auf einem Subject ankam, dem sie nicht mehr folgt. Wer geht, hört also, dass er gegangen ist, und nichts von dem, was sein Abgang dort auslöst. Sein Browser müsste sonst nachladen, was es für ihn nicht mehr gibt.
@@ -713,8 +726,9 @@ Wird ein öffentlicher Channel privat, geht `conversation.changed` noch einmal a
 
 Was dabei schiefgehen kann, und was dann geschieht (Vorschlag, M2):
 
-- `api` erreicht NATS nicht: Die Änderung ist gespeichert, das Event entfällt und wird gezählt (`nacho_events_failed_total`). Niemand wiederholt es.
-- Ein `realtime`-Pod verliert die Verbindung zu NATS oder bekommt mehr, als er verarbeiten kann: Er weiß nicht, was fehlt, und schickt deshalb allen seinen Clients `resync`. Sie laden neu wie nach einer eigenen Unterbrechung.
+- `api` erreicht NATS nicht: Die Änderung ist gespeichert. Die Events der ersten Augenblicke hält der Pod zurück (bis 1 MiB) und sendet sie, sobald NATS wieder da ist; ein kurzer Aussetzer kostet so nur Zeit. Was darüber hinausgeht, entfällt und wird gezählt (`nacho_events_failed_total`). Niemand wiederholt es, und ein langer Ausfall endet nicht mit einem Schwall alter Events.
+- Eine Verbindung zu NATS, die ohne Abschied abreißt, bemerkt jede Rolle nach etwa einer halben Minute (Ping alle 10 Sekunden, zwei ohne Antwort). Kann ein Pod nicht an NATS schreiben, hält das eine Anfrage höchstens 2 Sekunden auf.
+- Ein `realtime`-Pod verliert die Verbindung zu NATS, startet, bevor NATS erreichbar ist, oder bekommt mehr, als er verarbeiten kann: Er weiß nicht, was fehlt, und schickt deshalb allen seinen Clients `resync`. Sie laden neu wie nach einer eigenen Unterbrechung.
 - Ein Browser nimmt Events langsamer ab, als sie kommen: Der Pod wartet nie auf ihn. Sind 256 Events für eine Verbindung aufgelaufen, schließt er sie mit dem Code 1013 („später wieder“); der Client verbindet sich neu und lädt nach.
 - Unbekannte Typen von Events übergeht der Client, damit ein neuerer Server ihn nicht stört (4.4).
 
@@ -746,7 +760,7 @@ Jobs bis M2:
 | `owner_notice` | Owner ernannt, herabgestuft, deaktiviert oder reaktiviert, Space gelöscht oder wiederhergestellt | Je Owner eine E-Mail (3.3); auch an die Person, die gerade herabgestuft oder deaktiviert wurde. Ist der Space wiederhergestellt, bevor der Hinweis auf die Löschung hinausging, entfällt dieser |
 | `space_purge` | stündlich | Gelöschte Spaces nach Ablauf der Frist endgültig entfernen. Scheitert einer, kommen die übrigen trotzdem dran, und der Job meldet den Fehler |
 | `invitation_cleanup` | täglich | Einladungen löschen, die seit 30 Tagen abgelaufen oder zurückgezogen sind (3.4) |
-| `conversation_purge` | ein Channel wird gelöscht | Den Channel mit Mitgliedschaften und Nachrichten entfernen (3.5). Sichtbar ist er schon seit der Löschung nicht mehr; der Job räumt nur auf, damit das Entfernen vieler Nachrichten keine Anfrage aufhält. Ist der Space inzwischen endgültig entfernt, ist nichts mehr zu tun |
+| `conversation_purge` | ein Channel wird gelöscht | Den Channel mit Mitgliedschaften und Nachrichten entfernen (3.5). Sichtbar ist er schon seit der Löschung nicht mehr; der Job räumt nur auf, damit das Entfernen vieler Nachrichten keine Anfrage aufhält. Ist der Space inzwischen endgültig entfernt, ist nichts mehr zu tun. Gibt die Warteschlange den Job nach allen Versuchen auf, bleibt der Channel unsichtbar, aber gespeichert, bis jemand den Job neu anstößt; der Alarm für aufgegebene Jobs kommt mit M5 |
 
 **E-Mails der Anwendung** (Vorschlag). Einladungen und Hinweise an Owner verschickt `worker` über SMTP, mit der Standardbibliothek von Go. Sie sind reiner Text: ohne HTML, ohne Bilder, ohne Zählpixel, und der Link steht ausgeschrieben da. Die Sprache ist die des Empfängers, wenn sein Account eine gewählt hat; sonst die der Person, die die E-Mail ausgelöst hat (ihre gewählte Sprache, ersatzweise die ihres Browsers); sonst Englisch. Meldet der Mailserver, dass es an der Adresse liegt (erweiterter Statuscode für ein unbekanntes, geschlossenes oder umgezogenes Postfach oder eine Domain ohne Postfächer), gibt der Job auf, statt es tagelang zu wiederholen. Alles andere wird wiederholt, auch ein nicht erreichbarer Server und jede Ablehnung ohne diesen Grund: Mailserver lehnen den Empfänger auch dann endgültig ab, wenn sie Absender, Relay oder Kontingent meinen, und ein solcher Fehler in der eigenen Einrichtung darf die E-Mails dieser Zeit nicht kosten. Was der Mailserver antwortet, steht weder im Log noch in der Warteschlange, nur Antwortcode und Statuscode: Die Antwort nennt oft die Adresse. Gestaltete E-Mails kommen mit den Benachrichtigungen (M4). Die E-Mails zu Registrierung, Passwort und Adresse verschickt weiterhin Keycloak.
 
@@ -796,7 +810,7 @@ Vorbild ist `apps/frontend` aus `storelogix-v2-poc`. Die vollständigen Regeln s
 | `openapi-typescript`, `openapi-fetch`, `openapi-react-query` | Ein API-Client, generierte Typen, `api:check` in der CI |
 | Fehlerkatalog `ERROR_POLICIES` mit Codes aus der API-Beschreibung | unverändert |
 | TanStack Hotkeys mit zentraler Liste und anpassbaren Kürzeln | unverändert; ein Chat lebt von Tastenkürzeln |
-| zustand | Flüchtiger Zustand: Tipp-Anzeige, Presence, Verbindungsstatus, Entwürfe |
+| zustand | Flüchtiger Zustand: Tipp-Anzeige, Presence, Verbindungsstatus, Nachrichten auf dem Weg zum Server. Entwürfe liegen im Speicher des Browsers, nicht hier |
 | cmdk | Schnellwechsler und Auswahl der Slash-Commands |
 | react-markdown mit remark-gfm, shiki bei Bedarf nachgeladen | Darstellung der Nachrichten |
 | react-resizable-panels | Seitenleiste und Thread-Spalte |
@@ -1052,6 +1066,9 @@ Bewusst nicht in M2, obwohl an anderer Stelle beschrieben:
 | Bremse gegen zu häufiges Senden; Obergrenze für Channels je Space (3.5, 3.7, 5.7) | M5, mit den Rate Limits |
 | Der Verlauf einer Konversation bleibt im Browser, soweit er geladen wurde; bei sehr langem Zurückblättern wächst der Speicher | M5, mit den Lasttests |
 | `worker` skaliert nicht von selbst (7.1) | M4, mit den Jobs, die Last machen |
+| Alarm, wenn die Warteschlange einen Job aufgibt, etwa `conversation_purge` (5.9) | M5, mit den Alarmregeln |
+| Ob Owner private Channels verwalten können, ohne sie zu lesen (3.5, 10) | Offene Entscheidung |
+| Antworten in Threads und der Zähler für Ungelesenes: Bisher ist ungelesen, was nach dem Lesestand in der Konversation steht (3.13) | M3, das entscheidet, ob Antworten in Threads mitzählen |
 
 **Stand M1.** Umgesetzt und getestet: Profil mit Name und Sprache, der Name beim ersten Login; Spaces anlegen, ändern, löschen und wiederherstellen; Space-Switcher; Mitglieder mit Rollen, mehrere Owner, deaktivieren, entfernen, verlassen; Einladungen per E-Mail und per Link; Hinweise an Owner; Row-Level Security mit Tests, die jede Operation an einem Space aus Sicht von Außenstehenden prüfen; Captcha vor der Registrierung; Abmeldung durch Keycloak über den Rückkanal; Texte der Keycloak-Seiten und -E-Mails in beiden Sprachen.
 
@@ -1096,3 +1113,4 @@ Keine dieser Fragen hält M0 bis M4 auf; alle müssen bis M5 beantwortet sein.
 | 2 | Ist RustFS für den Objektspeicher in Produktion reif genug (Betrieb über mehrere Knoten, Ausfall eines Knotens)? | In M5 mit Ausfalltest prüfen; Alternativen sind Garage, SeaweedFS und Ceph. Für die Anwendung ist es dieselbe S3-Schnittstelle |
 | 3 | Unter welcher Domain läuft Nacho? | Bis dahin der Platzhalter `nacho.example` |
 | 4 | Anmeldung über Google und Microsoft: Wer legt die Anwendungen bei beiden Anbietern an, und unter welchem Konto? | Sobald es eine Umgebung mit öffentlicher Adresse gibt. Der Weg durch Keycloak ist lokal mit einem Stellvertreter geprüft (5.3). Dort bleibt zu prüfen, was an den Anbietern selbst hängt: ob Google und Microsoft den Namen und die Adresse so liefern, wie Keycloak sie erwartet, ob Google je eine Adresse als unbestätigt meldet, welche Konten bei Microsoft zugelassen sind (nur Organisationen oder auch private) und ob die Rücksprungadressen bei beiden angenommen werden |
+| 5 | Sollen Owner private Channels verwalten können, denen sie nicht angehören? Bisher gibt es einen privaten Channel für sie nicht (3.3). Die Folgen stehen in 3.5: Ein privater Channel, dessen einziges Mitglied deaktiviert ist, bleibt samt Name bestehen; wer das letzte Mitglied aus dem Space entfernt, löscht den Channel, ohne von ihm zu wissen | Bei der Unsichtbarkeit bleiben: Sie ist das Versprechen eines privaten Channels. Für die Verwaltung genügt eine Liste für Owner mit Name und Mitgliederzahl, ohne Inhalt, aus der sich ein verwaister Channel löschen lässt; als Teil der Space-Verwaltung nach v1 |

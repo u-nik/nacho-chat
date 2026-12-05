@@ -719,6 +719,44 @@ func (q *Queries) ListUnreadBySpace(ctx context.Context) ([]ListUnreadBySpaceRow
 	return items, nil
 }
 
+const lockChannelsOfMember = `-- name: LockChannelsOfMember :many
+select c.id
+from conversations c
+join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id
+where c.space_id = $1
+  and cm.member_id = $2
+  and c.kind in ('public', 'private')
+order by c.id
+for update of c
+`
+
+type LockChannelsOfMemberParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+// Die Channels eines Mitglieds, in fester Reihenfolge gesperrt, bevor es sie alle verlässt: Wer dort gerade
+// schreibt, ist vorher fertig.
+func (q *Queries) LockChannelsOfMember(ctx context.Context, arg LockChannelsOfMemberParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockChannelsOfMember, arg.SpaceID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockConversation = `-- name: LockConversation :one
 select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
 from conversations

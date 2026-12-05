@@ -138,10 +138,16 @@ func (d *DB) Owner(t *testing.T) *pgx.Conn {
 	return conn
 }
 
+// NATSURL is where the NATS server of the test run listens.
+func NATSURL(t *testing.T) string {
+	t.Helper()
+	return env(t, "NACHO_TEST_NATS_URL")
+}
+
 // NATS connects to the NATS server of the test run.
 func NATS(t *testing.T) *nats.Conn {
 	t.Helper()
-	conn, err := nats.Connect(env(t, "NACHO_TEST_NATS_URL"), nats.Name("nacho-test"))
+	conn, err := nats.Connect(NATSURL(t), nats.Name("nacho-test"))
 	if err != nil {
 		t.Fatalf("connect to NATS: %v", err)
 	}

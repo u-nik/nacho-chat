@@ -166,6 +166,8 @@ func newHarness(t *testing.T, configure func(*Server)) *harness {
 	audience := &fakeAudience{subjects: map[uuid.UUID][]string{}}
 	bus := &fakeBus{handlers: map[string]func(string, []byte){}, listened: map[string]int{}, failing: map[string]bool{}}
 	server := NewServer(sessions, audience, bus, urls.New(base), prometheus.NewRegistry())
+	// The tests wait for single events; what the spread is for has tests of its own.
+	server.SetSpread(0, 0)
 	if configure != nil {
 		configure(server)
 	}

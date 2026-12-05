@@ -1,10 +1,41 @@
 package events
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
+
+// During a break the events of the first moments wait for NATS to be back; an outage must not end with
+// everything that was said in it.
+func TestWhatIsPublishedDuringABreakIsKeptUpToALimitAndCountedBeyondIt(t *testing.T) {
+	// Nobody listens on port 1: the connection keeps trying, as it does during an outage.
+	conn, err := Connect("nats://127.0.0.1:1", "nacho-test-down", prometheus.NewRegistry())
+	if err != nil {
+		t.Fatalf("Connect without NATS: %v", err)
+	}
+	t.Cleanup(conn.Close)
+	publisher := NewPublisher(conn, prometheus.NewRegistry())
+	event := Event{Subject: "test.down", Payload: map[string]string{"body": strings.Repeat("x", 1024)}}
+
+	publisher.Publish(context.Background(), []Event{event})
+	if got := testutil.ToFloat64(publisher.failed); got != 0 {
+		t.Fatalf("%v events failed at the start of the break, want them kept", got)
+	}
+	batch := make([]Event, 2*reconnectBuffer/1024)
+	for i := range batch {
+		batch[i] = event
+	}
+	publisher.Publish(context.Background(), batch)
+	failed := testutil.ToFloat64(publisher.failed)
+	if failed < float64(len(batch))/4 || failed >= float64(len(batch)) {
+		t.Errorf("%v of %d events failed, want what does not fit into %d bytes", failed, len(batch), reconnectBuffer)
+	}
+}
 
 func TestSessionEndedSubject(t *testing.T) {
 	id := uuid.MustParse("0193a5b0-7c1e-7000-8000-000000000001")

@@ -128,6 +128,18 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id;
 
+-- name: LockChannelsOfMember :many
+-- Die Channels eines Mitglieds, in fester Reihenfolge gesperrt, bevor es sie alle verlässt: Wer dort gerade
+-- schreibt, ist vorher fertig.
+select c.id
+from conversations c
+join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id
+where c.space_id = @space_id
+  and cm.member_id = @member_id
+  and c.kind in ('public', 'private')
+order by c.id
+for update of c;
+
 -- name: RemoveMemberFromChannels :many
 -- Wer den Space verlässt, verlässt seine Channels; Direktnachrichten behalten ihre Teilnehmer.
 delete from conversation_members cm

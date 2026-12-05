@@ -478,6 +478,11 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	if err != nil {
 		return none, false, fmt.Errorf("lock space of invitation: %w", err)
 	}
+	// The channels a new member is put into come before the invitation and the member (AGENTS.md).
+	change := chat.Change{Tx: work.Tx, Queries: queries, Outbox: work.Outbox, SpaceID: spaceID}
+	if err := s.channels.MemberJoining(ctx, change); err != nil {
+		return none, false, err
+	}
 	invitation, err := queries.LockInvitation(ctx, dbgen.LockInvitationParams{SpaceID: spaceID, ID: invitationID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, apierror.NotFound()
@@ -563,7 +568,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	if err != nil {
 		return none, false, err
 	}
-	change := chat.Change{Tx: work.Tx, Queries: queries, Outbox: work.Outbox, SpaceID: spaceID}
+	change.Actor = viewer.ID
 	if err := s.channels.MemberJoined(ctx, change, viewer.ID); err != nil {
 		return none, false, err
 	}
