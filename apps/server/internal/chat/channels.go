@@ -451,6 +451,14 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
+		if update.main {
+			// A new main channel changes two channels. Both are locked in the order of their IDs, as
+			// everywhere a transaction locks more than one conversation.
+			params := dbgen.LockMainAndChannelParams{SpaceID: spaceID, ID: conversationID}
+			if _, err := scope.Queries.LockMainAndChannel(ctx, params); err != nil {
+				return fmt.Errorf("lock main channel and its successor: %w", err)
+			}
+		}
 		conversation, own, err := lock(ctx, scope, conversationID)
 		if err != nil {
 			return err

@@ -796,6 +796,43 @@ func (q *Queries) LockConversation(ctx context.Context, arg LockConversationPara
 	return i, err
 }
 
+const lockMainAndChannel = `-- name: LockMainAndChannel :many
+select id
+from conversations
+where space_id = $1
+  and (is_main or id = $2)
+  and deleted_at is null
+order by id
+for update
+`
+
+type LockMainAndChannelParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// Der Haupt-Channel und der Channel, der ihn ablöst, in fester Reihenfolge gesperrt: wie überall, wo eine
+// Transaktion mehr als eine Konversation sperrt.
+func (q *Queries) LockMainAndChannel(ctx context.Context, arg LockMainAndChannelParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockMainAndChannel, arg.SpaceID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markConversationDeleted = `-- name: MarkConversationDeleted :exec
 update conversations
 set deleted_at = now(),

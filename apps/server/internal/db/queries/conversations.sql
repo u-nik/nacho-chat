@@ -31,6 +31,17 @@ where space_id = @space_id
   and is_main
 for update;
 
+-- name: LockMainAndChannel :many
+-- Der Haupt-Channel und der Channel, der ihn ablöst, in fester Reihenfolge gesperrt: wie überall, wo eine
+-- Transaktion mehr als eine Konversation sperrt.
+select id
+from conversations
+where space_id = @space_id
+  and (is_main or id = @id)
+  and deleted_at is null
+order by id
+for update;
+
 -- name: ListDefaultConversations :many
 -- Die Standard-Channels eines Space; es sind wenige, und wer beitritt, kommt in alle.
 select id, last_seq
