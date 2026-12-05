@@ -771,12 +771,16 @@ test("wer aus dem zuletzt geöffneten Channel genommen wird, während die Seite 
   const bensId = await ownMemberId(bensPage, space);
   const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
   await addToChannel(page, closed, bensId);
-  await openConversation(bensPage, closed.name);
-  // Ben wechselt in einen anderen Space, ohne neu zu laden: Vom ersten kennt die Seite noch die Liste mit dem Channel.
+  // Ben hat einen zweiten Space. Er öffnet im ersten den Channel und wechselt dann hinüber, ohne neu zu laden: Vom ersten kennt die Seite noch die Liste mit dem Channel.
   const elsewhere = await createSpace(bensPage);
   await expectInSpace(bensPage, elsewhere);
+  await railItem(bensPage, space.slug).click();
+  await expectInSpace(bensPage, space);
+  await openConversation(bensPage, closed.name);
+  await railItem(bensPage, elsewhere.slug).click();
+  await expectInSpace(bensPage, elsewhere);
 
-  // Anna nimmt ihn heraus. Seine Seite hört davon und fragt als Erstes nach den Zählern.
+  // Anna nimmt ihn heraus. Seine Seite hört davon und fragt als Erstes nach den Zählern; sonst gibt es dafür gerade keinen Anlass.
   const heard = bensPage.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
   await removeFromChannel(page, closed, bensId);
   await heard;

@@ -37,8 +37,8 @@ function shownList(queryClient: QueryClient, spaceId: string): ConversationList 
 // Eine Liste, die niemand zeigt, lädt auch niemand nach; ihr fehlt womöglich längst eine Konversation. Statt sie fortzuschreiben, fällt sie weg: Wer den Space wieder zeigt, lädt sie frisch.
 export function forgetList(queryClient: QueryClient, spaceId: string): void {
   const listKey = conversationQueries.list(spaceId).queryKey;
-  if (queryClient.isFetching({ queryKey: listKey, exact: true }) > 0) {
-    // Ein Loader holt sie gerade: Seine Antwort kennt die Änderung womöglich nicht.
+  if ((queryClient.getQueryState(listKey)?.fetchStatus ?? "idle") !== "idle") {
+    // Ein Loader holt sie gerade oder wartet dafür auf das Netz: Seine Antwort kennt die Änderung womöglich nicht. Verworfen würde sein Abruf abgebrochen.
     reloadAfterFetch(queryClient, listKey);
     return;
   }

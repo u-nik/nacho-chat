@@ -133,6 +133,8 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
 - `tests/unit/*.mjs`: Unit-Tests mit `node --test`. Node lädt dafür die TypeScript-Module direkt, ohne Bundler:
   Was ein Unit-Test lädt, liegt in `src/lib/` oder `src/constants/`, kommt ohne React, ohne `@/`-Alias und ohne
   Browser-Globals beim Laden aus und importiert seine Nachbarn relativ mit der Endung `.ts`.
+  Braucht ein Test den Cache selbst, legt er einen `QueryClient` aus `@tanstack/react-query` an
+  (`tests/unit/changes.test.mjs`); das geprüfte Modul importiert von dort nur Typen.
 - Browser-Tests mit Playwright liegen in `../../tests/e2e/` und laufen gegen den lokalen Cluster (`task test:e2e` im
   Repository-Root).
 

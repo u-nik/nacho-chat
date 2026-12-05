@@ -73,6 +73,18 @@ test("ein Vermerk, der verfallen ist und von vorn zählt, gleicht dem alten nich
   assert.notEqual(cacheStamp(queryClient, KEY), before);
 });
 
+test("eine Abfrage, die wegfiel und frisch lud, gleicht der alten nicht", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 1 });
+  const before = cacheStamp(queryClient, KEY);
+  // Beide Male ist es der erste Eintrag; nur sein Zeitpunkt unterscheidet sie.
+  queryClient.removeQueries({ queryKey: KEY, exact: true });
+  t.mock.timers.setTime(2_000);
+  queryClient.setQueryData(KEY, { n: 1 });
+  assert.notEqual(cacheStamp(queryClient, KEY), before);
+});
+
 test("gezeigt ist eine Abfrage nur, wenn jemand sie eingeschaltet hält", () => {
   const queryClient = client();
   assert.equal(isObserved(queryClient, KEY), false);
@@ -106,6 +118,24 @@ test("auf einen ersten Abruf, den niemand zeigt, wird gewartet, bis er da ist; d
   const state = queryClient.getQueryState(KEY);
   assert.deepEqual(state?.data, { n: 1 });
   assert.equal(state?.fetchStatus, "idle");
+  assert.equal(state?.isInvalidated, true);
+});
+
+test("auch nach einem gescheiterten Abruf gilt die Abfrage als veraltet", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  let fail = () => {};
+  const failing = new Promise((_resolve, reject) => {
+    fail = reject;
+  });
+  const loader = queryClient.fetchQuery({ queryKey: KEY, queryFn: () => failing, staleTime: 0 }).catch(() => {});
+  reloadAfterFetch(queryClient, KEY);
+  fail(new Error("der Server antwortet nicht"));
+  await loader;
+  await fetchSettled(queryClient, KEY);
+  await turn();
+  const state = queryClient.getQueryState(KEY);
+  assert.equal(state?.status, "error");
   assert.equal(state?.isInvalidated, true);
 });
 

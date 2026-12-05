@@ -438,8 +438,9 @@ func TestABrowserIsToldToLoadAgainForWhatItsConnectionJoinedWhenTheRestCouldNotF
 	if got := next(t, conn); got != `{"type":"resync"}` {
 		t.Fatalf("received %q, want resync for the subject the connection joined without an event", got)
 	}
-	// The debt is paid once: the checks that follow find nothing new.
-	time.Sleep(150 * time.Millisecond)
+	// The debt is paid once: the checks that follow find nothing new. Each of them asks for the session first.
+	asked := h.sessions.askedTimes()
+	until(t, "three more checks", func() bool { return h.sessions.askedTimes() >= asked+3 })
 	h.bus.publish("member", `{"type":"marker"}`)
 	if got := next(t, conn); got != `{"type":"marker"}` {
 		t.Errorf("received %q; the browser was told to load again twice", got)
@@ -490,12 +491,13 @@ func TestEventsThatAskInBetweenDoNotPostponeTheRetry(t *testing.T) {
 	h.audience.mu.Lock()
 	h.audience.fail = errors.New("database is down")
 	h.audience.mu.Unlock()
-	// Here only the retry asks for the session; the events ask what to listen to.
+	// Here only the retry asks for the session; the events ask what to listen to. It comes three times
+	// within seconds: after 10 to 30 ms, 20 to 60 and 40 to 120, were its pace its own.
 	before := h.sessions.askedTimes()
 	deadline := time.Now().Add(3 * time.Second)
-	for h.sessions.askedTimes() == before {
+	for h.sessions.askedTimes() < before+3 {
 		if time.Now().After(deadline) {
-			t.Fatal("the retry never came while events kept arriving")
+			t.Fatalf("the retry came %d times while events kept arriving, want 3", h.sessions.askedTimes()-before)
 		}
 		h.bus.publish("member", `{"type":"conversations.changed"}`)
 		time.Sleep(2 * time.Millisecond)
