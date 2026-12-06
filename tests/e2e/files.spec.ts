@@ -1,4 +1,4 @@
-import { apiError, createSpace, expectShell, signUp } from "./support/app.ts";
+import { apiError, controlEvents, createSpace, expectShell, signUp } from "./support/app.ts";
 import {
   archiveChannel,
   createChannel,
@@ -121,6 +121,40 @@ test("was der Virenscan findet, geht nicht hinaus, und nur wer es hochgeladen ha
   await expect(card(received, notes.name)).toHaveAttribute("data-status", "released");
   await expect(received.getByTestId("attachment-card")).toHaveCount(1);
   await expect(bensPage.getByTestId("toast-file-blocked")).toHaveCount(0);
+});
+
+test("fällt die Sperre einer Datei in einen Abriss der Verbindung, erfährt das Eingabefeld sie beim Neuverbinden", async ({
+  page,
+  newSession,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  const line = await controlEvents(page);
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  await line.cut();
+  await expect(page.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
+
+  // Der Scan blockiert die Datei, während die Seite nichts hört: Am Eingabefeld gilt sie weiter als bereit.
+  const virus = eicarFile("rechnung.com");
+  await attach(page, [virus]);
+  const blocked = pending(page, virus.name);
+  await expect(blocked).toHaveAttribute("data-status", "ready");
+  const fileId = await blocked.getAttribute("data-file-id");
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(`/api/v1/spaces/${main.spaceId}/files/${fileId}`);
+      return ((await response.json()) as { status: string }).status;
+    })
+    .toBe("blocked");
+  await expect(blocked).toHaveAttribute("data-status", "ready");
+
+  // Steht die Verbindung wieder, fragt die Datei ihren Stand nach: blockiert, mit dem Hinweis, warum.
+  line.restore();
+  await expect(blocked).toHaveAttribute("data-status", "blocked");
+  await expect(page.getByTestId("toast-file-blocked")).toContainText(virus.name);
+  await page.getByTestId("composer-input").fill("Die Rechnung");
+  await expect(page.getByTestId("composer-send")).toBeDisabled();
 });
 
 test("eine Nachricht kommt mit einer Datei ohne Text aus, und was entfernt wurde, bleibt da", async ({

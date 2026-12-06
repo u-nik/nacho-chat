@@ -5,7 +5,7 @@ import { hasErrorCode } from "@/lib/api/errors";
 import { ACCOUNT_DELETION_MUTATION, accountQueries } from "@/lib/queries/account";
 import { reloadStart } from "@/lib/queries/bootstrap";
 import { forgetSession } from "@/lib/queries/session";
-import { tellBlocked } from "./blocked-file";
+import { recheckBlocked, tellBlocked } from "./blocked-file";
 import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
 import { announce } from "./notifier";
@@ -80,6 +80,9 @@ export function useRealtime(): void {
           const { message } = event;
           useTypingStore.getState().sent(message.conversationId, message.threadRootId, message.author.id);
         }
+        if (event.type === "resync") {
+          void recheckBlocked(queryClient);
+        }
         if (event.type === "conversations.changed" || event.type === "memberships.changed" || event.type === "resync") {
           // Der Server hat vor diesem Event neu sortiert, was die Verbindung hört.
           signals.regrouped();
@@ -94,7 +97,10 @@ export function useRealtime(): void {
         }
         applyEvent(queryClient, event);
       },
-      onReconnected: () => reloadAfterInterruption(queryClient),
+      onReconnected: () => {
+        reloadAfterInterruption(queryClient);
+        void recheckBlocked(queryClient);
+      },
       onRejected: () => {
         queryClient.fetchQuery({ ...accountQueries.current(), staleTime: 0 }).catch((error: unknown) => {
           if (hasErrorCode(error, "unauthenticated")) {
