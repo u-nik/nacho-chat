@@ -124,6 +124,16 @@ export async function removeFromChannel(page: Page, channel: Conversation, membe
   await call(page, "DELETE", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
 }
 
+/** Stellt die Benachrichtigungen der Konversation für die Person der Seite um, wie es ein anderes Gerät täte. */
+export async function setNotificationLevel(
+  page: Page,
+  conversation: Conversation,
+  level: "all" | "mentions" | "muted",
+): Promise<void> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/notification-level`;
+  await call(page, "PUT", path, { level });
+}
+
 /** Löscht als Person der Seite einen Channel. */
 export async function deleteChannel(page: Page, channel: Conversation): Promise<void> {
   await call(page, "DELETE", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}`);

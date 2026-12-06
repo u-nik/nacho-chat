@@ -57,14 +57,15 @@ export function forgetList(queryClient: QueryClient, spaceId: string): void {
 
 // Der Zähler eines Space ist die Summe über seine Konversationen; zeigt jemand ihre Liste, folgt er ihr.
 function adoptList(queryClient: QueryClient, spaceId: string, list: ConversationList): void {
-  const listKey = conversationQueries.list(spaceId).queryKey;
-  queryClient.setQueryData(listKey, list);
-  reloadAfterFetch(queryClient, listKey);
+  // Erst die Zähler: Wird mit der Liste eine Konversation stumm oder laut, lädt watchMuting sie neu, und das überschriebe sonst gleich wieder, was hier steht.
   const unreadKey = unreadQueries.counts().queryKey;
   queryClient.setQueryData(unreadKey, (counts) =>
     withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items), mutedTotal(list.items)),
   );
   reloadAfterFetch(queryClient, unreadKey);
+  const listKey = conversationQueries.list(spaceId).queryKey;
+  queryClient.setQueryData(listKey, list);
+  reloadAfterFetch(queryClient, listKey);
 }
 
 // Ohne die Liste des Space lassen sich seine Zähler nur fortschreiben oder neu holen.
@@ -408,6 +409,8 @@ export async function reloadConversation(
       return null;
     }
     void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
+    // Zeigt die Liste niemand, lädt sie nicht, und watchMuting sieht keinen Wechsel: Die Zähler fragt der Client deshalb selbst.
+    reloadUnread(queryClient);
     throw error;
   } finally {
     void queryClient.invalidateQueries({ queryKey: conversationQueries.members(spaceId, conversationId).queryKey });

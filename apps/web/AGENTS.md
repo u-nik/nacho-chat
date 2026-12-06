@@ -215,7 +215,9 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   die Auswahllisten am Eingabefeld (`use-suggestions.ts`): Sie helfen beim Schreiben, und der Text geht auch ohne sie
   hinaus. Eine Suche, deren Antwort aussteht, zeigt das, statt „keine Treffer“ zu melden. Einzige Ausnahme vom
   Zählen ist `noteChange` in `src/lib/queries/changes.ts`: Es vermerkt im Cache, was zu einer Abfrage eintraf, unter
-  der noch nichts liegt (`docs/spezifikation.md` 5.12). Eine zweite solche Stelle kommt nicht dazu.
+  der noch nichts liegt (`docs/spezifikation.md` 5.12). Eine zweite solche Stelle kommt nicht dazu. Kein Zählen ist
+  `watchMuting` in `src/lib/queries/muting.ts`: Es merkt sich je Liste der Konversationen nur, welche sie zuletzt
+  stumm zeigte, um einen Wechsel zu erkennen, wie auch immer der neue Stand ankommt.
 - Fehler laufen über den Katalog `ERROR_POLICIES`: Er ordnet jedem Code Ton, Titel und Wiederholbarkeit zu.
   Komponenten unterscheiden Fälle am `code`, nie mit `instanceof ApiError` oder am HTTP-Status. Ein neuer Code im
   Backend braucht einen Eintrag im Katalog, sonst schlägt `typecheck` fehl. Bei API-Fehlern die `requestId` als

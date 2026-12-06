@@ -1,4 +1,4 @@
-import { partialMatchKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { components } from "../api/schema";
 import { isMuted } from "../conversations.ts";
 
@@ -9,7 +9,11 @@ export function watchMuting(queryClient: QueryClient, lists: QueryKey, counts: Q
   // Je Liste, welche ihrer Konversationen beim letzten Stand stumm waren. Eine verworfene Liste behält ihren Eintrag: Ihr nächster Abruf vergleicht damit.
   const seen = new Map<string, Map<string, boolean>>();
   return queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || event.action.type !== "success" || !partialMatchKey(event.query.queryKey, lists)) {
+    if (
+      event.type !== "updated" ||
+      event.action.type !== "success" ||
+      !lists.every((part, index) => event.query.queryKey[index] === part)
+    ) {
       return;
     }
     const list = queryClient.getQueryData<ConversationList>(event.query.queryKey);
