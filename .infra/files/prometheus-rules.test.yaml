@@ -40,6 +40,69 @@ tests:
                 Seit zehn Minuten liefert nacho-worker-1 keine Metriken. Alarme, die auf ihnen beruhen, schweigen
                 so lange.
 
+  - name: Objektspeicher
+    interval: 1m
+    input_series:
+      # Ein Verbund aus vier Pods: erst fehlt einer, dann zwei.
+      - series: kube_statefulset_replicas{namespace="nacho", statefulset="nacho-object-store"}
+        values: 4x32
+      - series: kube_statefulset_status_replicas_ready{namespace="nacho", statefulset="nacho-object-store"}
+        values: 4 4 3x19 2x10
+      # Ein einzelner Pod, der ausfällt.
+      - series: kube_statefulset_replicas{namespace="nacho", statefulset="nacho-backup-store"}
+        values: 1x32
+      - series: kube_statefulset_status_replicas_ready{namespace="nacho", statefulset="nacho-backup-store"}
+        values: 1x5 0x26
+      # Fremde StatefulSets zählen nicht.
+      - series: kube_statefulset_replicas{namespace="nacho", statefulset="other"}
+        values: 1x32
+      - series: kube_statefulset_status_replicas_ready{namespace="nacho", statefulset="other"}
+        values: 0x32
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NachoStoreUnavailable
+      - eval_time: 12m
+        alertname: NachoStoreUnavailable
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: nacho, statefulset: nacho-backup-store }
+            exp_annotations:
+              summary: nacho-backup-store nimmt nichts mehr an
+              description: >-
+                Seit fünf Minuten ist höchstens die Hälfte der Pods von nacho-backup-store bereit. Ohne Speicher für
+                Dateien scheitern Uploads und Downloads, ohne Speicher für Sicherungen das WAL; ein Verbund liest so
+                höchstens noch.
+      - eval_time: 16m
+        alertname: NachoStoreDegraded
+      - eval_time: 18m
+        alertname: NachoStoreDegraded
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, statefulset: nacho-object-store }
+            exp_annotations:
+              summary: nacho-object-store fehlt ein Pod
+              description: >-
+                Seit einer Viertelstunde ist nicht jeder Pod von nacho-object-store bereit. Der Verbund liest und
+                schreibt weiter, übersteht aber keinen weiteren Ausfall; was der Pod verpasst, holt er nach, sobald er
+                zurück ist.
+      - eval_time: 28m
+        alertname: NachoStoreDegraded
+      - eval_time: 28m
+        alertname: NachoStoreUnavailable
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: nacho, statefulset: nacho-backup-store }
+            exp_annotations:
+              summary: nacho-backup-store nimmt nichts mehr an
+              description: >-
+                Seit fünf Minuten ist höchstens die Hälfte der Pods von nacho-backup-store bereit. Ohne Speicher für
+                Dateien scheitern Uploads und Downloads, ohne Speicher für Sicherungen das WAL; ein Verbund liest so
+                höchstens noch.
+          - exp_labels: { severity: critical, namespace: nacho, statefulset: nacho-object-store }
+            exp_annotations:
+              summary: nacho-object-store nimmt nichts mehr an
+              description: >-
+                Seit fünf Minuten ist höchstens die Hälfte der Pods von nacho-object-store bereit. Ohne Speicher für
+                Dateien scheitern Uploads und Downloads, ohne Speicher für Sicherungen das WAL; ein Verbund liest so
+                höchstens noch.
+
   - name: Fehler und Dauer der API
     interval: 1m
     input_series:

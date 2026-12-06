@@ -249,6 +249,16 @@ objectStore:
   # Weitere Origins, deren Seiten in den Speicher des Charts hochladen dürfen, neben der Anwendung selbst. Nur
   # für die lokale Entwicklung: Der Vite-Server läuft unter einem eigenen Port.
   extraUploadOrigins: []
+  # 1 oder 4 bis 16 Pods (Vorschlag, M5). Ab 4 verteilt RustFS jedes Objekt mit Erasure Coding über alle: Fällt
+  # einer aus, liest und schreibt der Verbund weiter, und was der Pod verpasst hat, holt er danach selbst nach;
+  # fehlen zwei von vier, liest er nur noch (docs/spezifikation.md 10, Frage 2). Gilt ab der ersten Installation:
+  # Aus einem Pod wird kein Verbund und aus einem Verbund kein größerer (docs/betrieb.md).
+  replicas: 1
+  # Die Pods eines Verbunds laufen auf verschiedenen Knoten: required verlangt das, preferred versucht es nur
+  # (lokal, mit einem Knoten).
+  separateNodes: required
+  # Je Pod. In einem Verbund trägt RustFS die Redundanz selbst; ein Volume, das der Cluster noch einmal repliziert,
+  # braucht er nicht.
   storage:
     size: 20Gi
     storageClass: ""

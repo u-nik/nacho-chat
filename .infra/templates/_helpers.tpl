@@ -136,12 +136,20 @@ die Adresse des Absenders richtet, wirkt so auch für sie.
 {{- end }}
 
 {{- /*
-Ein Objektspeicher mit RustFS: StatefulSet mit einem Volume und sein Service, für Dateien und für Sicherungen.
-(dict "root" . "component" "object-store" "secret" <Secret mit accessKey und secretKey> "values" <storage und
-resources> "affinity" <Affinity des Pods oder nichts>)
+Ein Objektspeicher mit RustFS: StatefulSet mit einem Volume je Pod und sein Service, für Dateien und für
+Sicherungen. Mit replicas ab 4 bilden die Pods einen Verbund, der jedes Objekt mit Erasure Coding über alle verteilt
+(docs/spezifikation.md 10, Frage 2); sie finden sich über einen Headless Service. serviceName und
+podManagementPolicy lassen sich an einem StatefulSet nicht ändern, und aus einem Laufwerk wird kein Verbund: Ein
+einzelner Pod behält deshalb die Form, die er vor dem Verbund hatte.
+(dict "root" . "component" "object-store" "secret" <Secret mit accessKey und secretKey> "values" <storage,
+resources und replicas> "affinity" <Affinity des Pods oder nichts>)
 */}}
 {{- define "nacho.rustfs" -}}
 {{- $root := .root }}
+{{- $replicas := int (.values.replicas | default 1) }}
+{{- if or (lt $replicas 1) (and (gt $replicas 1) (lt $replicas 4)) (gt $replicas 16) }}
+{{- fail (printf "%s: replicas ist 1 oder 4 bis 16; RustFS bildet einen Verbund erst ab vier Pods" .component) }}
+{{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -149,8 +157,14 @@ metadata:
   labels:
     {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ $replicas }}
+  {{- if gt $replicas 1 }}
+  serviceName: nacho-{{ .component }}-peers
+  # Ein Pod wird erst bereit, wenn er die anderen erreicht: Einer nach dem anderen gestartet, käme keiner hoch.
+  podManagementPolicy: Parallel
+  {{- else }}
   serviceName: nacho-{{ .component }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "nacho.selectorLabels" (dict "component" .component) | nindent 6 }}
@@ -178,7 +192,11 @@ spec:
               containerPort: 9000
           env:
             - name: RUSTFS_VOLUMES
+              {{- if gt $replicas 1 }}
+              value: "http://nacho-{{ .component }}-{0...{{ sub $replicas 1 }}}.nacho-{{ .component }}-peers.{{ $root.Release.Namespace }}.svc:9000/data"
+              {{- else }}
               value: /data
+              {{- end }}
             - name: RUSTFS_ADDRESS
               value: ":9000"
             - name: RUSTFS_CONSOLE_ENABLE
@@ -242,6 +260,38 @@ spec:
     - name: s3
       port: 9000
       targetPort: s3
+{{- if gt $replicas 1 }}
+---
+# Die Namen der einzelnen Pods, über die sie sich finden, auch bevor sie bereit sind.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nacho-{{ .component }}-peers
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "nacho.selectorLabels" (dict "component" .component) | nindent 4 }}
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: s3
+---
+# Von vier Pods darf einer fehlen; ohne zwei nimmt der Verbund nichts mehr an (Spezifikation 10, Frage 2).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nacho-{{ .component }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" .component) | nindent 6 }}
+{{- end }}
 {{- end }}
 
 {{/* So erreichen die Sicherungen ihren Objektspeicher. */}}

@@ -23,6 +23,53 @@ groups:
           description: >-
             Seit fünf Minuten ist kein Pod von {{ $labels.deployment }} bereit. Bei nacho-clamd heißt das oft,
             dass die Signaturen älter als zwei Tage sind (5.10).
+      # Die Objektspeicher des Charts. Ein Verbund (objectStore.replicas ab 4) braucht mehr als die Hälfte seiner
+      # Pods, um zu schreiben; ein einzelner Pod ist mit einem Ausfall ganz weg.
+      - alert: NachoStoreUnavailable
+        expr: |
+          max by (namespace, statefulset) (
+            kube_statefulset_status_replicas_ready{statefulset=~"nacho-(object-store|backup-store)"}
+          ) * 2
+            <= max by (namespace, statefulset) (
+              kube_statefulset_replicas{statefulset=~"nacho-(object-store|backup-store)"}
+            )
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.statefulset }} nimmt nichts mehr an"
+          description: >-
+            Seit fünf Minuten ist höchstens die Hälfte der Pods von {{ $labels.statefulset }} bereit. Ohne
+            Speicher für Dateien scheitern Uploads und Downloads, ohne Speicher für Sicherungen das WAL; ein Verbund
+            liest so höchstens noch.
+      - alert: NachoStoreDegraded
+        expr: |
+          (
+            max by (namespace, statefulset) (
+              kube_statefulset_status_replicas_ready{statefulset=~"nacho-(object-store|backup-store)"}
+            )
+              < max by (namespace, statefulset) (
+                kube_statefulset_replicas{statefulset=~"nacho-(object-store|backup-store)"}
+              )
+          )
+          and
+          (
+            max by (namespace, statefulset) (
+              kube_statefulset_status_replicas_ready{statefulset=~"nacho-(object-store|backup-store)"}
+            ) * 2
+              > max by (namespace, statefulset) (
+                kube_statefulset_replicas{statefulset=~"nacho-(object-store|backup-store)"}
+              )
+          )
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.statefulset }} fehlt ein Pod"
+          description: >-
+            Seit einer Viertelstunde ist nicht jeder Pod von {{ $labels.statefulset }} bereit. Der Verbund liest
+            und schreibt weiter, übersteht aber keinen weiteren Ausfall; was der Pod verpasst, holt er nach, sobald
+            er zurück ist.
       - alert: NachoMetricsMissing
         expr: up{component=~"api|realtime|worker|keycloak|postgres"} == 0
         for: 10m

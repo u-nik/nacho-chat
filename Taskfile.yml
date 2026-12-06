@@ -273,6 +273,11 @@ tasks:
     cmds:
       - dev/scripts/restore.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
+  test:object-store-failover:
+    desc: Ausfalltest für RustFS als Verbund aus vier Knoten, in Wegwerf-Containern (braucht Docker, einige Minuten)
+    cmds:
+      - dev/scripts/object-store-failover.sh
+
   test:e2e:
     desc: Browser-Tests gegen den laufenden lokalen Cluster
     dir: tests/e2e

@@ -71,6 +71,7 @@ Objektspeicher des Clusters; die Origin des Vite-Servers steht dafür in `dev/va
 | `task test:integration` | Server gegen echtes PostgreSQL, NATS und einen Objektspeicher in Wegwerf-Containern |
 | `task test:e2e` | Browser-Tests gegen den Cluster aus `task up` |
 | `task test:load` | Lasttest gegen den Cluster aus `task up`, etwa `task test:load -- -members 2000`; nicht Teil der Prüfungen vor einem PR (Spezifikation 4.1) |
+| `task test:object-store-failover` | Ausfalltest für RustFS als Verbund aus vier Knoten in Wegwerf-Containern, ohne Cluster; nicht Teil der Prüfungen vor einem PR (Spezifikation 10, Frage 2) |
 | `task server:generate` | Go-Code aus `openapi.yaml` und den SQL-Abfragen neu erzeugen |
 
 Vor jedem Pull Request laufen `task check`, `task test:integration`, `task test:e2e` und der Review-Skill

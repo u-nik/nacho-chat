@@ -57,6 +57,8 @@ objectStore:
   # `task web`: Der Vite-Server liefert den Client unter Port 5173 aus, hochgeladen wird in den Cluster.
   extraUploadOrigins:
     - https://app.nacho.localhost:5173
+  # Ein Knoten: Ein Verbund (replicas: 4) liefe nur mit allen Pods auf ihm.
+  separateNodes: preferred
   storage:
     size: 2Gi
 
