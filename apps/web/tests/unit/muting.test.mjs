@@ -73,11 +73,19 @@ test("eine verworfene Liste vergleicht beim nächsten Stand mit dem, was sie zul
   assert.equal(await invalidated(), true);
 });
 
-test("jeder Space vergleicht nur mit seiner eigenen Liste, und andere Abfragen zählen nicht", async () => {
+test("jeder Space vergleicht nur mit seiner eigenen Liste", async () => {
   const { client, invalidated } = setup();
   client.setQueryData(listKey("a"), list({ x: "all" }));
   client.setQueryData(listKey("b"), list({ x: "muted" }));
-  client.setQueryData(["get", "/api/v1/spaces"], list({ x: "all" }));
+  assert.equal(await invalidated(), false);
+});
+
+test("andere Abfragen zählen nicht, auch wenn sich dort etwas wie eine Stummschaltung ändert", async () => {
+  const { client, invalidated } = setup();
+  const other = ["get", "/api/v1/spaces"];
+  client.setQueryData(other, list({ x: "all" }));
+  await invalidated();
+  client.setQueryData(other, list({ x: "muted" }));
   assert.equal(await invalidated(), false);
 });
 

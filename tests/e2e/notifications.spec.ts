@@ -11,6 +11,7 @@ import {
   ownMemberId,
   postMessages,
   sendMessage,
+  setNotificationLevel,
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -173,6 +174,44 @@ test("ein gefolgter Thread zählt nicht mehr, auch wenn die Liste Neues erfährt
   await expect(messageAt(bensPage, later?.seq ?? 0)).toBeVisible();
   release();
   await expect(bensPage.getByTestId("notification-level")).toHaveAttribute("data-level", "muted");
+  await expect(rail).toHaveAttribute("data-threads", "0");
+  await bensPage.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("scheitert der Abruf der Konversation, die ein anderes Gerät stumm stellt, zählt ihr Thread in einem Space, den niemand zeigt, trotzdem nicht mehr", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const rail = railItem(bensPage, space.slug);
+  await sendMessage(page, "Wer schaut sich das an?");
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await replyInThread(bensPage, "Ich");
+
+  // Ben wechselt in einen eigenen Space: Die Liste des ersten zeigt jetzt niemand mehr.
+  const other = await createSpace(bensPage);
+  await expect(railItem(bensPage, other.slug)).toHaveAttribute("aria-current", "page");
+  await openThread(page, messageAt(page, 1));
+  await replyInThread(page, "Danke");
+  await expect(rail).toHaveAttribute("data-threads", "1");
+
+  // Den Einzelabruf, den das Event auslöst, beantwortet der Server nicht.
+  guard.allowStatus(500, `/api/v1/spaces/${main.spaceId}/conversations/${main.id}`);
+  let failed = 0;
+  await bensPage.route(
+    (url) => url.pathname === `/api/v1/spaces/${main.spaceId}/conversations/${main.id}`,
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      failed += 1;
+      await route.fulfill(refusal(500, "internal"));
+    },
+  );
+  await setNotificationLevel(bensPage, main, "muted");
+  await expect.poll(() => failed).toBeGreaterThan(0);
   await expect(rail).toHaveAttribute("data-threads", "0");
   await bensPage.unrouteAll({ behavior: "ignoreErrors" });
 });
