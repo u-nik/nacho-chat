@@ -32,6 +32,16 @@ type Common struct {
 	LogLevel     slog.Level
 	InternalAddr string
 	Database     Database
+	Traces       Traces
+}
+
+// Traces is where a role sends its traces (docs/spezifikation.md 4.4). Without an endpoint it records none.
+type Traces struct {
+	// Endpoint is the OTLP/HTTP address of the collector, scheme and host only, e.g.
+	// http://tempo.monitoring:4318; the traces go to its path /v1/traces.
+	Endpoint *url.URL
+	// SampleRatio is the share of requests and jobs that start a trace, from 0 to 1.
+	SampleRatio float64
 }
 
 // IdentityProvider is the OIDC client of the application at Keycloak.
@@ -216,7 +226,23 @@ func (r *reader) common() Common {
 		LogLevel:     r.logLevel(),
 		InternalAddr: r.optional("NACHO_INTERNAL_ADDR", ":9090"),
 		Database:     r.database("NACHO_DB_USER", "NACHO_DB_PASSWORD"),
+		Traces:       r.traces(),
 	}
+}
+
+func (r *reader) traces() Traces {
+	const endpointName, ratioName = "NACHO_TRACES_ENDPOINT", "NACHO_TRACES_SAMPLE_RATIO"
+	var cfg Traces
+	ratio, err := strconv.ParseFloat(r.optional(ratioName, "0.1"), 64)
+	if err != nil || !(ratio >= 0 && ratio <= 1) {
+		r.fail(ratioName, "expected a number from 0 to 1")
+	} else {
+		cfg.SampleRatio = ratio
+	}
+	if r.optional(endpointName, "") != "" {
+		cfg.Endpoint = r.endpoint(endpointName, "http", "https")
+	}
+	return cfg
 }
 
 // publicURL is the address under which browsers reach the application: scheme and host, nothing else.

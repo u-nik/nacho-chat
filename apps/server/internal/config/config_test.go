@@ -37,7 +37,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
-		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "",
+		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -277,6 +277,44 @@ func TestClamdAddress(t *testing.T) {
 	for _, value := range []string{"nacho-clamd", ":3310", "nacho-clamd:clamd", "nacho-clamd:0", "nacho-clamd:70000", "tcp://nacho-clamd:3310"} {
 		setAPIEnv(t, map[string]string{"NACHO_CLAMD_ADDRESS": value})
 		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "NACHO_CLAMD_ADDRESS") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// Traces are off without an endpoint; with one, a tenth of the requests and jobs start a trace unless the
+// ratio says otherwise. Every role reads the same two values.
+func TestTracesConfiguration(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadAPI(); err != nil || cfg.Traces.Endpoint != nil || cfg.Traces.SampleRatio != 0.1 {
+		t.Errorf("without an endpoint: %+v, %v", cfg.Traces, err)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_TRACES_ENDPOINT": "http://tempo.monitoring:4318", "NACHO_TRACES_SAMPLE_RATIO": "1"})
+	worker, err := LoadWorker()
+	if err != nil || worker.Traces.Endpoint.String() != "http://tempo.monitoring:4318" || worker.Traces.SampleRatio != 1 {
+		t.Errorf("worker with an endpoint: %+v, %v", worker.Traces, err)
+	}
+	if realtime, err := LoadRealtime(); err != nil || realtime.Traces.Endpoint == nil {
+		t.Errorf("realtime with an endpoint: %+v, %v", realtime.Traces, err)
+	}
+	for name, value := range map[string]string{
+		"NACHO_TRACES_ENDPOINT":     "tempo.monitoring:4318",
+		"NACHO_TRACES_SAMPLE_RATIO": "1.5",
+	} {
+		setAPIEnv(t, map[string]string{name: value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=%q: err = %v", name, value, err)
+		}
+	}
+	for _, value := range []string{"-0.1", "NaN", "all"} {
+		setAPIEnv(t, map[string]string{"NACHO_TRACES_SAMPLE_RATIO": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_TRACES_SAMPLE_RATIO") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+	for _, value := range []string{"http://tempo.monitoring:4318/v1/traces", "http://user:pass@tempo:4318", "grpc://tempo:4317"} {
+		setAPIEnv(t, map[string]string{"NACHO_TRACES_ENDPOINT": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_TRACES_ENDPOINT") {
 			t.Errorf("%q: err = %v", value, err)
 		}
 	}
