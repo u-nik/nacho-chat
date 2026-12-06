@@ -138,6 +138,13 @@ type Message struct {
 	LastReplySeq   int64
 	LastReplyAt    *time.Time
 	ReplyAuthors   []uuid.UUID
+	SearchIndexed  bool
+}
+
+type MessageSearch struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	Search    interface{}
 }
 
 type OwnConversation struct {
@@ -192,6 +199,7 @@ type Space struct {
 	DeletedAt                *time.Time
 	PurgeAt                  *time.Time
 	FileQuota                int64
+	SearchLanguage           string
 }
 
 type ThreadSubscription struct {

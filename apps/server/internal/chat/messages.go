@@ -398,6 +398,10 @@ func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID u
 		if err := attach(ctx, scope, message, post.Attachments); err != nil {
 			return err
 		}
+		// After its files: their names are searched with the text.
+		if err := index(ctx, scope, message.ID); err != nil {
+			return err
+		}
 		if root == nil {
 			// Whoever says something has read what came before.
 			err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
@@ -519,6 +523,9 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 			if err := recordMentions(ctx, scope, message, named, true); err != nil {
 				return err
 			}
+			if err := index(ctx, scope, message.ID); err != nil {
+				return err
+			}
 		}
 		if result, err = s.show(ctx, scope, message); err != nil {
 			return err
@@ -566,6 +573,9 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 		}
 		if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 			return fmt.Errorf("clear reactions: %w", err)
+		}
+		if err := scope.Queries.RemoveFromSearch(ctx, dbgen.RemoveFromSearchParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+			return fmt.Errorf("remove from search index: %w", err)
 		}
 		// Its files are gone for everybody at once; their objects stay for a while (DeletedFileRetention).
 		if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {

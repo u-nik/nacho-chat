@@ -60,7 +60,11 @@ func TestTwoPeopleInTwoSpacesStayApart(t *testing.T) {
 	if acme.Name != "Acme Corp" || acme.Slug != "acme" || acme.Icon != "🚀" || acme.Membership.Role != openapi.RoleOwner || acme.Deletion != nil {
 		t.Fatalf("created space = %+v", acme)
 	}
-	want := openapi.SpaceSettings{MembersMayInvite: false, MembersMayCreateChannels: true, MembersMayMentionChannel: true, InvitationLinksEnabled: true}
+	// The search of a new space stems words in the language of whoever creates it.
+	want := openapi.SpaceSettings{
+		MembersMayInvite: false, MembersMayCreateChannels: true, MembersMayMentionChannel: true, InvitationLinksEnabled: true,
+		SearchLanguage: openapi.SearchLanguageEn,
+	}
 	if acme.Settings != want {
 		t.Errorf("settings of a new space = %+v, want %+v", acme.Settings, want)
 	}

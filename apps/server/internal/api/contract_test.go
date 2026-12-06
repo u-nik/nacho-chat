@@ -109,6 +109,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"presenceWatchMembers":      realtime.MaxWatchedMembers,
 		"fileSize":                  chat.MaxFileSize,
 		"fileNameLength":            chat.MaxFileNameLength,
+		"searchQueryLength":         chat.MaxSearchQueryLength,
 		"attachmentsPerMessage":     chat.MaxAttachmentsPerMessage,
 	}
 	description := LoadDescription(t)

@@ -15,6 +15,8 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - `files` trägt die Zuordnung zur Nachricht selbst; eine Tabelle `message_attachments` gibt es nicht (5.6).
 - Der Stand einer Datei geht als `message.updated` an die Konversation; `worker` meldet dafür über NATS (5.8, 5.9). Neue Jobs für Prüfung, Vorschaubild und Aufräumen (5.9).
 - Bucket, Hostname `files.` und was ein fremder S3-Dienst mitbringen muss (7.1).
+- Suche im Einzelnen: was sie findet, wie eine Anfrage gelesen wird, Reihenfolge, Filter, Hervorhebung, Suchsprache je Space und die Ansicht dazu (3.12). `/search` öffnet sie (3.10), ein Tastenkürzel auch (3.16).
+- Der Suchindex steht in einer eigenen Tabelle `message_search` neben den Nachrichten; `spaces` trägt die Suchsprache (5.6, 5.11). Zwei Jobs schreiben ihn nach: nach einem Wechsel der Suchsprache und für Nachrichten, die noch nicht darin stehen (5.9).
 
 **v0.9** (Umsetzung von M3). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -375,7 +377,7 @@ Eingebaute Commands in v1:
 | `/mute`, `/unmute` | Benachrichtigungen der Konversation stumm oder laut (mit M4) |
 | `/away`, `/active` | Eigenen Status setzen |
 | `/who` | Mitglieder der Konversation anzeigen (nur für mich sichtbar) |
-| `/search Begriff` | Suche mit Begriff öffnen (mit M4) |
+| `/search Begriff` | Suche mit Begriff öffnen |
 | `/me Text`, `/shrug [Text]` | Nachricht in besonderer Form senden |
 | `/help` | Alle Commands anzeigen (nur für mich sichtbar) |
 
@@ -389,7 +391,8 @@ Im Einzelnen (Vorschlag, in M3 so umgesetzt):
 - `/me` sendet eine Nachricht der Art „Aktion“, die der Client mit dem Namen in einer Zeile zeigt; `/shrug` hängt ¯\\\_(ツ)\_/¯ an. Im Eingabefeld eines Threads sind beide eine Antwort dort.
 - Die Antworten von `/who` und `/help` schreibt der Server, in der Sprache des Accounts: Eigene Commands eines Space werden später ebenso von außerhalb des Clients antworten. Niemand speichert sie. `/who` nennt die ersten 50 Mitglieder als Mentions und sagt, wie viele es darüber hinaus sind.
 - Die Liste der Commands gehört zum Space und kommt mit Aufruf und Beschreibung in der Sprache des Accounts. Je Command sagt sie, ob seine Argumente Mitglieder und Channels nennen (`mentions`): Der Text von `/topic` und `/rename` ist kein Ort dafür. Sie blättert nicht; sie ist kurz.
-- `/mute`, `/unmute` und `/search` gibt es erst mit dem, was sie öffnen (M4); bis dahin sind sie unbekannt.
+- `/search` prüft den Begriff wie die Suche selbst (3.12) und gibt ihn zurück; der Client öffnet damit die Ansicht „Suche“. In der Konversation erscheint nichts, und gesucht wird erst dort (Vorschlag, M4). Ohne Begriff ist der Command `invalid_request`.
+- `/mute` und `/unmute` gibt es erst mit den Benachrichtigungen (M4); bis dahin sind sie unbekannt.
 
 Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine externe URL aufrufen. Das braucht ausgehende Aufrufe mit Signatur, Schutz gegen Aufrufe ins interne Netz und eine Identität für Antworten, also die Grundlage einer Integrationsplattform. Die Command-Liste kommt deshalb schon in v1 vom Server, damit eigene Commands später ohne Änderung am Client erscheinen.
 
@@ -417,6 +420,20 @@ Im Einzelnen (Vorschlag, M4):
 - Treffer nur aus Konversationen, die das suchende Mitglied lesen darf.
 - Filter: Konversation, Verfasser, Zeitraum, „hat Datei“.
 - Schnellwechsler (Cmd/Strg+K) für Channels, Personen und Spaces.
+
+Im Einzelnen (Vorschlag, M4):
+
+- Gefunden werden Nachrichten, die nicht gelöscht sind, über die Wörter ihres Textes und die Namen ihrer Dateien: im Verlauf und in Threads, in Channels (auch archivierten) und Direktnachrichten. Den Inhalt von Dateien durchsucht die Suche nicht.
+- Lesen darf ein Mitglied, was in Konversationen steht, denen es angehört; nur dort sucht die Suche. Ein öffentlicher Channel, dem es nicht beigetreten ist, gehört nicht dazu: Wer dort suchen will, tritt bei. Verlässt jemand eine Konversation, findet er ihre Nachrichten nicht mehr.
+- Eine Anfrage hat höchstens 200 Zeichen. Alle ihre Wörter müssen vorkommen, in beliebiger Reihenfolge und in jeder Form ihres Wortstamms: „Bericht“ findet auch „Berichte“. Ein Text in Anführungszeichen steht als Wortfolge, `or` zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus. Groß- und Kleinschreibung zählen nicht. Füllwörter der Suchsprache („der“, „und“) zählen nicht mit; eine Anfrage nur aus ihnen findet nichts.
+- Die Suche findet ganze Wörter. Wortteile, Tippfehler und die Glieder eines zusammengesetzten Wortes findet sie nicht: „Bericht“ findet „Quartalsbericht“ nicht. Der Name einer Datei zählt als Ganzes und in den Teilen zwischen seinen Trennzeichen: `Quartalsbericht_2026-Q3.final.pdf` findet sich unter „Quartalsbericht“, „2026“, „Q3“, „final“ und „pdf“.
+- Eine Mention steht im Text als Kennung (3.9); nach dem Namen eines erwähnten Mitglieds oder Channels lässt sich deshalb nicht suchen. Wer geschrieben hat, grenzt der Filter „Verfasser“ ein.
+- Treffer stehen nach ihrer Zeit, der jüngste zuerst, nicht nach einem Maß für die Güte: In einem Chat zählt meist, was zuletzt gesagt wurde, und die Reihenfolge bleibt beim Blättern stabil. Die Liste blättert wie jede andere (5.7).
+- Filter: eine Konversation, der man angehört (ein öffentlicher Channel, dem man nicht angehört, ist `forbidden`, alles andere `not_found`, wie beim Lesen); ein Mitglied als Verfasser; ein Zeitraum; nur Nachrichten mit Datei. Die API nimmt für den Zeitraum zwei Zeitpunkte, „ab“ eingeschlossen und „bis“ ausgeschlossen. Die Oberfläche fragt nach zwei Tagen im Kalender der Person, beide eingeschlossen.
+- Ein Treffer ist die Nachricht, wie der Verlauf sie zeigt, mit ihren Dateien; dazu nennt der Server die Wörter ihres Textes, die zur Anfrage gepasst haben, höchstens 20. Die Oberfläche hebt sie hervor, nicht in Code und nicht in Mentions, und führt vom Treffer zum Permalink der Nachricht; eine Antwort öffnet ihren Thread (3.16).
+- Die Suchsprache eines Space ist Deutsch oder Englisch. Ein neuer Space sucht in der Sprache der Person, die ihn anlegt; wer die Einstellungen des Space ändern darf (3.3), stellt sie um. Danach schreibt ein Job den Index des Space neu (5.9). Bis er fertig ist, finden sich ältere Nachrichten zum Teil noch nicht unter den Wortformen der neuen Sprache; neue und bearbeitete Nachrichten stehen sofort richtig darin.
+- Die Ansicht „Suche“ steht in der Seitenleiste des Space. Gesucht wird mit dem Absenden, ein Filter wirkt sofort. Anfrage und Filter stehen in der Adresse (`q`, `in`, `by`, `since`, `until`, `files`): Eine Suche übersteht das Neuladen, lässt sich als Link weitergeben, und „zurück“ führt zur vorigen. Die Treffer bleiben, wie sie beim Suchen waren; neue Nachrichten erscheinen erst mit der nächsten Suche.
+- Rate Limits für das Suchen kommen mit M5 (5.7).
 
 ### 3.13 Presence, Tipp-Anzeige, Lesestand
 
@@ -463,7 +480,7 @@ Im Web-Client (Vorschlag, in M3 so umgesetzt):
 
 - Die Seitenleiste ist 256 px breit und lässt sich zwischen 208 und 416 px ziehen. Die Thread-Spalte beginnt mit 400 px und reicht von 320 px bis 60 % der Fläche neben der Seitenleiste. Die Breiten merkt sich der Browser je Account, als Anteil an der Fläche: In einem anders breiten Fenster stehen die Spalten im selben Verhältnis, innerhalb ihrer Grenzen. Unter 768 px Fensterbreite steht die Seitenleiste über dem Inhalt, und ein offener Thread ersetzt die Konversation, statt neben ihr zu stehen.
 - Der offene Thread steht in der Adresse (`?thread=<Nachricht>`): Er übersteht das Neuladen und lässt sich als Link weitergeben. Der Permalink einer Antwort führt in ihren Thread und hebt sie dort hervor. Geht auf dem Permalink einer Nachricht ein Thread auf oder zu, bleibt die Nachricht in der Adresse, und der Verlauf steht, wo er stand.
-- Tastenkürzel der Vorgabe: Schnellwechsler `Mod+K`; vorige und nächste Konversation der Seitenleiste `Alt+↑` und `Alt+↓`, mit Umschalt nur zu denen mit Ungelesenem; Ansicht „Threads“ `Mod+Umschalt+Y`; Kürzel-Dialog `Mod+/`. `Mod` ist Strg, auf dem Mac die Befehlstaste. Sie wirken auch aus dem Eingabefeld heraus. Im Kürzel-Dialog lässt sich jedes neu belegen oder entfernen; eine Kombination, die schon vergeben ist, nimmt er nicht an, ebenso wenig eine Taste ohne Strg oder Befehlstaste (die Funktionstasten ausgenommen): Sie löste beim Schreiben aus. Alt genügt nur mit einer Taste, die nichts schreibt (Pfeile, Enter, Tab): Mit einem Buchstaben schreibt Alt auf dem Mac ein Zeichen oder beginnt einen Akzent, AltGr unter Windows ebenso. Auch die Vorgabe kommt beim Zurücksetzen nur zurück, solange kein anderes Kürzel sie belegt. Eine eigene Belegung ist eine einzelne Kombination, keine Folge, und liegt im Browser je Account statt in der Datenbank: Sie hängt an der Tastatur des Geräts.
+- Tastenkürzel der Vorgabe: Schnellwechsler `Mod+K`; vorige und nächste Konversation der Seitenleiste `Alt+↑` und `Alt+↓`, mit Umschalt nur zu denen mit Ungelesenem; Ansicht „Threads“ `Mod+Umschalt+Y`; Ansicht „Suche“ `Mod+Umschalt+F` (seit M4); Kürzel-Dialog `Mod+/`. `Mod` ist Strg, auf dem Mac die Befehlstaste. Sie wirken auch aus dem Eingabefeld heraus. Im Kürzel-Dialog lässt sich jedes neu belegen oder entfernen; eine Kombination, die schon vergeben ist, nimmt er nicht an, ebenso wenig eine Taste ohne Strg oder Befehlstaste (die Funktionstasten ausgenommen): Sie löste beim Schreiben aus. Alt genügt nur mit einer Taste, die nichts schreibt (Pfeile, Enter, Tab): Mit einem Buchstaben schreibt Alt auf dem Mac ein Zeichen oder beginnt einen Akzent, AltGr unter Windows ebenso. Auch die Vorgabe kommt beim Zurücksetzen nur zurück, solange kein anderes Kürzel sie belegt. Eine eigene Belegung ist eine einzelne Kombination, keine Folge, und liegt im Browser je Account statt in der Datenbank: Sie hängt an der Tastatur des Geräts.
 - Der Schnellwechsler zeigt die eigenen Konversationen des Space, zu einer Eingabe auch Mitglieder (die Direktnachricht mit ihnen öffnet oder entsteht), öffentliche Channels, denen man nicht angehört, und die anderen Spaces. Solange die Suche beim Server läuft, sagt er das, statt „keine Treffer“ zu melden; scheitert sie, steht der Fehler über dem, was er ohne sie zeigt. Wer per Tastatur zu einer Konversation wechselt, schreibt dort weiter: Ihr Eingabefeld hat danach den Fokus.
 - Die Statusanzeige im Kopf der Seitenleiste zeigt die eigene Angabe (aktiv oder abwesend), nicht den Status, den der Server nach zehn Minuten ohne Aktivität daraus macht.
 
@@ -705,12 +722,13 @@ Dazu mit M2:
 |---|---|
 | `accounts` | Globale Identität: Keycloak-ID, Kopie der E-Mail-Adresse, Name, Avatar, Sprache, Version |
 | `sessions` | Web-Sessions mit verschlüsseltem Refresh-Token, verwendetem IdP und der zugehörigen Sitzung bei Keycloak |
-| `spaces` | Slug, Name, Icon, Einstellungen, Plan, Kontingent für Dateien, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
+| `spaces` | Slug, Name, Icon, Einstellungen, Suchsprache, Plan, Kontingent für Dateien, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
 | `memberships` | Account in Space: Rolle, Anzeigename, Status. Die ID ist die Mitglieds-ID, auf die alles andere im Space verweist |
 | `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen, Widerruf |
 | `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Beschreibung, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein, wer sie angelegt hat, Zahl der Mitglieder, letzte Sequenznummer, bei Direktnachrichten ein Schlüssel aus den Teilnehmern, Version, Zeitpunkt der Löschung |
 | `conversation_members` | Mitglied in Konversation: Lesestand; Benachrichtigungsstufe ab M4 |
-| `messages` | Text, Verfasser, ID des Clients, Sequenznummer, Bearbeitungs- und Löschzeitpunkt, Art (Text oder Aktion wie `/me`), Fassung; bei einer Antwort die Ausgangsnachricht, an der Ausgangsnachricht Zahl, letzte Sequenznummer, Zeitpunkt und letzte Verfasser der Antworten; Volltext-Index ab M4 |
+| `messages` | Text, Verfasser, ID des Clients, Sequenznummer, Bearbeitungs- und Löschzeitpunkt, Art (Text oder Aktion wie `/me`), Fassung; bei einer Antwort die Ausgangsnachricht, an der Ausgangsnachricht Zahl, letzte Sequenznummer, Zeitpunkt und letzte Verfasser der Antworten; ob sie im Suchindex steht |
+| `message_search` | Der Suchindex: je Nachricht, die nicht gelöscht ist, die Wortstämme ihres Textes und der Namen ihrer Dateien in der Suchsprache des Space (5.11). Er steht neben den Nachrichten statt in ihrer Zeile und lässt sich jederzeit aus ihnen neu schreiben (Vorschlag, M4) |
 | `reactions` | Je Nachricht, Emoji und Mitglied eine Zeile |
 | `mentions` | Abgeleitet aus dem Text: je erwähntem Mitglied eine Zeile, eine ohne Mitglied für `@channel` und `@here`; dient dem Zählen |
 | `thread_subscriptions` | Wer welchem Thread folgt, mit Lesestand |
@@ -891,6 +909,8 @@ Jobs seit M4 (Vorschlag):
 | `file_thumbnail` | ein Bild ist freigegeben | Das Bild lesen, seine Maße und das Vorschaubild speichern. Der Job läuft in einer eigenen Warteschlange (`images`) mit zwei Jobs je Pod, weil jeder ein ganzes Bild im Arbeitsspeicher hält. Ein Bild, das sich nicht lesen lässt oder die Grenzen überschreitet (3.11), bleibt ohne Vorschaubild; das ist kein Fehler und wird nicht wiederholt |
 | `file_cleanup` | stündlich | Dateien zurücknehmen, die seit 24 Stunden hochgeladen und nicht gesendet sind; Objekte und Zeilen der Dateien entfernen, die seit 30 Tagen gelöscht sind, erst das Objekt, dann die Zeile |
 | `space_files_purge` | 30 Tage, nachdem ein Space endgültig entfernt wurde | Alles unter dem Präfix des Space im Objektspeicher entfernen. Die Zeilen der Dateien sind mit dem Space schon weg; ihre Objekte bleiben wie alle gelöschten 30 Tage (7.4) |
+| `search_index` | die Suchsprache eines Space ändert sich | Den Suchindex des Space neu schreiben (5.11): in der Reihenfolge der Nachrichten, 500 je Transaktion, jede mit der Sprache, die der Space dann hat. Ein Lauf schreibt höchstens 50.000 Nachrichten und trägt für den Rest einen Job ein, der dort weitermacht; so hält kein Lauf einen Platz der Warteschlange über Minuten |
+| `search_sweep` | alle 15 Minuten und beim Start | In den Suchindex schreiben, was noch nicht darin steht: die Nachrichten aus der Zeit vor der Suche und was ein Pod des vorigen Release während eines Rollouts speichert. Die Migration, die den Index anlegt, füllt ihn deshalb nicht selbst (Migrationen bleiben kurz). Der Job fragt über alle Spaces, wo etwas aussteht, höchstens 100 je Lauf, und schreibt dann je Space; scheitert einer, kommen die übrigen trotzdem dran |
 
 Ändert ein Job, was Clients sehen (bisher nur den Stand einer Datei), meldet `worker` das wie `api` nach dem Commit über NATS. Seit M4 hat `worker` dafür eine Verbindung zu NATS und den Zugang zum Objektspeicher. Der Job ändert zuerst die Datei und zählt danach, in einer eigenen Transaktion, die Fassung der Nachricht hoch: Beide Zeilen zugleich zu sperren, kreuzte die Reihenfolge, in der das Löschen einer Nachricht sie nimmt.
 
@@ -949,6 +969,18 @@ Jobs seit M4 (Vorschlag):
 ### 5.11 Suche
 
 In v1 PostgreSQL-Volltextsuche mit einem Index auf den Nachrichten. Die Suchsprache (Wortstämme für Deutsch oder Englisch) ist je Space einstellbar. OpenSearch, in Storelogix im Einsatz, kommt erst dazu, wenn Trefferqualität oder Datenmenge es verlangen.
+
+Im Einzelnen (Vorschlag, M4):
+
+- **Index.** `message_search` hält je Nachricht einen `tsvector` mit einem GIN-Index darüber. Er steht in einer eigenen Tabelle, nicht als Spalte in `messages`: Der Verlauf liest die Zeilen der Nachrichten ganz, und der Vektor ginge bei jedem Lesen mit. Die Tabelle ist zugleich die Naht für später: Was sie füllt und was sie fragt, sind zwei Abfragen, die ein anderer Suchdienst ersetzen kann.
+- **Schreiben.** `api` schreibt den Eintrag in der Transaktion, die eine Nachricht speichert oder ihren Text ändert, und entfernt ihn, wenn sie gelöscht wird. Suchbar ist eine Nachricht damit, sobald sie gesendet ist, ohne Job dazwischen. Indexiert wird der Text ohne die Kennungen von Mentions (sie wären Wörter aus Ziffern und Buchstaben, die niemand sucht), dazu die Namen der Dateien, als Ganzes und an ihren Trennzeichen zerlegt.
+- **Sprache.** Eine Funktion des Schemas (`nacho_search_config`) übersetzt die Suchsprache in die Konfiguration von PostgreSQL (`german`, `english`); Index und Anfrage nehmen beide sie. Beide Konfigurationen bringt PostgreSQL mit, eine Erweiterung braucht es nicht. Der deutsche Stemmer behandelt Umlaute wie ihre Grundvokale und ß wie ss: „Bücher“ findet sich unter „Buch“, und „Maße“ und „Masse“ sind für ihn dasselbe Wort.
+- **Anfrage.** Den Text der Anfrage liest `websearch_to_tsquery`: Die Funktion nimmt jede Eingabe an und meldet nie einen Syntaxfehler. Der Text ist immer ein Parameter der Abfrage (4.2).
+- **Rechte.** Die Abfrage verbindet den Index mit den Konversationen des suchenden Mitglieds; Row-Level Security begrenzt sie zusätzlich auf den Space (5.5). Ein Filter auf eine Konversation prüft vorher, was auch das Lesen prüft.
+- **Reihenfolge.** Treffer stehen nach der ID der Nachricht absteigend; sie ist zeitlich sortierbar (5.6) und zugleich der Cursor. Eine Rangfolge nach Güte gibt es nicht (3.12).
+- **Hervorhebung.** Welche Wörter gepasst haben, sagt `ts_headline` über den ganzen Text; der Server gibt nur diese Wörter weiter, nicht den markierten Text: Der Client stellt die Nachricht dar wie im Verlauf und hebt die Wörter in seiner Darstellung hervor. Gerechnet wird das nur für die Treffer einer Seite.
+- **Bestand und Rollout.** `messages.search_indexed` sagt, ob eine Nachricht im Index steht; ein Teilindex hält, was aussteht, und ist danach leer. `search_sweep` trägt nach, was fehlt (5.9).
+- **Grenzen, bewusst.** Der GIN-Index liegt über allen Spaces; die Abfrage engt erst danach auf den Space ein. Ein Wort, das in sehr vielen Spaces häufig ist, kostet deshalb mehr als nötig. Den Space in den Index zu nehmen, verlangte die Erweiterung `btree_gin`; ob das, eine Partitionierung nach Space oder OpenSearch nötig wird, zeigen die Lasttests (M5). Präfixsuche, Toleranz für Tippfehler und das Zerlegen zusammengesetzter Wörter leistet die Volltextsuche von PostgreSQL nicht ohne Weiteres; sie sind Gründe für den späteren Wechsel, nicht für v1.
 
 ### 5.12 Web-Client
 

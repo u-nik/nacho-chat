@@ -31,7 +31,7 @@ func TestFirstSignInTakesTheNameOfTheProviderOnce(t *testing.T) {
 	a.signInWith(t, ada.client, tokens)
 
 	account, got := a.account(t, ada)
-	if account.Name != "Ada Lovelace" || account.Locale != openapi.Auto || account.Email != "ada@example.com" {
+	if account.Name != "Ada Lovelace" || account.Locale != openapi.LocaleAuto || account.Email != "ada@example.com" {
 		t.Fatalf("account after the first sign-in = %+v", account)
 	}
 	if account.Etag == "" || got.header.Get("ETag") != account.Etag {
@@ -83,7 +83,7 @@ func TestProfileChangesAreBasedOnTheStateThatWasRead(t *testing.T) {
 
 	changed := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Countess", "locale": "de"}, ifMatch(account.Etag))
 	updated := into[openapi.Account](t, changed, http.StatusOK)
-	if updated.Name != "Countess" || updated.Locale != openapi.De || updated.Etag == account.Etag {
+	if updated.Name != "Countess" || updated.Locale != openapi.LocaleDe || updated.Etag == account.Etag {
 		t.Fatalf("after the change: %+v (etag before %s)", updated, account.Etag)
 	}
 	if changed.header.Get("ETag") != updated.Etag {

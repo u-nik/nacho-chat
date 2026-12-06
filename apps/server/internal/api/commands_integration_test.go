@@ -48,7 +48,7 @@ func TestCommandsAreListedInTheLanguageOfWhoAsks(t *testing.T) {
 			t.Errorf("command %+v does not say how it is called and what it does", command)
 		}
 	}
-	want := []string{"me", "shrug", "dm", "join", "leave", "invite", "remove", "topic", "rename", "archive", "who", "away", "active", "help"}
+	want := []string{"me", "shrug", "dm", "join", "leave", "invite", "remove", "topic", "rename", "archive", "search", "who", "away", "active", "help"}
 	if !slices.Equal(listed, want) {
 		t.Errorf("commands = %v, want %v", listed, want)
 	}
@@ -94,9 +94,9 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 	if got := a.run(t, ada, acme, general.Id, "/dance all night"); !got.failed(t, http.StatusBadRequest, "unknown_command") {
 		t.Errorf("unknown command: status %d, body %q", got.status, got.body)
 	}
-	// /mute, /unmute and /search come with what they open. Two slashes are how the input writes a text
-	// that starts with one; sent as a command, it is none.
-	for _, later := range []string{"/mute", "/unmute", "/search nacho", "//hello", "/me\u00e9 waves"} {
+	// /mute and /unmute come with what they silence. Two slashes are how the input writes a text that
+	// starts with one; sent as a command, it is none.
+	for _, later := range []string{"/mute", "/unmute", "//hello", "/me\u00e9 waves"} {
 		if got := a.run(t, ada, acme, general.Id, later); !got.failed(t, http.StatusBadRequest, "unknown_command") {
 			t.Errorf("%s: status %d, body %q", later, got.status, got.body)
 		}
@@ -131,7 +131,10 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 		"/who is here":                       "text: invalid",
 		"/help me":                           "text: invalid",
 		"/topic " + strings.Repeat("x", 251): "text: too_long",
-		"/me " + strings.Repeat("x", 10001):  "text: too_long",
+		// What the search refuses about a query is wrong with the text of /search as well.
+		"/search":                             "text: required",
+		"/search " + strings.Repeat("x", 201): "text: too_long",
+		"/me " + strings.Repeat("x", 10001):   "text: too_long",
 	} {
 		got := a.run(t, ada, acme, general.Id, text)
 		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{want}) {
@@ -140,6 +143,10 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 	}
 	if got := a.call(t, ada, http.MethodPost, conversationPath(acme, general.Id, "/commands"), object{"text": "/me waves"}); !got.failed(t, http.StatusBadRequest, "invalid_request") {
 		t.Errorf("a command without the id of the client: status %d, body %q", got.status, got.body)
+	}
+	// /search runs nothing: it names what the client opens the search with, as the search would take it.
+	if got := a.ran(t, ada, acme, general.Id, "/search   the plan  "); got.Command != "search" || got.Search == nil || *got.Search != "the plan" || got.Message != nil {
+		t.Errorf("/search = %+v", got)
 	}
 	// The name of a command is read without regard to case and ends at the first white space.
 	if got := a.ran(t, ada, acme, general.Id, "/ME\twaves"); got.Command != "me" || got.Message == nil || got.Message.Body != "waves" {

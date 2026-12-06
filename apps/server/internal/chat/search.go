@@ -1,0 +1,323 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
+)
+
+const (
+	// MaxSearchQueryLength is how long a search may be. Clients read it from x-limits of
+	// openapi/openapi.yaml; a test keeps both in step.
+	MaxSearchQueryLength = 200
+	// maxSearchMatches is how many words of a hit are named for highlighting.
+	maxSearchMatches = 20
+	// markStart and markEnd frame the words of a text that matched. No message holds them: control
+	// characters are refused when it is stored (validate.Text).
+	markStart = "\x01"
+	markEnd   = "\x02"
+
+	// SearchSweepInterval is how often worker looks for messages that are not in the search index yet.
+	SearchSweepInterval = 15 * time.Minute
+	searchIndexBatch    = 500
+	// searchIndexRounds bounds how much of a space one run of a job writes; what is left follows in the
+	// next.
+	searchIndexRounds  = 100
+	searchSweepSpaces  = 100
+	searchIndexTimeout = 10 * time.Minute
+)
+
+// index writes the entries of messages in the search index anew: after one was stored, with its files,
+// and after its text changed. It runs in the transaction of that change.
+func index(ctx context.Context, scope *tenant.Scope, messageIDs ...uuid.UUID) error {
+	err := scope.Queries.IndexMessages(ctx, dbgen.IndexMessagesParams{
+		SearchLanguage: scope.Space.SearchLanguage, SpaceID: scope.Space.ID, Ids: messageIDs,
+	})
+	if err != nil {
+		return fmt.Errorf("write search index: %w", err)
+	}
+	return nil
+}
+
+// SearchFilter narrows a search: to a conversation, to what one member wrote, to a time, to messages
+// that carry a file.
+type SearchFilter struct {
+	ConversationID *uuid.UUID
+	AuthorID       *uuid.UUID
+	Since          *time.Time
+	Until          *time.Time
+	HasFile        bool
+}
+
+type searchCursor struct {
+	ID uuid.UUID `json:"i"`
+}
+
+// inRange reports whether PostgreSQL can hold the moment.
+func inRange(at *time.Time) bool {
+	return at == nil || (at.Year() >= 1 && at.Year() <= 9999)
+}
+
+// matchesIn returns the words a marked text frames, each once, as they stand there.
+func matchesIn(marked string) []string {
+	matches := []string{}
+	seen := map[string]bool{}
+	for len(matches) < maxSearchMatches {
+		_, rest, found := strings.Cut(marked, markStart)
+		if !found {
+			break
+		}
+		word, after, closed := strings.Cut(rest, markEnd)
+		if !closed {
+			break
+		}
+		marked = after
+		if key := strings.ToLower(word); word != "" && !seen[key] {
+			seen[key] = true
+			matches = append(matches, word)
+		}
+	}
+	return matches
+}
+
+// SearchQuery checks what somebody searches for and returns it the way the search takes it: one line,
+// without space around it. field names the input it came from.
+func SearchQuery(fields *validate.Fields, field, query string) string {
+	return fields.Line(field, query, 1, MaxSearchQueryLength)
+}
+
+// SearchMessages returns a page of the messages of a space that match a query, the latest first. It finds
+// only what the acting member may read: messages of conversations they belong to.
+func (s *Service) SearchMessages(ctx context.Context, accountID, spaceID uuid.UUID, query string, filter SearchFilter, cursor *string, limit *int) (openapi.SearchResultList, error) {
+	list := openapi.SearchResultList{Items: []openapi.SearchResult{}}
+	size, err := page.Limit(limit)
+	if err != nil {
+		return list, err
+	}
+	fields := &validate.Fields{}
+	text := SearchQuery(fields, "query", query)
+	if !inRange(filter.Since) {
+		fields.Add("since", apierror.FieldInvalid)
+	}
+	if !inRange(filter.Until) {
+		fields.Add("until", apierror.FieldInvalid)
+	}
+	if err := fields.Err(); err != nil {
+		return list, err
+	}
+	// Before everything: behind any id.
+	position := searchCursor{ID: uuid.Max}
+	if err := page.Decode(cursor, &position); err != nil {
+		return list, err
+	}
+	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Whoever names a conversation hears what reading it would say: that it does not exist, or that
+		// they do not belong to it.
+		if filter.ConversationID != nil {
+			if _, err := readable(ctx, scope, *filter.ConversationID); err != nil {
+				return err
+			}
+		}
+		rows, err := scope.Queries.SearchMessages(ctx, dbgen.SearchMessagesParams{
+			SearchLanguage: scope.Space.SearchLanguage,
+			Query:          text,
+			MarkStart:      markStart,
+			MarkEnd:        markEnd,
+			MemberID:       scope.Member.ID,
+			SpaceID:        spaceID,
+			BeforeID:       position.ID,
+			ConversationID: filter.ConversationID,
+			AuthorID:       filter.AuthorID,
+			Since:          filter.Since,
+			Until:          filter.Until,
+			HasFile:        filter.HasFile,
+			MaxRows:        int32(size + 1),
+		})
+		if err != nil {
+			return fmt.Errorf("search messages: %w", err)
+		}
+		rows, more := page.Next(rows, size)
+		found := make([]dbgen.Message, 0, len(rows))
+		for _, row := range rows {
+			found = append(found, row.Message)
+		}
+		shown, err := s.present(ctx, scope, found)
+		if err != nil {
+			return err
+		}
+		for i, row := range rows {
+			list.Items = append(list.Items, openapi.SearchResult{Message: shown[i], Matches: matchesIn(row.Marked)})
+		}
+		if more {
+			if list.NextCursor, err = page.Encode(searchCursor{ID: found[len(found)-1].ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return list, err
+}
+
+// SearchLanguageChanged has the search index of a space written anew: its words are stemmed in the
+// language the space had when they were stored.
+func (s *Service) SearchLanguageChanged(ctx context.Context, change Change) error {
+	if _, err := s.jobs.InsertTx(ctx, change.Tx, SearchIndexArgs{SpaceID: change.SpaceID}, nil); err != nil {
+		return fmt.Errorf("queue search index: %w", err)
+	}
+	return nil
+}
+
+// indexSpace writes messages of a space into the search index, in the order of their ids from after on:
+// all of them, or only those that are not in it yet. Each batch is a transaction of its own and reads the
+// language the space has then. It returns the last message it wrote and whether it reached the end.
+//
+// The batch locks the rows of its messages without the lock of their conversations. That crosses nothing:
+// who sends or edits holds a conversation and waits for a row here at most, and nothing here waits for a
+// conversation.
+func (s *Service) indexSpace(ctx context.Context, spaceID, after uuid.UUID, onlyMissing bool, rounds int) (uuid.UUID, bool, error) {
+	for range rounds {
+		var batch []uuid.UUID
+		err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+			var err error
+			batch, err = scope.Queries.ListMessagesToIndex(ctx, dbgen.ListMessagesToIndexParams{
+				SpaceID: spaceID, After: after, OnlyMissing: onlyMissing, MaxRows: searchIndexBatch,
+			})
+			if err != nil {
+				return fmt.Errorf("list messages to index: %w", err)
+			}
+			if len(batch) == 0 {
+				return nil
+			}
+			if err := index(ctx, scope, batch...); err != nil {
+				return err
+			}
+			if err := scope.Queries.MarkMessagesIndexed(ctx, dbgen.MarkMessagesIndexedParams{SpaceID: spaceID, Ids: batch}); err != nil {
+				return fmt.Errorf("mark messages as indexed: %w", err)
+			}
+			return nil
+		})
+		if errors.Is(err, tenant.ErrSpaceGone) {
+			return after, true, nil
+		}
+		if err != nil {
+			return after, false, err
+		}
+		if len(batch) > 0 {
+			after = batch[len(batch)-1]
+		}
+		if len(batch) < searchIndexBatch {
+			return after, true, nil
+		}
+	}
+	return after, false, nil
+}
+
+// SearchIndexArgs writes the search index of a space anew, from the message after After on. api inserts
+// the job in the transaction that changes the search language of the space; a run that does not reach the
+// end inserts the one that goes on.
+type SearchIndexArgs struct {
+	SpaceID uuid.UUID `json:"spaceId"`
+	After   uuid.UUID `json:"after"`
+}
+
+func (SearchIndexArgs) Kind() string { return "search_index" }
+
+type SearchIndexWorker struct {
+	river.WorkerDefaults[SearchIndexArgs]
+	service *Service
+}
+
+func NewSearchIndexWorker(service *Service) *SearchIndexWorker {
+	return &SearchIndexWorker{service: service}
+}
+
+func (w *SearchIndexWorker) Timeout(*river.Job[SearchIndexArgs]) time.Duration {
+	return searchIndexTimeout
+}
+
+func (w *SearchIndexWorker) Work(ctx context.Context, job *river.Job[SearchIndexArgs]) error {
+	s := w.service
+	args := job.Args
+	last, done, err := s.indexSpace(ctx, args.SpaceID, args.After, false, searchIndexRounds)
+	if err != nil {
+		return fmt.Errorf("write search index of space: %w", err)
+	}
+	if done {
+		slog.InfoContext(ctx, "search index of space written anew", "spaceId", args.SpaceID)
+		return nil
+	}
+	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		_, err := s.jobs.InsertTx(ctx, scope.Tx, SearchIndexArgs{SpaceID: args.SpaceID, After: last}, nil)
+		return err
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("queue the rest of the search index: %w", err)
+	}
+	return nil
+}
+
+// SearchSweepArgs writes into the search index what is not in it yet: the messages from before there was
+// a search, and what a pod of the release before stores while a rollout runs. The job is periodic and
+// carries nothing.
+type SearchSweepArgs struct{}
+
+func (SearchSweepArgs) Kind() string { return "search_sweep" }
+
+type SearchSweepWorker struct {
+	river.WorkerDefaults[SearchSweepArgs]
+	service *Service
+}
+
+func NewSearchSweepWorker(service *Service) *SearchSweepWorker {
+	return &SearchSweepWorker{service: service}
+}
+
+func (w *SearchSweepWorker) Timeout(*river.Job[SearchSweepArgs]) time.Duration {
+	return searchIndexTimeout
+}
+
+func (w *SearchSweepWorker) Work(ctx context.Context, _ *river.Job[SearchSweepArgs]) error {
+	s := w.service
+	var due []uuid.UUID
+	// The question runs across spaces, so the schema answers it through a function of its own.
+	err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		var err error
+		due, err = queries.SpacesToIndex(ctx, searchSweepSpaces)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("list spaces to index: %w", err)
+	}
+	var failed []error
+	for _, spaceID := range due {
+		// What one run does not reach is still missing at the next.
+		if _, _, err := s.indexSpace(ctx, spaceID, uuid.Nil, true, searchIndexRounds); err != nil {
+			failed = append(failed, fmt.Errorf("index messages of space %s: %w", spaceID, err))
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if len(due) > 0 {
+		slog.InfoContext(ctx, "messages written into the search index", "spaces", len(due)-len(failed))
+	}
+	// What failed is tried again with the next run; it did not hold up the others.
+	return errors.Join(failed...)
+}

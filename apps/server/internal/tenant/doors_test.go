@@ -28,6 +28,8 @@ var doors = map[string][]string{
 		"internal/chat/file_jobs.go: fileChanged",
 		"internal/chat/file_jobs.go: removeDeletedFiles",
 		"internal/chat/purge.go: PurgeWorker.Work",
+		"internal/chat/search.go: SearchIndexWorker.Work",
+		"internal/chat/search.go: indexSpace",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
 		"internal/spaces/purge.go: PurgeWorker.Work",
@@ -42,6 +44,7 @@ var doors = map[string][]string{
 	// before anybody has signed in.
 	"Unbound": {
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
+		"internal/chat/search.go: SearchSweepWorker.Work",
 		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",
