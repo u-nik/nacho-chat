@@ -288,16 +288,25 @@ func TestAWebPGetsAPreviewOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
 	if _, err := decodedBytesPerPixel(TypeWebP, claiming, config.ColorModel); !errors.Is(err, ErrNotAnImage) {
 		t.Errorf("a chunk that claims more than the file has: %v, want ErrNotAnImage", err)
 	}
+	// An animation has no image chunk at the top. Its header reads all the same.
+	moving := animated(t, lossy)
+	config, err = decodeConfig(TypeWebP, moving)
+	if err != nil {
+		t.Fatalf("the header of the animation does not read: %v", err)
+	}
+	if _, err := decodedBytesPerPixel(TypeWebP, moving, config.ColorModel); !errors.Is(err, ErrNotAnImage) {
+		t.Errorf("an animation: %v, want ErrNotAnImage", err)
+	}
 	for _, c := range []struct {
 		name string
 		data []byte
 		want error
 	}{
-		{"lossless", lossless, ErrTooLarge},
-		{"lossless behind a header that names no alpha", behindVP8X(t, lossless), ErrTooLarge},
-		{"lossy with a compressed alpha channel", read("lossy-with-alpha.webp"), ErrTooLarge},
+		{"lossless", lossless, errUnbounded},
+		{"lossless behind a header that names no alpha", behindVP8X(t, lossless), errUnbounded},
+		{"lossy with a compressed alpha channel", read("lossy-with-alpha.webp"), errUnbounded},
 		{"lossy with a chunk that claims more than the file has", claiming, ErrNotAnImage},
-		{"an animation of one lossy frame", animated(t, lossy), ErrNotAnImage},
+		{"an animation of one lossy frame", moving, ErrNotAnImage},
 	} {
 		if _, err := MakePreview(TypeWebP, c.data, 720, 540, decodedBound); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
