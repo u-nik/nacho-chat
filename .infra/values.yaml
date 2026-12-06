@@ -146,6 +146,15 @@ postgres:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { memory: 2Gi }
   sslmode: require
+  # Nur um einen verlorenen Cluster neu aufzubauen (docs/betrieb.md): Er entsteht dann aus der Sicherung statt
+  # leer, mit allem bis zu einem Zeitpunkt. Das wirkt nur beim Anlegen; danach dürfen die Werte stehen bleiben.
+  recovery:
+    enabled: false
+    # Der Ordner, in den der verlorene Cluster geschrieben hat: sein backup.serverName. backup.serverName
+    # selbst braucht dann einen neuen, denn in einen Ordner schreibt nur ein Cluster.
+    serverName: nacho-postgres
+    # Bis hierhin wird das WAL eingespielt, etwa "2026-12-06 09:55:00+01:00"; leer: bis zu seinem Ende.
+    targetTime: ""
   external:
     host: ""
     port: 5432
@@ -367,6 +376,9 @@ backup:
   databaseSchedule: "0 0 2 * * *"
   # Abgleich der Dateien.
   filesSchedule: "30 2 * * *"
+  # Der Ordner des Clusters im Bucket der Datenbank. Ein neu aufgebauter Cluster schreibt in einen neuen
+  # (postgres.recovery), etwa nacho-postgres-2.
+  serverName: nacho-postgres
   store:
     enabled: true
     # Buckets für Datenbank und Dateien; bei einem Speicher außerhalb des Charts legt sie der Betrieb an.
@@ -440,6 +452,19 @@ secrets:
   push: nacho-push
   captcha: nacho-captcha
   identityProviders: nacho-identity-providers
+
+# Legt die Secrets oben mit External Secrets aus OpenBao an (Spezifikation 7.1): je Secret ein ExternalSecret,
+# das alle Felder des Eintrags <prefix>/<Name des Secrets> übernimmt, etwa nacho/nacho-app mit
+# NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET und NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET. Der SecretStore, der
+# OpenBao anspricht, gehört zum Cluster, nicht zum Chart.
+externalSecrets:
+  enabled: false
+  storeRef:
+    kind: ClusterSecretStore
+    name: openbao
+  prefix: nacho
+  # So oft gleicht External Secrets ab; ein neuer Wert erreicht die Pods erst mit ihrem nächsten Start.
+  refreshInterval: 1h
 
 # Nur lokal: legt die Secrets oben aus festen Entwicklungswerten an (dev/values.local.yaml).
 devSecrets:

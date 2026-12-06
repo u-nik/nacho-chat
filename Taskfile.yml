@@ -200,11 +200,14 @@ tasks:
     desc: Helm-Chart prüfen
     deps: [chart:deps]
     cmds:
-      # Einmal mit den Werten der Produktion, einmal mit den lokalen, einmal mit allem, was die Autoskalierung
-      # an Vorlagen hat, einmal mit Sicherung außerhalb des Charts, einmal mit allem für den Observability-Stack:
-      # Ausgeschaltet, wie in der Vorgabe, sähe die Prüfung sie nie.
+      # Einmal mit den Vorgaben, einmal mit dem Beispiel einer Produktionsumgebung, einmal mit den lokalen Werten,
+      # einmal mit allem, was die Autoskalierung an Vorlagen hat, einmal mit Sicherung außerhalb des Charts und dem
+      # Neuaufbau der Datenbank daraus, einmal mit allem für den Observability-Stack: Ausgeschaltet, wie in der
+      # Vorgabe, sähe die Prüfung sie nie.
       - >-
         {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+      - >-
+        {{.HELM}} lint .infra --strict --values docs/values.production.yaml
       - >-
         {{.HELM}} lint .infra --strict --values dev/values.local.yaml
       - >-
@@ -217,6 +220,8 @@ tasks:
         --set backup.store.enabled=false --set backup.store.external.endpoint=https://s3.backup.example
         --set backup.offsite.enabled=true --set backup.offsite.endpoint=https://s3.offsite.example
         --set backup.offsite.bucket=nacho
+        --set postgres.recovery.enabled=true --set postgres.recovery.targetTime="2026-12-06 09:55:00+01:00"
+        --set backup.serverName=nacho-postgres-2
       - >-
         {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
         --set observability.podMonitors=true --set observability.alertRules=true --set observability.dashboard=true

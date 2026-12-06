@@ -227,7 +227,7 @@ data:
             name: barman-cloud.cloudnative-pg.io
             parameters:
               barmanObjectName: nacho-backup
-              serverName: nacho-postgres
+              serverName: {{ $b.serverName | quote }}
 ---
 apiVersion: batch/v1
 kind: CronJob
