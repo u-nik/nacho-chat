@@ -223,7 +223,7 @@ func opaque(img image.Image) bool {
 // MakePreview reads an image of the given type and scales it down to fit into maxWidth by maxHeight; an
 // image that already fits keeps its size. maxDecoded bounds the bytes decoding takes, by pixels and their
 // depth (decodedBytesPerPixel): the check reads only the header, so an image that claims more costs nothing.
-// Of a WebP, the file counts as well: Its decoder copies the compressed data first.
+// Of a WebP, the file counts as well: Besides the pixels, its decoder keeps a copy of the compressed data.
 func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded int) (Preview, error) {
 	config, err := decodeConfig(mediaType, data)
 	if err != nil {
@@ -238,7 +238,7 @@ func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded 
 	}
 	budget := maxDecoded
 	if mediaType == TypeWebP {
-		// The decoder of a lossy WebP copies its compressed data first: at most the whole file.
+		// Besides the pixels, the decoder of a lossy WebP keeps a copy of its compressed data: at most the whole file.
 		budget -= len(data)
 	}
 	if budget <= 0 || config.Width > budget/perPixel/config.Height {
