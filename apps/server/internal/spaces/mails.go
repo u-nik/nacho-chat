@@ -36,37 +36,33 @@ type invitationMailData struct {
 
 func invitationMail(language, to string, data invitationMailData) mail.Message {
 	if language == locale.German {
-		return mail.Message{
-			To:      to,
-			Subject: fmt.Sprintf("Einladung in den Space „%s“", data.Space),
-			Body: fmt.Sprintf(`Hallo,
-
-%s lädt dich in den Space „%s“ bei Nacho ein.
-
-Einladung annehmen:
-%s
-
-Der Link gilt bis zum %s und nur für diese E-Mail-Adresse. Hast du noch keinen Account, legst du ihn im selben Schritt an.
-
-Wenn du diese Einladung nicht erwartet hast, kannst du die E-Mail ignorieren.
-`, or(data.Inviter, "Ein Mitglied"), data.Space, data.Link, date(language, data.ExpiresAt)),
-		}
+		return mail.Letter{
+			Language: locale.German,
+			Subject:  fmt.Sprintf("Einladung in den Space „%s“", data.Space),
+			Greeting: "Hallo,",
+			Paragraphs: []string{
+				fmt.Sprintf("%s lädt dich in den Space „%s“ bei Nacho ein.", or(data.Inviter, "Ein Mitglied"), data.Space),
+			},
+			Action: &mail.Action{Label: "Einladung annehmen", URL: data.Link},
+			Notes: []string{
+				fmt.Sprintf("Der Link gilt bis zum %s und nur für diese E-Mail-Adresse. Hast du noch keinen Account, legst du ihn im selben Schritt an.", date(language, data.ExpiresAt)),
+				"Wenn du diese Einladung nicht erwartet hast, kannst du die E-Mail ignorieren.",
+			},
+		}.Message(to)
 	}
-	return mail.Message{
-		To:      to,
-		Subject: fmt.Sprintf("Invitation to the space “%s”", data.Space),
-		Body: fmt.Sprintf(`Hello,
-
-%s invites you to the space “%s” on Nacho.
-
-Accept the invitation:
-%s
-
-The link is valid until %s and only for this e-mail address. If you do not have an account yet, you create one in the same step.
-
-If you did not expect this invitation, you can ignore this e-mail.
-`, or(data.Inviter, "A member"), data.Space, data.Link, date(language, data.ExpiresAt)),
-	}
+	return mail.Letter{
+		Language: locale.English,
+		Subject:  fmt.Sprintf("Invitation to the space “%s”", data.Space),
+		Greeting: "Hello,",
+		Paragraphs: []string{
+			fmt.Sprintf("%s invites you to the space “%s” on Nacho.", or(data.Inviter, "A member"), data.Space),
+		},
+		Action: &mail.Action{Label: "Accept the invitation", URL: data.Link},
+		Notes: []string{
+			fmt.Sprintf("The link is valid until %s and only for this e-mail address. If you do not have an account yet, you create one in the same step.", date(language, data.ExpiresAt)),
+			"If you did not expect this invitation, you can ignore this e-mail.",
+		},
+	}.Message(to)
 }
 
 type ownerNoticeData struct {
@@ -162,24 +158,28 @@ func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message
 		return mail.Message{}, false
 	}
 
+	// A notice of several paragraphs separates them by an empty line.
+	paragraphs := strings.Split(text, "\n\n")
 	if german {
-		return mail.Message{To: to, Subject: subject, Body: fmt.Sprintf(`Hallo,
-
-%s
-
-Zum Space:
-%s
-
-Du bekommst diese Nachricht, weil du Owner dieses Space bist oder es bis eben warst. Änderungen an den Ownern und die Löschung eines Space gehen immer an alle Owner.
-`, text, data.Link)}, true
+		return mail.Letter{
+			Language:   locale.German,
+			Subject:    subject,
+			Greeting:   "Hallo,",
+			Paragraphs: paragraphs,
+			Action:     &mail.Action{Label: "Zum Space", URL: data.Link},
+			Notes: []string{
+				"Du bekommst diese Nachricht, weil du Owner dieses Space bist oder es bis eben warst. Änderungen an den Ownern und die Löschung eines Space gehen immer an alle Owner.",
+			},
+		}.Message(to), true
 	}
-	return mail.Message{To: to, Subject: subject, Body: fmt.Sprintf(`Hello,
-
-%s
-
-To the space:
-%s
-
-You get this message because you are an owner of this space or were one until just now. Changes to the owners and the deletion of a space always go to all owners.
-`, text, data.Link)}, true
+	return mail.Letter{
+		Language:   locale.English,
+		Subject:    subject,
+		Greeting:   "Hello,",
+		Paragraphs: paragraphs,
+		Action:     &mail.Action{Label: "To the space", URL: data.Link},
+		Notes: []string{
+			"You get this message because you are an owner of this space or were one until just now. Changes to the owners and the deletion of a space always go to all owners.",
+		},
+	}.Message(to), true
 }

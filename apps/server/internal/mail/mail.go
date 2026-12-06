@@ -1,6 +1,7 @@
-// Package mail sends the e-mails of the application: invitations and the notices owners of a space get.
-// Keycloak sends its own (verification, password reset). Messages are plain text; what they say is decided
-// next to the feature that sends them.
+// Package mail sends the e-mails of the application: invitations, the notices owners of a space get and
+// what somebody has not read. Keycloak sends its own (verification, password reset). What a message says
+// is decided next to the feature that sends it, as a Letter; this package turns it into plain text and
+// HTML and loads nothing from elsewhere into either.
 package mail
 
 import (
@@ -29,6 +30,8 @@ type Message struct {
 	Subject string
 	// Body is plain text with \n as line break.
 	Body string
+	// HTML says the same as Body for mail programs that show HTML; empty for a message of text alone.
+	HTML string
 }
 
 // Sender delivers a message or says why not. An error means nothing was accepted; the caller may try again
@@ -154,18 +157,38 @@ func (s *SMTP) encode(message Message) ([]byte, error) {
 	// Tells mail servers and vacation responders that no person waits for an answer.
 	header("Auto-Submitted", "auto-generated")
 	header("MIME-Version", "1.0")
-	header("Content-Type", "text/plain; charset=utf-8")
-	header("Content-Transfer-Encoding", "quoted-printable")
-	out.WriteString("\r\n")
-
-	body := quotedprintable.NewWriter(&out)
-	if _, err := body.Write([]byte(strings.ReplaceAll(message.Body, "\n", "\r\n"))); err != nil {
-		return nil, err
+	if message.HTML == "" {
+		header("Content-Type", "text/plain; charset=utf-8")
+		header("Content-Transfer-Encoding", "quoted-printable")
+		out.WriteString("\r\n")
+		if err := writeQuoted(&out, message.Body); err != nil {
+			return nil, err
+		}
+		return out.Bytes(), nil
 	}
-	if err := body.Close(); err != nil {
-		return nil, err
+	// Both versions of the same letter; a mail program shows the last one it can, so the HTML comes last.
+	boundary := "nacho-" + secret.RandomString(24)
+	header("Content-Type", `multipart/alternative; boundary="`+boundary+`"`)
+	for _, part := range []struct{ kind, content string }{{"text/plain", message.Body}, {"text/html", message.HTML}} {
+		out.WriteString("\r\n--" + boundary + "\r\n")
+		header("Content-Type", part.kind+"; charset=utf-8")
+		header("Content-Transfer-Encoding", "quoted-printable")
+		out.WriteString("\r\n")
+		if err := writeQuoted(&out, part.content); err != nil {
+			return nil, err
+		}
 	}
+	out.WriteString("\r\n--" + boundary + "--\r\n")
 	return out.Bytes(), nil
+}
+
+// writeQuoted writes text with \n as line break the way it goes over the wire.
+func writeQuoted(out *bytes.Buffer, text string) error {
+	body := quotedprintable.NewWriter(out)
+	if _, err := body.Write([]byte(strings.ReplaceAll(text, "\n", "\r\n"))); err != nil {
+		return err
+	}
+	return body.Close()
 }
 
 func (s *SMTP) Send(ctx context.Context, message Message) error {
