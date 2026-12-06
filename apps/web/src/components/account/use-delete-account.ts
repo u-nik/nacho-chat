@@ -4,7 +4,7 @@ import { type FormEvent, useState } from "react";
 import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
-import { accountQueries } from "@/lib/queries/account";
+import { ACCOUNT_DELETION_MUTATION, accountQueries } from "@/lib/queries/account";
 import { forgetSession } from "@/lib/queries/session";
 import { trimSpace } from "@/lib/text";
 import type { AccountDeletionCheck } from "@/types";
@@ -27,7 +27,9 @@ export function useDeleteAccount(email: string): DeleteAccount {
   const check = useQuery(accountQueries.deletion());
   const [confirmation, setConfirmation] = useState("");
 
-  const mutation = $api.useMutation("put", "/api/v1/account/deletion", {
+  // Aus derselben Konstante wie der Schlüssel, an dem useRealtime erkennt, dass das Ende der Session vom Löschen kommt.
+  const [method, path] = ACCOUNT_DELETION_MUTATION;
+  const mutation = $api.useMutation(method, path, {
     onSuccess: () => {
       // Der Server hat alle Sessions beendet: Was der Browser zum Account weiß, geht wie beim Abmelden.
       forgetSession(queryClient);
