@@ -87,6 +87,21 @@ func (e ConversationsChangedEventType) Valid() bool {
 	}
 }
 
+// Defines values for FileBlockedEventType.
+const (
+	FileBlocked FileBlockedEventType = "file.blocked"
+)
+
+// Valid indicates whether the value is a known member of the FileBlockedEventType enum.
+func (e FileBlockedEventType) Valid() bool {
+	switch e {
+	case FileBlocked:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FileStatus.
 const (
 	Blocked   FileStatus = "blocked"
@@ -876,6 +891,23 @@ type File struct {
 	// Url Adresse des Inhalts (`getFileContent`), relativ zur Anwendung; nur an einer freigegebenen Datei.
 	Url *string `json:"url"`
 }
+
+// FileBlockedEvent Der Virenscan hat in einer Datei, die das Mitglied hochgeladen hat, Schadsoftware gefunden. Geht
+// nur an dieses Mitglied, auf allen Geräten. Die Datei ist für niemanden abrufbar; hängt sie an einer
+// Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. `conversationId` fehlt,
+// wenn die Konversation inzwischen gelöscht ist.
+type FileBlockedEvent struct {
+	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
+	FileId         openapi_types.UUID  `json:"fileId"`
+
+	// Name Der Name der Datei, wie ihn das Mitglied hochgeladen hat.
+	Name    string               `json:"name"`
+	SpaceId openapi_types.UUID   `json:"spaceId"`
+	Type    FileBlockedEventType `json:"type"`
+}
+
+// FileBlockedEventType defines model for FileBlockedEvent.Type.
+type FileBlockedEventType string
 
 // FileCreate defines model for FileCreate.
 type FileCreate struct {

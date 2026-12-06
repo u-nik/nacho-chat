@@ -160,6 +160,13 @@ func NATS(t *testing.T) *nats.Conn {
 	return conn
 }
 
+// ClamdAddress is where the clamd of the test run listens: with the settings of the chart and only the
+// signature of the test file EICAR (dev/scripts/integration.sh).
+func ClamdAddress(t *testing.T) string {
+	t.Helper()
+	return env(t, "NACHO_TEST_CLAMD_ADDRESS")
+}
+
 // objectStoreBucket is shared by all tests of a run: every object gets a random key, so they do not meet.
 const objectStoreBucket = "nacho-test"
 

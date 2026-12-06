@@ -12,6 +12,9 @@ image:
     repository: nacho/server
   keycloak:
     repository: nacho/keycloak
+  # Ohne die Signaturen von ClamAV, die hier nicht gebraucht werden (clamav.signatures).
+  clamav:
+    tag: 1.5.5_base
 
 logLevel: debug
 
@@ -59,6 +62,14 @@ nats:
   config:
     cluster:
       enabled: false
+
+# Nur die Testsignatur EICAR: Die Signaturen von ClamAV brauchten Gigabytes und eine Verbindung nach außen.
+clamav:
+  replicas: 1
+  signatures: test
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 512Mi }
 
 mailpit:
   enabled: true

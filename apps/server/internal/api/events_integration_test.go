@@ -80,6 +80,9 @@ type event struct {
 	ThreadRootID *uuid.UUID               `json:"threadRootId"`
 	Stopped      bool                     `json:"stopped"`
 	Members      []openapi.MemberPresence `json:"members"`
+	// FileID and Name belong to file.blocked.
+	FileID uuid.UUID `json:"fileId"`
+	Name   string    `json:"name"`
 }
 
 // tab is one browser tab of a person with its connection.

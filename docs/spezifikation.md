@@ -2,11 +2,19 @@
 
 Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
 
-Status: v0.10, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M4 umgesetzt · Stand: 2026-12-06
+Status: v0.11, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M4 umgesetzt, M5 in Arbeit · Stand: 2026-12-06
 
 Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Änderungen
+
+**v0.11** (Umsetzung von M5, in Arbeit). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+
+- Virenscan mit ClamAV: `worker` reicht jede Datei als Datenstrom an `clamd` weiter, ohne Bibliothek. Was niemand prüfen kann, wird als „nicht geprüft“ freigegeben und bekommt kein Vorschaubild; ohne Scanner gilt das für jede Datei (3.11, 5.10).
+- Bei einem Fund bleibt das Objekt liegen, unerreichbar, bis die Datei gelöscht ist, und geht wie jedes andere 30 Tage danach; bisher stand hier, dass es sofort gelöscht wird. Die blockierte Datei zählt deshalb weiter zum Kontingent (3.11, 5.10).
+- Einen Fund erfährt die hochladende Person über das Event `file.blocked` (3.11, 5.8).
+- `file_scan` läuft in einer eigenen Warteschlange (`scans`) mit zehn Versuchen über etwa vier Stunden; `nacho_file_scans_total` zählt die Ergebnisse (5.9).
+- `clamd` im Chart: eigenes Deployment mit `freshclam` im Pod, bereit nur mit Signaturen, die höchstens zwei Tage alt sind; lokal und in den Tests nur mit der Signatur der Testdatei EICAR. Ein Scanner außerhalb des Charts geht auch (7.1, 7.2).
 
 **v0.10** (Umsetzung von M4). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -420,12 +428,17 @@ Im Einzelnen (Vorschlag, M4):
 
 - Höchstens 10 Dateien je Nachricht, jede höchstens 100 MiB groß und nicht leer; der Dateiname hat höchstens 255 Zeichen. Eine Nachricht mit Datei darf ohne Text sein, auch nach dem Bearbeiten.
 - Der Dateiname kommt von der Platte der Person und wird deshalb nicht abgelehnt: Was in einem angezeigten Namen nicht stehen darf (5.7: Steuerzeichen, unsichtbare Zeichen, Marken, die die Schreibrichtung drehen), lässt der Server beim Anmelden weg, ebenso Schrägstriche. Aus `Rechnung‮fdp.exe` wird so `Rechnungfdp.exe` statt eines scheinbaren `Rechnungexe.pdf`. Bleibt nichts zu sehen übrig, fehlt der Name (Vorschlag, M4).
-- Das Kontingent eines Space beträgt 5 GiB, solange es keine Pläne gibt. Es zählt jede Datei, die nicht gelöscht ist; eine angemeldete, deren Inhalt noch aussteht, zählt eine Stunde lang mit. Danach ist die Anmeldung verfallen und lässt sich nicht mehr bestätigen, sonst ginge eine spät bestätigte Datei am Kontingent vorbei (Vorschlag, M4). Ist es erschöpft, lehnt der Server die Anmeldung mit `limit_reached` ab.
+- Das Kontingent eines Space beträgt 5 GiB, solange es keine Pläne gibt. Es zählt jede Datei, die nicht gelöscht ist, auch eine blockierte (Vorschlag, M5); eine angemeldete, deren Inhalt noch aussteht, zählt eine Stunde lang mit. Danach ist die Anmeldung verfallen und lässt sich nicht mehr bestätigen, sonst ginge eine spät bestätigte Datei am Kontingent vorbei (Vorschlag, M4). Ist es erschöpft, lehnt der Server die Anmeldung mit `limit_reached` ab.
 - Eine Datei wird für eine Konversation hochgeladen. Anhängen lässt sie sich nur dort, nur von der Person, die sie hochgeladen hat, und an genau eine Nachricht. Bis dahin sieht sie niemand sonst. Die hochladende Person kann sie vor dem Senden zurücknehmen; was nach 24 Stunden nicht gesendet ist, nimmt der Server zurück.
 - In einem archivierten Channel lässt sich nichts hochladen.
 - Mit der Nachricht gehen ihre Dateien: Wer die Nachricht löscht, löscht sie mit; dasselbe gilt für das Löschen des Channels und des Space. Abrufbar ist eine gelöschte Datei sofort nicht mehr, ihr Objekt wird 30 Tage später entfernt (7.4). Einzelne Dateien aus einer gesendeten Nachricht zu nehmen, ist in v1 nicht vorgesehen.
 - Was eine Datei ist, liest der Server an ihrem Inhalt ab, nicht an ihrem Namen und nicht an dem, was der Browser nennt. Ein Vorschaubild bekommen PNG, JPEG, GIF und WebP bis 25 MB, deren entpacktes Bild höchstens 100 MB Arbeitsspeicher braucht; der Server rechnet das am Kopf des Bildes aus Pixeln und Farbtiefe, bevor er es entpackt (Vorschlag, M4). Das sind 25 Megapixel bei 8 Bit je Kanal mit Alphakanal, halb so viele bei 16 Bit je Kanal; ein JPEG in mehreren Durchgängen (progressiv) hält zusätzlich seine Koeffizienten und darf deshalb nur etwa ein Fünftel so viele Pixel haben wie ein gewöhnliches. Ob es das ist, liest der Server an derselben Stelle wie der Decoder. Bei WebP zählt die Datei selbst zu den 100 MB, weil der Decoder neben den Pixeln eine Kopie der komprimierten Daten hält, und es zählt, wie das Bild gespeichert ist, nicht was sein Kopf nennt: Ein Vorschaubild bekommt es nur verlustbehaftet gespeichert und, wenn es einen Alphakanal hat, mit unkomprimiertem. Der Decoder für verlustfreie Bilder, der auch einen komprimierten Alphakanal entpackt, hält Tabellen, deren Zahl kein Kopf verrät, bis um die 140 MB bei jeder Bildgröße (Vorschlag, M4). Ein animiertes WebP bekommt ebenfalls keines, weil der Decoder nur Einzelbilder liest. Ein WebP ohne Vorschaubild bleibt eine Datei zum Herunterladen, die sich wie jedes Bild im neuen Tab öffnen lässt. Das Vorschaubild passt in 720 × 540 Pixel, folgt der Ausrichtung, die eine Kamera vermerkt hat, und zeigt von einem animierten GIF das erste Bild. Ein Klick darauf öffnet das Original in einem neuen Tab. Alles andere, auch SVG, HTML und PDF, liefert der Objektspeicher nur als Download aus (4.2).
 - Der Client lädt mehrere Dateien nebeneinander hoch und zeigt je Datei den Fortschritt. Senden wartet, bis alle hochgeladen sind; ein gescheiterter Upload lässt sich wiederholen oder entfernen. Was im Eingabefeld hängt, übersteht den Wechsel der Konversation, aber nicht das Neuladen der Seite.
+
+Zum Virenscan im Einzelnen (Vorschlag, M5):
+
+- Einen Fund erfährt die Person, die die Datei hochgeladen hat, auf allen Geräten: ein Hinweis mit dem Namen der Datei und dem Grund. Alle anderen sehen an der Nachricht nur „blockiert“.
+- Eine Datei, in die der Scanner nicht hineinsehen kann (ein verschlüsseltes Archiv, eines, das entpackt mehr enthält, als er prüft), wird mit dem Hinweis „nicht geprüft“ freigegeben und bekommt kein Vorschaubild: Ein Bilddekoder läse, was niemand geprüft hat. Dasselbe gilt für jede Datei einer Umgebung ohne Scanner.
 
 ### 3.12 Suche
 
@@ -860,6 +873,7 @@ Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungs
 | `threads.changed` (M3) | ein Mitglied auf allen Geräten: bei einer neuen Antwort jeder, der dem Thread folgt; wer folgt, entfolgt oder dort liest, nur selbst | Die Ansicht „Threads“, ihren Zähler und den Thread neu laden |
 | `conversation.changed` | Ändert sich der Channel selbst (neu, Name, Thema, Art, archiviert, gelöscht): bei einem öffentlichen Channel alle im Space, sonst die Mitglieder. Kommt oder geht jemand: nur die Mitglieder der Konversation. Ändert jemand seine Benachrichtigungsstufe (M4): nur dieses Mitglied, auf allen Geräten | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
 | `notification.created` (M4) | ein Mitglied auf allen Geräten, wenn eine Nachricht es etwas angeht (3.14) | Dem Service Worker sagen, dass die Seite davon weiß; eine Benachrichtigung zeigen, wenn die Person es will und nicht hinsieht. Das Event nennt Space, Konversation, Nachricht und Grund, nichts aus der Nachricht: Den Text holt die Seite über die API |
+| `file.blocked` (M5) | die Person, die eine Datei hochgeladen hat, auf allen Geräten, wenn der Virenscan darin etwas findet (3.11) | Einen Hinweis mit dem Namen der Datei zeigen. Das Event nennt Space, Konversation, Datei und ihren Namen, nicht die Signatur: Den Namen kennt die Person ohnehin, und eine Datei am Eingabefeld gehört noch zu keiner Nachricht, die ihn bringen könnte. Hängt sie an einer, kommt deren neuer Stand als `message.updated` |
 | `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden, dazu den Verlauf, den er in diesem Space zeigt |
 | `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
 | `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden; bei `members.changed` auch die Liste der eigenen Konversationen, über eine Sekunde verteilt |
@@ -952,7 +966,7 @@ Jobs seit M4 (Vorschlag):
 
 | Job | Wann | Aufgabe |
 |---|---|---|
-| `file_scan` | ein Upload ist bestätigt | Die Datei prüfen und freigeben oder blockieren (5.10). Bis ClamAV angeschlossen ist (M5), gibt der Job jede Datei frei. Für ein Bild trägt er in derselben Transaktion `file_thumbnail` ein |
+| `file_scan` | ein Upload ist bestätigt | Die Datei prüfen und freigeben oder blockieren (5.10). Seit M5 mit ClamAV; ohne Scanner gibt der Job jede Datei als „nicht geprüft“ frei. Für ein geprüftes Bild trägt er in derselben Transaktion `file_thumbnail` ein. Eigene Warteschlange (`scans`, vier Jobs je Pod, Vorschlag M5): Ein Scanner, der nicht antwortet, hält keine anderen Jobs auf. Zehn Versuche mit wachsendem Abstand, zusammen etwa vier Stunden; so lange bleibt die Datei gesperrt, danach gibt die Warteschlange den Job auf |
 | `file_thumbnail` | ein Bild ist freigegeben | Das Bild lesen, seine Maße und das Vorschaubild speichern. Der Job läuft in einer eigenen Warteschlange (`images`) mit zwei Jobs je Pod, weil jeder ein ganzes Bild im Arbeitsspeicher hält. Ein Bild, das sich nicht lesen lässt oder die Grenzen überschreitet (3.11), bleibt ohne Vorschaubild; das ist kein Fehler und wird nicht wiederholt |
 | `file_cleanup` | stündlich | Dateien zurücknehmen, die seit 24 Stunden hochgeladen und nicht gesendet sind; Objekte und Zeilen der Dateien entfernen, die seit 30 Tagen gelöscht sind, erst das Objekt, dann die Zeile. Zu einem Bild ohne vermerktes Vorschaubild löscht der Job beide möglichen Vorschaubilder mit: Ein Lauf von `file_thumbnail`, der nach dem Speichern scheiterte, hat es nicht vermerkt, und der nächste findet die gelöschte Datei nicht mehr |
 | `space_files_purge` | 30 Tage, nachdem ein Space endgültig entfernt wurde | Alles unter dem Präfix des Space im Objektspeicher entfernen. Die Zeilen der Dateien sind mit dem Space schon weg; ihre Objekte bleiben wie alle gelöschten 30 Tage (7.4) |
@@ -963,7 +977,7 @@ Jobs seit M4 (Vorschlag):
 | `notification_digest` | 15 Minuten nach einer Benachrichtigung an ein Mitglied, das nicht online war | Die E-Mail über Ungelesenes senden (3.14) und vermerken, was sie abdeckt. Innerhalb der Frist steht ein Job je Mitglied und Space für alle Benachrichtigungen; ist die älteste beim Lauf jünger als 15 Minuten, weil die früheren gelesen sind, wartet der Job den Rest ab. Der Job merkt zuerst vor, was er ansieht, und nur das gilt nach der E-Mail als gesagt: Was eine andere Transaktion speichert, während die E-Mail hinausgeht, wartet auf die nächste. Die Vormerkung gehört dem Job: Ein zweiter Job desselben Mitglieds, der der nächsten Viertelstunde, findet neben ihm nichts Eigenes und schreibt keine zweite E-Mail über dasselbe. Was ein Job vorgemerkt und zehn Minuten nicht mehr angefasst hat, weil er aufgegeben hat, übernimmt der nächste. Die E-Mail geht hinaus, bevor sie vermerkt wird: Ein Abbruch dazwischen sendet sie lieber zweimal als nie. Eigene Warteschlange (`digests`, vier Jobs je Pod): Ein Mailserver, der nicht antwortet, hält keine anderen Jobs auf |
 | `notification_cleanup` | täglich | Benachrichtigungen entfernen, die älter als 30 Tage sind: Bis dahin sind sie gelesen oder werden es nicht mehr. In Schüben über alle Spaces, ohne einen Space zu sperren. Bleibt nach einer Million Zeilen noch etwas übrig, macht der Job eine Minute später weiter und sagt das im Log |
 
-**Rückstand** (Vorschlag, M4). Jeder Pod von `worker` meldet als `nacho_jobs_waiting`, wie viele Jobs bereitstehen und auf einen Worker warten, je Warteschlange (`default`, `images`, `digests`, `push`). Was läuft, was auf seinen Zeitpunkt oder seinen nächsten Versuch wartet, zählt nicht. Danach skaliert die Rolle (7.1).
+**Rückstand** (Vorschlag, M4). Jeder Pod von `worker` meldet als `nacho_jobs_waiting`, wie viele Jobs bereitstehen und auf einen Worker warten, je Warteschlange (`default`, `images`, `digests`, `push`, seit M5 `scans`). Was läuft, was auf seinen Zeitpunkt oder seinen nächsten Versuch wartet, zählt nicht. Danach skaliert die Rolle (7.1).
 
 - Der Pod zählt, wenn seine Metriken abgefragt werden, mit einer Frist von zwei Sekunden und je Warteschlange bis höchstens 10 000: Ab da heißt die Zahl „mindestens“, und das Zählen bleibt billig, wie weit eine Warteschlange auch zurückliegt.
 - Jeder Pod zählt die ganze Warteschlange, alle melden also dasselbe. Wer die Metrik liest, nimmt je Warteschlange den höchsten Wert der Pods, nie ihre Summe.
@@ -990,9 +1004,9 @@ Jobs seit M4 (Vorschlag):
 3. Ein Worker liest das Objekt als Datenstrom aus dem Objektspeicher und reicht ihn an ClamAV weiter (Dienst `clamd` im Cluster, Übergabe über dessen Netzwerkprotokoll). Die Datei liegt dabei nie auf der Platte des Workers.
 4. Ergebnis:
    - *Unauffällig:* Status „freigegeben“. Bei Bildern erzeugt ein weiterer Job das Vorschaubild; erst jetzt, weil auch Bilddekoder eine Angriffsfläche sind. Avatar und Icon eines Space gehen diesen Weg nicht; sie liest `api` selbst, mit engeren Grenzen (unten).
-   - *Fund:* Das Objekt wird gelöscht, der Status wird „blockiert“. Die hochladende Person bekommt einen Hinweis, das Audit-Protokoll einen Eintrag.
+   - *Fund:* Der Status wird „blockiert“. Die hochladende Person bekommt einen Hinweis, das Audit-Protokoll einen Eintrag. Das Objekt bleibt, für niemanden erreichbar, bis die Datei gelöscht ist (Vorschlag, M5; unten).
    - *Prüfung nicht möglich* (Scanner nicht erreichbar, Zeitüberschreitung): Der Job wiederholt sich mit wachsendem Abstand. Solange bleibt die Datei gesperrt; nach der letzten Wiederholung gibt es einen Alarm.
-   - *Nicht prüfbar* (verschlüsseltes Archiv): freigegeben mit dem sichtbaren Hinweis „nicht geprüft“.
+   - *Nicht prüfbar* (verschlüsseltes Archiv): freigegeben mit dem sichtbaren Hinweis „nicht geprüft“ und ohne Vorschaubild.
 5. Jeder Statuswechsel geht als Event an die Clients der Konversation; die Anzeige wechselt ohne Neuladen.
 
 **Die Sperre.** Der Objektspeicher ist nie öffentlich. Eine Download-URL stellt ausschließlich `api` aus, und zwar nur für Dateien mit Status „freigegeben“ und nur nach Rechteprüfung. Eine ungeprüfte Datei ist deshalb für niemanden erreichbar, auch nicht für die hochladende Person. Die Nachricht selbst lässt sich sofort senden; der Anhang erscheint bei allen als „wird geprüft“, bei kleinen Dateien für ein bis zwei Sekunden.
@@ -1004,9 +1018,25 @@ Jobs seit M4 (Vorschlag):
 - Die Größengrenzen von `clamd` sind auf die maximale Dateigröße von 100 MB abgestimmt.
 - Nur `worker` darf `clamd` erreichen (NetworkPolicy); `clamd` selbst erreicht nur die Signatur-Server.
 
+Im Einzelnen (Vorschlag, M5):
+
+- *Image.* Das offizielle Image von ClamAV auf Debian (`clamav/clamav-debian`, 1.5) für `clamd` und `freshclam`, ohne eigenen Bau; das auf Alpine gibt es nur für amd64. Es bringt Signaturen vom Tag seines Baus mit; ein Init-Container legt sie als Anfang ins gemeinsame Verzeichnis, `freshclam` holt danach alle zwei Stunden neue (`Checks 12`), und `clamd` lädt sie, ohne Anfragen warten zu lassen (`ConcurrentDatabaseReload`). Die Signaturen liegen in einem flüchtigen Verzeichnis des Pods: Ein neuer Pod beginnt mit denen des Image und ist bereit, sobald sie jünger als zwei Tage sind.
+- *Bereit.* `clamd` gilt als bereit, wenn es auf `PING` antwortet und die tägliche Signaturdatei (`daily.cvd` oder `daily.cld`) höchstens zwei Tage alt ist. Alle Signaturen zu laden dauert eine halbe Minute und belegt etwa 1 GB; während neue geladen werden, hält `clamd` kurz beide Stände. Der Pod hat für den Start bis zu fünf Minuten.
+- *Grenzen.* `clamd` nimmt bis 101 MiB je Datenstrom an (`StreamMaxLength`, eine Datei hat höchstens 100 MiB) und prüft aus einem Archiv bis 400 MiB (`MaxScanSize`). Was darüber hinausgeht oder verschlüsselt ist, meldet es (`AlertExceedsMax`, `AlertEncrypted`), statt es unauffällig zu nennen.
+- *Signaturen der Tests.* Lokal und in den Tests kennt `clamd` nur die Signatur der Testdatei EICAR (`clamav.signatures=test`): Es braucht dann einige Dutzend Megabyte statt mehrerer Gigabyte und ist in Sekunden bereit. Die Signaturen von ClamAV (`official`) sind die Vorgabe.
+- *Außerhalb des Charts.* Mit `clamav.enabled=false` nennt `clamav.external.address` einen `clamd`, den der Betrieb selbst bereitstellt; ist auch diese leer, läuft `worker` ohne Scanner (oben).
+
 **Was der Scan leistet und was nicht.** ClamAV erkennt bekannte Schadsoftware. Das ist Grundhygiene gegenüber den Empfängern, kein Schutz vor gezielten oder neuen Angriffen. Die Anwendung selbst schützt nicht der Scan, sondern die Auslieferung: Dateien kommen von einem anderen Hostnamen, außer bei unbedenklichen Bildformaten immer als Download und mit festem Inhaltstyp (4.2).
 
-**Zeitpunkt.** Status, Sperre und Job gehören von Anfang an zum Upload (M4); bis ClamAV angeschlossen ist, gibt der Prüf-Job jede Datei frei. Der Scanner selbst kommt in M5, vor dem ersten zahlenden Kunden. So ändert sich später weder Datenmodell noch Client.
+**Zeitpunkt.** Status, Sperre und Job gehören von Anfang an zum Upload (M4); bis ClamAV angeschlossen war, gab der Prüf-Job jede Datei frei. Der Scanner kam mit M5, vor dem ersten zahlenden Kunden, ohne das Datenmodell zu ändern.
+
+**Der Scan im Einzelnen** (Vorschlag, M5).
+
+- *Protokoll.* `worker` spricht `clamd` über TCP an (`zINSTREAM`): Die Datei geht in Stücken von 64 KiB vom Objektspeicher durch den Pod zu `clamd`, ohne Platte und ohne je ganz im Arbeitsspeicher zu liegen. Das Protokoll sind eine Handvoll Zeilen mit der Standardbibliothek; eine Bibliothek dafür gibt es nicht (6). Die Adresse nennt `NACHO_CLAMD_ADDRESS`.
+- *Urteil.* `clamd` antwortet mit „OK“ oder dem Namen dessen, was es gefunden hat. Zwei Arten von Namen sind keine Schadsoftware, sondern sagen, dass `clamd` nicht hineinsehen konnte: `Heuristics.Encrypted.*` (ein verschlüsseltes Archiv) und `Heuristics.Limits.Exceeded.*` (ein Archiv, das entpackt mehr enthält, als `clamd` prüft). Beides meldet es nur, weil es so eingestellt ist; sonst nennte es solche Dateien unauffällig. Sie gelten als nicht prüfbar, alles andere als Fund. Was keines davon ist, eine Fehlermeldung oder ein abgebrochener Datenstrom, ist kein Urteil: Der Job versucht es erneut. Hat `clamd` in einem abgebrochenen Datenstrom schon etwas gefunden, gilt der Fund.
+- *Fund.* In einer Transaktion: der Status, der Eintrag im Audit-Protokoll (`file.blocked`, mit dem Namen der Signatur, ohne handelnde Person) und das Event an die hochladende Person (5.8). Das Objekt bleibt, wie es ist: Download-Adressen gibt es nur für freigegebene Dateien, also für dieses nie mehr. Es geht wie jedes andere 30 Tage, nachdem die Datei gelöscht ist: mit ihrer Nachricht, ihrem Channel oder ihrem Space, oder weil die Person sie vom Eingabefeld nimmt oder der Server sie nach einem Tag zurücknimmt (3.11). So gilt auch hier, dass ein Objekt nie sofort endgültig verschwindet: Eine wiederhergestellte Datenbank findet es (7.4), und einen Fehlalarm kann der Betrieb beheben. Bis dahin zählt die Datei zum Kontingent.
+- *Ohne Scanner.* Ist keine Adresse eingetragen, gibt `worker` jede Datei als „nicht geprüft“ frei und sagt das beim Start im Log. Das ist für Umgebungen ohne ClamAV gedacht; der Chart bringt ihn in der Vorgabe mit (7.1).
+- *Metrik.* `nacho_file_scans_total` zählt je Pod die Antworten von `clamd` nach Ergebnis: `clean`, `infected`, `unscannable` und `error`, wenn es kein Urteil gab.
 
 **Ablage.** Objekte liegen unter einem Präfix je Space, jedes unter einem zufälligen Namen. Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt (7.4).
 
@@ -1029,7 +1059,7 @@ Jobs seit M4 (Vorschlag):
 - *Kontingent.* Anmeldungen eines Space laufen nacheinander (eine Sperre der Transaktion je Space), damit zwei zugleich nicht jede für sich noch Platz sehen.
 - *CORS.* Der Browser lädt von der Origin der Anwendung in den Objektspeicher. Für den Speicher des Charts trägt `api` beim Start die erlaubten Origins am Bucket ein (`PUT`, Header `content-type` und `if-none-match`), aus derselben Funktion wie für CSRF und WebSocket (5.13), und legt den Bucket an, wenn er fehlt. `api` startet und bedient auch ohne Objektspeicher; bis die Einrichtung einmal gelungen ist, scheitern nur Uploads. Bei einem fremden S3-Dienst richtet der Betrieb beides ein (7.1). Lokal steht eine zweite Origin am Bucket (`objectStore.extraUploadOrigins`): die des Vite-Servers aus `task web`, der den Client unter einem eigenen Port ausliefert. An der CSRF-Prüfung ändert sie nichts.
 - *Content Security Policy.* Die Origin des Objektspeichers steht in `img-src` und `connect-src` des Dokuments, sonst nirgends.
-- *Grenzen des Stands.* Bis M5 gibt es keinen Scanner (der Prüf-Job gibt frei), keinen Hinweis an die hochladende Person bei einem Fund und kein eigenes Rate Limit für Uploads über das Kontingent hinaus. Ein mehrteiliger Upload ist nicht vorgesehen: 100 MiB gehen in einem `PUT`.
+- *Grenzen des Stands.* Bis zu den Rate Limits (M5) gibt es für Uploads keine Grenze über das Kontingent hinaus. Ein mehrteiliger Upload ist nicht vorgesehen: 100 MiB gehen in einem `PUT`.
 
 **Bilder von Accounts und Spaces** (Vorschlag, M4). Avatar und Icon eines Space sind keine Dateien im Sinne dieses Abschnitts: Sie gehören zu keiner Nachricht, zählen nicht zum Kontingent und liegen nicht im Objektspeicher.
 
@@ -1177,6 +1207,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | Keycloak, keycloak-config-cli | 26.8, 6.6 |
 | Traefik | 3.8 |
 | RustFS | 1.0 |
+| ClamAV | 1.5 (seit M5) |
 
 **Bei der Umsetzung dazugekommen** und oben noch nicht genannt:
 
@@ -1198,6 +1229,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | Verhalten der Bausteine im Web-Client | radix-ui | Kommt mit den shadcn-Bausteinen: Dialog, Menü und Schalter mit Tastaturbedienung und ARIA |
 | Captcha | ALTCHA: Erweiterung `keycloak-altcha` und Widget `altcha` im Keycloak-Image | Selbst gehostet, ohne Aufruf bei Dritten; Auswahl, Versionen und Prüfung in 5.3 |
 | Web Push | Standardbibliothek (`crypto/ecdsa`, `net/http`) | Ein Push ohne Nutzlast braucht nur ein signiertes Token; verschlüsselt wird nichts, und dafür allein gäbe es Bibliotheken (5.9, M4). Keine neue Abhängigkeit |
+| Virenscan | Standardbibliothek (`net`) | Das Protokoll von `clamd` sind ein Befehl und Stücke mit ihrer Länge davor; dafür braucht es keine Bibliothek (5.10, M5) |
 | Vorschaubilder | `x/image` | Skalieren in guter Qualität (`draw`) und WebP lesen; beides fehlt der Standardbibliothek. PNG, JPEG und GIF liest und schreibt sie selbst. Kein cgo, keine Bibliothek in C im Image (M4). Auch Avatar und Icon eines Space rechnet der Server damit um |
 
 Die Regel „neue Abhängigkeiten nur mit Entscheidung in der Spezifikation“ meint diese beiden Tabellen und für den Web-Client die Tabelle in 5.12: Was eine Rolle oder der Client direkt einbindet, steht an einer der drei Stellen.
@@ -1242,7 +1274,8 @@ Alles läuft im Namespace `nacho`.
 - Objektspeicher für Dateien (Vorschlag, M4): ein Bucket (`objectStore.bucket`, Vorgabe `nacho`), den `api` anlegt und für Uploads aus dem Browser einrichtet (5.10). `api` und `worker` erreichen ihn im Cluster, Browser unter `files.nacho.example`; der Ingress dort leitet nur den Pfad des Buckets weiter, alles andere am Speicher bleibt im Cluster. Der Ingress-Controller muss Anfragen bis 100 MiB durchlassen und ihnen Zeit geben: Traefik bricht das Lesen einer Anfrage in der Vorgabe nach 60 Sekunden ab (`readTimeout` des Entrypoints), lokal steht die Grenze deshalb auf 15 Minuten, so lange wie die Adresse eines Uploads gilt. Mit `objectStore.enabled=false` nutzt die Anwendung einen S3-Dienst außerhalb des Charts (`objectStore.external`): Er muss Buckets über den Pfad adressieren und bedingtes Schreiben beherrschen (`PUT` mit `If-None-Match: *` lehnt er mit `412` ab, wenn das Objekt schon besteht; das bieten AWS S3, Cloudflare R2, MinIO, Ceph und RustFS), und der Betrieb legt dort den Bucket an und erlaubt der Origin der Anwendung in dessen CORS-Regeln `PUT` mit den Headern `content-type` und `if-none-match`.
 - NATS mit drei Knoten, ohne Volumes. Seit M3 mit JetStream, nur im Arbeitsspeicher (höchstens 256 MiB je Knoten) und nur für Presence (5.8); `realtime` erfährt die Zahl der Knoten (`NACHO_NATS_REPLICAS`) und verteilt den Speicher auf alle. Ein NATS außerhalb des Charts braucht dasselbe.
 - Web Push (Vorschlag, M4): Mit `push.enabled` (Vorgabe: an) bekommen `api` und `worker` den privaten Schlüssel aus einem eigenen Secret; `api` nennt Browsern daraus den öffentlichen, `worker` signiert damit (5.9). Der Schlüssel bleibt, solange die Umgebung besteht: Mit einem neuen müssen sich alle Browser neu anmelden, was sie beim nächsten Öffnen tun. `worker` ruft die Push-Dienste der Browser im Internet über HTTPS; `push.extraHosts` lässt weitere zu, lokal einen Namen für die Browser-Tests, unter dem niemand antwortet. Ohne `push.enabled` gibt es kein Web Push und kein Secret dafür.
-- Keycloak und ClamAV.
+- Keycloak.
+- ClamAV (seit M5, Vorschlag): `clamd` mit `freshclam` im selben Pod als eigenes Deployment hinter dem Service `nacho-clamd` (Port 3310), in der Vorgabe mit zwei Replikaten, 2 GiB angefordert und 4 GiB als Grenze. Eine Autoskalierung nach CPU ist vorbereitet (`autoscaling.clamd`) und aus: Jeder neue Pod lädt erst eine Minute lang Signaturen. `worker` bekommt die Adresse als `NACHO_CLAMD_ADDRESS` (5.10).
 - E-Mail: Keycloak und `worker` verschicken über denselben SMTP-Server. Er steht einmal im Chart (`smtp`), mit Absender, Art der Verschlüsselung und einem Secret für die Anmeldung.
 - Der interne Port von `api` (9090) ist als zweiter Port des Service im Cluster erreichbar, damit Keycloak beendete Sitzungen melden kann (5.3). Der Ingress leitet nur den öffentlichen Port weiter.
 - Hostnamen: `app.nacho.example` (Anwendung), `auth.nacho.example` (Keycloak), `files.nacho.example` (Objektspeicher für Uploads und Downloads). Die echte Domain ist offen (10).
@@ -1262,7 +1295,7 @@ Gegen kind spricht nichts. Es startet schnell, läuft in CI genauso wie auf dem 
 - E-Mails landen in einem lokalen Postfach (Mailpit).
 - Lokale Hostnamen mit TLS aus einer lokalen Zertifizierungsstelle (mkcert), damit Cookies und OIDC sich wie in Produktion verhalten: `app.nacho.localhost`, `auth.nacho.localhost`, `files.nacho.localhost` und `mail.nacho.localhost`, alle auf Port 8443. Namen unter `localhost` löst jeder Browser ohne Eintrag in `/etc/hosts` auf den eigenen Rechner auf; Port 443 ist auf Entwicklungsrechnern oft belegt.
 - Alle Aufgaben arbeiten mit einem eigenen Kubeconfig unter `dev/.local/` und erreichen keinen anderen Cluster: `kubectl` und `helm` bekommen Datei und Kontext bei jedem Aufruf als Argument, unabhängig davon, worauf die Shell gerade zeigt.
-- Kein Observability-Stack und kein ClamAV im Standard; beides lässt sich bei Bedarf zuschalten.
+- Kein Observability-Stack im Standard; er lässt sich bei Bedarf zuschalten. ClamAV läuft seit M5 mit, aber nur mit der Signatur der Testdatei EICAR (5.10): Die echten Signaturen bräuchten mehrere Gigabyte und eine Minute bei jedem Start (Vorschlag).
 
 Bekannter Stolperstein: Keycloak muss für den Browser und für die Pods unter demselben Namen erreichbar sein, sonst stimmt der Aussteller im Token nicht. Das wird über einen DNS-Eintrag im Cluster gelöst und gehört zur Grundeinrichtung: CoreDNS beantwortet `auth.nacho.localhost` mit der Adresse des Ingress-Controllers, der im Cluster auf demselben Port hört wie auf dem Laptop, und die Pods vertrauen der lokalen Zertifizierungsstelle.
 
@@ -1276,7 +1309,8 @@ Bekannter Stolperstein: Keycloak muss für den Browser und für die Pods unter d
 | Replikate | Je eins | Mindestens zwei je Rolle; PostgreSQL mit Replikat |
 | Secrets | Feste Entwicklungswerte | OpenBao über External Secrets |
 | E-Mail | Mailpit | SMTP-Anbieter |
-| Observability, Virenscan | aus | an |
+| Observability | aus | an |
+| Virenscan | nur die Signatur der Testdatei EICAR | Signaturen von ClamAV, alle zwei Stunden aktualisiert |
 
 ### 7.4 Datenhaltung im Cluster, Sicherung und Wiederherstellung
 
@@ -1343,7 +1377,7 @@ Bewusst nicht in M4, obwohl an anderer Stelle beschrieben:
 
 | Thema | Kommt mit |
 |---|---|
-| Der Virenscan: Der Prüf-Job gibt jede Datei frei, und bei einem Fund erfährt die hochladende Person nichts (5.10) | M5, mit ClamAV |
+| Der Virenscan: Der Prüf-Job gibt jede Datei frei, und bei einem Fund erfährt die hochladende Person nichts (5.10) | M5, mit ClamAV; erledigt |
 | Uploads, Suche, Avatar und Icon als Bild und die Routen für Stufe, Push-Anmeldung und Benachrichtigungen haben noch keine Bremse (3.12, 5.7, 5.10) | M5, mit den Rate Limits |
 | Anzeigename und Avatar je Space zu überschreiben (3.1): Bisher gelten Name und Bild des Profils in allen Spaces | Bei Bedarf |
 | Der Filter „Verfasser“ der Suche lädt die ganze Mitgliederliste des Space, wie die Auswahl von Mitgliedern für Channels und Direktnachrichten (3.12) | M5, mit den Lasttests |

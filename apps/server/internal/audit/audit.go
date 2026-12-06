@@ -38,6 +38,8 @@ const (
 	ChannelMemberRemoved = "channel.member_removed"
 	// A message was deleted by somebody other than its author.
 	MessageDeleted = "message.deleted"
+	// The scan found malware in an uploaded file; the system blocked it. Data names what was found.
+	FileBlocked = "file.blocked"
 )
 
 // Kinds of objects an entry can point at.
@@ -47,6 +49,7 @@ const (
 	TargetInvitation   = "invitation"
 	TargetConversation = "conversation"
 	TargetMessage      = "message"
+	TargetFile         = "file"
 )
 
 type Event struct {

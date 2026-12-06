@@ -1,0 +1,187 @@
+{{- if .Values.clamav.enabled }}
+{{- /*
+Virenscan (docs/spezifikation.md 5.10): clamd hinter einem Service, den nur worker erreicht. Mit den
+Signaturen von ClamAV holt freshclam im selben Pod mehrmals täglich neue, und clamd lädt sie ohne Pause.
+*/}}
+{{- $official := eq .Values.clamav.signatures "official" }}
+{{- if not (has .Values.clamav.signatures (list "official" "test")) }}
+{{- fail "clamav.signatures: official oder test" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nacho-clamav
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
+data:
+  clamd.conf: |
+    {{- .Files.Get "files/clamd.conf" | nindent 4 }}
+  {{- if $official }}
+  freshclam.conf: |
+    {{- .Files.Get "files/freshclam.conf" | nindent 4 }}
+  {{- else }}
+  # MD5-Summe und Länge der Testdatei EICAR: die einzige Signatur, die clamd so kennt.
+  nacho-test.hdb: |
+    {{- .Files.Get "files/clamav-test.hdb" | nindent 4 }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nacho-clamd
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.clamd.enabled }}
+  replicas: {{ .Values.clamav.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 8 }}
+      annotations:
+        # Eine neue Einstellung startet die Pods neu; clamd liest sie nur beim Start.
+        checksum/config: {{ printf "%s%s%s" (.Files.Get "files/clamd.conf") (.Files.Get "files/freshclam.conf") (.Files.Get "files/clamav-test.hdb") | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "nacho.podSecurityContext" . | nindent 8 }}
+        # Nutzer des Image.
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      {{- if $official }}
+      initContainers:
+        # Die Signaturen aus dem Image sind der Anfang, mit ihrem Alter: Bis freshclam neuere geholt hat,
+        # meldet sich clamd nicht bereit, wenn sie älter als zwei Tage sind.
+        - name: signatures
+          image: "{{ .Values.image.clamav.repository }}:{{ .Values.image.clamav.tag }}"
+          # Mit den Signaturen ihre Unterschriften (`.sign`), die ClamAV seit 1.5 daneben prüft.
+          command: [find, /var/lib/clamav, -maxdepth, "1", "(", -name, "*.cvd", -o, -name, "*.sign", ")", -exec, cp, -p, "{}", /var/lib/nacho-clamav/, ";"]
+          securityContext:
+            {{- include "nacho.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.clamav.freshclamResources | nindent 12 }}
+          volumeMounts:
+            - name: signatures
+              mountPath: /var/lib/nacho-clamav
+      {{- end }}
+      containers:
+        - name: clamd
+          image: "{{ .Values.image.clamav.repository }}:{{ .Values.image.clamav.tag }}"
+          command: [clamd, --config-file=/etc/nacho-clamav/clamd.conf]
+          ports:
+            - name: clamd
+              containerPort: 3310
+          # Alle Signaturen zu laden dauert eine halbe bis eine Minute.
+          startupProbe:
+            tcpSocket: { port: clamd }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                {{- if $official }}
+                - test -n "$(find /var/lib/nacho-clamav -maxdepth 1 -name 'daily.c[lv]d' -mmin -2880)" && clamdscan --config-file=/etc/nacho-clamav/clamd.conf --ping 1
+                {{- else }}
+                - clamdscan --config-file=/etc/nacho-clamav/clamd.conf --ping 1
+                {{- end }}
+            periodSeconds: 30
+            timeoutSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: clamd }
+            periodSeconds: 30
+            failureThreshold: 4
+          securityContext:
+            {{- include "nacho.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.clamav.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nacho-clamav
+            - name: signatures
+              mountPath: /var/lib/nacho-clamav
+            - name: tmp
+              mountPath: /tmp
+        {{- if $official }}
+        - name: freshclam
+          image: "{{ .Values.image.clamav.repository }}:{{ .Values.image.clamav.tag }}"
+          command: [freshclam, --daemon, --config-file=/etc/nacho-clamav/freshclam.conf]
+          securityContext:
+            {{- include "nacho.containerSecurityContext" . | nindent 12 }}
+          # Neue Signaturen lädt freshclam zur Probe einmal ganz, bevor es sie hinlegt.
+          resources:
+            {{- toYaml .Values.clamav.freshclamResources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nacho-clamav
+            - name: signatures
+              mountPath: /var/lib/nacho-clamav
+            - name: tmp
+              mountPath: /tmp
+        {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: nacho-clamav
+            items:
+              - { key: clamd.conf, path: clamd.conf }
+              {{- if $official }}
+              - { key: freshclam.conf, path: freshclam.conf }
+              {{- end }}
+        - name: signatures
+          {{- if $official }}
+          emptyDir: {}
+          {{- else }}
+          configMap:
+            name: nacho-clamav
+            items:
+              - { key: nacho-test.hdb, path: nacho-test.hdb }
+          {{- end }}
+        # Was clamd beim Prüfen eines Archivs entpackt.
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nacho-clamd
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
+spec:
+  selector:
+    {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 4 }}
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: clamd
+{{- if .Values.autoscaling.clamd.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nacho-clamd
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nacho-clamd
+  minReplicas: {{ .Values.autoscaling.clamd.minReplicas }}
+  maxReplicas: {{ .Values.autoscaling.clamd.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.autoscaling.clamd.targetCPUUtilization }}
+{{- end }}
+{{- end }}

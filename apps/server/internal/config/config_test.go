@@ -34,6 +34,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
+		"NACHO_CLAMD_ADDRESS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -225,6 +226,24 @@ func TestLoadWorker(t *testing.T) {
 	for _, name := range []string{"NACHO_OIDC_CLIENT_SECRET", "NACHO_SECRET_KEYS", "NACHO_SMTP_HOST", "NACHO_MAIL_FROM", "NACHO_NATS_URL", "NACHO_S3_ENDPOINT"} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("err = %v, want the missing %s named", err, name)
+		}
+	}
+}
+
+// The scanner is optional: without it worker releases every file as not checked.
+func TestClamdAddress(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadWorker(); err != nil || cfg.ClamdAddress != "" {
+		t.Errorf("without an address: %q, %v", cfg.ClamdAddress, err)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_CLAMD_ADDRESS": "nacho-clamd:3310"})
+	if cfg, err := LoadWorker(); err != nil || cfg.ClamdAddress != "nacho-clamd:3310" {
+		t.Errorf("with an address: %q, %v", cfg.ClamdAddress, err)
+	}
+	for _, value := range []string{"nacho-clamd", ":3310", "nacho-clamd:clamd", "nacho-clamd:0", "nacho-clamd:70000", "tcp://nacho-clamd:3310"} {
+		setAPIEnv(t, map[string]string{"NACHO_CLAMD_ADDRESS": value})
+		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "NACHO_CLAMD_ADDRESS") {
+			t.Errorf("%q: err = %v", value, err)
 		}
 	}
 }

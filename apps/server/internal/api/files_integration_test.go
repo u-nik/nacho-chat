@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -259,17 +260,20 @@ func TestAnImageGetsAPreviewOnceItIsReleased(t *testing.T) {
 	}
 }
 
-// pausingStore holds the first read of a whole object until the test lets it go: the preview job is then
-// between loading the file and noting its preview.
+// pausingStore holds the second read of a whole object until the test lets it go: The first is the scan,
+// the second that of the preview job, which is then between loading the file and noting its preview.
 type pausingStore struct {
 	chat.Store
-	once    sync.Once
+	opens   atomic.Int32
 	reading chan struct{}
 	resume  chan struct{}
 }
 
 func (s *pausingStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
-	s.once.Do(func() { close(s.reading) })
+	if s.opens.Add(1) != 2 {
+		return s.Store.Open(ctx, key)
+	}
+	close(s.reading)
 	select {
 	case <-s.resume:
 	case <-ctx.Done():

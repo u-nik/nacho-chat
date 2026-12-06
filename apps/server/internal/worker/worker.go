@@ -76,6 +76,8 @@ type Dependencies struct {
 	Presence chat.Presence
 	// Push sends Web Push; switched off where the environment has no key for it.
 	Push *push.Sender
+	// Scanner checks uploaded files for malware; nil where the environment has no scanner.
+	Scanner chat.Scanner
 }
 
 const (
@@ -83,6 +85,9 @@ const (
 	defaultWorkers = 10
 	// imageWorkers is how many images a pod decodes at once (chat.QueueImages).
 	imageWorkers = 2
+	// scanWorkers is how many files a pod hands to clamd at once (chat.QueueScans): each holds a connection
+	// and one of the threads of clamd for as long as the file takes.
+	scanWorkers = 4
 	// pushWorkers and digestWorkers are how many jobs of a pod wait for a push service or for the mail
 	// server at once (push.Queue, chat.QueueDigests): a service that hangs fills its own queue and no other.
 	pushWorkers   = 10
@@ -94,6 +99,7 @@ func queues() map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
 		river.QueueDefault: {MaxWorkers: defaultWorkers},
 		chat.QueueImages:   {MaxWorkers: imageWorkers},
+		chat.QueueScans:    {MaxWorkers: scanWorkers},
 		chat.QueueDigests:  {MaxWorkers: digestWorkers},
 		push.Queue:         {MaxWorkers: pushWorkers},
 	}
@@ -142,7 +148,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewPurgeWorker(tenants)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewFileScanWorker(chatService)); err != nil {
+	if err := river.AddWorkerSafely(workers, chat.NewFileScanWorker(chatService, deps.Scanner)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewFileThumbnailWorker(chatService)); err != nil {
