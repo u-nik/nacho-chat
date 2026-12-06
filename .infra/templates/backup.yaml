@@ -13,6 +13,10 @@ Sicherung und geprobte Wiederherstellung (docs/spezifikation.md 7.4):
 {{- if or (lt (int $b.retentionDays) 1) (gt (int $b.retentionDays) 85) }}
 {{- fail "backup.retentionDays: 1 bis 85; länger hält worker nicht fest, welche Accounts gelöscht wurden (docs/spezifikation.md 7.4)" }}
 {{- end }}
+{{- /* Die Frist von NachoDatabaseBackupOverdue steht fest, denn ein ScheduledBackup verrät Prometheus seinen Zeitplan nicht: Sie verlangt eine Vollsicherung am Tag. Tag, Monat und Wochentag bleiben deshalb offen. */}}
+{{- if not (regexMatch "^\\s*(@(hourly|daily|midnight)|\\S+\\s+\\S+\\s+\\S+\\s+[*?]\\s+\\*\\s+[*?])\\s*$" $b.databaseSchedule) }}
+{{- fail "backup.databaseSchedule: sechs Felder mit den Sekunden vorn, mindestens täglich (Tag, Monat und Wochentag *); der Alarm für die Vollsicherung erwartet eine am Tag" }}
+{{- end }}
 {{- $endpoint := include "nacho.backupStoreEndpoint" . }}
 {{- $region := ternary "us-east-1" $b.store.external.region $b.store.enabled }}
 {{- if $b.store.enabled }}

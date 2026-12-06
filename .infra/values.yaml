@@ -390,9 +390,9 @@ backup:
   # (docs/spezifikation.md 7.4). Über 30 Tage hinaus kommen mit der Datenbank die Objekte gelöschter Dateien von
   # Hand aus der Sicherung zurück (docs/betrieb.md, Wiederherstellung).
   retentionDays: 30
-  # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG). Die Alarmregeln
-  # (files/prometheus-rules.yaml) erwarten jeden Tag eine Sicherung von Datenbank und Dateien, jede Stunde die
-  # Kopie nach außen und jede Woche die Probe; wer die Zeitpläne seltener stellt, passt dort die Fristen an.
+  # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG). Mindestens täglich, das
+  # prüft der Chart: Der Alarm dafür erwartet eine am Tag. Die Alarme für die CronJobs (Dateien, Kopie nach außen,
+  # Probe) richten ihre Fristen nach dem Zeitplan, den diese Werte setzen.
   databaseSchedule: "0 0 2 * * *"
   # Abgleich der Dateien.
   filesSchedule: "30 2 * * *"
@@ -503,7 +503,7 @@ observability:
   # PodMonitor für api, realtime, worker, Keycloak und PostgreSQL.
   podMonitors: false
   # Alarmregeln als PrometheusRule (files/prometheus-rules.yaml). Sie brauchen die PodMonitor und
-  # kube-state-metrics; ihre Fristen für die Sicherung passen zu den Zeitplänen unter backup.
+  # kube-state-metrics; ihre Fristen für die Sicherung folgen den Zeitplänen unter backup.
   alertRules: false
   # Dashboard als ConfigMap für den Sidecar von Grafana (files/grafana-dashboard.json).
   dashboard: false
