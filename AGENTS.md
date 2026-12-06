@@ -109,6 +109,9 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   alle, bevor er ein Mitglied sperrt. Ein Mitglied wird mit `for no key update` gesperrt: Wer gerade schreibt,
   verweist auf seine Zeile und darf darauf nicht warten. Ein Job, der über alle Spaces aufräumt, sperrt keinen Space: Er übergeht
   Zeilen, die jemand hält (`for update skip locked`), und prüft seine Bedingung an der gesperrten Zeile.
+  Die Jobs des Suchindex sperren Nachrichten ohne ihre Konversation, mehrere zugleich in der Reihenfolge ihrer
+  ID und mit `for no key update`. Das geht, weil Bearbeiten und Löschen je nur eine Nachricht sperren: Ein Kreis,
+  in dem beide aufeinander warten, entsteht so nicht.
   Wer Zeilen anlegt, die auf Konversation und Nachricht verweisen, ohne sie zu ändern (Benachrichtigungen), hält
   beide in dieser Reihenfolge mit `for key share` fest: Das zeigt, ob es sie noch gibt, und hält nur auf, wer
   sie mit `for update` sperrt. Das Senden sperrt die Konversation so und wartet deshalb, bis eine solche kurze

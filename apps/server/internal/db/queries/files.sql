@@ -127,7 +127,7 @@ select nacho_abandon_files(@created_before, @max_rows);
 select nacho_spaces_with_files_to_remove(@deleted_before, @max_rows)::uuid as id;
 
 -- name: ListFilesToRemove :many
-select id, object_key, thumbnail_key
+select id, object_key, media_type, thumbnail_key
 from files
 where space_id = @space_id
   and deleted_at < @deleted_before

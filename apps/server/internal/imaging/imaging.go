@@ -91,6 +91,9 @@ func decodeConfig(mediaType string, data []byte) (image.Config, error) {
 // this header, at most: the decoded image in the form its colour model names, plus what the decoder keeps
 // besides. Measured with the decoders of the standard library and golang.org/x/image.
 func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) int {
+	if mediaType == TypeWebP {
+		return webpBytesPerPixel(data)
+	}
 	// Of an unknown model, assume the largest: four channels of 16 bits.
 	perPixel, channels := 8, 4
 	if _, ok := model.(color.Palette); ok {
@@ -124,6 +127,40 @@ func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) int 
 		perPixel += (perPixel + 1) / 2
 	}
 	return perPixel
+}
+
+// webpBytesPerPixel is what the decoder of a WebP takes for one pixel. That follows from the chunks it
+// decodes, not from the colour model the header names: A lossless image (VP8L) becomes four bytes per
+// pixel even behind a header that names no alpha, and the alpha channel of a lossy one (ALPH before VP8)
+// is first decoded on its own, as a lossless image. Of a file whose image is not found, assume the most.
+func webpBytesPerPixel(data []byte) int {
+	const (
+		// Four bytes per pixel and room for the tables of the decoder; measured up to 5.2 per pixel.
+		lossless = 6
+		// With full chroma, as a JPEG; a WebP keeps a quarter of it.
+		lossy = 3
+		// The channel itself and the lossless image it comes from.
+		alpha = 1 + lossless
+	)
+	withAlpha := false
+	// The file header (RIFF, its size, WEBP) takes 12 bytes; then come chunks of a type, a size and the
+	// content, padded to an even length.
+	for at := 12; at+8 <= len(data); {
+		size := int(binary.LittleEndian.Uint32(data[at+4:]))
+		switch string(data[at : at+4]) {
+		case "ALPH":
+			withAlpha = true
+		case "VP8 ":
+			if withAlpha {
+				return lossy + alpha
+			}
+			return lossy
+		case "VP8L":
+			return lossless
+		}
+		at += 8 + size + size&1
+	}
+	return lossy + alpha
 }
 
 // interlaced reports whether a PNG says it is stored in passes (Adam7). The header chunk comes first and
@@ -304,8 +341,12 @@ func turned(img *image.NRGBA, turn int) *image.NRGBA {
 
 const (
 	markerSOI  = 0xd8
+	markerEOI  = 0xd9
 	markerAPP1 = 0xe1
 	markerSOS  = 0xda
+	// Restart markers stand between parts of the image data and carry no length.
+	markerRST0 = 0xd0
+	markerRST7 = 0xd7
 	// The frames a JPEG decoder of the standard library reads: baseline, extended, progressive.
 	markerSOF0 = 0xc0
 	markerSOF1 = 0xc1
@@ -315,27 +356,47 @@ const (
 )
 
 // jpegSegments hands the segments of a JPEG before its image data to visit, marker and content, until
-// visit returns true or the image data begins. It stops where the file does not read as expected.
+// visit returns true or the image data begins. It reads the way the decoder of the standard library does,
+// so that both see the same segments: bytes before a marker, an escaped 0xff (followed by 0), fill bytes
+// and restart markers are skipped. It stops where a segment does not fit into the file.
 func jpegSegments(data []byte, visit func(marker byte, segment []byte) bool) {
-	if len(data) < 4 || data[0] != 0xff || data[1] != markerSOI {
+	if len(data) < 2 || data[0] != 0xff || data[1] != markerSOI {
 		return
 	}
-	for at := 2; at+4 <= len(data); {
+	for at := 2; at+1 < len(data); {
 		if data[at] != 0xff {
-			return
+			at++
+			continue
 		}
 		marker := data[at+1]
-		if marker == markerSOS {
+		at += 2
+		if marker == 0 {
+			continue
+		}
+		for marker == 0xff {
+			if at >= len(data) {
+				return
+			}
+			marker = data[at]
+			at++
+		}
+		if marker == markerSOS || marker == markerEOI {
 			return
 		}
-		length := int(binary.BigEndian.Uint16(data[at+2:]))
-		if length < 2 || at+2+length > len(data) {
+		if markerRST0 <= marker && marker <= markerRST7 {
+			continue
+		}
+		if at+2 > len(data) {
 			return
 		}
-		if visit(marker, data[at+4:at+2+length]) {
+		length := int(binary.BigEndian.Uint16(data[at:]))
+		if length < 2 || at+length > len(data) {
 			return
 		}
-		at += 2 + length
+		if visit(marker, data[at+2:at+length]) {
+			return
+		}
+		at += length
 	}
 }
 
@@ -352,8 +413,9 @@ func orientation(data []byte) int {
 	return turn
 }
 
-// progressive reports whether a JPEG is stored in several passes. One whose frame cannot be found counts
-// as progressive: that is the more expensive kind to decode.
+// progressive reports whether a JPEG is stored in several passes. The decoder takes the first frame it
+// meets and refuses a second one. One whose frame cannot be found counts as progressive: that is the more
+// expensive kind to decode.
 func progressive(data []byte) bool {
 	frame := byte(0)
 	jpegSegments(data, func(marker byte, _ []byte) bool {
