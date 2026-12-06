@@ -127,6 +127,13 @@ tasks:
       - >-
         {{.HELM}} upgrade --install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts --version 0.29.2
         --namespace cnpg-system --create-namespace --wait --timeout 5m
+      # Die Sicherung der Datenbank: das Plugin Barman Cloud, das Zertifikate von cert-manager braucht.
+      - >-
+        {{.HELM}} upgrade --install cert-manager cert-manager --repo https://charts.jetstack.io --version v1.21.3
+        --namespace cert-manager --create-namespace --set crds.enabled=true --wait --timeout 5m
+      - >-
+        {{.HELM}} upgrade --install barman-cloud plugin-barman-cloud --repo https://cloudnative-pg.github.io/charts
+        --version 0.9.0 --namespace cnpg-system --wait --timeout 5m
       - dev/scripts/dns.sh auth.nacho.localhost {{.KUBECONFIG_FILE}} {{.CONTEXT}}
 
   # --- Prüfung ---------------------------------------------------------------------------------------
@@ -192,7 +199,8 @@ tasks:
     deps: [chart:deps]
     cmds:
       # Einmal mit den Werten der Produktion, einmal mit den lokalen, einmal mit allem, was die Autoskalierung
-      # an Vorlagen hat: Ausgeschaltet, wie in der Vorgabe, sähe die Prüfung sie nie.
+      # an Vorlagen hat, einmal mit Sicherung außerhalb des Charts: Ausgeschaltet, wie in der Vorgabe, sähe die
+      # Prüfung sie nie.
       - >-
         {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
       - >-
@@ -202,6 +210,11 @@ tasks:
         --set autoscaling.api.enabled=true
         --set autoscaling.realtime.enabled=true --set autoscaling.realtime.targetConnections=2000
         --set autoscaling.worker.enabled=true --set autoscaling.worker.targetWaitingJobs=100
+      - >-
+        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        --set backup.store.enabled=false --set backup.store.external.endpoint=https://s3.backup.example
+        --set backup.offsite.enabled=true --set backup.offsite.endpoint=https://s3.offsite.example
+        --set backup.offsite.bucket=nacho
 
   # Lädt die Subcharts (NATS), sobald sie fehlen oder sich Chart.yaml ändert.
   chart:deps:
@@ -224,6 +237,11 @@ tasks:
     desc: Prüft die NetworkPolicies im laufenden lokalen Cluster mit kurzlebigen Pods je Rolle
     cmds:
       - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
+
+  test:restore:
+    desc: Probt im laufenden lokalen Cluster Sicherung und Wiederherstellung mit den Jobs des Charts
+    cmds:
+      - dev/scripts/restore.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
   test:e2e:
     desc: Browser-Tests gegen den laufenden lokalen Cluster

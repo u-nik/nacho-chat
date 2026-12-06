@@ -115,12 +115,15 @@ jobs:
         working-directory: tests/e2e
         run: npm ci && npx playwright install chromium
       - run: task test:e2e
+      # Nach den Browser-Tests: Dann liegt in Datenbank und Dateien etwas, das die Sicherung tragen muss.
+      - run: task test:restore
       - name: Zustand des Clusters bei Fehlschlag
         if: failure()
         run: |
           task status || true
           export KUBECONFIG=dev/.local/kubeconfig
           kubectl --namespace nacho get events --sort-by=.lastTimestamp | tail -n 40 || true
+          kubectl --namespace nacho get backups.postgresql.cnpg.io,clusters.postgresql.cnpg.io,jobs || true
           for component in api realtime worker keycloak; do
             echo "::group::Logs $component"
             kubectl --namespace nacho logs --selector "app.kubernetes.io/component=$component" --all-containers --tail 200 || true

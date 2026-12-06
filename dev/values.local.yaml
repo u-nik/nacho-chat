@@ -83,6 +83,19 @@ mailpit:
   enabled: true
   host: mail.nacho.localhost
 
+# Ein Knoten: Der Speicher der Sicherungen steht neben Datenbank und Dateien. „Außerhalb“ ist hier ein eigener
+# Bucket in ihm, damit die Verschlüsselung der Kopie mitgeprobt wird (task test:restore).
+backup:
+  store:
+    separateNodes: preferred
+    storage:
+      size: 4Gi
+  offsite:
+    enabled: true
+    endpoint: http://nacho-backup-store:9000
+    region: us-east-1
+    bucket: nacho-offsite
+
 extraCA:
   configMap: nacho-local-ca
 
@@ -99,6 +112,12 @@ devSecrets:
   objectStore:
     accessKey: nacho-dev
     secretKey: nacho-dev-object-store
+  backupStore:
+    accessKey: nacho-dev-backup
+    secretKey: nacho-dev-backup-store
+  backupOffsite:
+    cryptPassword: nacho-dev-offsite-crypt
+    cryptSalt: nacho-dev-offsite-salt
   captchaHmacKey: nacho-dev-captcha-hmac-key-nacho-dev-captcha
   pushVapidPrivateKey: jiQlDfkZFTVw3b2rTAUAmGXQGOyeNE8StirgUlWooa0
   # Platzhalter, damit sich Google und Microsoft lokal einschalten lassen (keycloak.identityProviders): Die

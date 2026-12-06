@@ -36,6 +36,14 @@ image:
   clamav:
     repository: docker.io/clamav/clamav-debian
     tag: 1.5.5
+  # Gleicht Dateien und Sicherungen zwischen S3-Speichern ab (backup).
+  rclone:
+    repository: docker.io/rclone/rclone
+    tag: 1.71.2
+  # Nur das Programm kubectl daraus, für die geprobte Wiederherstellung (backup.restoreCheck).
+  kubectl:
+    repository: docker.io/alpine/kubectl
+    tag: 1.36.4
 
 imagePullSecrets: []
 
@@ -341,6 +349,56 @@ clamav:
   external:
     address: ""
 
+# Sicherung (docs/spezifikation.md 7.4): ein eigener Objektspeicher im Cluster, getrennt von Datenbank und
+# Dateien. Dorthin gehen das Write-Ahead-Log laufend und täglich eine Vollsicherung der Datenbank (Plugin Barman
+# Cloud von CloudNativePG) und täglich ein Abgleich der Dateien; wöchentlich wird die Wiederherstellung geprobt.
+# Der Cluster braucht dafür cert-manager und das Plugin (task platform).
+backup:
+  enabled: true
+  # So viele Tage zurück lässt sich die Datenbank auf jeden Zeitpunkt setzen, und so lange bleibt eine Datei in
+  # der Sicherung, nachdem sie aus dem Speicher der Dateien verschwunden ist.
+  retentionDays: 30
+  # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG).
+  databaseSchedule: "0 0 2 * * *"
+  # Abgleich der Dateien.
+  filesSchedule: "30 2 * * *"
+  store:
+    enabled: true
+    # Buckets für Datenbank und Dateien; bei einem Speicher außerhalb des Charts legt sie der Betrieb an.
+    databaseBucket: nacho-db
+    filesBucket: nacho-files
+    # Der Speicher läuft nicht auf dem Knoten der Datenbank oder des Datei-Speichers: required verlangt das,
+    # preferred versucht es nur (lokal, mit einem Knoten).
+    separateNodes: required
+    storage:
+      size: 100Gi
+      storageClass: ""
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 1Gi }
+    # Nur bei backup.store.enabled=false: ein S3-Dienst außerhalb des Charts, etwa https://s3.example.com.
+    external:
+      endpoint: ""
+      region: us-east-1
+  restoreCheck:
+    # Sonntags früh; mit `kubectl create job --from=cronjob/nacho-restore-check` jederzeit.
+    schedule: "0 4 * * 0"
+    # So lange darf die Wiederherstellung dauern, bis die Kopie geprüft ist.
+    maxSeconds: 3600
+  # Die Kopie außerhalb des Clusters, verschlüsselt mit rclone crypt: ein S3-Dienst bei einem anderen Anbieter
+  # oder an einem anderen Standort. Sie spiegelt die Buckets der Sicherung stündlich.
+  offsite:
+    enabled: false
+    schedule: "15 * * * *"
+    endpoint: ""
+    region: ""
+    bucket: ""
+    # Bucket im Pfad statt im Hostnamen; die meisten Dienste außer AWS verlangen das.
+    pathStyle: true
+  jobResources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 512Mi }
+
 # Lokales Postfach für E-Mails; nie in Produktion.
 mailpit:
   enabled: false
@@ -353,6 +411,10 @@ mailpit:
 #                  Chart die Rollen unter diesen Namen anlegt.
 #   keycloakAdmin: username, password
 #   objectStore:   accessKey, secretKey
+#   backupStore:   accessKey, secretKey (nur mit backup.enabled)
+#   backupOffsite: accessKey, secretKey des Ziels außerhalb und cryptPassword, cryptSalt, zwei lange zufällige
+#                  Zeichenketten für rclone crypt (nur mit backup.offsite.enabled). Ohne beide sind die Kopien
+#                  draußen nicht lesbar: Sie gehören auch an einen Ort außerhalb des Clusters.
 #   smtp:          username, password (nur mit smtp.auth)
 #   push:          vapidPrivateKey (nur mit push.enabled): die 32 Byte eines privaten Schlüssels auf P-256 in
 #                  base64url, etwa aus
@@ -367,6 +429,8 @@ secrets:
   dbKeycloak: nacho-db-keycloak
   keycloakAdmin: nacho-keycloak-admin
   objectStore: nacho-object-store
+  backupStore: nacho-backup-store
+  backupOffsite: nacho-backup-offsite
   smtp: nacho-smtp
   push: nacho-push
   captcha: nacho-captcha
