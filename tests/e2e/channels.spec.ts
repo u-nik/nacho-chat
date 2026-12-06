@@ -47,6 +47,8 @@ import { unique } from "./support/unique.ts";
 const CHANNEL_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
 const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
+// Der Lesestand der Person in einer Konversation.
+const READ_STATE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/read-state$/;
 // Was ein ganzer Space im selben Augenblick hört, reichen Server und Seite über einige Sekunden verteilt weiter (Spezifikation 5.8): Wer darauf wartet, wartet länger als sonst.
 const SPREAD_TIMEOUT = { timeout: 15_000 };
 // Die Mitgliedschaft einer Person in einer Konversation und die Mitglieder eines Space.
@@ -999,8 +1001,9 @@ test("ein gelöschter Channel verschwindet bei allen sofort; die offene Ansicht 
   await sendMessage(bensPage, "Gleich ist alles weg");
   await expect(bodyAt(page, 1)).toHaveText("Gleich ist alles weg");
 
-  // Wer den Channel noch offen hat, fragt nach ihm und erfährt so, dass es ihn nicht mehr gibt.
+  // Wer den Channel noch offen hat, fragt nach ihm und erfährt so, dass es ihn nicht mehr gibt. Eine Meldung des Lesestands, die kurz vor dem Löschen fällig wurde, kommt erst danach an und findet ihn ebenso nicht mehr.
   guard.allowStatus(404, CONVERSATION_PATH);
+  guard.allowStatus(404, READ_STATE_PATH);
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-delete").click();
   // Die Rückfrage nennt den Channel und sagt, dass es endgültig ist.
