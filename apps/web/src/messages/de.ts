@@ -79,6 +79,7 @@ export const de = {
     home: "Zur Startseite",
     optional: "optional",
     back: "Zurück",
+    exporting: "Wird zusammengestellt …",
   },
   notifications: {
     region: "Benachrichtigungen",
@@ -258,6 +259,7 @@ export const de = {
         `Der Space ist für niemanden mehr nutzbar und wird am ${date} endgültig entfernt. Bis dahin kann jeder Owner ihn wiederherstellen.`,
       restore: "Wiederherstellen",
       restoring: "Wird wiederhergestellt …",
+      export: "Vorher exportieren",
       restored: (name: string) => `${name} ist wiederhergestellt`,
       limitReached: (perAccount: number) =>
         `Zum Wiederherstellen fehlt ein freier Platz: Ein Account ist in höchstens ${perAccount} Spaces. Verlasse einen anderen Space und versuche es dann noch einmal.`,
@@ -880,6 +882,11 @@ export const de = {
       languages: { de: "Deutsch", en: "Englisch" } satisfies Record<SearchLanguage, string>,
     },
     saved: "Einstellungen gespeichert",
+    export: {
+      title: "Export",
+      text: "Eine JSON-Datei mit Einstellungen, Mitgliedern und Audit-Protokoll, mit den öffentlichen Channels und den Konversationen, denen du angehörst, samt Nachrichten. Dateien stehen darin als Verweise. Jeder Export steht im Audit-Protokoll.",
+      button: "Space exportieren",
+    },
     danger: {
       title: "Gefahrenzone",
       deleteTitle: "Space löschen",
@@ -1036,6 +1043,11 @@ export const de = {
       email: "E-Mail-Adresse",
       link: "Kontoseiten öffnen",
       newTab: "(öffnet in einem neuen Tab)",
+    },
+    export: {
+      title: "Deine Daten",
+      text: "Eine JSON-Datei mit deinem Profil, deinen Anmeldungen und allem, was du in deinen Spaces geschrieben hast. Passwort und Anmeldungen über Google oder Microsoft zeigen die Kontoeinstellungen.",
+      button: "Daten herunterladen",
     },
     deletion: {
       title: "Account löschen",

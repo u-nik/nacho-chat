@@ -3,9 +3,10 @@ import { Area } from "@/components/layout/area";
 import { ContentPage } from "@/components/layout/content-page";
 import { Notice } from "@/components/layout/notice";
 import { DangerZone } from "@/components/settings/danger-zone";
+import { SpaceExport } from "@/components/settings/space-export";
 import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
 import { useSpace } from "@/components/space/use-active-space";
-import { canDeleteSpace, canEditSpaceSettings } from "@/lib/permissions";
+import { canDeleteSpace, canEditSpaceSettings, canExportSpace } from "@/lib/permissions";
 import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
 import { useMessages } from "@/messages";
 
@@ -42,6 +43,7 @@ function Settings() {
           >
             <SpaceSettingsForm spaceId={space.id} slug={space.slug} />
           </Area>
+          {canExportSpace(role) && <SpaceExport spaceId={space.id} />}
           {canDeleteSpace(role) && <DangerZone space={space} />}
         </>
       ) : (

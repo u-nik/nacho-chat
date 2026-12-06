@@ -3,6 +3,7 @@ import { AccountDeletion } from "@/components/account/account-deletion";
 import { AccountSecurity } from "@/components/account/account-security";
 import { ProfileForm } from "@/components/account/profile-form";
 import { ProfilePicture } from "@/components/account/profile-picture";
+import { ExportButton } from "@/components/export/export-button";
 import { ContentPage } from "@/components/layout/content-page";
 import { Section } from "@/components/layout/section";
 import { DeviceNotifications } from "@/components/notifications/device-notifications";
@@ -27,6 +28,13 @@ function Profile() {
       </Section>
       <Section title={messages.profile.security.title} description={messages.profile.security.text}>
         <AccountSecurity />
+      </Section>
+      <Section title={messages.profile.export.title} description={messages.profile.export.text} testId="account-export">
+        <ExportButton
+          target={{ kind: "account" }}
+          label={messages.profile.export.button}
+          testId="account-export-button"
+        />
       </Section>
       <AccountDeletion />
     </ContentPage>

@@ -16,7 +16,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - `file_scan` läuft in einer eigenen Warteschlange (`scans`) mit zehn Versuchen über etwa vier Stunden; `nacho_file_scans_total` zählt die Ergebnisse (5.9). Gibt die Warteschlange einen Scan auf, trägt `file_cleanup` ihn neu ein (Migration `00011`); bisher blieb die Datei dann für immer gesperrt.
 - Ein Scan gilt nur für die ganze Datei, und blockierte Dateien lassen sich nicht mehr senden, auch nicht aus einem Tab, der das Event verpasst hat (5.10).
 - `clamd` im Chart: eigenes Deployment mit `freshclam` im Pod, bereit nur mit Signaturen, die höchstens zwei Tage alt sind; lokal und in den Tests nur mit der Signatur der Testdatei EICAR. Ein Scanner außerhalb des Charts geht auch (7.1, 7.2).
-- Rate Limits im Einzelnen: acht Klassen häufiger Aktionen mit Stoß und Nachschub je Account, eine davon für die Seiten der Mitgliederliste nach der ersten, die Antwort `429 rate_limited` mit `Retry-After` und die Metrik `nacho_rate_limited_total` (5.7). Exakt gezählt werden dazu höchstens 200 angemeldete Dateien je Mitglied und Stunde, darüber `rate_limited` mit der Wartezeit (3.11), und höchstens 1000 Channels je Space (3.5); der Client nennt beide Grenzen. Vor der Anmeldung bremst Traefik je IP-Adresse, ausgenommen was `api` und `worker` selbst bei Keycloak abrufen (5.7, 7.1). Lokal ist der Spielraum der häufigen Aktionen zwanzigmal so groß (7.3).
+- Rate Limits im Einzelnen: neun Klassen häufiger Aktionen mit Stoß und Nachschub je Account, eine davon für die Seiten der Mitgliederliste nach der ersten, eine für die Exporte, die Antwort `429 rate_limited` mit `Retry-After` und die Metrik `nacho_rate_limited_total` (5.7). Exakt gezählt werden dazu höchstens 200 angemeldete Dateien je Mitglied und Stunde, darüber `rate_limited` mit der Wartezeit (3.11), und höchstens 1000 Channels je Space (3.5); der Client nennt beide Grenzen. Vor der Anmeldung bremst Traefik je IP-Adresse, ausgenommen was `api` und `worker` selbst bei Keycloak abrufen (5.7, 7.1). Lokal ist der Spielraum der häufigen Aktionen zwanzigmal so groß (7.3).
 - Keycloak zeigt nach außen nur noch den Realm der Anwendung; `master` und andere Realms nur mit der Admin-Konsole. Am Token-Endpunkt meldet sich niemand mehr mit Passwort an, auch nicht über `admin-cli` (5.3, 7.1).
 - NetworkPolicies für jeden Baustein, ausgehend beschränkt nur für `clamd`, geprüft mit `task test:network`; Pod Security „restricted“ am Namespace, auch für NATS, das dazu Ressourcen und eine Verteilung über die Knoten bekommt (7.1).
 - Sicherung im Einzelnen: ein eigener Objektspeicher im Chart auf anderen Knoten als Datenbank und Dateien; PostgreSQL über das Plugin Barman Cloud von CloudNativePG, die Dateien täglich mit rclone, was verschwindet, 30 Tage aufbewahrt; stündlich verschlüsselt nach außerhalb, sobald ein Ziel eingetragen ist; wöchentlich eine geprüfte Wiederherstellung in eine Wegwerf-Kopie. `task test:restore` probt alles lokal und in der CI. Der Cluster braucht dafür cert-manager und das Plugin (6, 7.1, 7.4).
@@ -24,6 +24,8 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Die Admin-API von Keycloak spricht nur `worker` an, mit einem eigenen Client (`keycloak.adminClientId`, Client Credentials), der Nutzer sehen und verwalten darf und sonst nichts, im Cluster über den Service von Keycloak. Seit Keycloak 26.8.2 braucht sein Token die Scope `kc-admin-api` (5.3, 7.1).
 - Wer einen Space verlässt oder entfernt wird, verliert dort seine Thread-Abos und Benachrichtigungen; bisher blieben sie, bis die Konversation gelöscht war (3.8, 3.14).
 - E-Mails an Accounts gehen an die Adresse, die Keycloak gerade für die Person hält, gefragt über die Admin-API; ohne bekannte, bestätigte Adresse geht keine hinaus (5.3).
+- Auskunft und Export: Im Profil lädt die Person eine JSON-Datei mit allem, was Nacho zu ihr hält; Owner laden in den Einstellungen eine mit allem im Space, was sie lesen können, auch aus einem gelöschten Space, solange er sich wiederherstellen lässt. Die Datei kommt nach und nach, Seite für Seite in kurzen Transaktionen; Dateien stehen darin als Verweis. Jeder Export eines Space steht im Audit-Protokoll (3.1, 3.3, 3.15, 4.3, 5.7).
+- Das Audit-Protokoll bleibt beim Space und geht mit ihm; wer es länger braucht, exportiert den Space vorher (5.6).
 
 **v0.10** (Umsetzung von M4). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -209,6 +211,7 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 - Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login; liefert der Anbieter der Anmeldung einen mit, übernimmt sie ihn einmal, und danach gehört er der Person. Ohne Namen legt niemand einen Space an und tritt keinem bei: Im Space tritt jede Person unter ihrem Namen auf. Je Space lassen sich Anzeigename und Avatar überschreiben (Stand M4: noch nicht umgesetzt, 9).
 - Der Avatar ist ein Bild oder, ohne eines, die Initialen des Namens (Vorschlag, M4). Der Browser schneidet das gewählte Bild mittig quadratisch zu und verkleinert es; es gilt sofort, ohne „Speichern“, und lässt sich nach einer Rückfrage wieder entfernen. Andere sehen ein neues Bild, wenn sie das nächste Mal laden: Wie ein neuer Name geht es nicht als Event hinaus (5.8). Die Sprache steht auf „automatisch“, bis die Person eine wählt: Dann gilt die des Browsers, sonst Englisch.
 - Mitglieder eines Space sehen nicht, in welchen anderen Spaces eine Person Mitglied ist.
+- Auskunft: Im Profil lädt die Person eine JSON-Datei mit allem, was Nacho zu ihr speichert: Profil und Bild, die Sessions, die noch gelten, und die Browser mit Web Push, ohne Tokens und ohne die Adresse beim Push-Dienst, und je Space, in dem sie aktives Mitglied ist, die Mitgliedschaft, die Konversationen, denen sie angehört, was sie geschrieben hat, auch in Konversationen, die sie verlassen hat, mit den Reactions daran und den Angaben zu den Dateien, und ihre eigenen Reactions. Was andere schrieben, steht nicht darin, ebenso wenig Spaces, die sie verlassen hat oder in denen sie deaktiviert ist: Was dort steht, gehört dem Space und kommt nur über dessen Export (3.15). Passwort, zweite Faktoren und Anmeldungen über Google oder Microsoft zeigt Keycloak auf seiner Kontoseite (Vorschlag, M5).
 - Account löschen: entfernt alle Mitgliedschaften, das Profil und den Login. Nachrichten bleiben im Space; als Verfasser steht „Gelöschter Nutzer“. Ist die Person letzter Owner eines Space, muss sie vorher einen weiteren Owner ernennen oder den Space löschen.
 - Gelöscht wird im Profil, nach Eingabe der eigenen E-Mail-Adresse (Groß- und Kleinschreibung zählen nicht). Ist die Person in einem Space der einzige aktive Owner, nennt der Dialog diese Spaces mit einem Link zu ihren Mitgliedern, statt nach der Adresse zu fragen; ein deaktivierter Owner zählt dabei nicht. Mit dem Löschen ist die Person auf allen Geräten abgemeldet, und eine Seite sagt, was noch geschieht. Was übrig ist, erledigt ein Job binnen Minuten (5.3). Rückgängig machen lässt es sich nicht; mit derselben Adresse kann sich die Person danach neu registrieren, als neuer Account ohne Spaces (Vorschlag, M5).
 - Eine gelöschte Person verlässt jeden Space, wie wenn sie selbst ginge: Sie tritt aus allen Channels aus, die übrigen Owner hören davon wie beim Austritt eines Owners, und das Audit-Protokoll hält es mit dem Grund fest. Was sie geschrieben und hochgeladen hat, bleibt; Einladungen, die sie verschickt hat, nennen ihren Namen nicht mehr. Avatar und Einstellungen gehen mit dem Account (Vorschlag, M5).
@@ -227,6 +230,7 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 | Aktion | Owner | Admin | Member |
 |---|---|---|---|
 | Space löschen | ja | nein | nein |
+| Space exportieren | ja | nein | nein |
 | Owner ernennen und herabstufen | ja | nein | nein |
 | Space-Einstellungen ändern | ja | ja | nein |
 | Rollen Admin und Member vergeben, Mitglieder deaktivieren oder entfernen | ja | ja, außer bei Ownern | nein |
@@ -531,7 +535,8 @@ Im Web-Client (Vorschlag, in M4 so umgesetzt):
 
 - Mitgliederliste mit Rolle und Status, Rollen ändern, deaktivieren, entfernen. Die Liste zeigt aktive und deaktivierte Mitglieder; entfernte bleiben einzeln abrufbar, weil Geschriebenes auf sie verweist. Sie lässt sich über einen Teil des Namens durchsuchen, ohne Unterschied zwischen Groß- und Kleinschreibung (Vorschlag, M3): Auswahllisten und die Autovervollständigung für Mentions fragen so den Server, statt die ganze Liste zu laden.
 - Einstellungen: Name, Icon (Emoji und Bild), Standard-Channels, wer einladen darf, wer Channels anlegen darf, wer `@channel` verwenden darf.
-- Audit-Ereignisse (Rollenwechsel, Einladungen, Löschungen, Einstellungsänderungen, blockierte Dateien) werden ab v1 aufgezeichnet. Eine Oberfläche dafür kommt später.
+- Audit-Ereignisse (Rollenwechsel, Einladungen, Löschungen, Einstellungsänderungen, blockierte Dateien, Exporte) werden ab v1 aufgezeichnet. Eine Oberfläche dafür kommt später.
+- Export (Vorschlag, M5): Owner laden in den Einstellungen eine JSON-Datei mit Einstellungen und Icon, allen Mitgliedern samt E-Mail-Adresse, auch den deaktivierten und früheren, den öffentlichen Channels und den Konversationen, denen sie angehören, je mit Mitgliedern, Nachrichten, Antworten, Reactions und den Angaben zu den Dateien, dazu dem Audit-Protokoll. Private Channels und Direktnachrichten anderer fehlen, denn auch für Owner sind sie nicht vorhanden (3.3). Gelöschte Nachrichten und Channels fehlen ebenso. Die Dateien selbst stehen als Verweis auf die API darin: Abrufen kann sie, wer die Konversation lesen kann, solange es den Space gibt. Ein gelöschter Space lässt sich exportieren, bis er endgültig entfernt ist. Jeder Export steht im Audit-Protokoll, und wer während des Exports die Rolle Owner verliert, bekommt keine weitere Seite.
 
 ### 3.16 Oberfläche
 
@@ -580,7 +585,7 @@ Die Werte sind bestätigt und bestimmen, worauf Lasttests und Betrieb ausgelegt 
 ### 4.3 Datenschutz
 
 - Hosting in der EU.
-- Auskunft und Export je Account und je Space; Löschung von Account und Space mit Fristen (siehe 3.1, 3.2).
+- Auskunft und Export je Account und je Space (3.1, 3.15); Löschung von Account und Space mit Fristen (siehe 3.1, 3.2).
 - Logs und Traces enthalten keine Nachrichteninhalte, Zugangsdaten oder personenbezogenen Daten.
 - Verschlüsselung der Daten im Ruhezustand auf Ebene von Datenbank-Volumes und Objektspeicher; Sicherungen sind verschlüsselt.
 - Für den Verkauf nötig, aber außerhalb dieses Dokuments: Auftragsverarbeitungsvertrag, Verzeichnis der Unterauftragnehmer, technische und organisatorische Maßnahmen.
@@ -812,7 +817,7 @@ Dazu mit M2:
 
 Die Tabellen der Job-Warteschlange (5.9) kommen dazu.
 
-Das Audit-Protokoll gehört zum Space und wird mit ihm endgültig gelöscht. Ob Einträge länger aufbewahrt werden müssen als der Space, entscheidet sich mit Export und Löschung (M5).
+Das Audit-Protokoll gehört zum Space und wird mit ihm endgültig gelöscht. Länger als der Space bleibt es nicht: Wer es braucht, exportiert den Space, bevor er endgültig entfernt ist, und hat es dann ganz (3.15). Ein Protokoll ohne Space hätte niemanden, der es lesen darf (Vorschlag, M5).
 
 Jede Nachricht bekommt eine global eindeutige, zeitlich sortierbare ID (UUIDv7) und eine je Konversation lückenlose Sequenznummer. Die Sequenznummer legt die Reihenfolge fest, dient als Cursor beim Nachladen und als Lesestand, und der Client erkennt an ihr, ob ihm Nachrichten fehlen. Antworten zählen je Thread in einer eigenen Folge (3.8); eindeutig ist die Nummer deshalb je Konversation unter den Nachrichten des Verlaufs und je Thread unter dessen Antworten.
 
@@ -830,6 +835,7 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 - Was mehrere zugleich bearbeiten können (Profil, Space), trägt eine Version: als `ETag` im Header und als Feld im Körper. Eine Änderung nennt mit `If-Match` die Version, auf der sie beruht. Fehlt die Angabe, antwortet die API mit `428`; ist sie überholt, mit `412`, und der Client zeigt den neuen Stand, statt ihn zu überschreiben. Eine Änderung, die nichts ändert, erhöht die Version nicht und hinterlässt keinen Eintrag im Audit-Protokoll.
 - Die Prüfungen laufen in fester Reihenfolge, damit eine Antwort nichts verrät, was der Aufrufer nicht wissen darf: Format der Anfrage (`400`, `428`), Mitgliedschaft (`404`), Recht (`403`), zuletzt der Vergleich der Version (`412`).
 - Grenzen, die der Client kennen muss (Höchstzahlen, Fristen, Seitengrößen), stehen als `x-limits` in der Beschreibung. Ein Test hält sie mit dem Code gleich, wie die Fehlercodes.
+- Exporte (`getAccountExport`, `getSpaceExport`) antworten mit einer JSON-Datei als Anhang, die nach und nach kommt (Vorschlag, M5). Rechte und den Kopf der Datei liest `api` vor dem ersten Byte, sodass eine Ablehnung ein gewöhnlicher Fehler bleibt; den Rest liest er Seite für Seite zu 500 Zeilen, jede in einer kurzen Transaktion, sodass keine offen bleibt, solange der Download dauert. Was sich währenddessen ändert, steht schon darin oder noch nicht. Jede Seite eines Space-Exports prüft erneut, ob der Owner noch Owner ist. Statt einer Minute für die ganze Antwort hat jedes Stück eine Minute, um hinauszugehen. Bricht etwas ab, nachdem der Status hinaus ist, bricht `api` die Verbindung ab, und der Client hat keine vollständige Datei. Der Web-Client hält die Datei im Speicher, bis er sie dem Browser zum Speichern gibt; die Frist seiner Aufrufe gilt bis zur Antwort, nicht für den Körper.
 - Der Körper einer Anfrage ist höchstens 64 KiB groß. Die Grenze greift vor der Prüfung der Session, damit auch Unangemeldete den Server nicht beliebig viel lesen lassen; was darüber liegt, ist `400 invalid_request`. Dateien laufen nicht über die API, sondern direkt zum Objektspeicher (5.10). Einzige Ausnahme sind die Bilder für Avatar und Icon eines Space mit höchstens 512 KiB (5.10).
 - Text, der angezeigt wird (Namen), enthält keine Steuerzeichen und keine der gängigen unsichtbaren Zeichen wie den breitenlosen Leerraum, die Zeilen- und Absatztrenner von Unicode oder die Marken, die die Schreibrichtung drehen: Ein Name soll den Text um sich herum weder umbrechen noch umdrehen, und er zeigt etwas. Verbinder und Variantenselektoren bleiben erlaubt, weil Emoji und mehrere Schriften sie brauchen, die unsichtbaren Tag-Zeichen nur dort, wo sie die Region einer Flagge buchstabieren. Eindeutig macht das Namen nicht; sie sind Anzeige, kein Schlüssel. Als unsichtbar gilt auch, was Unicode Darstellern auszulassen aufgibt (`Default_Ignorable_Code_Point`, etwa die Hangul-Füllzeichen). Dieselbe Prüfung gilt dem Namen, den Google oder Microsoft bei der ersten Anmeldung mitbringen: Besteht er sie nicht oder ist er länger als erlaubt, fragt die Anwendung selbst nach dem Namen. Gekürzt wird er nicht, weil ein Schnitt mitten in ein Zeichen aus mehreren Teilen fallen kann. In E-Mail-Adressen sind auch die Verbinder und Variantenselektoren nicht erlaubt.
 - Längen von Namen zählen in Zeichen (Codepoints), im Server wie im Client; die Länge einer E-Mail-Adresse zählt in Bytes.
@@ -863,6 +869,7 @@ Im Einzelnen (Vorschlag, M5):
   | `member_pages` | die weiteren Seiten der Mitgliederliste, mit `cursor` | 300 | Zehntelsekunde |
   | `pictures` | Avatar und Icon setzen und entfernen | 10 | 30 Sekunden |
   | `notifications` | Stufe, Push-Anmeldung, Liste und Text der Benachrichtigungen | 60 | halbe Sekunde |
+  | `exports` | Auskunft über den Account und Export eines Space (Vorschlag, M5) | 5 | 5 Minuten |
 
 - *Die ganze Mitgliederliste.* Auswahlen, die im Browser suchen, lesen die Liste bis zum Ende (Seiten zu 100) und nach jeder Änderung neu, beim größten Space 100 Seiten. Das ist ein Blick auf die Liste, keine hundert Aktionen: Die Seiten nach der ersten zählen deshalb in einem eigenen, größeren Eimer. Was von vorn liest, mit leerem Cursor oder mit einer Suche, zählt weiter in `members`. Ein Skript, das sich Cursor selbst baut, statt sie aus der Antwort zu nehmen, bremst nur `member_pages`, zehn Seiten in der Sekunde; zu sehen bekommt es nichts als die Liste, die es ohnehin lesen darf. Eine Suche auf dem Server statt der ganzen Liste kommt mit den Lasttests (M5).
 - *Antwort.* Wer gebremst wird, bekommt `429 rate_limited` mit `Retry-After` in Sekunden; geprüft wird nach der Session, gezählt je Account. Anders als bei `limit_reached` hilft Warten: Der Client behandelt den Code wie jeden Fehler, nach dem ein neuer Versuch hilft. Abrufe wiederholt er nach seiner üblichen Pause, und was er sonst von selbst wiederholt (Lesestand, Anmeldung für Web Push), wiederholt er auch hier; eine Aktion der Person wiederholt nur sie selbst.
@@ -1439,13 +1446,14 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
 
-**Stand M5** (in Arbeit). Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts.
+**Stand M5** (in Arbeit). Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts, E-Mails an die Adresse, die Keycloak gerade hält, Auskunft über den Account und Export eines Space.
 
 Offen oder bewusst nicht in M5:
 
 | Thema | Kommt mit |
 |---|---|
 | `clamd` mit den Signaturen von ClamAV (`clamav.signatures=official`) ist in keinem Cluster gelaufen: Lokal, in der CI und in den Integrationstests kennt es nur die Testdatei EICAR. Geprüft ist das Image in einem Container wie im Pod, unter uid 1000 und mit schreibgeschütztem Dateisystem: Der Init-Container legt die Signaturen ab, `freshclam` holt neuere, und die Prüfung auf Bereitschaft besteht. Gestartet ist `clamd` mit allen Signaturen nur außerhalb des Charts | M5, mit der Produktionsumgebung |
+| Ein Export, der die Dateien selbst enthält, und einer als Job, der eine Datei im Objektspeicher ablegt und per E-Mail Bescheid gibt: Der Web-Client hält den Export bis zum Speichern im Speicher, was bei sehr großen Spaces an Grenzen stößt (3.15, 5.7) | Wenn ein Kunde es braucht |
 
 **Stand M4.** Umgesetzt und getestet: Dateien an Nachrichten mit Upload direkt in den Objektspeicher, Prüfstatus und Sperre, Vorschaubildern, Kontingent und Aufräumen; die Suche über Nachrichten und Dateinamen eines Space mit Filtern, Hervorhebung, Suchsprache je Space und eigener Ansicht; Benachrichtigungen mit der Stufe je Konversation, `/mute` und `/unmute`, im Browser, über Web Push und per E-Mail, mit den Schaltern im Profil; E-Mails der Anwendung in Text und HTML; die Autoskalierung von `worker` im Chart mit der Metrik für den Rückstand der Jobs; Avatar des Accounts und Icon eines Space als Bild.
 
@@ -1539,7 +1547,7 @@ Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
 | Zuletzt geöffnete Konversation je Space (3.2) | M2; erledigt |
 | Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ kennt die API schon, die Oberfläche zeigt sie erst, wenn sie etwas bewirken (3.3, 3.15) | M2 und M3; erledigt |
 | Der eine Aufruf, mit dem der Client beim Start alles Nötige lädt (5.12): Bisher sind es Account und Spaces in zwei Aufrufen | M2; erledigt |
-| Aufbewahrung des Audit-Protokolls über die endgültige Löschung eines Space hinaus (5.6) | M5, mit Export und Löschung |
+| Aufbewahrung des Audit-Protokolls über die endgültige Löschung eines Space hinaus (5.6) | M5, mit Export und Löschung; entschieden: Es geht mit dem Space, der Export nimmt es mit |
 | Events an verbundene Clients, wenn sich Mitglieder, Rollen oder Einstellungen ändern (5.8): Bis dahin sieht ein zweiter Tab die Änderung beim nächsten Laden | M2; erledigt |
 | Account löschen (3.1, 5.3) | M5, mit Export und Löschung; erledigt |
 | Rate Limit je IP-Adresse vor Login und Registrierung (5.7) | M5; erledigt |

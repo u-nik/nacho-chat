@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -67,6 +68,29 @@ func TestWrapRecoversPanicsAndCountsByRoutePattern(t *testing.T) {
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/nowhere", nil))
 	if got := testutil.ToFloat64(metrics.requests.WithLabelValues("GET", "unmatched", "404")); got != 1 {
 		t.Errorf("requests{route=unmatched,status=404} = %v, want 1", got)
+	}
+}
+
+// A handler that breaks a response off after the status went out still counts, with that status.
+func TestWrapCountsAResponseBrokenOff(t *testing.T) {
+	metrics := NewMetrics(prometheus.NewRegistry(), "test")
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /download", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		panic(http.ErrAbortHandler)
+	})
+	handler := wrap(mux, metrics)
+
+	func() {
+		defer func() {
+			if err, ok := recover().(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
+				t.Errorf("recovered %v, want the abort passed on to the server", err)
+			}
+		}()
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/download", nil))
+	}()
+	if got := testutil.ToFloat64(metrics.requests.WithLabelValues("GET", "GET /download", "200")); got != 1 {
+		t.Errorf("requests{route=/download,status=200} = %v, want 1", got)
 	}
 }
 

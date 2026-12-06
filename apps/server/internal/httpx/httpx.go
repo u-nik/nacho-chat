@@ -154,8 +154,12 @@ func Wrap(next http.Handler, metrics *Metrics, onPanic func(http.ResponseWriter,
 
 		defer func() {
 			if p := recover(); p != nil {
-				// The standard way of a handler to abort a response; the server expects to see it.
+				// The standard way of a handler to abort a response; the server expects to see it. The request
+				// still counts, with the status that went out before the break (an export, for one).
 				if err, ok := p.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					if !recorded {
+						record()
+					}
 					panic(p)
 				}
 				slog.ErrorContext(ctx, "panic in handler", "requestId", id, "panic", p, "stack", string(debug.Stack()))

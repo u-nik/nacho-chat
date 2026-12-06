@@ -9,6 +9,7 @@ import {
   canDescribeChannel,
   canEditMessage,
   canEditSpaceSettings,
+  canExportSpace,
   canInvite,
   canManageChannels,
   canManageMember,
@@ -21,9 +22,10 @@ import {
 
 const ROLES = ["owner", "admin", "member"];
 
-test("Einstellungen ändern Owner und Admins, löschen nur Owner", () => {
+test("Einstellungen ändern Owner und Admins, löschen und exportieren nur Owner", () => {
   assert.deepEqual(ROLES.map(canEditSpaceSettings), [true, true, false]);
   assert.deepEqual(ROLES.map(canDeleteSpace), [true, false, false]);
+  assert.deepEqual(ROLES.map(canExportSpace), [true, false, false]);
 });
 
 test("Mitglieder laden nur ein, wenn der Space es erlaubt", () => {

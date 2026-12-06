@@ -1,11 +1,12 @@
 import { RotateCcw } from "lucide-react";
+import { ExportButton } from "@/components/export/export-button";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LIMITS } from "@/constants/limits";
 import { formatDate } from "@/lib/format";
-import { canDeleteSpace } from "@/lib/permissions";
+import { canDeleteSpace, canExportSpace } from "@/lib/permissions";
 import { useLocale, useMessages } from "@/messages";
 import type { Schema, Space } from "@/types";
 import { SpaceIcon } from "./space-icon";
@@ -49,6 +50,13 @@ export function DeletedSpace({ space, deletion }: DeletedSpaceProps) {
             {busy ? messages.space.deleted.restoring : messages.space.deleted.restore}
           </Button>
         </div>
+      )}
+      {canExportSpace(space.membership.role) && (
+        <ExportButton
+          target={{ kind: "space", spaceId: space.id }}
+          label={messages.space.deleted.export}
+          testId="deleted-space-export"
+        />
       )}
     </CenteredPage>
   );

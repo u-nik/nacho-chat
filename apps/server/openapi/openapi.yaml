@@ -198,6 +198,36 @@ paths:
                 type: string
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/export:
+    get:
+      operationId: getAccountExport
+      tags: [account]
+      summary: Auskunft über den eigenen Account
+      description: |
+        Was Nacho zur Person speichert, als eine JSON-Datei (`AccountExport`): das Profil mit Bild, die
+        Sessions und Anmeldungen für Web Push ohne Tokens und Adressen, und je Space, in dem sie aktives
+        Mitglied ist, die Mitgliedschaft, die Konversationen, denen sie angehört, was sie geschrieben hat,
+        mit den Reactions daran und den Angaben zu den Dateien, und ihre eigenen Reactions. Gelöschte
+        Nachrichten und Konversationen fehlen. Was andere geschrieben haben, enthält der Export des Space
+        (`getSpaceExport`). Passwort, zweite Faktoren und Anmeldungen über Google oder Microsoft hält
+        Keycloak; was dort steht, zeigt dessen Kontoseite.
+
+        Die Datei kommt nach und nach, Seite für Seite; was sich währenddessen ändert, steht schon darin
+        oder noch nicht. Bricht der Server beim Schreiben ab, endet die Verbindung, bevor die Datei
+        vollständig ist.
+      x-error-codes: [unauthenticated, rate_limited, internal]
+      responses:
+        "200":
+          description: Der Export
+          headers:
+            Content-Disposition:
+              $ref: "#/components/headers/ExportFile"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountExport"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account/avatar:
     get:
       operationId: getAccountAvatar
@@ -608,6 +638,37 @@ paths:
       responses:
         "204":
           description: Der Space ist wiederhergestellt.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/export:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpaceExport
+      tags: [spaces]
+      summary: Export des Space
+      description: |
+        Nur Owner, auch solange der Space gelöscht und noch wiederherstellbar ist. Was im Space steht und
+        der Owner lesen kann, als eine JSON-Datei (`SpaceExport`): Einstellungen und Icon, alle Mitglieder
+        mit E-Mail-Adresse, die öffentlichen Channels und die privaten Channels und Direktnachrichten, denen
+        der Owner angehört, je mit Mitgliedern, Nachrichten, Antworten, Reactions und den Angaben zu den
+        Dateien, dazu das Audit-Protokoll. Gelöschte Nachrichten und Channels fehlen. Die Dateien selbst
+        lädt, wer sie braucht, über `contentPath`, solange es den Space gibt. Jeder Export steht im
+        Audit-Protokoll (`space.exported`).
+
+        Die Datei kommt nach und nach wie bei `getAccountExport`. Verliert der Owner währenddessen seine
+        Rolle, bricht der Export ab.
+      x-error-codes: [unauthenticated, not_found, forbidden, rate_limited, internal]
+      responses:
+        "200":
+          description: Der Export
+          headers:
+            Content-Disposition:
+              $ref: "#/components/headers/ExportFile"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceExport"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/members:
@@ -2170,6 +2231,13 @@ components:
       required: true
       schema:
         type: string
+    ExportFile:
+      description: |
+        `attachment` mit dem Namen, unter dem der Browser die Datei speichert, etwa
+        `attachment; filename=nacho-account-2026-12-06.json`.
+      required: true
+      schema:
+        type: string
   responses:
     Error:
       description: Fehler im einheitlichen Format
@@ -2479,6 +2547,430 @@ components:
         email:
           type: string
           description: Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht.
+    AccountExport:
+      type: object
+      description: |
+        Die Auskunft über einen Account (`getAccountExport`). `format` und `version` sagen, wie die Datei
+        zu lesen ist; eine neue Version kommt, sobald sich etwas an der Bedeutung ändert. Neue Felder können
+        ohne neue Version dazukommen.
+      required: [format, version, exportedAt, account, sessions, pushSubscriptions, spaces]
+      properties:
+        format:
+          type: string
+          enum: [nacho.account-export]
+        version:
+          type: integer
+          enum: [1]
+        exportedAt:
+          type: string
+          format: date-time
+        account:
+          $ref: "#/components/schemas/ExportedAccount"
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedSession"
+        pushSubscriptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedPushSubscription"
+        spaces:
+          type: array
+          description: Die Spaces, in denen der Account aktives Mitglied ist, nach Namen.
+          items:
+            $ref: "#/components/schemas/AccountExportSpace"
+    ExportedAccount:
+      type: object
+      required: [id, email, name, locale, notifications, avatar, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          description: Die Kopie der Adresse, die Keycloak bestätigt hat.
+        name:
+          type: string
+        locale:
+          $ref: "#/components/schemas/Locale"
+        notifications:
+          $ref: "#/components/schemas/NotificationChannels"
+        avatar:
+          allOf:
+            - $ref: "#/components/schemas/ExportedPicture"
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    ExportedPicture:
+      type: object
+      description: Ein Bild, wie der Server es gespeichert hat.
+      required: [mediaType, data]
+      properties:
+        mediaType:
+          type: string
+          enum: [image/jpeg, image/png]
+        data:
+          type: string
+          format: byte
+          description: Die Bytes des Bildes, Base64-kodiert.
+    ExportedSession:
+      type: object
+      description: Eine Anmeldung in einem Browser, die noch gilt.
+      required: [identityProvider, createdAt, expiresAt]
+      properties:
+        identityProvider:
+          type: string
+          description: Über welchen Anbieter die Anmeldung lief, etwa `google`; leer bei E-Mail und Passwort.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Ab dann gilt die Session nicht mehr, auch wenn der Browser sie weiter nutzt.
+    ExportedPushSubscription:
+      type: object
+      description: |
+        Ein Browser, der Web Push bekommt. Die Adresse beim Push-Dienst ist ein Schlüssel, mit dem jeder dem
+        Browser Nachrichten schicken kann; die Datei nennt deshalb nur den Dienst.
+      required: [service, createdAt]
+      properties:
+        service:
+          type: string
+          description: Origin des Push-Dienstes, etwa `https://fcm.googleapis.com`.
+        createdAt:
+          type: string
+          format: date-time
+    AccountExportSpace:
+      type: object
+      description: Was der Account in einem Space ist und geschrieben hat.
+      required: [id, slug, name, membership, conversations, messages, reactions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        membership:
+          $ref: "#/components/schemas/ExportedMembership"
+        conversations:
+          type: array
+          description: Die Konversationen, denen der Account angehört.
+          items:
+            $ref: "#/components/schemas/ExportedConversationMembership"
+        messages:
+          type: array
+          description: |
+            Was der Account geschrieben hat, in jeder Konversation, die es noch gibt, auch in einer, der er
+            nicht mehr angehört; nach Zeit.
+          items:
+            $ref: "#/components/schemas/ExportedMessage"
+        reactions:
+          type: array
+          description: Die Reactions des Accounts, auch an Nachrichten anderer.
+          items:
+            $ref: "#/components/schemas/ExportedOwnReaction"
+    ExportedMembership:
+      type: object
+      required: [memberId, role, displayName, away, joinedAt]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+          description: Unter dieser ID stehen Nachrichten und Reactions des Accounts im Space.
+        role:
+          $ref: "#/components/schemas/Role"
+        displayName:
+          type: string
+        away:
+          type: boolean
+        joinedAt:
+          type: string
+          format: date-time
+    ExportedConversationMembership:
+      type: object
+      required: [id, kind, name, joinedAt, lastReadSeq, notificationLevel]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ConversationKind"
+        name:
+          type: string
+          nullable: true
+          description: Leer bei Direktnachrichten.
+        joinedAt:
+          type: string
+          format: date-time
+        lastReadSeq:
+          type: integer
+          format: int64
+        notificationLevel:
+          allOf:
+            - $ref: "#/components/schemas/NotificationLevel"
+          nullable: true
+          description: Leer, solange die Voreinstellung der Konversation gilt.
+    ExportedOwnReaction:
+      type: object
+      required: [messageId, conversationId, emoji, createdAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        emoji:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ExportedMessage:
+      type: object
+      description: |
+        Eine Nachricht oder Antwort, wie sie gerade steht. Mentions stehen als IDs im Text, wie in der API
+        (`Message`). `threadRootId` kann eine gelöschte Nachricht nennen, die in der Datei fehlt.
+      required: [id, conversationId, threadRootId, seq, kind, authorId, body, createdAt, editedAt, reactions, files]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Bei einer Antwort die Nachricht, an der der Thread hängt.
+        seq:
+          type: integer
+          format: int64
+          description: Die Stelle im Verlauf, bei einer Antwort die im Thread.
+        kind:
+          $ref: "#/components/schemas/MessageKind"
+        authorId:
+          type: string
+          format: uuid
+          description: Mitglieds-ID des Verfassers.
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          type: string
+          format: date-time
+          nullable: true
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedReaction"
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedFile"
+    ExportedReaction:
+      type: object
+      description: Ein Emoji an einer Nachricht und wer damit reagiert hat, in der Reihenfolge der Reactions.
+      required: [emoji, memberIds]
+      properties:
+        emoji:
+          type: string
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    ExportedFile:
+      type: object
+      description: Die Angaben zu einer Datei an einer Nachricht; der Inhalt steht nicht in der Datei des Exports.
+      required: [id, name, size, mediaType, status, uploaderId, createdAt, contentPath]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+        mediaType:
+          type: string
+        status:
+          $ref: "#/components/schemas/FileStatus"
+        uploaderId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        contentPath:
+          type: string
+          nullable: true
+          description: |
+            Wo eine freigegebene Datei abzurufen ist (`getFileContent`), relativ zur Anwendung; abrufen
+            darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist.
+    SpaceExport:
+      type: object
+      description: |
+        Der Export eines Space (`getSpaceExport`). `format` und `version` wie bei `AccountExport`.
+      required: [format, version, exportedAt, exportedBy, space, members, conversations, messages, auditEvents]
+      properties:
+        format:
+          type: string
+          enum: [nacho.space-export]
+        version:
+          type: integer
+          enum: [1]
+        exportedAt:
+          type: string
+          format: date-time
+        exportedBy:
+          type: string
+          format: uuid
+          description: Mitglieds-ID des Owners, der exportiert hat. Was er lesen kann, bestimmt den Inhalt.
+        space:
+          $ref: "#/components/schemas/ExportedSpace"
+        members:
+          type: array
+          description: Alle Mitglieder, auch deaktivierte und frühere, nach ID.
+          items:
+            $ref: "#/components/schemas/ExportedMember"
+        conversations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedConversation"
+        messages:
+          type: array
+          description: Nachrichten und Antworten aller Konversationen der Datei, nach Zeit.
+          items:
+            $ref: "#/components/schemas/ExportedMessage"
+        auditEvents:
+          type: array
+          description: Das Audit-Protokoll, nach Zeit.
+          items:
+            $ref: "#/components/schemas/ExportedAuditEvent"
+    ExportedSpace:
+      type: object
+      required: [id, slug, name, icon, iconImage, settings, createdAt, deletedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        icon:
+          type: string
+          description: Ein Emoji oder leer.
+        iconImage:
+          allOf:
+            - $ref: "#/components/schemas/ExportedPicture"
+          nullable: true
+        settings:
+          $ref: "#/components/schemas/SpaceSettings"
+        createdAt:
+          type: string
+          format: date-time
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+    ExportedMember:
+      type: object
+      required: [id, name, displayName, email, role, status, joinedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Wie bei `Member`; leer bei einem gelöschten Account.
+        displayName:
+          type: string
+        email:
+          type: string
+          nullable: true
+          description: Leer bei einem gelöschten Account.
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          $ref: "#/components/schemas/MemberStatus"
+        joinedAt:
+          type: string
+          format: date-time
+    ExportedConversation:
+      type: object
+      required: [id, kind, name, topic, description, isDefault, isMain, createdBy, createdAt, archivedAt, memberIds]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ConversationKind"
+        name:
+          type: string
+          nullable: true
+          description: Leer bei Direktnachrichten.
+        topic:
+          type: string
+        description:
+          type: string
+        isDefault:
+          type: boolean
+        isMain:
+          type: boolean
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    ExportedAuditEvent:
+      type: object
+      description: Ein Eintrag des Audit-Protokolls; er nennt Mitglieder und Objekte nur über ihre ID.
+      required: [id, actorId, action, targetType, targetId, data, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Leer, wenn das System gehandelt hat.
+        action:
+          type: string
+          description: Etwa `member.role_changed` oder `space.exported`.
+        targetType:
+          type: string
+        targetId:
+          type: string
+          format: uuid
+          nullable: true
+        data:
+          type: object
+          additionalProperties: true
+          description: Was sich geändert hat, ohne personenbezogene Daten.
+        createdAt:
+          type: string
+          format: date-time
     SpaceDeletionRequest:
       type: object
       required: [slug]
