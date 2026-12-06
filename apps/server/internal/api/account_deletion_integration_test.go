@@ -229,6 +229,37 @@ func TestTwoOwnersWhoDeleteTheirAccountsAtOnceDoNotBothLeave(t *testing.T) {
 	}
 }
 
+// A request that got past the sign-in just before the deletion of the account began, and waited for the lock on
+// the account, makes it an owner or member nowhere: a space it created or restored then would have no active
+// owner (docs/spezifikation.md 3.1). A second deletion that waited the same way finds the account signed out.
+func TestAnAccountWhoseDeletionHasBegunGetsNoSpace(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	_, token := a.link(t, ada, acme, object{"maxUses": 1})
+	old := a.space(t, mia, "old")
+	if got := a.call(t, mia, http.MethodPut, spacePath(old, "/deletion"), object{"slug": "old"}); got.status != http.StatusCreated {
+		t.Fatalf("deleting the space of Mia: status %d, body %q", got.status, got.body)
+	}
+	// Her deletion begins; her session stays, as for the requests that are already past the sign-in.
+	a.sql(t, "update accounts set deleted_at = now() where id = $1", mia.id)
+
+	attempts := map[string]answer{
+		"create":  a.call(t, mia, http.MethodPost, "/api/v1/spaces", object{"name": "New", "slug": "new"}),
+		"restore": a.call(t, mia, http.MethodDelete, spacePath(old, "/deletion"), nil),
+		"join":    a.call(t, mia, http.MethodPut, "/api/v1/invitations/"+token+"/acceptance", nil),
+		"delete":  a.deleteAccount(t, mia, mia.email),
+	}
+	for what, got := range attempts {
+		if !got.failed(t, http.StatusUnauthorized, "unauthenticated") {
+			t.Errorf("%s: status %d, body %q", what, got.status, got.body)
+		}
+	}
+	if n := a.count(t, "select count(*) from memberships m join spaces s on s.id = m.space_id where m.account_id = $1 and s.deleted_at is null", mia.id); n != 0 {
+		t.Errorf("Mia belongs to %d spaces that are not deleted", n)
+	}
+}
+
 // jsonHeader adds the content type of a JSON body to header.
 func jsonHeader(header map[string]string) map[string]string {
 	header["Content-Type"] = "application/json"

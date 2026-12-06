@@ -47,6 +47,8 @@ func (s *Service) DeleteAccount(ctx context.Context, accountID uuid.UUID, email 
 	return s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
 		account, err := work.Queries.LockAccount(ctx, accountID)
 		if errors.Is(err, pgx.ErrNoRows) {
+			// Its deletion has begun, perhaps through a second request that waited for the lock: the account is
+			// signed out.
 			return apierror.Unauthenticated()
 		}
 		if err != nil {
@@ -76,6 +78,7 @@ func (s *Service) redoAccountDeletion(ctx context.Context, accountID uuid.UUID) 
 	return s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
 		_, err := work.Queries.LockAccount(ctx, accountID)
 		if errors.Is(err, pgx.ErrNoRows) {
+			// The account is gone, or its deletion has begun meanwhile.
 			return nil
 		}
 		if err != nil {
@@ -85,12 +88,7 @@ func (s *Service) redoAccountDeletion(ctx context.Context, accountID uuid.UUID) 
 		if err != nil {
 			return err
 		}
-		_, err = work.Queries.MarkAccountDeleted(ctx, accountID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			// Its deletion has begun meanwhile.
-			return nil
-		}
-		if err != nil {
+		if _, err := work.Queries.MarkAccountDeleted(ctx, accountID); err != nil {
 			return fmt.Errorf("mark account deleted: %w", err)
 		}
 		for _, space := range orphaned {
