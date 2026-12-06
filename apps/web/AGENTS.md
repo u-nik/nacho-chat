@@ -116,12 +116,12 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Hand geändert, Biome ignoriert sie. `npm run api:check` schlägt fehl, sobald sie nicht mehr zur Beschreibung passen.
   Die Typen der WebSocket-Events kommen aus derselben Datei.
 - `openapi-fetch` stellt in `src/lib/api/client.ts` den einzigen API-Client `api` bereit; `openapi-react-query` baut
-  darauf `$api` auf. Sein `fetch` setzt den CSRF-Header, bricht ab, wenn die Antwort samt Körper nach
-  `REQUEST_TIMEOUT_MS` nicht da ist (nur die Exporte übergeben `streamedRequest`: Ihr Körper kommt nach und nach, und
-  die Frist gilt bis zu den Headern), und macht aus jeder
-  Fehlerantwort einen `ApiError` (`code`, `error`, `requestId`, `fields`, `status`). Keine eigenen `fetch`-Aufrufe,
-  keine handgeschriebenen Pfade, Parameter- oder Antworttypen. Ausnahme ist der Upload an die signierte URL des
-  Objektspeichers in `src/lib/files.ts`.
+  darauf `$api` auf. Sein `fetch` setzt den CSRF-Header und liest den Körper selbst: Ist die Antwort samt Körper
+  nach `REQUEST_TIMEOUT_MS` nicht da, heißt der Fehler `timeout`, reißt sie ab, `network`, vor wie nach den Headern
+  (nur die Exporte übergeben `streamedRequest`: Ihr Körper kommt nach und nach, und die Frist gilt bis zu den
+  Headern). Aus jeder Fehlerantwort macht er einen `ApiError` (`code`, `error`, `requestId`, `fields`, `status`).
+  Keine eigenen `fetch`-Aufrufe, keine handgeschriebenen Pfade, Parameter- oder Antworttypen. Ausnahme ist der
+  Upload an die signierte URL des Objektspeichers in `src/lib/files.ts`.
 - Nachrichten rendert `react-markdown` mit `remark-gfm`, ohne HTML und nur mit den Elementen der erlaubten Teilmenge.
   Welche Syntax der Parser liest, steht in `src/lib/markdown-syntax.ts`. Wer wissen muss, wo in einem Text Code steht,
   fragt dort `codeRanges` (derselbe Parser, dieselbe Syntax) und deutet Zäune und Backticks nie selbst. Vor der
