@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ContentPage } from "@/components/layout/content-page";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { MemberList } from "@/components/members/member-list";
 import { useSpace } from "@/components/space/use-active-space";
 import { memberQueries } from "@/lib/queries/members";
@@ -27,7 +28,9 @@ function Members() {
       testId="members"
       context={space.name}
     >
-      <MemberList space={space} />
+      <FocusKeeper testId="members-region">
+        <MemberList space={space} />
+      </FocusKeeper>
     </ContentPage>
   );
 }

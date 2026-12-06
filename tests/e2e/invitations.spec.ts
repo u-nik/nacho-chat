@@ -222,6 +222,31 @@ test("die Grenze für Einladungen nennt beim Einladen und beim erneuten Senden d
   await expect(page.getByTestId("toast-invitation-resent")).toHaveCount(0);
 });
 
+test("nach dem Zurückziehen steht der Fokus am „Zurückziehen“ der nächsten Einladung, nach der letzten an der Liste", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openView(page, "invitations");
+  const invited = newPerson();
+  await inviteByEmail(page, invited.email);
+  await createInvitationLink(page);
+  await expect(page.getByTestId("invitation-row")).toHaveCount(2);
+
+  // Über die Tastatur: Die Rückfrage gibt den Fokus an die Schaltfläche zurück, deren Zeile dann verschwindet.
+  await invitationRow(page, invited.email).getByTestId("invitation-revoke").focus();
+  await page.keyboard.press("Enter");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-invitation-revoked")).toBeVisible();
+  await expect(invitationRow(page, invited.email)).toHaveCount(0);
+  await expect(linkRow(page).getByTestId("invitation-revoke")).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await confirmAlert(page);
+  await expect(page.getByTestId("invitations-empty")).toBeVisible();
+  await expect(page.getByTestId("invitations-region")).toBeFocused();
+});
+
 test("neue und zurückgezogene Einladungen stehen sofort in der Liste, auch wenn das Nachladen hängt", async ({
   page,
 }) => {

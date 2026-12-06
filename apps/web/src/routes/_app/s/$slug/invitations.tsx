@@ -3,6 +3,7 @@ import { EmailInvitationForm } from "@/components/invitations/email-invitation-f
 import { InvitationList } from "@/components/invitations/invitation-list";
 import { LinkInvitationForm } from "@/components/invitations/link-invitation-form";
 import { ContentPage } from "@/components/layout/content-page";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Notice } from "@/components/layout/notice";
 import { Section } from "@/components/layout/section";
 import { useSpace } from "@/components/space/use-active-space";
@@ -37,7 +38,9 @@ function Invitations() {
             <LinkInvitationForm space={space} />
           </Section>
           <Section title={texts.list.title}>
-            <InvitationList space={space} />
+            <FocusKeeper testId="invitations-region">
+              <InvitationList space={space} />
+            </FocusKeeper>
           </Section>
         </>
       ) : (

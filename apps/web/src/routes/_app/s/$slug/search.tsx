@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ContentPage } from "@/components/layout/content-page";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { SearchForm } from "@/components/search/search-form";
 import { SearchResults } from "@/components/search/search-results";
 import { useSpace } from "@/components/space/use-active-space";
@@ -31,7 +32,9 @@ function SearchRoute() {
     <ContentPage title={texts.title} description={texts.description} testId="search" context={space.name}>
       <div className="flex flex-col gap-6">
         <SearchForm space={space} />
-        <SearchResults space={space} />
+        <FocusKeeper testId="search-region">
+          <SearchResults space={space} />
+        </FocusKeeper>
       </div>
     </ContentPage>
   );

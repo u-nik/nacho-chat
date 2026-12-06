@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ContentPage } from "@/components/layout/content-page";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { useSpace } from "@/components/space/use-active-space";
 import { ThreadList } from "@/components/thread/thread-list";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
@@ -22,7 +23,9 @@ function Threads() {
   const space = useSpace();
   return (
     <ContentPage title={texts.title} description={texts.description} testId="threads" context={space.name}>
-      <ThreadList space={space} />
+      <FocusKeeper testId="threads-region">
+        <ThreadList space={space} />
+      </FocusKeeper>
     </ContentPage>
   );
 }
