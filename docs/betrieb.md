@@ -47,7 +47,9 @@ spec:
   issuerRef: { kind: ClusterIssuer, name: letsencrypt }
 ```
 
-Ebenso `nacho-auth-tls` und `nacho-files-tls`.
+Ebenso `nacho-auth-tls` und `nacho-files-tls`. Prüft der Issuer über HTTP-01, legt cert-manager dafür einen Solver im
+Namespace an; die NetworkPolicy `nacho-acme-http01-solver` lässt den Ingress-Controller zu ihm, alles andere hält die
+Grundsperre fern.
 
 Für die Autoskalierung nach Verbindungen und Rückstand braucht prometheus-adapter zwei Regeln (in den Values seines
 Charts). Der Rückstand ist eine Zahl je Namespace, nicht je Pod: Jeder Pod von `worker` zählt die ganze

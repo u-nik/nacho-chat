@@ -28,11 +28,16 @@ EOF
 # der Rolle, damit ihn deren NetworkPolicies treffen, und meldet sich nie bereit: So bekommen die Services dieser
 # Labels keinen Endpunkt, der auf nichts hört, auch wenn nebenher die E2E-Suite läuft.
 probe() {
-  local name=$1 labels=$2 script=$3
+  probe_in "$namespace" "$@"
+}
+
+# probe in einem anderen Namespace, etwa dem des Ingress-Controllers.
+probe_in() {
+  local in=$1 name=$2 labels=$3 script=$4
   local overrides
   overrides=$(printf '{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"%s","image":"busybox:1.37","command":["sh","-c",%s],"readinessProbe":{"exec":{"command":["false"]},"periodSeconds":60},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' \
     "$name" "$(printf '%s' "$script" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')")
-  "${kubectl[@]}" run "$name" --image=busybox:1.37 --restart=Never --rm -i --quiet --labels="$labels" --overrides="$overrides"
+  "${kubectl[@]}" --namespace "$in" run "$name" --image=busybox:1.37 --restart=Never --rm -i --quiet --labels="$labels" --overrides="$overrides"
 }
 
 failed=0
@@ -50,6 +55,26 @@ while read -r name labels expectations; do
     fi
   done
 done <<<"$checks"
+
+# Den Solver, den cert-manager für HTTP-01 im Namespace anlegt, erreicht nur der Ingress-Controller. Ein Pod mit
+# seinem Label hört dafür auf seinem Port; kein Service wählt ihn.
+solver=probe-acme-solver
+"${kubectl[@]}" delete pod "$solver" --ignore-not-found --wait >/dev/null
+trap '"${kubectl[@]}" delete pod "$solver" --ignore-not-found --wait=false >/dev/null' EXIT
+"${kubectl[@]}" run "$solver" --image=busybox:1.37 --restart=Never --quiet \
+  --labels=acme.cert-manager.io/http01-solver=true \
+  --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"probe-acme-solver","image":"busybox:1.37","command":["nc","-lk","-p","8089","-e","true"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' >/dev/null
+"${kubectl[@]}" wait --for=condition=Ready "pod/$solver" --timeout=120s >/dev/null
+address=$("${kubectl[@]}" get pod "$solver" -o jsonpath='{.status.podIP}')
+check="if nc -z -w 3 $address 8089; then echo offen; else echo zu; fi"
+for expectation in "traefik probe-ingress offen" "$namespace probe-stranger zu"; do
+  read -r in name want <<<"$expectation"
+  got=$(probe_in "$in" "$name" run=nacho-network-probe "$check")
+  if [ "$got" != "$want" ]; then
+    echo "$name in $in: erwartet den Solver $want, war ${got:-nichts}" >&2
+    failed=1
+  fi
+done
 
 # clamd kennt in den Tests nur die Testsignatur und erreicht nichts, weder im Cluster noch draußen.
 for target in nacho-postgres-rw/5432 1.1.1.1/443; do
