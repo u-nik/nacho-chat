@@ -86,8 +86,15 @@ func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
-func memberRef(id uuid.UUID, name, status string) openapi.MemberRef {
-	return openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
+// memberRef shows a member next to a message or in a list. avatar is the picture of their account, nil
+// without one.
+func memberRef(spaceID, id uuid.UUID, name, status string, avatar *uuid.UUID) openapi.MemberRef {
+	ref := openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
+	if avatar != nil {
+		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
+		ref.AvatarUrl = &address
+	}
+	return ref
 }
 
 // mentionCounts returns in how many unread messages of each of the conversations the member is mentioned.
@@ -211,7 +218,7 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
 	for _, row := range rows {
-		found[row.ConversationID] = append(found[row.ConversationID], memberRef(row.ID, row.Name, row.Status))
+		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID))
 	}
 	return found, nil
 }

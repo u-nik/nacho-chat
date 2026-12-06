@@ -17,6 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
@@ -33,7 +34,7 @@ func NewService(pool *pgxpool.Pool, pushSender *push.Sender) *Service {
 }
 
 func accountView(row dbgen.GetAccountRow) openapi.Account {
-	return openapi.Account{
+	view := openapi.Account{
 		Id:     row.ID,
 		Etag:   etag.Of(row.Version),
 		Email:  row.Email,
@@ -44,6 +45,11 @@ func accountView(row dbgen.GetAccountRow) openapi.Account {
 		},
 		CreatedAt: row.CreatedAt,
 	}
+	if row.AvatarID != nil {
+		address := urls.AccountAvatar(row.AvatarID.String())
+		view.AvatarUrl = &address
+	}
+	return view
 }
 
 func (s *Service) load(ctx context.Context, accountID uuid.UUID) (dbgen.GetAccountRow, error) {

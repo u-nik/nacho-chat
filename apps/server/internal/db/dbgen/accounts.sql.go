@@ -24,7 +24,7 @@ func (q *Queries) AccountExistsWithEmail(ctx context.Context, email string) (boo
 }
 
 const getAccount = `-- name: GetAccount :one
-select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email
+select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
 from accounts
 where id = $1
 `
@@ -39,6 +39,7 @@ type GetAccountRow struct {
 	NotifyBrowser bool
 	NotifyPush    bool
 	NotifyEmail   bool
+	AvatarID      *uuid.UUID
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
@@ -54,6 +55,7 @@ func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, 
 		&i.NotifyBrowser,
 		&i.NotifyPush,
 		&i.NotifyEmail,
+		&i.AvatarID,
 	)
 	return i, err
 }
@@ -131,7 +133,7 @@ set name           = coalesce($1, name),
     updated_at     = now()
 where id = $6
   and version = $7
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
 `
 
 type UpdateAccountProfileParams struct {
@@ -154,6 +156,7 @@ type UpdateAccountProfileRow struct {
 	NotifyBrowser bool
 	NotifyPush    bool
 	NotifyEmail   bool
+	AvatarID      *uuid.UUID
 }
 
 // Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.
@@ -178,6 +181,7 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		&i.NotifyBrowser,
 		&i.NotifyPush,
 		&i.NotifyEmail,
+		&i.AvatarID,
 	)
 	return i, err
 }

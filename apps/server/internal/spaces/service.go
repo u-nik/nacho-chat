@@ -146,6 +146,10 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 	if space.DeletedAt != nil && space.PurgeAt != nil {
 		view.Deletion = &openapi.SpaceDeletion{DeletedAt: *space.DeletedAt, PurgeAt: *space.PurgeAt}
 	}
+	if space.IconImageID != nil {
+		address := urls.SpaceIcon(space.ID.String(), space.IconImageID.String())
+		view.IconUrl = &address
+	}
 	return view
 }
 

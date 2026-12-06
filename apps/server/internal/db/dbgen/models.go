@@ -22,6 +22,15 @@ type Account struct {
 	NotifyBrowser bool
 	NotifyPush    bool
 	NotifyEmail   bool
+	AvatarID      *uuid.UUID
+}
+
+type AccountAvatar struct {
+	AccountID uuid.UUID
+	ID        uuid.UUID
+	MediaType string
+	Data      []byte
+	CreatedAt time.Time
 }
 
 type AuditEvent struct {
@@ -235,6 +244,15 @@ type Space struct {
 	PurgeAt                  *time.Time
 	FileQuota                int64
 	SearchLanguage           string
+	IconImageID              *uuid.UUID
+}
+
+type SpaceIcon struct {
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+	MediaType string
+	Data      []byte
+	CreatedAt time.Time
 }
 
 type ThreadSubscription struct {

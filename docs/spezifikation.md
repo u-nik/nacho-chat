@@ -23,6 +23,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - E-Mails der Anwendung haben neben dem Text eine gestaltete Fassung (5.9).
 - `worker` skaliert im Chart nach CPU und, wo der Cluster die Metrik anbietet, nach dem Rückstand der Jobs; `worker` meldet ihn als `nacho_jobs_waiting` (5.9, 7.1).
 - Der Abgleich der E-Mail-Adresse ohne Zutun der Person kommt mit M5 statt mit M4 (5.3).
+- Avatar und Icon eines Space als Bild: quadratisch, höchstens 256 Pixel, gespeichert in PostgreSQL statt im Objektspeicher, umgerechnet von `api` und ausgeliefert vom Hostnamen der Anwendung (3.1, 3.2, 4.2, 5.6, 5.7, 5.10). Den Avatar je Space zu überschreiben, kommt erst bei Bedarf (3.1).
 
 **v0.9** (Umsetzung von M3). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -184,14 +185,15 @@ Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen
 - Die Registrierung ist gegen Missbrauch gesichert: Captcha, Rate Limit je IP-Adresse, Schutz gegen Passwort-Raten.
 - Passwort zurücksetzen, E-Mail-Adresse ändern und Zwei-Faktor-Anmeldung (TOTP, Passkeys) laufen über Keycloak.
 - Ein Login gilt für alle Spaces. Abmelden beendet die Sitzung in allen Spaces und allen Tabs.
-- Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login; liefert der Anbieter der Anmeldung einen mit, übernimmt sie ihn einmal, und danach gehört er der Person. Ohne Namen legt niemand einen Space an und tritt keinem bei: Im Space tritt jede Person unter ihrem Namen auf. Je Space lassen sich Anzeigename und Avatar überschreiben. Die Sprache steht auf „automatisch“, bis die Person eine wählt: Dann gilt die des Browsers, sonst Englisch.
+- Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login; liefert der Anbieter der Anmeldung einen mit, übernimmt sie ihn einmal, und danach gehört er der Person. Ohne Namen legt niemand einen Space an und tritt keinem bei: Im Space tritt jede Person unter ihrem Namen auf. Je Space lassen sich Anzeigename und Avatar überschreiben (Stand M4: noch nicht umgesetzt, 9).
+- Der Avatar ist ein Bild oder, ohne eines, die Initialen des Namens (Vorschlag, M4). Der Browser schneidet das gewählte Bild mittig quadratisch zu und verkleinert es; es gilt sofort, ohne „Speichern“, und lässt sich wieder entfernen. Andere sehen ein neues Bild, wenn sie das nächste Mal laden: Wie ein neuer Name geht es nicht als Event hinaus (5.8). Die Sprache steht auf „automatisch“, bis die Person eine wählt: Dann gilt die des Browsers, sonst Englisch.
 - Mitglieder eines Space sehen nicht, in welchen anderen Spaces eine Person Mitglied ist.
 - Account löschen: entfernt alle Mitgliedschaften, das Profil und den Login. Nachrichten bleiben im Space; als Verfasser steht „Gelöschter Nutzer“. Ist die Person letzter Owner eines Space, muss sie vorher einen weiteren Owner ernennen oder den Space löschen.
 
 ### 3.2 Spaces und Space-Switcher
 
 - Jeder Account mit bestätigter E-Mail-Adresse kann Spaces anlegen und wird deren erster Owner. Ein Account legt höchstens 5 Spaces am Tag an (gezählt über die letzten 24 Stunden) und ist in höchstens 50 Spaces zugleich Mitglied (Vorschlag). Beide Grenzen gelten für das, was ein Account selbst tut: anlegen, beitreten und einen gelöschten Space wiederherstellen. Gelöschte Spaces zählen bei den 50 nicht mit; wer einen zurückholt, braucht deshalb wie beim Anlegen einen freien Platz. Wen ein Owner oder Admin reaktiviert, der kommt auch über die Grenze zurück: Eine Ablehnung würde dem Space verraten, in wie vielen anderen die Person ist. Die Grenze ist damit eine gegen Missbrauch, keine feste Zusage. Die Liste der eigenen Spaces hängt deshalb nicht an ihr: Sie blättert wie jede andere Liste über einen Cursor (erst die lebenden Spaces, dann die gelöschten, jeweils nach Namen), und der Web-Client holt alle Seiten, weil Leiste und Navigation die ganze Liste brauchen.
-- Ein Space hat Name, Icon und einen eindeutigen Slug für die URL. Der Slug ist ein gültiger DNS-Name (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 63 Zeichen) und keiner der reservierten Namen (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` und ähnliche), damit er später als Subdomain dienen kann. Er wird beim Anlegen gewählt und bleibt danach unverändert (Vorschlag): Links bleiben gültig, und niemand übernimmt die Adresse eines umbenannten Space. Umbenennen mit Weiterleitung kommt, wenn es jemand braucht.
+- Ein Space hat Name, Icon und einen eindeutigen Slug für die URL. Das Icon ist ein Emoji oder ein Bild, das Bild hat Vorrang; ohne beides stehen die Initialen des Namens (Vorschlag, M4). Ein Bild als Icon sehen alle Mitglieder sofort. Der Slug ist ein gültiger DNS-Name (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 63 Zeichen) und keiner der reservierten Namen (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` und ähnliche), damit er später als Subdomain dienen kann. Er wird beim Anlegen gewählt und bleibt danach unverändert (Vorschlag): Links bleiben gültig, und niemand übernimmt die Adresse eines umbenannten Space. Umbenennen mit Weiterleitung kommt, wenn es jemand braucht.
 - Der Space-Switcher zeigt alle Spaces des Accounts mit Icon und einem Zähler für Ungelesenes und Mentions. Die Zähler aktualisieren sich live, auch für Spaces, die gerade nicht geöffnet sind.
 - Wechseln geschieht ohne erneute Anmeldung und ohne Neuladen der Seite. Der zuletzt geöffnete Space und die zuletzt geöffnete Konversation je Space werden gemerkt.
 - Aus dem Switcher heraus: neuen Space anlegen, offene Einladungen annehmen.
@@ -498,7 +500,7 @@ Im Web-Client (Vorschlag, in M4 so umgesetzt):
 ### 3.15 Space-Verwaltung
 
 - Mitgliederliste mit Rolle und Status, Rollen ändern, deaktivieren, entfernen. Die Liste zeigt aktive und deaktivierte Mitglieder; entfernte bleiben einzeln abrufbar, weil Geschriebenes auf sie verweist. Sie lässt sich über einen Teil des Namens durchsuchen, ohne Unterschied zwischen Groß- und Kleinschreibung (Vorschlag, M3): Auswahllisten und die Autovervollständigung für Mentions fragen so den Server, statt die ganze Liste zu laden.
-- Einstellungen: Name, Icon, Standard-Channels, wer einladen darf, wer Channels anlegen darf, wer `@channel` verwenden darf.
+- Einstellungen: Name, Icon (Emoji und Bild), Standard-Channels, wer einladen darf, wer Channels anlegen darf, wer `@channel` verwenden darf.
 - Audit-Ereignisse (Rollenwechsel, Einladungen, Löschungen, Einstellungsänderungen, blockierte Dateien) werden ab v1 aufgezeichnet. Eine Oberfläche dafür kommt später.
 
 ### 3.16 Oberfläche
@@ -540,7 +542,7 @@ Die Werte sind bestätigt und bestimmen, worauf Lasttests und Betrieb ausgelegt 
 - Für jeden Endpunkt gibt es automatisierte Tests, die den Zugriff über Mandantengrenzen hinweg versuchen.
 - Keine Tokens im Browser; Session-Cookie mit `HttpOnly`, `Secure`, `SameSite`, gebunden an genau einen Hostnamen.
 - Markdown wird ohne HTML gerendert; strikte Content Security Policy mit Nonce je Dokument.
-- Objektspeicher ist nie öffentlich; Zugriff nur über kurzlebige signierte URLs nach Rechteprüfung. Hochgeladene Dateien werden von einem anderen Hostnamen als die Anwendung ausgeliefert und außer bei unbedenklichen Bildformaten immer als Download, damit eine hochgeladene HTML- oder SVG-Datei nie im Kontext der Anwendung läuft.
+- Objektspeicher ist nie öffentlich; Zugriff nur über kurzlebige signierte URLs nach Rechteprüfung. Hochgeladene Dateien werden von einem anderen Hostnamen als die Anwendung ausgeliefert und außer bei unbedenklichen Bildformaten immer als Download, damit eine hochgeladene HTML- oder SVG-Datei nie im Kontext der Anwendung läuft. Ausnahme sind Avatar und Icon eines Space: Sie stehen nicht im Objektspeicher, sondern sind Bilder, die der Server selbst neu geschrieben hat, und kommen nur als PNG oder JPEG von der Anwendung (5.10).
 - Rate Limits je Account und Mitglied für Senden, Einladen, Suchen, Commands, Uploads und das Anlegen von Spaces.
 - TLS für jede Verbindung von außen; im Cluster NetworkPolicies und Pod Security Standard „restricted“.
 - Der Datenbanknutzer der Anwendung darf Row-Level Security nicht umgehen. Migrationen laufen unter einem eigenen Nutzer, Keycloak hat eine eigene Datenbank.
@@ -593,7 +595,7 @@ Ein Go-Programm (`nacho`), ein Container-Image, drei Rollen, die als eigene Depl
 
 | Rolle | Aufgabe | Skaliert nach |
 |---|---|---|
-| `api` | REST-API, Login-Fluss, Rechteprüfung, alle Schreibvorgänge, Auslieferung des Web-Clients | CPU, Anfragen pro Sekunde |
+| `api` | REST-API, Login-Fluss, Rechteprüfung, alle Schreibvorgänge, Avatar und Icon eines Space als Bild, Auslieferung des Web-Clients | CPU, Anfragen pro Sekunde |
 | `realtime` | Hält WebSocket-Verbindungen, verteilt Events an Clients, verwaltet Presence und Tipp-Anzeige | Anzahl offener Verbindungen |
 | `worker` | Benachrichtigungen, E-Mails, Vorschaubilder, Dateiprüfung, Abmelden bei Keycloak, Aufräumarbeiten | Rückstand der Job-Warteschlange |
 
@@ -753,9 +755,11 @@ Dazu mit M2:
 
 | Tabelle | Inhalt |
 |---|---|
-| `accounts` | Globale Identität: Keycloak-ID, Kopie der E-Mail-Adresse, Name, Avatar, Sprache, je Weg der Benachrichtigung ein Schalter (M4), Version |
+| `accounts` | Globale Identität: Keycloak-ID, Kopie der E-Mail-Adresse, Name, die Kennung des Avatars, Sprache, je Weg der Benachrichtigung ein Schalter (M4), Version |
+| `account_avatars` | Je Account höchstens ein Bild: Kennung, Typ und die Bytes. Die Kennung steht auch am Account und wechselt mit jedem neuen Bild (Vorschlag, M4) |
 | `sessions` | Web-Sessions mit verschlüsseltem Refresh-Token, verwendetem IdP und der zugehörigen Sitzung bei Keycloak |
-| `spaces` | Slug, Name, Icon, Einstellungen, Suchsprache, Plan, Kontingent für Dateien, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
+| `spaces` | Slug, Name, Icon als Emoji und die Kennung des Bildes, Einstellungen, Suchsprache, Plan, Kontingent für Dateien, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
+| `space_icons` | Je Space höchstens ein Bild als Icon, wie `account_avatars` (Vorschlag, M4) |
 | `memberships` | Account in Space: Rolle, Anzeigename, Status. Die ID ist die Mitglieds-ID, auf die alles andere im Space verweist |
 | `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen, Widerruf |
 | `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Beschreibung, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein, wer sie angelegt hat, Zahl der Mitglieder, letzte Sequenznummer, bei Direktnachrichten ein Schlüssel aus den Teilnehmern, Version, Zeitpunkt der Löschung |
@@ -790,7 +794,7 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 - Was mehrere zugleich bearbeiten können (Profil, Space), trägt eine Version: als `ETag` im Header und als Feld im Körper. Eine Änderung nennt mit `If-Match` die Version, auf der sie beruht. Fehlt die Angabe, antwortet die API mit `428`; ist sie überholt, mit `412`, und der Client zeigt den neuen Stand, statt ihn zu überschreiben. Eine Änderung, die nichts ändert, erhöht die Version nicht und hinterlässt keinen Eintrag im Audit-Protokoll.
 - Die Prüfungen laufen in fester Reihenfolge, damit eine Antwort nichts verrät, was der Aufrufer nicht wissen darf: Format der Anfrage (`400`, `428`), Mitgliedschaft (`404`), Recht (`403`), zuletzt der Vergleich der Version (`412`).
 - Grenzen, die der Client kennen muss (Höchstzahlen, Fristen, Seitengrößen), stehen als `x-limits` in der Beschreibung. Ein Test hält sie mit dem Code gleich, wie die Fehlercodes.
-- Der Körper einer Anfrage ist höchstens 64 KiB groß. Die Grenze greift vor der Prüfung der Session, damit auch Unangemeldete den Server nicht beliebig viel lesen lassen; was darüber liegt, ist `400 invalid_request`. Dateien laufen nicht über die API, sondern direkt zum Objektspeicher (5.10).
+- Der Körper einer Anfrage ist höchstens 64 KiB groß. Die Grenze greift vor der Prüfung der Session, damit auch Unangemeldete den Server nicht beliebig viel lesen lassen; was darüber liegt, ist `400 invalid_request`. Dateien laufen nicht über die API, sondern direkt zum Objektspeicher (5.10). Einzige Ausnahme sind die Bilder für Avatar und Icon eines Space mit höchstens 512 KiB (5.10).
 - Text, der angezeigt wird (Namen), enthält keine Steuerzeichen und keine der gängigen unsichtbaren Zeichen wie den breitenlosen Leerraum, die Zeilen- und Absatztrenner von Unicode oder die Marken, die die Schreibrichtung drehen: Ein Name soll den Text um sich herum weder umbrechen noch umdrehen, und er zeigt etwas. Verbinder und Variantenselektoren bleiben erlaubt, weil Emoji und mehrere Schriften sie brauchen, die unsichtbaren Tag-Zeichen nur dort, wo sie die Region einer Flagge buchstabieren. Eindeutig macht das Namen nicht; sie sind Anzeige, kein Schlüssel. Als unsichtbar gilt auch, was Unicode Darstellern auszulassen aufgibt (`Default_Ignorable_Code_Point`, etwa die Hangul-Füllzeichen). Dieselbe Prüfung gilt dem Namen, den Google oder Microsoft bei der ersten Anmeldung mitbringen: Besteht er sie nicht oder ist er länger als erlaubt, fragt die Anwendung selbst nach dem Namen. Gekürzt wird er nicht, weil ein Schnitt mitten in ein Zeichen aus mehreren Teilen fallen kann. In E-Mail-Adressen sind auch die Verbinder und Variantenselektoren nicht erlaubt.
 - Längen von Namen zählen in Zeichen (Codepoints), im Server wie im Client; die Länge einer E-Mail-Adresse zählt in Bytes.
 - Das Icon eines Space ist genau ein Emoji: eine Flagge, eine Taste oder Bildzeichen, die der Verbinder zu einem Bild fügt, je mit höchstens einem Hautton und einem Variantenselektor. Ohne Tabelle aller Emoji prüft der Server den Aufbau, nicht, ob eine Schrift die Folge als ein Bild zeichnet; die Oberfläche gibt dem Icon deshalb den Platz eines Zeichens und schneidet ab, was darüber hinausgeht.
@@ -979,7 +983,7 @@ Jobs seit M4 (Vorschlag):
 2. Der Client lädt direkt in den Objektspeicher und bestätigt. `api` prüft, dass das Objekt da und so groß ist wie angemeldet, liest den tatsächlichen Dateityp an seinem Anfang ab, setzt den Status auf „wird geprüft“ und trägt in derselben Transaktion den Prüf-Job ein.
 3. Ein Worker liest das Objekt als Datenstrom aus dem Objektspeicher und reicht ihn an ClamAV weiter (Dienst `clamd` im Cluster, Übergabe über dessen Netzwerkprotokoll). Die Datei liegt dabei nie auf der Platte des Workers.
 4. Ergebnis:
-   - *Unauffällig:* Status „freigegeben“. Bei Bildern erzeugt ein weiterer Job das Vorschaubild; erst jetzt, weil auch Bilddekoder eine Angriffsfläche sind.
+   - *Unauffällig:* Status „freigegeben“. Bei Bildern erzeugt ein weiterer Job das Vorschaubild; erst jetzt, weil auch Bilddekoder eine Angriffsfläche sind. Avatar und Icon eines Space gehen diesen Weg nicht; sie liest `api` selbst, mit engeren Grenzen (unten).
    - *Fund:* Das Objekt wird gelöscht, der Status wird „blockiert“. Die hochladende Person bekommt einen Hinweis, das Audit-Protokoll einen Eintrag.
    - *Prüfung nicht möglich* (Scanner nicht erreichbar, Zeitüberschreitung): Der Job wiederholt sich mit wachsendem Abstand. Solange bleibt die Datei gesperrt; nach der letzten Wiederholung gibt es einen Alarm.
    - *Nicht prüfbar* (verschlüsseltes Archiv): freigegeben mit dem sichtbaren Hinweis „nicht geprüft“.
@@ -1020,6 +1024,20 @@ Jobs seit M4 (Vorschlag):
 - *CORS.* Der Browser lädt von der Origin der Anwendung in den Objektspeicher. Für den Speicher des Charts trägt `api` beim Start die erlaubten Origins am Bucket ein (`PUT`, Header `content-type`), aus derselben Funktion wie für CSRF und WebSocket (5.13), und legt den Bucket an, wenn er fehlt. `api` startet und bedient auch ohne Objektspeicher; bis die Einrichtung einmal gelungen ist, scheitern nur Uploads. Bei einem fremden S3-Dienst richtet der Betrieb beides ein (7.1). Lokal steht eine zweite Origin am Bucket (`objectStore.extraUploadOrigins`): die des Vite-Servers aus `task web`, der den Client unter einem eigenen Port ausliefert. An der CSRF-Prüfung ändert sie nichts.
 - *Content Security Policy.* Die Origin des Objektspeichers steht in `img-src` und `connect-src` des Dokuments, sonst nirgends.
 - *Grenzen des Stands.* Bis M5 gibt es keinen Scanner (der Prüf-Job gibt frei), keinen Hinweis an die hochladende Person bei einem Fund und kein eigenes Rate Limit für Uploads über das Kontingent hinaus. Ein mehrteiliger Upload ist nicht vorgesehen: 100 MiB gehen in einem `PUT`.
+
+**Bilder von Accounts und Spaces** (Vorschlag, M4). Avatar und Icon eines Space sind keine Dateien im Sinne dieses Abschnitts: Sie gehören zu keiner Nachricht, zählen nicht zum Kontingent und liegen nicht im Objektspeicher.
+
+| Schritt | Route |
+|---|---|
+| Setzen | `PUT /api/v1/account/avatar` beziehungsweise `PUT /api/v1/spaces/{spaceId}/icon` mit den Bytes des Bildes (`application/octet-stream`); `200` mit Profil beziehungsweise Space |
+| Entfernen | `DELETE` an dieselbe Adresse; `200` mit Profil beziehungsweise Space. Ohne Bild ändert es nichts |
+| Abrufen | `GET` an dieselbe Adresse, für andere Mitglieder `GET /api/v1/spaces/{spaceId}/members/{memberId}/avatar`. Die Adressen, mit denen der Client sie abruft, stehen als `avatarUrl` und `iconUrl` an Profil, Mitglied und Space |
+
+- *Im Browser.* Der Client schneidet das gewählte Bild mittig quadratisch zu, verkleinert es auf höchstens 256 Pixel und schickt es als JPEG oder, mit durchsichtigen Stellen, als PNG. Was der Browser als Bild lesen kann, wird so zu einem, das der Server annimmt; ein Werkzeug zum Zuschneiden gibt es nicht.
+- *Auf dem Server.* `api` nimmt höchstens 512 KiB an, nur PNG und JPEG (am Inhalt erkannt) und je Seite höchstens 1024 Pixel, und schreibt das Bild neu: mittig quadratisch, höchstens 256 Pixel, in der Ausrichtung, die eine Kamera vermerkt hat, als JPEG oder PNG. Gespeichert wird nur das Ergebnis, nie die geschickten Bytes. Das geschieht in der Anfrage statt in einem Job: Bei dieser Größe dauert es Millisekunden, und das Bild steht sofort fest. Die Grenze von 1024 Pixeln prüft der Server am Kopf des Bildes, bevor er es entpackt; ein Bild hält so höchstens wenige Megabyte im Arbeitsspeicher.
+- *In der Datenbank.* Ein Bild hat nach dem Umrechnen wenige bis einige Dutzend Kilobyte. Es liegt in PostgreSQL (`account_avatars`, `space_icons`): Es ändert sich in derselben Transaktion wie Profil oder Space, steht in jeder Sicherung der Datenbank und braucht weder Aufbewahrung noch Aufräumen im Objektspeicher. Ein neues Bild ersetzt das alte, das danach nur noch in der Sicherung der Datenbank steht (7.4). Das Icon eines Space ist durch Row-Level Security geschützt wie alles im Space.
+- *Auslieferung.* `api` liefert das Bild nach der Rechteprüfung selbst aus: den eigenen Avatar jedem angemeldeten Account, den eines Mitglieds und das Icon nur Mitgliedern des Space, das Icon auch für einen gelöschten Space seinen Ownern. Jede Antwort der API trägt `X-Content-Type-Options: nosniff` und eine eigene Content Security Policy (`default-src 'none'`, `sandbox`); das Bild hat seinen festen Typ. Die Adresse nennt mit `v` die Kennung des Bildes: Passt sie, darf der Browser es ein Jahr behalten (`private, immutable`); sonst fragt er jedes Mal nach. Ein neues Bild bekommt eine neue Kennung und damit eine neue Adresse.
+- *Version und Events.* Ein neues Bild ändert die Version von Profil oder Space nicht: Ein offenes Formular gerät dadurch nicht in Konflikt. Ein neues Icon meldet `space.changed` und steht im Audit-Protokoll als Änderung des Space; ein neuer Avatar meldet wie ein neuer Name nichts (5.8).
 
 ### 5.11 Suche
 
@@ -1173,7 +1191,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | Verhalten der Bausteine im Web-Client | radix-ui | Kommt mit den shadcn-Bausteinen: Dialog, Menü und Schalter mit Tastaturbedienung und ARIA |
 | Captcha | ALTCHA: Erweiterung `keycloak-altcha` und Widget `altcha` im Keycloak-Image | Selbst gehostet, ohne Aufruf bei Dritten; Auswahl, Versionen und Prüfung in 5.3 |
 | Web Push | Standardbibliothek (`crypto/ecdsa`, `net/http`) | Ein Push ohne Nutzlast braucht nur ein signiertes Token; verschlüsselt wird nichts, und dafür allein gäbe es Bibliotheken (5.9, M4). Keine neue Abhängigkeit |
-| Vorschaubilder | `x/image` | Skalieren in guter Qualität (`draw`) und WebP lesen; beides fehlt der Standardbibliothek. PNG, JPEG und GIF liest und schreibt sie selbst. Kein cgo, keine Bibliothek in C im Image (M4) |
+| Vorschaubilder | `x/image` | Skalieren in guter Qualität (`draw`) und WebP lesen; beides fehlt der Standardbibliothek. PNG, JPEG und GIF liest und schreibt sie selbst. Kein cgo, keine Bibliothek in C im Image (M4). Auch Avatar und Icon eines Space rechnet der Server damit um |
 
 Die Regel „neue Abhängigkeiten nur mit Entscheidung in der Spezifikation“ meint diese beiden Tabellen und für den Web-Client die Tabelle in 5.12: Was eine Rolle oder der Client direkt einbindet, steht an einer der drei Stellen.
 
@@ -1312,14 +1330,17 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
 
-**Stand M4.** Umgesetzt und getestet: Dateien an Nachrichten mit Upload direkt in den Objektspeicher, Prüfstatus und Sperre, Vorschaubildern, Kontingent und Aufräumen; die Suche über Nachrichten und Dateinamen eines Space mit Filtern, Hervorhebung, Suchsprache je Space und eigener Ansicht; Benachrichtigungen mit der Stufe je Konversation, `/mute` und `/unmute`, im Browser, über Web Push und per E-Mail, mit den Schaltern im Profil; E-Mails der Anwendung in Text und HTML; die Autoskalierung von `worker` im Chart mit der Metrik für den Rückstand der Jobs.
+**Stand M4.** Umgesetzt und getestet: Dateien an Nachrichten mit Upload direkt in den Objektspeicher, Prüfstatus und Sperre, Vorschaubildern, Kontingent und Aufräumen; die Suche über Nachrichten und Dateinamen eines Space mit Filtern, Hervorhebung, Suchsprache je Space und eigener Ansicht; Benachrichtigungen mit der Stufe je Konversation, `/mute` und `/unmute`, im Browser, über Web Push und per E-Mail, mit den Schaltern im Profil; E-Mails der Anwendung in Text und HTML; die Autoskalierung von `worker` im Chart mit der Metrik für den Rückstand der Jobs; Avatar des Accounts und Icon eines Space als Bild.
 
 Bewusst nicht in M4, obwohl an anderer Stelle beschrieben:
 
 | Thema | Kommt mit |
 |---|---|
 | Der Virenscan: Der Prüf-Job gibt jede Datei frei, und bei einem Fund erfährt die hochladende Person nichts (5.10) | M5, mit ClamAV |
-| Uploads, Suche und die Routen für Stufe, Push-Anmeldung und Benachrichtigungen haben noch keine Bremse (3.12, 5.7, 5.10) | M5, mit den Rate Limits |
+| Uploads, Suche, Avatar und Icon als Bild und die Routen für Stufe, Push-Anmeldung und Benachrichtigungen haben noch keine Bremse (3.12, 5.7, 5.10) | M5, mit den Rate Limits |
+| Anzeigename und Avatar je Space zu überschreiben (3.1): Bisher gelten Name und Bild des Profils in allen Spaces | Bei Bedarf |
+| Die Vorschau einer Einladung zeigt das Icon eines Space nur als Emoji, nicht als Bild: Wer noch nicht Mitglied ist, bekommt das Bild nicht (3.4) | Bei Bedarf |
+| Ein neuer Avatar erreicht andere erst, wenn sie das nächste Mal laden; Nachrichten, die schon im Browser stehen, zeigen bis dahin das alte Bild (3.1) | Bei Bedarf |
 | Ein Hinweis in der Anwendung, der zum Einschalten der Benachrichtigungen auffordert: Wer sie will, erlaubt sie im Profil (3.14) | M5, mit der Härtung |
 | Der Abgleich der E-Mail-Adresse ohne Zutun der Person: Die E-Mail über Ungelesenes geht an die Adresse, die die Anwendung zuletzt gesehen hat (5.3) | M5, mit Export und Löschung |
 | Web Push ist gegen keinen echten Push-Dienst geprüft. Die Tests des Servers rufen einen Stellvertreter; der Browser der Tests zeigt keine Benachrichtigungen und kennt keinen Push-Dienst, sodass sie Erlaubnis, Fokus und Anmeldung nachstellen und den Service Worker von Hand wecken (3.14, 5.9) | Erste Umgebung mit öffentlicher Adresse, spätestens M5 |
@@ -1393,7 +1414,7 @@ Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
 | Thema | Kommt mit |
 |---|---|
 | Google und Microsoft mit echten Zugangsdaten: im Chart vorbereitet und abgeschaltet; geprüft ist nur der Weg durch Keycloak mit einem Stellvertreter (5.3, 10) | Erste Umgebung mit öffentlicher Adresse, spätestens M5 |
-| Avatar des Accounts und Icon des Space als Bild; bis dahin Initialen und ein Emoji oder Kürzel (3.1, 3.2) | M4, mit den Dateien |
+| Avatar des Accounts und Icon des Space als Bild; bis dahin Initialen und ein Emoji oder Kürzel (3.1, 3.2) | M4, mit den Dateien; erledigt, ohne die Überschreibung je Space (Stand M4) |
 | Zähler für Ungelesenes und Mentions im Space-Switcher (3.2) | M2 und M3; erledigt |
 | Zuletzt geöffnete Konversation je Space (3.2) | M2; erledigt |
 | Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ kennt die API schon, die Oberfläche zeigt sie erst, wenn sie etwas bewirken (3.3, 3.15) | M2 und M3; erledigt |

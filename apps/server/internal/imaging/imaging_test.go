@@ -204,3 +204,159 @@ func TestWhatIsNoImageOrClaimsTooManyPixelsIsRefusedBeforeItIsDecoded(t *testing
 		t.Error("only PNG, JPEG, GIF and WebP are shown in place")
 	}
 }
+
+// halves is an image whose left half is red and whose right half is blue, with a green stripe of the
+// given width through the middle from top to bottom.
+func halves(width, height, stripe int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for y := range height {
+		for x := range width {
+			switch {
+			case x >= (width-stripe)/2 && x < (width+stripe)/2:
+				img.SetNRGBA(x, y, color.NRGBA{G: 255, A: 255})
+			case x < width/2:
+				img.SetNRGBA(x, y, color.NRGBA{R: 255, A: 255})
+			default:
+				img.SetNRGBA(x, y, color.NRGBA{B: 255, A: 255})
+			}
+		}
+	}
+	return img
+}
+
+func decoded(t *testing.T, contentType string, data []byte) image.Image {
+	t.Helper()
+	img, err := decode(contentType, data)
+	if err != nil {
+		t.Fatalf("what was made is no %s: %v", contentType, err)
+	}
+	return img
+}
+
+// The picture of an account or a space is the middle of what was uploaded, as a square: of a wide image
+// the sides go, and what is left is scaled down.
+func TestASquareIsTheMiddleOfTheImageScaledDown(t *testing.T) {
+	contentType, data, err := MakeSquare(TypePNG, encodePNG(t, halves(900, 300, 300)), 256, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contentType != TypeJPEG {
+		t.Errorf("an image without transparent parts became %s, want a JPEG", contentType)
+	}
+	square := decoded(t, contentType, data)
+	if size := square.Bounds().Size(); size.X != 256 || size.Y != 256 {
+		t.Fatalf("size = %v, want 256 by 256", size)
+	}
+	// The stripe filled the middle third of the image: it is all that is left.
+	for _, point := range []image.Point{{10, 10}, {128, 128}, {245, 245}} {
+		r, g, b, _ := square.At(point.X, point.Y).RGBA()
+		if g < 0xc000 || r > 0x4000 || b > 0x4000 {
+			t.Errorf("pixel %v is (%x, %x, %x), want the green of the middle", point, r, g, b)
+		}
+	}
+}
+
+// A small image keeps its size instead of being blown up, and one with transparent parts keeps them.
+func TestASmallSquareKeepsItsSizeAndItsTransparency(t *testing.T) {
+	contentType, data, err := MakeSquare(TypePNG, encodePNG(t, filled(60, 40, color.NRGBA{R: 200, A: 100})), 256, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contentType != TypePNG {
+		t.Errorf("an image with transparent parts became %s, want a PNG", contentType)
+	}
+	square := decoded(t, contentType, data)
+	if size := square.Bounds().Size(); size.X != 40 || size.Y != 40 {
+		t.Errorf("size = %v, want 40 by 40", size)
+	}
+	if _, _, _, alpha := square.At(20, 20).RGBA(); alpha == 0xffff {
+		t.Error("the picture lost its transparency")
+	}
+}
+
+// A photo taken upright stands upright in the picture: what the camera noted is applied, and the note is
+// gone with everything else the file carried.
+func TestASquareOfAPhotoTakenUprightStandsUpright(t *testing.T) {
+	// Stored lying on its side: the top of what the viewer sees is the right edge of what is stored.
+	stored := image.NewNRGBA(image.Rect(0, 0, 400, 200))
+	for y := range 200 {
+		for x := range 400 {
+			if x >= 300 {
+				stored.SetNRGBA(x, y, color.NRGBA{R: 255, A: 255})
+			} else {
+				stored.SetNRGBA(x, y, color.NRGBA{B: 255, A: 255})
+			}
+		}
+	}
+	contentType, data, err := MakeSquare(TypeJPEG, withOrientation(encodeJPEG(t, stored), 6), 100, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if orientation(data) != 1 {
+		t.Error("the picture still carries the note of the camera")
+	}
+	square := decoded(t, contentType, data)
+	// The middle 200 by 200 of the stored image holds only blue: the red edge is cut off either way. What
+	// tells the turn is a mark of its own.
+	if r, _, b, _ := square.At(50, 50).RGBA(); b < 0xc000 || r > 0x4000 {
+		t.Errorf("the middle is (%x, _, %x), want blue", r, b)
+	}
+}
+
+func TestASquareTurnsWithTheNoteOfTheCamera(t *testing.T) {
+	// A square image with a red top edge as stored. Orientation 6 means: turn it a quarter clockwise to
+	// see it upright, so the red edge ends up on the right.
+	stored := image.NewNRGBA(image.Rect(0, 0, 200, 200))
+	for y := range 200 {
+		for x := range 200 {
+			if y < 50 {
+				stored.SetNRGBA(x, y, color.NRGBA{R: 255, A: 255})
+			} else {
+				stored.SetNRGBA(x, y, color.NRGBA{B: 255, A: 255})
+			}
+		}
+	}
+	contentType, data, err := MakeSquare(TypeJPEG, withOrientation(encodeJPEG(t, stored), 6), 200, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	square := decoded(t, contentType, data)
+	if r, _, b, _ := square.At(190, 100).RGBA(); r < 0xc000 || b > 0x4000 {
+		t.Errorf("the right edge is (%x, _, %x), want the red that was on top", r, b)
+	}
+	if r, _, b, _ := square.At(100, 10).RGBA(); b < 0xc000 || r > 0x4000 {
+		t.Errorf("the top is (%x, _, %x), want blue", r, b)
+	}
+}
+
+// Only PNG and JPEG become pictures, and only below the bound for a side: the check reads the header, so
+// an image that claims more is never decoded.
+func TestWhatIsNoPictureOrHasTooLongASideIsRefused(t *testing.T) {
+	var animation bytes.Buffer
+	frame := image.NewPaletted(image.Rect(0, 0, 10, 10), color.Palette{color.Black, color.White})
+	if err := gif.EncodeAll(&animation, &gif.GIF{Image: []*image.Paletted{frame}, Delay: []int{0}}); err != nil {
+		t.Fatal(err)
+	}
+	valid := encodePNG(t, filled(20, 20, color.NRGBA{A: 255}))
+	cases := []struct {
+		name      string
+		mediaType string
+		data      []byte
+		want      error
+	}{
+		{"text", "text/plain; charset=utf-8", []byte("no image"), ErrNotAnImage},
+		{"a GIF", TypeGIF, animation.Bytes(), ErrNotAnImage},
+		{"a PNG that is cut off", TypePNG, valid[:len(valid)/2], ErrNotAnImage},
+		{"a PNG under the name of a JPEG", TypeJPEG, valid, ErrNotAnImage},
+		{"a PNG that is too wide", TypePNG, encodePNG(t, filled(1025, 4, color.NRGBA{A: 255})), ErrTooLarge},
+		{"a PNG that is too high", TypePNG, encodePNG(t, filled(4, 1025, color.NRGBA{A: 255})), ErrTooLarge},
+	}
+	for _, c := range cases {
+		if _, _, err := MakeSquare(c.mediaType, c.data, 256, 1024); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
+		}
+	}
+	if _, _, err := MakeSquare(TypePNG, encodePNG(t, filled(1024, 1024, color.NRGBA{A: 255})), 256, 1024); err != nil {
+		t.Errorf("an image of exactly the bound: %v", err)
+	}
+}

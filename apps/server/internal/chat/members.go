@@ -55,7 +55,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, accountID, spaceI
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.ConversationMember{
-				Member:   memberRef(row.ID, row.Name, row.Status),
+				Member:   memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID),
 				JoinedAt: row.JoinedAt,
 			})
 		}
@@ -99,7 +99,7 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
-		result.Member = memberRef(target.ID, target.Name, target.Status)
+		result.Member = memberRef(spaceID, target.ID, target.Name, target.Status, target.AvatarID)
 
 		existing := own
 		if !self {

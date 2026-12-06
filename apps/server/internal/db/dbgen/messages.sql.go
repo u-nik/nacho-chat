@@ -459,7 +459,7 @@ func (q *Queries) HasReactionEmoji(ctx context.Context, arg HasReactionEmojiPara
 }
 
 const listMemberRefs = `-- name: ListMemberRefs :many
-select m.id, m.status,
+select m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -473,9 +473,10 @@ type ListMemberRefsParams struct {
 }
 
 type ListMemberRefsRow struct {
-	ID     uuid.UUID
-	Status string
-	Name   string
+	ID       uuid.UUID
+	Status   string
+	AvatarID *uuid.UUID
+	Name     string
 }
 
 // Namen zu Mitglieds-IDs, etwa für die Verfasser einer Seite des Verlaufs.
@@ -488,7 +489,12 @@ func (q *Queries) ListMemberRefs(ctx context.Context, arg ListMemberRefsParams) 
 	var items []ListMemberRefsRow
 	for rows.Next() {
 		var i ListMemberRefsRow
-		if err := rows.Scan(&i.ID, &i.Status, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.AvatarID,
+			&i.Name,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -625,7 +631,7 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 }
 
 const listReactions = `-- name: ListReactions :many
-select r.emoji, r.created_at, m.id, m.status,
+select r.emoji, r.created_at, m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from reactions r
 join memberships m on m.space_id = r.space_id and m.id = r.member_id
@@ -651,6 +657,7 @@ type ListReactionsRow struct {
 	CreatedAt time.Time
 	ID        uuid.UUID
 	Status    string
+	AvatarID  *uuid.UUID
 	Name      string
 }
 
@@ -676,6 +683,7 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 			&i.CreatedAt,
 			&i.ID,
 			&i.Status,
+			&i.AvatarID,
 			&i.Name,
 		); err != nil {
 			return nil, err

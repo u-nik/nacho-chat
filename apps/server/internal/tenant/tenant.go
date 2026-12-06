@@ -179,7 +179,7 @@ const (
 	// Live is the normal case: the space exists and is not deleted.
 	Live Access = iota
 	// IncludingDeleted also admits owners of a space that is deleted but can still be restored. Nothing but
-	// looking at the deletion and taking it back uses this.
+	// looking at the deletion, taking it back and the icon that shows the space meanwhile uses this.
 	IncludingDeleted
 )
 

@@ -19,6 +19,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
@@ -38,6 +39,7 @@ type memberRow struct {
 	CreatedAt    time.Time
 	AccountName  string
 	AccountEmail string
+	AvatarID     *uuid.UUID
 }
 
 // memberName is the name a member goes by in the space.
@@ -50,7 +52,7 @@ func memberName(displayName, accountName string) string {
 
 // memberView shows a member to viewer. The address is for those who manage the space and for the member
 // itself, and no longer for anybody once the member has been removed.
-func memberView(viewer authz.Member, row memberRow) openapi.Member {
+func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.Member {
 	view := openapi.Member{
 		Id:          row.ID,
 		Role:        openapi.Role(row.Role),
@@ -63,6 +65,10 @@ func memberView(viewer authz.Member, row memberRow) openapi.Member {
 		email := row.AccountEmail
 		view.Email = &email
 	}
+	if row.AvatarID != nil {
+		address := urls.MemberAvatar(spaceID.String(), row.ID.String(), row.AvatarID.String())
+		view.AvatarUrl = &address
+	}
 	return view
 }
 
@@ -74,9 +80,9 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	if err != nil {
 		return openapi.Member{}, fmt.Errorf("load member: %w", err)
 	}
-	return memberView(viewer, memberRow{
+	return memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
-		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail,
+		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 	}), nil
 }
 
@@ -123,9 +129,9 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
-			list.Items = append(list.Items, memberView(scope.Member, memberRow{
+			list.Items = append(list.Items, memberView(scope.Member, spaceID, memberRow{
 				ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
-				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail,
+				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 			}))
 		}
 		if more {

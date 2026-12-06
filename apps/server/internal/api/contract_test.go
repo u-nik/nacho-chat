@@ -9,6 +9,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 )
@@ -111,6 +112,9 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"fileNameLength":            chat.MaxFileNameLength,
 		"searchQueryLength":         chat.MaxSearchQueryLength,
 		"attachmentsPerMessage":     chat.MaxAttachmentsPerMessage,
+		"pictureBytes":              pictures.MaxBytes,
+		"pictureSourceSide":         pictures.MaxSourceSide,
+		"pictureSide":               pictures.Side,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

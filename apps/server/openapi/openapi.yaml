@@ -60,6 +60,9 @@ x-limits:
   fileSize: 104857600
   fileNameLength: 255
   attachmentsPerMessage: 10
+  pictureBytes: 524288
+  pictureSourceSide: 1024
+  pictureSide: 256
   searchQueryLength: 200
 security:
   - session: []
@@ -133,6 +136,83 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/avatar:
+    get:
+      operationId: getAccountAvatar
+      tags: [account]
+      summary: Das eigene Bild
+      description: |
+        Der Avatar des Accounts, wie ihn der Server gespeichert hat: ein JPEG oder PNG, quadratisch und
+        höchstens 256 Pixel breit. `not_found`, solange der Account keinen hat.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: Das Bild
+          headers:
+            Cache-Control:
+              description: |
+                Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putAccountAvatar
+      tags: [account]
+      summary: Bild des Accounts setzen
+      description: |
+        Der Körper ist das Bild selbst, ein PNG oder JPEG: höchstens 512 KiB groß und je Seite höchstens
+        1024 Pixel (`x-limits`). Was es ist, liest der Server an seinem Inhalt ab. Er schneidet es mittig
+        quadratisch zu, verkleinert es auf höchstens 256 Pixel und speichert nur, was er selbst neu
+        geschrieben hat; was sonst in der Datei stand, etwa der Aufnahmeort eines Fotos, geht dabei
+        verloren. Ein Bild, das sich nicht lesen lässt oder zu viele Pixel hat, ist `invalid_request` mit
+        dem Feld `image` (`invalid`), ein zu großer Körper mit `too_long`. Clients verkleinern das Bild vor
+        dem Senden.
+
+        Der Avatar gilt in allen Spaces des Accounts. `etag` des Profils ändert sich nicht: Er gilt dem,
+        was `updateAccount` speichert. Andere sehen das neue Bild, sobald sie Mitglieder oder Nachrichten
+        neu laden.
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Das Profil mit dem neuen Bild
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteAccountAvatar
+      tags: [account]
+      summary: Bild des Accounts entfernen
+      description: Danach zeigen Clients wieder die Initialen. Ohne Bild ändert der Aufruf nichts.
+      x-error-codes: [unauthenticated, origin_rejected, internal]
+      responses:
+        "200":
+          description: Das Profil ohne Bild
           content:
             application/json:
               schema:
@@ -1619,6 +1699,109 @@ paths:
                 type: string
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/icon:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpaceIcon
+      tags: [spaces]
+      summary: Das Icon des Space als Bild
+      description: |
+        Für Mitglieder des Space. `not_found`, solange der Space kein Bild hat; dann gilt das Emoji in
+        `icon` oder, ohne das, die Initialen des Namens.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: Das Bild
+          headers:
+            Cache-Control:
+              description: |
+                Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putSpaceIcon
+      tags: [spaces]
+      summary: Bild als Icon des Space setzen
+      description: |
+        Wie `putAccountAvatar`, für das Icon des Space. Darf, wer den Space ändern darf (Owner und Admins).
+        Das Bild hat Vorrang vor dem Emoji in `icon`; das Emoji bleibt gespeichert. `etag` des Space
+        ändert sich nicht. Die Mitglieder erfahren es mit `space.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Der Space mit dem neuen Bild
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSpaceIcon
+      tags: [spaces]
+      summary: Bild des Space entfernen
+      description: Danach gilt wieder das Emoji in `icon`. Ohne Bild ändert der Aufruf nichts.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Der Space ohne Bild
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/{memberId}/avatar:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MemberId"
+    get:
+      operationId: getMemberAvatar
+      tags: [members]
+      summary: Das Bild eines Mitglieds
+      description: |
+        Der Avatar des Accounts hinter dem Mitglied, für die Mitglieder des Space; auch der eines
+        früheren Mitglieds, solange es seinen Account gibt. `not_found` ohne Bild.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: Das Bild
+          headers:
+            Cache-Control:
+              description: |
+                Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/commands:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -1872,6 +2055,15 @@ components:
         minLength: 43
         maxLength: 43
         pattern: "^[A-Za-z0-9_-]{43}$"
+    PictureVersion:
+      name: v
+      in: query
+      description: |
+        Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+        `iconUrl`). Sie wechselt mit jedem neuen Bild.
+      schema:
+        type: string
+        format: uuid
     Cursor:
       name: cursor
       in: query
@@ -1942,7 +2134,7 @@ components:
           description: Kennung des Builds, gleich für Server und Web-Client eines Image.
     Account:
       type: object
-      required: [id, etag, email, name, locale, notifications, createdAt]
+      required: [id, etag, email, name, avatarUrl, locale, notifications, createdAt]
       properties:
         id:
           type: string
@@ -1955,6 +2147,12 @@ components:
         name:
           type: string
           description: Leer, bis die Person ihn beim ersten Login angegeben hat.
+        avatarUrl:
+          type: string
+          nullable: true
+          description: |
+            Wo der Browser das Bild des Accounts abruft (`getAccountAvatar`), relativ zur Anwendung; leer
+            ohne Bild. Die Adresse wechselt mit jedem neuen Bild.
         locale:
           $ref: "#/components/schemas/Locale"
         notifications:
@@ -2195,7 +2393,7 @@ components:
           description: Der Slug des Space, als Bestätigung.
     Space:
       type: object
-      required: [id, etag, slug, name, icon, settings, membership, createdAt]
+      required: [id, etag, slug, name, icon, iconUrl, settings, membership, createdAt]
       properties:
         id:
           type: string
@@ -2213,6 +2411,12 @@ components:
             Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. Ein Emoji ist eine Flagge, eine
             Taste oder Bildzeichen, die der Verbinder (U+200D) zu einem Bild fügt. Ob eine Schrift die Folge als
             ein Bild zeichnet, prüft der Server nicht: Wer das Icon zeigt, gibt ihm den Platz eines Zeichens.
+        iconUrl:
+          type: string
+          nullable: true
+          description: |
+            Wo der Browser das Icon als Bild abruft (`getSpaceIcon`), relativ zur Anwendung; leer ohne
+            Bild. Ein Bild hat Vorrang vor dem Emoji in `icon`.
         settings:
           $ref: "#/components/schemas/SpaceSettings"
         membership:
@@ -2269,7 +2473,7 @@ components:
       enum: [active, deactivated, removed]
     Member:
       type: object
-      required: [id, role, status, name, displayName, joinedAt]
+      required: [id, role, status, name, displayName, avatarUrl, joinedAt]
       properties:
         id:
           type: string
@@ -2286,6 +2490,12 @@ components:
         displayName:
           type: string
           description: Der für diesen Space gewählte Anzeigename; leer, wenn der Name des Accounts gilt.
+        avatarUrl:
+          type: string
+          nullable: true
+          description: |
+            Wo der Browser das Bild des Mitglieds abruft (`getMemberAvatar`), relativ zur Anwendung; leer
+            ohne Bild.
         email:
           type: string
           nullable: true
@@ -2477,7 +2687,7 @@ components:
     MemberRef:
       type: object
       description: Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
-      required: [id, name, status]
+      required: [id, name, avatarUrl, status]
       properties:
         id:
           type: string
@@ -2485,6 +2695,10 @@ components:
         name:
           type: string
           description: Der Name, unter dem das Mitglied im Space auftritt; leer, wenn sein Account gelöscht ist.
+        avatarUrl:
+          type: string
+          nullable: true
+          description: Wie an `Member`.
         status:
           $ref: "#/components/schemas/MemberStatus"
     ConversationKind:

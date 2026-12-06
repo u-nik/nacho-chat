@@ -1,6 +1,8 @@
-// Package imaging reads uploaded images and makes preview images of them. It runs in worker only, after
-// a file is released: image decoders are an attack surface (docs/spezifikation.md 5.10). Everything here
-// works in memory and within fixed bounds for bytes and pixels.
+// Package imaging reads uploaded images and makes smaller ones of them. Image decoders are an attack
+// surface (docs/spezifikation.md 5.10): previews of files are made in worker only, after a file is
+// released. The pictures of accounts and spaces are made in api, of what a browser has scaled down before;
+// their bounds are tight enough that one of them costs little. Everything here works in memory and within
+// fixed bounds for bytes and pixels.
 package imaging
 
 import (
@@ -146,19 +148,60 @@ func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxPixels i
 	if turn >= 5 {
 		preview.Width, preview.Height = height, width
 	}
-	var encoded bytes.Buffer
-	if opaque(upright) {
-		preview.ContentType = TypeJPEG
-		err = jpeg.Encode(&encoded, upright, &jpeg.Options{Quality: jpegQuality})
-	} else {
-		preview.ContentType = TypePNG
-		err = png.Encode(&encoded, upright)
-	}
+	preview.ContentType, preview.Data, err = encode(upright)
 	if err != nil {
 		return Preview{}, err
 	}
-	preview.Data = encoded.Bytes()
 	return preview, nil
+}
+
+// encode writes an image the way the application keeps what it made itself: as a JPEG, or as a PNG if
+// the image has transparent parts.
+func encode(img *image.NRGBA) (contentType string, data []byte, err error) {
+	var encoded bytes.Buffer
+	if opaque(img) {
+		contentType = TypeJPEG
+		err = jpeg.Encode(&encoded, img, &jpeg.Options{Quality: jpegQuality})
+	} else {
+		contentType = TypePNG
+		err = png.Encode(&encoded, img)
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	return contentType, encoded.Bytes(), nil
+}
+
+// MakeSquare reads a PNG or JPEG and returns its middle as a square of at most side pixels, upright as a
+// camera noted it: the picture of an account or a space. A smaller image keeps its size. An image with a
+// side longer than maxSourceSide is refused before it is decoded: the check reads only the header.
+func MakeSquare(mediaType string, data []byte, side, maxSourceSide int) (contentType string, square []byte, err error) {
+	if mediaType != TypePNG && mediaType != TypeJPEG {
+		return "", nil, ErrNotAnImage
+	}
+	config, err := decodeConfig(mediaType, data)
+	if err != nil || config.Width <= 0 || config.Height <= 0 {
+		return "", nil, ErrNotAnImage
+	}
+	if config.Width > maxSourceSide || config.Height > maxSourceSide {
+		return "", nil, ErrTooLarge
+	}
+	source, err := decode(mediaType, data)
+	if err != nil {
+		return "", nil, ErrNotAnImage
+	}
+	turn := 1
+	if mediaType == TypeJPEG {
+		turn = orientation(data)
+	}
+	bounds := source.Bounds()
+	edge := min(bounds.Dx(), bounds.Dy())
+	left, top := bounds.Min.X+(bounds.Dx()-edge)/2, bounds.Min.Y+(bounds.Dy()-edge)/2
+	size := min(edge, side)
+	scaled := image.NewNRGBA(image.Rect(0, 0, size, size))
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), source, image.Rect(left, top, left+edge, top+edge), draw.Src, nil)
+	// The middle of an image stays its middle however it is turned.
+	return encode(turned(scaled, turn))
 }
 
 // turned returns the image the way a viewer is meant to see it, given the orientation a camera noted

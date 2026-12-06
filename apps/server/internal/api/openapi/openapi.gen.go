@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -532,6 +533,9 @@ func (e TypingSignalType) Valid() bool {
 
 // Account defines model for Account.
 type Account struct {
+	// AvatarUrl Wo der Browser das Bild des Accounts abruft (`getAccountAvatar`), relativ zur Anwendung; leer
+	// ohne Bild. Die Adresse wechselt mit jedem neuen Bild.
+	AvatarUrl *string   `json:"avatarUrl"`
 	CreatedAt time.Time `json:"createdAt"`
 
 	// Email Kopie der bei Keycloak bestätigten E-Mail-Adresse.
@@ -1003,6 +1007,10 @@ type Locale string
 
 // Member defines model for Member.
 type Member struct {
+	// AvatarUrl Wo der Browser das Bild des Mitglieds abruft (`getMemberAvatar`), relativ zur Anwendung; leer
+	// ohne Bild.
+	AvatarUrl *string `json:"avatarUrl"`
+
 	// DisplayName Der für diesen Space gewählte Anzeigename; leer, wenn der Name des Accounts gilt.
 	DisplayName string `json:"displayName"`
 
@@ -1044,7 +1052,9 @@ type MemberReaction struct {
 
 // MemberRef Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
 type MemberRef struct {
-	Id openapi_types.UUID `json:"id"`
+	// AvatarUrl Wie an `Member`.
+	AvatarUrl *string            `json:"avatarUrl"`
+	Id        openapi_types.UUID `json:"id"`
 
 	// Name Der Name, unter dem das Mitglied im Space auftritt; leer, wenn sein Account gelöscht ist.
 	Name   string       `json:"name"`
@@ -1423,8 +1433,12 @@ type Space struct {
 	// Icon Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. Ein Emoji ist eine Flagge, eine
 	// Taste oder Bildzeichen, die der Verbinder (U+200D) zu einem Bild fügt. Ob eine Schrift die Folge als
 	// ein Bild zeichnet, prüft der Server nicht: Wer das Icon zeigt, gibt ihm den Platz eines Zeichens.
-	Icon string             `json:"icon"`
-	Id   openapi_types.UUID `json:"id"`
+	Icon string `json:"icon"`
+
+	// IconUrl Wo der Browser das Icon als Bild abruft (`getSpaceIcon`), relativ zur Anwendung; leer ohne
+	// Bild. Ein Bild hat Vorrang vor dem Emoji in `icon`.
+	IconUrl *string            `json:"iconUrl"`
+	Id      openapi_types.UUID `json:"id"`
 
 	// Membership Die eigene Mitgliedschaft im Space.
 	Membership SpaceMembership `json:"membership"`
@@ -1683,6 +1697,9 @@ type MemberId = openapi_types.UUID
 // MessageId defines model for MessageId.
 type MessageId = openapi_types.UUID
 
+// PictureVersion defines model for PictureVersion.
+type PictureVersion = openapi_types.UUID
+
 // SpaceId defines model for SpaceId.
 type SpaceId = openapi_types.UUID
 
@@ -1697,6 +1714,13 @@ type UpdateAccountParams struct {
 	// IfMatch Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
 	// `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAccountAvatarParams defines parameters for GetAccountAvatar.
+type GetAccountAvatarParams struct {
+	// V Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+	// `iconUrl`). Sie wechselt mit jedem neuen Bild.
+	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
 // ListAccountInvitationsParams defines parameters for ListAccountInvitations.
@@ -1814,6 +1838,13 @@ type GetFileContentParams struct {
 	Variant *FileVariant `form:"variant,omitempty" json:"variant,omitempty"`
 }
 
+// GetSpaceIconParams defines parameters for GetSpaceIcon.
+type GetSpaceIconParams struct {
+	// V Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+	// `iconUrl`). Sie wechselt mit jedem neuen Bild.
+	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
+}
+
 // ListInvitationsParams defines parameters for ListInvitations.
 type ListInvitationsParams struct {
 	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
@@ -1833,6 +1864,13 @@ type ListMembersParams struct {
 
 	// Query Teil des Namens.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
+}
+
+// GetMemberAvatarParams defines parameters for GetMemberAvatar.
+type GetMemberAvatarParams struct {
+	// V Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+	// `iconUrl`). Sie wechselt mit jedem neuen Bild.
+	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
 // SearchMessagesParams defines parameters for SearchMessages.
@@ -1933,6 +1971,15 @@ type ServerInterface interface {
 	// UpdateAccount Profil ändern
 	// (PATCH /api/v1/account)
 	UpdateAccount(w http.ResponseWriter, r *http.Request, params UpdateAccountParams)
+	// DeleteAccountAvatar Bild des Accounts entfernen
+	// (DELETE /api/v1/account/avatar)
+	DeleteAccountAvatar(w http.ResponseWriter, r *http.Request)
+	// GetAccountAvatar Das eigene Bild
+	// (GET /api/v1/account/avatar)
+	GetAccountAvatar(w http.ResponseWriter, r *http.Request, params GetAccountAvatarParams)
+	// PutAccountAvatar Bild des Accounts setzen
+	// (PUT /api/v1/account/avatar)
+	PutAccountAvatar(w http.ResponseWriter, r *http.Request)
 	// ListAccountInvitations Offene Einladungen an die eigene E-Mail-Adresse
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(w http.ResponseWriter, r *http.Request, params ListAccountInvitationsParams)
@@ -2086,6 +2133,15 @@ type ServerInterface interface {
 	// GetFileContent Inhalt einer Datei oder ihr Vorschaubild
 	// (GET /api/v1/spaces/{spaceId}/files/{fileId}/content)
 	GetFileContent(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId, params GetFileContentParams)
+	// DeleteSpaceIcon Bild des Space entfernen
+	// (DELETE /api/v1/spaces/{spaceId}/icon)
+	DeleteSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// GetSpaceIcon Das Icon des Space als Bild
+	// (GET /api/v1/spaces/{spaceId}/icon)
+	GetSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params GetSpaceIconParams)
+	// PutSpaceIcon Bild als Icon des Space setzen
+	// (PUT /api/v1/spaces/{spaceId}/icon)
+	PutSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// ListInvitations Offene Einladungen eines Space
 	// (GET /api/v1/spaces/{spaceId}/invitations)
 	ListInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListInvitationsParams)
@@ -2113,6 +2169,9 @@ type ServerInterface interface {
 	// UpdateMember Rolle, Status, Anzeigename oder Abwesenheit ändern
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
+	// GetMemberAvatar Das Bild eines Mitglieds
+	// (GET /api/v1/spaces/{spaceId}/members/{memberId}/avatar)
+	GetMemberAvatar(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params GetMemberAvatarParams)
 	// SearchMessages Nachrichten des Space durchsuchen
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params SearchMessagesParams)
@@ -2182,6 +2241,67 @@ func (siw *ServerInterfaceWrapper) UpdateAccount(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAccount(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAccountAvatar operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAccountAvatar(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAccountAvatar(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAccountAvatar operation middleware
+func (siw *ServerInterfaceWrapper) GetAccountAvatar(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAccountAvatarParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccountAvatar(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutAccountAvatar operation middleware
+func (siw *ServerInterfaceWrapper) PutAccountAvatar(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutAccountAvatar(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4185,6 +4305,100 @@ func (siw *ServerInterfaceWrapper) GetFileContent(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteSpaceIcon operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSpaceIcon(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSpaceIcon(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSpaceIcon operation middleware
+func (siw *ServerInterfaceWrapper) GetSpaceIcon(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSpaceIconParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSpaceIcon(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutSpaceIcon operation middleware
+func (siw *ServerInterfaceWrapper) PutSpaceIcon(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutSpaceIcon(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListInvitations operation middleware
 func (siw *ServerInterfaceWrapper) ListInvitations(w http.ResponseWriter, r *http.Request) {
 
@@ -4535,6 +4749,57 @@ func (siw *ServerInterfaceWrapper) UpdateMember(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMember(w, r, spaceId, memberId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMemberAvatar operation middleware
+func (siw *ServerInterfaceWrapper) GetMemberAvatar(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMemberAvatarParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMemberAvatar(w, r, spaceId, memberId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4904,6 +5169,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/version", wrapper.GetVersion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account", wrapper.GetAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.DeleteAccountAvatar)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.GetAccountAvatar)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.PutAccountAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/invitations", wrapper.ListAccountInvitations)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/invitations/{invitationId}/acceptance", wrapper.AcceptAccountInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/unread", wrapper.GetUnread)
@@ -4962,6 +5230,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.GetFile)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}/completion", wrapper.PutFileCompletion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}/content", wrapper.GetFileContent)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/icon", wrapper.DeleteSpaceIcon)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/icon", wrapper.GetSpaceIcon)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/icon", wrapper.PutSpaceIcon)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.GetMemberAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/commands", wrapper.RunCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/messages", wrapper.SearchMessages)
@@ -5079,6 +5351,141 @@ type UpdateAccountdefaultJSONResponse struct {
 }
 
 func (response UpdateAccountdefaultJSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccountAvatarRequestObject struct {
+}
+
+type DeleteAccountAvatarResponseObject interface {
+	VisitDeleteAccountAvatarResponse(w http.ResponseWriter) error
+}
+
+type DeleteAccountAvatar200JSONResponse Account
+
+func (response DeleteAccountAvatar200JSONResponse) VisitDeleteAccountAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccountAvatardefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteAccountAvatardefaultJSONResponse) VisitDeleteAccountAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountAvatarRequestObject struct {
+	Params GetAccountAvatarParams
+}
+
+type GetAccountAvatarResponseObject interface {
+	VisitGetAccountAvatarResponse(w http.ResponseWriter) error
+}
+
+type GetAccountAvatar200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetAccountAvatar200ImageResponse struct {
+	Body          io.Reader
+	Headers       GetAccountAvatar200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetAccountAvatar200ImageResponse) VisitGetAccountAvatarResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetAccountAvatardefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetAccountAvatardefaultJSONResponse) VisitGetAccountAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAccountAvatarRequestObject struct {
+	Body io.Reader
+}
+
+type PutAccountAvatarResponseObject interface {
+	VisitPutAccountAvatarResponse(w http.ResponseWriter) error
+}
+
+type PutAccountAvatar200JSONResponse Account
+
+func (response PutAccountAvatar200JSONResponse) VisitPutAccountAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAccountAvatardefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutAccountAvatardefaultJSONResponse) VisitPutAccountAvatarResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -7417,6 +7824,144 @@ func (response GetFileContentdefaultJSONResponse) VisitGetFileContentResponse(w 
 	return err
 }
 
+type DeleteSpaceIconRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type DeleteSpaceIconResponseObject interface {
+	VisitDeleteSpaceIconResponse(w http.ResponseWriter) error
+}
+
+type DeleteSpaceIcon200JSONResponse Space
+
+func (response DeleteSpaceIcon200JSONResponse) VisitDeleteSpaceIconResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSpaceIcondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteSpaceIcondefaultJSONResponse) VisitDeleteSpaceIconResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSpaceIconRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  GetSpaceIconParams
+}
+
+type GetSpaceIconResponseObject interface {
+	VisitGetSpaceIconResponse(w http.ResponseWriter) error
+}
+
+type GetSpaceIcon200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetSpaceIcon200ImageResponse struct {
+	Body          io.Reader
+	Headers       GetSpaceIcon200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetSpaceIcon200ImageResponse) VisitGetSpaceIconResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetSpaceIcondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSpaceIcondefaultJSONResponse) VisitGetSpaceIconResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSpaceIconRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    io.Reader
+}
+
+type PutSpaceIconResponseObject interface {
+	VisitPutSpaceIconResponse(w http.ResponseWriter) error
+}
+
+type PutSpaceIcon200JSONResponse Space
+
+func (response PutSpaceIcon200JSONResponse) VisitPutSpaceIconResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSpaceIcondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutSpaceIcondefaultJSONResponse) VisitPutSpaceIconResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListInvitationsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListInvitationsParams
@@ -7780,6 +8325,66 @@ func (response UpdateMemberdefaultJSONResponse) VisitUpdateMemberResponse(w http
 	return err
 }
 
+type GetMemberAvatarRequestObject struct {
+	SpaceId  SpaceId  `json:"spaceId"`
+	MemberId MemberId `json:"memberId"`
+	Params   GetMemberAvatarParams
+}
+
+type GetMemberAvatarResponseObject interface {
+	VisitGetMemberAvatarResponse(w http.ResponseWriter) error
+}
+
+type GetMemberAvatar200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetMemberAvatar200ImageResponse struct {
+	Body          io.Reader
+	Headers       GetMemberAvatar200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetMemberAvatar200ImageResponse) VisitGetMemberAvatarResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetMemberAvatardefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetMemberAvatardefaultJSONResponse) VisitGetMemberAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SearchMessagesRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  SearchMessagesParams
@@ -7946,6 +8551,15 @@ type StrictServerInterface interface {
 	// UpdateAccount Profil ändern
 	// (PATCH /api/v1/account)
 	UpdateAccount(ctx context.Context, request UpdateAccountRequestObject) (UpdateAccountResponseObject, error)
+	// DeleteAccountAvatar Bild des Accounts entfernen
+	// (DELETE /api/v1/account/avatar)
+	DeleteAccountAvatar(ctx context.Context, request DeleteAccountAvatarRequestObject) (DeleteAccountAvatarResponseObject, error)
+	// GetAccountAvatar Das eigene Bild
+	// (GET /api/v1/account/avatar)
+	GetAccountAvatar(ctx context.Context, request GetAccountAvatarRequestObject) (GetAccountAvatarResponseObject, error)
+	// PutAccountAvatar Bild des Accounts setzen
+	// (PUT /api/v1/account/avatar)
+	PutAccountAvatar(ctx context.Context, request PutAccountAvatarRequestObject) (PutAccountAvatarResponseObject, error)
 	// ListAccountInvitations Offene Einladungen an die eigene E-Mail-Adresse
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(ctx context.Context, request ListAccountInvitationsRequestObject) (ListAccountInvitationsResponseObject, error)
@@ -8099,6 +8713,15 @@ type StrictServerInterface interface {
 	// GetFileContent Inhalt einer Datei oder ihr Vorschaubild
 	// (GET /api/v1/spaces/{spaceId}/files/{fileId}/content)
 	GetFileContent(ctx context.Context, request GetFileContentRequestObject) (GetFileContentResponseObject, error)
+	// DeleteSpaceIcon Bild des Space entfernen
+	// (DELETE /api/v1/spaces/{spaceId}/icon)
+	DeleteSpaceIcon(ctx context.Context, request DeleteSpaceIconRequestObject) (DeleteSpaceIconResponseObject, error)
+	// GetSpaceIcon Das Icon des Space als Bild
+	// (GET /api/v1/spaces/{spaceId}/icon)
+	GetSpaceIcon(ctx context.Context, request GetSpaceIconRequestObject) (GetSpaceIconResponseObject, error)
+	// PutSpaceIcon Bild als Icon des Space setzen
+	// (PUT /api/v1/spaces/{spaceId}/icon)
+	PutSpaceIcon(ctx context.Context, request PutSpaceIconRequestObject) (PutSpaceIconResponseObject, error)
 	// ListInvitations Offene Einladungen eines Space
 	// (GET /api/v1/spaces/{spaceId}/invitations)
 	ListInvitations(ctx context.Context, request ListInvitationsRequestObject) (ListInvitationsResponseObject, error)
@@ -8126,6 +8749,9 @@ type StrictServerInterface interface {
 	// UpdateMember Rolle, Status, Anzeigename oder Abwesenheit ändern
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(ctx context.Context, request UpdateMemberRequestObject) (UpdateMemberResponseObject, error)
+	// GetMemberAvatar Das Bild eines Mitglieds
+	// (GET /api/v1/spaces/{spaceId}/members/{memberId}/avatar)
+	GetMemberAvatar(ctx context.Context, request GetMemberAvatarRequestObject) (GetMemberAvatarResponseObject, error)
 	// SearchMessages Nachrichten des Space durchsuchen
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(ctx context.Context, request SearchMessagesRequestObject) (SearchMessagesResponseObject, error)
@@ -8232,6 +8858,82 @@ func (sh *strictHandler) UpdateAccount(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateAccountResponseObject); ok {
 		if err := validResponse.VisitUpdateAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAccountAvatar operation middleware
+func (sh *strictHandler) DeleteAccountAvatar(w http.ResponseWriter, r *http.Request) {
+	var request DeleteAccountAvatarRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteAccountAvatar(ctx, request.(DeleteAccountAvatarRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAccountAvatar")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAccountAvatarResponseObject); ok {
+		if err := validResponse.VisitDeleteAccountAvatarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAccountAvatar operation middleware
+func (sh *strictHandler) GetAccountAvatar(w http.ResponseWriter, r *http.Request, params GetAccountAvatarParams) {
+	var request GetAccountAvatarRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAccountAvatar(ctx, request.(GetAccountAvatarRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccountAvatar")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccountAvatarResponseObject); ok {
+		if err := validResponse.VisitGetAccountAvatarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutAccountAvatar operation middleware
+func (sh *strictHandler) PutAccountAvatar(w http.ResponseWriter, r *http.Request) {
+	var request PutAccountAvatarRequestObject
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutAccountAvatar(ctx, request.(PutAccountAvatarRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutAccountAvatar")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutAccountAvatarResponseObject); ok {
+		if err := validResponse.VisitPutAccountAvatarResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -9711,6 +10413,87 @@ func (sh *strictHandler) GetFileContent(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// DeleteSpaceIcon operation middleware
+func (sh *strictHandler) DeleteSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request DeleteSpaceIconRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSpaceIcon(ctx, request.(DeleteSpaceIconRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSpaceIcon")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSpaceIconResponseObject); ok {
+		if err := validResponse.VisitDeleteSpaceIconResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSpaceIcon operation middleware
+func (sh *strictHandler) GetSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params GetSpaceIconParams) {
+	var request GetSpaceIconRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSpaceIcon(ctx, request.(GetSpaceIconRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSpaceIcon")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSpaceIconResponseObject); ok {
+		if err := validResponse.VisitGetSpaceIconResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutSpaceIcon operation middleware
+func (sh *strictHandler) PutSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request PutSpaceIconRequestObject
+
+	request.SpaceId = spaceId
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutSpaceIcon(ctx, request.(PutSpaceIconRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutSpaceIcon")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutSpaceIconResponseObject); ok {
+		if err := validResponse.VisitPutSpaceIconResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListInvitations operation middleware
 func (sh *strictHandler) ListInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListInvitationsParams) {
 	var request ListInvitationsRequestObject
@@ -9960,6 +10743,34 @@ func (sh *strictHandler) UpdateMember(w http.ResponseWriter, r *http.Request, sp
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMemberResponseObject); ok {
 		if err := validResponse.VisitUpdateMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMemberAvatar operation middleware
+func (sh *strictHandler) GetMemberAvatar(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params GetMemberAvatarParams) {
+	var request GetMemberAvatarRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMemberAvatar(ctx, request.(GetMemberAvatarRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMemberAvatar")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMemberAvatarResponseObject); ok {
+		if err := validResponse.VisitGetMemberAvatarResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
