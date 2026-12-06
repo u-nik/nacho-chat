@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { ERROR_TOAST_MS } from "@/constants/app";
 import { describeError } from "@/lib/api/errors";
 import type { components } from "@/lib/api/schema";
-import { markBlocked, pendingAttachment } from "@/lib/attachment-store";
+import { markBlocked, pendingAttachment, pendingReadyFiles } from "@/lib/attachment-store";
 import { accountQueries } from "@/lib/queries/account";
 import { fileQueries } from "@/lib/queries/files";
 import { messagesFor } from "@/messages";
@@ -35,4 +35,16 @@ export async function tellBlocked(queryClient: QueryClient, event: FileBlockedEv
     duration: ERROR_TOAST_MS,
     testId: "toast-file-blocked",
   });
+}
+
+// Nach einem Abriss der Verbindung: Ein `file.blocked`, das in die Lücke fiel, kommt nicht mehr. Jede Datei, die noch bereit am Eingabefeld hängt, fragt deshalb ihren Stand nach. Scheitert die Frage, bleibt die Datei, wie sie ist: Ist sie doch blockiert, lehnt der Server die Nachricht mit ihr ab, und das Eingabefeld zeigt den Fehler.
+export async function recheckBlocked(queryClient: QueryClient): Promise<void> {
+  await Promise.allSettled(
+    pendingReadyFiles().map(async ({ spaceId, fileId }) => {
+      const file = await queryClient.fetchQuery({ ...fileQueries.detail(spaceId, fileId), staleTime: 0 });
+      if (file.status === "blocked") {
+        await tellBlocked(queryClient, { type: "file.blocked", spaceId, fileId });
+      }
+    }),
+  );
 }

@@ -7,6 +7,7 @@ import {
   type PlacedAttachments,
   placesWithBlocked,
   placesWithout,
+  readyFiles,
 } from "@/lib/attachments";
 
 interface AttachmentStore {
@@ -63,6 +64,11 @@ export function markBlocked(fileId: string): void {
   if (next !== places) {
     useAttachmentStore.setState({ places: { ...next } });
   }
+}
+
+// Die hochgeladenen Dateien an den Eingabefeldern, die noch als bereit gelten.
+export function pendingReadyFiles(): { spaceId: string; fileId: string }[] {
+  return readyFiles(useAttachmentStore.getState().places);
 }
 
 // Verwirft die Dateien einer Konversation und ihrer Threads und bricht ihre Uploads ab: Ein Eingabefeld, an dem sie hingen, gibt es dort nicht mehr.

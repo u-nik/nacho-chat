@@ -170,6 +170,15 @@ export function placesWithBlocked(
   return next;
 }
 
+// Die hochgeladenen Dateien an den Eingabefeldern, die noch als bereit gelten: Fiel ein `file.blocked` in einen Abriss der Verbindung, wüsste sonst niemand, dass eine davon blockiert ist.
+export function readyFiles(places: Readonly<Record<string, PlacedAttachments>>): { spaceId: string; fileId: string }[] {
+  return Object.values(places).flatMap(({ spaceId, items }) =>
+    items.flatMap((entry) =>
+      entry.status === "ready" && entry.fileId !== null ? [{ spaceId, fileId: entry.fileId }] : [],
+    ),
+  );
+}
+
 // Ob eine Nachricht mit diesen Dateien hinausgehen kann: Jede ist hochgeladen. Eine gescheiterte hält auf, bis die Person sie wiederholt oder entfernt, damit keine Nachricht ohne die Datei hinausgeht, die sie tragen sollte; eine blockierte, bis sie entfernt ist, damit niemand sonst sie zu sehen bekommt.
 export function allReady(list: readonly PendingAttachment[]): boolean {
   return list.every((entry) => entry.status === "ready");

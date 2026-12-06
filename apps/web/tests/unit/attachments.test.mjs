@@ -8,6 +8,7 @@ import {
   outgoingAttachments,
   placesWithBlocked,
   placesWithout,
+  readyFiles,
   sortOffer,
   started,
   takesAttachments,
@@ -173,6 +174,26 @@ test("eine blockierte Datei geht nicht mit hinaus und hält die Nachricht auf, b
   assert.equal(blocked[other[0]], places[other[0]]);
   assert.equal(placesWithBlocked(places, "anders"), places);
   assert.equal(allReady(withoutAttachment(items, "l2")), true);
+});
+
+test("nach einem Abriss fragen nur die hochgeladenen Dateien nach, die noch als bereit gelten", () => {
+  const place = attachmentPlace("s1", "c1", null);
+  let list = [started("l1", file("a.txt")), started("l2", file("virus.com")), started("l3", file("läuft.txt"))];
+  list = withReady(withFileId(list, "l1", "f1"), "l1");
+  list = withReady(withFileId(list, "l2", "f2"), "l2");
+  list = withFileId(list, "l3", "f3");
+  const other = attachmentPlace("s2", "c2", "r1");
+  const places = placesWithBlocked(
+    {
+      [place.key]: { ...place, items: list },
+      [other.key]: { ...other, items: withReady(withFileId([started("l4", file("b.txt"))], "l4", "f4"), "l4") },
+    },
+    "f2",
+  );
+  assert.deepEqual(readyFiles(places), [
+    { spaceId: "s1", fileId: "f1" },
+    { spaceId: "s2", fileId: "f4" },
+  ]);
 });
 
 test("kommt die Sperre vor der Antwort auf die Bestätigung, bleibt die Datei blockiert", () => {
