@@ -512,6 +512,82 @@ test("mit der Abmeldung vergisst der Browser, was er zum Account wusste", async 
   expect(await unsubscribedBy(page)).toBe(1);
 });
 
+test("eine Leiste lädt zum Erlauben ein, solange der Browser nicht gefragt wurde; ausgeblendet bleibt sie in ihm weg", async ({
+  page,
+}) => {
+  await fakeBrowser(page, { access: "default" });
+  await signUp(page, newPerson());
+  const prompt = page.getByTestId("notification-prompt");
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toHaveAccessibleName("Benachrichtigungen erlauben");
+
+  // Mit der Leiste verschwindet die Schaltfläche, die den Fokus hatte: Er geht weiter, wie mit Tab.
+  await page.getByTestId("notification-prompt-dismiss").click();
+  await expect(prompt).toHaveCount(0);
+  await expect(page.getByTestId("app-shell").locator(":focus")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(prompt).toHaveCount(0);
+
+  // Erlauben lässt es sich weiter im Profil.
+  await openProfile(page);
+  await expect(page.getByTestId("device-notifications")).toHaveAttribute("data-access", "default");
+  await expect(page.getByTestId("notification-allow")).toBeVisible();
+});
+
+test("auf „Erlauben“ in der Leiste fragt der Browser; mit der Antwort verschwindet sie, und Web Push meldet sich an", async ({
+  page,
+}) => {
+  const endpoint = await fakeBrowser(page, { access: "default" });
+  await signUp(page, newPerson());
+  const signedUp = page.waitForRequest(
+    (request) => request.method() === "PUT" && new URL(request.url()).pathname === SUBSCRIPTION_PATH,
+  );
+  await page.getByTestId("notification-prompt-allow").click();
+  await expect(page.getByTestId("toast-notifications-allowed")).toBeVisible();
+  await expect(page.getByTestId("notification-prompt")).toHaveCount(0);
+  await expect(page.getByTestId("app-shell").locator(":focus")).toHaveCount(1);
+  expect((await signedUp).postDataJSON()).toEqual({ endpoint });
+  await openProfile(page);
+  await expect(page.getByTestId("device-notifications")).toHaveAttribute("data-access", "granted");
+});
+
+test("verbietet die Person es im Browser, sagt ein Hinweis, wo sie es ändert; schließt sie die Frage, bleibt die Leiste", async ({
+  page,
+}) => {
+  await fakeBrowser(page, { access: "default", answer: "default" });
+  await signUp(page, newPerson());
+  const prompt = page.getByTestId("notification-prompt");
+  await page.getByTestId("notification-prompt-allow").click();
+  await expect(page.getByTestId("notification-prompt-allow")).toBeEnabled();
+  await expect(prompt).toBeVisible();
+
+  await page.evaluate(() => {
+    Notification.requestPermission = async () => {
+      Object.defineProperty(Notification, "permission", { configurable: true, get: () => "denied" });
+      return "denied";
+    };
+  });
+  await page.getByTestId("notification-prompt-allow").click();
+  await expect(page.getByTestId("toast-notifications-blocked")).toContainText("blockiert");
+  await expect(prompt).toHaveCount(0);
+});
+
+test("wer im Profil weder im Browser noch per Web Push benachrichtigt werden will, sieht die Leiste nicht", async ({
+  page,
+}) => {
+  await fakeBrowser(page, { access: "default" });
+  await signUp(page, newPerson());
+  await expect(page.getByTestId("notification-prompt")).toBeVisible();
+  await openProfile(page);
+  await page.getByTestId("profile-notify-browser").click();
+  await expect(page.getByTestId("notification-prompt")).toBeVisible();
+  await page.getByTestId("profile-notify-push").click();
+  await page.getByTestId("profile-save").click();
+  await expect(page.getByTestId("toast-profile-saved")).toBeVisible();
+  await expect(page.getByTestId("notification-prompt")).toHaveCount(0);
+});
+
 test("mit Erlaubnis und Schalter meldet sich der Browser für Web Push an und ohne wieder ab", async ({ page }) => {
   const person = newPerson();
   const endpoint = await fakeBrowser(page, { access: "default" });

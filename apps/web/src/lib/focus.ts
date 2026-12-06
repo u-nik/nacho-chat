@@ -55,3 +55,16 @@ export function fallbackStep(
   }
   return { focus: !shown && focusLost, expecting: busy };
 }
+
+// Was Tab nach einem Element erreicht, das verschwunden ist: das erste bedienbare Element in `container`. Was verborgen ist, nimmt den Fokus nicht an; dann geht es zum nächsten.
+const TABBABLE =
+  "a[href], button:not(:disabled), input:not(:disabled):not([type='hidden']), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1']), [contenteditable='true']";
+
+export function focusFirstIn(container: HTMLElement | null): void {
+  for (const candidate of container?.querySelectorAll<HTMLElement>(TABBABLE) ?? []) {
+    candidate.focus();
+    if (document.activeElement === candidate) {
+      return;
+    }
+  }
+}

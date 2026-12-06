@@ -1025,6 +1025,14 @@ export const de = {
       } satisfies Record<PushState, string>,
       retry: "Erneut versuchen",
     },
+    // Die Leiste über dem Inhalt, solange dieser Browser noch nicht gefragt wurde.
+    prompt: {
+      label: "Benachrichtigungen erlauben",
+      text: "Erlaube Benachrichtigungen, damit Nacho dir Direktnachrichten, Erwähnungen und Antworten meldet, während du woanders bist. Im Profil geht das auch später.",
+      allow: "Erlauben",
+      dismiss: "Ausblenden",
+      allowed: "Benachrichtigungen sind erlaubt",
+    },
   },
   profile: {
     title: "Profil",

@@ -40,7 +40,8 @@ export type AccountKey =
   | `last-conversation:${string}`
   | `draft:${string}`
   | `panels:${string}`
-  | "hotkeys";
+  | "hotkeys"
+  | "notification-prompt";
 
 function localStore(): Storage | null {
   try {

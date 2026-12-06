@@ -994,6 +994,13 @@ export const en: Messages = {
       },
       retry: "Try again",
     },
+    prompt: {
+      label: "Allow notifications",
+      text: "Allow notifications so that Nacho tells you about direct messages, mentions and replies while you are elsewhere. You can also do this later in your profile.",
+      allow: "Allow",
+      dismiss: "Hide",
+      allowed: "Notifications are allowed",
+    },
   },
   profile: {
     title: "Profile",
