@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { api } from "@/lib/api/client";
+import { api, streamedRequest } from "@/lib/api/client";
 import { clientError } from "@/lib/api/errors";
 import { attachmentName, saveFile } from "@/lib/download";
 
@@ -14,10 +14,11 @@ interface ExportFile {
 async function loadExport(target: ExportTarget): Promise<ExportFile> {
   const { data, response } =
     target.kind === "account"
-      ? await api.GET("/api/v1/account/export", { parseAs: "blob" })
+      ? await api.GET("/api/v1/account/export", { parseAs: "blob", fetch: streamedRequest })
       : await api.GET("/api/v1/spaces/{spaceId}/export", {
           params: { path: { spaceId: target.spaceId } },
           parseAs: "blob",
+          fetch: streamedRequest,
         });
   if (data === undefined) {
     throw clientError("unknown", "Antwort ohne Körper");

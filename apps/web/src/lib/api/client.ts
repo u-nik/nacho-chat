@@ -8,18 +8,28 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const CSRF_HEADER = "X-Nacho-Csrf";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-async function request(input: Request): Promise<Response> {
+// Die Frist gilt für die ganze Antwort, auch für ihren Körper: Bleibt er stehen, bricht der Aufruf ab.
+function request(input: Request): Promise<Response> {
+  return send(input, false);
+}
+
+// Für einen Körper, der nach und nach kommt (die Exporte): Die Frist gilt bis zu den Headern, danach liest der Client, solange er kommt. Als `fetch` eines einzelnen Aufrufs.
+export function streamedRequest(input: Request): Promise<Response> {
+  return send(input, true);
+}
+
+async function send(input: Request, streamed: boolean): Promise<Response> {
   const headers = new Headers(input.headers);
   if (!SAFE_METHODS.has(input.method)) {
     headers.set(CSRF_HEADER, "1");
   }
-  // Die Frist gilt bis zur Antwort des Servers. Einen Körper, der nach und nach kommt (ein Export), liest der Client, solange er kommt.
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch(new Request(input, { headers, signal: AbortSignal.any([input.signal, timeout.signal]) }));
   } catch (error) {
+    clearTimeout(timer);
     if (input.signal.aborted) {
       // Der Aufrufer hat abgebrochen (React Query bei verlassener Ansicht); das ist kein Fehler der API.
       throw error;
@@ -28,11 +38,13 @@ async function request(input: Request): Promise<Response> {
       throw clientError("timeout", "Zeitüberschreitung");
     }
     throw clientError("network", error instanceof Error ? error.message : "Netzwerkfehler");
-  } finally {
-    clearTimeout(timer);
   }
   if (!response.ok) {
+    // Auch der Körper eines Fehlers kommt in der Frist.
     throw await toApiError(response);
+  }
+  if (streamed) {
+    clearTimeout(timer);
   }
   return response;
 }
