@@ -37,8 +37,8 @@ import {
   ownMemberId,
   removeFromChannel,
   saveChannelSettings,
-  setMemberStatus,
   sendMessage,
+  setMemberStatus,
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -1246,6 +1246,69 @@ test("wer inzwischen nicht mehr aktiv ist, fällt aus der Auswahl; die anderen b
   await expect(page.getByTestId("toast-channel-members-added")).toBeVisible();
   await expect(channelMemberRow(page, ben)).toBeVisible();
   await expect(channelMemberRow(page, carla)).toHaveCount(0);
+});
+
+test("die Auswahl zum Hinzufügen blättert mit denselben Filtern weiter und zeigt einen Fehler an Ort und Stelle", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { ben, space } = await spaceWithTwo(page, newSession);
+  const carla = newPerson();
+  const carlasPage = await newSession();
+  await signUp(carlasPage, carla);
+  await addMember(page, carlasPage, space);
+  const channel = await createChannel(page, space, `blaettern-${unique()}`, { private: true });
+  await openConversation(page, channel.name);
+  await openChannelMembers(page);
+
+  // Der Server gibt die Auswahl in Seiten von 50; der Test lässt ihn in Seiten von 1 antworten und hält fest, wonach gefragt wurde.
+  let failing = false;
+  const asked: URLSearchParams[] = [];
+  await page.route(
+    (url) => SPACE_MEMBERS_PATH.test(url.pathname) && url.searchParams.has("outside"),
+    async (route) => {
+      const url = new URL(route.request().url());
+      asked.push(new URLSearchParams(url.searchParams));
+      if (failing) {
+        await route.fulfill(apiError(500, "internal"));
+        return;
+      }
+      url.searchParams.set("limit", "1");
+      await route.continue({ url: url.toString() });
+    },
+  );
+  guard.allowStatus(500, SPACE_MEMBERS_PATH);
+
+  await page.getByTestId("channel-members-add").click();
+  const picker = page.getByTestId("member-picker");
+  const options = page.getByTestId("member-option");
+  await expect(picker).toHaveAttribute("data-settled", "true");
+  await expect(options).toHaveCount(1);
+
+  // Scheitert die nächste Seite, steht der Fehler unter der Liste, und die erste Seite bleibt.
+  failing = true;
+  await page.getByTestId("member-picker-more").click();
+  const failure = picker.getByTestId("error-panel");
+  await expect(failure).toHaveAttribute("data-code", "internal", { timeout: 20_000 });
+  await expect(failure).toContainText("e2e-internal");
+  await expect(options).toHaveCount(1);
+  await expect(page.getByTestId("member-picker-more")).toHaveCount(0);
+  failing = false;
+  await failure.getByRole("button").click();
+  await expect(options).toHaveCount(2);
+  await expect(failure).toHaveCount(0);
+  await expect(memberOption(page, ben)).toBeVisible();
+  await expect(memberOption(page, carla)).toBeVisible();
+
+  // Jede weitere Seite fragt mit dem Cursor der vorigen und denselben Filtern wie die erste.
+  const later = asked.filter((params) => params.has("cursor"));
+  expect(later.length).toBeGreaterThan(0);
+  for (const params of later) {
+    expect(params.get("outside")).toBe(channel.id);
+    expect(params.get("status")).toBe("active");
+    expect(params.get("query")).toBeNull();
+  }
 });
 
 test("„Channels durchstöbern“ blättert, sagt, wenn nichts passt, und zeigt einen Fehler an Ort und Stelle", async ({

@@ -3,6 +3,9 @@ import { expectConversation, messageAt, sendMessage, spaceWithTwo } from "./supp
 import { expect, test } from "./support/fixtures.ts";
 import { expectSignInPage, expectSignInRefused, signIn } from "./support/keycloak.ts";
 
+// Das Löschen des eigenen Accounts.
+const ACCOUNT_DELETION_PATH = /^\/api\/v1\/account\/deletion$/;
+
 test("der einzige Owner eines Space löscht seinen Account erst, wenn es dort einen weiteren gibt", async ({
   page,
   newSession,
@@ -31,6 +34,40 @@ test("der einzige Owner eines Space löscht seinen Account erst, wenn es dort ei
   await page.getByTestId("delete-account").click();
   await expect(page.getByTestId("delete-account-confirmation")).toBeVisible();
   await expect(page.getByTestId("delete-account-blocked")).toHaveCount(0);
+});
+
+test("löschen zwei Owner ihre Accounts kurz nacheinander, geht nur einer, und der andere erfährt, wo er jetzt einziger Owner ist", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  // Anna ist am Ende ohne Session; Ben bekommt die Ablehnung des Servers.
+  guard.allowSignedOut();
+  guard.allowStatus(409, ACCOUNT_DELETION_PATH);
+  const { anna, ben, bensPage, space } = await spaceWithTwo(page, newSession);
+  await openView(page, "members");
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "owner").click();
+  await expect(page.getByTestId("toast-role-changed")).toBeVisible();
+
+  // Beide öffnen den Dialog, solange der andere noch Owner ist, und tippen ihre Adresse.
+  for (const [who, person] of [
+    [page, anna],
+    [bensPage, ben],
+  ] as const) {
+    await openProfile(who);
+    await who.getByTestId("delete-account").click();
+    await expect(who.getByTestId("delete-account-confirmation")).toBeVisible();
+    await who.getByTestId("delete-account-confirmation").fill(person.email);
+  }
+  await page.getByTestId("delete-account-submit").click();
+  await expect(page.getByTestId("account-deleted")).toBeVisible();
+
+  // Ben bestätigt danach: Der Server lehnt ab, und der Dialog nennt den Space, in dem Ben jetzt einziger Owner ist.
+  await bensPage.getByTestId("delete-account-submit").click();
+  await expect(bensPage.getByTestId("delete-account-blocked")).toBeVisible();
+  await expect(bensPage.getByTestId("delete-account-blocking-space")).toHaveText(space.name);
+  await expect(bensPage.getByTestId("delete-account-confirmation")).toHaveCount(0);
 });
 
 test("ein gelöschter Account verlässt seine Spaces, was er schrieb, bleibt ohne Namen, und er meldet sich nicht mehr an", async ({
