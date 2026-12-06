@@ -624,6 +624,24 @@ func (e TypingSignalType) Valid() bool {
 	}
 }
 
+// Defines values for ListMembersParamsStatus.
+const (
+	ListMembersParamsStatusActive      ListMembersParamsStatus = "active"
+	ListMembersParamsStatusDeactivated ListMembersParamsStatus = "deactivated"
+)
+
+// Valid indicates whether the value is a known member of the ListMembersParamsStatus enum.
+func (e ListMembersParamsStatus) Valid() bool {
+	switch e {
+	case ListMembersParamsStatusActive:
+		return true
+	case ListMembersParamsStatusDeactivated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Account defines model for Account.
 type Account struct {
 	// AvatarUrl Wo der Browser das Bild des Accounts abruft (`getAccountAvatar`), relativ zur Anwendung; leer
@@ -890,12 +908,13 @@ type ConversationList struct {
 	NextCursor *string        `json:"nextCursor"`
 }
 
-// ConversationMember defines model for ConversationMember.
+// ConversationMember Ein Mitglied einer Konversation, mit seiner Rolle im Space.
 type ConversationMember struct {
 	JoinedAt time.Time `json:"joinedAt"`
 
 	// Member Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
 	Member MemberRef `json:"member"`
+	Role   Role      `json:"role"`
 }
 
 // ConversationMemberList defines model for ConversationMemberList.
@@ -2247,7 +2266,17 @@ type ListMembersParams struct {
 
 	// Query Teil des Namens.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// Status Nur Mitglieder mit diesem Status.
+	Status *ListMembersParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Outside Nur Mitglieder, die dieser Konversation nicht angehören. Wer die Konversation nicht sehen darf,
+	// bekommt `not_found`, wie bei der Konversation selbst.
+	Outside *openapi_types.UUID `form:"outside,omitempty" json:"outside,omitempty"`
 }
+
+// ListMembersParamsStatus defines parameters for ListMembers.
+type ListMembersParamsStatus string
 
 // GetMemberAvatarParams defines parameters for GetMemberAvatar.
 type GetMemberAvatarParams struct {
@@ -5104,6 +5133,32 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "outside" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "outside", r.URL.Query(), &params.Outside, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "outside"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "outside", Err: err})
 		}
 		return
 	}

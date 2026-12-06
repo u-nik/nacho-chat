@@ -426,7 +426,8 @@ export interface paths {
          * Mitglieder eines Space
          * @description Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht. `query` schränkt
          *     auf Namen ein, die den Text enthalten, ohne Rücksicht auf Groß- und Kleinschreibung: So sucht, wer
-         *     jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden.
+         *     jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden. `status` und `outside` schränken
+         *     weiter ein, auf die, die sich für eine Direktnachricht oder einen Channel auswählen lassen.
          */
         get: operations["listMembers"];
         put?: never;
@@ -2120,8 +2121,10 @@ export interface components {
         DirectConversationOpen: {
             memberIds: string[];
         };
+        /** @description Ein Mitglied einer Konversation, mit seiner Rolle im Space. */
         ConversationMember: {
             member: components["schemas"]["MemberRef"];
+            role: components["schemas"]["Role"];
             /** Format: date-time */
             joinedAt: string;
         };
@@ -3436,6 +3439,13 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Teil des Namens. */
                 query?: string;
+                /** @description Nur Mitglieder mit diesem Status. */
+                status?: "active" | "deactivated";
+                /**
+                 * @description Nur Mitglieder, die dieser Konversation nicht angehören. Wer die Konversation nicht sehen darf,
+                 *     bekommt `not_found`, wie bei der Konversation selbst.
+                 */
+                outside?: string;
             };
             header?: never;
             path: {

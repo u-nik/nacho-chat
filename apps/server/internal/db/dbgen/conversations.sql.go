@@ -386,7 +386,7 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 }
 
 const getMemberRef = `-- name: GetMemberRef :one
-select m.id, m.status, a.avatar_id,
+select m.id, m.status, m.role, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -402,6 +402,7 @@ type GetMemberRefParams struct {
 type GetMemberRefRow struct {
 	ID       uuid.UUID
 	Status   string
+	Role     string
 	AvatarID *uuid.UUID
 	Name     string
 }
@@ -412,6 +413,7 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 	err := row.Scan(
 		&i.ID,
 		&i.Status,
+		&i.Role,
 		&i.AvatarID,
 		&i.Name,
 	)
@@ -419,7 +421,7 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 }
 
 const listConversationMembers = `-- name: ListConversationMembers :many
-select m.id, m.status, cm.joined_at, a.avatar_id,
+select m.id, m.status, m.role, cm.joined_at, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
 from conversation_members cm
@@ -443,13 +445,14 @@ type ListConversationMembersParams struct {
 type ListConversationMembersRow struct {
 	ID       uuid.UUID
 	Status   string
+	Role     string
 	JoinedAt time.Time
 	AvatarID *uuid.UUID
 	Name     string
 	SortName string
 }
 
-// Die Mitglieder einer Konversation nach dem Namen, unter dem sie auftreten.
+// Die Mitglieder einer Konversation nach dem Namen, unter dem sie auftreten, mit ihrer Rolle im Space.
 func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversationMembersParams) ([]ListConversationMembersRow, error) {
 	rows, err := q.db.Query(ctx, listConversationMembers,
 		arg.SpaceID,
@@ -468,6 +471,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 		if err := rows.Scan(
 			&i.ID,
 			&i.Status,
+			&i.Role,
 			&i.JoinedAt,
 			&i.AvatarID,
 			&i.Name,

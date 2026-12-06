@@ -96,7 +96,7 @@ test("die Suche findet Wörter in jeder Form ihres Stamms, hebt sie hervor und f
 });
 
 test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", async ({ page, newSession, guard }) => {
-  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const { space, ben, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   // Dem Channel gehört nur Anna an.
   const project = await createChannel(page, space, "projekt");
@@ -130,11 +130,22 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   await expect(hits).toHaveCount(4);
   await expect(page.getByTestId("search-conversation")).toHaveValue("");
 
-  // Wer geschrieben hat.
-  await page.getByTestId("search-author").selectOption(bensId);
+  // Wer geschrieben hat. Das Suchfeld darüber grenzt die Auswahl auf dem Server ein.
+  const author = page.getByTestId("search-author");
+  const authorSearch = page.getByTestId("search-author-search");
+  await authorSearch.fill(ben.name);
+  await expect(author.getByRole("option")).toHaveCount(2);
+  await author.selectOption(bensId);
   await expect(hits).toHaveCount(1);
   await expect(hits.getByTestId("message-body")).toHaveText("Plan für Dienstag");
-  await page.getByTestId("search-author").selectOption("");
+  // Wer gewählt ist, bleibt es, auch wenn die Suche ihn nicht mehr findet.
+  await authorSearch.fill("niemand, der so heißt");
+  await expect(author).toHaveValue(bensId);
+  await expect(author.getByRole("option", { name: ben.name })).toHaveCount(1);
+  await expect(hits).toHaveCount(1);
+  await author.selectOption("");
+  await expect(author.getByRole("option")).toHaveCount(1);
+  await authorSearch.fill("");
   await expect(hits).toHaveCount(4);
   await expect(filters).toHaveAttribute("data-count", "0");
 

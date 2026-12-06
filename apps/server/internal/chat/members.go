@@ -56,6 +56,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, accountID, spaceI
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.ConversationMember{
 				Member:   memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID),
+				Role:     openapi.Role(row.Role),
 				JoinedAt: row.JoinedAt,
 			})
 		}
@@ -100,6 +101,7 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 			return fmt.Errorf("load member: %w", err)
 		}
 		result.Member = memberRef(spaceID, target.ID, target.Name, target.Status, target.AvatarID)
+		result.Role = openapi.Role(target.Role)
 
 		existing := own
 		if !self {

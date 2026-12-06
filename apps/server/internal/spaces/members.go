@@ -91,22 +91,37 @@ type memberCursor struct {
 	ID   uuid.UUID `json:"i"`
 }
 
-// ListMembers returns a page of the active and deactivated members of a space, by name. query narrows it
-// to names that contain the text, whatever the case: whoever picks or mentions somebody searches this way
-// instead of loading the whole list.
-func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUID, query, cursor *string, limit *int) (openapi.MemberList, error) {
+// MemberFilter narrows the member list. Query keeps names that contain the text, whatever the case: whoever
+// picks or mentions somebody searches this way instead of loading the whole list. Status keeps the members
+// with that status, Outside those who do not belong to that conversation: whom one may still add.
+type MemberFilter struct {
+	Query   *string
+	Status  *openapi.ListMembersParamsStatus
+	Outside *uuid.UUID
+}
+
+// ListMembers returns a page of the active and deactivated members of a space, by name, as filter narrows
+// it. A conversation in filter that the actor may not see is not_found, as it is everywhere else.
+func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUID, filter MemberFilter, cursor *string, limit *int) (openapi.MemberList, error) {
 	list := openapi.MemberList{Items: []openapi.Member{}}
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
 	}
 	search := ""
-	if query != nil {
+	if query := filter.Query; query != nil {
 		if !utf8.ValidString(*query) || strings.ContainsRune(*query, 0) || utf8.RuneCountInString(*query) > validate.MaxNameLength {
 			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "query", Code: apierror.FieldInvalid}})
 		}
 		// The case is folded where the names are: two ways of folding would not agree on every letter.
 		search = strings.TrimSpace(*query)
+	}
+	status := ""
+	if filter.Status != nil {
+		if !filter.Status.Valid() {
+			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "status", Code: apierror.FieldInvalid}})
+		}
+		status = string(*filter.Status)
 	}
 	var position memberCursor
 	if err := page.Decode(cursor, &position); err != nil {
@@ -117,8 +132,15 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if filter.Outside != nil {
+			if err := chat.CheckVisible(ctx, scope, *filter.Outside); err != nil {
+				return err
+			}
+		}
 		rows, err := scope.Queries.ListMembers(ctx, dbgen.ListMembersParams{
 			SpaceID:   spaceID,
+			Status:    status,
+			Outside:   filter.Outside,
 			Search:    search,
 			AfterName: position.Name,
 			AfterID:   position.ID,

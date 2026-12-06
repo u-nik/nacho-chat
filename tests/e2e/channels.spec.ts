@@ -179,10 +179,10 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   await expect(page.getByTestId("channel-member-row")).toHaveCount(1);
   await expect(page.getByTestId("channel-member-row")).toHaveAttribute("data-self", "true");
   await page.getByTestId("channel-members-add").click();
-  await expect(page.getByTestId("member-picker")).toHaveAttribute("data-complete", "true");
+  await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
   await expect(page.getByTestId("member-option")).toHaveCount(1);
   await expect(page.getByTestId("add-channel-members-submit")).toBeDisabled();
-  // Die Suche läuft über die geladene Liste.
+  // Gesucht wird auf dem Server; wer gewählt ist, steht oben, auch wenn die Suche ihn nicht findet.
   await page.getByTestId("member-search").fill("niemand, der so heißt");
   await expect(page.getByTestId("member-picker-empty")).toBeVisible();
   await page.getByTestId("member-search").fill(ben.name.toLowerCase());
@@ -211,6 +211,9 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
     }, isComposing);
   expect(await taken(true)).toBe(false);
   expect(await taken(false)).toBe(true);
+  await page.getByTestId("member-search").fill("niemand, der so heißt");
+  await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
+  await expect(memberOption(page, ben)).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("member-search").fill("");
   await expect(page.getByTestId("member-option")).toHaveCount(1);
   await expect(memberOption(page, ben)).toHaveAttribute("aria-checked", "true");
@@ -523,42 +526,30 @@ test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neu
   await expect(secondTab.getByTestId("conversation-topic")).toHaveText("aus Tab 2");
 });
 
-test("lassen sich im Dialog „Mitglieder“ die Rollen nicht laden, sagt er es und versucht es auf Wunsch erneut", async ({
+test("der Dialog „Mitglieder“ zeigt die Rollen aus der Liste des Channels, ohne die Mitglieder des Space zu laden", async ({
   page,
-  guard,
 }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
-  let failing = true;
-  await page.route(
-    (url) => SPACE_MEMBERS_PATH.test(url.pathname),
-    async (route) => {
-      if (failing) {
-        await route.fulfill(apiError(500, "internal"));
-        return;
-      }
-      await route.fallback();
-    },
-  );
-  guard.allowStatus(500, SPACE_MEMBERS_PATH);
-  // Neu geladen kennt die Seite die Mitglieder des Space noch nicht: Der Dialog fragt selbst nach ihnen.
+  // Neu geladen kennt die Seite die Mitglieder des Space nicht; der Dialog fragt trotzdem nicht nach ihnen.
   await openConversation(page, main.name);
   await page.reload();
   await expectConversation(page, main.name);
+  const asked: string[] = [];
+  const noteAsked = (request: Request) => {
+    const url = new URL(request.url());
+    if (SPACE_MEMBERS_PATH.test(url.pathname)) {
+      asked.push(url.search);
+    }
+  };
+  page.on("request", noteAsked);
 
-  // Die Mitglieder des Channels stehen da; dass ihnen die Rolle fehlt, sagt der Dialog.
   await openChannelMembers(page);
   await expect(page.getByTestId("channel-member-row")).toHaveCount(1);
-  await expect(page.getByTestId("channel-member-roles-error")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId("channel-member-row").getByTestId("member-role")).toHaveCount(0);
-
-  failing = false;
-  await page.getByTestId("channel-member-roles-retry").click();
   await expect(page.getByTestId("channel-member-row").getByTestId("member-role")).toHaveAttribute("data-role", "owner");
-  await expect(page.getByTestId("channel-member-roles-error")).toHaveCount(0);
-  // Mit der Meldung ging ihre Schaltfläche: Der Fokus steht an der Liste, der die Rollen fehlten.
-  await expect(page.getByTestId("channel-member-list")).toBeFocused();
+  page.off("request", noteAsked);
+  expect(asked).toEqual([]);
 });
 
 test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, bis ihn jemand zurückholt", async ({
@@ -1119,10 +1110,24 @@ test("eine Direktnachricht eröffnen: zu zweit und zu dritt, und wer sie wieder 
   const dialog = page.getByTestId("new-direct-dialog");
   const directs = page.getByTestId("direct-list").getByTestId("conversation-link");
 
-  // Zur Wahl stehen die anderen aktiven Mitglieder des Space; ohne Auswahl lässt sich nichts öffnen.
+  // Zur Wahl stehen die anderen aktiven Mitglieder des Space; ohne Auswahl lässt sich nichts öffnen. Die Auswahl fragt den Server nach einer Seite aktiver Mitglieder, nie nach der ganzen Liste.
+  const asked: URLSearchParams[] = [];
+  const noteAsked = (request: Request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && SPACE_MEMBERS_PATH.test(url.pathname)) {
+      asked.push(url.searchParams);
+    }
+  };
+  page.on("request", noteAsked);
   await page.getByTestId("new-direct").click();
   await expect(dialog).toBeVisible();
-  await expect(page.getByTestId("member-picker")).toHaveAttribute("data-complete", "true");
+  await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
+  page.off("request", noteAsked);
+  expect(asked.length).toBeGreaterThan(0);
+  for (const params of asked) {
+    expect(params.get("status")).toBe("active");
+    expect(params.get("cursor")).toBeNull();
+  }
   await expect(page.getByTestId("member-option")).toHaveCount(2);
   await expect(memberOption(page, anna)).toHaveCount(0);
   await expect(page.getByTestId("new-direct-submit")).toBeDisabled();

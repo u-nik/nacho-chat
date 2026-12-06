@@ -1,24 +1,19 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
-import { useId, useRef } from "react";
+import { useId } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
-import { Notice } from "@/components/layout/notice";
-import { useFocusFallback } from "@/components/layout/use-focus-fallback";
-import { useAllPages } from "@/components/members/use-all-pages";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS } from "@/constants/limits";
-import { describeError } from "@/lib/api/errors";
 import { isChannel } from "@/lib/conversations";
-import { memberLabel } from "@/lib/members";
 import { conversationQueries } from "@/lib/queries/conversations";
-import { memberQueries } from "@/lib/queries/members";
 import { filterCount } from "@/lib/search";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
+import { AuthorFilter } from "./author-filter";
 import { useDayField } from "./use-day-field";
 import { useSearchForm } from "./use-search-form";
 
@@ -30,17 +25,9 @@ export function SearchForm({ space }: { space: Space }) {
   const since = useDayField(address.since, (day) => setFilter({ since: day }));
   const until = useDayField(address.until, (day) => setFilter({ until: day }));
   const id = useId();
-  const authorRef = useRef<HTMLSelectElement>(null);
   // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
   const nameOf = useConversationName(space);
-  const memberList = useInfiniteQuery(memberQueries.list(space.id));
-  useAllPages(memberList);
-  const members = memberList.data?.pages.flatMap((page) => page.items) ?? [];
-  // Ohne die Liste fehlen dem Filter Verfasser: Das sagt er, statt nur „Allen“ anzubieten.
-  const membersError = memberList.isError ? describeError(memberList.error, messages.errors) : null;
-  // Mit der Meldung geht ihre Schaltfläche: Der Fokus geht dann an den Filter, um den es geht.
-  const keepFocus = useFocusFallback(membersError !== null, memberList.isFetching, authorRef);
   const own = conversations?.items ?? [];
   const conversationId = address.in ?? "";
   const authorId = address.by ?? "";
@@ -103,50 +90,7 @@ export function SearchForm({ space }: { space: Space }) {
               ))}
             </NativeSelect>
           </div>
-          <div className="flex min-w-0 flex-col gap-2">
-            <Label htmlFor={`${id}-by`}>{texts.filters.author}</Label>
-            <NativeSelect
-              ref={authorRef}
-              id={`${id}-by`}
-              value={authorId}
-              onChange={(event) => setFilter({ by: event.target.value })}
-              data-testid="search-author"
-            >
-              <option value="">{texts.filters.anyAuthor}</option>
-              {authorId !== "" && !members.some((member) => member.id === authorId) && (
-                <option value={authorId}>{texts.filters.unknownAuthor}</option>
-              )}
-              {members.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {memberLabel(member, messages.members.deletedAccount)}
-                </option>
-              ))}
-            </NativeSelect>
-            {membersError !== null && (
-              <Notice
-                tone="warning"
-                role="alert"
-                title={texts.filters.authorsFailed}
-                actions={
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      keepFocus();
-                      void (memberList.isFetchNextPageError ? memberList.fetchNextPage() : memberList.refetch());
-                    }}
-                    data-testid="search-authors-retry"
-                  >
-                    {messages.errorView.retry}
-                  </Button>
-                }
-                testId="search-authors-error"
-              >
-                <p>{membersError.title}</p>
-                {membersError.requestId !== "" && <p>{messages.errorView.reference(membersError.requestId)}</p>}
-              </Notice>
-            )}
-          </div>
+          <AuthorFilter space={space} value={authorId} onChange={(by) => setFilter({ by })} />
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor={`${id}-since`}>{texts.filters.since}</Label>
             <Input
