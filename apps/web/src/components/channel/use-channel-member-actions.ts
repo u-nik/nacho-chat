@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
+import { hasErrorCode } from "@/lib/api/errors";
 import { memberLabel } from "@/lib/members";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { reloadConversation } from "@/lib/queries/sync";
@@ -11,8 +12,8 @@ import type { Conversation, MemberRef, Space } from "@/types";
 
 export interface ChannelMemberActions {
   remove: (member: MemberRef) => void;
-  // Fügt die Mitglieder nacheinander hinzu; false, wenn es nicht bei allen gelang.
-  add: (memberIds: readonly string[]) => Promise<boolean>;
+  // Fügt die Mitglieder nacheinander hinzu und nennt, wer noch hinzukommen soll: niemand, wenn es bei allen gelang.
+  add: (memberIds: readonly string[]) => Promise<readonly string[]>;
   // Solange eine Aktion läuft, sind alle Zeilen gesperrt.
   busy: boolean;
 }
@@ -95,18 +96,20 @@ export function useChannelMemberActions(space: Space, conversation: Conversation
     },
     add: async (memberIds) => {
       if (busy) {
-        return false;
+        return memberIds;
       }
       setAdding(true);
+      let left = memberIds;
       try {
         for (const memberId of memberIds) {
           await addition.mutateAsync({ params: { path: { spaceId, conversationId, memberId } } });
+          left = left.slice(1);
         }
         toast.success(texts.adding.added(memberIds.length), { testId: "toast-channel-members-added" });
-        return true;
-      } catch {
-        // Den Fehler meldet der Toast der Mutation; wer schon hinzugefügt ist, steht nach dem Neuladen in der Liste.
-        return false;
+        return [];
+      } catch (error) {
+        // Den Fehler meldet der Toast der Mutation; wer schon hinzugefügt ist, steht nach dem Neuladen in der Liste. Wen der Server nicht kennt, weil er inzwischen nicht mehr aktiv ist, fällt aus der Auswahl: Jeder neue Versuch scheiterte sonst an ihm.
+        return hasErrorCode(error, "not_found") ? left.slice(1) : left;
       } finally {
         reload();
         setAdding(false);

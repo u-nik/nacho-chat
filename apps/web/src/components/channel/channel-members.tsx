@@ -48,9 +48,11 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         selected={selected}
         onToggle={(member) => setSelected(toggleSelected(selected, member, Number.POSITIVE_INFINITY))}
         onAdd={async (memberIds) => {
-          if (await actions.add(memberIds)) {
-            setSelected(null);
-          }
+          const left = await actions.add(memberIds);
+          setSelected((current) => {
+            const rest = current?.filter((member) => left.includes(member.id)) ?? [];
+            return rest.length === 0 ? null : rest;
+          });
         }}
         onBack={() => setSelected(null)}
         busy={actions.busy}

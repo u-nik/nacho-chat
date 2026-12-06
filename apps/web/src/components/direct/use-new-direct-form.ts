@@ -4,9 +4,9 @@ import { type FormEvent, useState } from "react";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { DIRECT_OTHERS_MAX } from "@/constants/limits";
 import { $api } from "@/lib/api/client";
-import { fieldErrorCode } from "@/lib/api/errors";
+import { fieldErrorCode, hasErrorCode } from "@/lib/api/errors";
 import { isDirectSelection, toggleSelected } from "@/lib/participants";
-import { memberKeys } from "@/lib/queries/members";
+import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { adoptConversation } from "@/lib/queries/sync";
 import type { Member, Space } from "@/types";
 
@@ -40,9 +40,30 @@ export function useNewDirectForm(space: Space): NewDirectForm {
       await navigate({ to: "/s/$slug/c/$conversationId", params });
       closeDialog();
     },
-    // Meist ist jemand aus der Auswahl inzwischen nicht mehr aktiv: Die Auswahl zeigt dann den Stand des Servers.
-    onError: () => void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) }),
+    // Meist ist jemand aus der Auswahl inzwischen nicht mehr aktiv: Er fällt aus der Auswahl, und die Liste zeigt den Stand des Servers.
+    onError: async (error, variables) => {
+      void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
+      if (fieldErrorCode(error, "memberIds") === "invalid") {
+        const gone = await inactive(variables.body.memberIds);
+        setSelected((current) => current.filter((member) => !gone.has(member.id)));
+      }
+    },
   });
+
+  // Wen aus der Auswahl der Server nicht mehr als aktives Mitglied kennt. Wen die Frage nicht erreicht, der bleibt.
+  const inactive = async (memberIds: readonly string[]): Promise<Set<string>> => {
+    const answers = await Promise.allSettled(
+      memberIds.map((memberId) => queryClient.fetchQuery({ ...memberQueries.one(space.id, memberId), staleTime: 0 })),
+    );
+    return new Set(
+      memberIds.filter((_memberId, index) => {
+        const answer = answers[index];
+        return answer?.status === "fulfilled"
+          ? answer.value.status !== "active"
+          : hasErrorCode(answer?.reason, "not_found");
+      }),
+    );
+  };
 
   // Auch nach dem Erfolg gesperrt, bis der Dialog schließt.
   const busy = mutation.isPending || mutation.isSuccess;

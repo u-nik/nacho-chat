@@ -6,6 +6,7 @@ import {
   confirmAlert,
   conversationUrl,
   createSpace,
+  errorToast,
   expectInSpace,
   holdResponses,
   muteEvents,
@@ -36,6 +37,7 @@ import {
   ownMemberId,
   removeFromChannel,
   saveChannelSettings,
+  setMemberStatus,
   sendMessage,
   spaceWithTwo,
 } from "./support/chat.ts";
@@ -1195,6 +1197,55 @@ test("eine Direktnachricht eröffnen: zu zweit und zu dritt, und wer sie wieder 
   await expect(bodyAt(carlasPage, 1)).toHaveText("Hallo ihr beiden");
   await sendMessage(carlasPage, "Hallo zurück");
   await expect(bodyAt(page, 2)).toHaveText("Hallo zurück");
+});
+
+test("wer inzwischen nicht mehr aktiv ist, fällt aus der Auswahl; die anderen bleiben gewählt", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { ben, space } = await spaceWithTwo(page, newSession);
+  const carla = newPerson();
+  const carlasPage = await newSession();
+  await signUp(carlasPage, carla);
+  await addMember(page, carlasPage, space);
+  const carlasId = await ownMemberId(carlasPage, space);
+  // Der Server lehnt ab, wen er nicht mehr als aktives Mitglied kennt: die Direktnachricht am Feld, das Hinzufügen mit not_found.
+  guard.allowStatus(400, /^\/api\/v1\/spaces\/[^/]+\/direct-conversations$/);
+  guard.allowStatus(404, CHANNEL_MEMBER_PATH);
+
+  // Anna wählt Ben und Carla für eine Direktnachricht; bevor sie öffnet, deaktiviert jemand Carla.
+  await page.getByTestId("new-direct").click();
+  await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
+  await memberOption(page, carla).click();
+  await memberOption(page, ben).click();
+  await setMemberStatus(page, space, carlasId, "deactivated");
+  await page.getByTestId("new-direct-submit").click();
+  await expect(page.getByTestId("new-direct-error")).toBeVisible();
+  await expect(memberOption(page, carla)).toHaveCount(0);
+  await expect(memberOption(page, ben)).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("new-direct-count")).toHaveAttribute("data-count", "1");
+  await page.getByTestId("new-direct-submit").click();
+  await expectConversation(page, ben.name);
+
+  // Ebenso beim Hinzufügen zu einem Channel: Wen der Server nicht mehr kennt, der fällt heraus; wer übrig ist, kommt mit dem nächsten Versuch dazu.
+  await setMemberStatus(page, space, carlasId, "active");
+  const channel = await createChannel(page, space, `auswahl-${unique()}`, { private: true });
+  await openConversation(page, channel.name);
+  await openChannelMembers(page);
+  await page.getByTestId("channel-members-add").click();
+  await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
+  await memberOption(page, carla).click();
+  await memberOption(page, ben).click();
+  await setMemberStatus(page, space, carlasId, "deactivated");
+  await page.getByTestId("add-channel-members-submit").click();
+  await expect(errorToast(page, "not_found")).toBeVisible();
+  await expect(memberOption(page, carla)).toHaveCount(0);
+  await expect(memberOption(page, ben)).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("add-channel-members-submit").click();
+  await expect(page.getByTestId("toast-channel-members-added")).toBeVisible();
+  await expect(channelMemberRow(page, ben)).toBeVisible();
+  await expect(channelMemberRow(page, carla)).toHaveCount(0);
 });
 
 test("„Channels durchstöbern“ blättert, sagt, wenn nichts passt, und zeigt einen Fehler an Ort und Stelle", async ({
