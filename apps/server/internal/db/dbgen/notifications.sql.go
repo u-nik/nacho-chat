@@ -235,12 +235,13 @@ func (q *Queries) GetNotification(ctx context.Context, arg GetNotificationParams
 }
 
 const getNotificationRecipient = `-- name: GetNotificationRecipient :one
-select a.id, a.email, a.locale, a.notify_email
+select a.id, a.email, a.locale, a.notify_email, a.keycloak_id
 from memberships m
 join accounts a on a.id = m.account_id
 where m.space_id = $1
   and m.id = $2
   and m.status = 'active'
+  and a.deleted_at is null
 `
 
 type GetNotificationRecipientParams struct {
@@ -253,9 +254,11 @@ type GetNotificationRecipientRow struct {
 	Email       string
 	Locale      string
 	NotifyEmail bool
+	KeycloakID  string
 }
 
-// An wen die E-Mail über Ungelesenes ginge, und ob der Account sie will.
+// An wen die E-Mail über Ungelesenes ginge, und ob der Account sie will. Ein Account, der gelöscht wird,
+// bekommt keine mehr.
 func (q *Queries) GetNotificationRecipient(ctx context.Context, arg GetNotificationRecipientParams) (GetNotificationRecipientRow, error) {
 	row := q.db.QueryRow(ctx, getNotificationRecipient, arg.SpaceID, arg.MemberID)
 	var i GetNotificationRecipientRow
@@ -264,6 +267,7 @@ func (q *Queries) GetNotificationRecipient(ctx context.Context, arg GetNotificat
 		&i.Email,
 		&i.Locale,
 		&i.NotifyEmail,
+		&i.KeycloakID,
 	)
 	return i, err
 }

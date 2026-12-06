@@ -20,6 +20,13 @@ select id, email, name, locale, version, created_at, notify_browser, notify_push
 from accounts
 where id = @id;
 
+-- name: GetMailRecipient :one
+-- An wen eine E-Mail an den Account ginge. Ein Account, der gelöscht wird, bekommt keine mehr.
+select id, email, locale, keycloak_id
+from accounts
+where id = @id
+  and deleted_at is null;
+
 -- name: UpdateAccountProfile :one
 -- Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.
 update accounts

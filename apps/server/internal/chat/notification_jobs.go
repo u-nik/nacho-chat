@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
@@ -477,11 +478,12 @@ type DigestWorker struct {
 	service  *Service
 	presence Presence
 	sender   mail.Sender
+	mailbox  *auth.Mailbox
 	warned   ops.Seldom
 }
 
-func NewDigestWorker(service *Service, presence Presence, sender mail.Sender) *DigestWorker {
-	return &DigestWorker{service: service, presence: presence, sender: sender}
+func NewDigestWorker(service *Service, presence Presence, sender mail.Sender, mailbox *auth.Mailbox) *DigestWorker {
+	return &DigestWorker{service: service, presence: presence, sender: sender, mailbox: mailbox}
 }
 
 func (w *DigestWorker) Timeout(*river.Job[DigestArgs]) time.Duration {
@@ -492,6 +494,8 @@ func (w *DigestWorker) Timeout(*river.Job[DigestArgs]) time.Duration {
 type digest struct {
 	// message is the e-mail to send; nil if nothing is unread or the member wants none.
 	message *mail.Message
+	// recipient is the account it goes to, with the copy of its address the message names.
+	recipient dbgen.GetNotificationRecipientRow
 	// claimed: the run has marked the notifications it looked at as those of its job. Exactly those count
 	// as said afterwards: not what another transaction stores while the e-mail goes out, and not what
 	// another job of the same member has marked for an e-mail of its own.
@@ -575,6 +579,7 @@ func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (
 		}
 		message := digestLetter(language, scope.Space.Name, s.public.Space(scope.Space.Slug), lines, more).Message(recipient.Email)
 		found.message = &message
+		found.recipient = recipient
 		return nil
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
@@ -622,18 +627,37 @@ func (w *DigestWorker) Work(ctx context.Context, job *river.Job[DigestArgs]) err
 			slog.WarnContext(ctx, "presence of the recipient is unknown; the e-mail goes out", "spaceId", args.SpaceID, "error", err)
 		}
 		if err != nil || status != openapi.Online {
-			// Outside of the transaction: a slow mail server must not hold a connection to the database.
-			// Sent before it is settled: a failure in between sends the e-mail twice rather than never.
-			if err := w.sender.Send(ctx, *found.message); err != nil {
-				if !mail.Permanent(err) {
-					return err
-				}
-				// The address takes no mail; a later attempt changes nothing about that.
-				slog.WarnContext(ctx, "e-mail about unread messages refused for good", "spaceId", args.SpaceID, "error", err)
+			if err := w.send(ctx, args, found); err != nil {
+				return err
 			}
 		}
 	}
 	return w.settle(ctx, job.ID, args)
+}
+
+// send delivers the e-mail of a run to the address Keycloak holds now. Outside of the transaction: a slow
+// mail server or Keycloak must not hold a connection to the database. Sent before it is settled: a failure
+// in between sends the e-mail twice rather than never.
+func (w *DigestWorker) send(ctx context.Context, args DigestArgs, found digest) error {
+	recipient := found.recipient
+	address, ok, err := w.mailbox.Address(ctx, recipient.ID, recipient.KeycloakID, recipient.Email)
+	if err != nil {
+		return fmt.Errorf("address of the recipient: %w", err)
+	}
+	if !ok {
+		// Nowhere to write to: what waits is settled without an e-mail, as when the member wants none.
+		return nil
+	}
+	message := *found.message
+	message.To = address
+	if err := w.sender.Send(ctx, message); err != nil {
+		if !mail.Permanent(err) {
+			return err
+		}
+		// The address takes no mail; a later attempt changes nothing about that.
+		slog.WarnContext(ctx, "e-mail about unread messages refused for good", "spaceId", args.SpaceID, "error", err)
+	}
+	return nil
 }
 
 // NotificationCleanupArgs removes notifications nobody will read any more. The job is periodic and carries

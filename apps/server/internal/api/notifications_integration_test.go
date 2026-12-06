@@ -19,8 +19,10 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
@@ -838,7 +840,7 @@ func (a *app) digestThrough(t *testing.T, sender mail.Sender, space openapi.Spac
 // spans of time each have one.
 func (a *app) digestAs(t *testing.T, job int64, sender mail.Sender, space openapi.Space, member uuid.UUID) error {
 	t.Helper()
-	return chat.NewDigestWorker(a.chat(t), a.presence, sender).Work(context.Background(), &river.Job[chat.DigestArgs]{
+	return chat.NewDigestWorker(a.chat(t), a.presence, sender, auth.NewMailbox(a.directory, dbgen.New(a.database.Pool))).Work(context.Background(), &river.Job[chat.DigestArgs]{
 		JobRow: &rivertype.JobRow{ID: job}, Args: chat.DigestArgs{SpaceID: space.Id, MemberID: member},
 	})
 }
