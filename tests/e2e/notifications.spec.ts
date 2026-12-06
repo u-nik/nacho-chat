@@ -212,7 +212,8 @@ test("scheitert der Abruf der Konversation, die ein anderes Gerät stumm stellt,
   );
   await setNotificationLevel(bensPage, main, "muted");
   await expect.poll(() => failed).toBeGreaterThan(0);
-  await expect(rail).toHaveAttribute("data-threads", "0");
+  // Den Fehler wiederholt der Client zweimal, nach einer und nach zwei Sekunden, bevor er aufgibt.
+  await expect(rail).toHaveAttribute("data-threads", "0", { timeout: 20_000 });
   await bensPage.unrouteAll({ behavior: "ignoreErrors" });
 });
 
