@@ -23,6 +23,8 @@ vars:
   OAPI_CODEGEN: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   SQLC: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
   GOLANGCI_LINT: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+  # Das Image von Prometheus, wegen promtool für die Alarmregeln (chart:rules).
+  PROMETHEUS_IMAGE: prom/prometheus:v3.16.0
 
 
 tasks:
@@ -139,7 +141,7 @@ tasks:
   # --- Prüfung ---------------------------------------------------------------------------------------
 
   check:
-    desc: "Alles ohne laufenden Cluster: Formatierung, Linting, Typen, Unit-Tests, generierter Code, Chart"
+    desc: "Alles ohne laufenden Cluster: Formatierung, Linting, Typen, Unit-Tests, generierter Code, Chart, Alarmregeln (Docker)"
     cmds:
       - task: server:check
       - task: web:check
@@ -199,8 +201,8 @@ tasks:
     deps: [chart:deps]
     cmds:
       # Einmal mit den Werten der Produktion, einmal mit den lokalen, einmal mit allem, was die Autoskalierung
-      # an Vorlagen hat, einmal mit Sicherung außerhalb des Charts: Ausgeschaltet, wie in der Vorgabe, sähe die
-      # Prüfung sie nie.
+      # an Vorlagen hat, einmal mit Sicherung außerhalb des Charts, einmal mit allem für den Observability-Stack:
+      # Ausgeschaltet, wie in der Vorgabe, sähe die Prüfung sie nie.
       - >-
         {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
       - >-
@@ -215,6 +217,24 @@ tasks:
         --set backup.store.enabled=false --set backup.store.external.endpoint=https://s3.backup.example
         --set backup.offsite.enabled=true --set backup.offsite.endpoint=https://s3.offsite.example
         --set backup.offsite.bucket=nacho
+      - >-
+        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        --set observability.podMonitors=true --set observability.alertRules=true --set observability.dashboard=true
+        --set observability.labels.release=kube-prometheus-stack
+      - task: chart:rules
+
+  chart:rules:
+    desc: Alarmregeln und Dashboard mit promtool prüfen und die Fälle der Regeln durchspielen (braucht Docker)
+    dir: .infra/files
+    vars:
+      PROMTOOL: >-
+        docker run --rm -i -v "{{.ROOT_DIR}}/.infra/files:/rules:ro" -w /rules --entrypoint promtool
+        {{.PROMETHEUS_IMAGE}}
+    cmds:
+      - "{{.PROMTOOL}} check rules --lint=all --lint-fatal prometheus-rules.yaml"
+      - "{{.PROMTOOL}} test rules prometheus-rules.test.yaml"
+      # Die Ausdrücke des Dashboards, als Aufzeichnungsregeln.
+      - node {{.ROOT_DIR}}/dev/scripts/dashboard-rules.mjs grafana-dashboard.json | {{.PROMTOOL}} check rules
 
   # Lädt die Subcharts (NATS), sobald sie fehlen oder sich Chart.yaml ändert.
   chart:deps:

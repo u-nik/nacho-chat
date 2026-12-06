@@ -361,7 +361,9 @@ backup:
   # So viele Tage zurück lässt sich die Datenbank auf jeden Zeitpunkt setzen, und so lange bleibt eine Datei in
   # der Sicherung, nachdem sie aus dem Speicher der Dateien verschwunden ist.
   retentionDays: 30
-  # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG).
+  # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG). Die Alarmregeln
+  # (files/prometheus-rules.yaml) erwarten jeden Tag eine Sicherung von Datenbank und Dateien, jede Stunde die
+  # Kopie nach außen und jede Woche die Probe; wer die Zeitpläne seltener stellt, passt dort die Fristen an.
   databaseSchedule: "0 0 2 * * *"
   # Abgleich der Dateien.
   filesSchedule: "30 2 * * *"
@@ -448,9 +450,22 @@ devSecrets:
 extraCA:
   configMap: ""
 
-# PodMonitor für den vorhandenen Observability-Stack (Spezifikation 4.4).
-podMonitor:
-  enabled: false
+# Für den vorhandenen Observability-Stack mit Prometheus Operator, kube-state-metrics und Grafana
+# (Spezifikation 4.4). Lokal läuft keiner; deshalb ist alles aus.
+observability:
+  # PodMonitor für api, realtime, worker, Keycloak und PostgreSQL.
+  podMonitors: false
+  # Alarmregeln als PrometheusRule (files/prometheus-rules.yaml). Sie brauchen die PodMonitor und
+  # kube-state-metrics; ihre Fristen für die Sicherung passen zu den Zeitplänen unter backup.
+  alertRules: false
+  # Dashboard als ConfigMap für den Sidecar von Grafana (files/grafana-dashboard.json).
+  dashboard: false
+  # Labels an PodMonitor und PrometheusRule, nach denen Prometheus sie auswählt, etwa
+  # `release: kube-prometheus-stack`.
+  labels: {}
+  # Labels an der ConfigMap des Dashboards, nach denen der Sidecar sucht.
+  dashboardLabels:
+    grafana_dashboard: "1"
 
 # NetworkPolicies (Spezifikation 4.2, 7.1): In den Namespace kommt nur, was eine Regel zulässt, und jeder Baustein
 # nimmt Verbindungen nur von denen an, die ihn brauchen. Ausgehend ist nur clamd beschränkt. Das Netzwerk-Plugin

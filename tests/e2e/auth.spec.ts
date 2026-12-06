@@ -3,10 +3,12 @@ import { expect, test } from "./support/fixtures.ts";
 import {
   expectSignedOutAtKeycloak,
   expectSignInPage,
+  expectSignInRefused,
   newPerson,
   signIn,
   signOutAtKeycloak,
 } from "./support/keycloak.ts";
+import { adminAccess, realmEvents, signInErrors } from "./support/keycloak-admin.ts";
 
 test("Registrierung mit bestätigter E-Mail-Adresse führt in die Anwendung", async ({ page }) => {
   const person = newPerson();
@@ -58,6 +60,30 @@ test("meldet Keycloak die Person ab, endet die Session auch in Nacho", async ({ 
   // Die Session ist beendet, nicht nur die Anzeige: Ein neuer Aufruf führt zur Anmeldung.
   await keycloakTab.goto("/");
   await expectSignInPage(keycloakTab);
+});
+
+test("eine gescheiterte Anmeldung speichert Keycloak in seinen Ereignissen, nicht in seinem Log", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.skip(!adminAccess, "ohne Zugang zur Admin-API von Keycloak");
+  guard.allowSignedOut();
+  const person = newPerson();
+  await signUp(page, person);
+
+  const other = await newSession();
+  await other.goto("/");
+  await expectSignInPage(other);
+  await signIn(other, { ...person, password: `${person.password}-falsch` });
+  await expectSignInRefused(other);
+
+  // 30 Tage in der Datenbank von Keycloak (docs/spezifikation.md 5.3), aber ohne Listener: jboss-logging
+  // schriebe das Ereignis mit E-Mail- und IP-Adresse ins Log (4.3).
+  const events = await realmEvents();
+  expect(events.eventsEnabled).toBe(true);
+  expect(events.eventsListeners).toEqual([]);
+  await expect.poll(() => signInErrors(person)).toEqual(["invalid_user_credentials"]);
 });
 
 test("eine Antwort von Keycloak ohne begonnene Anmeldung zeigt die Fehlerseite", async ({ page }) => {

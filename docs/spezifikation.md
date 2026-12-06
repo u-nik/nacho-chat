@@ -26,6 +26,8 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - E-Mails an Accounts gehen an die Adresse, die Keycloak gerade für die Person hält, gefragt über die Admin-API; ohne bekannte, bestätigte Adresse geht keine hinaus (5.3).
 - Auskunft und Export: Im Profil lädt die Person eine JSON-Datei mit allem, was Nacho zu ihr hält; Owner laden in den Einstellungen eine mit allem im Space, was sie lesen können, auch aus einem gelöschten Space, solange er sich wiederherstellen lässt. Die Datei kommt nach und nach, Seite für Seite in kurzen Transaktionen; Dateien stehen darin als Verweis. Jeder Export eines Space steht im Audit-Protokoll (3.1, 3.3, 3.15, 4.3, 5.7).
 - Das Audit-Protokoll bleibt beim Space und geht mit ihm; wer es länger braucht, exportiert den Space vorher (5.6).
+- Alarme und Dashboard im Chart (`observability`, alles einzeln abschaltbar): PodMonitor auch für Keycloak und PostgreSQL, Alarmregeln als PrometheusRule mit Fällen, die `promtool` durchspielt (`task chart:rules`, Teil von `task check`), ein Dashboard für Grafana. `worker` meldet dafür auch die aufgegebenen Jobs als `nacho_jobs_discarded` (4.4, 5.9).
+- Keycloak schreibt seine Ereignisse nicht mehr ins Log seiner Pods, wo gescheiterte Anmeldungen mit E-Mail- und IP-Adresse standen; es speichert sie weiter 30 Tage und zählt sie als Metrik ohne Person (4.3, 5.3).
 
 **v0.10** (Umsetzung von M4). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -598,6 +600,33 @@ Die Werte sind bestätigt und bestimmen, worauf Lasttests und Betrieb ausgelegt 
 - Sicherung und geprobte Wiederherstellung aller dauerhaften Daten (7.4).
 - Schema- und Formatänderungen nach Expand/Contract, damit alte und neue Pods während eines Rollouts nebeneinander laufen.
 
+**Alarme und Dashboard** (Vorschlag, M5; `observability` in `.infra/values.yaml`, Regeln in `.infra/files/prometheus-rules.yaml`). Der Chart bringt PodMonitor für die drei Rollen, Keycloak und PostgreSQL, die Alarmregeln als PrometheusRule und ein Dashboard als ConfigMap für den Sidecar von Grafana. Jeder Teil hat seinen Schalter; lokal sind alle aus, denn dort läuft kein Observability-Stack. Die Regeln brauchen außerdem kube-state-metrics, rechnen je Namespace und setzen nur `severity`: `critical` weckt jemanden, `warning` gehört in den nächsten Arbeitstag, `info` nur aufs Dashboard. Wohin ein Alarm geht, entscheidet der Betrieb im Alertmanager.
+
+| Alarm | Wann | Stufe |
+|---|---|---|
+| Deployment ohne bereiten Pod | `api`, `realtime`, `worker`, Keycloak oder `clamd`, fünf Minuten lang | critical |
+| Metriken fehlen | Prometheus erreicht einen Pod zehn Minuten lang nicht | warning |
+| Fehler des Servers | mehr als 5 % der Anfragen an `api` enden zehn Minuten lang mit 5xx; erst ab einer Anfrage alle zehn Sekunden | critical |
+| Langsame API | p95 über einer Sekunde, eine Viertelstunde lang; die Exporte zählen nicht, sie dauern so lange, wie sie groß sind | warning |
+| Gebremste Aktionen | mehr als eine je Sekunde in einer Klasse, eine Viertelstunde lang (5.7) | info |
+| Ohne NATS | ein Pod ist fünf Minuten ohne Verbindung | warning |
+| Events verloren | zehn Minuten lang erreichen Events NATS nicht (5.8) | warning |
+| Langsame Browser, Anwesenheit | mehr als 50 getrennte Verbindungen in einer Viertelstunde; der Speicher der Anwesenheit scheitert eine Viertelstunde lang (5.8) | info |
+| Rückstand | eine Warteschlange ist eine halbe Stunde lang bei keiner Auswertung leer (5.9) | warning |
+| Rückstand ungezählt | `worker` läuft, `nacho_jobs_waiting` fehlt zehn Minuten lang; ohne die Zahl skaliert `worker` nicht (7.1) | warning |
+| Aufgegebene Jobs | die Warteschlange hat in den letzten 24 Stunden einen Job nach dem letzten Versuch aufgegeben (5.9) | warning |
+| Virenscan | eine Viertelstunde lang endet jeder Scan ohne Ergebnis (5.10) | warning |
+| Sicherung gescheitert | der letzte Lauf des Abgleichs der Dateien, der Kopie nach außen oder der Probe ist gescheitert, bis zum nächsten gelungenen; nach der letzten gelungenen Vollsicherung der Datenbank ist eine gescheitert (7.4) | warning |
+| Sicherung überfällig | Datenbank oder Dateien seit mehr als 26 Stunden, die Kopie nach außen seit mehr als drei Stunden nicht gesichert (7.4) | critical |
+| Probe überfällig | seit mehr als acht Tagen keine gelungene Probe der Wiederherstellung (7.4) | warning |
+| WAL | eine Instanz von PostgreSQL scheitert eine Viertelstunde lang am Archivieren (7.4) | critical |
+| Anmeldungen | mehr als 30 gescheiterte je Minute, eine Viertelstunde lang (5.3) | warning |
+
+- Jede Regel hat Fälle in `.infra/files/prometheus-rules.test.yaml`, auch die, in denen sie schweigen muss. `task chart:rules` prüft die Regeln mit `promtool`, spielt die Fälle durch und prüft die Ausdrücke des Dashboards; es ist Teil von `task check` und braucht Docker.
+- Die Fristen für die Sicherung passen zu den Zeitplänen der Vorgabe (7.4). Wer sie seltener stellt, passt die Regeln an.
+- Keycloak zählt Ereignisse als `keycloak_user_events_total` je Realm, Art und Fehler, ohne Person; daran hängt der Alarm für Anmeldungen (5.3).
+- Das Dashboard zeigt je Namespace Pods, Anfragen, Fehler und Dauer der API, Verbindungen und Störungen von `realtime`, Rückstand, aufgegebene Jobs und Virenscan, Anmeldungen und gebremste Aktionen und das Alter der Sicherungen.
+
 ## 5. Architektur
 
 ### 5.1 Überblick
@@ -735,7 +764,7 @@ Das Theme setzt Farben, Schrift und Texte und lässt Keycloaks Vorlagen sonst un
 | Passwort | Mindestens 10 Zeichen, nicht die E-Mail-Adresse |
 | Fehlversuche | Nach 10 in Folge eine Minute Sperre, dann steigend bis höchstens 15 Minuten |
 | Links in E-Mails (Adresse bestätigen, Passwort zurücksetzen) | 30 Minuten gültig. Eine begonnene Anmeldung bleibt in `api` eine Stunde offen, damit eine Registrierung samt E-Mail und Passwort hineinpasst |
-| Ereignisse | Keycloak hält 30 Tage fest, wer sich wann von welcher IP-Adresse angemeldet hat und was über die Admin-Konsole geändert wurde. Beides gehört zu Auskunft und Löschung (4.3) |
+| Ereignisse | Keycloak hält 30 Tage fest, wer sich wann von welcher IP-Adresse angemeldet hat und was über die Admin-Konsole geändert wurde. Beides gehört zu Auskunft und Löschung (4.3). Ins Log der Pods kommen sie nicht (Vorschlag, M5): Der Realm hat keinen Listener. Gezählt werden sie als Metrik je Realm, Art und Fehler, ohne Person (4.4) |
 | Tokens | Enthalten nur, wer jemand ist; Rollen des Realms stehen in keinem Token |
 | Sitzung | Endet nach 30 Tagen ohne Aktivität, spätestens nach 90 Tagen. Solange gilt auch die Session in Nacho |
 | Access-Token | 5 Minuten; bei der Erneuerung gleicht `api` die E-Mail-Adresse ab |
@@ -1007,7 +1036,7 @@ Jobs bis M2:
 | `owner_notice` | Owner ernannt, herabgestuft, deaktiviert oder reaktiviert, Space gelöscht oder wiederhergestellt | Je Owner eine E-Mail (3.3); auch an die Person, die gerade herabgestuft oder deaktiviert wurde. Ist der Space wiederhergestellt, bevor der Hinweis auf die Löschung hinausging, entfällt dieser |
 | `space_purge` | stündlich | Gelöschte Spaces nach Ablauf der Frist endgültig entfernen. Scheitert einer, kommen die übrigen trotzdem dran, und der Job meldet den Fehler |
 | `invitation_cleanup` | täglich | Einladungen löschen, die seit 30 Tagen abgelaufen oder zurückgezogen sind (3.4) |
-| `conversation_purge` | ein Channel wird gelöscht | Den Channel mit Mitgliedschaften und Nachrichten entfernen (3.5). Sichtbar ist er schon seit der Löschung nicht mehr; der Job räumt nur auf, damit das Entfernen vieler Nachrichten keine Anfrage aufhält. Ist der Space inzwischen endgültig entfernt, ist nichts mehr zu tun. Gibt die Warteschlange den Job nach allen Versuchen auf, bleibt der Channel unsichtbar, aber gespeichert, bis jemand den Job neu anstößt; der Alarm für aufgegebene Jobs kommt mit M5 |
+| `conversation_purge` | ein Channel wird gelöscht | Den Channel mit Mitgliedschaften und Nachrichten entfernen (3.5). Sichtbar ist er schon seit der Löschung nicht mehr; der Job räumt nur auf, damit das Entfernen vieler Nachrichten keine Anfrage aufhält. Ist der Space inzwischen endgültig entfernt, ist nichts mehr zu tun. Gibt die Warteschlange den Job nach allen Versuchen auf, bleibt der Channel unsichtbar, aber gespeichert, bis jemand den Job neu anstößt; dafür gibt es einen Alarm (4.4) |
 
 Jobs seit M4 (Vorschlag):
 
@@ -1030,6 +1059,9 @@ Jobs seit M4 (Vorschlag):
 - Der Pod zählt, wenn seine Metriken abgefragt werden, mit einer Frist von zwei Sekunden und je Warteschlange bis höchstens 10 000: Ab da heißt die Zahl „mindestens“, und das Zählen bleibt billig, wie weit eine Warteschlange auch zurückliegt.
 - Jeder Pod zählt die ganze Warteschlange, alle melden also dasselbe. Wer die Metrik liest, nimmt je Warteschlange den höchsten Wert der Pods, nie ihre Summe.
 - Antwortet die Datenbank nicht, fehlt die Metrik, statt eine Zahl zu nennen, die nicht stimmt; die übrigen Metriken des Pods kommen weiter.
+- Ein Alarm meldet eine Warteschlange, die eine halbe Stunde lang nicht leer wird, und einen `worker`, dem die Metrik fehlt (4.4).
+
+**Aufgegebene Jobs** (Vorschlag, M5). `nacho_jobs_discarded` nennt je Art, wie viele Jobs die Warteschlange in den letzten 24 Stunden nach dem letzten Versuch aufgegeben hat. Gezählt wird wie beim Rückstand: beim Abfragen, die ganze Warteschlange, ohne Antwort der Datenbank gar nicht. Ein solcher Job tut von selbst nichts mehr; der Alarm daran (4.4) endet einen Tag nach dem letzten aufgegebenen Job oder sobald jemand ihn neu anstößt.
 
 Ändert ein Job, was Clients sehen (den Stand einer Datei, eine neue Benachrichtigung), meldet `worker` das wie `api` nach dem Commit über NATS. Seit M4 hat `worker` dafür eine Verbindung zu NATS und den Zugang zum Objektspeicher. Der Job ändert zuerst die Datei und zählt danach, in einer eigenen Transaktion, die Fassung der Nachricht hoch: Beide Zeilen zugleich zu sperren, kreuzte die Reihenfolge, in der das Löschen einer Nachricht sie nimmt.
 
@@ -1260,6 +1292,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | RustFS | 1.0 |
 | ClamAV | 1.5 (seit M5) |
 | Plugin Barman Cloud, cert-manager, rclone | 0.16, 1.21, 1.71 (seit M5) |
+| Prometheus, nur `promtool` | 3.16 (seit M5) |
 
 **Bei der Umsetzung dazugekommen** und oben noch nicht genannt:
 
@@ -1270,6 +1303,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | OIDC | go-oidc mit `x/oauth2` | Prüft ID-Tokens und Schlüssel; der Ablauf selbst bleibt eigener Code |
 | WebSocket | coder/websocket | Kontextbasiert, ohne weitere Abhängigkeiten |
 | Linting des Servers | golangci-lint | Sammelt die üblichen Prüfungen für Go |
+| Prüfung der Alarmregeln | promtool aus dem Image von Prometheus, nur in `task check` und der CI | Prüft Regeln und spielt Fälle so durch, wie Prometheus sie auswertet; die Ausdrücke des Dashboards bekommt es als Regeln (4.4, M5) |
 | Browser-Tests | Playwright | Wie in Storelogix |
 | Lokales Postfach | Mailpit | Nimmt jede E-Mail an und hat eine API für die Tests |
 | Metriken | prometheus/client_golang | Die Bibliothek zu dem Format, das der Observability-Stack einsammelt (4.4) |
@@ -1397,7 +1431,7 @@ Storelogix betreibt PostgreSQL als einfaches StatefulSet und sichert per Dump. D
 
 **Datenbank und Dateien passen nach einer Wiederherstellung zusammen.** Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt. Eine Datenbank, die auf einen Zeitpunkt der letzten 30 Tage zurückgesetzt wird, findet deshalb jede Datei, auf die sie verweist.
 
-**Die Wiederherstellung wird geprobt.** Ein wöchentlicher Job stellt die jüngste Sicherung in eine Wegwerf-Datenbank wieder her, prüft sie und misst die Dauer gegen das Ziel von einer Stunde. Schlägt er fehl oder bleibt eine Sicherung aus, gibt es einen Alarm.
+**Die Wiederherstellung wird geprobt.** Ein wöchentlicher Job stellt die jüngste Sicherung in eine Wegwerf-Datenbank wieder her, prüft sie und misst die Dauer gegen das Ziel von einer Stunde. Schlägt er fehl oder bleibt eine Sicherung aus, gibt es einen Alarm (4.4).
 
 **Im Einzelnen** (Vorschlag, M5; `backup` in `.infra/values.yaml`, `templates/backup.yaml`):
 
@@ -1446,7 +1480,7 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
 
-**Stand M5** (in Arbeit). Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts, E-Mails an die Adresse, die Keycloak gerade hält, Auskunft über den Account und Export eines Space.
+**Stand M5** (in Arbeit). Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts, E-Mails an die Adresse, die Keycloak gerade hält, Auskunft über den Account und Export eines Space, Alarmregeln und Dashboard für den Observability-Stack.
 
 Offen oder bewusst nicht in M5:
 
@@ -1454,6 +1488,7 @@ Offen oder bewusst nicht in M5:
 |---|---|
 | `clamd` mit den Signaturen von ClamAV (`clamav.signatures=official`) ist in keinem Cluster gelaufen: Lokal, in der CI und in den Integrationstests kennt es nur die Testdatei EICAR. Geprüft ist das Image in einem Container wie im Pod, unter uid 1000 und mit schreibgeschütztem Dateisystem: Der Init-Container legt die Signaturen ab, `freshclam` holt neuere, und die Prüfung auf Bereitschaft besteht. Gestartet ist `clamd` mit allen Signaturen nur außerhalb des Charts | M5, mit der Produktionsumgebung |
 | Ein Export, der die Dateien selbst enthält, und einer als Job, der eine Datei im Objektspeicher ablegt und per E-Mail Bescheid gibt: Der Web-Client hält den Export bis zum Speichern im Speicher, was bei sehr großen Spaces an Grenzen stößt (3.15, 5.7) | Wenn ein Kunde es braucht |
+| Alarmregeln und Dashboard sind in keinem Prometheus und keinem Grafana gelaufen, denn lokal gibt es keinen Observability-Stack. Geprüft sind die Regeln mit `promtool` samt Fällen, die Ausdrücke des Dashboards auf ihre Form, die Namen und Labels der Metriken im lokalen Cluster und die Vorlagen mit `helm lint`. Ob die Schwellen passen, zeigt erst der Betrieb (4.4) | Erste Umgebung mit Observability-Stack; die Schwellen mit den Lasttests (M5) |
 
 **Stand M4.** Umgesetzt und getestet: Dateien an Nachrichten mit Upload direkt in den Objektspeicher, Prüfstatus und Sperre, Vorschaubildern, Kontingent und Aufräumen; die Suche über Nachrichten und Dateinamen eines Space mit Filtern, Hervorhebung, Suchsprache je Space und eigener Ansicht; Benachrichtigungen mit der Stufe je Konversation, `/mute` und `/unmute`, im Browser, über Web Push und per E-Mail, mit den Schaltern im Profil; E-Mails der Anwendung in Text und HTML; die Autoskalierung von `worker` im Chart mit der Metrik für den Rückstand der Jobs; Avatar des Accounts und Icon eines Space als Bild.
 
@@ -1479,7 +1514,7 @@ Bewusst nicht in M4, obwohl an anderer Stelle beschrieben:
 | Die Liste der Push-Dienste nennt die Namen, unter denen die Browser heute Adressen vergeben. Vergibt einer Adressen unter einem weiteren Namen, scheitert die Anmeldung dieses Browsers sichtbar im Profil, bis der Betrieb den Namen zulässt (5.9, 7.1) | Mit der ersten Umgebung beobachten |
 | `worker` erreicht die Push-Dienste nur, wenn der Cluster Verbindungen nach außen zulässt; die NetworkPolicies dazu fehlen wie alle anderen (7.1) | M5; erledigt: Ausgehend beschränken die NetworkPolicies nur `clamd` |
 | Die Autoskalierung ist in keinem Cluster gelaufen: Lokal gibt es weder metrics-server noch einen Adapter für eigene Metriken. Geprüft ist, dass der Chart die Autoscaler rendert und ein Cluster sie annimmt, und für `worker` die Metrik selbst. Welcher Rückstand je Pod der richtige ist, ist nicht gemessen (7.1) | Erste Umgebung mit Observability-Stack; der Wert mit den Lasttests (M5) |
-| Ein Alarm, wenn der Rückstand der Jobs nicht abnimmt oder `nacho_jobs_waiting` fehlt (5.9) | M5, mit den Alarmregeln |
+| Ein Alarm, wenn der Rückstand der Jobs nicht abnimmt oder `nacho_jobs_waiting` fehlt (5.9) | M5, mit den Alarmregeln; erledigt (4.4) |
 | „Kein Client aktiv“ ist für die E-Mail eine Näherung aus zwei Augenblicken; eine bearbeitete Nachricht benachrichtigt niemanden neu, auch wenn sie jetzt jemanden nennt (3.14) | Bei Bedarf |
 | Mehrere Tabs stimmen sich nicht ab: Jeder ohne Fokus holt den Text und zeigt die Benachrichtigung, und der Browser lässt eine stehen (3.14) | Bei Bedarf |
 | Benachrichtigungen ohne eigenes Bild und ohne Aktionen (antworten, als gelesen markieren); ein Ton | Nach v1 |
@@ -1531,7 +1566,7 @@ Bewusst nicht in M2, obwohl an anderer Stelle beschrieben:
 | Bremse gegen zu häufiges Senden; Obergrenze für Channels je Space (3.5, 3.7, 5.7) | M5, mit den Rate Limits; erledigt |
 | Der Verlauf einer Konversation bleibt im Browser, soweit er geladen wurde; bei sehr langem Zurückblättern wächst der Speicher | M5, mit den Lasttests |
 | `worker` skaliert nicht von selbst (7.1) | M4, mit den Jobs, die Last machen; erledigt |
-| Alarm, wenn die Warteschlange einen Job aufgibt, etwa `conversation_purge` (5.9) | M5, mit den Alarmregeln |
+| Alarm, wenn die Warteschlange einen Job aufgibt, etwa `conversation_purge` (5.9) | M5, mit den Alarmregeln; erledigt (4.4) |
 | Ob Owner private Channels verwalten können, ohne sie zu lesen (3.5, 10) | Offene Entscheidung |
 | Antworten in Threads und der Zähler für Ungelesenes: Bisher ist ungelesen, was nach dem Lesestand in der Konversation steht (3.13) | M3; erledigt: Antworten zählen nicht am Channel, gefolgte Threads zählen eigens (3.8) |
 
@@ -1565,7 +1600,7 @@ Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
 | Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
 | Bucket und Hostname für Dateien (5.10, 7.1) | M4; erledigt |
 | NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5; NetworkPolicies, Pod Security, Rate Limits am Ingress und Sicherung erledigt |
-| Keycloak schreibt gescheiterte Anmeldungen und Registrierungen mit E-Mail- und IP-Adresse ins Log seiner Pods. Dorthin gehören sie nicht; sie stehen ohnehin 30 Tage in seiner Datenbank (5.3) | M5, mit den Alarmregeln, die diese Ereignisse dann als Zahlen brauchen |
+| Keycloak schreibt gescheiterte Anmeldungen und Registrierungen mit E-Mail- und IP-Adresse ins Log seiner Pods. Dorthin gehören sie nicht; sie stehen ohnehin 30 Tage in seiner Datenbank (5.3) | M5, mit den Alarmregeln, die diese Ereignisse dann als Zahlen brauchen; erledigt |
 | Tilt (7.2) | Offen; `task deploy` deckt den Bedarf bisher |
 
 ## 10. Offene Entscheidungen

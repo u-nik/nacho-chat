@@ -67,10 +67,12 @@ data:
     revokeRefreshToken: false
 
     # Keycloak hält 30 Tage fest, wer sich wann von welcher Adresse angemeldet hat und was über die
-    # Admin-Konsole geändert wurde (docs/spezifikation.md 5.3).
+    # Admin-Konsole geändert wurde (docs/spezifikation.md 5.3). Ins Log kommt davon nichts: jboss-logging, die
+    # Vorgabe, schriebe jede gescheiterte Anmeldung mit E-Mail- und IP-Adresse dorthin (4.3). Gezählt werden
+    # die Ereignisse ohne Listener, als Metrik (apps/keycloak/Dockerfile).
     eventsEnabled: true
     eventsExpiration: 2592000
-    eventsListeners: [jboss-logging]
+    eventsListeners: []
     adminEventsEnabled: true
     adminEventsDetailsEnabled: false
 
