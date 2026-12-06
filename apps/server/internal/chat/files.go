@@ -55,6 +55,12 @@ const (
 	fileReleased  = "released"
 )
 
+// Downloadable reports whether a file of this status has content to fetch: only once it is released, after
+// the scan (docs/spezifikation.md 5.10). The space export follows the same rule.
+func Downloadable(status string) bool {
+	return status == fileReleased
+}
+
 // Store is what the service needs of the object store (storage.Store).
 type Store interface {
 	UploadURL(key string, size int64) storage.Upload
@@ -113,7 +119,7 @@ func fileView(spaceID uuid.UUID, file dbgen.File) openapi.File {
 		Unscanned: file.Unscanned,
 		CreatedAt: file.CreatedAt,
 	}
-	if file.Status != fileReleased {
+	if !Downloadable(file.Status) {
 		return view
 	}
 	content := urls.FileContent(spaceID.String(), file.ID.String(), false)
@@ -414,7 +420,7 @@ func (s *Service) FileContent(ctx context.Context, accountID, spaceID, fileID uu
 		if err != nil {
 			return err
 		}
-		if file.Status != fileReleased {
+		if !Downloadable(file.Status) {
 			return apierror.FileNotReleased()
 		}
 		if variant == openapi.Thumbnail {

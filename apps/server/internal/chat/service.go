@@ -168,9 +168,15 @@ func membershipOf(ctx context.Context, queries *dbgen.Queries, spaceID, conversa
 	return &row, nil
 }
 
+// SeesConversation reports whether a member sees a conversation of this kind: every public channel, any
+// other only as one of its members. A private channel or a direct message of others is as good as not
+// there (docs/spezifikation.md 3.3). The space export follows the same rule.
+func SeesConversation(kind string, member bool) bool {
+	return member || kind == kindPublic
+}
+
 // visible finishes loading a conversation for the acting member: it returns their membership, or
-// not_found for what they must not know about. A member sees the conversations they belong to and every
-// public channel; a private channel or a direct message of others is as good as not there.
+// not_found for what they must not know about (SeesConversation).
 func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, err error) (*dbgen.GetConversationMemberRow, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apierror.NotFound()
@@ -182,7 +188,7 @@ func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conver
 	if err != nil {
 		return nil, err
 	}
-	if own == nil && conversation.Kind != kindPublic {
+	if !SeesConversation(conversation.Kind, own != nil) {
 		return nil, apierror.NotFound()
 	}
 	return own, nil
