@@ -10,9 +10,12 @@ cutoff=$(date -u -d "@$(($(date +%s) - RETENTION_DAYS * 86400))" +%F)
 current="backup:$BACKUP_BUCKET/current"
 deleted="backup:$BACKUP_BUCKET/deleted"
 
+# Geprüft wird nur, was vor dem Abgleich da war: Was währenddessen hochgeladen wird, holt erst der nächste Lauf.
+# Fünf Minuten Abstand gleichen Uhren aus, die nicht ganz gleich gehen.
+before=$(date -u -d "@$(($(date +%s) - 300))" +%Y-%m-%dT%H:%M:%S)
 # Die Größe genügt zum Vergleich: Ein Objekt, das es gibt, ändert sich nicht mehr.
 rclone sync "files:$FILES_BUCKET" "$current" --size-only --backup-dir "$deleted/$today" --stats-one-line --stats 1m
-rclone check "files:$FILES_BUCKET" "$current" --size-only --one-way
+rclone check "files:$FILES_BUCKET" "$current" --size-only --one-way --min-age "$before"
 
 for dir in $(rclone lsf --dirs-only "$deleted"); do
   day=${dir%/}
