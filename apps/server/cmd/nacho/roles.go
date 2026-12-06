@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
+	"runtime/debug"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -60,6 +62,15 @@ func startTraces(ctx context.Context, cfg config.Traces, role string) (func(), e
 			slog.Warn("traces not flushed", "error", err)
 		}
 	}, nil
+}
+
+// limitMemory keeps the memory of the runtime below nine tenths of the limit of the container, so that the
+// garbage collector works harder before Kubernetes ends the pod. GOMEMLIMIT, if set, has the last word.
+func limitMemory(limit int64) {
+	if limit <= 0 || os.Getenv("GOMEMLIMIT") != "" {
+		return
+	}
+	debug.SetMemoryLimit(limit / 10 * 9)
 }
 
 func objectStore(cfg config.ObjectStore) *storage.Store {
@@ -128,6 +139,7 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "api")
+	limitMemory(cfg.MemoryLimit)
 	stopTraces, err := startTraces(ctx, cfg.Traces, "api")
 	if err != nil {
 		return err
@@ -212,6 +224,7 @@ func runRealtime(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "realtime")
+	limitMemory(cfg.MemoryLimit)
 	stopTraces, err := startTraces(ctx, cfg.Traces, "realtime")
 	if err != nil {
 		return err
@@ -238,6 +251,7 @@ func runRealtime(ctx context.Context) error {
 	// Who is online lies in NATS, in memory alone: every pod writes there whom it serves.
 	presence := events.NewPresenceStore(nats, cfg.NATSReplicas)
 	connections := realtime.NewServer(auth.NewStore(pool), audience, listener, presence, urls.New(cfg.PublicURL), registry)
+	connections.SetConnectionLimit(cfg.MaxConnections)
 	// After a break in the connection to NATS nobody knows what was missed: the browsers load again.
 	listener.OnGap(connections.Resync)
 	if _, err := connections.Start(); err != nil {
@@ -278,6 +292,7 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "worker")
+	limitMemory(cfg.MemoryLimit)
 	stopTraces, err := startTraces(ctx, cfg.Traces, "worker")
 	if err != nil {
 		return err

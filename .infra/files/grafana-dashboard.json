@@ -478,7 +478,7 @@
       "type": "timeseries",
       "id": 10,
       "title": "Störungen",
-      "description": "Events, die NATS nicht erreichten; getrennte langsame Browser; Fehler beim Speicher der Anwesenheit.",
+      "description": "Events, die NATS nicht erreichten; getrennte langsame Browser; Fehler beim Speicher der Anwesenheit; Verbindungen, die ein voller Pod abwies.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -535,6 +535,15 @@
           "refId": "C",
           "expr": "sum(rate({__name__=~\"nacho_presence_(store|read)_failures_total\", namespace=\"$namespace\"}[$__rate_interval]))",
           "legendFormat": "Anwesenheit gescheitert"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "D",
+          "expr": "sum(rate(nacho_realtime_refused_total{namespace=\"$namespace\"}[$__rate_interval]))",
+          "legendFormat": "Verbindungen abgewiesen"
         }
       ],
       "gridPos": {

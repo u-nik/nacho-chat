@@ -38,6 +38,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
 		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
+		"NACHO_MEMORY_LIMIT": "", "NACHO_REALTIME_MAX_CONNECTIONS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -426,6 +427,30 @@ func TestLoadRealtimeTakesTheNumberOfNodesOfNATS(t *testing.T) {
 		t.Setenv("NACHO_NATS_REPLICAS", wrong)
 		if _, err := LoadRealtime(); err == nil || !strings.Contains(err.Error(), "NACHO_NATS_REPLICAS") {
 			t.Errorf("with %q: %v, want the variable named as invalid", wrong, err)
+		}
+	}
+}
+
+// realtime holds as many connections as it is told, or any number; every role learns the memory limit of
+// its container, in bytes as Kubernetes gives it.
+func TestLoadRealtimeTakesItsLimits(t *testing.T) {
+	setAPIEnv(t, nil)
+	cfg, err := LoadRealtime()
+	if err != nil || cfg.MaxConnections != 0 || cfg.MemoryLimit != 0 {
+		t.Fatalf("without limits: %d connections, %d bytes, %v; want 0 and 0", cfg.MaxConnections, cfg.MemoryLimit, err)
+	}
+	t.Setenv("NACHO_REALTIME_MAX_CONNECTIONS", "5000")
+	t.Setenv("NACHO_MEMORY_LIMIT", "1073741824")
+	if cfg, err = LoadRealtime(); err != nil || cfg.MaxConnections != 5000 || cfg.MemoryLimit != 1<<30 {
+		t.Fatalf("with limits: %d connections, %d bytes, %v", cfg.MaxConnections, cfg.MemoryLimit, err)
+	}
+	for _, name := range []string{"NACHO_REALTIME_MAX_CONNECTIONS", "NACHO_MEMORY_LIMIT"} {
+		for _, wrong := range []string{"-1", "1Gi", "many"} {
+			t.Setenv(name, wrong)
+			if _, err := LoadRealtime(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%q: %v, want the variable named as invalid", name, wrong, err)
+			}
+			t.Setenv(name, "")
 		}
 	}
 }

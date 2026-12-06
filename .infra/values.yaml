@@ -62,6 +62,11 @@ realtime:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 1Gi }
+  # So viele Verbindungen hält ein Pod höchstens; den Handshake darüber weist er ab, und der Browser versucht es
+  # bald wieder, meist bei einem anderen Pod. Eine Verbindung kostet rund 120 KB (gemessen mit task test:load):
+  # 5000 brauchen etwa 600 MB und lassen unter der Grenze von 1 GiB Luft. Wer die Grenze ändert, ändert dies mit.
+  # 0: keine Grenze.
+  maxConnections: 5000
 worker:
   replicas: 2
   resources:
@@ -88,8 +93,9 @@ autoscaling:
     targetCPUUtilization: 70
     # Offene Verbindungen je Pod im Mittel; 0 lässt diese Metrik weg. Sie setzt voraus, dass der Cluster
     # `nacho_realtime_connections` als Pod-Metrik anbietet (custom.metrics.k8s.io, etwa über
-    # prometheus-adapter aus dem Observability-Stack). Der Speicher eines Pods reicht für weit mehr; die
-    # Grenze hält klein, wie viele Clients ein Pod beim Beenden auf einmal umziehen lässt.
+    # prometheus-adapter aus dem Observability-Stack). Sie liegt unter
+    # realtime.maxConnections, damit neue Pods bereitstehen, bevor einer voll ist, und hält klein, wie viele
+    # Clients ein Pod beim Beenden auf einmal umziehen lässt.
     targetConnections: 0
   worker:
     enabled: false

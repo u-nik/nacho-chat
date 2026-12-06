@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -84,6 +85,11 @@ type Server struct {
 	public   *urls.Public
 	gauge    prometheus.Gauge
 	slow     prometheus.Counter
+	refused  prometheus.Counter
+	// limit is how many connections the pod holds at most, 0 for no limit; open counts them from the
+	// handshake on, before they are added.
+	limit int64
+	open  atomic.Int64
 	// checkInterval is sessionCheckInterval and retryInterval is regroupRetry; tests shorten them.
 	checkInterval time.Duration
 	retryInterval time.Duration
@@ -108,6 +114,10 @@ func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, publi
 		Name: "nacho_realtime_slow_clients_total",
 		Help: "Connections closed because the browser fell too far behind the events.",
 	})
+	refused := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "nacho_realtime_refused_total",
+		Help: "Handshakes refused because the pod held as many connections as it may.",
+	})
 	hub := newHub(bus)
 	hub.spaceSpread, hub.resyncSpread = spaceSpread, resyncSpread
 	subjects := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
@@ -118,7 +128,7 @@ func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, publi
 		Name: "nacho_presence_store_failures_total",
 		Help: "Times this pod left the store of presence alone after it failed.",
 	})
-	reg.MustRegister(gauge, slow, subjects, presenceFailures)
+	reg.MustRegister(gauge, slow, refused, subjects, presenceFailures)
 	base, stop := context.WithCancel(context.Background())
 	return &Server{
 		sessions:      sessions,
@@ -129,6 +139,7 @@ func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, publi
 		public:        public,
 		gauge:         gauge,
 		slow:          slow,
+		refused:       refused,
 		checkInterval: sessionCheckInterval,
 		retryInterval: regroupRetry,
 		base:          base,
@@ -141,6 +152,14 @@ func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, publi
 // Zero hands everything on at once; tests that wait for single events do that.
 func (s *Server) SetSpread(space, resync time.Duration) {
 	s.hub.spaceSpread, s.hub.resyncSpread = space, resync
+}
+
+// SetConnectionLimit sets how many connections the pod holds at most; 0 is no limit. A connection costs the
+// pod about 120 KB (measured with nacho-load), most of it while nothing happens on it: Without a limit, a pod
+// that gets more than its memory holds is killed, and all its browsers connect again at once. With one, the
+// handshakes above the limit are refused, and their browsers try again a little later, mostly at another pod.
+func (s *Server) SetConnectionLimit(limit int) {
+	s.limit = int64(limit)
 }
 
 // SetPresenceTiming sets how long the pod waits before it writes about somebody who has just connected,
@@ -281,6 +300,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.isStopping() {
 		http.Error(w, "stopping", http.StatusServiceUnavailable)
+		return
+	}
+	open := s.open.Add(1)
+	defer s.open.Add(-1)
+	if s.limit > 0 && open > s.limit {
+		s.refused.Inc()
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "full", http.StatusServiceUnavailable)
 		return
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.public.AllowedOrigins()})
