@@ -85,5 +85,14 @@ select keycloak_id, deleted_at
 from accounts
 where id = @id;
 
+-- name: ListAccountsNotBeingDeleted :many
+-- Welche dieser Accounts es gibt, ohne dass ihre Löschung begonnen hat. Für Accounts, deren Löschung der
+-- Objektspeicher kennt, heißt das: Die Datenbank ist auf einen Zeitpunkt davor neu aufgebaut (Spezifikation 7.4).
+select id
+from accounts
+where id = any (@ids::uuid[])
+  and deleted_at is null
+order by id;
+
 -- name: DeleteAccount :one
 select nacho_delete_account(@id);

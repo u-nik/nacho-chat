@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -25,8 +26,9 @@ import (
 
 // Deleting an account (docs/spezifikation.md 3.1, 5.3). api begins it in one transaction: it makes sure no
 // space is left without an active owner, marks the account, ends its sessions and queues account_delete.
-// From then on the account signs in no more and counts nowhere as owner. The job removes the person at
-// Keycloak first and then takes them out of every space; last goes the row of the account.
+// From then on the account signs in no more and counts nowhere as owner. The job leaves a mark in the object
+// store that outlives a rebuild of the database (deletion_marks.go), removes the person at Keycloak and then
+// takes them out of every space; last goes the row of the account.
 
 // AccountDeletionCheck names the spaces in which the account is the last active owner: while there are
 // any, it cannot be deleted.
@@ -63,19 +65,55 @@ func (s *Service) DeleteAccount(ctx context.Context, accountID uuid.UUID, email 
 		if _, err := work.Queries.MarkAccountDeleted(ctx, accountID); err != nil {
 			return fmt.Errorf("mark account deleted: %w", err)
 		}
-		// Every browser of the person is signed out at once; Keycloak forgets its sessions with the person.
-		ended, err := work.Queries.DeleteSessionsOfAccount(ctx, accountID)
-		if err != nil {
-			return fmt.Errorf("end sessions: %w", err)
-		}
-		for _, sessionID := range ended {
-			work.Outbox.Emit(events.SessionEnded(sessionID), nil)
-		}
-		if _, err := s.jobs.InsertTx(ctx, work.Tx, AccountDeleteArgs{AccountID: accountID}, nil); err != nil {
-			return fmt.Errorf("queue deletion of account: %w", err)
-		}
-		return nil
+		return s.endAndQueue(ctx, work, accountID)
 	})
+}
+
+// redoAccountDeletion begins again the deletion of an account that a rebuilt database has forgotten. The
+// person asked for it, so neither the address nor the last owner is asked again: a space in which the account
+// is the last active owner in the rebuilt state stays without one, and the log names it.
+func (s *Service) redoAccountDeletion(ctx context.Context, accountID uuid.UUID) error {
+	return s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		_, err := work.Queries.LockAccount(ctx, accountID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock account: %w", err)
+		}
+		orphaned, err := lastOwnerOf(ctx, work, true)
+		if err != nil {
+			return err
+		}
+		_, err = work.Queries.MarkAccountDeleted(ctx, accountID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Its deletion has begun meanwhile.
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("mark account deleted: %w", err)
+		}
+		for _, space := range orphaned {
+			slog.WarnContext(ctx, "a deletion done again leaves a space without an active owner", "spaceId", space.Id)
+		}
+		return s.endAndQueue(ctx, work, accountID)
+	})
+}
+
+// endAndQueue ends every session of an account whose deletion has begun and queues account_delete: Every
+// browser of the person is signed out at once; Keycloak forgets its sessions with the person.
+func (s *Service) endAndQueue(ctx context.Context, work *tenant.Account, accountID uuid.UUID) error {
+	ended, err := work.Queries.DeleteSessionsOfAccount(ctx, accountID)
+	if err != nil {
+		return fmt.Errorf("end sessions: %w", err)
+	}
+	for _, sessionID := range ended {
+		work.Outbox.Emit(events.SessionEnded(sessionID), nil)
+	}
+	if _, err := s.jobs.InsertTx(ctx, work.Tx, AccountDeleteArgs{AccountID: accountID}, nil); err != nil {
+		return fmt.Errorf("queue deletion of account: %w", err)
+	}
+	return nil
 }
 
 // lastOwnerOf returns the live spaces in which the account of the transaction is the only active owner.
@@ -128,18 +166,19 @@ type AccountDeleteWorker struct {
 	tenants   *tenant.Tenants
 	spaces    *Service
 	directory auth.Directory
+	marks     MarkStore
 }
 
-func NewAccountDeleteWorker(tenants *tenant.Tenants, spaces *Service, directory auth.Directory) *AccountDeleteWorker {
-	return &AccountDeleteWorker{tenants: tenants, spaces: spaces, directory: directory}
+func NewAccountDeleteWorker(tenants *tenant.Tenants, spaces *Service, directory auth.Directory, marks MarkStore) *AccountDeleteWorker {
+	return &AccountDeleteWorker{tenants: tenants, spaces: spaces, directory: directory, marks: marks}
 }
 
 func (w *AccountDeleteWorker) Timeout(*river.Job[AccountDeleteArgs]) time.Duration {
 	return accountDeleteTimeout
 }
 
-// Work removes the person at Keycloak, then from every space, then the account. Each step can be done
-// again: a run that breaks off starts over and skips what is done.
+// Work leaves the mark of the deletion, removes the person at Keycloak, then from every space, then the
+// account. Each step can be done again: a run that breaks off starts over and skips what is done.
 func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDeleteArgs]) error {
 	accountID := job.Args.AccountID
 	var account dbgen.GetAccountBeingDeletedRow
@@ -156,6 +195,10 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 	}
 	if account.DeletedAt == nil {
 		return river.JobCancel(errors.New("the account is not being deleted"))
+	}
+	// The mark first: Whatever the job does after it, a rebuild of the database cannot take back.
+	if err := markDeletion(ctx, w.marks, accountID, *account.DeletedAt); err != nil {
+		return fmt.Errorf("mark deletion: %w", err)
 	}
 	// Keycloak first: while the login exists, the person could still sign in there, if not here.
 	if err := w.directory.DeleteUser(ctx, account.KeycloakID); err != nil {

@@ -262,7 +262,7 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	t.Helper()
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
 		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
-		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store,
+		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store,
 		Presence: a.presence, Push: a.pusher, Scanner: a.scanner,
 	})
 	if err != nil {

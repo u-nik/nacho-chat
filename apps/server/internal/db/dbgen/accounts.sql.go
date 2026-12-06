@@ -134,6 +134,36 @@ func (q *Queries) GetMailRecipient(ctx context.Context, id uuid.UUID) (GetMailRe
 	return i, err
 }
 
+const listAccountsNotBeingDeleted = `-- name: ListAccountsNotBeingDeleted :many
+select id
+from accounts
+where id = any ($1::uuid[])
+  and deleted_at is null
+order by id
+`
+
+// Welche dieser Accounts es gibt, ohne dass ihre Löschung begonnen hat. Für Accounts, deren Löschung der
+// Objektspeicher kennt, heißt das: Die Datenbank ist auf einen Zeitpunkt davor neu aufgebaut (Spezifikation 7.4).
+func (q *Queries) ListAccountsNotBeingDeleted(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAccountsNotBeingDeleted, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAccount = `-- name: LockAccount :one
 select id, email, name, locale
 from accounts

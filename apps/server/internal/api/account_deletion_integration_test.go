@@ -4,12 +4,15 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -19,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
@@ -50,9 +54,100 @@ func (a *app) finishDeletion(t *testing.T, who *person) error {
 	}
 	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
 	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store))
-	return spaces.NewAccountDeleteWorker(tenants, service, a.directory).Work(context.Background(), &river.Job[spaces.AccountDeleteArgs]{
+	return spaces.NewAccountDeleteWorker(tenants, service, a.directory, a.store).Work(context.Background(), &river.Job[spaces.AccountDeleteArgs]{
 		JobRow: &rivertype.JobRow{ID: 1}, Args: spaces.AccountDeleteArgs{AccountID: who.id},
 	})
+}
+
+// redoDeletions runs the job that reads the marks of deleted accounts, the way worker does.
+func (a *app) redoDeletions(t *testing.T) error {
+	t.Helper()
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
+	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store))
+	return spaces.NewDeletionRedoWorker(tenants, service, a.store).Work(context.Background(), &river.Job[spaces.DeletionRedoArgs]{
+		JobRow: &rivertype.JobRow{ID: 1}, Args: spaces.DeletionRedoArgs{},
+	})
+}
+
+// marked says whether the object store holds the mark under key. Marks of the test go when it ends: the
+// bucket is shared by every test of the run.
+func (a *app) marked(t *testing.T, key string) bool {
+	t.Helper()
+	t.Cleanup(func() { _ = a.store.Delete(context.Background(), key) })
+	_, err := a.store.Size(t.Context(), key)
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("look for %s: %v", key, err)
+	}
+	return err == nil
+}
+
+// A deletion leaves a mark in the object store that a rebuild of the database does not take back. Rebuilt on
+// a moment before the deletion, the database holds the account again, with its sessions and memberships: The
+// job that reads the marks begins the deletion again, even where the account is the last owner of a space.
+// A mark goes once no restore reaches back to its day (docs/spezifikation.md 7.4).
+func TestADeletionTheDatabaseForgotIsDoneAgain(t *testing.T) {
+	a := newApp(t)
+	ctx := t.Context()
+	ada, mia, kim := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "kim")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	if deleted := a.deleteAccount(t, mia, mia.email); deleted.status != http.StatusNoContent {
+		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
+	}
+	if err := a.finishDeletion(t, mia); err != nil {
+		t.Fatalf("finish deletion: %v", err)
+	}
+	if !a.marked(t, spaces.DeletionMark(mia.id, time.Now())) && !a.marked(t, spaces.DeletionMark(mia.id, time.Now().Add(-time.Minute))) {
+		t.Fatal("the deletion of Mia left no mark")
+	}
+
+	// Kim asked for the deletion of her account; the rebuilt database has forgotten it.
+	solo := a.space(t, kim, "solo")
+	forgotten := spaces.DeletionMark(kim.id, time.Now())
+	expired := spaces.DeletionMark(uuid.New(), time.Now().Add(-spaces.DeletionMarkKeep-48*time.Hour))
+	elsewhere := spaces.DeletionMark(uuid.New(), time.Now())
+	for _, key := range []string{forgotten, expired, elsewhere} {
+		if err := a.store.Create(ctx, key, "text/plain", nil); err != nil {
+			t.Fatalf("create %s: %v", key, err)
+		}
+	}
+	for range 2 {
+		if err := a.redoDeletions(t); err != nil {
+			t.Fatalf("redo deletions: %v", err)
+		}
+	}
+	if n := a.count(t, "select count(*) from accounts where id = $1 and deleted_at is not null", kim.id); n != 1 {
+		t.Fatal("the deletion of Kim has not begun again")
+	}
+	if n := a.count(t, "select count(*) from sessions where account_id = $1", kim.id); n != 0 {
+		t.Errorf("%d sessions of Kim remain", n)
+	}
+	if got := a.jobs(t, "account_delete"); len(got) != 2 {
+		t.Errorf("account_delete: %v, want the one of Mia and one of Kim", got)
+	}
+	if !a.marked(t, forgotten) || !a.marked(t, elsewhere) {
+		t.Error("a mark that a restore still reaches back to is gone")
+	}
+	if a.marked(t, expired) {
+		t.Error("a mark older than any restore point is still there")
+	}
+
+	if err := a.finishDeletion(t, kim); err != nil {
+		t.Fatalf("finish deletion: %v", err)
+	}
+	if n := a.count(t, "select count(*) from accounts where id = $1", kim.id); n != 0 {
+		t.Error("the account of Kim is still there")
+	}
+	if got := a.directory.Deleted(); !slices.Equal(got, []string{"kc-mia", "kc-kim"}) {
+		t.Errorf("deleted at Keycloak: %v, want [kc-mia kc-kim]", got)
+	}
+	if n := a.count(t, "select count(*) from memberships where space_id = $1 and account_id is not null", solo.Id); n != 0 {
+		t.Errorf("%d members with an account left in the space of Kim", n)
+	}
 }
 
 // A space keeps an active owner: whoever is the last one names another or deletes the space first. The

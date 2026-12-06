@@ -66,12 +66,14 @@ func (f *fixture) run(t *testing.T) (stop func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store := testenv.ObjectStore(t, origin.String())
 	client, err := worker.NewClient(f.database.Pool, worker.Dependencies{
 		IdentityProvider: f.idp,
 		Box:              f.box,
 		Public:           urls.New(origin),
 		Mail:             f.outbox,
-		Store:            testenv.ObjectStore(t, origin.String()),
+		Store:            store,
+		Marks:            store,
 		Presence:         realtime.NewPresenceReader(events.OpenPresenceStore(testenv.NATS(t)), prometheus.NewRegistry()),
 		Push:             pusher,
 	})

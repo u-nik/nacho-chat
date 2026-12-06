@@ -289,10 +289,12 @@ sie verweist (7.4).
      serverName: nacho-postgres-2
    ```
 4. Ausrollen und warten, bis der Cluster bereit ist (`kubectl get cluster nacho-postgres`). Keycloak und die
-   Anwendung wieder auf ihre Zahl von Pods bringen. Was nach dem Zeitpunkt geschah, gilt nicht mehr: Nachrichten,
-   Registrierungen, Anmeldungen, aber auch gelöschte Accounts und Spaces. Welche Accounts nach dem Zeitpunkt gelöscht
-   wurden, hält bisher nichts außerhalb der Datenbank fest (Spezifikation 9); bis das gelöst ist, kommt eine solche
-   Löschung nur über die Personen selbst oder den Support wieder in Gang.
+   Anwendung wieder auf ihre Zahl von Pods bringen, `worker` zuerst. Was nach dem Zeitpunkt geschah, gilt nicht mehr:
+   Nachrichten, Registrierungen, Anmeldungen, auch gelöschte Spaces. Gelöschte Accounts bleiben gelöscht: Eine
+   Markierung im Speicher der Dateien hält jede Löschung fest, und `worker` beginnt beim Start jede neu, die die
+   Datenbank vergessen hat, auch bei Keycloak (Spezifikation 7.4). Steht danach im Log von `worker`
+   `a deletion done again leaves a space without an active owner`, hat der genannte Space keinen aktiven Owner mehr;
+   dort einem Mitglied die Rolle `owner` geben (`memberships.role`).
 5. Sofort eine Vollsicherung wie bei der ersten Installation: Im neuen Ordner liegt sonst bis zur Nacht keine, und
    `NachoDatabaseBackupOverdue` schlägt an. Danach die Probe der Wiederherstellung.
 6. Die Werte unter `postgres.recovery` bleiben stehen; sie wirken nur beim Anlegen. Den alten Ordner der Sicherung

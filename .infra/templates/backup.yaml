@@ -9,6 +9,10 @@ Sicherung und geprobte Wiederherstellung (docs/spezifikation.md 7.4):
                         geprüft und gemessen
 */}}
 {{- $b := .Values.backup }}
+{{- /* Die Markierungen gelöschter Accounts bleiben 90 Tage (spaces.DeletionMarkKeep): länger als jeder Zeitpunkt, auf den sich die Datenbank setzen lässt. */}}
+{{- if or (lt (int $b.retentionDays) 1) (gt (int $b.retentionDays) 85) }}
+{{- fail "backup.retentionDays: 1 bis 85; länger hält worker nicht fest, welche Accounts gelöscht wurden (docs/spezifikation.md 7.4)" }}
+{{- end }}
 {{- $endpoint := include "nacho.backupStoreEndpoint" . }}
 {{- $region := ternary "us-east-1" $b.store.external.region $b.store.enabled }}
 {{- if $b.store.enabled }}
