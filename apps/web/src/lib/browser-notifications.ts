@@ -1,5 +1,5 @@
-import { PUSH_SUBSCRIBE_MS, WORKER_RETRY_MS } from "@/constants/chat";
-import type { MessageNotification } from "@/types";
+import { PUSH_SUBSCRIBE_MS, WORKER_RETRY_MS } from "../constants/chat.ts";
+import type { MessageNotification } from "../types/index.ts";
 import {
   isWorkerGo,
   keyBytes,
@@ -10,19 +10,21 @@ import {
   type WorkerAnswer,
   type WorkerNotice,
   type WorkerRequest,
-} from "./notifications";
+} from "./notifications.ts";
 
 // Die einzige Stelle, die mit dem Service Worker und den Benachrichtigungen des Browsers spricht. Benachrichtigungen gibt es nur mit Service Worker: Ohne ihn zeigt ein Telefon keine, und nur er öffnet die Anwendung beim Klick.
 const WORKER_PATH = "/sw.js";
 
 let registered: Promise<ServiceWorkerRegistration | null> | undefined;
-// Wann der Browser den Service Worker zuletzt verweigert hat; null, solange er das nicht tat.
-let refusedAt: number | null = null;
+// Ob der Browser den Service Worker beim letzten Versuch verweigert hat.
+let refused = false;
+// Ob nach einer Verweigerung schon ein nächster Versuch ansteht.
+let retrying = false;
 const watchers = new Set<(access: NotificationAccess) => void>();
 
 // Ohne Service Worker zeigt der Browser keine Benachrichtigung, was immer die Person erlaubt hat: Dann gilt er als einer, der es nicht kann.
 export function notificationAccess(): NotificationAccess {
-  if (typeof Notification === "undefined" || !("serviceWorker" in navigator) || refusedAt !== null) {
+  if (typeof Notification === "undefined" || !("serviceWorker" in navigator) || refused) {
     return "unsupported";
   }
   return Notification.permission;
@@ -36,10 +38,17 @@ async function register(): Promise<ServiceWorkerRegistration | null> {
   try {
     await navigator.serviceWorker.register(WORKER_PATH, { scope: "/", updateViaCache: "none" });
     registration = await navigator.serviceWorker.ready;
-    refusedAt = null;
+    refused = false;
   } catch {
-    // Der Browser kann ihn verweigern (privates Fenster, Richtlinie), oder er war gerade nicht zu laden. Dann gibt es keine Benachrichtigungen; alles andere läuft.
-    refusedAt = Date.now();
+    // Der Browser kann ihn verweigern (privates Fenster, Richtlinie), oder er war gerade nicht zu laden. Dann gibt es keine Benachrichtigungen; alles andere läuft. Weil es am Laden gelegen haben kann, versucht der Tab es nach einer Minute wieder; vom Ergebnis erfährt, wer zusieht (Profil, Anmeldung für Web Push).
+    refused = true;
+    if (!retrying) {
+      retrying = true;
+      setTimeout(() => {
+        retrying = false;
+        registered = register();
+      }, WORKER_RETRY_MS);
+    }
   }
   for (const changed of watchers) {
     changed(notificationAccess());
@@ -47,11 +56,9 @@ async function register(): Promise<ServiceWorkerRegistration | null> {
   return registration;
 }
 
-// Der Service Worker dieses Browsers, einmal je Tab registriert; null, wo es keinen gibt. Was scheiterte, versucht der nächste, der nach einer Weile fragt, noch einmal: Es kann am Netz gelegen haben.
+// Der Service Worker dieses Browsers, einmal je Tab registriert; null, wo es keinen gibt. Was scheiterte, versucht der Tab nach einer Minute von selbst noch einmal.
 export function workerRegistration(): Promise<ServiceWorkerRegistration | null> {
-  if (registered === undefined || (refusedAt !== null && Date.now() - refusedAt >= WORKER_RETRY_MS)) {
-    registered = register();
-  }
+  registered ??= register();
   return registered;
 }
 

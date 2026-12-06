@@ -4,9 +4,12 @@ import { LIMITS } from "../../src/constants/limits.ts";
 import {
   allReady,
   attachmentPlace,
+  conversationsWithAttachments,
   outgoingAttachments,
+  placesWithout,
   sortOffer,
   started,
+  takesAttachments,
   withFailure,
   withFileId,
   withoutAttachment,
@@ -18,9 +21,51 @@ import {
 const file = (name, size = 10) => ({ name, size });
 
 test("das Eingabefeld eines Threads hält seine Dateien getrennt von dem der Konversation", () => {
-  assert.equal(attachmentPlace("c1", null), "c1");
-  assert.equal(attachmentPlace("c1", "m1"), "c1:m1");
-  assert.notEqual(attachmentPlace("c1", "m1"), attachmentPlace("c1", null));
+  assert.deepEqual(attachmentPlace("s1", "c1", null), { key: "c1", spaceId: "s1", conversationId: "c1" });
+  assert.deepEqual(attachmentPlace("s1", "c1", "m1"), { key: "c1:m1", spaceId: "s1", conversationId: "c1" });
+});
+
+const placed = (spaceId, conversationId, threadRootId, names) => {
+  const place = attachmentPlace(spaceId, conversationId, threadRootId);
+  return [place.key, { ...place, items: names.map((name, index) => started(`${place.key}-${index}`, file(name))) }];
+};
+
+test("jede Konversation mit Dateien zählt einmal, auch wenn sie an ihren Threads hängen", () => {
+  const places = Object.fromEntries([
+    placed("s1", "c1", null, ["a.txt"]),
+    placed("s1", "c1", "m1", ["b.txt"]),
+    placed("s2", "c2", "m2", ["c.txt"]),
+  ]);
+  assert.deepEqual(conversationsWithAttachments(places), [
+    { spaceId: "s1", conversationId: "c1" },
+    { spaceId: "s2", conversationId: "c2" },
+  ]);
+  assert.deepEqual(conversationsWithAttachments({}), []);
+});
+
+test("mit einer Konversation fallen die Dateien an ihr und an ihren Threads weg, die übrigen bleiben", () => {
+  const places = Object.fromEntries([
+    placed("s1", "c1", null, ["a.txt", "b.txt"]),
+    placed("s1", "c1", "m1", ["c.txt"]),
+    placed("s1", "c2", null, ["d.txt"]),
+  ]);
+  const { places: kept, dropped } = placesWithout(places, "c1");
+  assert.deepEqual(Object.keys(kept), ["c2"]);
+  assert.deepEqual(
+    dropped.map((entry) => entry.name),
+    ["a.txt", "b.txt", "c.txt"],
+  );
+  assert.deepEqual(placesWithout(places, "c9"), { places, dropped: [] });
+});
+
+test("ein Eingabefeld hat nur eine Konversation, der die Person angehört und die nicht archiviert ist", () => {
+  const membership = { lastReadSeq: 0 };
+  assert.equal(takesAttachments({ membership, archivedAt: null }), true);
+  assert.equal(takesAttachments({ membership, archivedAt: "2026-12-01T10:00:00Z" }), false);
+  // Ein öffentlicher Channel, den die Person nur ansieht.
+  assert.equal(takesAttachments({ membership: null, archivedAt: null }), false);
+  // Nicht mehr in der eigenen Liste: gelöscht, verlassen oder entfernt.
+  assert.equal(takesAttachments(undefined), false);
 });
 
 test("angenommen wird, was der Server annähme: nichts Leeres, nichts zu Großes", () => {

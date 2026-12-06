@@ -568,6 +568,7 @@ export const en: Messages = {
       author: "Written by",
       anyAuthor: "Anybody",
       unknownAuthor: "Somebody else",
+      authorsFailed: "The members for “Written by” were not loaded",
       since: "From",
       until: "To",
       hasFile: "Only messages with a file",
@@ -895,6 +896,17 @@ export const en: Messages = {
     removed: "Picture removed",
     unreadable: "This file cannot be read as a picture.",
     refused: "The picture was not accepted.",
+    confirmRemove: {
+      avatar: {
+        title: "Remove your profile picture?",
+        description: "Your initials will appear next to your name again in all spaces.",
+      },
+      icon: {
+        title: "Remove the space icon?",
+        description: "All members will see the emoji or the initials of the space again right away.",
+      },
+      confirm: "Remove picture",
+    },
   },
   accountInvitations: {
     title: "Open invitations",

@@ -595,6 +595,7 @@ export const de = {
       author: "Geschrieben von",
       anyAuthor: "Allen",
       unknownAuthor: "Jemand anderem",
+      authorsFailed: "Die Mitglieder für „Geschrieben von“ wurden nicht geladen",
       since: "Von",
       until: "Bis",
       hasFile: "Nur Nachrichten mit Datei",
@@ -923,6 +924,17 @@ export const de = {
     removed: "Bild entfernt",
     unreadable: "Diese Datei lässt sich nicht als Bild lesen.",
     refused: "Das Bild wurde nicht angenommen.",
+    confirmRemove: {
+      avatar: {
+        title: "Profilbild entfernen?",
+        description: "In allen Spaces stehen dann wieder deine Initialen neben deinem Namen.",
+      },
+      icon: {
+        title: "Icon des Space entfernen?",
+        description: "Alle Mitglieder sehen dann sofort wieder das Emoji oder die Initialen des Space.",
+      },
+      confirm: "Bild entfernen",
+    },
   },
   accountInvitations: {
     title: "Offene Einladungen",

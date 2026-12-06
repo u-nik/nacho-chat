@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { hasPendingAttachments } from "@/lib/attachment-store";
 import { publicConfig } from "@/lib/public-config";
+import { dropOrphanedAttachments } from "@/lib/queries/attachments";
 import { versionQueries } from "@/lib/queries/version";
 import { useRealtimeStore } from "@/lib/realtime/store";
 import { readSessionNumber, writeSessionNumber } from "@/lib/storage";
@@ -36,24 +37,40 @@ export function useVersionReload(): void {
     if (serverBuild === null) {
       return;
     }
-    const check = () => {
-      const now = Date.now();
-      const reload = shouldReload({
+    let stopped = false;
+    let checking = false;
+    const ready = (busy: boolean) =>
+      shouldReload({
         clientBuild: publicConfig.build,
         serverBuild,
         lastReloadAt: readSessionNumber("reload-at"),
-        now,
-        // Eine Datei am Eingabefeld, hochgeladen oder unterwegs, wäre nach dem Neuladen weg.
-        busy: queryClient.isMutating() > 0 || isEditing() || hasPendingAttachments(),
+        now: Date.now(),
+        busy: busy || queryClient.isMutating() > 0 || isEditing(),
       });
-      if (reload) {
-        writeSessionNumber("reload-at", now);
-        window.location.reload();
+    const check = async () => {
+      if (checking || !ready(false)) {
+        return;
+      }
+      checking = true;
+      try {
+        // Eine Datei am Eingabefeld, hochgeladen oder unterwegs, wäre nach dem Neuladen weg; es sei denn, es gibt das Feld nicht mehr.
+        if (hasPendingAttachments()) {
+          await dropOrphanedAttachments(queryClient);
+        }
+        if (!stopped && ready(hasPendingAttachments())) {
+          writeSessionNumber("reload-at", Date.now());
+          window.location.reload();
+        }
+      } finally {
+        checking = false;
       }
     };
-    check();
+    void check();
     // Was gerade nicht passt (jemand tippt, die Sperrzeit läuft), wird nachgeholt.
-    const timer = window.setInterval(check, RECHECK_MS);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => void check(), RECHECK_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
   }, [serverBuild, queryClient]);
 }

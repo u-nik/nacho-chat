@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { cacheStamp, fetchSettled, isObserved, noteChange, reloadAfterFetch } from "../../src/lib/queries/changes.ts";
+import {
+  cacheStamp,
+  fetchSettled,
+  isObserved,
+  noteChange,
+  reloadAfterFetch,
+  reloadUnder,
+} from "../../src/lib/queries/changes.ts";
 
 const KEY = ["get", "/list", { params: { path: { spaceId: "s" } } }];
 
@@ -185,4 +192,41 @@ test("ein abgebrochener erster Abruf hält niemanden auf", async () => {
   await queryClient.cancelQueries({ queryKey: KEY, exact: true });
   await waiting;
   assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "idle");
+});
+
+test("unter einem Präfix fällt weg, was niemand zeigt, und lädt neu, was zu sehen ist; ein Loader behält seinen Abruf", async () => {
+  const queryClient = client();
+  const people = (spaceId) => ["get", "/people", { params: { path: { spaceId } } }];
+  const spaces = ["get", "/spaces"];
+  let fetches = 0;
+  const observer = new QueryObserver(queryClient, {
+    queryKey: people("gezeigt"),
+    queryFn: async () => {
+      fetches += 1;
+      return { n: fetches };
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const hide = observer.subscribe(() => {});
+  await turn();
+  queryClient.setQueryData(people("verborgen"), { n: 0 });
+  queryClient.setQueryData(spaces, { n: 0 });
+  const response = pending();
+  const loader = queryClient.fetchQuery({ queryKey: people("geladen"), queryFn: () => response.promise });
+
+  reloadUnder(queryClient, [["get", "/people"]]);
+  await turn();
+  assert.equal(fetches, 2, "was zu sehen ist, lädt neu");
+  assert.equal(queryClient.getQueryState(people("verborgen")), undefined, "was niemand zeigt, fällt weg");
+  assert.deepEqual(queryClient.getQueryData(spaces), { n: 0 });
+  assert.equal(queryClient.getQueryState(spaces)?.isInvalidated, false, "außerhalb des Präfixes bleibt alles");
+  response.answer({ n: 1 });
+  assert.deepEqual(await loader, { n: 1 });
+  await turn();
+  assert.equal(
+    queryClient.getQueryState(people("geladen"))?.isInvalidated,
+    true,
+    "nach dem Abruf des Loaders gilt er als veraltet",
+  );
+  hide();
 });

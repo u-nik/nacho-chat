@@ -1,4 +1,14 @@
-import { history, messageAt, sendMessage, spaceWithTwo } from "./support/chat.ts";
+import { apiError, createSpace, expectShell, signUp } from "./support/app.ts";
+import {
+  archiveChannel,
+  createChannel,
+  history,
+  mainChannel,
+  messageAt,
+  openConversation,
+  sendMessage,
+  spaceWithTwo,
+} from "./support/chat.ts";
 import {
   attach,
   card,
@@ -9,6 +19,11 @@ import {
   textFile,
 } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { newPerson } from "./support/keycloak.ts";
+import { unique } from "./support/unique.ts";
+
+// Wo der Browser eine Datei beim Server anmeldet, bevor er sie hochlädt.
+const ANNOUNCE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/files$/;
 
 test("eine Datei geht mit der Nachricht hinaus, wird freigegeben und lässt sich von den anderen abrufen", async ({
   page,
@@ -168,6 +183,25 @@ test("ein gescheiterter Upload bleibt mit seinem Grund stehen und lässt sich wi
   await expect(card(messageAt(page, 1), file.name)).toHaveAttribute("data-status", "released");
 });
 
+test("scheitert eine Datei am Server, steht die Referenz seiner Antwort daneben", async ({ page, guard }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  guard.allowStatus(500, ANNOUNCE_PATH);
+  await page.route(
+    (url) => ANNOUNCE_PATH.test(url.pathname),
+    (route) => route.fulfill(apiError(500, "internal")),
+  );
+
+  const file = textFile("abgelehnt.txt", "kommt nicht an");
+  await attach(page, [file]);
+  const entry = pending(page, file.name);
+  await expect(entry).toHaveAttribute("data-status", "failed");
+  await expect(entry.getByRole("alert")).toHaveAttribute("data-code", "internal");
+  await expect(entry.getByTestId("pending-attachment-reference")).toContainText("e2e-internal");
+});
+
 test("Dateien kommen auch durch Ablegen auf dem Feld und durch Einfügen aus der Zwischenablage dazu", async ({
   page,
   newSession,
@@ -211,4 +245,43 @@ test("Dateien kommen auch durch Ablegen auf dem Feld und durch Einfügen aus der
   const sent = messageAt(page, 1);
   await expect(card(sent, "abgelegt.txt")).toHaveAttribute("data-status", "released");
   await expect(card(sent, "eingefügt.txt")).toHaveAttribute("data-status", "released");
+});
+
+test("eine Datei an einem Channel, der inzwischen archiviert ist, hält das Neuladen auf einen neuen Build nicht auf", async ({
+  page,
+}) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  const channel = await createChannel(page, space, `ablage-${unique()}`);
+  // Mit der Uhr des Tests laufen die Abfrage des Builds und die Wiederholung der Prüfung auf Zuruf.
+  await page.clock.install();
+  await page.reload();
+  await expectShell(page, person);
+  await openConversation(page, channel.name);
+  const file = textFile("liegen-geblieben.txt", "nie gesendet");
+  await attach(page, [file]);
+  await expect(pending(page, file.name)).toHaveAttribute("data-status", "ready");
+  await page.getByTestId("composer-input").blur();
+  let loads = 0;
+  page.on("load", () => {
+    loads += 1;
+  });
+
+  // Der Server meldet einen neueren Build. Die Datei am Eingabefeld wäre nach dem Neuladen weg: Die Seite wartet.
+  await page.route("**/api/version", (route) => route.fulfill({ json: { build: "e2e-neuer-build" } }));
+  const answered = page.waitForResponse("**/api/version");
+  await page.clock.fastForward("05:00");
+  await answered;
+  await page.clock.fastForward("01:00");
+  await expect(pending(page, file.name)).toBeVisible();
+  expect(loads).toBe(0);
+
+  // Archiviert hat der Channel kein Eingabefeld mehr; die Datei dort vermisst niemand, und die nächste Prüfung lädt neu.
+  await archiveChannel(page, channel);
+  await expect(page.getByTestId("archived-notice")).toBeVisible();
+  const reloaded = page.waitForEvent("load");
+  await page.clock.fastForward("01:00");
+  await reloaded;
+  await expectShell(page, person);
 });

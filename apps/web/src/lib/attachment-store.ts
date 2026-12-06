@@ -1,10 +1,17 @@
 import { create } from "zustand";
-import type { PendingAttachment } from "@/lib/attachments";
+import {
+  type AttachmentConversation,
+  type AttachmentPlace,
+  conversationsWithAttachments,
+  type PendingAttachment,
+  type PlacedAttachments,
+  placesWithout,
+} from "@/lib/attachments";
 
 interface AttachmentStore {
-  // Je Eingabefeld (`attachmentPlace`), was dort hängt. Ein Feld ohne Dateien hat keinen Eintrag.
-  places: Record<string, PendingAttachment[]>;
-  update: (place: string, change: (list: PendingAttachment[]) => PendingAttachment[]) => void;
+  // Je Eingabefeld (`AttachmentPlace.key`), was dort hängt. Ein Feld ohne Dateien hat keinen Eintrag.
+  places: Record<string, PlacedAttachments>;
+  update: (place: AttachmentPlace, change: (list: PendingAttachment[]) => PendingAttachment[]) => void;
 }
 
 const NONE: PendingAttachment[] = [];
@@ -14,23 +21,37 @@ export const useAttachmentStore = create<AttachmentStore>((set) => ({
   places: {},
   update: (place, change) =>
     set((state) => {
-      const current = state.places[place] ?? NONE;
-      const next = change(current);
+      const next = change(state.places[place.key]?.items ?? NONE);
       if (next.length === 0) {
-        const { [place]: _gone, ...rest } = state.places;
+        const { [place.key]: _gone, ...rest } = state.places;
         return { places: rest };
       }
-      return { places: { ...state.places, [place]: next } };
+      return { places: { ...state.places, [place.key]: { ...place, items: next } } };
     }),
 }));
 
-export function attachmentsAt(place: string): PendingAttachment[] {
-  return useAttachmentStore.getState().places[place] ?? NONE;
+export function attachmentsAt(place: AttachmentPlace): PendingAttachment[] {
+  return useAttachmentStore.getState().places[place.key]?.items ?? NONE;
 }
 
 // Ob irgendwo eine Datei hängt: Ein Neuladen der Seite nähme sie weg.
 export function hasPendingAttachments(): boolean {
   return Object.keys(useAttachmentStore.getState().places).length > 0;
+}
+
+// Die Konversationen, an denen gerade Dateien hängen.
+export function attachmentConversations(): AttachmentConversation[] {
+  return conversationsWithAttachments(useAttachmentStore.getState().places);
+}
+
+// Verwirft die Dateien einer Konversation und ihrer Threads und bricht ihre Uploads ab: Ein Eingabefeld, an dem sie hingen, gibt es dort nicht mehr.
+export function discardAttachments(conversationId: string): void {
+  const { places, dropped } = placesWithout(useAttachmentStore.getState().places, conversationId);
+  for (const entry of dropped) {
+    runningUploads.get(entry.localId)?.abort.abort();
+    runningUploads.delete(entry.localId);
+  }
+  useAttachmentStore.setState({ places });
 }
 
 interface Running {

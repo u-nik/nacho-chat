@@ -64,9 +64,16 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
                 </span>
               )}
               {failure !== null && (
-                <span role="alert" className="flex items-center gap-1 text-caption" data-code={failure.code}>
-                  <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
-                  {texts.failed(failure.title)}
+                <span role="alert" className="flex flex-col text-caption" data-code={failure.code}>
+                  <span className="flex items-center gap-1">
+                    <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
+                    {texts.failed(failure.title)}
+                  </span>
+                  {failure.requestId !== "" && (
+                    <span className="text-muted" data-testid="pending-attachment-reference">
+                      {messages.errorView.reference(failure.requestId)}
+                    </span>
+                  )}
                 </span>
               )}
             </div>

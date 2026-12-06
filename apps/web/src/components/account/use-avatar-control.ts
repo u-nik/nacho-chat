@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { type PictureControl, usePictureControl } from "@/components/picture/use-picture-control";
 import { $api, pictureBody } from "@/lib/api/client";
 import { accountQueries } from "@/lib/queries/account";
-import { reloadAfterInterruption } from "@/lib/realtime/cache";
+import { reloadAvatars } from "@/lib/queries/avatars";
 import { useMessages } from "@/messages";
 import type { Account } from "@/types";
 
@@ -15,8 +15,8 @@ export function useAvatarControl(): PictureControl {
 
   const changed = (saved: Account, text: string, testId: string) => {
     queryClient.setQueryData(accountKey, saved);
-    // Das Bild steht in Mitgliederlisten, Verläufen, Threads und Reaktionen aller Spaces: Wie nach einer Unterbrechung lädt neu, was zu sehen ist, und der Rest beim nächsten Öffnen.
-    reloadAfterInterruption(queryClient);
+    // Das Bild steht in Mitgliederlisten, Verläufen, Threads und Reaktionen aller Spaces: Neu lädt, was davon zu sehen ist, und der Rest beim nächsten Öffnen.
+    reloadAvatars(queryClient);
     toast.success(text, { testId });
   };
   // Hat sich das Profil inzwischen anders geändert, zeigt die Seite den Stand des Servers.
@@ -34,6 +34,7 @@ export function useAvatarControl(): PictureControl {
   return usePictureControl({
     send: (picture) => upload.mutate(pictureBody(picture)),
     remove: () => removal.mutate({}),
+    removal: { ...texts.confirmRemove.avatar, confirm: texts.confirmRemove.confirm },
     pending: upload.isPending || removal.isPending,
     error: upload.error ?? removal.error,
     reset: () => {

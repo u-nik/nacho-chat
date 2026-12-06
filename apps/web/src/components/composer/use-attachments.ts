@@ -40,8 +40,8 @@ export interface Attachments {
 
 // Die Dateien am Eingabefeld einer Konversation oder eines Threads: anmelden, in den Objektspeicher laden, bestätigen. Der Stand liegt im Store und nicht hier, damit ein Upload weiterläuft, während die Person eine andere Konversation ansieht.
 export function useAttachments(spaceId: string, conversationId: string, threadRootId: string | null): Attachments {
-  const place = attachmentPlace(conversationId, threadRootId);
-  const items = useAttachmentStore((state) => state.places[place] ?? NONE);
+  const place = attachmentPlace(spaceId, conversationId, threadRootId);
+  const items = useAttachmentStore((state) => state.places[place.key]?.items ?? NONE);
   const update = useAttachmentStore((state) => state.update);
   const [refused, setRefused] = useState<ShownRefusal[]>([]);
 

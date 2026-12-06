@@ -25,6 +25,8 @@ export interface SearchRequest {
 }
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+// Ein Jahr davor steht nur da, solange jemand die Jahreszahl noch tippt: Auf dem Weg zu 2026 meldet das Datumsfeld die Jahre 2, 20 und 202.
+const FIRST_YEAR = 1000;
 
 // Der Beginn eines Tages im Kalender der Person, um `plusDays` Tage verschoben; null, wenn es den Tag nicht gibt.
 export function dayStart(day: string, plusDays = 0): Date | null {
@@ -37,10 +39,15 @@ export function dayStart(day: string, plusDays = 0): Date | null {
   const date = Number(match[3]);
   // Der 31. Februar wäre der 3. März, das Jahr 50 das Jahr 1950: kein Tag, den jemand gemeint hat.
   const meant = new Date(year, month, date);
-  if (meant.getFullYear() !== year || meant.getMonth() !== month || meant.getDate() !== date) {
+  if (year < FIRST_YEAR || meant.getFullYear() !== year || meant.getMonth() !== month || meant.getDate() !== date) {
     return null;
   }
   return new Date(year, month, date + plusDays);
+}
+
+// Ob ein Datumsfeld einen Tag meldet, der in die Suche geht: einen, den es gibt, oder keinen mehr (leer hebt die Grenze auf). Alles andere ist eine Eingabe auf halbem Weg und bleibt im Feld.
+export function isEnteredDay(value: string): boolean {
+  return value === "" || dayStart(value) !== null;
 }
 
 // Ob sich nach dem Text suchen lässt; leer ist kein Fehler, sondern noch keine Suche.

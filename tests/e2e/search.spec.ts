@@ -1,4 +1,4 @@
-import { createSpace, openView, signUp, spacePath } from "./support/app.ts";
+import { apiError, createSpace, openView, signUp, spacePath } from "./support/app.ts";
 import {
   createChannel,
   expectConversation,
@@ -19,6 +19,8 @@ import { newPerson } from "./support/keycloak.ts";
 
 // Die Suche eines Space.
 const SEARCH_PATH = /^\/api\/v1\/spaces\/[^/]+\/messages$/;
+// Die Mitglieder eines Space.
+const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 
 test("die Suche findet Wörter in jeder Form ihres Stamms, hebt sie hervor und führt zur Nachricht", async ({
   page,
@@ -212,6 +214,27 @@ test("/search und ein Tastenkürzel führen in die Suche", async ({ page }) => {
   await expect(page.getByTestId("search-input")).toBeFocused();
   await expect(page.getByTestId("search-input")).toHaveValue("");
   await expect(page.getByTestId("search-start")).toBeVisible();
+
+  // In der offenen Suche führt das Kürzel ins Suchfeld und markiert, was dort steht; Anfrage und Filter bleiben.
+  await page.getByTestId("search-input").fill("Vertrag");
+  await page.getByTestId("search-input").press("Enter");
+  await page.getByTestId("search-has-file").click();
+  await expect(page.getByTestId("search-filters")).toHaveAttribute("data-count", "1");
+  await expect(page.getByTestId("search-has-file")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(page.getByTestId("search-input")).toBeFocused();
+  await expect(page.getByTestId("search-input")).toHaveValue("Vertrag");
+  await expect
+    .poll(() =>
+      page
+        .getByTestId("search-input")
+        .evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd]),
+    )
+    .toEqual([0, "Vertrag".length]);
+  await expect(page).toHaveURL(/[?&]q=Vertrag(&|$)/);
+  await expect(page.getByTestId("search-has-file")).toBeChecked();
+  await expect(page.getByTestId("search-filters")).toHaveAttribute("data-count", "1");
+
   await page.getByTestId("search-input").blur();
   await page.keyboard.press("ControlOrMeta+/");
   await expect(shortcut(page, "search.open")).toBeVisible();
@@ -270,4 +293,84 @@ test("die Suchsprache des Space bestimmt, welche Wortformen zusammengehören", a
   await page.getByTestId("search-input").press("Enter");
   await expect(page.getByTestId("search-hit")).toHaveCount(1);
   await expect(page.getByTestId("search-hit").getByTestId("search-match")).toHaveText("running");
+});
+
+test("dieselbe Suche noch einmal abgeschickt findet auch, was seither geschrieben wurde", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await postMessages(page, main, ["Termin am Montag"]);
+
+  await openView(page, "search");
+  const input = page.getByTestId("search-input");
+  const hits = page.getByTestId("search-hit");
+  await input.fill("Termin");
+  await input.press("Enter");
+  await expect(hits).toHaveCount(1);
+
+  // Die Treffer bleiben, wie sie beim Suchen waren; die nächste Suche fragt neu, auch wenn sie dieselbe ist.
+  await postMessages(page, main, ["Termin verschoben"]);
+  await expect(page.getByTestId("search-results")).toHaveAttribute("data-stale", "false");
+  await expect(hits).toHaveCount(1);
+  const searched = page.waitForRequest((request) => SEARCH_PATH.test(new URL(request.url()).pathname));
+  await input.press("Enter");
+  await searched;
+  await expect(hits).toHaveCount(2);
+  await expect(hits.first().getByTestId("message-body")).toHaveText("Termin verschoben");
+  await expect(page).toHaveURL(/\/search\?q=Termin$/);
+});
+
+test("ein Tag lässt sich im Datumsfeld Ziffer für Ziffer tippen", async ({ page }) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openView(page, "search");
+  const since = page.getByTestId("search-since");
+
+  // Der 1. Januar ist in jeder Reihenfolge der Felder derselbe Tag; welche der Browser zeigt, hängt nicht an der Sprache der Seite. Auf dem Weg zu 2026 meldet das Feld die Jahre 2, 20 und 202: Keines davon leert es.
+  await since.pressSequentially("01012026");
+  await expect(since).toHaveValue("2026-01-01");
+  await expect(page).toHaveURL(/[?&]since=2026-01-01(&|$)/);
+  await expect(page.getByTestId("search-filters")).toHaveAttribute("data-count", "1");
+
+  // Ein halb getippter Tag engt nicht ein; wer das Feld verlässt, sieht wieder den, nach dem gesucht wird.
+  const until = page.getByTestId("search-until");
+  // Sieben Ziffern: Das Jahr bleibt in jeder Reihenfolge 202.
+  await until.pressSequentially("0101202");
+  await until.blur();
+  await expect(until).toHaveValue("");
+  await expect(page.getByTestId("search-filters")).toHaveAttribute("data-count", "1");
+  await expect(since).toHaveValue("2026-01-01");
+});
+
+test("lassen sich die Mitglieder nicht laden, sagt der Filter „Geschrieben von“ es und lädt auf Wunsch neu", async ({
+  page,
+  guard,
+}) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  let failing = true;
+  await page.route(
+    (url) => MEMBERS_PATH.test(url.pathname),
+    async (route) => {
+      if (failing) {
+        await route.fulfill(apiError(500, "internal"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  guard.allowStatus(500, MEMBERS_PATH);
+  // Neu geladen kennt die Seite die Mitglieder noch nicht: Die Suche fragt selbst nach ihnen.
+  await page.goto(spacePath(space.slug, "search"));
+  const author = page.getByTestId("search-author");
+  const failure = page.getByTestId("search-authors-error");
+  await expect(failure).toBeVisible({ timeout: 20_000 });
+  await expect(failure).toContainText("e2e-internal");
+  await expect(author.getByRole("option")).toHaveCount(1);
+
+  failing = false;
+  await page.getByTestId("search-authors-retry").click();
+  await expect(author.getByRole("option", { name: person.name })).toHaveCount(1);
+  await expect(failure).toHaveCount(0);
 });
