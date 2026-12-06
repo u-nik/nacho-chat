@@ -34,6 +34,7 @@ Danach:
 |---|---|
 | https://app.nacho.localhost:8443 | Nacho |
 | https://mail.nacho.localhost:8443 | Postfach für alle E-Mails des Clusters (Mailpit) |
+| https://files.nacho.localhost:8443 | Objektspeicher; Browser laden dort Dateien hoch und herunter, nur mit einer signierten Adresse |
 | https://auth.nacho.localhost:8443/admin/ | Admin-Konsole von Keycloak; Login in `dev/values.local.yaml` unter `devSecrets.keycloakAdmin` |
 
 Registrieren: Adresse angeben, den Link aus der E-Mail im Postfach öffnen, Passwort festlegen. Auch Einladungen
@@ -57,14 +58,16 @@ wenn in der Shell ein anderes `KUBECONFIG` gesetzt ist. Wer selbst in den Cluste
 `kubectl --kubeconfig dev/.local/kubeconfig get pods -n nacho`.
 
 Unter `task web` führt die Anmeldung über den Cluster; danach steht der Browser auf Port 8443. Die Session gilt
-auch auf Port 5173, die Adresse dort einfach erneut öffnen.
+auch auf Port 5173, die Adresse dort einfach erneut öffnen. Dateien lädt der Browser auch von dort direkt in den
+Objektspeicher des Clusters; die Origin des Vite-Servers steht dafür in `dev/values.local.yaml`
+(`objectStore.extraUploadOrigins`).
 
 ## Prüfen
 
 | Befehl | Wirkung |
 |---|---|
 | `task check` | Formatierung, Linting, Typen, Unit-Tests, erzeugter Code, Chart; ohne Cluster |
-| `task test:integration` | Server gegen echtes PostgreSQL und NATS in Wegwerf-Containern |
+| `task test:integration` | Server gegen echtes PostgreSQL, NATS und einen Objektspeicher in Wegwerf-Containern |
 | `task test:e2e` | Browser-Tests gegen den Cluster aus `task up` |
 | `task server:generate` | Go-Code aus `openapi.yaml` und den SQL-Abfragen neu erzeugen |
 

@@ -147,6 +147,10 @@ spec:
             # Bei einem fremden Dienst ist beides Sache des Betriebs.
             - name: NACHO_S3_MANAGE_BUCKET
               value: {{ $.Values.objectStore.enabled | quote }}
+            {{- with $.Values.objectStore.extraUploadOrigins }}
+            - name: NACHO_S3_UPLOAD_ORIGINS
+              value: {{ join "," . | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- if eq $role "worker" }}

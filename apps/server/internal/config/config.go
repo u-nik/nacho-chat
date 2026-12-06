@@ -51,6 +51,9 @@ type ObjectStore struct {
 	// ManageBucket lets api create the bucket and set who may upload into it from a browser. It is for the
 	// object store of the chart; a bucket somebody else manages is set up there.
 	ManageBucket bool
+	// UploadOrigins are further origins whose pages may upload into a managed bucket, besides the one of
+	// the application: the development server of the web client, which runs under a port of its own.
+	UploadOrigins []string
 }
 
 type API struct {
@@ -309,6 +312,17 @@ func (r *reader) objectStore() ObjectStore {
 	}
 	if strings.ContainsAny(cfg.Bucket, "/?#% ") {
 		r.fail("NACHO_S3_BUCKET", "expected the name of a bucket")
+	}
+	for origin := range strings.SplitSeq(r.optional("NACHO_S3_UPLOAD_ORIGINS", ""), ",") {
+		if origin == "" {
+			continue
+		}
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.Scheme+"://"+u.Host != origin || origin != strings.ToLower(origin) {
+			r.fail("NACHO_S3_UPLOAD_ORIGINS", "expected origins as browsers send them, separated by commas")
+			break
+		}
+		cfg.UploadOrigins = append(cfg.UploadOrigins, origin)
 	}
 	switch r.optional("NACHO_S3_MANAGE_BUCKET", "false") {
 	case "true":
