@@ -2211,8 +2211,8 @@ export interface components {
         /**
          * @description Der Virenscan hat in einer Datei, die das Mitglied hochgeladen hat, Schadsoftware gefunden. Geht
          *     nur an dieses Mitglied, auf allen Geräten. Die Datei ist für niemanden abrufbar; hängt sie an einer
-         *     Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. `conversationId` fehlt,
-         *     wenn die Konversation inzwischen gelöscht ist.
+         *     Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. Den Namen der Datei
+         *     liefert `getFile`. `conversationId` fehlt, wenn die Konversation inzwischen gelöscht ist.
          */
         FileBlockedEvent: {
             /** @enum {string} */
@@ -2223,8 +2223,6 @@ export interface components {
             conversationId?: string;
             /** Format: uuid */
             fileId: string;
-            /** @description Der Name der Datei, wie ihn das Mitglied hochgeladen hat. */
-            name: string;
         };
         /**
          * @description Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an

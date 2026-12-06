@@ -518,6 +518,8 @@ export const de = {
     scanning: "Wird geprüft …",
     blocked: "Blockiert",
     blockedNotice: (name: string) => `„${name}“ ist blockiert`,
+    blockedNoticeUnnamed: "Eine Datei ist blockiert",
+    blockedNameMissing: (reason: string) => `Ihr Name ließ sich nicht laden: ${reason}`,
     blockedReason: "Der Virenscan hat darin Schadsoftware gefunden. Niemand kann die Datei abrufen.",
     blockedPending: "Blockiert: Schadsoftware gefunden",
     unscanned: "Nicht geprüft",

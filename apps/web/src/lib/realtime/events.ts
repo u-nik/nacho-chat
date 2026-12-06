@@ -271,14 +271,8 @@ function parseFields(record: Fields): RealtimeEvent | null {
         : null;
     }
     case "file.blocked":
-      return isId(spaceId) && isId(record.fileId) && typeof record.name === "string"
-        ? {
-            type,
-            spaceId,
-            fileId: record.fileId,
-            name: record.name,
-            ...(isId(conversationId) ? { conversationId } : {}),
-          }
+      return isId(spaceId) && isId(record.fileId)
+        ? { type, spaceId, fileId: record.fileId, ...(isId(conversationId) ? { conversationId } : {}) }
         : null;
     default:
       return null;
