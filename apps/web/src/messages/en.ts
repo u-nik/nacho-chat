@@ -585,6 +585,7 @@ export const en: Messages = {
       anyAuthor: "Anybody",
       unknownAuthor: "Somebody else",
       authorsFailed: "The members for “Written by” were not loaded",
+      authorFailed: "The member chosen for “Written by” was not loaded",
       authorSearch: "Search authors",
       authorSearchPlaceholder: "Name",
       authorsMore: "There are more; the search field narrows the choice.",

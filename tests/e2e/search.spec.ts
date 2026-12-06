@@ -21,6 +21,8 @@ import { newPerson } from "./support/keycloak.ts";
 const SEARCH_PATH = /^\/api\/v1\/spaces\/[^/]+\/messages$/;
 // Die Mitglieder eines Space.
 const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
+// Ein Mitglied eines Space.
+const MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
 
 test("die Suche findet Wörter in jeder Form ihres Stamms, hebt sie hervor und führt zur Nachricht", async ({
   page,
@@ -400,5 +402,42 @@ test("lassen sich die Mitglieder nicht laden, sagt der Filter „Geschrieben von
   await expect(author.getByRole("option", { name: person.name })).toHaveCount(1);
   await expect(failure).toHaveCount(0);
   // Mit der Meldung ging ihre Schaltfläche: Der Fokus steht am Filter, um den es ging.
+  await expect(author).toBeFocused();
+});
+
+test("lässt sich nicht laden, wen „Geschrieben von“ nennt, sagt der Filter es und lädt auf Wunsch neu", async ({
+  page,
+  guard,
+}) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  const ownId = await ownMemberId(page, space);
+  let failing = true;
+  await page.route(
+    (url) => MEMBER_PATH.test(url.pathname),
+    async (route) => {
+      if (failing) {
+        await route.fulfill(apiError(500, "internal"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  guard.allowStatus(500, MEMBER_PATH);
+  await page.goto(`${spacePath(space.slug, "search")}?by=${ownId}`);
+  const author = page.getByTestId("search-author");
+  await expect(author).toHaveValue(ownId);
+  // Findet die Suche über der Auswahl die Gewählte nicht, holt der Filter sie einzeln, und das scheitert.
+  await page.getByTestId("search-author-search").fill("niemand, der so heißt");
+  const failure = page.getByTestId("search-authors-error");
+  await expect(failure).toBeVisible({ timeout: 20_000 });
+  await expect(failure).toContainText("e2e-internal");
+  await expect(author).toHaveValue(ownId);
+
+  failing = false;
+  await page.getByTestId("search-authors-retry").click();
+  await expect(author.getByRole("option", { name: person.name })).toHaveCount(1);
+  await expect(failure).toHaveCount(0);
   await expect(author).toBeFocused();
 });
