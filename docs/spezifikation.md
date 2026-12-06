@@ -2,13 +2,13 @@
 
 Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
 
-Status: v0.11, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M4 umgesetzt, M5 in Arbeit · Stand: 2026-12-06
+Status: v0.11, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M5 umgesetzt; die Produktionsumgebung selbst wartet auf ihren Cluster (9, 10) · Stand: 2026-12-06
 
 Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Änderungen
 
-**v0.11** (Umsetzung von M5, in Arbeit). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+**v0.11** (Umsetzung von M5). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
 - Virenscan mit ClamAV: `worker` reicht jede Datei als Datenstrom an `clamd` weiter, ohne Bibliothek. Was niemand prüfen kann, wird als „nicht geprüft“ freigegeben und bekommt kein Vorschaubild; ohne Scanner gilt das für jede Datei (3.11, 5.10).
 - Bei einem Fund bleibt das Objekt liegen, unerreichbar, bis die Datei gelöscht ist, und geht wie jedes andere 30 Tage danach; bisher stand hier, dass es sofort gelöscht wird. Die blockierte Datei zählt deshalb weiter zum Kontingent (3.11, 5.10).
@@ -1542,7 +1542,7 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
 
-**Stand M5** (in Arbeit). Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts, E-Mails an die Adresse, die Keycloak gerade hält, Auskunft über den Account und Export eines Space, Alarmregeln, Dashboard und Traces für den Observability-Stack, Secrets über External Secrets, der Neuaufbau der Datenbank aus der Sicherung, eine Anleitung für den Betrieb mit dem Beispiel der Values einer Produktionsumgebung, Lasttests bis 10 000 Verbindungen, die Grenze der Verbindungen je `realtime`-Pod, die Suche auf dem Server in der Auswahl von Mitgliedern und im Filter „Geschrieben von“, Sortierfolgen aus ICU, die Leiste für Benachrichtigungen, der Fokus nach dem Verschwinden seiner Zeile, ein Worker mit Zeitgrenze für lange Texte, der Objektspeicher als Verbund mit Ausfalltest und Löschungen von Accounts, die einen Neuaufbau der Datenbank überdauern.
+**Stand M5.** Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts, E-Mails an die Adresse, die Keycloak gerade hält, Auskunft über den Account und Export eines Space, Alarmregeln, Dashboard und Traces für den Observability-Stack, Secrets über External Secrets, der Neuaufbau der Datenbank aus der Sicherung, eine Anleitung für den Betrieb mit dem Beispiel der Values einer Produktionsumgebung, Lasttests bis 10 000 Verbindungen, die Grenze der Verbindungen je `realtime`-Pod, die Suche auf dem Server in der Auswahl von Mitgliedern und im Filter „Geschrieben von“, Sortierfolgen aus ICU, die Leiste für Benachrichtigungen, der Fokus nach dem Verschwinden seiner Zeile, ein Worker mit Zeitgrenze für lange Texte, der Objektspeicher als Verbund mit Ausfalltest und Löschungen von Accounts, die einen Neuaufbau der Datenbank überdauern.
 
 Offen oder bewusst nicht in M5:
 
