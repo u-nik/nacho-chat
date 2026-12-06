@@ -1,14 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { readingNow, requestReading, subscribeReadings } from "@/lib/markdown-reader";
-import type { Reading } from "@/lib/markdown-syntax";
+import { markdownNow, requestReading, subscribeReadings } from "@/lib/markdown-reader";
 
-// Was die Darstellung über einen Text wissen muss, bevor sie ihn als Markdown zeigt (src/lib/markdown-reader.ts). undefined, solange ein langer Text auf den Worker wartet.
-export function useMarkdownReading(text: string): Reading | undefined {
-  const reading = useSyncExternalStore(subscribeReadings, () => readingNow(text));
+// Ob die Darstellung einen Text als Markdown zeigen darf (src/lib/markdown-reader.ts). undefined, solange ein langer Text auf den Worker wartet.
+export function useMarkdownReading(text: string): boolean | undefined {
+  const markdown = useSyncExternalStore(subscribeReadings, () => markdownNow(text));
   useEffect(() => {
-    if (reading === undefined) {
+    if (markdown === undefined) {
       requestReading(text);
     }
-  }, [reading, text]);
-  return reading;
+  }, [markdown, text]);
+  return markdown;
 }

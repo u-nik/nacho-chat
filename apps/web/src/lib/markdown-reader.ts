@@ -5,11 +5,13 @@ import {
   MARKDOWN_WORKER_STALL_MS,
 } from "../constants/chat.ts";
 import { parseReadReply, type ReadRequest } from "./markdown-protocol.ts";
-import { knownReading, PLAIN, type Reading, readMarkdown, rememberReading } from "./markdown-syntax.ts";
+import { knownReading, PLAIN, type Reading, readMarkdown, remember } from "./markdown-syntax.ts";
 
 // Liest die Texte anderer, bevor die Darstellung sie zeigt, mit Zeitgrenze (Spezifikation 3.7). Kurze liest die Seite sofort selbst: Auch ein mit Absicht gebauter kostet dort nur Millisekunden. Längere liest ein Worker, einer nach dem anderen. Braucht er für einen länger als MARKDOWN_TIME_MAX_MS, steht der Text als Text da; steckt er fest, wird er beendet und ein neuer liest den Rest. Lässt sich kein Worker starten, steht jeder lange Text als Text da.
 
 const listeners = new Set<() => void>();
+// Was der Worker zu langen Texten gesagt hat. Getrennt von dem, was die Seite selbst liest (readMarkdown): Ein Urteil wegen der Zeitgrenze gilt nur der Darstellung, nicht der Frage, wo in einem Text Code steht. Sonst nähme das Bearbeiten einer solchen Nachricht Kennungen im Code für Mentions, das Speichern aber nicht.
+const verdicts = new Map<string, Reading>();
 // Was auf den Worker wartet, in der Reihenfolge der Bitten.
 const queue: string[] = [];
 let worker: Worker | null = null;
@@ -21,7 +23,7 @@ let sequence = 0;
 let current: { id: number; text: string; stall: ReturnType<typeof setTimeout> } | null = null;
 
 function settle(text: string, reading: Reading): void {
-  rememberReading(text, reading);
+  remember(verdicts, text, reading);
   for (const listener of listeners) {
     listener();
   }
@@ -41,7 +43,7 @@ function next(): void {
     return;
   }
   for (let text = queue.shift(); text !== undefined; text = queue.shift()) {
-    if (knownReading(text) === undefined) {
+    if (readingNow(text) === undefined) {
       sequence += 1;
       current = { id: sequence, text, stall: setTimeout(stalled, MARKDOWN_WORKER_STALL_MS) };
       worker.postMessage({ id: sequence, text } satisfies ReadRequest);
@@ -103,7 +105,12 @@ export function readingNow(text: string): Reading | undefined {
   if (text.length <= MARKDOWN_SYNC_LENGTH || text.length > MARKDOWN_LENGTH_MAX) {
     return readMarkdown(text);
   }
-  return knownReading(text);
+  return verdicts.get(text) ?? knownReading(text);
+}
+
+// Ob die Darstellung einen Text als Markdown zeigen darf; undefined, solange ein langer auf den Worker wartet. Nur das Urteil, nicht das gelesene Objekt: Das entsteht neu, sobald der Speicher es verdrängt hat, und wer es über useSyncExternalStore liest, sähe dann bei jedem Rendern einen neuen Stand und renderte ohne Ende.
+export function markdownNow(text: string): boolean | undefined {
+  return readingNow(text)?.markdown;
 }
 
 // Bittet den Worker, einen langen Text zu lesen; wer zuhört (subscribeReadings), erfährt, wenn er gelesen ist.

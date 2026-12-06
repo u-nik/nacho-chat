@@ -114,16 +114,15 @@ export const MessageBody = memo(function MessageBody({
     [matches],
   );
   // Erst lesen, dann darstellen: Die Darstellung arbeitet rekursiv und scheiterte an einem Text, der zu tief verschachtelt; einen langen liest ein Worker mit Zeitgrenze. Bis dahin steht er als Text da.
-  const reading = useMarkdownReading(body);
-  const markdown = reading?.markdown ?? false;
+  const markdown = useMarkdownReading(body);
   return (
     <div
       className={cn("flex min-w-0 flex-col gap-2 text-body wrap-anywhere", className)}
       data-testid="message-body"
-      data-markdown={reading === undefined ? "pending" : markdown}
+      data-markdown={markdown ?? "pending"}
     >
       <MentionScopeContext value={scope}>
-        {markdown ? (
+        {markdown === true ? (
           <Markdown
             remarkPlugins={plugins}
             allowedElements={ELEMENTS}
