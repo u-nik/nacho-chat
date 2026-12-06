@@ -23,7 +23,12 @@ import (
 // The marker of the configuration is a JSON string, quotes included, so that the file is valid before the
 // replacement as well.
 const (
-	noncePlaceholder  = "__NACHO_CSP_NONCE__"
+	noncePlaceholder = "__NACHO_CSP_NONCE__"
+	// workerScript is the service worker of the client (apps/web/public/sw.js).
+	workerScript = "sw.js"
+	// workerPolicy is all the service worker may do: ask the API of its own origin. It loads no further
+	// script and calls no other host, whatever a push or a page tells it.
+	workerPolicy      = "default-src 'none'; connect-src 'self'"
 	configPlaceholder = `"__NACHO_PUBLIC_CONFIG__"`
 )
 
@@ -104,6 +109,9 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if name != "" && name != "index.html" && path.Ext(name) != "" {
 		if info, err := fs.Stat(s.root, name); err == nil && !info.IsDir() {
 			w.Header().Set("Cache-Control", "no-cache")
+			if name == workerScript {
+				w.Header().Set("Content-Security-Policy", workerPolicy)
+			}
 			s.files.ServeHTTP(w, r)
 			return
 		}

@@ -24,6 +24,7 @@ func newSite(t *testing.T, index string) (*Site, error) {
 	files := map[string]string{
 		"index.html":             index,
 		"favicon.svg":            "<svg/>",
+		"sw.js":                  "self.skipWaiting()",
 		"assets/index-abc123.js": "console.log(1)",
 	}
 	for name, content := range files {
@@ -117,6 +118,20 @@ func TestStaticFiles(t *testing.T) {
 	icon := serve(site, http.MethodGet, "/favicon.svg")
 	if icon.Code != http.StatusOK || icon.Header().Get("Cache-Control") != "no-cache" {
 		t.Errorf("favicon: status %d, cache %q", icon.Code, icon.Header().Get("Cache-Control"))
+	}
+	if policy := icon.Header().Get("Content-Security-Policy"); policy != "" {
+		t.Errorf("favicon: policy %q, want none", policy)
+	}
+	// The browser asks for the service worker again on every visit, and the worker may only call its own origin.
+	worker := serve(site, http.MethodGet, "/sw.js")
+	if worker.Code != http.StatusOK || worker.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("service worker: status %d, cache %q", worker.Code, worker.Header().Get("Cache-Control"))
+	}
+	if got := worker.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/javascript") {
+		t.Errorf("service worker: content type %q", got)
+	}
+	if policy := worker.Header().Get("Content-Security-Policy"); policy != "default-src 'none'; connect-src 'self'" {
+		t.Errorf("service worker: policy %q", policy)
 	}
 	// A missing file must not answer with the document: a broken script tag would load HTML.
 	for _, target := range []string{"/assets/gone-000.js", "/missing.png", "/assets/../../etc/passwd.txt"} {

@@ -110,9 +110,6 @@ func TestEveryCommandReadsInEveryLanguage(t *testing.T) {
 			t.Errorf("/%s is not found by its name", known.name)
 		}
 	}
-	if _, ok := find("mute"); ok {
-		t.Error("a command exists before what it opens")
-	}
 	// What a command takes decides what a client sends and what the server refuses: text that is stored
 	// as typed carries no ids, and a command without arguments has a call that shows none.
 	for _, known := range builtin {

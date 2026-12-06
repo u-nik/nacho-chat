@@ -42,6 +42,12 @@ smtp:
   security: none
   auth: false
 
+push:
+  # Für die Browser-Tests: Unter diesem Namen antwortet niemand. So meldet ein Test einen Browser für Web
+  # Push an, ohne dass der Cluster je einen echten Push-Dienst anruft.
+  extraHosts:
+    - push.nacho.localhost
+
 objectStore:
   # `task web`: Der Vite-Server liefert den Client unter Port 5173 aus, hochgeladen wird in den Cluster.
   extraUploadOrigins:
@@ -75,6 +81,7 @@ devSecrets:
     accessKey: nacho-dev
     secretKey: nacho-dev-object-store
   captchaHmacKey: nacho-dev-captcha-hmac-key-nacho-dev-captcha
+  pushVapidPrivateKey: jiQlDfkZFTVw3b2rTAUAmGXQGOyeNE8StirgUlWooa0
   # Platzhalter, damit sich Google und Microsoft lokal einschalten lassen (keycloak.identityProviders): Die
   # Knöpfe erscheinen und leiten weiter. Echte Werte gehören in eine eigene Values-Datei außerhalb des
   # Repositorys.

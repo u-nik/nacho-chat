@@ -56,6 +56,15 @@ type ObjectStore struct {
 	UploadOrigins []string
 }
 
+// Push is Web Push: the key the server shows push services, and which of them it calls.
+type Push struct {
+	// PrivateKey is the VAPID key, the 32 bytes of a private key on P-256; empty where the environment
+	// offers no Web Push.
+	PrivateKey []byte
+	// Hosts are push services taken in addition to the ones the server knows.
+	Hosts []string
+}
+
 type API struct {
 	Common
 	HTTPAddr    string
@@ -65,6 +74,8 @@ type API struct {
 	SecretKeys  [][]byte
 	WebDir      string
 	ObjectStore ObjectStore
+	// Push tells api which key browsers sign up with and which addresses it takes from them.
+	Push Push
 }
 
 type Realtime struct {
@@ -91,7 +102,8 @@ type Mail struct {
 
 // Worker ends sessions at Keycloak, so it needs the client and the keys that open stored refresh tokens.
 // It also sends the e-mails of the application; their links start at the public address. It reads
-// uploaded files from the object store and tells browsers over NATS what became of them.
+// uploaded files from the object store and tells browsers over NATS what became of them. It sends Web
+// Push, signed with the same key api hands to browsers.
 type Worker struct {
 	Common
 	PublicURL   *url.URL
@@ -100,6 +112,7 @@ type Worker struct {
 	SecretKeys  [][]byte
 	Mail        Mail
 	ObjectStore ObjectStore
+	Push        Push
 }
 
 type Migrate struct {
@@ -239,6 +252,33 @@ func (r *reader) secretKeys() [][]byte {
 	return keys
 }
 
+// push reads the key and the list of push services of Web Push. Both are optional: without a key the
+// environment offers no Web Push.
+func (r *reader) push() Push {
+	const keyName, hostsName = "NACHO_PUSH_VAPID_PRIVATE_KEY", "NACHO_PUSH_HOSTS"
+	var cfg Push
+	if raw := r.optional(keyName, ""); raw != "" {
+		key, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(raw, "="))
+		if err != nil || len(key) != 32 {
+			r.fail(keyName, "expected a key of 32 bytes in base64url")
+		} else {
+			cfg.PrivateKey = key
+		}
+	}
+	for host := range strings.SplitSeq(r.optional(hostsName, ""), ",") {
+		if host == "" {
+			continue
+		}
+		// A host as it stands in an address: no scheme, no port, no path.
+		if host != strings.ToLower(host) || strings.ContainsAny(host, " /:@*") || !strings.Contains(host, ".") {
+			r.fail(hostsName, "expected host names in lower case, separated by commas")
+			continue
+		}
+		cfg.Hosts = append(cfg.Hosts, host)
+	}
+	return cfg
+}
+
 func (r *reader) mail() Mail {
 	cfg := Mail{
 		Host:     r.required("NACHO_SMTP_HOST"),
@@ -345,6 +385,7 @@ func LoadAPI() (API, error) {
 		SecretKeys:  r.secretKeys(),
 		WebDir:      r.required("NACHO_WEB_DIR"),
 		ObjectStore: r.objectStore(),
+		Push:        r.push(),
 	}
 	return cfg, r.err()
 }
@@ -377,6 +418,7 @@ func LoadWorker() (Worker, error) {
 		SecretKeys:  r.secretKeys(),
 		Mail:        r.mail(),
 		ObjectStore: r.objectStore(),
+		Push:        r.push(),
 	}
 	return cfg, r.err()
 }

@@ -402,6 +402,10 @@ func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID u
 		if err := index(ctx, scope, message.ID); err != nil {
 			return err
 		}
+		// Whom the message concerns is worked out after the commit, by worker (docs/spezifikation.md 3.14).
+		if _, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyArgs{SpaceID: spaceID, MessageID: message.ID}, nil); err != nil {
+			return fmt.Errorf("queue notifications: %w", err)
+		}
 		if root == nil {
 			// Whoever says something has read what came before.
 			err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
@@ -576,6 +580,9 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 		}
 		if err := scope.Queries.RemoveFromSearch(ctx, dbgen.RemoveFromSearchParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 			return fmt.Errorf("remove from search index: %w", err)
+		}
+		if err := scope.Queries.DeleteNotificationsOfMessage(ctx, dbgen.DeleteNotificationsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+			return fmt.Errorf("remove notifications: %w", err)
 		}
 		// Its files are gone for everybody at once; their objects stay for a while (DeletedFileRetention).
 		if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {

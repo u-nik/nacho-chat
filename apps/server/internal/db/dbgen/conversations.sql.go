@@ -310,7 +310,7 @@ func (q *Queries) GetConversationByDMKey(ctx context.Context, arg GetConversatio
 }
 
 const getConversationMember = `-- name: GetConversationMember :one
-select last_read_seq, joined_at
+select last_read_seq, joined_at, notification_level
 from conversation_members
 where space_id = $1
   and conversation_id = $2
@@ -324,14 +324,15 @@ type GetConversationMemberParams struct {
 }
 
 type GetConversationMemberRow struct {
-	LastReadSeq int64
-	JoinedAt    time.Time
+	LastReadSeq       int64
+	JoinedAt          time.Time
+	NotificationLevel *string
 }
 
 func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (GetConversationMemberRow, error) {
 	row := q.db.QueryRow(ctx, getConversationMember, arg.SpaceID, arg.ConversationID, arg.MemberID)
 	var i GetConversationMemberRow
-	err := row.Scan(&i.LastReadSeq, &i.JoinedAt)
+	err := row.Scan(&i.LastReadSeq, &i.JoinedAt, &i.NotificationLevel)
 	return i, err
 }
 
@@ -459,7 +460,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 }
 
 const listConversationsOfMember = `-- name: ListConversationsOfMember :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = $1
@@ -478,9 +479,10 @@ type ListConversationsOfMemberParams struct {
 }
 
 type ListConversationsOfMemberRow struct {
-	Conversation Conversation
-	LastReadSeq  int64
-	JoinedAt     time.Time
+	Conversation      Conversation
+	LastReadSeq       int64
+	JoinedAt          time.Time
+	NotificationLevel *string
 }
 
 // Die Konversationen, denen das Mitglied angehört, mit seinem Lesestand; after_id ist der letzte Eintrag der vorigen Seite.
@@ -518,6 +520,7 @@ func (q *Queries) ListConversationsOfMember(ctx context.Context, arg ListConvers
 			&i.Conversation.UpdatedAt,
 			&i.LastReadSeq,
 			&i.JoinedAt,
+			&i.NotificationLevel,
 		); err != nil {
 			return nil, err
 		}
@@ -649,7 +652,7 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 }
 
 const listPublicChannels = `-- name: ListPublicChannels :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
@@ -672,9 +675,10 @@ type ListPublicChannelsParams struct {
 }
 
 type ListPublicChannelsRow struct {
-	Conversation Conversation
-	LastReadSeq  *int64
-	JoinedAt     *time.Time
+	Conversation      Conversation
+	LastReadSeq       *int64
+	JoinedAt          *time.Time
+	NotificationLevel *string
 }
 
 // Alle öffentlichen Channels eines Space nach Namen, auch archivierte; mit dem Lesestand, wo das Mitglied dazugehört.
@@ -714,6 +718,7 @@ func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannels
 			&i.Conversation.UpdatedAt,
 			&i.LastReadSeq,
 			&i.JoinedAt,
+			&i.NotificationLevel,
 		); err != nil {
 			return nil, err
 		}
@@ -727,7 +732,8 @@ func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannels
 
 const listUnreadBySpace = `-- name: ListUnreadBySpace :many
 select o.space_id, sum(o.unread)::bigint as unread, sum(o.mentions)::bigint as mentions,
-       coalesce((select t.unread from own_threads t where t.space_id = o.space_id), 0)::bigint as threads
+       coalesce((select t.unread from own_threads t where t.space_id = o.space_id), 0)::bigint as threads,
+       (count(*) filter (where o.muted))::bigint as muted
 from own_conversations o
 group by o.space_id
 order by o.space_id
@@ -738,11 +744,13 @@ type ListUnreadBySpaceRow struct {
 	Unread   int64
 	Mentions int64
 	Threads  int64
+	Muted    int64
 }
 
 // Ungelesenes je Space des Accounts der Transaktion: höchstens so viele Zeilen, wie ein Account Spaces hat.
 // mentions zählt die ungelesenen Nachrichten, die das Mitglied erwähnen, threads die Threads, denen es folgt
-// und in denen es Ungelesenes gibt.
+// und in denen es Ungelesenes gibt, muted die Konversationen, die es stumm geschaltet hat: Deren Ungelesenes
+// steckt nicht in unread.
 func (q *Queries) ListUnreadBySpace(ctx context.Context) ([]ListUnreadBySpaceRow, error) {
 	rows, err := q.db.Query(ctx, listUnreadBySpace)
 	if err != nil {
@@ -757,6 +765,7 @@ func (q *Queries) ListUnreadBySpace(ctx context.Context) ([]ListUnreadBySpaceRow
 			&i.Unread,
 			&i.Mentions,
 			&i.Threads,
+			&i.Muted,
 		); err != nil {
 			return nil, err
 		}

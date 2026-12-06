@@ -93,8 +93,7 @@ func texts(german, english string) map[string]string {
 	return map[string]string{locale.German: german, locale.English: english}
 }
 
-// builtin are the commands of v1 in the order the input shows them. /mute and /unmute come with the
-// notifications they silence (docs/spezifikation.md 9).
+// builtin are the commands of v1 in the order the input shows them.
 var builtin []command
 
 // The list is filled here because /help reads it.
@@ -110,6 +109,8 @@ func init() {
 		{"topic", texts("/topic [Text]", "/topic [text]"), texts("Thema des Channels setzen oder leeren", "Set or clear the topic of the channel"), plainArgs, runTopic},
 		{"rename", both("/rename name"), texts("Channel umbenennen", "Rename the channel"), plainArgs, runRename},
 		{"archive", both("/archive"), texts("Channel archivieren", "Archive the channel"), noArgs, runArchive},
+		{"mute", both("/mute"), texts("Diese Konversation stumm stellen", "Mute this conversation"), noArgs, runMute},
+		{"unmute", both("/unmute"), texts("Diese Konversation wieder laut stellen", "Unmute this conversation"), noArgs, runUnmute},
 		{"search", texts("/search Begriff", "/search term"), texts("Nachrichten und Dateien durchsuchen", "Search messages and files"), plainArgs, runSearch},
 		{"who", both("/who"), texts("Zeigen, wer dieser Konversation angehört", "Show who belongs to this conversation"), noArgs, runWho},
 		{"away", both("/away"), texts("Sich abwesend melden", "Set yourself away"), noArgs, runAway},
@@ -418,6 +419,21 @@ func runAway(ctx context.Context, s *Service, c call) (openapi.CommandResult, er
 
 func runActive(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	return c.setAway(ctx, s, false)
+}
+
+func (c call) notify(ctx context.Context, s *Service, level openapi.NotificationLevel) (openapi.CommandResult, error) {
+	_, err := s.chat.SetNotificationLevel(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, openapi.NotificationLevelUpdate{Level: level})
+	return openapi.CommandResult{}, err
+}
+
+func runMute(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
+	return c.notify(ctx, s, openapi.Muted)
+}
+
+// runUnmute gives the conversation back the level of its kind: what it had before it was muted is not
+// kept, and a command says what shall hold.
+func runUnmute(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
+	return c.notify(ctx, s, chat.DefaultNotificationLevel(c.conversation.Kind))
 }
 
 // runSearch opens the search: the client shows what it finds. The command checks the query as the search

@@ -1,5 +1,6 @@
 // Package accounts holds the profile of an account: what the application knows about a person across
-// spaces. Address, password and second factors live in Keycloak (docs/spezifikation.md 5.3).
+// spaces, through which channels they want to be notified, and which of their browsers take Web Push.
+// Address, password and second factors live in Keycloak (docs/spezifikation.md 5.3).
 package accounts
 
 import (
@@ -15,24 +16,32 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
 type Service struct {
+	pool    *pgxpool.Pool
 	queries *dbgen.Queries
+	push    *push.Sender
 }
 
-func NewService(pool *pgxpool.Pool) *Service {
-	return &Service{queries: dbgen.New(pool)}
+// NewService builds the service. pushSender says whether the environment offers Web Push and which
+// addresses of browsers it takes.
+func NewService(pool *pgxpool.Pool, pushSender *push.Sender) *Service {
+	return &Service{pool: pool, queries: dbgen.New(pool), push: pushSender}
 }
 
 func accountView(row dbgen.GetAccountRow) openapi.Account {
 	return openapi.Account{
-		Id:        row.ID,
-		Etag:      etag.Of(row.Version),
-		Email:     row.Email,
-		Name:      row.Name,
-		Locale:    openapi.Locale(row.Locale),
+		Id:     row.ID,
+		Etag:   etag.Of(row.Version),
+		Email:  row.Email,
+		Name:   row.Name,
+		Locale: openapi.Locale(row.Locale),
+		Notifications: openapi.NotificationChannels{
+			Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail,
+		},
 		CreatedAt: row.CreatedAt,
 	}
 }
@@ -58,7 +67,8 @@ func (s *Service) Get(ctx context.Context, accountID uuid.UUID) (openapi.Account
 	return accountView(row), nil
 }
 
-// Update changes name and language of the profile, based on the state the caller has read.
+// Update changes name, language and notification channels of the profile, based on the state the caller
+// has read.
 func (s *Service) Update(ctx context.Context, accountID uuid.UUID, ifMatch *string, body openapi.AccountUpdate) (openapi.Account, error) {
 	fields := &validate.Fields{}
 	update := dbgen.UpdateAccountProfileParams{ID: accountID}
@@ -72,6 +82,11 @@ func (s *Service) Update(ctx context.Context, accountID uuid.UUID, ifMatch *stri
 		}
 		locale := string(*body.Locale)
 		update.Locale = &locale
+	}
+	if body.Notifications != nil {
+		update.NotifyBrowser = body.Notifications.Browser
+		update.NotifyPush = body.Notifications.Push
+		update.NotifyEmail = body.Notifications.Email
 	}
 	if err := fields.Err(); err != nil {
 		return openapi.Account{}, err
@@ -89,7 +104,9 @@ func (s *Service) Update(ctx context.Context, accountID uuid.UUID, ifMatch *stri
 	if current.Version != version {
 		return openapi.Account{}, apierror.PreconditionFailed()
 	}
-	if (update.Name == nil || *update.Name == current.Name) && (update.Locale == nil || *update.Locale == current.Locale) {
+	same := func(wanted *bool, is bool) bool { return wanted == nil || *wanted == is }
+	if (update.Name == nil || *update.Name == current.Name) && (update.Locale == nil || *update.Locale == current.Locale) &&
+		same(update.NotifyBrowser, current.NotifyBrowser) && same(update.NotifyPush, current.NotifyPush) && same(update.NotifyEmail, current.NotifyEmail) {
 		return accountView(current), nil
 	}
 	// The version is part of the condition again: another tab may have saved since the read above.

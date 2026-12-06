@@ -158,6 +158,17 @@ smtp:
   # Mit Anmeldung lesen keycloak-config-cli und worker Benutzer und Passwort aus dem Secret secrets.smtp.
   auth: true
 
+# Web Push (docs/spezifikation.md 3.14): weckt die Browser von Mitgliedern, die gerade nicht verbunden sind.
+# Eingeschaltet lesen api und worker den VAPID-Schlüssel aus dem Secret secrets.push; abgeschaltet bietet die
+# Anwendung kein Web Push an, Benachrichtigungen im offenen Browser und E-Mails bleiben.
+# Der Schlüssel weist den Server bei den Push-Diensten aus und steht in jedem Abo eines Browsers: Wer ihn
+# wechselt, verliert alle Abos; die Browser melden sich beim nächsten Öffnen der Anwendung neu an.
+push:
+  enabled: true
+  # Push-Dienste, die der Server zusätzlich zu denen von Chrome, Firefox, Safari und Edge anruft: Hostnamen
+  # in Kleinbuchstaben, ohne Schema, Port und Pfad. Jeder Eintrag erlaubt auch die Namen darunter.
+  extraHosts: []
+
 # Objektspeicher für Dateien (S3-Schnittstelle, docs/spezifikation.md 5.10). Eingeschaltet bringt der Chart
 # RustFS mit, unter hosts.files für Browser erreichbar; api legt den Bucket an und trägt ein, von welchen
 # Origins Browser hochladen dürfen. Der Ingress-Controller muss dafür Anfragen bis 100 MB durchlassen und
@@ -229,6 +240,10 @@ mailpit:
 #   keycloakAdmin: username, password
 #   objectStore:   accessKey, secretKey
 #   smtp:          username, password (nur mit smtp.auth)
+#   push:          vapidPrivateKey (nur mit push.enabled): die 32 Byte eines privaten Schlüssels auf P-256 in
+#                  base64url, etwa aus
+#                  openssl ecparam -name prime256v1 -genkey -noout | openssl ec -outform DER |
+#                    dd bs=1 skip=7 count=32 | base64 | tr '+/' '-_' | tr -d '='
 #   captcha:       hmacKey, eine lange zufällige Zeichenkette (nur mit keycloak.captcha.enabled)
 #   identityProviders: googleClientSecret, microsoftClientSecret (je nur, wenn der Anbieter eingeschaltet ist)
 secrets:
@@ -239,6 +254,7 @@ secrets:
   keycloakAdmin: nacho-keycloak-admin
   objectStore: nacho-object-store
   smtp: nacho-smtp
+  push: nacho-push
   captcha: nacho-captcha
   identityProviders: nacho-identity-providers
 

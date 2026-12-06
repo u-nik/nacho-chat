@@ -1,0 +1,243 @@
+package chat
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+)
+
+func TestTheDefaultLevelDependsOnTheKindOfConversation(t *testing.T) {
+	for kind, want := range map[openapi.ConversationKind]openapi.NotificationLevel{
+		openapi.Public: openapi.Mentions, openapi.Private: openapi.Mentions,
+		openapi.Dm: openapi.All, openapi.GroupDm: openapi.All,
+	} {
+		if got := DefaultNotificationLevel(kind); got != want {
+			t.Errorf("a conversation of the kind %q starts at %q, want %q", kind, got, want)
+		}
+	}
+}
+
+func TestWhyAMessageConcernsAMember(t *testing.T) {
+	root := uuid.New()
+	plain := posted{}
+	direct := posted{direct: true}
+	reply := posted{message: dbgen.Message{ThreadRootID: &root}}
+	everybody := posted{everyone: true}
+	here := posted{everyone: true, connectedOnly: true}
+	cases := []struct {
+		name  string
+		about posted
+		who   candidate
+		want  string
+	}{
+		{"mentions only, not named", plain, candidate{}, ""},
+		{"named", plain, candidate{named: true}, noteMention},
+		{"named, and wants everything", plain, candidate{named: true, all: true}, noteMention},
+		{"wants everything in a channel", plain, candidate{all: true}, noteMessage},
+		{"wants everything in a direct message", direct, candidate{all: true}, noteDirect},
+		{"a direct message turned down to mentions", direct, candidate{}, ""},
+		// The query hands out only those who follow the thread or are named.
+		{"an answer for a follower", reply, candidate{}, noteThread},
+		{"an answer that names", reply, candidate{named: true}, noteMention},
+		{"<@channel> for somebody offline", everybody, candidate{status: openapi.Offline}, noteMention},
+		{"<@here> for somebody offline", here, candidate{status: openapi.Offline}, ""},
+		{"<@here> for somebody away", here, candidate{status: openapi.Away}, noteMention},
+		{"<@here> for somebody online", here, candidate{status: openapi.Online}, noteMention},
+		{"<@here> for somebody offline who wants everything", here, candidate{status: openapi.Offline, all: true}, noteMessage},
+		{"<@here> for somebody connected who wants everything", here, candidate{status: openapi.Away, all: true}, noteMention},
+		{"<@here> for somebody offline who is named", here, candidate{status: openapi.Offline, named: true}, noteMention},
+	}
+	for _, tc := range cases {
+		got, concerned := tc.about.reason(tc.who)
+		if got != tc.want || concerned != (tc.want != "") {
+			t.Errorf("%s: reason = %q, %v, want %q", tc.name, got, concerned, tc.want)
+		}
+	}
+}
+
+// Where a member is costs a look-up in the store: the job asks only where the answer changes something.
+func TestTheJobAsksWhereAMemberIsOnlyWhenItMatters(t *testing.T) {
+	here := posted{everyone: true, connectedOnly: true}
+	cases := []struct {
+		name  string
+		about posted
+		who   candidate
+		want  bool
+	}{
+		{"no channel but the browser", posted{}, candidate{named: true}, false},
+		{"wants a push", posted{}, candidate{named: true, push: true}, true},
+		{"wants e-mails", posted{}, candidate{all: true, email: true}, true},
+		{"<@here> decides", here, candidate{}, true},
+		{"<@here>, but named anyway", here, candidate{named: true}, false},
+		// Whether it reaches them as a mention or as one message among others depends on where they are.
+		{"<@here> for somebody who wants everything", here, candidate{all: true}, true},
+		{"<@channel>", posted{everyone: true}, candidate{}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.about.asks(tc.who); got != tc.want {
+			t.Errorf("%s: asks = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestTheTitleOfANotificationSaysWhoWroteWhere(t *testing.T) {
+	cases := []struct {
+		language string
+		reply    bool
+		place    string
+		want     string
+	}{
+		{"en", false, "#general", "Ada in #general (Acme)"},
+		{"de", false, "#general", "Ada in #general (Acme)"},
+		{"en", false, "", "Ada (Acme)"},
+		{"en", true, "#general", "Ada in a thread in #general (Acme)"},
+		{"de", true, "#general", "Ada im Thread in #general (Acme)"},
+		{"en", true, "", "Ada in a thread (Acme)"},
+		{"de", true, "", "Ada im Thread (Acme)"},
+	}
+	for _, tc := range cases {
+		if got := notificationTitle(tc.language, tc.reply, "Ada", tc.place, "Acme"); got != tc.want {
+			t.Errorf("title(%s, reply %v, %q) = %q, want %q", tc.language, tc.reply, tc.place, got, tc.want)
+		}
+	}
+}
+
+func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
+	bob, open, hidden := uuid.New(), uuid.New(), uuid.New()
+	channels := map[uuid.UUID]string{open: "open"}
+	message := func(body string) openapi.Message {
+		return openapi.Message{
+			Body: body, Kind: openapi.Text, Author: openapi.MemberRef{Name: "Ada"},
+			Mentions: []openapi.MemberRef{{Id: bob, Name: "Bob"}},
+		}
+	}
+	files := func(names ...string) openapi.Message {
+		m := message("")
+		for _, name := range names {
+			m.Attachments = append(m.Attachments, openapi.File{Name: name})
+		}
+		return m
+	}
+	action := message("waves at <@" + bob.String() + ">")
+	action.Kind = openapi.Action
+	cases := []struct {
+		name     string
+		language string
+		message  openapi.Message
+		want     string
+	}{
+		{"plain", "en", message("hello"), "hello"},
+		{"a member", "en", message("hi <@" + bob.String() + ">!"), "hi @Bob!"},
+		{"somebody unknown", "en", message("hi <@" + uuid.NewString() + ">"), "hi @…"},
+		{"a channel the reader sees", "en", message("see <#" + open.String() + ">"), "see #open"},
+		{"a channel the reader does not see", "en", message("see <#" + hidden.String() + ">"), "see #…"},
+		{"everybody", "en", message("<@channel> and <@here>"), "@channel and @here"},
+		{"several lines", "en", message("one\n\n  two\tthree "), "one two three"},
+		{"markup stays", "en", message("**bold** `code`"), "**bold** `code`"},
+		{"an action", "en", action, "Ada waves at @Bob"},
+		{"one file", "en", files("a.txt"), "File: a.txt"},
+		{"files", "en", files("a.txt", "b.png"), "Files: a.txt, b.png"},
+		{"one file, German", "de", files("a.txt"), "Datei: a.txt"},
+		{"files, German", "de", files("a.txt", "b.png"), "Dateien: a.txt, b.png"},
+		{"nothing at all", "en", message("  "), ""},
+	}
+	for _, tc := range cases {
+		if got := notificationBody(tc.language, tc.message, channels); got != tc.want {
+			t.Errorf("%s: body = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	// Cut by characters, not bytes, and only when there is more than fits.
+	exact := strings.Repeat("ß", maxNotificationBody)
+	if got := notificationBody("en", message(exact), nil); got != exact {
+		t.Errorf("a text of exactly %d characters was cut to %d", maxNotificationBody, utf8.RuneCountInString(got))
+	}
+	long := notificationBody("en", message(exact+"ß"), nil)
+	if utf8.RuneCountInString(long) != maxNotificationBody || !strings.HasSuffix(long, "ß…") || !utf8.ValidString(long) {
+		t.Errorf("a longer text is shown in %d characters: %q", utf8.RuneCountInString(long), long)
+	}
+	// A name is put in before the cut: an id never shows half.
+	if got := notificationBody("en", message(strings.Repeat("a", 190)+" <@"+bob.String()+"> and more to say"), nil); !strings.HasSuffix(got, " @Bob and…") {
+		t.Errorf("cut next to a mention: %q", got)
+	}
+}
+
+func TestTheEmailAboutUnreadMessagesCountsAndDoesNotQuote(t *testing.T) {
+	lines := []digestLine{
+		{place: "#general", kind: noteMention, count: 1},
+		{place: "#general", kind: noteMention, count: 3},
+		{place: "#general", kind: noteThread, count: 1},
+		{place: "#general", kind: noteThread, count: 2},
+		{place: "Ada", kind: noteDirect, count: 1},
+		{place: "#random", kind: noteMessage, count: 12},
+	}
+	english := digestLetter("en", "Acme", "https://nacho.example/s/acme", lines, false)
+	wantEnglish := []string{
+		"#general: 1 mention", "#general: 3 mentions", "#general: 1 reply in a thread", "#general: 2 replies in threads",
+		"Ada: 1 message", "#random: 12 messages",
+	}
+	if !slices.Equal(english.List, wantEnglish) {
+		t.Errorf("list = %q, want %q", english.List, wantEnglish)
+	}
+	if english.Subject != "Unread in the space “Acme”" || english.Language != "en" || english.Action == nil ||
+		english.Action.URL != "https://nacho.example/s/acme" || english.Action.Label != "To the space" {
+		t.Errorf("letter = %+v", english)
+	}
+
+	german := digestLetter("de", "Acme", "https://nacho.example/s/acme", lines, true)
+	wantGerman := []string{
+		"#general: 1 Erwähnung", "#general: 3 Erwähnungen", "#general: 1 Antwort in einem Thread", "#general: 2 Antworten in Threads",
+		"Ada: 1 Nachricht", "#random: 12 Nachrichten", "und weitere",
+	}
+	if !slices.Equal(german.List, wantGerman) {
+		t.Errorf("list = %q, want %q", german.List, wantGerman)
+	}
+	if german.Subject != "Ungelesenes im Space „Acme“" || german.Language != "de" || german.Action.Label != "Zum Space" {
+		t.Errorf("letter = %+v", german)
+	}
+	if more := digestLetter("en", "Acme", "https://nacho.example/s/acme", lines[:1], true); !slices.Equal(more.List, []string{"#general: 1 mention", "and more"}) {
+		t.Errorf("list with more = %q", more.List)
+	}
+}
+
+func TestADirectMessageIsNamedByTheOthers(t *testing.T) {
+	cases := []struct {
+		language string
+		others   []string
+		want     string
+	}{
+		{"en", nil, "Direct message"},
+		{"de", nil, "Direktnachricht"},
+		{"en", []string{"Ada"}, "Ada"},
+		{"en", []string{"Ada", "Bob", "Cy"}, "Ada, Bob, Cy"},
+		{"en", []string{"Ada", "Bob", "Cy", "Dan", "Eve"}, "Ada, Bob, Cy and 2 more"},
+		{"de", []string{"Ada", "Bob", "Cy", "Dan"}, "Ada, Bob, Cy und 1 weitere"},
+	}
+	for _, tc := range cases {
+		if got := directPlace(tc.language, tc.others); got != tc.want {
+			t.Errorf("directPlace(%s, %v) = %q, want %q", tc.language, tc.others, got, tc.want)
+		}
+	}
+}
+
+// While the presence store is down every job would say so; one line a minute is enough.
+func TestAWarningThatRepeatsIsSaidSeldom(t *testing.T) {
+	var warned seldom
+	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	if !warned.due(start, time.Minute) {
+		t.Error("the first warning was held back")
+	}
+	if warned.due(start.Add(59*time.Second), time.Minute) {
+		t.Error("a second warning within the minute went out")
+	}
+	if !warned.due(start.Add(time.Minute), time.Minute) {
+		t.Error("a warning a minute later was held back")
+	}
+}

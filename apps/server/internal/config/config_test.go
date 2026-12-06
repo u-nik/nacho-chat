@@ -33,7 +33,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		// Defaults apply when these are unset; an empty value counts as unset.
 		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
-		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "",
+		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -225,6 +225,40 @@ func TestLoadWorker(t *testing.T) {
 	for _, name := range []string{"NACHO_OIDC_CLIENT_SECRET", "NACHO_SECRET_KEYS", "NACHO_SMTP_HOST", "NACHO_MAIL_FROM", "NACHO_NATS_URL", "NACHO_S3_ENDPOINT"} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("err = %v, want the missing %s named", err, name)
+		}
+	}
+}
+
+// Web Push is optional: without a key the environment offers none. api and worker read the same key.
+func TestPushConfiguration(t *testing.T) {
+	setAPIEnv(t, nil)
+	cfg, err := LoadAPI()
+	if err != nil || cfg.Push.PrivateKey != nil || cfg.Push.Hosts != nil {
+		t.Errorf("without a key: Push = %d bytes and %v, %v", len(cfg.Push.PrivateKey), cfg.Push.Hosts, err)
+	}
+
+	raw := []byte(strings.Repeat("k", 32))
+	for _, encoded := range []string{base64.RawURLEncoding.EncodeToString(raw), base64.URLEncoding.EncodeToString(raw)} {
+		setAPIEnv(t, map[string]string{"NACHO_PUSH_VAPID_PRIVATE_KEY": encoded, "NACHO_PUSH_HOSTS": "push.example,other.example"})
+		api, err := LoadAPI()
+		if err != nil || string(api.Push.PrivateKey) != string(raw) || !slices.Equal(api.Push.Hosts, []string{"push.example", "other.example"}) {
+			t.Errorf("LoadAPI: Push = %d bytes and %v, %v", len(api.Push.PrivateKey), api.Push.Hosts, err)
+		}
+		worker, err := LoadWorker()
+		if err != nil || string(worker.Push.PrivateKey) != string(raw) || len(worker.Push.Hosts) != 2 {
+			t.Errorf("LoadWorker: Push = %d bytes and %v, %v", len(worker.Push.PrivateKey), worker.Push.Hosts, err)
+		}
+	}
+
+	for name, values := range map[string][]string{
+		"NACHO_PUSH_VAPID_PRIVATE_KEY": {"not base64!", base64.RawURLEncoding.EncodeToString(make([]byte, 16)), base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\xff", 32)))},
+		"NACHO_PUSH_HOSTS":             {"https://push.example", "push.example:443", "push.example/path", "Push.Example", "localhost", "*.example", "a.example, b.example"},
+	} {
+		for _, value := range values {
+			setAPIEnv(t, map[string]string{name: value})
+			if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s = %q: err = %v", name, value, err)
+			}
 		}
 	}
 }

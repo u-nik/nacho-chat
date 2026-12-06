@@ -53,6 +53,7 @@ const statusActive = "active"
 // Jobs is the part of the job client the service needs.
 type Jobs interface {
 	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
 }
 
 type Service struct {
@@ -134,10 +135,11 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 	}
 	if own != nil {
 		view.Membership = &openapi.ConversationMembership{
-			JoinedAt:     own.JoinedAt,
-			LastReadSeq:  own.LastReadSeq,
-			UnreadCount:  unread(conversation.LastSeq, own.LastReadSeq),
-			MentionCount: mentions,
+			JoinedAt:          own.JoinedAt,
+			LastReadSeq:       own.LastReadSeq,
+			UnreadCount:       unread(conversation.LastSeq, own.LastReadSeq),
+			MentionCount:      mentions,
+			NotificationLevel: notificationLevel(conversation, own.NotificationLevel),
 		}
 	}
 	return view

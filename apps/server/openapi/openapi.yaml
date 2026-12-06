@@ -75,6 +75,7 @@ tags:
   - name: files
   - name: commands
   - name: search
+  - name: notifications
 paths:
   /api/version:
     get:
@@ -201,6 +202,45 @@ paths:
                 $ref: "#/components/schemas/UnreadCounts"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/push-configuration:
+    get:
+      operationId: getPushConfiguration
+      tags: [notifications]
+      summary: Womit sich ein Browser für Web Push anmeldet
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Der öffentliche Schlüssel des Servers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushConfiguration"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      tags: [notifications]
+      summary: Worüber der Account benachrichtigt wurde und was er davon nicht gelesen hat
+      description: |
+        Über alle Spaces des Accounts, die jüngste Benachrichtigung zuerst: geordnet nach `createdAt`, dem
+        Augenblick, in dem sie entstand, nicht nach der Nachricht. Eine ältere Nachricht kann ihre
+        Benachrichtigung später bekommen als eine jüngere. Die Liste nennt nur, worum es geht; was eine
+        Benachrichtigung zeigt, liefert `getNotification`. Der Service Worker fragt hier, wenn ihn ein Push
+        weckt, und zeigt, was er davon noch nicht kennt. Was älter ist als 30 Tage, steht nicht mehr darin.
+      x-error-codes: [unauthenticated, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Benachrichtigungen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationRefList"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/session:
     delete:
       operationId: deleteSession
@@ -219,6 +259,47 @@ paths:
               required: true
               schema:
                 type: string
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/session/push-subscription:
+    put:
+      operationId: putPushSubscription
+      tags: [notifications]
+      summary: Diesen Browser für Web Push anmelden
+      description: |
+        `endpoint` ist die Adresse, die der Push-Dienst des Browsers für ihn vergeben hat
+        (`PushSubscription.endpoint` der Web-Push-API). Sie gehört zur Session dieses Browsers, eine je
+        Session, und endet mit ihr; eine neue ersetzt die bisherige. Meldet sich im selben Browser ein
+        anderer Account an, wandert die Adresse zu dessen Session. Ein Account bekommt Push an höchstens 20
+        Browser; der älteste weicht dem neuen. Angenommen werden nur Adressen der Push-Dienste, die der
+        Betreiber zulässt, und nur über HTTPS; alles andere ist `invalid_request` am Feld `endpoint`, auch
+        dann, wenn die Umgebung kein Web Push anbietet (`PushConfiguration`). Der Server schickt nie eine
+        Nutzlast: Ein Push weckt nur den Service Worker, der über diese API fragt, was es Neues gibt.
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushSubscriptionUpdate"
+      responses:
+        "200":
+          description: Die Anmeldung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushSubscription"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deletePushSubscription
+      tags: [notifications]
+      summary: Diesen Browser von Web Push abmelden
+      description: Auch ohne Anmeldung ist die Antwort `204`.
+      x-error-codes: [unauthenticated, origin_rejected, internal]
+      responses:
+        "204":
+          description: Der Browser bekommt keinen Push mehr.
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces:
@@ -983,6 +1064,37 @@ paths:
                 $ref: "#/components/schemas/ReadState"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    put:
+      operationId: putNotificationLevel
+      tags: [notifications]
+      summary: Festlegen, worüber die Konversation benachrichtigt
+      description: |
+        Die Stufe gilt für das Mitglied auf allen Geräten: `all` meldet jede Nachricht, `mentions` nur, was
+        das Mitglied nennt oder alle anspricht, `muted` nichts. Antworten in Threads, denen das Mitglied
+        folgt, melden sich außer bei `muted`. Ohne Festlegung gilt in Direktnachrichten `all`, in Channels
+        `mentions`. Eine stumme Konversation zählt nicht zum Ungelesenen des Space; Mentions dort zählen
+        weiter. Wer der Konversation nicht angehört, hat keine Stufe (`forbidden` bei einem öffentlichen
+        Channel).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationLevelUpdate"
+      responses:
+        "200":
+          description: Die Stufe, die jetzt gilt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationLevelState"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -1670,6 +1782,28 @@ paths:
                 $ref: "#/components/schemas/ThreadList"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/notifications/{messageId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getNotification
+      tags: [notifications]
+      summary: Was die Benachrichtigung über eine Nachricht zeigt
+      description: |
+        Titel und Text in der Sprache des Accounts, dazu die Adresse der Nachricht. Nur für das Mitglied, das
+        über die Nachricht benachrichtigt wurde; für jedes andere, für eine gelöschte Nachricht und für eine
+        Konversation, der es nicht mehr angehört, ist sie `not_found`.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Die Benachrichtigung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notification"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     session:
@@ -1808,7 +1942,7 @@ components:
           description: Kennung des Builds, gleich für Server und Web-Client eines Image.
     Account:
       type: object
-      required: [id, etag, email, name, locale, createdAt]
+      required: [id, etag, email, name, locale, notifications, createdAt]
       properties:
         id:
           type: string
@@ -1823,9 +1957,36 @@ components:
           description: Leer, bis die Person ihn beim ersten Login angegeben hat.
         locale:
           $ref: "#/components/schemas/Locale"
+        notifications:
+          $ref: "#/components/schemas/NotificationChannels"
         createdAt:
           type: string
           format: date-time
+    NotificationChannels:
+      type: object
+      description: Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces.
+      required: [browser, push, email]
+      properties:
+        browser:
+          type: boolean
+          description: Benachrichtigung des Browsers, solange ein Tab offen ist, aber nicht im Vordergrund.
+        push:
+          type: boolean
+          description: Web Push an die Browser, die sich dafür angemeldet haben.
+        email:
+          type: boolean
+          description: |
+            Eine E-Mail je Space über das, was nach 15 Minuten noch ungelesen ist, wenn der Account in der
+            Zeit an keinem Browser war.
+    NotificationChannelsUpdate:
+      type: object
+      properties:
+        browser:
+          type: boolean
+        push:
+          type: boolean
+        email:
+          type: boolean
     ETag:
       type: string
       description: |
@@ -1844,6 +2005,117 @@ components:
           maxLength: 80
         locale:
           $ref: "#/components/schemas/Locale"
+        notifications:
+          $ref: "#/components/schemas/NotificationChannelsUpdate"
+    PushConfiguration:
+      type: object
+      required: [applicationServerKey]
+      properties:
+        applicationServerKey:
+          type: string
+          nullable: true
+          description: |
+            Der öffentliche Schlüssel (VAPID, P-256, unkomprimiert, base64url), mit dem sich ein Browser beim
+            Push-Dienst anmeldet; `null`, wenn die Umgebung kein Web Push anbietet.
+    PushSubscriptionUpdate:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    PushSubscription:
+      type: object
+      required: [endpoint, createdAt]
+      properties:
+        endpoint:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    NotificationLevel:
+      type: string
+      enum: [all, mentions, muted]
+    NotificationLevelUpdate:
+      type: object
+      required: [level]
+      properties:
+        level:
+          $ref: "#/components/schemas/NotificationLevel"
+    NotificationLevelState:
+      type: object
+      required: [level]
+      properties:
+        level:
+          $ref: "#/components/schemas/NotificationLevel"
+    NotificationKind:
+      type: string
+      enum: [direct, mention, thread, message]
+      description: |
+        Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
+        oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
+        Konversation, in der es alles hören will.
+    NotificationRef:
+      type: object
+      required: [spaceId, conversationId, messageId, kind, createdAt]
+      properties:
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        createdAt:
+          type: string
+          format: date-time
+    NotificationRefList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationRef"
+        nextCursor:
+          type: string
+          nullable: true
+    Notification:
+      type: object
+      required: [spaceId, conversationId, messageId, kind, title, body, permalink, createdAt]
+      properties:
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        title:
+          type: string
+          description: Wer geschrieben hat, wo und in welchem Space, in der Sprache des Accounts.
+        body:
+          type: string
+          description: |
+            Der Anfang der Nachricht als Text, höchstens 200 Zeichen: Mentions stehen mit Namen da,
+            Auszeichnung bleibt, wie sie getippt wurde. Bei einer Nachricht ohne Text die Namen ihrer
+            Dateien.
+        permalink:
+          type: string
+          format: uri
+          description: Adresse der Nachricht in der Anwendung, wie `Message.permalink`.
+        createdAt:
+          type: string
+          format: date-time
     Role:
       type: string
       enum: [owner, admin, member]
@@ -2222,11 +2494,13 @@ components:
     ConversationMembership:
       type: object
       description: Was die Konversation für das anfragende Mitglied ist.
-      required: [joinedAt, lastReadSeq, unreadCount, mentionCount]
+      required: [joinedAt, lastReadSeq, unreadCount, mentionCount, notificationLevel]
       properties:
         joinedAt:
           type: string
           format: date-time
+        notificationLevel:
+          $ref: "#/components/schemas/NotificationLevel"
         lastReadSeq:
           type: integer
           format: int64
@@ -2862,7 +3136,7 @@ components:
           nullable: true
     UnreadCount:
       type: object
-      required: [spaceId, unreadCount, mentionCount, threadCount]
+      required: [spaceId, unreadCount, mentionCount, threadCount, mutedCount]
       properties:
         spaceId:
           type: string
@@ -2870,6 +3144,7 @@ components:
         unreadCount:
           type: integer
           format: int64
+          description: Ungelesene Nachrichten in den Konversationen des Mitglieds; ohne die, die es stumm geschaltet hat.
         mentionCount:
           type: integer
           format: int64
@@ -2878,6 +3153,13 @@ components:
           type: integer
           format: int64
           description: Threads, denen das Mitglied folgt und in denen es ungelesene Antworten gibt.
+        mutedCount:
+          type: integer
+          format: int64
+          description: >-
+            Wie viele seiner Konversationen das Mitglied stumm geschaltet hat. Ein Client, der `unreadCount` bei
+            einer neuen Nachricht selbst weiterzählt, ohne die Konversationen des Space zu kennen, fragt neu,
+            sobald der Wert über 0 liegt: Ob die Nachricht in einer stummen Konversation steht, weiß er nicht.
     UnreadCounts:
       type: object
       required: [spaces]
@@ -2989,7 +3271,9 @@ components:
         Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
         des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
         Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
-        gibt es statt eines Events je Channel `members.changed`.
+        gibt es statt eines Events je Channel `members.changed`. Ändert ein Mitglied, wie viel es von der
+        Konversation hören will (`putNotificationLevel`), geht das Event nur an dieses Mitglied, auf allen
+        Geräten.
       required: [type, spaceId, conversationId]
       properties:
         type:
@@ -3019,6 +3303,28 @@ components:
         spaceId:
           type: string
           format: uuid
+    NotificationEvent:
+      type: object
+      description: |
+        Eine Nachricht geht das Mitglied etwas an (`NotificationKind`). Geht nur an dieses Mitglied, auf
+        allen Geräten. Das Event trägt keinen Inhalt: Ein Client, der eine Benachrichtigung zeigen will,
+        holt sie mit `getNotification`.
+      required: [type, spaceId, conversationId, messageId, kind]
+      properties:
+        type:
+          type: string
+          enum: [notification.created]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
     ReadStateEvent:
       type: object
       description: |

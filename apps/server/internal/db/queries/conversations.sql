@@ -96,7 +96,7 @@ where space_id = @space_id
 
 -- name: ListConversationsOfMember :many
 -- Die Konversationen, denen das Mitglied angehört, mit seinem Lesestand; after_id ist der letzte Eintrag der vorigen Seite.
-select sqlc.embed(c), cm.last_read_seq, cm.joined_at
+select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = @space_id
@@ -108,7 +108,7 @@ limit @max_rows;
 
 -- name: ListPublicChannels :many
 -- Alle öffentlichen Channels eines Space nach Namen, auch archivierte; mit dem Lesestand, wo das Mitglied dazugehört.
-select sqlc.embed(c), cm.last_read_seq, cm.joined_at
+select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id
@@ -121,7 +121,7 @@ order by c.name, c.id
 limit @max_rows;
 
 -- name: GetConversationMember :one
-select last_read_seq, joined_at
+select last_read_seq, joined_at, notification_level
 from conversation_members
 where space_id = @space_id
   and conversation_id = @conversation_id
@@ -236,9 +236,11 @@ limit @max_rows;
 -- name: ListUnreadBySpace :many
 -- Ungelesenes je Space des Accounts der Transaktion: höchstens so viele Zeilen, wie ein Account Spaces hat.
 -- mentions zählt die ungelesenen Nachrichten, die das Mitglied erwähnen, threads die Threads, denen es folgt
--- und in denen es Ungelesenes gibt.
+-- und in denen es Ungelesenes gibt, muted die Konversationen, die es stumm geschaltet hat: Deren Ungelesenes
+-- steckt nicht in unread.
 select o.space_id, sum(o.unread)::bigint as unread, sum(o.mentions)::bigint as mentions,
-       coalesce((select t.unread from own_threads t where t.space_id = o.space_id), 0)::bigint as threads
+       coalesce((select t.unread from own_threads t where t.space_id = o.space_id), 0)::bigint as threads,
+       (count(*) filter (where o.muted))::bigint as muted
 from own_conversations o
 group by o.space_id
 order by o.space_id;
