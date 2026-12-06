@@ -1485,7 +1485,7 @@ Bekannter Stolperstein: Keycloak muss für den Browser und für die Pods unter d
 
 Storelogix betreibt PostgreSQL als einfaches StatefulSet und sichert per Dump. Das reicht hier nicht: Ein Dump verliert alles seit dem letzten Lauf, das Ziel sind höchstens 5 Minuten. Die laufende Sicherung des Write-Ahead-Logs erreicht das; alle 5 Minuten wird ein Abschnitt spätestens geschlossen und weggeschrieben.
 
-**Der Backup-Objektspeicher ist eine eigene Instanz** mit eigenen Volumes auf anderen Knoten als der Objektspeicher der Dateien und die Datenbank. So übersteht die Sicherung den Verlust der Datenbank-Volumes und den Verlust des Datei-Speichers.
+**Der Backup-Objektspeicher ist eine eigene Instanz** mit eigenen Volumes auf anderen Knoten als der Objektspeicher der Dateien und die Datenbank. So übersteht die Sicherung den Verlust der Datenbank-Volumes und den Verlust des Datei-Speichers. Ein Verbund für die Dateien übersteht den Verlust eines Knotens selbst; neben einem seiner Pods darf die Sicherung stehen, sonst bräuchte der Cluster einen fünften Knoten (Vorschlag, M5).
 
 **Die Grenze dieses Aufbaus.** Daten und Sicherung liegen im selben Cluster. Ein Bedienfehler, eine defekte Datenbank oder ein verlorenes Volume sind abgedeckt; der Verlust des Clusters oder seines Speichersystems ist es nicht. Vor dem ersten zahlenden Kunden braucht es deshalb eine Kopie außerhalb. Sie ist derselbe Abgleich mit einem zweiten Ziel: ein beliebiger S3-Endpunkt, eingetragen im Chart. Was den Cluster verlässt, wird vorher verschlüsselt, wie in Storelogix. Der Weg dorthin ist seit M5 im Chart; wohin, ist offen (10).
 
