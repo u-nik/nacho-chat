@@ -24,11 +24,13 @@ probe-restore-check app.kubernetes.io/name=nacho,app.kubernetes.io/component=res
 EOF
 )
 
-# Ein Pod, der unter Pod Security „restricted“ starten darf und jedes Ziel einmal versucht.
+# Ein Pod, der unter Pod Security „restricted“ starten darf und jedes Ziel einmal versucht. Er trägt die Labels
+# der Rolle, damit ihn deren NetworkPolicies treffen, und meldet sich nie bereit: So bekommen die Services dieser
+# Labels keinen Endpunkt, der auf nichts hört, auch wenn nebenher die E2E-Suite läuft.
 probe() {
   local name=$1 labels=$2 script=$3
   local overrides
-  overrides=$(printf '{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"%s","image":"busybox:1.37","command":["sh","-c",%s],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' \
+  overrides=$(printf '{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"%s","image":"busybox:1.37","command":["sh","-c",%s],"readinessProbe":{"exec":{"command":["false"]},"periodSeconds":60},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' \
     "$name" "$(printf '%s' "$script" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')")
   "${kubectl[@]}" run "$name" --image=busybox:1.37 --restart=Never --rm -i --quiet --labels="$labels" --overrides="$overrides"
 }
