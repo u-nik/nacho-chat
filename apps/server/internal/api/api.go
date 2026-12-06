@@ -87,10 +87,18 @@ var limitedOperations = map[string]ratelimit.Class{
 	"GetNotification":        ratelimit.Notifications,
 }
 
-// followingPages are the classes whose pages after the first (those with a cursor) go in a bucket of their
-// own: reading the member list of a large space to the end is one look at it, not a hundred actions.
+// followingPages are the classes whose pages after the first go in a bucket of their own: reading the member
+// list of a large space to the end is one look at it, not a hundred actions.
 var followingPages = map[ratelimit.Class]ratelimit.Class{
 	ratelimit.Members: ratelimit.MemberPages,
+}
+
+// followingPage tells a page after the first of a plain list: one with a cursor and without a search. An
+// empty cursor starts from the front, and a search is asked with every keystroke; both stay in the bucket of
+// the list itself.
+func followingPage(r *http.Request) bool {
+	query := r.URL.Query()
+	return query.Get("cursor") != "" && query.Get("query") == ""
 }
 
 type Server struct {
@@ -180,7 +188,7 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			return nil, err
 		}
 		if class, limited := limitedOperations[operationID]; limited && g.limits != nil {
-			if pages, ok := followingPages[class]; ok && r.URL.Query().Has("cursor") {
+			if pages, ok := followingPages[class]; ok && followingPage(r) {
 				class = pages
 			}
 			if allowed, wait := g.limits.Allow(class, identity.AccountID.String()); !allowed {

@@ -74,6 +74,13 @@ func TestReadingTheMemberListToTheEndIsOneLookAtIt(t *testing.T) {
 	if first.NextCursor == nil {
 		t.Fatal("a page of one holds the whole space")
 	}
+	// The first page was the one look the bucket of the list allowed: another, a search or a page that only
+	// pretends to follow is braked, while the bucket of the following pages still has room.
+	for _, query := range []string{"/members?limit=1", "/members?query=mi", "/members?cursor=", "/members?query=mi&cursor=" + *first.NextCursor} {
+		if braked := a.call(t, ada, http.MethodGet, spacePath(acme, query), nil); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") {
+			t.Errorf("%s after the first page: status %d, body %q", query, braked.status, braked.body)
+		}
+	}
 	following := spacePath(acme, "/members?limit=1&cursor=", *first.NextCursor)
 	for i := range 3 {
 		if page := a.call(t, ada, http.MethodGet, following, nil); page.status != http.StatusOK {
@@ -82,12 +89,6 @@ func TestReadingTheMemberListToTheEndIsOneLookAtIt(t *testing.T) {
 	}
 	if braked := a.call(t, ada, http.MethodGet, following, nil); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") {
 		t.Errorf("following page beyond its bucket: status %d, body %q", braked.status, braked.body)
-	}
-	// The first page was the one look the bucket of the list allowed: another, or a search, is braked.
-	for _, query := range []string{"/members?limit=1", "/members?query=mi"} {
-		if braked := a.call(t, ada, http.MethodGet, spacePath(acme, query), nil); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") {
-			t.Errorf("%s after the first page: status %d, body %q", query, braked.status, braked.body)
-		}
 	}
 }
 
@@ -100,13 +101,15 @@ func TestAMemberAnnouncesAtMostTwoHundredFilesAnHour(t *testing.T) {
 	acme := a.space(t, ada, "acme")
 	a.join(t, ada, acme, mia, "member")
 	channel := a.mainChannel(t, ada, acme)
-	// 199 of the last hour, one of them taken back, and one from before the hour.
+	// 199 of the last hour, one of them taken back, and one from before the hour. The times come from the
+	// clock of the server, which counts by it; the one in the container may be a second or two off.
+	now := time.Now()
 	a.sql(t, `insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, created_at, deleted_at)
 		select $1, gen_random_uuid(), $2, m.id, 'f' || n, 1, 'test/' || gen_random_uuid(),
-		       now() - case when n = 200 then interval '61 minutes' else interval '50 minutes' end,
+		       case when n = 200 then $4::timestamptz else $5::timestamptz end,
 		       case when n = 1 then now() end
 		from generate_series(1, 200) n, memberships m
-		where m.space_id = $1 and m.account_id = $3`, acme.Id, channel.Id, ada.id)
+		where m.space_id = $1 and m.account_id = $3`, acme.Id, channel.Id, ada.id, now.Add(-61*time.Minute), now.Add(-50*time.Minute))
 
 	a.announce(t, ada, acme, channel.Id, "200.txt", 10)
 	refused := a.call(t, ada, http.MethodPost, conversationPath(acme, channel.Id, "/files"), object{"name": "201.txt", "size": 10})
