@@ -174,6 +174,13 @@ export async function postMessages(page: Page, conversation: Conversation, bodie
   return messages;
 }
 
+/** Was die Suche des Space der Person der Seite zu einer Anfrage liefert: die Texte der Treffer, der jüngste zuerst. */
+export async function searchBodies(page: Page, spaceId: string, query: string): Promise<string[]> {
+  const path = `/api/v1/spaces/${spaceId}/messages?limit=100&query=${encodeURIComponent(query)}`;
+  const list = await call<{ items: { message: Message }[] }>(page, "GET", path);
+  return list.items.map((item) => item.message.body);
+}
+
 export interface Pair {
   anna: Person;
   ben: Person;

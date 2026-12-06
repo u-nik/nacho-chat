@@ -6,13 +6,14 @@ import { Section } from "@/components/layout/section";
 import { SpaceIcon } from "@/components/space/space-icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
-import { SETTING_SWITCHES } from "@/constants/space";
+import { SEARCH_LANGUAGES, SETTING_SWITCHES } from "@/constants/space";
 import { useMessages } from "@/messages";
 import { useSpaceSettingsForm } from "./use-space-settings-form";
 
-// Name, Icon und die Schalter eines Space, gespeichert als ein Formular.
+// Name, Icon, die Schalter und die Suchsprache eines Space, gespeichert als ein Formular.
 export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: string }) {
   const messages = useMessages();
   const { form, submit, busy, nameError, iconError, previewIcon, error } = useSpaceSettingsForm(spaceId);
@@ -95,6 +96,32 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
               </li>
             ))}
           </ul>
+        </Section>
+        <Section title={texts.search.title}>
+          <FormField label={texts.search.language} hint={texts.search.languageHint}>
+            {(control) => (
+              <div className="max-w-sm">
+                <NativeSelect
+                  {...control}
+                  value={form.draft.searchLanguage}
+                  onChange={(event) => {
+                    // Der Wert kommt als Text zurück; nur eine der angebotenen Sprachen wird übernommen.
+                    const next = SEARCH_LANGUAGES.find((language) => language === event.target.value);
+                    if (next !== undefined) {
+                      form.setField("searchLanguage", next);
+                    }
+                  }}
+                  data-testid="setting-searchLanguage"
+                >
+                  {SEARCH_LANGUAGES.map((language) => (
+                    <option key={language} value={language}>
+                      {texts.search.languages[language]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            )}
+          </FormField>
         </Section>
       </fieldset>
       <div className="flex flex-col gap-4">

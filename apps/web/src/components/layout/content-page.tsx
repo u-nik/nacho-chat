@@ -14,7 +14,8 @@ interface ContentPageProps {
 export function ContentPage({ title, description, testId, context, children }: ContentPageProps) {
   usePageTitle(title, context);
   return (
-    <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface" data-testid={testId}>
+    // `relative`: Was im Inhalt absolut gesetzt ist (etwa Text nur für Screenreader), bezieht sich auf die Ansicht und rollt mit ihr. Ohne das vergrößerte es das Dokument über das Fenster hinaus.
+    <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface" data-testid={testId}>
       <header className="flex min-h-16 shrink-0 flex-col justify-center border-b border-border px-6 py-3">
         <h1 className="text-title">{title}</h1>
         <p className="text-caption text-muted">{description}</p>

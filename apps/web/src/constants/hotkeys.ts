@@ -28,6 +28,7 @@ export const HOTKEYS = defineAppHotkeys({
     options: { ignoreInputs: false },
   },
   "threads.open": { hotkey: "Mod+Shift+Y", meta: { group: "navigation" } },
+  "search.open": { hotkey: "Mod+Shift+F", meta: { group: "navigation" } },
   "shortcuts.show": { hotkey: "Mod+/", meta: { group: "help" } },
 });
 

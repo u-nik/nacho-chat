@@ -15,11 +15,12 @@ const SPACE = {
     membersMayCreateChannels: true,
     membersMayMentionChannel: true,
     invitationLinksEnabled: true,
+    searchLanguage: "de",
   },
 };
 
-test("das Formular zeigt jeden Schalter der Einstellungen", () => {
-  assert.deepEqual([...SETTING_SWITCHES].sort(), Object.keys(SPACE.settings).sort());
+test("das Formular zeigt jede Einstellung: die Schalter und die Suchsprache", () => {
+  assert.deepEqual([...SETTING_SWITCHES, "searchLanguage"].sort(), Object.keys(SPACE.settings).sort());
   assert.deepEqual(Object.keys(settingsDraft(SPACE)).sort(), [
     "icon",
     "invitationLinksEnabled",
@@ -27,6 +28,7 @@ test("das Formular zeigt jeden Schalter der Einstellungen", () => {
     "membersMayInvite",
     "membersMayMentionChannel",
     "name",
+    "searchLanguage",
   ]);
 });
 
@@ -38,6 +40,7 @@ test("ändert sich alles, geht alles an den Server", () => {
     invitationLinksEnabled: false,
     membersMayCreateChannels: false,
     membersMayMentionChannel: false,
+    searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
   assert.deepEqual(update, {
@@ -48,7 +51,15 @@ test("ändert sich alles, geht alles an den Server", () => {
       invitationLinksEnabled: false,
       membersMayCreateChannels: false,
       membersMayMentionChannel: false,
+      searchLanguage: "en",
     },
+  });
+});
+
+test("die Suchsprache geht allein an den Server, wenn nur sie sich ändert", () => {
+  const draft = { ...settingsDraft(SPACE), searchLanguage: "en" };
+  assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
+    settings: { searchLanguage: "en" },
   });
 });
 

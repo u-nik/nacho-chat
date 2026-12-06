@@ -10,3 +10,5 @@ export type ThreadList = Schema<"ThreadList">;
 export type Command = Schema<"Command">;
 export type CommandResult = Schema<"CommandResult">;
 export type CommandReply = Schema<"CommandReply">;
+export type SearchResult = Schema<"SearchResult">;
+export type SearchResultList = Schema<"SearchResultList">;

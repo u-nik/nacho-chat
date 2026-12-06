@@ -6,6 +6,7 @@ import {
   linkTarget,
   MARKDOWN_ELEMENTS,
   markMentions,
+  matchMarker,
   safeLinkTarget,
 } from "../../src/lib/markdown.ts";
 
@@ -38,7 +39,7 @@ test("aus einer Nachricht entstehen nur die Elemente der Teilmenge", () => {
   for (const element of ["h1", "img", "table", "input", "script", "iframe", "hr"]) {
     assert.equal(MARKDOWN_ELEMENTS.includes(element), false, element);
   }
-  for (const element of ["strong", "em", "del", "code", "pre", "blockquote", "ul", "ol", "li", "a", "br"]) {
+  for (const element of ["strong", "em", "del", "code", "pre", "blockquote", "ul", "ol", "li", "a", "br", "mark"]) {
     assert.equal(MARKDOWN_ELEMENTS.includes(element), true, element);
   }
 });
@@ -134,6 +135,65 @@ test("was keine Kennung ist, bleibt ein Textknoten", () => {
   const tree = { type: "root", children: [{ type: "paragraph", children: [text] }] };
   markMentions()(tree);
   assert.deepEqual(tree.children[0].children, [text]);
+});
+
+function match(word) {
+  return { type: "match", data: { hName: "mark", hProperties: {} }, children: [{ type: "text", value: word }] };
+}
+
+test("Wörter, die zur Suche gepasst haben, werden eigene Elemente, auch tief im Baum", () => {
+  const tree = {
+    type: "root",
+    children: [
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: "Der Bericht ist da, " },
+          { type: "strong", children: [{ type: "text", value: "alle Berichte" }] },
+        ],
+      },
+    ],
+  };
+  matchMarker(["Bericht", "Berichte"])()(tree);
+  assert.deepEqual(tree.children[0].children, [
+    { type: "text", value: "Der " },
+    match("Bericht"),
+    { type: "text", value: " ist da, " },
+    { type: "strong", children: [{ type: "text", value: "alle " }, match("Berichte")] },
+  ]);
+});
+
+test("in Code und in einer Kennung wird nichts hervorgehoben", () => {
+  const tree = {
+    type: "root",
+    children: [
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: `<@${ADA}> ` },
+          { type: "inlineCode", value: "Bericht" },
+        ],
+      },
+      { type: "code", value: "Bericht" },
+    ],
+  };
+  markMentions()(tree);
+  const before = structuredClone(tree);
+  // Die Kennung eines Mitglieds besteht aus Wörtern, nach denen sich suchen ließe.
+  matchMarker(["Bericht", ...ADA.split("-")])()(tree);
+  assert.deepEqual(tree, before);
+});
+
+test("ohne Treffer und beim zweiten Lauf bleibt der Baum, wie er ist", () => {
+  const tree = { type: "root", children: [{ type: "paragraph", children: [{ type: "text", value: "Der Bericht" }] }] };
+  const before = structuredClone(tree);
+  matchMarker([])()(tree);
+  assert.deepEqual(tree, before);
+  const marker = matchMarker(["Bericht"])();
+  marker(tree);
+  const once = structuredClone(tree);
+  marker(tree);
+  assert.deepEqual(tree, once);
 });
 
 function element(tagName, properties, children) {

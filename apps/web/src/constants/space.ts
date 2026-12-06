@@ -12,3 +12,6 @@ export const SETTING_SWITCHES = [
 ] as const satisfies readonly (keyof components["schemas"]["SpaceSettings"])[];
 
 export type SettingSwitch = (typeof SETTING_SWITCHES)[number];
+
+// Die Sprachen, in denen die Suche eines Space Wörter auf ihren Stamm bringt, in der Reihenfolge der Auswahl.
+export const SEARCH_LANGUAGES = ["de", "en"] as const satisfies readonly components["schemas"]["SearchLanguage"][];
