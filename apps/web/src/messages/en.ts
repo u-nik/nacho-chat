@@ -305,6 +305,8 @@ export const en: Messages = {
       submit: "Create channel",
       submitting: "Creating …",
       created: (name) => `#${name} has been created`,
+      limitReached: (perSpace) =>
+        `This space already has ${perSpace} channels, archived ones included. A new one is possible once one is deleted.`,
     },
     browse: {
       title: "Channels",
@@ -479,6 +481,7 @@ export const en: Messages = {
     failed: (reason) => `Not uploaded: ${reason}`,
     refusedByStore: "The storage did not accept the file.",
     quota: "This space has run out of storage.",
+    uploadsPerHour: (perHour) => `You have added ${perHour} files to this space in the last hour. Try again later.`,
     retry: "Try again",
     remove: (name) => `Remove ${name}`,
     refused: {
