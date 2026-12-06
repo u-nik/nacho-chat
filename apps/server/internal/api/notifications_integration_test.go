@@ -907,7 +907,11 @@ func TestWhatStaysUnreadIsSaidByEmail(t *testing.T) {
 	if states := a.jobs(t, "notification_digest"); !slices.Equal(states, []string{"scheduled"}) {
 		t.Fatalf("jobs for the e-mail: %v, want one that waits", states)
 	}
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'notification_digest' and scheduled_at between now() + interval '14 minutes' and now() + interval '15 minutes'"); n != 1 {
+	// The server plans by the clock of its process, not by that of the database: The test compares with the
+	// same one, as the clock in the container may be a second or two off.
+	now := time.Now()
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'notification_digest' and scheduled_at between $1 and $2",
+		now.Add(14*time.Minute), now.Add(15*time.Minute)); n != 1 {
 		t.Error("the e-mail is not due 15 minutes after the first message")
 	}
 	// Before its time the job waits, without counting as failed.
@@ -1097,7 +1101,9 @@ func TestAJobThatRunsTwiceTellsOnce(t *testing.T) {
 	if states := a.jobs(t, "push_wake"); !slices.Equal(states, []string{"running", "scheduled"}) {
 		t.Fatalf("pushes while one runs: %v, want a second one that waits behind it", states)
 	}
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'push_wake' and state = 'scheduled' and scheduled_at between now() + interval '2 seconds' and now() + interval '8 seconds'"); n != 1 {
+	now := time.Now()
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'push_wake' and state = 'scheduled' and scheduled_at between $1 and $2",
+		now.Add(2*time.Second), now.Add(8*time.Second)); n != 1 {
 		t.Error("the push behind the running one is not due a span of time later")
 	}
 }
