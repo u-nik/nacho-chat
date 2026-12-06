@@ -174,6 +174,10 @@ spec:
         {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with .affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}

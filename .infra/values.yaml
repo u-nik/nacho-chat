@@ -45,6 +45,7 @@ image:
     repository: docker.io/alpine/kubectl
     tag: 1.36.4
 
+# Für jeden Pod des Charts; NATS nennt sie als nats.global.image.pullSecretNames.
 imagePullSecrets: []
 
 logLevel: info
@@ -413,7 +414,8 @@ backup:
     resources:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { memory: 1Gi }
-    # Nur bei backup.store.enabled=false: ein S3-Dienst außerhalb des Charts, etwa https://s3.example.com.
+    # Nur bei backup.store.enabled=false: ein S3-Dienst außerhalb des Charts, etwa https://s3.example.com. Die
+    # Region bekommen die Abgleiche und das Plugin für WAL und Vollsicherungen (Secret nacho-backup-region).
     external:
       endpoint: ""
       region: us-east-1
