@@ -7,7 +7,7 @@ const encoder = new TextEncoder();
 const baseUrl = "http://nacho.test/";
 
 // Eine Antwort, deren Körper nach dem ersten Stück stehen bleibt, bis `finish` ihn schließt. Bricht der Aufruf ab, bricht auch der Körper ab, wie im Browser.
-function stallingServer() {
+function stallingServer(status = 200) {
   let body;
   const server = {
     // Der Rest kommt; einen abgebrochenen Körper lässt das, wie er ist.
@@ -27,7 +27,7 @@ function stallingServer() {
         },
       });
       request.signal.addEventListener("abort", () => body.error(request.signal.reason));
-      return new Response(stream, { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(stream, { status, headers: { "Content-Type": "application/json" } });
     },
   };
   return server;
@@ -43,11 +43,24 @@ test("bleibt der Körper einer Antwort stehen, bricht der Aufruf nach der Frist 
   const server = stallingServer();
   t.mock.method(globalThis, "fetch", server.fetch);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const failed = assert.rejects(api.GET("/api/version", { baseUrl }));
+  // Als `timeout`, den React Query wiederholt, nicht als abgebrochenes Lesen.
+  const failed = assert.rejects(api.GET("/api/version", { baseUrl }), { name: "ApiError", code: "timeout" });
   await settle();
   t.mock.timers.tick(15_000);
   await settle();
   // Was danach noch käme, kommt zu spät.
+  server.finish();
+  await failed;
+});
+
+test("bleibt der Körper eines Fehlers stehen, ist der Fehler die Frist", async (t) => {
+  const server = stallingServer(503);
+  t.mock.method(globalThis, "fetch", server.fetch);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const failed = assert.rejects(api.GET("/api/version", { baseUrl }), { name: "ApiError", code: "timeout" });
+  await settle();
+  t.mock.timers.tick(15_000);
+  await settle();
   server.finish();
   await failed;
 });
