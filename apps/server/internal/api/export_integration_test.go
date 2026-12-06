@@ -169,6 +169,48 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 }
 
+// A space that is deleted holds what the account wrote there until it is removed for good: the information
+// about the account names it with the moment of its deletion. The member gets into the space for nothing
+// else.
+func TestTheAccountExportHoldsADeletedSpaceUntilItIsRemoved(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	a.say(t, bob, acme, general.Id, "before the end")
+	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": acme.Slug}); got.status != http.StatusCreated {
+		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
+	}
+
+	export := exported[openapi.AccountExport](t, a, bob, "/api/v1/account/export", "nacho-account")
+	if len(export.Spaces) != 1 || export.Spaces[0].Id != acme.Id {
+		t.Fatalf("spaces %+v, want the deleted acme", export.Spaces)
+	}
+	own := export.Spaces[0]
+	if own.DeletedAt == nil {
+		t.Error("the export does not say that the space is deleted")
+	}
+	if own.Membership.MemberId != bobMember.Id || own.Membership.Role != openapi.RoleMember {
+		t.Errorf("membership %+v", own.Membership)
+	}
+	if got := exportedBodies(own.Messages); !slices.Equal(got, []string{"before the end"}) {
+		t.Errorf("messages %v", got)
+	}
+	if got := a.call(t, bob, http.MethodGet, spacePath(acme, ""), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a member reads a deleted space: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, bob, http.MethodGet, conversationPath(acme, general.Id, "/messages"), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a member reads the messages of a deleted space: status %d, body %q", got.status, got.body)
+	}
+
+	// Once it is removed for good, nothing of it is left to tell.
+	a.sql(t, "delete from spaces where id = $1", acme.Id)
+	if export := exported[openapi.AccountExport](t, a, bob, "/api/v1/account/export", "nacho-account"); len(export.Spaces) != 0 {
+		t.Errorf("spaces %+v after the space was removed", export.Spaces)
+	}
+}
+
 // The export of a space holds what its owner can read: all members with their addresses, the public
 // channels and the conversations the owner belongs to, with messages, reactions and files, and the audit
 // log, where the export itself stands. Only owners export, also from a deleted space (docs/spezifikation.md 4.3).

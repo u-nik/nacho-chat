@@ -85,7 +85,7 @@ export interface paths {
          * Auskunft über den eigenen Account
          * @description Was Nacho zur Person speichert, als eine JSON-Datei (`AccountExport`): das Profil mit Bild, die
          *     Sessions und Anmeldungen für Web Push ohne Tokens und Adressen, und je Space, in dem sie aktives
-         *     Mitglied ist, die Mitgliedschaft, die Konversationen, denen sie angehört, was sie geschrieben hat,
+         *     Mitglied ist, auch in einem gelöschten, solange er sich wiederherstellen lässt, die Mitgliedschaft, die Konversationen, denen sie angehört, was sie geschrieben hat,
          *     mit den Reactions daran und den Angaben zu den Dateien, und ihre eigenen Reactions. Gelöschte
          *     Nachrichten und Konversationen fehlen. Was andere geschrieben haben, enthält der Export des Space
          *     (`getSpaceExport`). Passwort, zweite Faktoren und Anmeldungen über Google oder Microsoft hält
@@ -1612,7 +1612,10 @@ export interface components {
             account: components["schemas"]["ExportedAccount"];
             sessions: components["schemas"]["ExportedSession"][];
             pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
-            /** @description Die Spaces, in denen der Account aktives Mitglied ist, nach Namen. */
+            /**
+             * @description Die Spaces, in denen der Account aktives Mitglied ist, nach Namen; auch gelöschte, solange sie
+             *     sich wiederherstellen lassen.
+             */
             spaces: components["schemas"]["AccountExportSpace"][];
         };
         ExportedAccount: {
@@ -1665,6 +1668,12 @@ export interface components {
             id: string;
             slug: string;
             name: string;
+            /**
+             * Format: date-time
+             * @description Wann der Space gelöscht wurde; fehlt bei einem, den es gibt. Bis zum endgültigen Entfernen lässt
+             *     er sich wiederherstellen, und so lange steht er in der Auskunft.
+             */
+            deletedAt?: string;
             membership: components["schemas"]["ExportedMembership"];
             /** @description Die Konversationen, denen der Account angehört. */
             conversations: components["schemas"]["ExportedConversationMembership"][];

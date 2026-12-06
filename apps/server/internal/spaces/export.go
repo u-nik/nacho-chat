@@ -136,15 +136,16 @@ func pushService(endpoint string) string {
 	return address.Scheme + "://" + address.Host
 }
 
-// exportOwnPart writes what the account is and wrote in one space. A space it has left since the list was
-// read is left out.
+// exportOwnPart writes what the account is and wrote in one space, also in one that is deleted and can still
+// be restored: what Nacho holds is there until the space is removed for good. A space the account has left
+// since the list was read is left out.
 func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space dbgen.ListSpacesForExportRow, w *jsonstream.Writer) error {
 	var (
 		membership    openapi.ExportedMembership
 		conversations []openapi.ExportedConversationMembership
 		all           []uuid.UUID
 	)
-	err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetMembershipForExport(ctx, dbgen.GetMembershipForExportParams{SpaceID: space.ID, ID: scope.Member.ID})
 		if err != nil {
 			return fmt.Errorf("load membership: %w", err)
@@ -188,6 +189,9 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	w.Value("id", space.ID)
 	w.Value("slug", space.Slug)
 	w.Value("name", space.Name)
+	if space.DeletedAt != nil {
+		w.Value("deletedAt", *space.DeletedAt)
+	}
 	w.Value("membership", membership)
 	w.Value("conversations", conversations)
 	w.Array("messages")
@@ -195,7 +199,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	after := uuid.Nil
 	for len(all) > 0 {
 		var page []openapi.ExportedMessage
-		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.Live, func(scope *tenant.Scope) error {
+		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
 			page, err = exportMessages(ctx, scope.Queries, space.ID, all, &author, after)
 			return err
@@ -219,7 +223,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterMessage, afterEmoji := uuid.Nil, ""
 	for len(all) > 0 {
 		var page []dbgen.ListOwnReactionsForExportRow
-		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.Live, func(scope *tenant.Scope) error {
+		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnReactionsForExport(ctx, dbgen.ListOwnReactionsForExportParams{
 				SpaceID: space.ID, MemberID: author, ConversationIds: all,

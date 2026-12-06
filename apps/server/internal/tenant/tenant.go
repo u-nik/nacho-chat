@@ -182,12 +182,16 @@ const (
 	// looking at the deletion, taking it back, the icon that shows the space meanwhile and its export uses
 	// this.
 	IncludingDeleted
+	// OwnPart admits every active member into a space that is deleted but can still be restored, to read
+	// what Nacho holds about them there: The account export (Auskunft) uses it, and nothing else. It
+	// changes nothing in the space.
+	OwnPart
 )
 
-// admits reports whether member gets into space: always into a live one, into a deleted one only as owner
-// and only where the caller asked for deleted spaces.
+// admits reports whether member gets into space: always into a live one, into a deleted one only where the
+// caller asked for deleted spaces, as owner or for what is the member's own.
 func admits(space dbgen.Space, member authz.Member, access Access) bool {
-	return space.DeletedAt == nil || (access == IncludingDeleted && member.SeesDeletedSpace())
+	return space.DeletedAt == nil || access == OwnPart || (access == IncludingDeleted && member.SeesDeletedSpace())
 }
 
 // InSpace runs fn in a transaction bound to the space, after it has made sure that the account is an

@@ -689,7 +689,8 @@ type AccountExport struct {
 	PushSubscriptions []ExportedPushSubscription `json:"pushSubscriptions"`
 	Sessions          []ExportedSession          `json:"sessions"`
 
-	// Spaces Die Spaces, in denen der Account aktives Mitglied ist, nach Namen.
+	// Spaces Die Spaces, in denen der Account aktives Mitglied ist, nach Namen; auch gelöschte, solange sie
+	// sich wiederherstellen lassen.
 	Spaces  []AccountExportSpace `json:"spaces"`
 	Version AccountExportVersion `json:"version"`
 }
@@ -704,8 +705,12 @@ type AccountExportVersion int
 type AccountExportSpace struct {
 	// Conversations Die Konversationen, denen der Account angehört.
 	Conversations []ExportedConversationMembership `json:"conversations"`
-	Id            openapi_types.UUID               `json:"id"`
-	Membership    ExportedMembership               `json:"membership"`
+
+	// DeletedAt Wann der Space gelöscht wurde; fehlt bei einem, den es gibt. Bis zum endgültigen Entfernen lässt
+	// er sich wiederherstellen, und so lange steht er in der Auskunft.
+	DeletedAt  *time.Time         `json:"deletedAt,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+	Membership ExportedMembership `json:"membership"`
 
 	// Messages Was der Account geschrieben hat, in jeder Konversation, die es noch gibt, auch in einer, der er
 	// nicht mehr angehört; nach Zeit.
