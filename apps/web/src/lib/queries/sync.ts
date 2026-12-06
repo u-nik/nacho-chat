@@ -22,6 +22,7 @@ import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
+import { memberKeys } from "./members";
 import { messageQueries } from "./messages";
 import { ownMemberIdIn } from "./spaces";
 import { threadQueries } from "./threads";
@@ -416,6 +417,7 @@ export async function reloadConversation(
     throw error;
   } finally {
     void queryClient.invalidateQueries({ queryKey: conversationQueries.members(spaceId, conversationId).queryKey });
+    void queryClient.invalidateQueries({ queryKey: memberKeys.outside(spaceId, conversationId) });
   }
 }
 

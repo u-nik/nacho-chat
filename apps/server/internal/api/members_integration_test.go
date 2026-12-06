@@ -114,6 +114,68 @@ func TestMembersAreListedByNameInPages(t *testing.T) {
 	}
 }
 
+// The pickers ask the server for whom they may offer: active members, and for a channel those not in it yet.
+func TestThePickersFindWhomTheyMayOffer(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
+	a.join(t, ada, acme, dan, "member")
+	secret := a.channel(t, ada, acme, "secret", object{"private": true})
+	if got := a.call(t, ada, http.MethodPut, conversationPath(acme, secret.Id, "/members/", bobMember.Id.String()), nil); got.status != http.StatusCreated || into[openapi.ConversationMember](t, got, http.StatusCreated).Role != openapi.RoleMember {
+		t.Fatalf("add bob: status %d, body %q", got.status, got.body)
+	}
+	open := a.channel(t, ada, acme, "open", nil)
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, cyMember.Id), object{"status": "deactivated"}); got.status != http.StatusOK {
+		t.Fatalf("deactivate: status %d, body %q", got.status, got.body)
+	}
+
+	list := func(who *person, query string) []string {
+		t.Helper()
+		return names(into[openapi.MemberList](t, a.call(t, who, http.MethodGet, spacePath(acme, "/members?", query), nil), http.StatusOK).Items)
+	}
+	for query, want := range map[string][]string{
+		"status=active":                                    {"Ada", "Bob", "Dan"},
+		"status=deactivated":                               {"Cy"},
+		"outside=" + secret.Id.String():                    {"Cy", "Dan"},
+		"outside=" + secret.Id.String() + "&status=active": {"Dan"},
+		"outside=" + secret.Id.String() + "&query=D":       {"Dan"},
+		"outside=" + open.Id.String() + "&status=active":   {"Bob", "Dan"},
+	} {
+		if got := list(ada, query); !slices.Equal(got, want) {
+			t.Errorf("%s = %v, want %v", query, got, want)
+		}
+	}
+	// The members of a channel carry their role in the space: its list needs not the one of the space.
+	inSecret := into[openapi.ConversationMemberList](t, a.call(t, ada, http.MethodGet, conversationPath(acme, secret.Id, "/members"), nil), http.StatusOK)
+	roles := map[string]openapi.Role{}
+	for _, entry := range inSecret.Items {
+		roles[entry.Member.Name] = entry.Role
+	}
+	if len(roles) != 2 || roles["Ada"] != openapi.RoleOwner || roles["Bob"] != openapi.RoleMember {
+		t.Errorf("roles in the channel = %v", roles)
+	}
+	// A public channel shows everybody in the space who is not in it; a private one only its members.
+	if got := list(dan, "outside="+open.Id.String()+"&status=active"); !slices.Equal(got, []string{"Bob", "Dan"}) {
+		t.Errorf("dan outside the open channel = %v", got)
+	}
+	for name, attempt := range map[string]struct {
+		query  string
+		status int
+		code   string
+	}{
+		"private channel of others": {"outside=" + secret.Id.String(), http.StatusNotFound, "not_found"},
+		"unknown conversation":      {"outside=" + uuid.NewString(), http.StatusNotFound, "not_found"},
+		"not an id":                 {"outside=secret", http.StatusBadRequest, "invalid_request"},
+		"unknown status":            {"status=removed", http.StatusBadRequest, "invalid_request"},
+	} {
+		if got := a.call(t, dan, http.MethodGet, spacePath(acme, "/members?", attempt.query), nil); !got.failed(t, attempt.status, attempt.code) {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+}
+
 func TestEmailAddressesAreForThoseWhoManageTheSpace(t *testing.T) {
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")

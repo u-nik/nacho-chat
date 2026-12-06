@@ -681,7 +681,8 @@ paths:
       description: |
         Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht. `query` schränkt
         auf Namen ein, die den Text enthalten, ohne Rücksicht auf Groß- und Kleinschreibung: So sucht, wer
-        jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden.
+        jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden. `status` und `outside` schränken
+        weiter ein, auf die, die sich für eine Direktnachricht oder einen Channel auswählen lassen.
       x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -692,6 +693,20 @@ paths:
           schema:
             type: string
             maxLength: 80
+        - name: status
+          in: query
+          description: Nur Mitglieder mit diesem Status.
+          schema:
+            type: string
+            enum: [active, deactivated]
+        - name: outside
+          in: query
+          description: |
+            Nur Mitglieder, die dieser Konversation nicht angehören. Wer die Konversation nicht sehen darf,
+            bekommt `not_found`, wie bei der Konversation selbst.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: Eine Seite der Mitgliederliste
@@ -3452,10 +3467,13 @@ components:
             format: uuid
     ConversationMember:
       type: object
-      required: [member, joinedAt]
+      description: Ein Mitglied einer Konversation, mit seiner Rolle im Space.
+      required: [member, role, joinedAt]
       properties:
         member:
           $ref: "#/components/schemas/MemberRef"
+        role:
+          $ref: "#/components/schemas/Role"
         joinedAt:
           type: string
           format: date-time

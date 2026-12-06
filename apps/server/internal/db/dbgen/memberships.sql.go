@@ -220,15 +220,21 @@ from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
   and m.status in ('active', 'deactivated')
-  and ($2::text = ''
-       or position(lower($2::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > ($3::text, $4::uuid)
+  and ($2::text = '' or m.status = $2::text)
+  and ($3::uuid is null
+       or not exists (select 1 from conversation_members cm
+                      where cm.space_id = m.space_id and cm.conversation_id = $3::uuid and cm.member_id = m.id))
+  and ($4::text = ''
+       or position(lower($4::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > ($5::text, $6::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id
-limit $5
+limit $7
 `
 
 type ListMembersParams struct {
 	SpaceID   uuid.UUID
+	Status    string
+	Outside   *uuid.UUID
 	Search    string
 	AfterName string
 	AfterID   uuid.UUID
@@ -252,9 +258,13 @@ type ListMembersRow struct {
 // Die Suche faltet Suchtext und Namen mit derselben Funktion und einer festen Sortierfolge. Mit der der
 // Datenbank (bei CloudNativePG "C") bliebe ein grosser Umlaut gross, und wer ihn klein tippt, suchte vergeblich.
 // Der Suchtext steht dort als sqlc.arg: Mit @search vor "collate" erzeugt sqlc eine kaputte Abfrage.
+// status, falls nicht leer, lässt nur Mitglieder mit diesem Status; outside, falls gesetzt, nur die, die dieser
+// Konversation nicht angehören.
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers,
 		arg.SpaceID,
+		arg.Status,
+		arg.Outside,
 		arg.Search,
 		arg.AfterName,
 		arg.AfterID,

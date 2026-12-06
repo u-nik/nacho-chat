@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 )
 
 // The routes under which a resource can be read; a response that creates one points there (Location).
@@ -133,7 +134,8 @@ func (s *Server) ListMembers(ctx context.Context, request openapi.ListMembersReq
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.spaces.ListMembers(ctx, who, request.SpaceId, request.Params.Query, request.Params.Cursor, request.Params.Limit)
+	filter := spaces.MemberFilter{Query: request.Params.Query, Status: request.Params.Status, Outside: request.Params.Outside}
+	list, err := s.spaces.ListMembers(ctx, who, request.SpaceId, filter, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}

@@ -188,6 +188,12 @@ func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conver
 	return own, nil
 }
 
+// CheckVisible is not_found unless the acting member may see the conversation, as for every route of it.
+func CheckVisible(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) error {
+	_, _, err := find(ctx, scope, conversationID)
+	return err
+}
+
 // find returns a conversation the acting member can see, and their membership in it.
 func find(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) (dbgen.Conversation, *dbgen.GetConversationMemberRow, error) {
 	conversation, err := scope.Queries.GetConversation(ctx, dbgen.GetConversationParams{SpaceID: scope.Space.ID, ID: conversationID})

@@ -39,6 +39,8 @@ for no key update;
 -- Die Suche faltet Suchtext und Namen mit derselben Funktion und einer festen Sortierfolge. Mit der der
 -- Datenbank (bei CloudNativePG "C") bliebe ein grosser Umlaut gross, und wer ihn klein tippt, suchte vergeblich.
 -- Der Suchtext steht dort als sqlc.arg: Mit @search vor "collate" erzeugt sqlc eine kaputte Abfrage.
+-- status, falls nicht leer, lässt nur Mitglieder mit diesem Status; outside, falls gesetzt, nur die, die dieser
+-- Konversation nicht angehören.
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
        lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
@@ -46,6 +48,10 @@ from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
+  and (@status::text = '' or m.status = @status::text)
+  and (sqlc.narg(outside)::uuid is null
+       or not exists (select 1 from conversation_members cm
+                      where cm.space_id = m.space_id and cm.conversation_id = sqlc.narg(outside)::uuid and cm.member_id = m.id))
   and (@search::text = ''
        or position(lower(sqlc.arg(search)::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > (@after_name::text, @after_id::uuid)

@@ -1,25 +1,20 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Ban, UserRoundMinus } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
-import { Notice } from "@/components/layout/notice";
-import { useFocusFallback } from "@/components/layout/use-focus-fallback";
 import { RoleBadge } from "@/components/members/role-badge";
-import { useAllPages } from "@/components/members/use-all-pages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
-import { describeError } from "@/lib/api/errors";
 import { channelRights } from "@/lib/channels";
 import { memberLabel } from "@/lib/members";
 import { toggleSelected } from "@/lib/participants";
 import { conversationQueries } from "@/lib/queries/conversations";
-import { memberQueries } from "@/lib/queries/members";
 import { useMessages } from "@/messages";
-import type { Conversation, Space } from "@/types";
+import type { Conversation, Member, Space } from "@/types";
 import { AddChannelMembers } from "./add-channel-members";
 import { useChannelMemberActions } from "./use-channel-member-actions";
 
@@ -33,16 +28,10 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const messages = useMessages();
   const texts = messages.channel.members;
   const query = useInfiniteQuery(conversationQueries.members(space.id, conversation.id));
-  // Die Rolle steht nur in der Mitgliederliste des Space. Sie wird dafür bis zum Ende gelesen, sonst trüge nur ein Teil der Zeilen eine Rolle; bis dahin erscheint sie Zeile für Zeile.
-  const spaceMembers = useInfiniteQuery(memberQueries.list(space.id));
-  useAllPages(spaceMembers);
   const actions = useChannelMemberActions(space, conversation);
   // null: die Liste. Sonst die Auswahl derer, die hinzukommen sollen.
-  const [selected, setSelected] = useState<string[] | null>(null);
+  const [selected, setSelected] = useState<Member[] | null>(null);
   const id = useId();
-  const listRef = useRef<HTMLUListElement>(null);
-  // Mit der Meldung zu den Rollen geht ihre Schaltfläche: Der Fokus geht dann an die Liste, der sie fehlten.
-  const keepFocus = useFocusFallback(spaceMembers.isError, spaceMembers.isFetching, listRef);
   useFormDialogGuard({ dirty: selected !== null && selected.length > 0, busy: actions.busy });
 
   const rights = channelRights(space.membership, conversation);
@@ -57,7 +46,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         space={space}
         conversation={conversation}
         selected={selected}
-        onToggle={(memberId) => setSelected(toggleSelected(selected, memberId, Number.POSITIVE_INFINITY))}
+        onToggle={(member) => setSelected(toggleSelected(selected, member, Number.POSITIVE_INFINITY))}
         onAdd={async (memberIds) => {
           if (await actions.add(memberIds)) {
             setSelected(null);
@@ -78,39 +67,10 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   if (query.data === undefined) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
   }
-  const roles = new Map(
-    spaceMembers.data?.pages.flatMap((page) => page.items).map((member) => [member.id, member.role]),
-  );
   const members = query.data.pages.flatMap((page) => page.items);
-  // Ohne die Liste des Space fehlen den Zeilen die Rollen: Das sagt der Dialog, statt sie still wegzulassen.
-  const rolesError = spaceMembers.isError ? describeError(spaceMembers.error, messages.errors) : null;
   return (
     <div className="flex flex-col gap-4" data-testid="channel-members">
       {query.isError && <ErrorNote error={query.error} testId="channel-members-error" />}
-      {rolesError !== null && (
-        <Notice
-          tone="warning"
-          role="alert"
-          title={texts.rolesFailed}
-          actions={
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                keepFocus();
-                void (spaceMembers.isFetchNextPageError ? spaceMembers.fetchNextPage() : spaceMembers.refetch());
-              }}
-              data-testid="channel-member-roles-retry"
-            >
-              {messages.errorView.retry}
-            </Button>
-          }
-          testId="channel-member-roles-error"
-        >
-          <p>{rolesError.title}</p>
-          {rolesError.requestId !== "" && <p>{messages.errorView.reference(rolesError.requestId)}</p>}
-        </Notice>
-      )}
       <p
         id={`${id}-count`}
         className="text-caption text-muted"
@@ -120,18 +80,15 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         {conversation.isMain ? texts.main : texts.count(conversation.memberCount)}
       </p>
       <ul
-        ref={listRef}
-        tabIndex={-1}
         aria-labelledby={`${id}-count`}
         className="flex flex-col divide-y divide-border rounded-surface border border-border"
         aria-busy={actions.busy}
         data-testid="channel-member-list"
         data-complete={!query.hasNextPage}
       >
-        {members.map(({ member }) => {
+        {members.map(({ member, role }) => {
           const name = memberLabel(member, messages.members.deletedAccount);
           const self = member.id === ownId;
-          const role = roles.get(member.id);
           return (
             <li
               key={member.id}
@@ -153,7 +110,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                   {messages.members.status[member.status]}
                 </Badge>
               )}
-              {role !== undefined && <RoleBadge role={role} />}
+              <RoleBadge role={role} />
               {mayRemove && !self && (
                 <Button
                   variant="dangerGhost"
