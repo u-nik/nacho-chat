@@ -1,5 +1,6 @@
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { Avatar } from "@/components/account/avatar";
+import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { OutgoingAttachments } from "@/components/files/outgoing-attachments";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api/errors";
@@ -23,6 +24,8 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
   const messages = useMessages();
   const texts = messages.message;
   const { entry, grouped } = row;
+  // Das eigene Bild kommt vom Account: Die Nachricht hat noch keinen Verfasser vom Server.
+  const account = useSignedInAccount();
   const failure = entry.status === "failed" ? describeError(entry.error, messages.errors) : null;
   return (
     <div
@@ -32,7 +35,7 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
       data-status={entry.status}
       data-grouped={grouped}
     >
-      {grouped ? <span className="w-10 shrink-0" /> : <Avatar name={author} />}
+      {grouped ? <span className="w-10 shrink-0" /> : <Avatar name={author} src={account.avatarUrl} />}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {!grouped && <p className="truncate text-label">{author}</p>}
         <div className={failure === null ? "opacity-50" : undefined}>

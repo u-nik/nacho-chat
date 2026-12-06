@@ -8,7 +8,7 @@ function message(overrides = {}) {
     conversationId: "c1",
     seq: 7,
     clientId: "k1",
-    author: { id: "m1", name: "Ada", status: "active" },
+    author: { id: "m1", name: "Ada", avatarUrl: null, status: "active" },
     kind: "text",
     body: "Hallo",
     mentions: [],
@@ -69,7 +69,7 @@ test("eine gelöschte Nachricht kommt mit leerem Text und Zeitpunkt an, ein gel�
   const deleted = message({
     body: "",
     deletedAt: "2030-03-05T12:05:00Z",
-    author: { id: "m1", name: "", status: "removed" },
+    author: { id: "m1", name: "", avatarUrl: null, status: "removed" },
   });
   const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: deleted });
   assert.deepEqual(event?.message, deleted);
@@ -81,8 +81,25 @@ test("was mit Threads, Reactions, Mentions und Dateien dazukam, darf fehlen: Ein
   assert.deepEqual(event?.message, message());
 });
 
+test("ein Mitglied trägt die Adresse seines Bildes; nennt der Server keine, hat es keines", () => {
+  const address = "/api/v1/spaces/s1/members/m1/avatar?v=b1";
+  const shown = (author) =>
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ author }) })?.message
+      .author;
+  assert.deepEqual(shown({ id: "m1", name: "Ada", avatarUrl: address, status: "active" }), {
+    id: "m1",
+    name: "Ada",
+    avatarUrl: address,
+    status: "active",
+  });
+  // Ein älterer Server kennt das Feld nicht; was keine Adresse ist, zählt wie keine.
+  for (const avatarUrl of [undefined, null, 7, { url: address }]) {
+    assert.equal(shown({ id: "m1", name: "Ada", avatarUrl, status: "active" })?.avatarUrl, null);
+  }
+});
+
 test("eine Nachricht trägt ihre Art, wen sie erwähnt, ihre Reactions, ihren Thread und ihre Fassung", () => {
-  const bo = { id: "m2", name: "Bo", status: "active" };
+  const bo = { id: "m2", name: "Bo", avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=b2", status: "active" };
   const full = message({
     kind: "action",
     mentions: [bo],
@@ -180,7 +197,7 @@ test("was an den neuen Feldern einer Nachricht nicht stimmt, fällt weg, nicht d
   assert.deepEqual(
     event?.message,
     message({
-      mentions: [{ id: "m2", name: "Bo", status: "active" }],
+      mentions: [{ id: "m2", name: "Bo", avatarUrl: null, status: "active" }],
       // Ob man selbst reagiert hat, sagt kein Event: Es geht an alle.
       reactions: [{ emoji: "👍", count: 2 }],
     }),

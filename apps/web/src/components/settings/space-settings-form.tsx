@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { SEARCH_LANGUAGES, SETTING_SWITCHES } from "@/constants/space";
 import { useMessages } from "@/messages";
+import { SpacePicture } from "./space-picture";
 import { useSpaceSettingsForm } from "./use-space-settings-form";
 
 // Name, Icon, die Schalter und die Suchsprache eines Space, gespeichert als ein Formular.
@@ -70,6 +71,7 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
               </div>
             )}
           </FormField>
+          <SpacePicture spaceId={spaceId} />
           <FormField label={texts.slug} hint={texts.slugHint}>
             {(control) => (
               <Input {...control} value={slug} readOnly className="max-w-sm font-mono" data-testid="settings-slug" />

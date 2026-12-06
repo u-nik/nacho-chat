@@ -64,6 +64,7 @@ export function SpaceRailItem({ space }: { space: Space }) {
       <SpaceIcon
         name={space.name}
         icon={space.icon}
+        src={space.iconUrl}
         className="transition-colors group-hover:bg-surface-raised group-aria-[current=page]:border-foreground group-data-[deleted=true]:opacity-50"
       />
       {deleted && (

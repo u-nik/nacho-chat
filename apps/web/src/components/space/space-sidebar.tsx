@@ -25,7 +25,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
       data-role={role}
     >
       <header className="flex min-h-16 shrink-0 items-center gap-3 px-4 md:border-b md:border-border">
-        <SpaceIcon name={space.name} icon={space.icon} size="sm" />
+        <SpaceIcon name={space.name} icon={space.icon} src={space.iconUrl} size="sm" />
         <div className="flex min-w-0 flex-col">
           <p className="truncate text-label" data-testid="space-name">
             {space.name}

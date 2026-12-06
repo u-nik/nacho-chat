@@ -123,7 +123,7 @@ export const MessageRow = memo(function MessageRow({
           <MessageTime at={message.createdAt} />
         </span>
       ) : (
-        <Avatar name={message.author.name} />
+        <Avatar name={message.author.name} src={message.author.avatarUrl} />
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         {!grouped && (

@@ -42,7 +42,8 @@ function parseMember(value: unknown): Schemas["MemberRef"] | null {
     return null;
   }
   const status = MEMBER_STATUSES.find((candidate) => candidate === value.status);
-  return status === undefined ? null : { id: value.id, name: value.name, status };
+  const avatarUrl = typeof value.avatarUrl === "string" ? value.avatarUrl : null;
+  return status === undefined ? null : { id: value.id, name: value.name, avatarUrl, status };
 }
 
 function parseMembers(value: unknown): Schemas["MemberRef"][] {

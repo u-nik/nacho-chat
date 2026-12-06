@@ -4,7 +4,7 @@ import { switcherGroups, switcherKey } from "../../src/lib/switcher.ts";
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
 const BEN = { id: "m-ben", name: "Ben", status: "active" };
-const BEA = { id: "m-bea", name: "Bea", status: "active" };
+const BEA = { id: "m-bea", name: "Bea", status: "active", avatarUrl: "/bild-von-bea" };
 const CY = { id: "m-cy", name: "Cy", status: "deactivated" };
 
 function conversation(id, kind, name, unreadCount = 0, participants = []) {
@@ -27,7 +27,7 @@ const SOURCES = {
   members: [ADA, BEN, BEA, CY, { id: "m-weg", name: "", status: "removed" }],
   spaces: [
     { id: "s1", slug: "eins", name: "Eins", icon: "1", deletion: null },
-    { id: "s2", slug: "bauhof", name: "Bauhof", icon: "B", deletion: null },
+    { id: "s2", slug: "bauhof", name: "Bauhof", icon: "B", iconUrl: "/bild-vom-bauhof", deletion: null },
     { id: "s3", slug: "weg", name: "Bald weg", icon: "W", deletion: { deletedAt: "2026-01-01T00:00:00Z" } },
   ],
   activeSpaceId: "s1",
@@ -72,12 +72,14 @@ test("mit Eingabe: was damit beginnt, steht vor dem, was es nur enthält", () =>
   // Eigene und archivierte Channels stehen nicht noch einmal bei den öffentlichen.
   assert.deepEqual(names(groups.channels), ["baustelle"]);
   assert.deepEqual(names(groups.spaces), ["Bauhof"]);
+  assert.equal(groups.spaces[0].iconUrl, "/bild-vom-bauhof");
 });
 
 test("Personen: aktive mit Namen, nicht man selbst und nicht, wer schon eine Direktnachricht hat", () => {
   const groups = switcherGroups(SOURCES, "b", "de", 6);
   assert.deepEqual(names(groups.conversations), ["bau", "Ben", "neubau"]);
-  assert.deepEqual(groups.people, [{ kind: "member", id: "m-bea", name: "Bea" }]);
+  // Das Ziel trägt die Adresse des Bildes mit, damit die Liste es zeigt.
+  assert.deepEqual(groups.people, [{ kind: "member", id: "m-bea", name: "Bea", avatarUrl: "/bild-von-bea" }]);
   assert.deepEqual(switcherGroups(SOURCES, "cy", "de", 6).people, []);
   assert.deepEqual(switcherGroups(SOURCES, "ada", "de", 6).people, []);
 });

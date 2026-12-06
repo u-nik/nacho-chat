@@ -85,6 +85,9 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   nur in den Store, nie in den Zustand einer Komponente. Bilder und Downloads zeigen auf die Adresse, die die API an
   der Datei nennt (`url`), nie auf eine des Objektspeichers: Die API prüft bei jedem Abruf, wer fragt, und leitet
   dann weiter.
+- Avatar und Icon eines Space zeigen `Avatar` und `SpaceIcon` mit der Adresse, die die API nennt (`avatarUrl`,
+  `iconUrl`); ohne Bild oder wenn es nicht lädt, stehen Initialen oder Emoji. Ein gewähltes Bild rechnet
+  `preparePicture` aus `src/lib/picture.ts` vorher zum Quadrat um; geschickt wird es mit `pictureBody` über `$api`.
 - Tastenkürzel laufen über `@tanstack/react-hotkeys`: alle stehen mit Namen und Gruppe in `src/constants/hotkeys.ts`,
   Komponenten binden sie mit `useHotkey(HOTKEYS.…)` und zeigen sie mit `useHotkeyLabel`. Kein eigener
   `keydown`-Listener für Tastenkürzel; ausgenommen sind Pfeiltasten in Listen und die Tasten des Eingabefelds (Enter,

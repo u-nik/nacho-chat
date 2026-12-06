@@ -808,6 +808,8 @@ export const en: Messages = {
     icon: "Icon",
     slug: "Address",
     slugHint: "The address has been fixed since the space was created.",
+    picture: "Picture as icon",
+    pictureHint: "Takes precedence over the emoji. Nacho crops it to a square.",
     rights: "Member permissions",
     switches: {
       membersMayInvite: {
@@ -885,6 +887,15 @@ export const en: Messages = {
       },
     },
   },
+  picture: {
+    choose: "Choose picture …",
+    change: "Other picture …",
+    remove: "Remove picture",
+    saved: "Picture saved",
+    removed: "Picture removed",
+    unreadable: "This file cannot be read as a picture.",
+    refused: "The picture was not accepted.",
+  },
   accountInvitations: {
     title: "Open invitations",
     description: "Invitations sent to your email address.",
@@ -960,6 +971,8 @@ export const en: Messages = {
       en: "English",
     },
     saved: "Profile saved",
+    picture: "Picture",
+    pictureHint: "Shown next to your name in all spaces. Nacho crops it to a square.",
     security: {
       title: "Sign-in and security",
       text: "You manage your email address, password and two-factor sign-in on the account pages of the sign-in service.",

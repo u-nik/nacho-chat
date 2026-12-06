@@ -27,11 +27,11 @@ test("@channel und @here erscheinen, solange das Getippte zu ihnen passt", () =>
 
 test("erwähnen lässt sich nur, wer aktiv ist und einen Namen hat", () => {
   const members = [
-    { id: "1", name: "Ada", status: "active" },
-    { id: "2", name: "Ben", status: "deactivated" },
-    { id: "3", name: "", status: "active" },
+    { id: "1", name: "Ada", status: "active", avatarUrl: "/bild-von-ada" },
+    { id: "2", name: "Ben", status: "deactivated", avatarUrl: null },
+    { id: "3", name: "", status: "active", avatarUrl: null },
   ];
-  assert.deepEqual(memberSuggestions(members), [{ kind: "member", id: "1", name: "Ada" }]);
+  assert.deepEqual(memberSuggestions(members), [{ kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada" }]);
 });
 
 test("Channels: eigene vor fremden, Treffer am Anfang zuerst, ohne Direktnachrichten und Archiviertes", () => {

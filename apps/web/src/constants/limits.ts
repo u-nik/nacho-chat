@@ -17,6 +17,9 @@ export const LIMITS = {
   fileSize: 104857600,
   fileNameLength: 255,
   attachmentsPerMessage: 10,
+  pictureBytes: 524288,
+  pictureSourceSide: 1024,
+  pictureSide: 256,
   searchQueryLength: 200,
 } as const;
 

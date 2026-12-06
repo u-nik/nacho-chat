@@ -32,7 +32,7 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
       data-self={self}
       data-status={member.status}
     >
-      <Avatar name={member.name} />
+      <Avatar name={member.name} src={member.avatarUrl} />
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="flex items-center gap-2 text-label">
           <span className="truncate" data-testid="member-name">

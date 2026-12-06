@@ -48,14 +48,14 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
     case "member":
       return (
         <>
-          <Avatar name={item.name} size="sm" />
+          <Avatar name={item.name} src={item.avatarUrl} size="sm" />
           <span className="truncate">{item.name}</span>
         </>
       );
     case "space":
       return (
         <>
-          <SpaceIcon name={item.name} icon={item.icon} size="sm" />
+          <SpaceIcon name={item.name} icon={item.icon} src={item.iconUrl} size="sm" />
           <span className="truncate">{item.name}</span>
         </>
       );

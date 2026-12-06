@@ -24,7 +24,7 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
     case "member":
       return (
         <>
-          <Avatar name={suggestion.name} size="sm" />
+          <Avatar name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
           <span className="truncate">{suggestion.name}</span>
         </>
       );

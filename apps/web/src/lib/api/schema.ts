@@ -45,6 +45,45 @@ export interface paths {
         patch: operations["updateAccount"];
         trace?: never;
     };
+    "/api/v1/account/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Das eigene Bild
+         * @description Der Avatar des Accounts, wie ihn der Server gespeichert hat: ein JPEG oder PNG, quadratisch und
+         *     höchstens 256 Pixel breit. `not_found`, solange der Account keinen hat.
+         */
+        get: operations["getAccountAvatar"];
+        /**
+         * Bild des Accounts setzen
+         * @description Der Körper ist das Bild selbst, ein PNG oder JPEG: höchstens 512 KiB groß und je Seite höchstens
+         *     1024 Pixel (`x-limits`). Was es ist, liest der Server an seinem Inhalt ab. Er schneidet es mittig
+         *     quadratisch zu, verkleinert es auf höchstens 256 Pixel und speichert nur, was er selbst neu
+         *     geschrieben hat; was sonst in der Datei stand, etwa der Aufnahmeort eines Fotos, geht dabei
+         *     verloren. Ein Bild, das sich nicht lesen lässt oder zu viele Pixel hat, ist `invalid_request` mit
+         *     dem Feld `image` (`invalid`), ein zu großer Körper mit `too_long`. Clients verkleinern das Bild vor
+         *     dem Senden.
+         *
+         *     Der Avatar gilt in allen Spaces des Accounts. `etag` des Profils ändert sich nicht: Er gilt dem,
+         *     was `updateAccount` speichert. Andere sehen das neue Bild, sobald sie Mitglieder oder Nachrichten
+         *     neu laden.
+         */
+        put: operations["putAccountAvatar"];
+        post?: never;
+        /**
+         * Bild des Accounts entfernen
+         * @description Danach zeigen Clients wieder die Initialen. Ohne Bild ändert der Aufruf nichts.
+         */
+        delete: operations["deleteAccountAvatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/invitations": {
         parameters: {
             query?: never;
@@ -1076,6 +1115,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Das Icon des Space als Bild
+         * @description Für Mitglieder des Space. `not_found`, solange der Space kein Bild hat; dann gilt das Emoji in
+         *     `icon` oder, ohne das, die Initialen des Namens.
+         */
+        get: operations["getSpaceIcon"];
+        /**
+         * Bild als Icon des Space setzen
+         * @description Wie `putAccountAvatar`, für das Icon des Space. Darf, wer den Space ändern darf (Owner und Admins).
+         *     Das Bild hat Vorrang vor dem Emoji in `icon`; das Emoji bleibt gespeichert. `etag` des Space
+         *     ändert sich nicht. Die Mitglieder erfahren es mit `space.changed`.
+         */
+        put: operations["putSpaceIcon"];
+        post?: never;
+        /**
+         * Bild des Space entfernen
+         * @description Danach gilt wieder das Emoji in `icon`. Ohne Bild ändert der Aufruf nichts.
+         */
+        delete: operations["deleteSpaceIcon"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/members/{memberId}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Das Bild eines Mitglieds
+         * @description Der Avatar des Accounts hinter dem Mitglied, für die Mitglieder des Space; auch der eines
+         *     früheren Mitglieds, solange es seinen Account gibt. `not_found` ohne Bild.
+         */
+        get: operations["getMemberAvatar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/commands": {
         parameters: {
             query?: never;
@@ -1231,6 +1327,11 @@ export interface components {
             email: string;
             /** @description Leer, bis die Person ihn beim ersten Login angegeben hat. */
             name: string;
+            /**
+             * @description Wo der Browser das Bild des Accounts abruft (`getAccountAvatar`), relativ zur Anwendung; leer
+             *     ohne Bild. Die Adresse wechselt mit jedem neuen Bild.
+             */
+            avatarUrl: string | null;
             locale: components["schemas"]["Locale"];
             notifications: components["schemas"]["NotificationChannels"];
             /** Format: date-time */
@@ -1404,6 +1505,11 @@ export interface components {
              *     ein Bild zeichnet, prüft der Server nicht: Wer das Icon zeigt, gibt ihm den Platz eines Zeichens.
              */
             icon: string;
+            /**
+             * @description Wo der Browser das Icon als Bild abruft (`getSpaceIcon`), relativ zur Anwendung; leer ohne
+             *     Bild. Ein Bild hat Vorrang vor dem Emoji in `icon`.
+             */
+            iconUrl: string | null;
             settings: components["schemas"]["SpaceSettings"];
             membership: components["schemas"]["SpaceMembership"];
             /** @description Gesetzt, solange der Space gelöscht und noch wiederherstellbar ist. */
@@ -1440,6 +1546,11 @@ export interface components {
             name: string;
             /** @description Der für diesen Space gewählte Anzeigename; leer, wenn der Name des Accounts gilt. */
             displayName: string;
+            /**
+             * @description Wo der Browser das Bild des Mitglieds abruft (`getMemberAvatar`), relativ zur Anwendung; leer
+             *     ohne Bild.
+             */
+            avatarUrl: string | null;
             /** @description Nur für Owner und Admins und beim eigenen Eintrag gesetzt. */
             email?: string | null;
             /** Format: date-time */
@@ -1550,6 +1661,8 @@ export interface components {
             id: string;
             /** @description Der Name, unter dem das Mitglied im Space auftritt; leer, wenn sein Account gelöscht ist. */
             name: string;
+            /** @description Wie an `Member`. */
+            avatarUrl: string | null;
             status: components["schemas"]["MemberStatus"];
         };
         /**
@@ -2289,6 +2402,11 @@ export interface components {
         Emoji: string;
         /** @description Das Token aus dem Einladungslink. */
         InvitationToken: string;
+        /**
+         * @description Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+         *     `iconUrl`). Sie wechselt mit jedem neuen Bild.
+         */
+        PictureVersion: string;
         /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
         Cursor: string;
         /** @description Höchstzahl der Einträge einer Seite. */
@@ -2376,6 +2494,84 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAccountAvatar: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+                 *     `iconUrl`). Sie wechselt mit jedem neuen Bild.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Bild */
+            200: {
+                headers: {
+                    /**
+                     * @description Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                     *     dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putAccountAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Das Profil mit dem neuen Bild */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAccountAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Profil ohne Bild */
+            200: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {
@@ -3921,6 +4117,125 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpaceIcon: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+                 *     `iconUrl`). Sie wechselt mit jedem neuen Bild.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Bild */
+            200: {
+                headers: {
+                    /**
+                     * @description Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                     *     dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Der Space mit dem neuen Bild */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Space"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteSpaceIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Space ohne Bild */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Space"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMemberAvatar: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+                 *     `iconUrl`). Sie wechselt mit jedem neuen Bild.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Das Bild */
+            200: {
+                headers: {
+                    /**
+                     * @description Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                     *     dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
             };
             default: components["responses"]["Error"];
         };
