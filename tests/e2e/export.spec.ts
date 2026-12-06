@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Download, Page } from "@playwright/test";
-import { createSpace, deleteSpace, openProfile, openView, signUp } from "./support/app.ts";
+import { apiError, createSpace, deleteSpace, openProfile, openView, signUp } from "./support/app.ts";
 import { mainChannel, openConversation, sendMessage } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
@@ -22,6 +22,8 @@ interface SpaceExport {
   messages: ExportedMessage[];
   auditEvents: { action: string }[];
 }
+
+const ACCOUNT_EXPORT_PATH = /^\/api\/v1\/account\/export$/;
 
 /** Klickt den Knopf, wartet auf den Download und gibt Namen und Inhalt der gespeicherten Datei. */
 async function downloadFrom<T>(page: Page, testId: string): Promise<{ name: string; content: T }> {
@@ -76,4 +78,37 @@ test("ein Owner exportiert seinen Space, auch nachdem er ihn gelöscht hat", asy
   const deleted = await downloadFrom<SpaceExport>(page, "deleted-space-export");
   expect(deleted.content.space.deletedAt).not.toBeNull();
   expect(deleted.content.messages.map((message) => message.body)).toEqual(["Protokoll der Sitzung"]);
+});
+
+test("bremst der Server die Exporte, sagt der Knopf, dass erst in ein paar Minuten wieder einer geht", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openProfile(page);
+  // Der Server antwortet, als wären in den letzten Minuten schon fünf Exporte gelaufen.
+  guard.allowStatus(429, ACCOUNT_EXPORT_PATH);
+  let limited = true;
+  await page.route(
+    (url) => ACCOUNT_EXPORT_PATH.test(url.pathname),
+    async (route) => {
+      if (limited) {
+        await route.fulfill(apiError(429, "rate_limited"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+
+  await page.getByTestId("account-export-button").click();
+  const alert = page.getByTestId("account-export-button-error");
+  await expect(alert).toHaveAttribute("data-code", "rate_limited");
+  await expect(alert).toContainText("ein paar Minuten");
+
+  // Später geht der Export durch, und der Hinweis verschwindet.
+  limited = false;
+  const { content } = await downloadFrom<AccountExport>(page, "account-export-button");
+  expect(content.format).toBe("nacho.account-export");
+  await expect(alert).toHaveCount(0);
 });

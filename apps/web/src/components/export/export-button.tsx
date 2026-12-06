@@ -22,7 +22,13 @@ export function ExportButton({ target, label, testId }: ExportButtonProps) {
           {busy ? messages.common.exporting : label}
         </Button>
       </div>
-      {error !== null && <ErrorNote error={error} testId={`${testId}-error`} />}
+      {error !== null && (
+        <ErrorNote
+          error={error}
+          testId={`${testId}-error`}
+          overrides={{ rate_limited: messages.common.exportsLimited }}
+        />
+      )}
     </div>
   );
 }
