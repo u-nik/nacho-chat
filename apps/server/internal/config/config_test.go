@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -159,14 +160,25 @@ func TestObjectStoreConfiguration(t *testing.T) {
 		t.Errorf("with port, managed bucket and region: %+v, %v", cfg.ObjectStore, err)
 	}
 
+	if len(cfg.ObjectStore.UploadOrigins) != 0 {
+		t.Errorf("upload origins = %v, want none unless named", cfg.ObjectStore.UploadOrigins)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_S3_UPLOAD_ORIGINS": "https://app.nacho.localhost:5173,https://other.example"})
+	cfg, err = LoadAPI()
+	if err != nil || !slices.Equal(cfg.ObjectStore.UploadOrigins, []string{"https://app.nacho.localhost:5173", "https://other.example"}) {
+		t.Errorf("upload origins = %v, %v", cfg.ObjectStore.UploadOrigins, err)
+	}
+
 	for name, values := range map[string][]string{
 		// Browsers load from there into pages served over HTTPS, and a signature covers the host as sent.
 		"NACHO_S3_PUBLIC_URL":    {"http://files.nacho.example", "files.nacho.example", "https://files.nacho.example/bucket", "https://Files.Nacho.Example", "https://files.nacho.example:443", "https://key@files.nacho.example"},
 		"NACHO_S3_ENDPOINT":      {"nacho-object-store:9000", "ftp://nacho-object-store", "http://nacho-object-store:80", "http://nacho-object-store:9000/bucket"},
 		"NACHO_S3_BUCKET":        {"nacho/files", "nacho files", ""},
 		"NACHO_S3_MANAGE_BUCKET": {"yes", "1"},
-		"NACHO_S3_ACCESS_KEY":    {""},
-		"NACHO_S3_SECRET_KEY":    {""},
+		// An origin is what a browser sends: scheme and host, nothing after it.
+		"NACHO_S3_UPLOAD_ORIGINS": {"app.nacho.localhost:5173", "http://app.nacho.localhost:5173", "https://app.nacho.localhost:5173/", "https://App.Nacho.Localhost", "https://a.example, https://b.example", "*"},
+		"NACHO_S3_ACCESS_KEY":     {""},
+		"NACHO_S3_SECRET_KEY":     {""},
 	} {
 		for _, value := range values {
 			setAPIEnv(t, map[string]string{name: value})

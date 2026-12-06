@@ -132,7 +132,7 @@ func runAPI(ctx context.Context) error {
 	}
 	tenants := tenant.New(pool, events.NewPublisher(nats, registry))
 	if cfg.ObjectStore.ManageBucket {
-		go prepareBucket(ctx, store, public.AllowedOrigins())
+		go prepareBucket(ctx, store, append(public.AllowedOrigins(), cfg.ObjectStore.UploadOrigins...))
 	}
 	chatService := chat.NewService(tenants, jobs, public, store)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)

@@ -43,6 +43,9 @@ smtp:
   auth: false
 
 objectStore:
+  # `task web`: Der Vite-Server liefert den Client unter Port 5173 aus, hochgeladen wird in den Cluster.
+  extraUploadOrigins:
+    - https://app.nacho.localhost:5173
   storage:
     size: 2Gi
 
