@@ -1,6 +1,7 @@
 import { ImageMinus, ImagePlus } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { ErrorNote } from "@/components/layout/error-note";
+import { useFocusFallback } from "@/components/layout/use-focus-fallback";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
 import type { PictureControl } from "./use-picture-control";
@@ -23,18 +24,8 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
-  // Die Person hat das Entfernen bestätigt; mit dem Bild verschwindet die Schaltfläche dazu.
-  const removing = useRef(false);
-  useEffect(() => {
-    if (!removing.current || control.busy) {
-      return;
-    }
-    removing.current = false;
-    // Der Fokus, der an „Entfernen“ zurückging, wäre sonst am Anfang des Dokuments.
-    if (!hasPicture && (document.activeElement === null || document.activeElement === document.body)) {
-      chooseRef.current?.focus();
-    }
-  }, [hasPicture, control.busy]);
+  // Mit dem Bild verschwindet „Entfernen“, an das der Dialog den Fokus zurückgab: Er geht dann an „Bild wählen“.
+  const keepFocus = useFocusFallback(hasPicture, control.busy, chooseRef);
   return (
     <fieldset
       aria-describedby={`${id}-hint`}
@@ -83,7 +74,9 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
               disabled={control.busy}
               onClick={() =>
                 void control.remove().then((confirmed) => {
-                  removing.current = confirmed;
+                  if (confirmed) {
+                    keepFocus();
+                  }
                 })
               }
               data-testid={`${testId}-remove`}

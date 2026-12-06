@@ -42,7 +42,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const id = useId();
   const listRef = useRef<HTMLUListElement>(null);
   // Mit der Meldung zu den Rollen geht ihre Schaltfläche: Der Fokus geht dann an die Liste, der sie fehlten.
-  const keepFocus = useFocusFallback(spaceMembers.isError, listRef);
+  const keepFocus = useFocusFallback(spaceMembers.isError, spaceMembers.isFetching, listRef);
   useFormDialogGuard({ dirty: selected !== null && selected.length > 0, busy: actions.busy });
 
   const rights = channelRights(space.membership, conversation);

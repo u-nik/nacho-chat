@@ -40,7 +40,7 @@ export function SearchForm({ space }: { space: Space }) {
   // Ohne die Liste fehlen dem Filter Verfasser: Das sagt er, statt nur „Allen“ anzubieten.
   const membersError = memberList.isError ? describeError(memberList.error, messages.errors) : null;
   // Mit der Meldung geht ihre Schaltfläche: Der Fokus geht dann an den Filter, um den es geht.
-  const keepFocus = useFocusFallback(membersError !== null, authorRef);
+  const keepFocus = useFocusFallback(membersError !== null, memberList.isFetching, authorRef);
   const own = conversations?.items ?? [];
   const conversationId = address.in ?? "";
   const authorId = address.by ?? "";
