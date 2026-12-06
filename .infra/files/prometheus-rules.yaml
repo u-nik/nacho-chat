@@ -254,14 +254,18 @@ groups:
         # Die Frist folgt dem Zeitplan des CronJob, wie ihn die Values der Umgebung setzen (backup.filesSchedule,
         # backup.offsite.schedule): der Abstand zwischen dem letzten und dem nächsten geplanten Lauf und zwei
         # Stunden dazu, bei täglich also 26 Stunden, bei stündlich drei. Das setzt gleiche Abstände voraus. Einem
-        # angehaltenen CronJob (suspend) nennt kube-state-metrics keinen nächsten Lauf; dann schweigt der Alarm.
+        # angehaltenen (suspend) oder noch nie geplanten CronJob nennt kube-state-metrics keinen Abstand; dann
+        # gelten 26 Stunden, damit ein vergessenes Anhalten nicht schweigt.
         expr: |
           time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"})
             > on (namespace, cronjob)
-          max by (namespace, cronjob) (
-            kube_cronjob_next_schedule_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"}
-              - kube_cronjob_status_last_schedule_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"}
-          ) + 2 * 3600
+          (
+            max by (namespace, cronjob) (
+              kube_cronjob_next_schedule_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"}
+                - kube_cronjob_status_last_schedule_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"}
+            ) + 2 * 3600
+            or 0 * max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"}) + 26 * 3600
+          )
         labels:
           severity: critical
         annotations:
@@ -270,14 +274,18 @@ groups:
             {{ $labels.cronjob }} ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
             dazukam, ist nicht gesichert (7.4).
       - alert: NachoRestoreCheckOverdue
-        # Wie NachoBackupOverdue, mit einem Tag dazu: bei wöchentlich acht Tage (backup.restoreCheck.schedule).
+        # Wie NachoBackupOverdue, mit einem Tag dazu: bei wöchentlich acht Tage (backup.restoreCheck.schedule). Ohne
+        # Abstand (angehalten, noch nie geplant) gelten acht Tage.
         expr: |
           time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-restore-check"})
             > on (namespace, cronjob)
-          max by (namespace, cronjob) (
-            kube_cronjob_next_schedule_time{cronjob="nacho-restore-check"}
-              - kube_cronjob_status_last_schedule_time{cronjob="nacho-restore-check"}
-          ) + 86400
+          (
+            max by (namespace, cronjob) (
+              kube_cronjob_next_schedule_time{cronjob="nacho-restore-check"}
+                - kube_cronjob_status_last_schedule_time{cronjob="nacho-restore-check"}
+            ) + 86400
+            or 0 * max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-restore-check"}) + 8 * 86400
+          )
         labels:
           severity: warning
         annotations:

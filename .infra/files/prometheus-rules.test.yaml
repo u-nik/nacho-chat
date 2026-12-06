@@ -467,6 +467,43 @@ tests:
                 nacho-backup-offsite ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
                 dazukam, ist nicht gesichert (7.4).
 
+  # Die Kopie nach außen ist angehalten (suspend) und vergessen: kube-state-metrics nennt keinen nächsten Lauf mehr.
+  # Der Alarm schweigt trotzdem nicht, sondern schlägt nach 26 Stunden an. Ebenso die Probe, nach acht Tagen.
+  - name: Angehalten
+    interval: 10m
+    input_series:
+      - series: kube_cronjob_status_last_successful_time{namespace="angehalten", cronjob="nacho-backup-offsite"}
+        values: 0x1300
+      - series: kube_cronjob_status_last_schedule_time{namespace="angehalten", cronjob="nacho-backup-offsite"}
+        values: 0x1300
+      - series: kube_cronjob_status_last_successful_time{namespace="angehalten", cronjob="nacho-restore-check"}
+        values: 0x1300
+      - series: kube_cronjob_status_last_schedule_time{namespace="angehalten", cronjob="nacho-restore-check"}
+        values: 0x1300
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: NachoBackupOverdue
+      - eval_time: 27h
+        alertname: NachoBackupOverdue
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: angehalten, cronjob: nacho-backup-offsite }
+            exp_annotations:
+              summary: nacho-backup-offsite ist überfällig
+              description: >-
+                nacho-backup-offsite ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
+                dazukam, ist nicht gesichert (7.4).
+      - eval_time: 7d
+        alertname: NachoRestoreCheckOverdue
+      - eval_time: 8d2h
+        alertname: NachoRestoreCheckOverdue
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: angehalten, cronjob: nacho-restore-check }
+            exp_annotations:
+              summary: Die Probe der Wiederherstellung ist überfällig
+              description: >-
+                nacho-restore-check ist länger nicht gelungen, als sein Zeitplan und ein Tag zulassen. Ob sich die
+                Sicherung wiederherstellen lässt, ist so lange nicht geprüft (7.4).
+
   - name: Überfällige Probe
     interval: 1h
     input_series:
