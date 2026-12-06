@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
@@ -59,7 +60,11 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 
 // NewInserter builds a job client that only inserts. api queues with it what follows from a change.
 func NewInserter(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
-	return river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: db.JobSchema, Logger: slog.Default()})
+	return river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Schema:     db.JobSchema,
+		Logger:     slog.Default(),
+		Middleware: []rivertype.Middleware{&traceJobs{}},
+	})
 }
 
 // Dependencies is what the jobs of the worker role work with.
@@ -188,10 +193,11 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema:  db.JobSchema,
-		Logger:  slog.Default(),
-		Queues:  queues(),
-		Workers: workers,
+		Schema:     db.JobSchema,
+		Logger:     slog.Default(),
+		Middleware: []rivertype.Middleware{&traceJobs{}},
+		Queues:     queues(),
+		Workers:    workers,
 		PeriodicJobs: []*river.PeriodicJob{
 			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
 			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),

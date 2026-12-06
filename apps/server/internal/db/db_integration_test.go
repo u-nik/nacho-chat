@@ -4,6 +4,7 @@ package db_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tracing/tracingtest"
 )
 
 // Tenant separation will rest on row-level security; a role must refuse to start with a login that
@@ -156,5 +159,34 @@ func TestDSNQuotesEveryValue(t *testing.T) {
 	// The password is wrong, so the server refuses; what matters is that it is asked at the same address.
 	if got := pool.Config().ConnConfig.Host; got != cfg.Host {
 		t.Fatalf("host = %q: the password leaked into another keyword", got)
+	}
+}
+
+// A pool from Open gives the queries of a traced request a span each, named after the query of sqlc.
+func TestOpenTracesTheQueriesOfATrace(t *testing.T) {
+	ctx := context.Background()
+	recorder := tracingtest.Record(t)
+	database := testenv.Database(t)
+	pool, err := db.Open(ctx, database.App, "nacho-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	if _, err := pool.Exec(ctx, "select 1"); err != nil {
+		t.Fatal(err)
+	}
+	traced, span := tracing.Tracer().Start(ctx, "request")
+	if _, err := pool.Exec(traced, "-- name: CountAccounts :one\nselect count(*) from accounts"); err != nil {
+		t.Fatal(err)
+	}
+	span.End()
+
+	var names []string
+	for _, ended := range recorder.Ended() {
+		names = append(names, ended.Name())
+	}
+	if !slices.Equal(names, []string{"CountAccounts", "request"}) {
+		t.Errorf("spans = %v, want the query of the trace and the trace", names)
 	}
 }

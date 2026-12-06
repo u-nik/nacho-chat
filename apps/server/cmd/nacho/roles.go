@@ -29,6 +29,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/web"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
@@ -41,7 +42,25 @@ const (
 	startTimeout  = 15 * time.Second
 	// bucketRetry is how long api waits before it tries again to set up the bucket.
 	bucketRetry = 15 * time.Second
+	// traceFlush is how long a stopping role may take to send the spans it still holds.
+	traceFlush = 5 * time.Second
 )
+
+// startTraces sends the traces of a role, if it has somewhere to send them, and returns what flushes the
+// rest when the role stops.
+func startTraces(ctx context.Context, cfg config.Traces, role string) (func(), error) {
+	shutdown, err := tracing.Setup(ctx, cfg, role)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), traceFlush)
+		defer cancel()
+		if err := shutdown(flushCtx); err != nil {
+			slog.Warn("traces not flushed", "error", err)
+		}
+	}, nil
+}
 
 func objectStore(cfg config.ObjectStore) *storage.Store {
 	return storage.New(storage.Config{
@@ -109,6 +128,11 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "api")
+	stopTraces, err := startTraces(ctx, cfg.Traces, "api")
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-api")
 	if err != nil {
@@ -188,6 +212,11 @@ func runRealtime(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "realtime")
+	stopTraces, err := startTraces(ctx, cfg.Traces, "realtime")
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-realtime")
 	if err != nil {
@@ -249,6 +278,11 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "worker")
+	stopTraces, err := startTraces(ctx, cfg.Traces, "worker")
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-worker")
 	if err != nil {

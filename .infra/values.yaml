@@ -466,6 +466,12 @@ observability:
   # Labels an der ConfigMap des Dashboards, nach denen der Sidecar sucht.
   dashboardLabels:
     grafana_dashboard: "1"
+  # Traces der drei Rollen per OTLP über HTTP, etwa an Tempo oder einen OpenTelemetry Collector.
+  traces:
+    # Schema und Host des Empfängers, etwa http://tempo.monitoring:4318; leer: keine Traces.
+    endpoint: ""
+    # Anteil der Anfragen und Jobs, die eine Spur beginnen, von 0 bis 1.
+    sampleRatio: "0.1"
 
 # NetworkPolicies (Spezifikation 4.2, 7.1): In den Namespace kommt nur, was eine Regel zulässt, und jeder Baustein
 # nimmt Verbindungen nur von denen an, die ihn brauchen. Ausgehend ist nur clamd beschränkt. Das Netzwerk-Plugin

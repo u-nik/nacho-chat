@@ -107,6 +107,21 @@ spec:
             # hört dort zu.
             - name: NACHO_NATS_URL
               value: {{ include "nacho.natsURL" $ | quote }}
+            {{- with $.Values.observability.traces }}
+            {{- if .endpoint }}
+            # Traces per OTLP an den Observability-Stack (docs/spezifikation.md 4.4); Pod und Namespace stehen
+            # an jedem Span.
+            - name: NACHO_TRACES_ENDPOINT
+              value: {{ .endpoint | quote }}
+            - name: NACHO_TRACES_SAMPLE_RATIO
+              value: {{ .sampleRatio | quote }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.namespace.name={{ $.Release.Namespace }},k8s.pod.name=$(POD_NAME)
+            {{- end }}
+            {{- end }}
             {{- if eq $role "realtime" }}
             # realtime legt in NATS ab, wer online ist, auf allen Knoten des Clusters.
             - name: NACHO_NATS_REPLICAS

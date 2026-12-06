@@ -1,5 +1,5 @@
 // Package httpx holds what every HTTP server of the three roles shares: request id, access log, metrics,
-// panic recovery and orderly shutdown.
+// trace, panic recovery and orderly shutdown.
 package httpx
 
 import (
@@ -12,9 +12,16 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 )
 
 type requestIDKey struct{}
@@ -113,9 +120,22 @@ func methodLabel(method string) string {
 	}
 }
 
-// Wrap gives every request an id, recovers panics, counts and logs. The log line carries the route
-// pattern, never the path or the query: both can hold identifiers and one-time codes. A request that
-// becomes a WebSocket connection is counted and logged when it is upgraded, not when the connection ends.
+// spanName follows the metrics: method and route pattern, or the method alone where no route matched.
+func spanName(method, pattern string) (name, route string) {
+	if pattern == "" {
+		return method, ""
+	}
+	route = pattern
+	if _, path, ok := strings.Cut(pattern, " "); ok {
+		route = path
+	}
+	return method + " " + route, route
+}
+
+// Wrap gives every request an id and a trace, recovers panics, counts and logs. Log line and span carry the
+// route pattern, never the path or the query: both can hold identifiers and one-time codes. A request that
+// becomes a WebSocket connection is counted, logged and traced when it is upgraded, not when the connection
+// ends.
 func Wrap(next http.Handler, metrics *Metrics, onPanic func(http.ResponseWriter, *http.Request)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -123,7 +143,11 @@ func Wrap(next http.Handler, metrics *Metrics, onPanic func(http.ResponseWriter,
 		if !validRequestID(id) {
 			id = newRequestID()
 		}
-		ctx := context.WithValue(r.Context(), requestIDKey{}, id)
+		method := methodLabel(r.Method)
+		// A new trace: one that the client or the ingress names does not count (tracing).
+		ctx, span := tracing.Tracer().Start(context.WithValue(r.Context(), requestIDKey{}, id), method,
+			trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindServer),
+			trace.WithAttributes(semconv.HTTPRequestMethodKey.String(method), attribute.String("nacho.request_id", id)))
 		r = r.WithContext(ctx)
 		w.Header().Set(requestIDHeader, id)
 		rec := &statusRecorder{ResponseWriter: w}
@@ -139,7 +163,6 @@ func Wrap(next http.Handler, metrics *Metrics, onPanic func(http.ResponseWriter,
 			if status == 0 {
 				status = http.StatusOK
 			}
-			method := methodLabel(r.Method)
 			elapsed := time.Since(start)
 			metrics.requests.WithLabelValues(method, route, strconv.Itoa(status)).Inc()
 			metrics.duration.WithLabelValues(method, route).Observe(elapsed.Seconds())
@@ -149,6 +172,16 @@ func Wrap(next http.Handler, metrics *Metrics, onPanic func(http.ResponseWriter,
 			}
 			slog.Log(ctx, level, "request", "requestId", id, "method", method, "route", route,
 				"status", status, "durationMs", elapsed.Milliseconds())
+			name, path := spanName(method, r.Pattern)
+			span.SetName(name)
+			if path != "" {
+				span.SetAttributes(semconv.HTTPRoute(path))
+			}
+			span.SetAttributes(semconv.HTTPResponseStatusCode(status))
+			if status >= 500 {
+				span.SetStatus(codes.Error, "")
+			}
+			span.End()
 		}
 		rec.upgraded = record
 

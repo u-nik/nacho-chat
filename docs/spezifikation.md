@@ -28,6 +28,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Das Audit-Protokoll bleibt beim Space und geht mit ihm; wer es länger braucht, exportiert den Space vorher (5.6).
 - Alarme und Dashboard im Chart (`observability`, alles einzeln abschaltbar): PodMonitor auch für Keycloak und PostgreSQL, Alarmregeln als PrometheusRule mit Fällen, die `promtool` durchspielt (`task chart:rules`, Teil von `task check`), ein Dashboard für Grafana. `worker` meldet dafür auch die aufgegebenen Jobs als `nacho_jobs_discarded` (4.4, 5.9).
 - Keycloak schreibt seine Ereignisse nicht mehr ins Log seiner Pods, wo gescheiterte Anmeldungen mit E-Mail- und IP-Adresse standen; es speichert sie weiter 30 Tage und zählt sie als Metrik ohne Person (4.3, 5.3).
+- Traces per OTLP über HTTP (`observability.traces`): eine Spur je Anfrage und je Job, darunter ein Span je Abfrage der Datenbank. Ein Job setzt die Spur der Anfrage fort, die ihn eingetragen hat; was Browser oder Ingress mitschicken, zählt nicht. Spans tragen Route, Status, Name der Abfrage, Art des Jobs und `requestId`, nie Pfade, Parameter, Fehlertexte oder Inhalte; Logs nennen die `traceId` (4.3, 4.4).
 
 **v0.10** (Umsetzung von M4). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -626,6 +627,15 @@ Die Werte sind bestätigt und bestimmen, worauf Lasttests und Betrieb ausgelegt 
 - Die Fristen für die Sicherung passen zu den Zeitplänen der Vorgabe (7.4). Wer sie seltener stellt, passt die Regeln an.
 - Keycloak zählt Ereignisse als `keycloak_user_events_total` je Realm, Art und Fehler, ohne Person; daran hängt der Alarm für Anmeldungen (5.3).
 - Das Dashboard zeigt je Namespace Pods, Anfragen, Fehler und Dauer der API, Verbindungen und Störungen von `realtime`, Rückstand, aufgegebene Jobs und Virenscan, Anmeldungen und gebremste Aktionen und das Alter der Sicherungen.
+
+**Traces** (Vorschlag, M5; `observability.traces`, `apps/server/internal/tracing`). Die drei Rollen schicken ihre Spans per OTLP über HTTP an einen Empfänger des Stacks, etwa Tempo oder einen OpenTelemetry Collector. Ohne Empfänger zeichnen sie nichts auf; lokal ist keiner eingetragen.
+
+- Eine Spur beginnt mit einer Anfrage an `api` oder `realtime` (bei einer WebSocket-Verbindung endet sie mit dem Upgrade) oder mit einem Job. Was ein Browser oder der Ingress als `traceparent` mitschickt, zählt nicht: Sonst entschiede jeder Client, was aufgezeichnet wird.
+- Darunter bekommt jede Abfrage der Datenbank einen Span, benannt nach der Abfrage, wie sqlc sie nennt. Abfragen außerhalb einer Spur, etwa der Warteschlange, bekommen keinen.
+- Ein Job setzt die Spur der Anfrage fort, die ihn eingetragen hat: Die Metadaten des Jobs tragen ihren `traceparent`. Jeder Versuch ist ein eigener Span; ein periodischer Job beginnt eine eigene Spur.
+- Spans tragen Methode und Route, Status, `requestId`, Name der Abfrage und SQLSTATE, Art, Warteschlange und Versuch eines Jobs. Pfad, Query, SQL mit Parametern und Fehlertexte bleiben draußen: Sie können Kennungen, Einmal-Codes und Werte einer Zeile enthalten (4.3).
+- Aufgezeichnet wird ein Anteil der Spuren (`sampleRatio`, Vorgabe 10 %); ein Job folgt der Entscheidung seiner Anfrage. Jede Logzeile innerhalb einer aufgezeichneten Spur nennt deren `traceId`.
+- Ohne Span bleiben Events über NATS, Nachrichten über die WebSocket-Verbindung und Aufrufe nach außen (Keycloak, Objektspeicher, Push-Dienste, SMTP).
 
 ## 5. Architektur
 
@@ -1303,6 +1313,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | OIDC | go-oidc mit `x/oauth2` | Prüft ID-Tokens und Schlüssel; der Ablauf selbst bleibt eigener Code |
 | WebSocket | coder/websocket | Kontextbasiert, ohne weitere Abhängigkeiten |
 | Linting des Servers | golangci-lint | Sammelt die üblichen Prüfungen für Go |
+| Traces | OpenTelemetry für Go: `otel`, `otel/sdk` und der Exporter für OTLP über HTTP | Der Standard, den Tempo und jeder Collector annehmen. Die Spans für Anfragen, Abfragen und Jobs sind eigener Code statt der Instrumentierungen aus `contrib`, die Pfad, Query und SQL aufnähmen; gRPC und protobuf kommen mit dem Exporter trotzdem als indirekte Abhängigkeiten (4.4, M5) |
 | Prüfung der Alarmregeln | promtool aus dem Image von Prometheus, nur in `task check` und der CI | Prüft Regeln und spielt Fälle so durch, wie Prometheus sie auswertet; die Ausdrücke des Dashboards bekommt es als Regeln (4.4, M5) |
 | Browser-Tests | Playwright | Wie in Storelogix |
 | Lokales Postfach | Mailpit | Nimmt jede E-Mail an und hat eine API für die Tests |
@@ -1480,7 +1491,7 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
 
-**Stand M5** (in Arbeit). Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts, E-Mails an die Adresse, die Keycloak gerade hält, Auskunft über den Account und Export eines Space, Alarmregeln und Dashboard für den Observability-Stack.
+**Stand M5** (in Arbeit). Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts, E-Mails an die Adresse, die Keycloak gerade hält, Auskunft über den Account und Export eines Space, Alarmregeln, Dashboard und Traces für den Observability-Stack.
 
 Offen oder bewusst nicht in M5:
 
@@ -1489,6 +1500,7 @@ Offen oder bewusst nicht in M5:
 | `clamd` mit den Signaturen von ClamAV (`clamav.signatures=official`) ist in keinem Cluster gelaufen: Lokal, in der CI und in den Integrationstests kennt es nur die Testdatei EICAR. Geprüft ist das Image in einem Container wie im Pod, unter uid 1000 und mit schreibgeschütztem Dateisystem: Der Init-Container legt die Signaturen ab, `freshclam` holt neuere, und die Prüfung auf Bereitschaft besteht. Gestartet ist `clamd` mit allen Signaturen nur außerhalb des Charts | M5, mit der Produktionsumgebung |
 | Ein Export, der die Dateien selbst enthält, und einer als Job, der eine Datei im Objektspeicher ablegt und per E-Mail Bescheid gibt: Der Web-Client hält den Export bis zum Speichern im Speicher, was bei sehr großen Spaces an Grenzen stößt (3.15, 5.7) | Wenn ein Kunde es braucht |
 | Alarmregeln und Dashboard sind in keinem Prometheus und keinem Grafana gelaufen, denn lokal gibt es keinen Observability-Stack. Geprüft sind die Regeln mit `promtool` samt Fällen, die Ausdrücke des Dashboards auf ihre Form, die Namen und Labels der Metriken im lokalen Cluster und die Vorlagen mit `helm lint`. Ob die Schwellen passen, zeigt erst der Betrieb (4.4) | Erste Umgebung mit Observability-Stack; die Schwellen mit den Lasttests (M5) |
+| Traces sind an keinen Tempo gegangen: Geprüft ist, dass die Spans bei einem Empfänger im Test unter `/v1/traces` ankommen und was sie tragen. Events über NATS, WebSocket-Nachrichten und Aufrufe nach außen haben keine Spans (4.4) | Erste Umgebung mit Observability-Stack; weitere Spans bei Bedarf |
 
 **Stand M4.** Umgesetzt und getestet: Dateien an Nachrichten mit Upload direkt in den Objektspeicher, Prüfstatus und Sperre, Vorschaubildern, Kontingent und Aufräumen; die Suche über Nachrichten und Dateinamen eines Space mit Filtern, Hervorhebung, Suchsprache je Space und eigener Ansicht; Benachrichtigungen mit der Stufe je Konversation, `/mute` und `/unmute`, im Browser, über Web Push und per E-Mail, mit den Schaltern im Profil; E-Mails der Anwendung in Text und HTML; die Autoskalierung von `worker` im Chart mit der Metrik für den Rückstand der Jobs; Avatar des Accounts und Icon eines Space als Bild.
 
@@ -1599,7 +1611,7 @@ Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
 | Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2 und M4; erledigt |
 | Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
 | Bucket und Hostname für Dateien (5.10, 7.1) | M4; erledigt |
-| NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5; NetworkPolicies, Pod Security, Rate Limits am Ingress und Sicherung erledigt |
+| NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5; NetworkPolicies, Pod Security, Rate Limits am Ingress, Traces und Sicherung erledigt |
 | Keycloak schreibt gescheiterte Anmeldungen und Registrierungen mit E-Mail- und IP-Adresse ins Log seiner Pods. Dorthin gehören sie nicht; sie stehen ohnehin 30 Tage in seiner Datenbank (5.3) | M5, mit den Alarmregeln, die diese Ereignisse dann als Zahlen brauchen; erledigt |
 | Tilt (7.2) | Offen; `task deploy` deckt den Bedarf bisher |
 
