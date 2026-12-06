@@ -3,6 +3,9 @@ import { toast } from "sonner";
 import { describeError, type ErrorTexts, isRetryable } from "@/lib/api/errors";
 import { messagesFor } from "@/messages";
 import { accountQueries } from "./account";
+import { conversationKeys } from "./conversations";
+import { watchMuting } from "./muting";
+import { unreadQueries } from "./unread";
 
 declare module "@tanstack/react-query" {
   interface Register {
@@ -51,3 +54,5 @@ export const queryClient: QueryClient = new QueryClient({
     },
   },
 });
+
+watchMuting(queryClient, conversationKeys.lists(), unreadQueries.counts().queryKey);

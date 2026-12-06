@@ -42,3 +42,16 @@ export function returnFocus(event: Event, origin: HTMLElement | null): void {
   event.preventDefault();
   restoreFocus(origin);
 }
+
+// Ein Schritt nach einer Aktion, deren Schaltfläche verschwinden kann (`shown`): ob der Fokus jetzt an das Element geht, das bleibt, und ob danach weiter gewartet wird. Gewartet wird, solange die Aktion läuft (`busy`); danach gilt die Vormerkung nicht mehr.
+export function fallbackStep(
+  expecting: boolean,
+  shown: boolean,
+  busy: boolean,
+  focusLost: boolean,
+): { focus: boolean; expecting: boolean } {
+  if (!expecting) {
+    return { focus: false, expecting: false };
+  }
+  return { focus: !shown && focusLost, expecting: busy };
+}

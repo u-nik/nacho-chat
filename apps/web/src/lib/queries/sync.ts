@@ -3,7 +3,6 @@ import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { hasErrorCode } from "@/lib/api/errors";
 import {
   countMessage,
-  isMuted,
   levelled,
   mentionTotal,
   mutedTotal,
@@ -363,16 +362,6 @@ function changeList(
   if (fetching) {
     void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
   }
-  if (changesMuted(list, next)) {
-    // Gefolgte Threads einer stummen Konversation zählen am Space nicht: Das rechnet nur der Server aus der Stufe neu. So auch nach `/mute` und einer Wahl in einem anderen Tab.
-    reloadUnread(queryClient);
-  }
-}
-
-// Ob eine Konversation, die in beiden Listen steht, stumm geworden ist oder es nicht mehr ist.
-function changesMuted(before: ConversationList, after: ConversationList): boolean {
-  const muted = new Map(before.items.map((entry) => [entry.id, isMuted(entry)]));
-  return after.items.some((entry) => muted.has(entry.id) && muted.get(entry.id) !== isMuted(entry));
 }
 
 // Lädt eine Konversation neu und trägt sie in die eigene Liste ein. Gibt es sie für das Mitglied nicht mehr, verschwindet sie dort; null heißt dann: weg.
@@ -391,15 +380,14 @@ export async function reloadConversation(
   const settle = (change: (list: ConversationList | undefined) => ConversationList | undefined) => {
     if (cacheStamp(queryClient, listKey) === before) {
       changeList(queryClient, spaceId, change);
-      return;
-    }
-    // Ob die Konversation stumm wurde oder wieder laut ist, zeigt die Antwort auch so; die Liste lädt sie nicht in die Zähler.
-    const list = shownList(queryClient, spaceId);
-    const next = list === undefined ? undefined : change(list);
-    if (list !== undefined && next !== undefined && changesMuted(list, next)) {
+    } else if (shownList(queryClient, spaceId) === undefined) {
+      // Die Liste ist inzwischen verworfen: Was die Antwort an den Zählern ändert, weiß dann nur der Server (wie in changeList).
+      forgetList(queryClient, spaceId);
       reloadUnread(queryClient);
+    } else {
+      // Den neuen Stand bringt der Abruf der Liste; wird dort eine Konversation stumm oder laut, laden die Zähler mit (watchMuting).
+      void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
     }
-    void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
   };
   try {
     const conversation = await queryClient.fetchQuery({ ...detail, staleTime: 0 });
@@ -420,8 +408,6 @@ export async function reloadConversation(
       return null;
     }
     void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
-    // Ob sich die Stufe geändert hat, sagt hier niemand: Die Zähler laden mit, die Liste allein brächte sie nicht.
-    reloadUnread(queryClient);
     throw error;
   } finally {
     void queryClient.invalidateQueries({ queryKey: conversationQueries.members(spaceId, conversationId).queryKey });
