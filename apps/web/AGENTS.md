@@ -106,6 +106,11 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Ihr Eingabefeld nimmt den Fokus, sobald es steht. Ein Dialog, der dabei offen war, gibt den Fokus beim Schließen mit
   `grantComposerFocus` weiter, statt ihn zurückzuholen. Ebenso meldet sich das Suchfeld der offenen Suche bei
   `src/lib/search-focus.ts` an: Das Kürzel zur Suche führt dann in das Feld, statt die Suche leer neu zu öffnen.
+- Verschwindet das Element mit dem Fokus, fällt er nicht an den Anfang des Dokuments. Eine Liste, aus der Zeilen
+  verschwinden, und eine Ansicht, deren Fehleranzeige beim neuen Versuch dem Laden weicht, stehen in `FocusKeeper`
+  (`keepFocusIn` aus `src/lib/focus.ts`): Der Fokus geht an dieselbe Stelle der nächsten Zeile oder an das, was nach
+  dem Laden dasteht. `Dialog` und `AlertDialog` geben ihn beim Schließen an das Element zurück, das ihn vorher hatte,
+  auch wenn ein Zustand sie geöffnet hat, bei einem Menüeintrag an die Schaltfläche des Menüs.
 - `openapi-typescript` erzeugt aus `../server/openapi/openapi.yaml` die Datei `src/lib/api/schema.ts`
   (`npm run api:generate`), `scripts/api-error-codes.mjs` daneben `src/lib/api/error-codes.ts`. Beide werden nie von
   Hand geändert, Biome ignoriert sie. `npm run api:check` schlägt fehl, sobald sie nicht mehr zur Beschreibung passen.
