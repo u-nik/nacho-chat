@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import {
   addMember,
+  apiError,
   cancelAlert,
   confirmAlert,
   createSpace,
@@ -110,6 +111,8 @@ test("die Antwort auf eine Aktion steht sofort in der Liste, auch wenn das Nachl
   await confirmAlert(page);
   await expect(page.getByTestId("toast-member-removed")).toBeVisible();
   await expect(memberRow(page, ben)).toHaveCount(0);
+  // Mit Bens Zeile ging das Menü, zu dem der Fokus zurückkehren sollte: Er steht am Menü der Zeile, die jetzt dort steht.
+  await expect(ownMemberRow(page).getByTestId("member-menu")).toBeFocused();
 
   await release();
   await expect(page.getByTestId("member-row")).toHaveCount(1);
@@ -404,4 +407,41 @@ test("ein deaktiviertes Mitglied verliert den Zugang und bekommt ihn mit dem Akt
   await expect(memberRow(page, ben).getByTestId("member-status")).toHaveCount(0);
   await bensPage.reload();
   await expectInSpace(bensPage, space);
+});
+
+test("„Erneut versuchen“ lässt den Fokus nicht fallen, auch wenn die Ansicht dafür der Ladeanzeige weicht", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  let failing = true;
+  await page.route(
+    (url) => MEMBER_LIST_PATH.test(url.pathname),
+    async (route) => {
+      if (failing) {
+        await route.fulfill(apiError(500, "internal"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  guard.allowStatus(500, MEMBER_LIST_PATH);
+  await openView(page, "members");
+  const region = page.getByTestId("members-region");
+  const retry = region.getByTestId("error-panel").getByRole("button");
+  await expect(retry).toBeVisible({ timeout: 20_000 });
+
+  // Scheitert auch der neue Versuch, steht der Fokus wieder an „Erneut versuchen“.
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  await expect(region.getByTestId("members-pending")).toBeVisible();
+  await expect(region).toBeFocused();
+  await expect(retry).toBeFocused({ timeout: 20_000 });
+
+  // Gelingt er, steht der Fokus am ersten bedienbaren Element der Liste.
+  failing = false;
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("member-row")).toHaveCount(1);
+  await expect(ownMemberRow(page).getByTestId("member-menu")).toBeFocused();
 });

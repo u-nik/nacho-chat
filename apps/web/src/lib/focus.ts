@@ -56,15 +56,100 @@ export function fallbackStep(
   return { focus: !shown && focusLost, expecting: busy };
 }
 
-// Was Tab nach einem Element erreicht, das verschwunden ist: das erste bedienbare Element in `container`. Was verborgen ist, nimmt den Fokus nicht an; dann geht es zum nächsten.
+// Was Tab erreichen kann, gesperrt oder nicht.
 const TABBABLE =
-  "a[href], button:not(:disabled), input:not(:disabled):not([type='hidden']), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1']), [contenteditable='true']";
+  "a[href], button, input:not([type='hidden']), select, textarea, [tabindex]:not([tabindex='-1']), [contenteditable='true']";
 
+function tabbables(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(TABBABLE));
+}
+
+// Was Tab nach einem Element erreicht, das verschwunden ist: das erste bedienbare Element in `container`. Was gesperrt oder verborgen ist, nimmt den Fokus nicht an; dann geht es zum nächsten.
 export function focusFirstIn(container: HTMLElement | null): void {
-  for (const candidate of container?.querySelectorAll<HTMLElement>(TABBABLE) ?? []) {
+  for (const candidate of container === null ? [] : tabbables(container)) {
     candidate.focus();
     if (document.activeElement === candidate) {
       return;
     }
   }
+}
+
+// Wo das Element mit dem Fokus stand, bevor es verschwand: woran es zu erkennen ist (Art und Beschriftung), das wievielte dieser Art es war und das wievielte bedienbare überhaupt.
+export interface LostFocus {
+  signature: string;
+  occurrence: number;
+  index: number;
+}
+
+// Wohin der Fokus geht, wenn das Element `lost` verschwunden ist, unter den bedienbaren Elementen mit diesen Kennzeichen: an das Element derselben Art an derselben Stelle, also dieselbe Schaltfläche der nächsten Zeile, am Ende die der letzten. Gibt es keines dieser Art mehr, an dieselbe Nummer. null, wenn nichts da ist.
+export function focusSpot(lost: LostFocus, signatures: readonly string[]): number | null {
+  const same = signatures.flatMap((signature, index) => (signature === lost.signature ? [index] : []));
+  if (same.length > 0) {
+    return same[Math.min(lost.occurrence, same.length - 1)] ?? null;
+  }
+  return signatures.length === 0 ? null : Math.min(Math.max(lost.index, 0), signatures.length - 1);
+}
+
+function signatureOf(element: HTMLElement): string {
+  return `${element.tagName}|${element.textContent?.trim() ?? ""}`;
+}
+
+// Hält den Fokus in einem Bereich, dessen Inhalt wechselt: einer Liste, aus der eine Zeile verschwindet, oder einer Fehleransicht, die beim neuen Versuch der Ladeanzeige weicht. Verschwindet das Element mit dem Fokus, geht er an das, was an seiner Stelle steht (focusSpot). Ist dort nichts oder ist es gerade gesperrt, hält ihn der Bereich selbst, bis wieder etwas bereitsteht. Wer den Fokus inzwischen woanders hat, behält ihn. Gibt die Funktion zurück, die das Beobachten beendet.
+export function keepFocusIn(container: HTMLElement): () => void {
+  // Das Element mit dem Fokus und wo es stand, zuletzt gesehen.
+  let last: HTMLElement | null = null;
+  let lost: LostFocus = { signature: "", occurrence: 0, index: 0 };
+  // Der Bereich hält den Fokus, bis wieder ein Element bereitsteht.
+  let holding = false;
+
+  const place = (): boolean => {
+    const all = tabbables(container);
+    const spot = focusSpot(lost, all.map(signatureOf));
+    const target = spot === null ? undefined : all[spot];
+    target?.focus();
+    return target !== undefined && document.activeElement === target;
+  };
+  const settle = () => {
+    const active = document.activeElement;
+    if (holding) {
+      if (active !== container || place()) {
+        holding = false;
+      }
+      return;
+    }
+    if (last === null || last.isConnected || (active !== null && active !== document.body)) {
+      return;
+    }
+    last = null;
+    if (!place()) {
+      container.focus();
+      holding = document.activeElement === container;
+    }
+  };
+  const remember = (event: FocusEvent) => {
+    if (!(event.target instanceof HTMLElement) || event.target === container) {
+      return;
+    }
+    const all = tabbables(container);
+    const signature = signatureOf(event.target);
+    holding = false;
+    last = event.target;
+    lost = {
+      signature,
+      occurrence: Math.max(all.filter((element) => signatureOf(element) === signature).indexOf(event.target), 0),
+      index: Math.max(all.indexOf(event.target), 0),
+    };
+  };
+  const observer = new MutationObserver(settle);
+  observer.observe(container, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["disabled", "hidden"],
+  });
+  container.addEventListener("focusin", remember);
+  return () => {
+    observer.disconnect();
+    container.removeEventListener("focusin", remember);
+  };
 }
