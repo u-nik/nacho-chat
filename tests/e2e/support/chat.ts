@@ -119,6 +119,17 @@ export async function addToChannel(page: Page, channel: Conversation, memberId: 
   await call(page, "PUT", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
 }
 
+/** Deaktiviert als Person der Seite ein Mitglied des Space oder holt es zurück, wie es ein Admin in einem anderen Tab täte. */
+export async function setMemberStatus(
+  page: Page,
+  space: SpaceSeed,
+  memberId: string,
+  status: "active" | "deactivated",
+): Promise<void> {
+  const { id } = await spaceEntry(page, space);
+  await call(page, "PATCH", `/api/v1/spaces/${id}/members/${memberId}`, { status });
+}
+
 /** Nimmt als Person der Seite ein Mitglied aus einem Channel. */
 export async function removeFromChannel(page: Page, channel: Conversation, memberId: string): Promise<void> {
   await call(page, "DELETE", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/members/${memberId}`);
