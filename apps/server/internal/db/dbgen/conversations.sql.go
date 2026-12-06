@@ -370,7 +370,7 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 }
 
 const getMemberRef = `-- name: GetMemberRef :one
-select m.id, m.status,
+select m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -384,20 +384,26 @@ type GetMemberRefParams struct {
 }
 
 type GetMemberRefRow struct {
-	ID     uuid.UUID
-	Status string
-	Name   string
+	ID       uuid.UUID
+	Status   string
+	AvatarID *uuid.UUID
+	Name     string
 }
 
 func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (GetMemberRefRow, error) {
 	row := q.db.QueryRow(ctx, getMemberRef, arg.SpaceID, arg.ID)
 	var i GetMemberRefRow
-	err := row.Scan(&i.ID, &i.Status, &i.Name)
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.AvatarID,
+		&i.Name,
+	)
 	return i, err
 }
 
 const listConversationMembers = `-- name: ListConversationMembers :many
-select m.id, m.status, cm.joined_at,
+select m.id, m.status, cm.joined_at, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
 from conversation_members cm
@@ -422,6 +428,7 @@ type ListConversationMembersRow struct {
 	ID       uuid.UUID
 	Status   string
 	JoinedAt time.Time
+	AvatarID *uuid.UUID
 	Name     string
 	SortName string
 }
@@ -446,6 +453,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.ID,
 			&i.Status,
 			&i.JoinedAt,
+			&i.AvatarID,
 			&i.Name,
 			&i.SortName,
 		); err != nil {
@@ -603,7 +611,7 @@ func (q *Queries) ListOwnConversations(ctx context.Context, maxRows int32) ([]Li
 }
 
 const listParticipants = `-- name: ListParticipants :many
-select cm.conversation_id, m.id, m.status,
+select cm.conversation_id, m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -622,6 +630,7 @@ type ListParticipantsRow struct {
 	ConversationID uuid.UUID
 	ID             uuid.UUID
 	Status         string
+	AvatarID       *uuid.UUID
 	Name           string
 }
 
@@ -639,6 +648,7 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 			&i.ConversationID,
 			&i.ID,
 			&i.Status,
+			&i.AvatarID,
 			&i.Name,
 		); err != nil {
 			return nil, err

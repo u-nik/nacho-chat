@@ -14,7 +14,7 @@ on conflict (keycloak_id) do update
 returning id;
 
 -- name: GetAccount :one
-select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email
+select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
 from accounts
 where id = @id;
 
@@ -30,7 +30,7 @@ set name           = coalesce(sqlc.narg('name'), name),
     updated_at     = now()
 where id = @id
   and version = @version
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email;
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id;
 
 -- name: UpdateAccountEmail :exec
 update accounts

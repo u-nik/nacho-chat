@@ -17,6 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -27,12 +28,24 @@ const csrfHeader = "X-Nacho-Csrf"
 
 // maxBodyBytes bounds the body of a request. The generated code reads a body before the session is
 // checked, so this bound is what keeps a stranger from making the server read without end. Nothing the API
-// takes comes close to it; a longer body cannot be read and is answered as invalid_request.
+// takes as JSON comes close to it; a longer body cannot be read and is answered as invalid_request.
 const maxBodyBytes = 64 << 10
+
+// largerBodies lists the routes whose body is a picture instead of JSON, by the pattern they are mounted
+// under. Their body is read by the operation itself, after the session is checked; one byte more than a
+// picture may have lets it tell a picture that is too large from one that just fits.
+var largerBodies = map[string]int64{
+	"PUT /api/v1/account/avatar":        pictures.MaxBytes + 1,
+	"PUT /api/v1/spaces/{spaceId}/icon": pictures.MaxBytes + 1,
+}
 
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		limit, larger := largerBodies[r.Pattern]
+		if !larger {
+			limit = maxBodyBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -96,6 +109,10 @@ type languageKey struct{}
 func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) openapi.StrictHandlerFunc {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		w.Header().Set("Cache-Control", "no-store")
+		// No answer of the API is a page: a browser takes each for what its type says and runs nothing in
+		// it, also when somebody opens the address of a picture in a tab of its own.
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox")
 		if !safeMethod(r.Method) {
 			if r.Header.Get(csrfHeader) != "1" || !g.public.OriginAllowed(r.Header.Get("Origin")) {
 				return nil, apierror.OriginRejected()

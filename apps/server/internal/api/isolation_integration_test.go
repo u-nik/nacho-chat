@@ -3,8 +3,10 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image/color"
 	"net/http"
 	"strings"
 	"testing"
@@ -29,6 +31,8 @@ type world struct {
 	file uuid.UUID
 	// pushEndpoint is an address at a push service the server calls.
 	pushEndpoint string
+	// picture is an image the space takes as its icon. The space has one, and so has the member.
+	picture []byte
 }
 
 func (a *app) world(t *testing.T) world {
@@ -38,15 +42,18 @@ func (a *app) world(t *testing.T) world {
 	member := a.join(t, ada, acme, mia, "member")
 	invitation := a.invite(t, ada, acme, "invited@example.com")
 	_, token := a.link(t, ada, acme, nil)
-	current := into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK)
 	channel := a.mainChannel(t, ada, acme)
 	message := a.say(t, ada, acme, channel.Id, "hello")
 	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("for everybody here"))
 	a.sayWith(t, ada, acme, channel.Id, "see the notes", file.Id)
 	channel = a.conversation(t, ada, acme, channel.Id)
+	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
+	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
+	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
 		channel: channel, message: message.Id, file: file.Id, pushEndpoint: a.pushes.endpoint("planted"),
+		picture: picture,
 	}
 }
 
@@ -55,31 +62,35 @@ func (a *app) world(t *testing.T) world {
 func (w world) bodies() map[string]struct {
 	body   object
 	header map[string]string
+	// picture is a body that is no JSON: the image an upload of a picture carries.
+	picture []byte
 } {
 	type request = struct {
-		body   object
-		header map[string]string
+		body    object
+		header  map[string]string
+		picture []byte
 	}
 	return map[string]request{
-		"updateAccount":    {object{"name": "Somebody"}, ifMatch(`"1"`)},
-		"createSpace":      {object{"name": "Another", "slug": "another"}, nil},
-		"updateSpace":      {object{"name": "Taken over"}, ifMatch(w.space.Etag)},
-		"putSpaceDeletion": {object{"slug": w.space.Slug}, nil},
-		"updateMember":     {object{"role": "admin"}, nil},
-		"createInvitation": {object{"kind": "link"}, nil},
+		"updateAccount":    {body: object{"name": "Somebody"}, header: ifMatch(`"1"`)},
+		"createSpace":      {body: object{"name": "Another", "slug": "another"}},
+		"updateSpace":      {body: object{"name": "Taken over"}, header: ifMatch(w.space.Etag)},
+		"putSpaceDeletion": {body: object{"slug": w.space.Slug}},
+		"updateMember":     {body: object{"role": "admin"}},
+		"createInvitation": {body: object{"kind": "link"}},
+		"putSpaceIcon":     {picture: w.picture},
 
-		"createChannel":          {object{"name": "planted"}, nil},
-		"openDirectConversation": {object{"memberIds": []string{w.member.String()}}, nil},
-		"updateConversation":     {object{"topic": "Taken over"}, ifMatch(w.channel.Etag)},
-		"putReadState":           {object{"lastReadSeq": 0}, nil},
-		"createMessage":          {object{"clientId": uuid.NewString(), "body": "planted"}, nil},
-		"updateMessage":          {object{"body": "rewritten"}, nil},
-		"createReply":            {object{"clientId": uuid.NewString(), "body": "planted"}, nil},
-		"putThreadReadState":     {object{"lastReadSeq": 0}, nil},
-		"runCommand":             {object{"clientId": uuid.NewString(), "text": "/me planted"}, nil},
-		"createFile":             {object{"name": "planted.txt", "size": 7}, nil},
-		"putNotificationLevel":   {object{"level": "muted"}, nil},
-		"putPushSubscription":    {object{"endpoint": w.pushEndpoint}, nil},
+		"createChannel":          {body: object{"name": "planted"}},
+		"openDirectConversation": {body: object{"memberIds": []string{w.member.String()}}},
+		"updateConversation":     {body: object{"topic": "Taken over"}, header: ifMatch(w.channel.Etag)},
+		"putReadState":           {body: object{"lastReadSeq": 0}},
+		"createMessage":          {body: object{"clientId": uuid.NewString(), "body": "planted"}},
+		"updateMessage":          {body: object{"body": "rewritten"}},
+		"createReply":            {body: object{"clientId": uuid.NewString(), "body": "planted"}},
+		"putThreadReadState":     {body: object{"lastReadSeq": 0}},
+		"runCommand":             {body: object{"clientId": uuid.NewString(), "text": "/me planted"}},
+		"createFile":             {body: object{"name": "planted.txt", "size": 7}},
+		"putNotificationLevel":   {body: object{"level": "muted"}},
+		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
 	}
 }
 
@@ -116,6 +127,10 @@ func (a *app) send(t *testing.T, client *http.Client, w world, op api.Operation,
 	request := w.bodies()[op.ID]
 	for name, value := range request.header {
 		all[name] = value
+	}
+	if request.picture != nil {
+		all["Content-Type"] = "application/octet-stream"
+		return a.request(t, client, op.Method, path, all, bytes.NewReader(request.picture))
 	}
 	if request.body == nil {
 		return a.request(t, client, op.Method, path, all, nil)
@@ -154,6 +169,8 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'notification ' || t::text from notifications t
 			union all select 'push subscription ' || t::text from push_subscriptions t
 			union all select 'account ' || t::text from accounts t
+			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
+			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

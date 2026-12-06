@@ -52,7 +52,7 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 	}
 	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
 	for _, row := range rows {
-		members[row.ID] = memberRef(row.ID, row.Name, row.Status)
+		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Name, row.Status, row.AvatarID)
 	}
 	attachments, err := attachmentsOf(ctx, scope, messageIDs)
 	if err != nil {

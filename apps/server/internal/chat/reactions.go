@@ -147,7 +147,7 @@ func (s *Service) ListReactions(ctx context.Context, accountID, spaceID, convers
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.MemberReaction{
-				Emoji: row.Emoji, Member: memberRef(row.ID, row.Name, row.Status), CreatedAt: row.CreatedAt,
+				Emoji: row.Emoji, Member: memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID), CreatedAt: row.CreatedAt,
 			})
 		}
 		if more {

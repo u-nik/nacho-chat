@@ -117,7 +117,7 @@ limit @max_rows;
 
 -- name: ListMemberRefs :many
 -- Namen zu Mitglieds-IDs, etwa für die Verfasser einer Seite des Verlaufs.
-select m.id, m.status,
+select m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -171,7 +171,7 @@ order by message_id, min(created_at), emoji;
 
 -- name: ListReactions :many
 -- Wer wie reagiert hat, in der Reihenfolge der Reactions.
-select r.emoji, r.created_at, m.id, m.status,
+select r.emoji, r.created_at, m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from reactions r
 join memberships m on m.space_id = r.space_id and m.id = r.member_id

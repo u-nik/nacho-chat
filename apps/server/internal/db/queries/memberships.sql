@@ -19,7 +19,7 @@ values (@space_id, @id, @account_id, @role, 'active');
 
 -- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
@@ -40,7 +40,7 @@ for no key update;
 -- Datenbank (bei CloudNativePG "C") bliebe ein grosser Umlaut gross, und wer ihn klein tippt, suchte vergeblich.
 -- Der Suchtext steht dort als sqlc.arg: Mit @search vor "collate" erzeugt sqlc eine kaputte Abfrage.
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
        lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id

@@ -155,6 +155,8 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   zusammen. Das Session-Cookie gilt für genau einen Hostnamen, nie für eine Domain (Spezifikation 5.13).
 - Objekte im Objektspeicher werden nie überschrieben und nie sofort endgültig gelöscht. Download-URLs stellt nur `api`
   aus, nur für freigegebene Dateien und nur nach Rechteprüfung (Spezifikation 5.10, 7.4).
+- Ein Bild, das eine Anfrage mitbringt (Avatar, Icon eines Space), schreibt der Server vor dem Speichern neu
+  (`imaging.MakeSquare`); gespeichert und ausgeliefert wird nie, was ankam (Spezifikation 5.10).
 - Die Anwendung nutzt von PostgreSQL und Objektspeicher nur, was auch ein verwalteter Dienst bietet: keine
   Erweiterungen und keine Funktionen eines bestimmten S3-Servers ohne Absprache.
 - Migrationen bleiben kurz: Solange eine läuft, startet kein Pod. Was Minuten dauern kann, läuft als Job.

@@ -82,6 +82,8 @@ func newWorld(t *testing.T) *world {
 		spaceID := id(t)
 		exec("insert into spaces (id, slug, name) values ($1, $2, $2)", spaceID, slug)
 		exec("insert into audit_events (space_id, id, action) values ($1, $2, 'space.created')", spaceID, id(t))
+		// The bytes stand for a picture; the table checks only that there are some.
+		exec("insert into space_icons (space_id, id, media_type, data) values ($1, $2, 'image/png', '\\x89504e47'::bytea)", spaceID, id(t))
 		return spaceID
 	}
 	member := func(spaceID, accountID uuid.UUID, role, status string) uuid.UUID {

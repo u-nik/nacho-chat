@@ -85,6 +85,21 @@ func FileContent(spaceID, fileID string, thumbnail bool) string {
 	return address
 }
 
+// AccountAvatar, MemberAvatar and SpaceIcon are where a browser asks for a picture: routes of the API, given
+// relative to the application, which check who asks. picture names the picture that counts at the moment;
+// with it in the address a browser may keep what it gets, and a new picture has a new address.
+func AccountAvatar(picture string) string {
+	return "/api/v1/account/avatar?v=" + url.QueryEscape(picture)
+}
+
+func MemberAvatar(spaceID, memberID, picture string) string {
+	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/members/" + url.PathEscape(memberID) + "/avatar?v=" + url.QueryEscape(picture)
+}
+
+func SpaceIcon(spaceID, picture string) string {
+	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/icon?v=" + url.QueryEscape(picture)
+}
+
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
 // sign-in uses it to preset the invited address.
 func InvitationToken(target string) (string, bool) {

@@ -77,7 +77,7 @@ func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembersh
 
 const getMember = `-- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -98,6 +98,7 @@ type GetMemberRow struct {
 	CreatedAt    time.Time
 	AccountName  string
 	AccountEmail string
+	AvatarID     *uuid.UUID
 }
 
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
@@ -112,6 +113,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.CreatedAt,
 		&i.AccountName,
 		&i.AccountEmail,
+		&i.AvatarID,
 	)
 	return i, err
 }
@@ -151,7 +153,7 @@ func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipO
 
 const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
        lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -181,6 +183,7 @@ type ListMembersRow struct {
 	CreatedAt    time.Time
 	AccountName  string
 	AccountEmail string
+	AvatarID     *uuid.UUID
 	SortName     string
 }
 
@@ -212,6 +215,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.CreatedAt,
 			&i.AccountName,
 			&i.AccountEmail,
+			&i.AvatarID,
 			&i.SortName,
 		); err != nil {
 			return nil, err
