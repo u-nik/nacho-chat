@@ -84,7 +84,8 @@ returning *;
 
 -- name: AttachFiles :many
 -- Hängt Dateien an eine Nachricht, in der Reihenfolge von file_ids. Es zählt nur, was das Mitglied selbst für
--- diese Konversation hochgeladen und bestätigt hat und was noch an keiner Nachricht hängt.
+-- diese Konversation hochgeladen und bestätigt hat, was noch an keiner Nachricht hängt und worin der Virenscan
+-- nichts gefunden hat, auch wenn ein Tab das Event dazu verpasst hat.
 update files
 set message_id = @message_id,
     position   = array_position(@file_ids::uuid[], id)
@@ -93,7 +94,7 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and uploader_id = @uploader_id
   and message_id is null
-  and status <> 'uploading'
+  and status in ('scanning', 'released')
   and deleted_at is null
 returning *;
 
@@ -159,3 +160,7 @@ delete from files
 where space_id = @space_id
   and id = any (@ids::uuid[])
   and deleted_at is not null;
+
+-- name: FilesWaitingForScan :many
+select w.space_id::uuid as space_id, w.id::uuid as id, w.created_at::timestamptz as created_at
+from nacho_files_waiting_for_scan(@created_before, @after_created, @after_id, @max_rows) w;

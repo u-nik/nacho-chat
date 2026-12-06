@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 )
@@ -53,7 +55,7 @@ func TestMalwareIsBlockedAndOnlyItsUploaderToldWhy(t *testing.T) {
 	adasTab, miasTab := live.open(t, ada), live.open(t, mia)
 	a.startWorker(t)
 	heard := adasTab.hears(t, "file.blocked", "message.updated")
-	if told := heard[0]; told.SpaceID != acme.Id || told.ConversationID != channel.Id || told.FileID != virus.Id || told.Name != "eicar.com" {
+	if told := heard[0]; told.SpaceID != acme.Id || told.ConversationID != channel.Id || told.FileID != virus.Id || told.Name != "" {
 		t.Errorf("the uploader is told %+v", told)
 	}
 	for _, updated := range []event{heard[1], miasTab.hears(t, "message.updated")[0]} {
@@ -136,5 +138,86 @@ func TestAFileStaysLockedWhileTheScannerCannotBeReached(t *testing.T) {
 	})
 	if got := a.file(t, ada, acme, file.Id); got.Status != openapi.Scanning || got.Url != nil {
 		t.Errorf("after a failed scan the file is %+v, want it still locked", got)
+	}
+}
+
+// A verdict counts only for the whole file: when the object store gives fewer bytes than the upload
+// confirmed, the scan is no verdict, and the file stays locked until a later attempt reads it whole.
+func TestAScanOfLessThanTheWholeFileIsNoVerdict(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("Hallo"))
+	// As if the object had broken off after five of six bytes.
+	a.sql(t, "update files set size = size + 1 where id = $1", file.Id)
+	a.startWorker(t)
+	eventually(t, "a failed attempt", func() bool {
+		return a.count(t, `select count(*) from river.river_job
+			where kind = 'file_scan' and state = 'retryable' and errors[1]->>'error' like '%read 5 of 6 bytes%'`) == 1
+	})
+	if got := a.file(t, ada, acme, file.Id); got.Status != openapi.Scanning {
+		t.Errorf("after a scan of part of the file it is %+v, want it still locked", got)
+	}
+}
+
+// A run that finds the file judged already says so once more: The earlier run may have failed after its
+// transaction, before the conversation heard of it.
+func TestARepeatedScanAnnouncesWhatAnEarlierRunDecided(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("Hallo"))
+	a.sayWith(t, ada, acme, channel.Id, "look at this", file.Id)
+	// The release of the earlier run, without its announcement.
+	a.sql(t, "update files set status = 'released' where id = $1", file.Id)
+
+	live := a.startRealtime(t)
+	adasTab := live.open(t, ada)
+	a.startWorker(t)
+	if shown := adasTab.hears(t, "message.updated")[0].Message.Attachments[0]; shown.Status != openapi.Released || shown.Url == nil {
+		t.Errorf("after the repeated run the message shows %+v, want the file released", shown)
+	}
+	live.quiet(t, adasTab)
+}
+
+// A blocked file goes out with no message, even from a tab that missed the event about it.
+func TestABlockedFileCannotBeSent(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	virus := a.upload(t, ada, acme, channel.Id, "eicar.com", []byte(eicar))
+	a.startWorker(t)
+	eventually(t, "the block", func() bool { return a.file(t, ada, acme, virus.Id).Status == openapi.Blocked })
+	got := a.call(t, ada, http.MethodPost, conversationPath(acme, channel.Id, "/messages"),
+		object{"clientId": uuid.NewString(), "body": "look at this", "attachments": []uuid.UUID{virus.Id}})
+	if !got.failed(t, http.StatusBadRequest, "invalid_request") || strings.Join(got.fields(t), ",") != "attachments: invalid" {
+		t.Errorf("sending a blocked file: status %d, body %q", got.status, got.body)
+	}
+}
+
+// A file whose scan the queue gave up, because clamd stayed away for hours, gets a new one with the next
+// cleanup. One whose scan has not ended gets no second.
+func TestAScanTheQueueGaveUpIsQueuedAgain(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	givenUp := a.upload(t, ada, acme, channel.Id, "given-up.txt", []byte("Hallo"))
+	waiting := a.upload(t, ada, acme, channel.Id, "waiting.txt", []byte("Hallo"))
+	a.sql(t, "update files set created_at = now() - interval '5 hours' where id = any($1)", []uuid.UUID{givenUp.Id, waiting.Id})
+	a.sql(t, `update river.river_job set state = 'discarded', finalized_at = now()
+		where kind = 'file_scan' and args->>'fileId' = $1`, givenUp.Id.String())
+	a.sql(t, `update river.river_job set state = 'scheduled', scheduled_at = now() + interval '1 hour'
+		where kind = 'file_scan' and args->>'fileId' = $1`, waiting.Id.String())
+	// The cleanup runs when the worker starts.
+	a.startWorker(t)
+	eventually(t, "the release of the file whose scan was given up", func() bool {
+		return a.file(t, ada, acme, givenUp.Id).Status == openapi.Released
+	})
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'file_scan' and args->>'fileId' = $1", waiting.Id.String()); n != 1 {
+		t.Errorf("%d scans for the file whose scan has not ended, want 1", n)
 	}
 }

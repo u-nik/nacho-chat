@@ -9,6 +9,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -89,18 +90,33 @@ func TestAnAnswerThatIsNoVerdictIsAnError(t *testing.T) {
 	}
 }
 
-// A file that cannot be read to its end is not judged: clamd would call clean what it saw of it.
+// A file that cannot be read to its end is not judged: clamd would call clean what it saw of it. A body
+// from the object store that breaks off ends with io.ErrUnexpectedEOF, not with io.EOF.
 func TestAFileThatBreaksOffIsNotJudged(t *testing.T) {
-	address, _ := fakeClamd(t, func([]byte) string { return "stream: OK" })
-	broken := io.MultiReader(strings.NewReader("nacho"), errorReader{errors.New("connection reset")})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	started := time.Now()
-	if result, err := New(address).Scan(ctx, broken); err == nil {
-		t.Errorf("%+v, want an error", result)
+	for _, cause := range []error{errors.New("connection reset"), io.ErrUnexpectedEOF} {
+		address, _ := fakeClamd(t, func([]byte) string { return "stream: OK" })
+		broken := io.MultiReader(strings.NewReader("nacho"), errorReader{cause})
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		started := time.Now()
+		if result, err := New(address).Scan(ctx, broken); err == nil {
+			t.Errorf("%v: %+v, want an error", cause, result)
+		}
+		if waited := time.Since(started); waited > 2*time.Second {
+			t.Errorf("%v: waited %v for an answer to a stream that never ended", cause, waited)
+		}
+		cancel()
 	}
-	if waited := time.Since(started); waited > 2*time.Second {
-		t.Errorf("waited %v for an answer to a stream that never ended", waited)
+}
+
+// A reader may give less than asked at a time; only its io.EOF ends the file.
+func TestAFileThatComesInSmallPiecesGoesWhole(t *testing.T) {
+	file := bytes.Repeat([]byte("nacho "), 50_000)
+	address, got := fakeClamd(t, func([]byte) string { return "stream: OK" })
+	if _, err := New(address).Scan(context.Background(), iotest.HalfReader(bytes.NewReader(file))); err != nil {
+		t.Fatal(err)
+	}
+	if received := <-got; !bytes.Equal(received, file) {
+		t.Errorf("clamd got %d bytes, want %d", len(received), len(file))
 	}
 }
 

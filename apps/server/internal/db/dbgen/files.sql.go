@@ -37,7 +37,7 @@ where space_id = $3
   and conversation_id = $4
   and uploader_id = $5
   and message_id is null
-  and status <> 'uploading'
+  and status in ('scanning', 'released')
   and deleted_at is null
 returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at
 `
@@ -51,7 +51,8 @@ type AttachFilesParams struct {
 }
 
 // Hängt Dateien an eine Nachricht, in der Reihenfolge von file_ids. Es zählt nur, was das Mitglied selbst für
-// diese Konversation hochgeladen und bestätigt hat und was noch an keiner Nachricht hängt.
+// diese Konversation hochgeladen und bestätigt hat, was noch an keiner Nachricht hängt und worin der Virenscan
+// nichts gefunden hat, auch wenn ein Tab das Event dazu verpasst hat.
 func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) ([]File, error) {
 	rows, err := q.db.Query(ctx, attachFiles,
 		arg.MessageID,
@@ -234,6 +235,49 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const filesWaitingForScan = `-- name: FilesWaitingForScan :many
+select w.space_id::uuid as space_id, w.id::uuid as id, w.created_at::timestamptz as created_at
+from nacho_files_waiting_for_scan($1, $2, $3, $4) w
+`
+
+type FilesWaitingForScanParams struct {
+	CreatedBefore time.Time
+	AfterCreated  time.Time
+	AfterID       uuid.UUID
+	MaxRows       int32
+}
+
+type FilesWaitingForScanRow struct {
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) FilesWaitingForScan(ctx context.Context, arg FilesWaitingForScanParams) ([]FilesWaitingForScanRow, error) {
+	rows, err := q.db.Query(ctx, filesWaitingForScan,
+		arg.CreatedBefore,
+		arg.AfterCreated,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FilesWaitingForScanRow
+	for rows.Next() {
+		var i FilesWaitingForScanRow
+		if err := rows.Scan(&i.SpaceID, &i.ID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getFile = `-- name: GetFile :one

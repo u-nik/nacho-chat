@@ -152,14 +152,14 @@ func send(conn net.Conn, r io.Reader) error {
 	}
 	buf := make([]byte, 4+chunkSize)
 	for {
-		n, readErr := io.ReadFull(r, buf[4:])
+		n, readErr := fill(r, buf[4:])
 		if n > 0 {
 			binary.BigEndian.PutUint32(buf, uint32(n))
 			if _, err := conn.Write(buf[:4+n]); err != nil {
 				return fmt.Errorf("%w: %w", errConnection, err)
 			}
 		}
-		if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+		if errors.Is(readErr, io.EOF) {
 			break
 		}
 		if readErr != nil {
@@ -170,6 +170,21 @@ func send(conn net.Conn, r io.Reader) error {
 		return fmt.Errorf("%w: %w", errConnection, err)
 	}
 	return nil
+}
+
+// fill reads into buf until it is full or r fails. Unlike io.ReadFull it passes on what r says: only io.EOF
+// is the end of the file. A body from the object store that breaks off says io.ErrUnexpectedEOF, which
+// io.ReadFull also says for a last piece that is merely short.
+func fill(r io.Reader, buf []byte) (int, error) {
+	n := 0
+	for n < len(buf) {
+		m, err := r.Read(buf[n:])
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }
 
 // readAnswer reads the answer of clamd up to the NUL that ends it.

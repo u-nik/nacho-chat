@@ -1,9 +1,11 @@
 {{- if .Values.clamav.enabled }}
 {{- /*
-Virenscan (docs/spezifikation.md 5.10): clamd hinter einem Service, den nur worker erreicht. Mit den
+Virenscan (docs/spezifikation.md 5.10): clamd hinter einem Service für worker. Mit den
 Signaturen von ClamAV holt freshclam im selben Pod mehrmals täglich neue, und clamd lädt sie ohne Pause.
 */}}
 {{- $official := eq .Values.clamav.signatures "official" }}
+{{- /* Wie viele Pods mindestens laufen: Davon hängt ab, ob ein PodDisruptionBudget Sinn hat. */}}
+{{- $floor := int (ternary .Values.autoscaling.clamd.minReplicas .Values.clamav.replicas .Values.autoscaling.clamd.enabled) }}
 {{- if not (has .Values.clamav.signatures (list "official" "test")) }}
 {{- fail "clamav.signatures: official oder test" }}
 {{- end }}
@@ -47,12 +49,24 @@ spec:
         checksum/config: {{ printf "%s%s%s" (.Files.Get "files/clamd.conf") (.Files.Get "files/freshclam.conf") (.Files.Get "files/clamav-test.hdb") | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
         # Nutzer des Image.
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+      # Jeder neue Pod lädt eine halbe Minute lang Signaturen: Fallen alle auf einmal aus, wartet jede Datei.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 14 }}
       {{- if $official }}
       initContainers:
         # Die Signaturen aus dem Image sind der Anfang, mit ihrem Alter: Bis freshclam neuere geholt hat,
@@ -143,10 +157,11 @@ spec:
             items:
               - { key: nacho-test.hdb, path: nacho-test.hdb }
           {{- end }}
-        # Was clamd beim Prüfen eines Archivs entpackt.
+        # Je Datei, die clamd prüft, der Datenstrom (bis 101 MiB) und was ein Archiv entpackt ergibt (bis
+        # 400 MiB), bei vier zugleich (MaxThreads in files/clamd.conf), mit Reserve.
         - name: tmp
           emptyDir:
-            sizeLimit: 1Gi
+            sizeLimit: 3Gi
 ---
 apiVersion: v1
 kind: Service
@@ -161,6 +176,20 @@ spec:
     - name: clamd
       port: 3310
       targetPort: clamd
+{{- if gt $floor 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nacho-clamd
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 6 }}
+{{- end }}
 {{- if .Values.autoscaling.clamd.enabled }}
 ---
 apiVersion: autoscaling/v2

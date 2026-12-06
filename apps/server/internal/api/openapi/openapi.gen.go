@@ -894,16 +894,13 @@ type File struct {
 
 // FileBlockedEvent Der Virenscan hat in einer Datei, die das Mitglied hochgeladen hat, Schadsoftware gefunden. Geht
 // nur an dieses Mitglied, auf allen Geräten. Die Datei ist für niemanden abrufbar; hängt sie an einer
-// Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. `conversationId` fehlt,
-// wenn die Konversation inzwischen gelöscht ist.
+// Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. Den Namen der Datei
+// liefert `getFile`. `conversationId` fehlt, wenn die Konversation inzwischen gelöscht ist.
 type FileBlockedEvent struct {
-	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
-	FileId         openapi_types.UUID  `json:"fileId"`
-
-	// Name Der Name der Datei, wie ihn das Mitglied hochgeladen hat.
-	Name    string               `json:"name"`
-	SpaceId openapi_types.UUID   `json:"spaceId"`
-	Type    FileBlockedEventType `json:"type"`
+	ConversationId *openapi_types.UUID  `json:"conversationId,omitempty"`
+	FileId         openapi_types.UUID   `json:"fileId"`
+	SpaceId        openapi_types.UUID   `json:"spaceId"`
+	Type           FileBlockedEventType `json:"type"`
 }
 
 // FileBlockedEventType defines model for FileBlockedEvent.Type.
