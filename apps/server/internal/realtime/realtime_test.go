@@ -403,6 +403,32 @@ func closeStatus(t *testing.T, conn *websocket.Conn) websocket.StatusCode {
 	return websocket.CloseStatus(err)
 }
 
+// A pod that holds as many connections as it may refuses the next handshake instead of running out of
+// memory; once one closes, there is room again.
+func TestHandshakeAboveTheLimitIsRefused(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.SetConnectionLimit(1) })
+	first := h.connect(t)
+
+	conn, response, err := h.dial(t, origin, "token")
+	if err == nil {
+		_ = conn.CloseNow()
+		t.Fatal("a second connection was accepted above the limit")
+	}
+	if response == nil || response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("Retry-After") == "" {
+		t.Fatalf("response = %v, want 503 with Retry-After", response)
+	}
+	if got := testutil.ToFloat64(h.server.refused); got != 1 {
+		t.Errorf("refused = %v, want 1", got)
+	}
+
+	_ = first.Close(websocket.StatusNormalClosure, "")
+	deadline := time.Now().Add(5 * time.Second)
+	for h.server.open.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.connect(t)
+}
+
 // A WebSocket handshake is not covered by the same-origin policy: without the check, any page could
 // open a connection with the cookie of the person looking at it.
 func TestHandshakeIsOnlyForPagesOfTheApplicationWithASession(t *testing.T) {

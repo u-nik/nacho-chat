@@ -105,6 +105,17 @@ groups:
           description: >-
             In der letzten Viertelstunde hat realtime mehr als 50 Verbindungen getrennt, weil der Browser zu
             weit hinter den Events lag (5.8).
+      - alert: NachoRealtimeFull
+        expr: sum by (namespace) (rate(nacho_realtime_refused_total[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "realtime weist Verbindungen ab"
+          description: >-
+            Seit zehn Minuten weisen realtime-Pods Verbindungen ab, weil sie so viele halten, wie sie dürfen.
+            Die Abgewiesenen sehen Neues erst, wenn ein Versuch gelingt. Mehr Pods
+            (autoscaling.realtime.maxReplicas) oder mehr Speicher mit realtime.maxConnections (5.8).
       - alert: NachoPresenceFailing
         expr: |
           sum by (namespace) (rate({__name__=~"nacho_presence_(store|read)_failures_total"}[15m])) > 0

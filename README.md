@@ -70,6 +70,7 @@ Objektspeicher des Clusters; die Origin des Vite-Servers steht dafür in `dev/va
 | `task check` | Formatierung, Linting, Typen, Unit-Tests, erzeugter Code, Chart, Alarmregeln mit `promtool` aus einem Container; ohne Cluster |
 | `task test:integration` | Server gegen echtes PostgreSQL, NATS und einen Objektspeicher in Wegwerf-Containern |
 | `task test:e2e` | Browser-Tests gegen den Cluster aus `task up` |
+| `task test:load` | Lasttest gegen den Cluster aus `task up`, etwa `task test:load -- -members 2000`; nicht Teil der Prüfungen vor einem PR (Spezifikation 4.1) |
 | `task server:generate` | Go-Code aus `openapi.yaml` und den SQL-Abfragen neu erzeugen |
 
 Vor jedem Pull Request laufen `task check`, `task test:integration`, `task test:e2e` und der Review-Skill

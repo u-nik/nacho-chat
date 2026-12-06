@@ -263,6 +263,11 @@ tasks:
     cmds:
       - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
+  test:load:
+    desc: "Lasttest gegen den laufenden lokalen Cluster; Optionen nach --, etwa -- -members 5000 (siehe nacho-load -h)"
+    cmds:
+      - dev/scripts/load.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.ORIGIN}} {{.LOCAL}}/certs/ca.pem {{.CLI_ARGS}}
+
   test:restore:
     desc: Probt im laufenden lokalen Cluster Sicherung und Wiederherstellung mit den Jobs des Charts
     cmds:

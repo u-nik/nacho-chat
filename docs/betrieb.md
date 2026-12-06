@@ -71,7 +71,9 @@ rules:
 ```
 
 Ohne den Adapter bleiben `autoscaling.realtime.targetConnections` und `autoscaling.worker.targetWaitingJobs` auf 0;
-dann skalieren die Rollen nur nach CPU.
+dann skalieren die Rollen nur nach CPU. Ein `realtime`-Pod hält höchstens `realtime.maxConnections` Verbindungen
+(5000) und weist weitere ab; ohne die Metrik der Verbindungen muss `autoscaling.realtime.minReplicas` deshalb für
+alle Browser reichen, die zugleich offen sind.
 
 ## Values
 
@@ -227,6 +229,7 @@ Tempo.
 | NachoRateLimited | Welche Accounts gebremst werden, steht im Log von `api`. Ein Skript, ein Fehler im Client oder zu enge Grenzen (5.7) |
 | NachoNATSDisconnected, NachoEventsLost | Pods und Logs von `nacho-nats`; die Rollen verbinden sich von selbst neu |
 | NachoSlowClients | Meist Last auf `realtime` oder schlechte Netze; zusammen mit der Zahl der Verbindungen ansehen |
+| NachoRealtimeFull | Die Pods halten `realtime.maxConnections` Verbindungen und die Autoskalierung keine weiteren: `kubectl get hpa nacho-realtime`. `autoscaling.realtime.maxReplicas` erhöhen; eine höhere Grenze braucht mehr Speicher (rund 120 KB je Verbindung) |
 | NachoPresenceFailing | Logs von `realtime`, `worker` und `nacho-nats`: Der Speicher liegt in JetStream von NATS (5.8) |
 | NachoJobsBehind | Rückstand je Warteschlange auf dem Dashboard; mehr Pods von `worker` helfen, solange PostgreSQL nicht der Engpass ist |
 | NachoJobsNotCounted | Logs von `worker`; meist erreicht er die Datenbank nicht |

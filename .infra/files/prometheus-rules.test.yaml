@@ -130,6 +130,11 @@ tests:
         values: 0+1x30
       - series: nacho_presence_read_failures_total{namespace="nacho", pod="nacho-worker-1"}
         values: 0x30
+      # In nacho weist ein Pod einmal ab, in full jede Minute.
+      - series: nacho_realtime_refused_total{namespace="nacho", pod="nacho-realtime-1"}
+        values: 0 0 1x30
+      - series: nacho_realtime_refused_total{namespace="full", pod="nacho-realtime-1"}
+        values: 0+4x30
     alert_rule_test:
       - eval_time: 8m
         alertname: NachoNATSDisconnected
@@ -158,6 +163,18 @@ tests:
               description: >-
                 In der letzten Viertelstunde hat realtime mehr als 50 Verbindungen getrennt, weil der Browser zu
                 weit hinter den Events lag (5.8).
+      - eval_time: 8m
+        alertname: NachoRealtimeFull
+      - eval_time: 20m
+        alertname: NachoRealtimeFull
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: full }
+            exp_annotations:
+              summary: realtime weist Verbindungen ab
+              description: >-
+                Seit zehn Minuten weisen realtime-Pods Verbindungen ab, weil sie so viele halten, wie sie dürfen.
+                Die Abgewiesenen sehen Neues erst, wenn ein Versuch gelingt. Mehr Pods
+                (autoscaling.realtime.maxReplicas) oder mehr Speicher mit realtime.maxConnections (5.8).
       - eval_time: 10m
         alertname: NachoPresenceFailing
       - eval_time: 20m

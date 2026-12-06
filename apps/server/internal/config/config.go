@@ -33,6 +33,9 @@ type Common struct {
 	InternalAddr string
 	Database     Database
 	Traces       Traces
+	// MemoryLimit is the memory limit of the container in bytes, 0 for none. The runtime keeps its memory
+	// below nine tenths of it (cmd/nacho), unless GOMEMLIMIT says otherwise.
+	MemoryLimit int64
 }
 
 // Traces is where a role sends its traces (docs/spezifikation.md 4.4). Without an endpoint it records none.
@@ -110,6 +113,8 @@ type Realtime struct {
 	NATSURL   string
 	// NATSReplicas is on how many nodes of NATS the store for presence lies: all of a cluster, 1 without one.
 	NATSReplicas int
+	// MaxConnections is how many WebSocket connections the pod holds at most, 0 for no limit.
+	MaxConnections int
 }
 
 // Mail is the server the application hands its e-mails to, and who they come from.
@@ -227,6 +232,7 @@ func (r *reader) common() Common {
 		InternalAddr: r.optional("NACHO_INTERNAL_ADDR", ":9090"),
 		Database:     r.database("NACHO_DB_USER", "NACHO_DB_PASSWORD"),
 		Traces:       r.traces(),
+		MemoryLimit:  r.count("NACHO_MEMORY_LIMIT"),
 	}
 }
 
@@ -464,6 +470,7 @@ func LoadRealtime() (Realtime, error) {
 		PublicURL: r.publicURL(),
 		NATSURL:   r.required("NACHO_NATS_URL"),
 	}
+	cfg.MaxConnections = int(r.count("NACHO_REALTIME_MAX_CONNECTIONS"))
 	// NATS replicates a stream over one, three or five nodes.
 	switch replicas := r.optional("NACHO_NATS_REPLICAS", "1"); replicas {
 	case "1", "3", "5":
@@ -498,6 +505,17 @@ func (r *reader) factor(name string) int {
 	if err != nil || n < 1 || n > 1000 {
 		r.fail(name, "expected a whole number from 1 to 1000")
 		return 1
+	}
+	return n
+}
+
+// count reads an optional whole number of zero or more; without a value it is 0.
+func (r *reader) count(name string) int64 {
+	value := r.optional(name, "0")
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || n < 0 {
+		r.fail(name, "expected a whole number of zero or more")
+		return 0
 	}
 	return n
 }
