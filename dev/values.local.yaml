@@ -3,6 +3,7 @@
 hosts:
   app: app.nacho.localhost
   auth: auth.nacho.localhost
+  files: files.nacho.localhost
 # Passend zu dev/kind-config.yaml und dev/traefik-values.yaml.
 publicPort: "8443"
 

@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -38,14 +39,29 @@ type IdentityProvider struct {
 	ClientSecret string
 }
 
+// ObjectStore is the S3 service the files lie in. Endpoint is how the roles reach it, PublicURL how
+// browsers do; both address the bucket by path.
+type ObjectStore struct {
+	Endpoint  *url.URL
+	PublicURL *url.URL
+	Region    string
+	Bucket    string
+	AccessKey string
+	SecretKey string
+	// ManageBucket lets api create the bucket and set who may upload into it from a browser. It is for the
+	// object store of the chart; a bucket somebody else manages is set up there.
+	ManageBucket bool
+}
+
 type API struct {
 	Common
-	HTTPAddr   string
-	PublicURL  *url.URL
-	NATSURL    string
-	OIDC       IdentityProvider
-	SecretKeys [][]byte
-	WebDir     string
+	HTTPAddr    string
+	PublicURL   *url.URL
+	NATSURL     string
+	OIDC        IdentityProvider
+	SecretKeys  [][]byte
+	WebDir      string
+	ObjectStore ObjectStore
 }
 
 type Realtime struct {
@@ -71,13 +87,16 @@ type Mail struct {
 }
 
 // Worker ends sessions at Keycloak, so it needs the client and the keys that open stored refresh tokens.
-// It also sends the e-mails of the application; their links start at the public address.
+// It also sends the e-mails of the application; their links start at the public address. It reads
+// uploaded files from the object store and tells browsers over NATS what became of them.
 type Worker struct {
 	Common
-	PublicURL  *url.URL
-	OIDC       IdentityProvider
-	SecretKeys [][]byte
-	Mail       Mail
+	PublicURL   *url.URL
+	NATSURL     string
+	OIDC        IdentityProvider
+	SecretKeys  [][]byte
+	Mail        Mail
+	ObjectStore ObjectStore
 }
 
 type Migrate struct {
@@ -253,16 +272,65 @@ func (r *reader) mail() Mail {
 	return cfg
 }
 
+// endpoint reads the address of a service: scheme and host, nothing else.
+func (r *reader) endpoint(name string, schemes ...string) *url.URL {
+	raw := r.required(name)
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		r.fail(name, "expected scheme and host only")
+		return nil
+	}
+	if !slices.Contains(schemes, u.Scheme) {
+		r.fail(name, "expected the scheme "+strings.Join(schemes, " or "))
+		return nil
+	}
+	// A signature covers the host exactly as the request names it.
+	if u.Host != strings.ToLower(u.Host) || strings.HasSuffix(u.Host, ":") ||
+		(u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") {
+		r.fail(name, "expected the host as clients send it: lower-case, no default port")
+		return nil
+	}
+	u.Path = ""
+	return u
+}
+
+func (r *reader) objectStore() ObjectStore {
+	cfg := ObjectStore{
+		Endpoint: r.endpoint("NACHO_S3_ENDPOINT", "http", "https"),
+		// Browsers load from here into pages served over HTTPS.
+		PublicURL: r.endpoint("NACHO_S3_PUBLIC_URL", "https"),
+		Region:    r.optional("NACHO_S3_REGION", "us-east-1"),
+		Bucket:    r.required("NACHO_S3_BUCKET"),
+		AccessKey: r.required("NACHO_S3_ACCESS_KEY"),
+		SecretKey: r.required("NACHO_S3_SECRET_KEY"),
+	}
+	if strings.ContainsAny(cfg.Bucket, "/?#% ") {
+		r.fail("NACHO_S3_BUCKET", "expected the name of a bucket")
+	}
+	switch r.optional("NACHO_S3_MANAGE_BUCKET", "false") {
+	case "true":
+		cfg.ManageBucket = true
+	case "false":
+	default:
+		r.fail("NACHO_S3_MANAGE_BUCKET", "expected true or false")
+	}
+	return cfg
+}
+
 func LoadAPI() (API, error) {
 	r := newReader()
 	cfg := API{
-		Common:     r.common(),
-		HTTPAddr:   r.optional("NACHO_HTTP_ADDR", ":8080"),
-		PublicURL:  r.publicURL(),
-		NATSURL:    r.required("NACHO_NATS_URL"),
-		OIDC:       r.identityProvider(),
-		SecretKeys: r.secretKeys(),
-		WebDir:     r.required("NACHO_WEB_DIR"),
+		Common:      r.common(),
+		HTTPAddr:    r.optional("NACHO_HTTP_ADDR", ":8080"),
+		PublicURL:   r.publicURL(),
+		NATSURL:     r.required("NACHO_NATS_URL"),
+		OIDC:        r.identityProvider(),
+		SecretKeys:  r.secretKeys(),
+		WebDir:      r.required("NACHO_WEB_DIR"),
+		ObjectStore: r.objectStore(),
 	}
 	return cfg, r.err()
 }
@@ -288,11 +356,13 @@ func LoadRealtime() (Realtime, error) {
 func LoadWorker() (Worker, error) {
 	r := newReader()
 	cfg := Worker{
-		Common:     r.common(),
-		PublicURL:  r.publicURL(),
-		OIDC:       r.identityProvider(),
-		SecretKeys: r.secretKeys(),
-		Mail:       r.mail(),
+		Common:      r.common(),
+		PublicURL:   r.publicURL(),
+		NATSURL:     r.required("NACHO_NATS_URL"),
+		OIDC:        r.identityProvider(),
+		SecretKeys:  r.secretKeys(),
+		Mail:        r.mail(),
+		ObjectStore: r.objectStore(),
 	}
 	return cfg, r.err()
 }

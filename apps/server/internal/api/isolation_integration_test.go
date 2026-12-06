@@ -25,6 +25,8 @@ type world struct {
 	// channel is the main channel of the space, with both members in it, message something said there.
 	channel openapi.Conversation
 	message uuid.UUID
+	// file was sent in the channel.
+	file uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -37,10 +39,12 @@ func (a *app) world(t *testing.T) world {
 	current := into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK)
 	channel := a.mainChannel(t, ada, acme)
 	message := a.say(t, ada, acme, channel.Id, "hello")
+	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("for everybody here"))
+	a.sayWith(t, ada, acme, channel.Id, "see the notes", file.Id)
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
-		channel: channel, message: message.Id,
+		channel: channel, message: message.Id, file: file.Id,
 	}
 }
 
@@ -71,6 +75,7 @@ func (w world) bodies() map[string]struct {
 		"createReply":            {object{"clientId": uuid.NewString(), "body": "planted"}, nil},
 		"putThreadReadState":     {object{"lastReadSeq": 0}, nil},
 		"runCommand":             {object{"clientId": uuid.NewString(), "text": "/me planted"}, nil},
+		"createFile":             {object{"name": "planted.txt", "size": 7}, nil},
 	}
 }
 
@@ -83,6 +88,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{token}", w.token,
 		"{conversationId}", w.channel.Id.String(),
 		"{messageId}", w.message.String(),
+		"{fileId}", w.file.String(),
 		"{emoji}", "%F0%9F%91%8D",
 	).Replace(pattern)
 }
@@ -135,6 +141,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'reaction ' || t::text from reactions t
 			union all select 'mention ' || t::text from mentions t
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
+			union all select 'file ' || t::text from files t
 			union all select 'account ' || t::text from accounts t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)

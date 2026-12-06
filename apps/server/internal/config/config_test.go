@@ -24,9 +24,15 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_WEB_DIR":            "/app/web",
 		"NACHO_SMTP_HOST":          "smtp.nacho.example",
 		"NACHO_MAIL_FROM":          "no-reply@nacho.example",
+		"NACHO_S3_ENDPOINT":        "http://nacho-object-store:9000",
+		"NACHO_S3_PUBLIC_URL":      "https://files.nacho.example",
+		"NACHO_S3_BUCKET":          "nacho-files",
+		"NACHO_S3_ACCESS_KEY":      "object-store-key",
+		"NACHO_S3_SECRET_KEY":      "object-store-secret",
 		// Defaults apply when these are unset; an empty value counts as unset.
 		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
+		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -128,10 +134,58 @@ func TestSecretKeys(t *testing.T) {
 	}
 }
 
-// worker ends sessions at Keycloak and sends e-mails: it needs the client, the keys, the mail server and
-// the public address its links start at, but neither NATS nor the web client.
+// The object store is one bucket behind two addresses: the one the roles reach it under, and the one
+// browsers are sent to.
+func TestObjectStoreConfiguration(t *testing.T) {
+	setAPIEnv(t, nil)
+	cfg, err := LoadAPI()
+	if err != nil {
+		t.Fatalf("LoadAPI: %v", err)
+	}
+	store := cfg.ObjectStore
+	if store.Endpoint.String() != "http://nacho-object-store:9000" || store.PublicURL.String() != "https://files.nacho.example" {
+		t.Errorf("addresses = %s, %s", store.Endpoint, store.PublicURL)
+	}
+	if store.Region != "us-east-1" || store.Bucket != "nacho-files" || store.ManageBucket {
+		t.Errorf("defaults = region %q, bucket %q, manage %v", store.Region, store.Bucket, store.ManageBucket)
+	}
+	if store.AccessKey != "object-store-key" || store.SecretKey != "object-store-secret" {
+		t.Error("the keys of the object store are not read")
+	}
+
+	setAPIEnv(t, map[string]string{"NACHO_S3_PUBLIC_URL": "https://files.nacho.localhost:8443/", "NACHO_S3_MANAGE_BUCKET": "true", "NACHO_S3_REGION": "eu-central-1"})
+	cfg, err = LoadAPI()
+	if err != nil || cfg.ObjectStore.PublicURL.String() != "https://files.nacho.localhost:8443" || !cfg.ObjectStore.ManageBucket || cfg.ObjectStore.Region != "eu-central-1" {
+		t.Errorf("with port, managed bucket and region: %+v, %v", cfg.ObjectStore, err)
+	}
+
+	for name, values := range map[string][]string{
+		// Browsers load from there into pages served over HTTPS, and a signature covers the host as sent.
+		"NACHO_S3_PUBLIC_URL":    {"http://files.nacho.example", "files.nacho.example", "https://files.nacho.example/bucket", "https://Files.Nacho.Example", "https://files.nacho.example:443", "https://key@files.nacho.example"},
+		"NACHO_S3_ENDPOINT":      {"nacho-object-store:9000", "ftp://nacho-object-store", "http://nacho-object-store:80", "http://nacho-object-store:9000/bucket"},
+		"NACHO_S3_BUCKET":        {"nacho/files", "nacho files", ""},
+		"NACHO_S3_MANAGE_BUCKET": {"yes", "1"},
+		"NACHO_S3_ACCESS_KEY":    {""},
+		"NACHO_S3_SECRET_KEY":    {""},
+	} {
+		for _, value := range values {
+			setAPIEnv(t, map[string]string{name: value})
+			_, err := LoadAPI()
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%q: err = %v, want it rejected", name, value, err)
+			}
+			if err != nil && strings.Contains(err.Error(), "object-store-secret") {
+				t.Errorf("the message contains the secret key: %v", err)
+			}
+		}
+	}
+}
+
+// worker ends sessions at Keycloak, sends e-mails and works on uploaded files: it needs the client, the
+// keys, the mail server, the public address its links start at, the object store and NATS, over which it
+// tells browsers what became of a file, but not the web client.
 func TestLoadWorker(t *testing.T) {
-	setAPIEnv(t, map[string]string{"NACHO_NATS_URL": "", "NACHO_WEB_DIR": ""})
+	setAPIEnv(t, map[string]string{"NACHO_WEB_DIR": ""})
 	cfg, err := LoadWorker()
 	if err != nil {
 		t.Fatalf("LoadWorker: %v", err)
@@ -147,9 +201,16 @@ func TestLoadWorker(t *testing.T) {
 		t.Errorf("Mail = %+v, want the defaults %+v", cfg.Mail, want)
 	}
 
-	setAPIEnv(t, map[string]string{"NACHO_OIDC_CLIENT_SECRET": "", "NACHO_SECRET_KEYS": "", "NACHO_SMTP_HOST": "", "NACHO_MAIL_FROM": ""})
+	if cfg.NATSURL != "nats://nats:4222" || cfg.ObjectStore.Bucket != "nacho-files" || cfg.ObjectStore.Endpoint == nil {
+		t.Errorf("worker configuration lacks NATS or the object store")
+	}
+
+	setAPIEnv(t, map[string]string{
+		"NACHO_OIDC_CLIENT_SECRET": "", "NACHO_SECRET_KEYS": "", "NACHO_SMTP_HOST": "", "NACHO_MAIL_FROM": "",
+		"NACHO_NATS_URL": "", "NACHO_S3_ENDPOINT": "",
+	})
 	_, err = LoadWorker()
-	for _, name := range []string{"NACHO_OIDC_CLIENT_SECRET", "NACHO_SECRET_KEYS", "NACHO_SMTP_HOST", "NACHO_MAIL_FROM"} {
+	for _, name := range []string{"NACHO_OIDC_CLIENT_SECRET", "NACHO_SECRET_KEYS", "NACHO_SMTP_HOST", "NACHO_MAIL_FROM", "NACHO_NATS_URL", "NACHO_S3_ENDPOINT"} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("err = %v, want the missing %s named", err, name)
 		}

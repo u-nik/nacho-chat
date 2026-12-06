@@ -86,6 +86,48 @@ func (e ConversationsChangedEventType) Valid() bool {
 	}
 }
 
+// Defines values for FileStatus.
+const (
+	Blocked   FileStatus = "blocked"
+	Released  FileStatus = "released"
+	Scanning  FileStatus = "scanning"
+	Uploading FileStatus = "uploading"
+)
+
+// Valid indicates whether the value is a known member of the FileStatus enum.
+func (e FileStatus) Valid() bool {
+	switch e {
+	case Blocked:
+		return true
+	case Released:
+		return true
+	case Scanning:
+		return true
+	case Uploading:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FileVariant.
+const (
+	Original  FileVariant = "original"
+	Thumbnail FileVariant = "thumbnail"
+)
+
+// Valid indicates whether the value is a known member of the FileVariant enum.
+func (e FileVariant) Valid() bool {
+	switch e {
+	case Original:
+		return true
+	case Thumbnail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FocusSignalType.
 const (
 	Focus FocusSignalType = "focus"
@@ -712,6 +754,69 @@ type FieldError struct {
 	Field string `json:"field"`
 }
 
+// File defines model for File.
+type File struct {
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Image Breite und Höhe in Pixeln, sobald der Server die Datei als Bild gelesen hat.
+	Image *ImageSize `json:"image"`
+
+	// MediaType Was der Server am Anfang der Datei erkannt hat, etwa `image/png` oder `application/pdf`;
+	// `application/octet-stream`, solange sie nicht hochgeladen ist oder sich nichts erkennen lässt.
+	MediaType string `json:"mediaType"`
+	Name      string `json:"name"`
+
+	// Size Größe in Bytes.
+	Size int64 `json:"size"`
+
+	// Status `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
+	// freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
+	// abrufbar.
+	Status FileStatus `json:"status"`
+
+	// Thumbnail Das Vorschaubild eines Bildes, sobald es eines gibt.
+	Thumbnail *FileThumbnail `json:"thumbnail"`
+
+	// Unscanned Freigegeben, ohne dass die Prüfung die Datei lesen konnte, etwa ein verschlüsseltes Archiv.
+	Unscanned bool `json:"unscanned"`
+
+	// Url Adresse des Inhalts (`getFileContent`), relativ zur Anwendung; nur an einer freigegebenen Datei.
+	Url *string `json:"url"`
+}
+
+// FileCreate defines model for FileCreate.
+type FileCreate struct {
+	// Name Der Dateiname ohne Pfad. Steuerzeichen und Pfadtrenner entfernt der Server.
+	Name string `json:"name"`
+
+	// Size Größe in Bytes, höchstens 100 MiB.
+	Size int64 `json:"size"`
+}
+
+// FileStatus `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
+// freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
+// abrufbar.
+type FileStatus string
+
+// FileThumbnail defines model for FileThumbnail.
+type FileThumbnail struct {
+	Height int `json:"height"`
+
+	// Url Adresse des Vorschaubilds (`getFileContent` mit `variant=thumbnail`), relativ zur Anwendung.
+	Url   string `json:"url"`
+	Width int    `json:"width"`
+}
+
+// FileUpload defines model for FileUpload.
+type FileUpload struct {
+	File   File         `json:"file"`
+	Upload UploadTarget `json:"upload"`
+}
+
+// FileVariant defines model for FileVariant.
+type FileVariant string
+
 // FocusSignal Welche Konversation die Verbindung im Vordergrund hat; ohne `conversationId` keine. Nur für sie
 // bekommt die Verbindung `TypingEvent`.
 type FocusSignal struct {
@@ -732,6 +837,12 @@ type HelloEvent struct {
 
 // HelloEventType defines model for HelloEvent.Type.
 type HelloEventType string
+
+// ImageSize defines model for ImageSize.
+type ImageSize struct {
+	Height int `json:"height"`
+	Width  int `json:"width"`
+}
 
 // Invitation defines model for Invitation.
 type Invitation struct {
@@ -880,6 +991,11 @@ type MembershipsChangedEventType string
 
 // Message defines model for Message.
 type Message struct {
+	// Attachments Die Dateien an der Nachricht in der Reihenfolge, in der sie angehängt wurden, höchstens 10; leer
+	// bei einer gelöschten Nachricht. Ändert sich der Stand einer Datei (Prüfung, Vorschaubild), steigt
+	// `revision`, und die Konversation hört `message.updated`.
+	Attachments []File `json:"attachments"`
+
 	// Author Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
 	Author MemberRef `json:"author"`
 
@@ -911,8 +1027,8 @@ type Message struct {
 	// Reactions Je Emoji ein Eintrag, geordnet nach der ältesten Reaction, die je Emoji noch besteht; höchstens 20.
 	Reactions []Reaction `json:"reactions"`
 
-	// Revision Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten. Von zwei Fassungen
-	// derselben Nachricht gilt die mit der höheren.
+	// Revision Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten, Stand ihrer Dateien.
+	// Von zwei Fassungen derselben Nachricht gilt die mit der höheren.
 	Revision int `json:"revision"`
 
 	// Seq Platz in der Konversation, lückenlos ab 1. Bei einer Antwort der Platz in ihrem Thread, ebenfalls
@@ -928,6 +1044,12 @@ type Message struct {
 
 // MessageCreate defines model for MessageCreate.
 type MessageCreate struct {
+	// Attachments Dateien, die das sendende Mitglied für diese Konversation hochgeladen und bestätigt hat und die
+	// noch an keiner Nachricht hängen, jede einmal. Alles andere ist `invalid_request` am Feld
+	// `attachments`.
+	Attachments *[]openapi_types.UUID `json:"attachments,omitempty"`
+
+	// Body Darf leer sein, wenn die Nachricht Dateien trägt.
 	Body     string             `json:"body"`
 	ClientId openapi_types.UUID `json:"clientId"`
 }
@@ -961,6 +1083,7 @@ type MessageList struct {
 
 // MessageUpdate defines model for MessageUpdate.
 type MessageUpdate struct {
+	// Body Darf leer sein, wenn die Nachricht Dateien trägt.
 	Body string `json:"body"`
 }
 
@@ -1276,6 +1399,18 @@ type UnreadCounts struct {
 	Spaces []UnreadCount `json:"spaces"`
 }
 
+// UploadTarget defines model for UploadTarget.
+type UploadTarget struct {
+	// ExpiresAt Bis dahin muss der Upload begonnen haben.
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Headers Header, die das `PUT` genau so tragen muss.
+	Headers map[string]string `json:"headers"`
+
+	// Url Signierte Adresse im Objektspeicher für genau ein `PUT` mit genau der angemeldeten Größe.
+	Url string `json:"url"`
+}
+
 // Version defines model for Version.
 type Version struct {
 	// Build Kennung des Builds, gleich für Server und Web-Client eines Image.
@@ -1290,6 +1425,9 @@ type Cursor = string
 
 // Emoji defines model for Emoji.
 type Emoji = string
+
+// FileId defines model for FileId.
+type FileId = openapi_types.UUID
 
 // IfMatch defines model for IfMatch.
 type IfMatch = string
@@ -1426,6 +1564,11 @@ type ListRepliesParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetFileContentParams defines parameters for GetFileContent.
+type GetFileContentParams struct {
+	Variant *FileVariant `form:"variant,omitempty" json:"variant,omitempty"`
+}
+
 // ListInvitationsParams defines parameters for ListInvitations.
 type ListInvitationsParams struct {
 	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
@@ -1473,6 +1616,9 @@ type UpdateConversationJSONRequestBody = ConversationUpdate
 
 // RunCommandJSONRequestBody defines body for RunCommand for application/json ContentType.
 type RunCommandJSONRequestBody = CommandRun
+
+// CreateFileJSONRequestBody defines body for CreateFile for application/json ContentType.
+type CreateFileJSONRequestBody = FileCreate
 
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
 type CreateMessageJSONRequestBody = MessageCreate
@@ -1566,6 +1712,9 @@ type ServerInterface interface {
 	// RunCommand Slash-Command ausführen
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// CreateFile Datei für eine Konversation anmelden
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
+	CreateFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// ListConversationMembers Mitglieder einer Konversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/members)
 	ListConversationMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationMembersParams)
@@ -1632,6 +1781,18 @@ type ServerInterface interface {
 	// OpenDirectConversation Direktnachricht öffnen
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteFile Hochgeladene Datei zurücknehmen
+	// (DELETE /api/v1/spaces/{spaceId}/files/{fileId})
+	DeleteFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId)
+	// GetFile Eine Datei
+	// (GET /api/v1/spaces/{spaceId}/files/{fileId})
+	GetFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId)
+	// PutFileCompletion Upload bestätigen
+	// (PUT /api/v1/spaces/{spaceId}/files/{fileId}/completion)
+	PutFileCompletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId)
+	// GetFileContent Inhalt einer Datei oder ihr Vorschaubild
+	// (GET /api/v1/spaces/{spaceId}/files/{fileId}/content)
+	GetFileContent(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId, params GetFileContentParams)
 	// ListInvitations Offene Einladungen eines Space
 	// (GET /api/v1/spaces/{spaceId}/invitations)
 	ListInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListInvitationsParams)
@@ -2382,6 +2543,41 @@ func (siw *ServerInterfaceWrapper) RunCommand(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RunCommand(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFile operation middleware
+func (siw *ServerInterfaceWrapper) CreateFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFile(w, r, spaceId, conversationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3411,6 +3607,162 @@ func (siw *ServerInterfaceWrapper) OpenDirectConversation(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteFile operation middleware
+func (siw *ServerInterfaceWrapper) DeleteFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "fileId" -------------
+	var fileId FileId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "fileId", r.PathValue("fileId"), &fileId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fileId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteFile(w, r, spaceId, fileId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFile operation middleware
+func (siw *ServerInterfaceWrapper) GetFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "fileId" -------------
+	var fileId FileId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "fileId", r.PathValue("fileId"), &fileId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fileId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFile(w, r, spaceId, fileId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutFileCompletion operation middleware
+func (siw *ServerInterfaceWrapper) PutFileCompletion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "fileId" -------------
+	var fileId FileId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "fileId", r.PathValue("fileId"), &fileId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fileId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutFileCompletion(w, r, spaceId, fileId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFileContent operation middleware
+func (siw *ServerInterfaceWrapper) GetFileContent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "fileId" -------------
+	var fileId FileId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "fileId", r.PathValue("fileId"), &fileId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fileId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetFileContentParams
+
+	// ------------- Optional query parameter "variant" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "variant", r.URL.Query(), &params.Variant, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "variant"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "variant", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFileContent(w, r, spaceId, fileId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListInvitations operation middleware
 func (siw *ServerInterfaceWrapper) ListInvitations(w http.ResponseWriter, r *http.Request) {
 
@@ -4010,6 +4362,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions", wrapper.ListReactions)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.DeleteReaction)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.PutReaction)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/files", wrapper.CreateFile)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.DeleteFile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.GetFile)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}/completion", wrapper.PutFileCompletion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}/content", wrapper.GetFileContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/commands", wrapper.RunCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/threads", wrapper.ListThreads)
@@ -5018,6 +5375,61 @@ type RunCommanddefaultJSONResponse struct {
 }
 
 func (response RunCommanddefaultJSONResponse) VisitRunCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFileRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Body           *CreateFileJSONRequestBody
+}
+
+type CreateFileResponseObject interface {
+	VisitCreateFileResponse(w http.ResponseWriter) error
+}
+
+type CreateFile201ResponseHeaders struct {
+	Location string
+}
+
+type CreateFile201JSONResponse struct {
+	Body    FileUpload
+	Headers CreateFile201ResponseHeaders
+}
+
+func (response CreateFile201JSONResponse) VisitCreateFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFiledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateFiledefaultJSONResponse) VisitCreateFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6050,6 +6462,175 @@ func (response OpenDirectConversationdefaultJSONResponse) VisitOpenDirectConvers
 	return err
 }
 
+type DeleteFileRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	FileId  FileId  `json:"fileId"`
+}
+
+type DeleteFileResponseObject interface {
+	VisitDeleteFileResponse(w http.ResponseWriter) error
+}
+
+type DeleteFile204Response struct {
+}
+
+func (response DeleteFile204Response) VisitDeleteFileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteFiledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteFiledefaultJSONResponse) VisitDeleteFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFileRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	FileId  FileId  `json:"fileId"`
+}
+
+type GetFileResponseObject interface {
+	VisitGetFileResponse(w http.ResponseWriter) error
+}
+
+type GetFile200JSONResponse File
+
+func (response GetFile200JSONResponse) VisitGetFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFiledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetFiledefaultJSONResponse) VisitGetFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutFileCompletionRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	FileId  FileId  `json:"fileId"`
+}
+
+type PutFileCompletionResponseObject interface {
+	VisitPutFileCompletionResponse(w http.ResponseWriter) error
+}
+
+type PutFileCompletion200JSONResponse File
+
+func (response PutFileCompletion200JSONResponse) VisitPutFileCompletionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutFileCompletiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutFileCompletiondefaultJSONResponse) VisitPutFileCompletionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFileContentRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	FileId  FileId  `json:"fileId"`
+	Params  GetFileContentParams
+}
+
+type GetFileContentResponseObject interface {
+	VisitGetFileContentResponse(w http.ResponseWriter) error
+}
+
+type GetFileContent303ResponseHeaders struct {
+	CacheControl string
+	Location     string
+}
+
+type GetFileContent303Response struct {
+	Headers GetFileContent303ResponseHeaders
+}
+
+func (response GetFileContent303Response) VisitGetFileContentResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(303)
+	return nil
+}
+
+type GetFileContentdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetFileContentdefaultJSONResponse) VisitGetFileContentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListInvitationsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListInvitationsParams
@@ -6556,6 +7137,9 @@ type StrictServerInterface interface {
 	// RunCommand Slash-Command ausführen
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(ctx context.Context, request RunCommandRequestObject) (RunCommandResponseObject, error)
+	// CreateFile Datei für eine Konversation anmelden
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
+	CreateFile(ctx context.Context, request CreateFileRequestObject) (CreateFileResponseObject, error)
 	// ListConversationMembers Mitglieder einer Konversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/members)
 	ListConversationMembers(ctx context.Context, request ListConversationMembersRequestObject) (ListConversationMembersResponseObject, error)
@@ -6622,6 +7206,18 @@ type StrictServerInterface interface {
 	// OpenDirectConversation Direktnachricht öffnen
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(ctx context.Context, request OpenDirectConversationRequestObject) (OpenDirectConversationResponseObject, error)
+	// DeleteFile Hochgeladene Datei zurücknehmen
+	// (DELETE /api/v1/spaces/{spaceId}/files/{fileId})
+	DeleteFile(ctx context.Context, request DeleteFileRequestObject) (DeleteFileResponseObject, error)
+	// GetFile Eine Datei
+	// (GET /api/v1/spaces/{spaceId}/files/{fileId})
+	GetFile(ctx context.Context, request GetFileRequestObject) (GetFileResponseObject, error)
+	// PutFileCompletion Upload bestätigen
+	// (PUT /api/v1/spaces/{spaceId}/files/{fileId}/completion)
+	PutFileCompletion(ctx context.Context, request PutFileCompletionRequestObject) (PutFileCompletionResponseObject, error)
+	// GetFileContent Inhalt einer Datei oder ihr Vorschaubild
+	// (GET /api/v1/spaces/{spaceId}/files/{fileId}/content)
+	GetFileContent(ctx context.Context, request GetFileContentRequestObject) (GetFileContentResponseObject, error)
 	// ListInvitations Offene Einladungen eines Space
 	// (GET /api/v1/spaces/{spaceId}/invitations)
 	ListInvitations(ctx context.Context, request ListInvitationsRequestObject) (ListInvitationsResponseObject, error)
@@ -7287,6 +7883,40 @@ func (sh *strictHandler) RunCommand(w http.ResponseWriter, r *http.Request, spac
 	}
 }
 
+// CreateFile operation middleware
+func (sh *strictHandler) CreateFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request CreateFileRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	var body CreateFileJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateFile(ctx, request.(CreateFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateFileResponseObject); ok {
+		if err := validResponse.VisitCreateFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListConversationMembers operation middleware
 func (sh *strictHandler) ListConversationMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationMembersParams) {
 	var request ListConversationMembersRequestObject
@@ -7939,6 +8569,115 @@ func (sh *strictHandler) OpenDirectConversation(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(OpenDirectConversationResponseObject); ok {
 		if err := validResponse.VisitOpenDirectConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteFile operation middleware
+func (sh *strictHandler) DeleteFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId) {
+	var request DeleteFileRequestObject
+
+	request.SpaceId = spaceId
+	request.FileId = fileId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteFile(ctx, request.(DeleteFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteFileResponseObject); ok {
+		if err := validResponse.VisitDeleteFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetFile operation middleware
+func (sh *strictHandler) GetFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId) {
+	var request GetFileRequestObject
+
+	request.SpaceId = spaceId
+	request.FileId = fileId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetFile(ctx, request.(GetFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFileResponseObject); ok {
+		if err := validResponse.VisitGetFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutFileCompletion operation middleware
+func (sh *strictHandler) PutFileCompletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId) {
+	var request PutFileCompletionRequestObject
+
+	request.SpaceId = spaceId
+	request.FileId = fileId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutFileCompletion(ctx, request.(PutFileCompletionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutFileCompletion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutFileCompletionResponseObject); ok {
+		if err := validResponse.VisitPutFileCompletionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetFileContent operation middleware
+func (sh *strictHandler) GetFileContent(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId, params GetFileContentParams) {
+	var request GetFileContentRequestObject
+
+	request.SpaceId = spaceId
+	request.FileId = fileId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetFileContent(ctx, request.(GetFileContentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFileContent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFileContentResponseObject); ok {
+		if err := validResponse.VisitGetFileContentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

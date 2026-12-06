@@ -60,6 +60,28 @@ type ConversationMember struct {
 	JoinedAt       time.Time
 }
 
+type File struct {
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	ConversationID  *uuid.UUID
+	UploaderID      uuid.UUID
+	Name            string
+	Size            int64
+	MediaType       string
+	ObjectKey       string
+	Status          string
+	Unscanned       bool
+	Width           *int32
+	Height          *int32
+	ThumbnailKey    *string
+	ThumbnailWidth  *int32
+	ThumbnailHeight *int32
+	MessageID       *uuid.UUID
+	Position        *int32
+	DeletedAt       *time.Time
+	CreatedAt       time.Time
+}
+
 type Invitation struct {
 	SpaceID       uuid.UUID
 	ID            uuid.UUID
@@ -169,6 +191,7 @@ type Space struct {
 	UpdatedAt                time.Time
 	DeletedAt                *time.Time
 	PurgeAt                  *time.Time
+	FileQuota                int64
 }
 
 type ThreadSubscription struct {

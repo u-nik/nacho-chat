@@ -52,6 +52,24 @@ nats://{{ .Values.nats.fullnameOverride }}:4222
 {{- end -}}
 {{- end }}
 
+{{/* So erreichen api und worker den Objektspeicher. */}}
+{{- define "nacho.objectStoreEndpoint" -}}
+{{- if .Values.objectStore.enabled -}}
+http://nacho-object-store:9000
+{{- else -}}
+{{ required "objectStore.external.endpoint fehlt (objectStore.enabled=false)" .Values.objectStore.external.endpoint }}
+{{- end -}}
+{{- end }}
+
+{{/* So erreichen Browser den Objektspeicher: Adresse ohne Pfad, der Bucket steht im Pfad jeder Datei. */}}
+{{- define "nacho.objectStorePublicURL" -}}
+{{- if .Values.objectStore.enabled -}}
+{{ include "nacho.origin" (dict "root" . "host" .Values.hosts.files) }}
+{{- else -}}
+{{ .Values.objectStore.external.publicURL | default (include "nacho.objectStoreEndpoint" .) }}
+{{- end -}}
+{{- end }}
+
 {{/* Auf so vielen Knoten von NATS liegt, wer online ist: auf allen des Clusters. */}}
 {{- define "nacho.natsReplicas" -}}
 {{- $replicas := 1 -}}

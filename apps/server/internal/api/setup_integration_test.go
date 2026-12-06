@@ -33,6 +33,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -54,6 +55,8 @@ type app struct {
 	owner    *pgx.Conn
 	// bus is the connection to NATS the events of the API go out on.
 	bus *nats.Conn
+	// store is the bucket files go into, in a real object store.
+	store *storage.Store
 }
 
 func newApp(t *testing.T) *app {
@@ -85,7 +88,8 @@ func newApp(t *testing.T) *app {
 	bus := testenv.NATS(t)
 	sessions := auth.NewManager(database.Pool, idp, box, bus, jobs)
 	tenants := tenant.New(database.Pool, events.NewPublisher(bus, prometheus.NewRegistry()))
-	chatService := chat.NewService(tenants, jobs, public)
+	store := testenv.ObjectStore(t, server.URL)
+	chatService := chat.NewService(tenants, jobs, public, store)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)
 	signIn := auth.NewHandlers(sessions, idp, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
@@ -102,7 +106,7 @@ func newApp(t *testing.T) *app {
 	internal.Handle("POST "+auth.BackchannelLogoutPath, httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic))
 	return &app{
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
-		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus,
+		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus, store: store,
 	}
 }
 
@@ -111,6 +115,7 @@ func (a *app) startWorker(t *testing.T) {
 	t.Helper()
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
 		IdentityProvider: a.idp, Box: a.box, Public: a.public, Mail: a.outbox,
+		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: a.store,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

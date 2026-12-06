@@ -107,6 +107,9 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"mentionsPerMessage":        chat.MaxMentionsPerMessage,
 		"reactionsPerMessage":       chat.MaxReactionsPerMessage,
 		"presenceWatchMembers":      realtime.MaxWatchedMembers,
+		"fileSize":                  chat.MaxFileSize,
+		"fileNameLength":            chat.MaxFileNameLength,
+		"attachmentsPerMessage":     chat.MaxAttachmentsPerMessage,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

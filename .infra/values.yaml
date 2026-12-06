@@ -6,6 +6,8 @@
 hosts:
   app: app.nacho.example
   auth: auth.nacho.example
+  # Unter diesem Namen erreichen Browser den Objektspeicher des Charts (objectStore.enabled).
+  files: files.nacho.example
 # Nur setzen, wenn der Ingress nicht auf 443 erreichbar ist (lokal). Der Wert geht in jede öffentliche URL.
 publicPort: ""
 
@@ -82,6 +84,7 @@ ingress:
   tlsSecrets:
     app: ""
     auth: ""
+    files: ""
 
 # PostgreSQL über CloudNativePG mit den Datenbanken nacho und keycloak. Abgeschaltet erwartet der Chart
 # einen fremden Server unter `external`, auf dem Rollen und Datenbanken bereits bestehen. Der Login der
@@ -155,15 +158,30 @@ smtp:
   # Mit Anmeldung lesen keycloak-config-cli und worker Benutzer und Passwort aus dem Secret secrets.smtp.
   auth: true
 
-# Objektspeicher für Dateien (RustFS, S3-Schnittstelle). Die Anwendung nutzt ihn ab M4.
+# Objektspeicher für Dateien (S3-Schnittstelle, docs/spezifikation.md 5.10). Eingeschaltet bringt der Chart
+# RustFS mit, unter hosts.files für Browser erreichbar; api legt den Bucket an und trägt ein, von welchen
+# Origins Browser hochladen dürfen. Der Ingress-Controller muss dafür Anfragen bis 100 MB durchlassen und
+# ihnen Zeit geben: Traefik bricht das Lesen einer Anfrage in der Vorgabe nach 60 s ab (readTimeout des
+# Entrypoints), zu knapp für eine große Datei über eine langsame Leitung.
+# Abgeschaltet erwartet der Chart einen S3-Dienst unter `external`, der Buckets über den Pfad adressiert
+# (https://host/bucket/datei). Dort legt der Betrieb den Bucket an und erlaubt in dessen CORS-Regeln der
+# Origin der Anwendung `PUT` mit dem Header `content-type`.
 objectStore:
   enabled: true
+  bucket: nacho
+  # Gehört zur Signatur jeder Adresse. RustFS nimmt jeden Wert; ein fremder Dienst verlangt seinen.
+  region: us-east-1
   storage:
     size: 20Gi
     storageClass: ""
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
+  external:
+    # So erreichen api und worker den Dienst, etwa https://s3.example.com.
+    endpoint: ""
+    # So erreichen ihn Browser (nur https). Leer: wie endpoint.
+    publicURL: ""
 
 # NATS (Subchart). Drei Knoten ohne Volumes; alles darauf ist flüchtig.
 nats:
