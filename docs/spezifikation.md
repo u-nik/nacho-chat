@@ -655,13 +655,13 @@ Gemessen am 6. Dezember 2026, lokal: ein Knoten kind unter Docker Desktop, Last 
 | Aufgegebene Jobs | die Warteschlange hat in den letzten 24 Stunden einen Job nach dem letzten Versuch aufgegeben (5.9) | warning |
 | Virenscan | eine Viertelstunde lang endet jeder Scan ohne Ergebnis (5.10) | warning |
 | Sicherung gescheitert | der letzte Lauf des Abgleichs der Dateien, der Kopie nach außen oder der Probe ist gescheitert, bis zum nächsten gelungenen; nach der letzten gelungenen Vollsicherung der Datenbank ist eine gescheitert (7.4) | warning |
-| Sicherung überfällig | Datenbank oder Dateien seit mehr als 26 Stunden, die Kopie nach außen seit mehr als drei Stunden nicht gesichert (7.4) | critical |
-| Probe überfällig | seit mehr als acht Tagen keine gelungene Probe der Wiederherstellung (7.4) | warning |
+| Sicherung überfällig | die Datenbank seit mehr als 26 Stunden nicht gesichert; die Dateien oder die Kopie nach außen länger nicht, als ihr Zeitplan und zwei Stunden zulassen, mit der Vorgabe 26 und drei Stunden (7.4) | critical |
+| Probe überfällig | keine gelungene Probe der Wiederherstellung, solange ihr Zeitplan und ein Tag zulassen, mit der Vorgabe acht Tage (7.4) | warning |
 | WAL | eine Instanz von PostgreSQL scheitert eine Viertelstunde lang am Archivieren (7.4) | critical |
 | Anmeldungen | mehr als 30 gescheiterte je Minute, eine Viertelstunde lang (5.3) | warning |
 
 - Jede Regel hat Fälle in `.infra/files/prometheus-rules.test.yaml`, auch die, in denen sie schweigen muss. `task chart:rules` prüft die Regeln mit `promtool`, spielt die Fälle durch und prüft die Ausdrücke des Dashboards; es ist Teil von `task check` und braucht Docker.
-- Die Fristen für die Sicherung passen zu den Zeitplänen der Vorgabe (7.4). Wer sie seltener stellt, passt die Regeln an.
+- Die Fristen der CronJobs folgen ihrem Zeitplan: kube-state-metrics nennt den letzten und den nächsten geplanten Lauf, ihr Abstand ist das Intervall (Vorschlag, M5). Ein ScheduledBackup nennt seinen Zeitplan nicht; deshalb nimmt der Chart für die Vollsicherung der Datenbank nur Zeitpläne an, die mindestens täglich laufen.
 - Keycloak zählt Ereignisse als `keycloak_user_events_total` je Realm, Art und Fehler, ohne Person; daran hängt der Alarm für Anmeldungen (5.3).
 - Das Dashboard zeigt je Namespace Pods, Anfragen, Fehler und Dauer der API, Verbindungen und Störungen von `realtime` samt abgewiesenen Verbindungen, Rückstand, aufgegebene Jobs und Virenscan, Anmeldungen und gebremste Aktionen und das Alter der Sicherungen.
 

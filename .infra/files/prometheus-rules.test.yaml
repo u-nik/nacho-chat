@@ -402,11 +402,19 @@ tests:
   - name: Überfällige Sicherung
     interval: 1m
     input_series:
-      # Die Dateien zuletzt um 1 Uhr gesichert; nach außen geht jede Minute eine Kopie.
+      # Die Dateien täglich, zuletzt um 1 Uhr gesichert; nach außen stündlich, und jede Minute gelingt eine Kopie.
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-backup-files"}
         values: 3600x1700
+      - series: kube_cronjob_status_last_schedule_time{namespace="nacho", cronjob="nacho-backup-files"}
+        values: 3600x1700
+      - series: kube_cronjob_next_schedule_time{namespace="nacho", cronjob="nacho-backup-files"}
+        values: 90000x1700
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-backup-offsite"}
         values: 0+60x1700
+      - series: kube_cronjob_status_last_schedule_time{namespace="nacho", cronjob="nacho-backup-offsite"}
+        values: 0+60x1700
+      - series: kube_cronjob_next_schedule_time{namespace="nacho", cronjob="nacho-backup-offsite"}
+        values: 3600+60x1700
       # Die Datenbank zuletzt um 1 Uhr gesichert; die Wegwerf-Kopie der Probe zählt nicht.
       - series: barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="nacho", pod="nacho-postgres-1"}
         values: 3600x1700
@@ -436,11 +444,38 @@ tests:
                 Die jüngste Vollsicherung von nacho-postgres ist älter als 26 Stunden; der Status des
                 ScheduledBackup nacho-postgres und seiner Backups sagt, warum (7.4).
 
+  # Eine Umgebung stellt die Kopie nach außen auf alle sechs Stunden: Die Frist wächst mit, auf acht Stunden.
+  - name: Seltener Zeitplan
+    interval: 1m
+    input_series:
+      - series: kube_cronjob_status_last_successful_time{namespace="sparsam", cronjob="nacho-backup-offsite"}
+        values: 0x600
+      - series: kube_cronjob_status_last_schedule_time{namespace="sparsam", cronjob="nacho-backup-offsite"}
+        values: 0x600
+      - series: kube_cronjob_next_schedule_time{namespace="sparsam", cronjob="nacho-backup-offsite"}
+        values: 21600x600
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: NachoBackupOverdue
+      - eval_time: 9h
+        alertname: NachoBackupOverdue
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: sparsam, cronjob: nacho-backup-offsite }
+            exp_annotations:
+              summary: nacho-backup-offsite ist überfällig
+              description: >-
+                nacho-backup-offsite ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
+                dazukam, ist nicht gesichert (7.4).
+
   - name: Überfällige Probe
     interval: 1h
     input_series:
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-restore-check"}
         values: 3600x200
+      - series: kube_cronjob_status_last_schedule_time{namespace="nacho", cronjob="nacho-restore-check"}
+        values: 3600x200
+      - series: kube_cronjob_next_schedule_time{namespace="nacho", cronjob="nacho-restore-check"}
+        values: 608400x200
     alert_rule_test:
       - eval_time: 193h
         alertname: NachoRestoreCheckOverdue
@@ -449,10 +484,10 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, cronjob: nacho-restore-check }
             exp_annotations:
-              summary: Die Wiederherstellung ist seit über einer Woche nicht geprobt
+              summary: Die Probe der Wiederherstellung ist überfällig
               description: >-
-                nacho-restore-check ist seit mehr als acht Tagen nicht gelungen. Ob sich die Sicherung
-                wiederherstellen lässt, ist so lange nicht geprüft (7.4).
+                nacho-restore-check ist länger nicht gelungen, als sein Zeitplan und ein Tag zulassen. Ob sich die
+                Sicherung wiederherstellen lässt, ist so lange nicht geprüft (7.4).
 
   - name: Datenbank
     interval: 1m

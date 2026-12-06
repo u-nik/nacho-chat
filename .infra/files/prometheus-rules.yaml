@@ -251,10 +251,17 @@ groups:
             {{ $labels.cronjob }} ist nach allen Versuchen gescheitert; das Log des Jobs sagt, woran. Der Alarm
             endet mit dem nächsten gelungenen Lauf (7.4).
       - alert: NachoBackupOverdue
-        # Die Fristen passen zu den Zeitplänen in values.yaml (backup.filesSchedule, backup.offsite.schedule).
+        # Die Frist folgt dem Zeitplan des CronJob, wie ihn die Values der Umgebung setzen (backup.filesSchedule,
+        # backup.offsite.schedule): der Abstand zwischen dem letzten und dem nächsten geplanten Lauf und zwei
+        # Stunden dazu, bei täglich also 26 Stunden, bei stündlich drei. Das setzt gleiche Abstände voraus. Einem
+        # angehaltenen CronJob (suspend) nennt kube-state-metrics keinen nächsten Lauf; dann schweigt der Alarm.
         expr: |
-          time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-backup-files"}) > 26 * 3600
-          or time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-backup-offsite"}) > 3 * 3600
+          time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"})
+            > on (namespace, cronjob)
+          max by (namespace, cronjob) (
+            kube_cronjob_next_schedule_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"}
+              - kube_cronjob_status_last_schedule_time{cronjob=~"nacho-backup-files|nacho-backup-offsite"}
+          ) + 2 * 3600
         labels:
           severity: critical
         annotations:
@@ -263,15 +270,21 @@ groups:
             {{ $labels.cronjob }} ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
             dazukam, ist nicht gesichert (7.4).
       - alert: NachoRestoreCheckOverdue
+        # Wie NachoBackupOverdue, mit einem Tag dazu: bei wöchentlich acht Tage (backup.restoreCheck.schedule).
         expr: |
-          time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-restore-check"}) > 8 * 86400
+          time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-restore-check"})
+            > on (namespace, cronjob)
+          max by (namespace, cronjob) (
+            kube_cronjob_next_schedule_time{cronjob="nacho-restore-check"}
+              - kube_cronjob_status_last_schedule_time{cronjob="nacho-restore-check"}
+          ) + 86400
         labels:
           severity: warning
         annotations:
-          summary: "Die Wiederherstellung ist seit über einer Woche nicht geprobt"
+          summary: "Die Probe der Wiederherstellung ist überfällig"
           description: >-
-            nacho-restore-check ist seit mehr als acht Tagen nicht gelungen. Ob sich die Sicherung
-            wiederherstellen lässt, ist so lange nicht geprüft (7.4).
+            nacho-restore-check ist länger nicht gelungen, als sein Zeitplan und ein Tag zulassen. Ob sich die
+            Sicherung wiederherstellen lässt, ist so lange nicht geprüft (7.4).
       - alert: NachoDatabaseBackupOverdue
         expr: |
           time() - max by (namespace) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{pod=~"nacho-postgres-.*"}) > 26 * 3600
