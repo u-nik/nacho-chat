@@ -254,3 +254,9 @@ where p.account_id = @account_id
   and s.expires_at > now()
 order by p.session_id
 limit @max_rows;
+
+-- name: DeleteNotificationsOfMember :exec
+-- Wer den Space verlässt, sieht seine Benachrichtigungen dort nicht mehr; sie gehen mit.
+delete from notifications
+where space_id = @space_id
+  and member_id = @member_id;

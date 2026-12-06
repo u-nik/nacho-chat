@@ -12,24 +12,27 @@ var validKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
 func setAPIEnv(t *testing.T, overrides map[string]string) {
 	t.Helper()
 	env := map[string]string{
-		"NACHO_DB_HOST":            "db",
-		"NACHO_DB_NAME":            "nacho",
-		"NACHO_DB_USER":            "nacho_app",
-		"NACHO_DB_PASSWORD":        "database-password",
-		"NACHO_PUBLIC_URL":         "https://app.nacho.example",
-		"NACHO_NATS_URL":           "nats://nats:4222",
-		"NACHO_OIDC_ISSUER_URL":    "https://auth.nacho.example/realms/nacho",
-		"NACHO_OIDC_CLIENT_ID":     "nacho-web",
-		"NACHO_OIDC_CLIENT_SECRET": "client-secret-value",
-		"NACHO_SECRET_KEYS":        validKey,
-		"NACHO_WEB_DIR":            "/app/web",
-		"NACHO_SMTP_HOST":          "smtp.nacho.example",
-		"NACHO_MAIL_FROM":          "no-reply@nacho.example",
-		"NACHO_S3_ENDPOINT":        "http://nacho-object-store:9000",
-		"NACHO_S3_PUBLIC_URL":      "https://files.nacho.example",
-		"NACHO_S3_BUCKET":          "nacho-files",
-		"NACHO_S3_ACCESS_KEY":      "object-store-key",
-		"NACHO_S3_SECRET_KEY":      "object-store-secret",
+		"NACHO_DB_HOST":                      "db",
+		"NACHO_DB_NAME":                      "nacho",
+		"NACHO_DB_USER":                      "nacho_app",
+		"NACHO_DB_PASSWORD":                  "database-password",
+		"NACHO_PUBLIC_URL":                   "https://app.nacho.example",
+		"NACHO_NATS_URL":                     "nats://nats:4222",
+		"NACHO_OIDC_ISSUER_URL":              "https://auth.nacho.example/realms/nacho",
+		"NACHO_OIDC_CLIENT_ID":               "nacho-web",
+		"NACHO_OIDC_CLIENT_SECRET":           "client-secret-value",
+		"NACHO_SECRET_KEYS":                  validKey,
+		"NACHO_WEB_DIR":                      "/app/web",
+		"NACHO_SMTP_HOST":                    "smtp.nacho.example",
+		"NACHO_MAIL_FROM":                    "no-reply@nacho.example",
+		"NACHO_S3_ENDPOINT":                  "http://nacho-object-store:9000",
+		"NACHO_S3_PUBLIC_URL":                "https://files.nacho.example",
+		"NACHO_S3_BUCKET":                    "nacho-files",
+		"NACHO_S3_ACCESS_KEY":                "object-store-key",
+		"NACHO_S3_SECRET_KEY":                "object-store-secret",
+		"NACHO_KEYCLOAK_ADMIN_URL":           "http://nacho-keycloak:8080",
+		"NACHO_KEYCLOAK_ADMIN_CLIENT_ID":     "nacho-worker",
+		"NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET": "worker-secret-value",
 		// Defaults apply when these are unset; an empty value counts as unset.
 		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
@@ -217,15 +220,46 @@ func TestLoadWorker(t *testing.T) {
 	if cfg.NATSURL != "nats://nats:4222" || cfg.ObjectStore.Bucket != "nacho-files" || cfg.ObjectStore.Endpoint == nil {
 		t.Errorf("worker configuration lacks NATS or the object store")
 	}
+	if d := cfg.Directory; d.URL == nil || d.URL.String() != "http://nacho-keycloak:8080" || d.Realm != "nacho" ||
+		d.ClientID != "nacho-worker" || d.ClientSecret != "worker-secret-value" {
+		t.Errorf("Directory = %v, %q, %q, secret set %v", d.URL, d.Realm, d.ClientID, d.ClientSecret != "")
+	}
 
 	setAPIEnv(t, map[string]string{
 		"NACHO_OIDC_CLIENT_SECRET": "", "NACHO_SECRET_KEYS": "", "NACHO_SMTP_HOST": "", "NACHO_MAIL_FROM": "",
-		"NACHO_NATS_URL": "", "NACHO_S3_ENDPOINT": "",
+		"NACHO_NATS_URL": "", "NACHO_S3_ENDPOINT": "", "NACHO_KEYCLOAK_ADMIN_URL": "", "NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET": "",
 	})
 	_, err = LoadWorker()
-	for _, name := range []string{"NACHO_OIDC_CLIENT_SECRET", "NACHO_SECRET_KEYS", "NACHO_SMTP_HOST", "NACHO_MAIL_FROM", "NACHO_NATS_URL", "NACHO_S3_ENDPOINT"} {
+	for _, name := range []string{
+		"NACHO_OIDC_CLIENT_SECRET", "NACHO_SECRET_KEYS", "NACHO_SMTP_HOST", "NACHO_MAIL_FROM", "NACHO_NATS_URL", "NACHO_S3_ENDPOINT",
+		"NACHO_KEYCLOAK_ADMIN_URL", "NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET",
+	} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("err = %v, want the missing %s named", err, name)
+		}
+	}
+}
+
+// The realm of the admin API is the one of the issuer; an issuer of another kind does not do.
+func TestDirectoryRealm(t *testing.T) {
+	for issuer, realm := range map[string]string{
+		"https://auth.nacho.example/realms/nacho":      "nacho",
+		"https://auth.nacho.example/realms/nacho/":     "nacho",
+		"https://auth.nacho.example/auth/realms/other": "other",
+		"https://auth.nacho.example/realms/":           "",
+		"https://auth.nacho.example/oidc":              "",
+		"https://auth.nacho.example/rooms/nacho":       "",
+	} {
+		setAPIEnv(t, map[string]string{"NACHO_OIDC_ISSUER_URL": issuer})
+		cfg, err := LoadWorker()
+		if realm == "" {
+			if err == nil || !strings.Contains(err.Error(), "NACHO_OIDC_ISSUER_URL") {
+				t.Errorf("%s: err = %v, want the issuer refused", issuer, err)
+			}
+			continue
+		}
+		if err != nil || cfg.Directory.Realm != realm {
+			t.Errorf("%s: realm %q, %v; want %q", issuer, cfg.Directory.Realm, err, realm)
 		}
 	}
 }

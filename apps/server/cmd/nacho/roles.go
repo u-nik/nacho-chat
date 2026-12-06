@@ -283,6 +283,7 @@ func runWorker(ctx context.Context) error {
 	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
+		Directory:        auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret),
 		Box:              box,
 		Public:           public,
 		Events:           events.NewPublisher(nats, registry),

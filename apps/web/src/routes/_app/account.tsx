@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { AccountDeletion } from "@/components/account/account-deletion";
 import { AccountSecurity } from "@/components/account/account-security";
 import { ProfileForm } from "@/components/account/profile-form";
 import { ProfilePicture } from "@/components/account/profile-picture";
@@ -27,6 +28,7 @@ function Profile() {
       <Section title={messages.profile.security.title} description={messages.profile.security.text}>
         <AccountSecurity />
       </Section>
+      <AccountDeletion />
     </ContentPage>
   );
 }

@@ -236,6 +236,9 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
 	return nil
 }
 
+// ErrAccountDeleted means the account of a sign-in is being deleted (docs/spezifikation.md 3.1).
+var ErrAccountDeleted = errors.New("auth: the account is being deleted")
+
 // Start creates the account on first sign-in, opens a session and returns the token for the cookie.
 func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
 	accountID, err := uuid.NewV7()
@@ -254,13 +257,17 @@ func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	queries := m.queries.WithTx(tx)
-	// UpsertAccount returns the id of the account that existed already, if one did.
+	// UpsertAccount returns the id of the account that existed already, if one did, and none for an
+	// account that is being deleted.
 	accountID, err = queries.UpsertAccount(ctx, dbgen.UpsertAccountParams{
 		ID:         accountID,
 		KeycloakID: tokens.Subject,
 		Email:      tokens.Email,
 		Name:       claimedName(tokens.Name),
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrAccountDeleted
+	}
 	if err != nil {
 		return "", fmt.Errorf("store account: %w", err)
 	}

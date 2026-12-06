@@ -252,6 +252,23 @@ func (q *Queries) DeleteReactionsOfMessage(ctx context.Context, arg DeleteReacti
 	return err
 }
 
+const deleteThreadSubscriptionsOfMember = `-- name: DeleteThreadSubscriptionsOfMember :exec
+delete from thread_subscriptions
+where space_id = $1
+  and member_id = $2
+`
+
+type DeleteThreadSubscriptionsOfMemberParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+// Wer den Space verlässt, folgt keinem Thread mehr darin.
+func (q *Queries) DeleteThreadSubscriptionsOfMember(ctx context.Context, arg DeleteThreadSubscriptionsOfMemberParams) error {
+	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsOfMember, arg.SpaceID, arg.MemberID)
+	return err
+}
+
 const followThread = `-- name: FollowThread :execrows
 insert into thread_subscriptions (space_id, root_id, member_id, conversation_id, last_read_seq)
 values ($1, $2, $3, $4, $5)

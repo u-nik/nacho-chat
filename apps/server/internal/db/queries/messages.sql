@@ -279,3 +279,9 @@ where ts.space_id = @space_id
   and (coalesce(r.last_reply_at, r.created_at), r.id) < (@before_at::timestamptz, @before_id::uuid)
 order by coalesce(r.last_reply_at, r.created_at) desc, r.id desc
 limit @max_rows;
+
+-- name: DeleteThreadSubscriptionsOfMember :exec
+-- Wer den Space verlässt, folgt keinem Thread mehr darin.
+delete from thread_subscriptions
+where space_id = @space_id
+  and member_id = @member_id;

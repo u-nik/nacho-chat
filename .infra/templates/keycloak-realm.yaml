@@ -261,8 +261,49 @@ data:
               id.token.claim: "true"
               access.token.claim: "false"
               userinfo.token.claim: "false"
+      # Die Rolle worker liest über die Admin-API die aktuelle Adresse einer Person und löscht Personen, deren
+      # Account gelöscht wird (docs/spezifikation.md 5.3). Nur Client Credentials, kein Browser, keine
+      # Passwörter; der Service-Account darf Nutzer sehen und verwalten und sonst nichts (users und
+      # clientScopeMappings unten).
+      - clientId: {{ .Values.keycloak.adminClientId }}
+        name: Nacho worker
+        enabled: true
+        publicClient: false
+        clientAuthenticatorType: client-secret
+        secret: $(env:NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET)
+        standardFlowEnabled: false
+        implicitFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: true
+        # Das Token trägt nur die Rollen aus clientScopeMappings.
+        fullScopeAllowed: false
+        # Seit Keycloak 26.8.2 nimmt die Admin-API nur Tokens mit der Scope kc-admin-api an; basic trägt
+        # sub, service_account die Kennung des Clients.
+        defaultClientScopes: [basic, service_account, kc-admin-api]
+        optionalClientScopes: []
+        redirectUris: []
+        webOrigins: []
       # Keycloak legt admin-cli in jedem Realm an, mit Anmeldung per Passwort am Token-Endpunkt. Hier braucht
       # ihn niemand, und der Token-Endpunkt hat keine Grenze je IP-Adresse (templates/ingress.yaml): Wer
       # Passwörter raten will, muss über die Anmeldeseite.
       - clientId: admin-cli
         directAccessGrantsEnabled: false
+
+    # Der Service-Account des Clients für worker: Nutzer sehen (die Adresse vor einer E-Mail) und verwalten
+    # (löschen). Keycloak kennt keine engere Rolle; Rollen der Verwaltung, die er selbst nicht hat, kann er
+    # niemandem geben. Die Rollen stehen am Service-Account und, weil fullScopeAllowed aus ist, ebenso als
+    # Scope am Client: Die Admin-API verlangt beides.
+    clientScopeMappings:
+      realm-management:
+        - client: {{ .Values.keycloak.adminClientId }}
+          roles: [view-users, manage-users]
+      # Keycloaks Vorgabe für die Kontoseiten; steht hier, damit keycloak-config-cli sie nicht als fremd entfernt.
+      account:
+        - client: account-console
+          roles: [manage-account, view-groups]
+    users:
+      - username: service-account-{{ .Values.keycloak.adminClientId }}
+        enabled: true
+        serviceAccountClientId: {{ .Values.keycloak.adminClientId }}
+        clientRoles:
+          realm-management: [view-users, manage-users]

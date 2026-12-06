@@ -70,6 +70,33 @@ func (q *Queries) DeleteSession(ctx context.Context, id uuid.UUID) ([]byte, erro
 	return refresh_token, err
 }
 
+const deleteSessionsOfAccount = `-- name: DeleteSessionsOfAccount :many
+delete from sessions
+where account_id = $1
+returning id
+`
+
+// Alle Sessions eines Accounts, dessen Löschung beginnt.
+func (q *Queries) DeleteSessionsOfAccount(ctx context.Context, accountID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfAccount, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteSessionsOfAccountByProviderID = `-- name: DeleteSessionsOfAccountByProviderID :many
 delete from sessions s
 using accounts a

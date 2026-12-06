@@ -65,9 +65,11 @@ func NewInserter(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 // Dependencies is what the jobs of the worker role work with.
 type Dependencies struct {
 	IdentityProvider auth.IdentityProvider
-	Box              *secret.Box
-	Public           *urls.Public
-	Mail             mail.Sender
+	// Directory is the admin API of Keycloak: accounts are deleted there.
+	Directory auth.Directory
+	Box       *secret.Box
+	Public    *urls.Public
+	Mail      mail.Sender
 	// Events sends what the jobs change to the browsers that show it: a file that is released, a preview
 	// that is ready.
 	Events tenant.Publisher
@@ -126,6 +128,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
+	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService)
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
 		return nil, err
@@ -143,6 +146,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Directory)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewPurgeWorker(tenants)); err != nil {

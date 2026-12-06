@@ -15,8 +15,10 @@ import (
 // transaction to somebody who acts, these do not. Each caller is listed here, so that a new one is a
 // decision somebody made and a reviewer saw, not a line that slipped in.
 var doors = map[string][]string{
-	// Into a space the account is about to join or has just created.
+	// Into a space the account is about to join or has just created; into the spaces it owns, to count
+	// their owners before it is deleted.
 	"Enter": {
+		"internal/spaces/account_deletion.go: lastOwnerOf",
 		"internal/spaces/invitations.go: AcceptAccountInvitation",
 		"internal/spaces/invitations.go: AcceptInvitation",
 		"internal/spaces/spaces.go: Create",
@@ -36,6 +38,7 @@ var doors = map[string][]string{
 		"internal/chat/purge.go: PurgeWorker.Work",
 		"internal/chat/search.go: SearchIndexWorker.Work",
 		"internal/chat/search.go: indexSpace",
+		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
 		"internal/spaces/purge.go: PurgeWorker.Work",
@@ -53,6 +56,7 @@ var doors = map[string][]string{
 		"internal/chat/file_jobs.go: queueWaitingScans",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
+		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",

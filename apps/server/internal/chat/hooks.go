@@ -97,8 +97,12 @@ func (s *Service) MemberLeaving(ctx context.Context, change Change, memberID uui
 // MemberLeft takes somebody who leaves the space or is removed from it out of its channels; MemberLeaving
 // has locked them. Direct conversations keep their participants: what was said between people stays
 // between them, and whoever comes back finds it. A private channel that is empty now is deleted
-// (RemoveConversationMember). Nobody is told channel by channel, as in MemberJoined.
+// (RemoveConversationMember). Nobody is told channel by channel, as in MemberJoined. Threads the member
+// followed and their notifications go (ForgetMember).
 func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.UUID) error {
+	if err := s.ForgetMember(ctx, change, memberID); err != nil {
+		return err
+	}
 	left, err := change.Queries.RemoveMemberFromChannels(ctx, dbgen.RemoveMemberFromChannelsParams{SpaceID: change.SpaceID, MemberID: memberID})
 	if err != nil {
 		return fmt.Errorf("remove member from channels: %w", err)
@@ -127,6 +131,21 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ForgetMember removes what only the member saw of the space: the threads they followed and their
+// notifications. Whoever leaves a single channel keeps both (ListThreadFollowers); whoever leaves the space
+// has nothing to come back to, and a new membership starts afresh.
+func (s *Service) ForgetMember(ctx context.Context, change Change, memberID uuid.UUID) error {
+	err := change.Queries.DeleteThreadSubscriptionsOfMember(ctx, dbgen.DeleteThreadSubscriptionsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
+	if err != nil {
+		return fmt.Errorf("forget threads of member: %w", err)
+	}
+	err = change.Queries.DeleteNotificationsOfMember(ctx, dbgen.DeleteNotificationsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
+	if err != nil {
+		return fmt.Errorf("forget notifications of member: %w", err)
 	}
 	return nil
 }

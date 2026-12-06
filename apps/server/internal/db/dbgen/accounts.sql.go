@@ -13,7 +13,7 @@ import (
 )
 
 const accountExistsWithEmail = `-- name: AccountExistsWithEmail :one
-select exists (select 1 from accounts where lower(email) = lower($1::text))
+select exists (select 1 from accounts where lower(email) = lower($1::text) and deleted_at is null)
 `
 
 func (q *Queries) AccountExistsWithEmail(ctx context.Context, email string) (bool, error) {
@@ -21,6 +21,17 @@ func (q *Queries) AccountExistsWithEmail(ctx context.Context, email string) (boo
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const deleteAccount = `-- name: DeleteAccount :one
+select nacho_delete_account($1)
+`
+
+func (q *Queries) DeleteAccount(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, deleteAccount, id)
+	var nacho_delete_account bool
+	err := row.Scan(&nacho_delete_account)
+	return nacho_delete_account, err
 }
 
 const getAccount = `-- name: GetAccount :one
@@ -60,10 +71,30 @@ func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, 
 	return i, err
 }
 
+const getAccountBeingDeleted = `-- name: GetAccountBeingDeleted :one
+select keycloak_id, deleted_at
+from accounts
+where id = $1
+`
+
+type GetAccountBeingDeletedRow struct {
+	KeycloakID string
+	DeletedAt  *time.Time
+}
+
+// Der Account, dessen Löschung begonnen hat; keine Zeile, wenn es ihn nicht mehr gibt.
+func (q *Queries) GetAccountBeingDeleted(ctx context.Context, id uuid.UUID) (GetAccountBeingDeletedRow, error) {
+	row := q.db.QueryRow(ctx, getAccountBeingDeleted, id)
+	var i GetAccountBeingDeletedRow
+	err := row.Scan(&i.KeycloakID, &i.DeletedAt)
+	return i, err
+}
+
 const getLocaleByEmail = `-- name: GetLocaleByEmail :one
 select locale
 from accounts
 where lower(email) = lower($1::text)
+  and deleted_at is null
 order by id
 limit 1
 `
@@ -101,6 +132,25 @@ func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) (LockAccountRow
 		&i.Locale,
 	)
 	return i, err
+}
+
+const markAccountDeleted = `-- name: MarkAccountDeleted :one
+update accounts
+set deleted_at = now(),
+    version    = version + 1,
+    updated_at = now()
+where id = $1
+  and deleted_at is null
+returning keycloak_id
+`
+
+// Beginnt die Löschung (Spezifikation 3.1): Ab jetzt meldet sich der Account nicht mehr an und zählt nirgends
+// mehr als Owner. Den Rest erledigt der Job account_delete.
+func (q *Queries) MarkAccountDeleted(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, markAccountDeleted, id)
+	var keycloak_id string
+	err := row.Scan(&keycloak_id)
+	return keycloak_id, err
 }
 
 const updateAccountEmail = `-- name: UpdateAccountEmail :exec
@@ -197,6 +247,7 @@ on conflict (keycloak_id) do update
                        or (accounts.name = '' and excluded.name <> '') then 1 else 0 end,
         updated_at = case when accounts.email is distinct from excluded.email
                               or (accounts.name = '' and excluded.name <> '') then now() else accounts.updated_at end
+    where accounts.deleted_at is null
 returning id
 `
 
@@ -208,7 +259,8 @@ type UpsertAccountParams struct {
 }
 
 // Der erste Login legt den Account an; jeder weitere gleicht die Adresse ab. Den Namen aus dem ID-Token
-// übernimmt nur ein Account, der noch keinen hat.
+// übernimmt nur ein Account, der noch keinen hat. Ein Account, dessen Löschung begonnen hat, liefert keine
+// Zeile: Er meldet sich nicht mehr an.
 func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertAccount,
 		arg.ID,

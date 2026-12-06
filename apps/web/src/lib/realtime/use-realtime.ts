@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type AnyRouter, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
-import { accountQueries } from "@/lib/queries/account";
+import { ACCOUNT_DELETION_MUTATION, accountQueries } from "@/lib/queries/account";
 import { reloadStart } from "@/lib/queries/bootstrap";
 import { forgetSession } from "@/lib/queries/session";
 import { tellBlocked } from "./blocked-file";
@@ -37,6 +37,11 @@ export function useRealtime(): void {
 
   useEffect(() => {
     const sessionEnded = () => {
+      // Endet die Session, weil die Person ihren Account löscht, führt die Antwort darauf zur Seite dazu, ob sie vor oder nach dem Ende eintrifft.
+      const deleting = queryClient.isMutating({ mutationKey: [...ACCOUNT_DELETION_MUTATION] }) > 0;
+      if (deleting || router.latestLocation.pathname === router.buildLocation({ to: "/account-deleted" }).pathname) {
+        return;
+      }
       forgetSession(queryClient);
       void navigate({ to: "/signed-out", ignoreBlocker: true });
     };

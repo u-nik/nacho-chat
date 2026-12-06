@@ -164,3 +164,61 @@ func Tokens(subject, email, refreshToken string) auth.Tokens {
 		RefreshExpiry: now.Add(30 * 24 * time.Hour),
 	}
 }
+
+// Directory stands in for the admin API of Keycloak: the users it knows by their ID, which were deleted,
+// and a switch for Keycloak not answering.
+type Directory struct {
+	mu      sync.Mutex
+	users   map[string]auth.DirectoryUser
+	deleted []string
+	fail    bool
+}
+
+func NewDirectory() *Directory {
+	return &Directory{users: map[string]auth.DirectoryUser{}}
+}
+
+func (d *Directory) User(_ context.Context, keycloakID string) (auth.DirectoryUser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.fail {
+		return auth.DirectoryUser{}, errUnreachable
+	}
+	user, ok := d.users[keycloakID]
+	if !ok {
+		return auth.DirectoryUser{}, auth.ErrUnknownUser
+	}
+	return user, nil
+}
+
+func (d *Directory) DeleteUser(_ context.Context, keycloakID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.fail {
+		return errUnreachable
+	}
+	delete(d.users, keycloakID)
+	d.deleted = append(d.deleted, keycloakID)
+	return nil
+}
+
+// SetUser puts a user in place or changes what Keycloak knows of them.
+func (d *Directory) SetUser(keycloakID string, user auth.DirectoryUser) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.users[keycloakID] = user
+}
+
+// SetFail makes every call fail the way an unreachable Keycloak does.
+func (d *Directory) SetFail(fail bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.fail = fail
+}
+
+// Deleted returns the IDs of the users deleted so far, in order.
+func (d *Directory) Deleted() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.deleted...)
+}

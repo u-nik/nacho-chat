@@ -88,6 +88,10 @@ export const de = {
     text: "Deine Sitzung ist in allen Tabs dieses Browsers beendet.",
     signIn: "Wieder anmelden",
   },
+  accountDeleted: {
+    title: "Dein Account wird gelöscht",
+    text: "Du bist auf allen Geräten abgemeldet. In wenigen Minuten sind deine Anmeldung, dein Profil und deine Mitgliedschaften entfernt. Was du geschrieben hast, bleibt in den Spaces stehen, als „Gelöschter Nutzer“.",
+  },
   loginFailed: {
     title: "Anmeldung nicht abgeschlossen",
     reasons: {
@@ -95,6 +99,7 @@ export const de = {
       denied: "Die Anmeldung wurde abgebrochen.",
       unverified: "Deine E-Mail-Adresse ist noch nicht bestätigt. Bitte öffne den Link in der E-Mail von Nacho.",
       unavailable: "Die Anmeldung ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten noch einmal.",
+      deleted: "Dieser Account wird gelöscht. Danach kannst du dich mit derselben E-Mail-Adresse neu registrieren.",
       incomplete:
         "Die Anmeldung wurde nicht abgeschlossen. Landest du nach dem Anmelden wieder hier, nimmt dein Browser das Cookie dieser Seite nicht an.",
     } satisfies Record<LoginFailedReason, string>,
@@ -1031,6 +1036,20 @@ export const de = {
       email: "E-Mail-Adresse",
       link: "Kontoseiten öffnen",
       newTab: "(öffnet in einem neuen Tab)",
+    },
+    deletion: {
+      title: "Account löschen",
+      text: "Entfernt deine Anmeldung, dein Profil und deine Mitgliedschaft in allen Spaces. Das lässt sich nicht rückgängig machen.",
+      button: "Account löschen …",
+      dialog: {
+        title: "Account löschen?",
+        text: "Du wirst sofort auf allen Geräten abgemeldet. Deine Nachrichten und Dateien bleiben in den Spaces stehen; statt deines Namens steht dort „Gelöschter Nutzer“.",
+        lastOwner:
+          "Du bist der einzige Owner dieser Spaces. Ernenne dort zuerst einen weiteren Owner oder lösche den Space, dann kannst du deinen Account löschen.",
+        confirmLabel: (email: string) => `Gib zur Bestätigung deine E-Mail-Adresse ein: ${email}`,
+        confirm: "Account löschen",
+        deleting: "Wird gelöscht …",
+      },
     },
   },
 };
