@@ -2,6 +2,7 @@ import { apiError, createSpace, expectShell, signUp } from "./support/app.ts";
 import {
   archiveChannel,
   createChannel,
+  expectConversation,
   history,
   mainChannel,
   messageAt,
@@ -85,9 +86,13 @@ test("was der Virenscan findet, geht nicht hinaus, und nur wer es hochgeladen ha
   page,
   newSession,
 }) => {
-  const { bensPage } = await spaceWithTwo(page, newSession);
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
   const virus = eicarFile("rechnung.com");
   const notes = textFile("Notizen.txt", "Besprechung am Montag\n");
+  // Ein zweiter Tab derselben Person: Die Datei hängt dort nicht am Eingabefeld, ihren Namen lädt er.
+  const otherTab = await page.context().newPage();
+  await otherTab.goto(page.url());
+  await expectConversation(otherTab, main.name);
 
   await attach(page, [virus, notes]);
   await page.getByTestId("composer-input").fill("Die Rechnung");
@@ -99,6 +104,7 @@ test("was der Virenscan findet, geht nicht hinaus, und nur wer es hochgeladen ha
   const notice = page.getByTestId("toast-file-blocked");
   await expect(notice).toContainText(virus.name);
   await expect(notice).toContainText("Schadsoftware");
+  await expect(otherTab.getByTestId("toast-file-blocked")).toContainText(virus.name);
   await expect(pending(page, notes.name)).toHaveAttribute("data-status", "ready");
   // Mit ihr geht nichts hinaus, ohne sie schon.
   await expect(page.getByTestId("composer-send")).toBeDisabled();

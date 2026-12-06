@@ -45,6 +45,17 @@ export function attachmentConversations(): AttachmentConversation[] {
   return conversationsWithAttachments(useAttachmentStore.getState().places);
 }
 
+// Die Datei an einem Eingabefeld dieses Tabs, die der Server unter dieser Kennung kennt.
+export function pendingAttachment(fileId: string): PendingAttachment | undefined {
+  for (const place of Object.values(useAttachmentStore.getState().places)) {
+    const found = place.items.find((item) => item.fileId === fileId);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
 // Markiert eine Datei am Eingabefeld als blockiert, wenn sie dort noch hängt.
 export function markBlocked(fileId: string): void {
   const { places } = useAttachmentStore.getState();

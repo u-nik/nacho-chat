@@ -68,7 +68,7 @@ export function useRealtime(): void {
           return;
         }
         if (event.type === "file.blocked") {
-          tellBlocked(queryClient, event);
+          void tellBlocked(queryClient, event);
           return;
         }
         if (event.type === "message.created") {

@@ -492,6 +492,8 @@ export const en: Messages = {
     scanning: "Being checked …",
     blocked: "Blocked",
     blockedNotice: (name) => `“${name}” was blocked`,
+    blockedNoticeUnnamed: "A file was blocked",
+    blockedNameMissing: (reason) => `Its name could not be loaded: ${reason}`,
     blockedReason: "The virus scan found malware in it. Nobody can download the file.",
     blockedPending: "Blocked: malware found",
     unscanned: "Not checked",
