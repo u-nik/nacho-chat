@@ -311,7 +311,11 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	if again.Space.DeletedAt == nil {
 		t.Error("the export of the deleted space does not say it is deleted")
 	}
-	for _, f := range byBody(t, again.Messages, "with a file").Files {
+	files := byBody(t, again.Messages, "with a file").Files
+	if len(files) != 2 {
+		t.Errorf("files in the export of the deleted space %+v, want plan.txt and draft.txt", files)
+	}
+	for _, f := range files {
 		if f.ContentPath != nil {
 			t.Errorf("%s in the export of a deleted space has the address %s, which nobody can fetch", f.Name, *f.ContentPath)
 		}
