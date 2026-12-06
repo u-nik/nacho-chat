@@ -432,7 +432,6 @@ func LoadWorker() (Worker, error) {
 	return cfg, r.err()
 }
 
-// address reads an optional host:port.
 // factor reads a whole number from 1 to 1000; without the variable it is 1.
 func (r *reader) factor(name string) int {
 	value := r.optional(name, "1")
@@ -444,6 +443,7 @@ func (r *reader) factor(name string) int {
 	return n
 }
 
+// address reads an optional host:port.
 func (r *reader) address(name string) string {
 	value := r.optional(name, "")
 	if value == "" {

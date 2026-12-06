@@ -117,3 +117,20 @@ readOnlyRootFilesystem: true
 capabilities:
   drop: [ALL]
 {{- end }}
+
+{{- /*
+Die Annotationen eines Ingress mit der Grenze je IP-Adresse: die aus ingress.annotations und die Middleware der
+Grenze. Nennt ingress.annotations schon Middlewares, kommt die Grenze dahinter: Eine Middleware davor, die etwa
+die Adresse des Absenders richtet, wirkt so auch für sie.
+*/}}
+{{- define "nacho.signInAnnotations" -}}
+{{- $annotations := deepCopy (.Values.ingress.annotations | default dict) }}
+{{- $key := "traefik.ingress.kubernetes.io/router.middlewares" }}
+{{- $middlewares := list }}
+{{- with get $annotations $key }}
+{{- $middlewares = append $middlewares . }}
+{{- end }}
+{{- $middlewares = append $middlewares (printf "%s-nacho-sign-in-limit@kubernetescrd" .Release.Namespace) }}
+{{- $_ := set $annotations $key (join "," $middlewares) }}
+{{- toYaml $annotations }}
+{{- end }}

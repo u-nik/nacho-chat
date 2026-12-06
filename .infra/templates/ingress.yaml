@@ -52,10 +52,7 @@ metadata:
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
   annotations:
-    {{- with .Values.ingress.annotations }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-nacho-sign-in-limit@kubernetescrd
+    {{- include "nacho.signInAnnotations" . | nindent 4 }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   tls:
@@ -96,14 +93,14 @@ metadata:
   name: nacho-auth
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
-  {{- if or .Values.ingress.annotations .Values.ingress.signInRateLimit.enabled }}
+  {{- if .Values.ingress.signInRateLimit.enabled }}
   annotations:
-    {{- with .Values.ingress.annotations }}
+    {{- include "nacho.signInAnnotations" . | nindent 4 }}
+  {{- else }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
     {{- toYaml . | nindent 4 }}
-    {{- end }}
-    {{- if .Values.ingress.signInRateLimit.enabled }}
-    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-nacho-sign-in-limit@kubernetescrd
-    {{- end }}
+  {{- end }}
   {{- end }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
@@ -131,8 +128,9 @@ spec:
           {{- end }}
 {{- if .Values.ingress.signInRateLimit.enabled }}
 ---
-# Was api selbst bei Keycloak abruft, ohne die Grenze je IP-Adresse: Alle Pods von api kommen von wenigen
-# Adressen, und jede Session erneuert ihr Token alle fünf Minuten. Raten lässt sich hier nichts: Der Code und
+# Was api und worker selbst bei Keycloak abrufen, ohne die Grenze je IP-Adresse: Alle ihre Pods kommen von
+# wenigen Adressen, jede Session erneuert ihr Token alle fünf Minuten, und worker meldet beendete Sessions
+# dort ab. Raten lässt sich hier nichts: Der Code und
 # das Token zum Erneuern gehen nur mit dem Secret des Clients, und Anmelden mit Passwort kann am Token-Endpunkt
 # kein Client des Realms (templates/keycloak-realm.yaml).
 apiVersion: networking.k8s.io/v1
@@ -157,7 +155,7 @@ spec:
       http:
         paths:
           {{- $realm := printf "/realms/%s" .Values.keycloak.realm }}
-          {{- range list "/.well-known/openid-configuration" "/protocol/openid-connect/token" "/protocol/openid-connect/certs" }}
+          {{- range list "/.well-known/openid-configuration" "/protocol/openid-connect/token" "/protocol/openid-connect/certs" "/protocol/openid-connect/logout" }}
           - path: {{ printf "%s%s" $realm . }}
             pathType: Exact
             backend:

@@ -329,6 +329,12 @@ clamav:
   freshclamResources:
     requests: { cpu: 10m, memory: 64Mi }
     limits: { memory: 2Gi }
+  # Das flüchtige Verzeichnis von clamd. Dort liegt jeder angenommene Datenstrom (bis 101 MiB), auch solange
+  # er auf einen Thread wartet, und was jeder der vier Threads aus einem Archiv entpackt (bis 400 MiB). Über
+  # den Service können alle Scans bei einer Instanz landen: Die Vorgabe fasst die der höchsten Zahl von
+  # worker-Pods (autoscaling.worker.maxReplicas, 6 Pods × 4 Scans × 101 MiB) und 4 × 400 MiB, mit Reserve.
+  # Läuft es über, beendet Kubernetes den Pod, und worker versucht die Scans darin erneut.
+  tmpSize: 5Gi
   # Nur bei clamav.enabled=false: ein clamd außerhalb des Charts, etwa clamd.example:3310, mit denselben
   # Einstellungen (files/clamd.conf). Leer gibt worker jede Datei frei und zeigt sie als „nicht geprüft“.
   external:

@@ -163,29 +163,6 @@ func (q *Queries) CountAttachments(ctx context.Context, arg CountAttachmentsPara
 	return count, err
 }
 
-const countUploadsSince = `-- name: CountUploadsSince :one
-select count(*)
-from files
-where space_id = $1
-  and uploader_id = $2
-  and created_at > $3
-`
-
-type CountUploadsSinceParams struct {
-	SpaceID    uuid.UUID
-	UploaderID uuid.UUID
-	Since      time.Time
-}
-
-// Wie viele Dateien das Mitglied seit since angemeldet hat, auch zurückgenommene und blockierte: Sonst ginge
-// die Grenze je Stunde mit jedem Zurücknehmen wieder auf.
-func (q *Queries) CountUploadsSince(ctx context.Context, arg CountUploadsSinceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countUploadsSince, arg.SpaceID, arg.UploaderID, arg.Since)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createFile = `-- name: CreateFile :one
 insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key)
 values ($1, $2, $3, $4, $5, $6, $7)
@@ -548,6 +525,38 @@ type MarkFilesOfMessageDeletedParams struct {
 func (q *Queries) MarkFilesOfMessageDeleted(ctx context.Context, arg MarkFilesOfMessageDeletedParams) error {
 	_, err := q.db.Exec(ctx, markFilesOfMessageDeleted, arg.SpaceID, arg.MessageID)
 	return err
+}
+
+const nthNewestUploadSince = `-- name: NthNewestUploadSince :one
+select created_at
+from files
+where space_id = $1
+  and uploader_id = $2
+  and created_at > $3
+order by created_at desc
+offset $4 limit 1
+`
+
+type NthNewestUploadSinceParams struct {
+	SpaceID    uuid.UUID
+	UploaderID uuid.UUID
+	Since      time.Time
+	Skip       int32
+}
+
+// Wann das Mitglied seine n-neueste Datei seit since angemeldet hat (skip = n - 1), auch zurückgenommene und
+// blockierte: Sonst ginge die Grenze je Stunde mit jedem Zurücknehmen wieder auf. Hat es seither weniger
+// angemeldet, gibt es keine Zeile. Der Index files_uploader_idx liefert die Dateien schon in dieser Folge.
+func (q *Queries) NthNewestUploadSince(ctx context.Context, arg NthNewestUploadSinceParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, nthNewestUploadSince,
+		arg.SpaceID,
+		arg.UploaderID,
+		arg.Since,
+		arg.Skip,
+	)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
 }
 
 const releaseFile = `-- name: ReleaseFile :one
