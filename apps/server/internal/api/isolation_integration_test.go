@@ -27,6 +27,8 @@ type world struct {
 	message uuid.UUID
 	// file was sent in the channel.
 	file uuid.UUID
+	// pushEndpoint is an address at a push service the server calls.
+	pushEndpoint string
 }
 
 func (a *app) world(t *testing.T) world {
@@ -44,7 +46,7 @@ func (a *app) world(t *testing.T) world {
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
-		channel: channel, message: message.Id, file: file.Id,
+		channel: channel, message: message.Id, file: file.Id, pushEndpoint: a.pushes.endpoint("planted"),
 	}
 }
 
@@ -76,6 +78,8 @@ func (w world) bodies() map[string]struct {
 		"putThreadReadState":     {object{"lastReadSeq": 0}, nil},
 		"runCommand":             {object{"clientId": uuid.NewString(), "text": "/me planted"}, nil},
 		"createFile":             {object{"name": "planted.txt", "size": 7}, nil},
+		"putNotificationLevel":   {object{"level": "muted"}, nil},
+		"putPushSubscription":    {object{"endpoint": w.pushEndpoint}, nil},
 	}
 }
 
@@ -147,6 +151,8 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
 			union all select 'search ' || t::text from message_search t
+			union all select 'notification ' || t::text from notifications t
+			union all select 'push subscription ' || t::text from push_subscriptions t
 			union all select 'account ' || t::text from accounts t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
@@ -235,7 +241,7 @@ func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
 			}
 		}
 	}
-	if covered < 42 {
+	if covered < 50 {
 		t.Errorf("only %d operations are bound to a space; the description lost some or the test does not find them", covered)
 	}
 	if after := a.fingerprint(t); after != before {
@@ -308,7 +314,7 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 			}
 		}
 	}
-	if covered < 22 {
+	if covered < 24 {
 		t.Errorf("only %d operations are bound to a conversation; the description lost some or the test does not find them", covered)
 	}
 	if after := a.fingerprint(t); after != before {

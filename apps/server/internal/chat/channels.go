@@ -100,7 +100,7 @@ func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid
 			return err
 		}
 		for _, row := range rows {
-			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt}
+			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt, NotificationLevel: row.NotificationLevel}
 			id := row.Conversation.ID
 			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id]))
 		}
@@ -168,7 +168,7 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 		for _, row := range rows {
 			var own *dbgen.GetConversationMemberRow
 			if row.LastReadSeq != nil && row.JoinedAt != nil {
-				own = &dbgen.GetConversationMemberRow{LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt}
+				own = &dbgen.GetConversationMemberRow{LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt, NotificationLevel: row.NotificationLevel}
 			}
 			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[row.Conversation.ID]))
 		}

@@ -11,14 +11,17 @@ import (
 )
 
 type Account struct {
-	ID         uuid.UUID
-	KeycloakID string
-	Email      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Name       string
-	Locale     string
-	Version    int32
+	ID            uuid.UUID
+	KeycloakID    string
+	Email         string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	Name          string
+	Locale        string
+	Version       int32
+	NotifyBrowser bool
+	NotifyPush    bool
+	NotifyEmail   bool
 }
 
 type AuditEvent struct {
@@ -53,11 +56,12 @@ type Conversation struct {
 }
 
 type ConversationMember struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
-	MemberID       uuid.UUID
-	LastReadSeq    int64
-	JoinedAt       time.Time
+	SpaceID           uuid.UUID
+	ConversationID    uuid.UUID
+	MemberID          uuid.UUID
+	LastReadSeq       int64
+	JoinedAt          time.Time
+	NotificationLevel *string
 }
 
 type File struct {
@@ -147,18 +151,49 @@ type MessageSearch struct {
 	Search    interface{}
 }
 
+type Notification struct {
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	Kind           string
+	ThreadRootID   *uuid.UUID
+	Seq            int64
+	MailPending    bool
+	MailClaim      *int64
+	MailClaimedAt  *time.Time
+	CreatedAt      time.Time
+}
+
 type OwnConversation struct {
 	SpaceID        uuid.UUID
 	MemberID       uuid.UUID
 	ConversationID *uuid.UUID
 	Unread         int64
 	Mentions       int64
+	Muted          bool
+}
+
+type OwnNotification struct {
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID uuid.UUID
+	MessageID      uuid.UUID
+	Kind           string
+	CreatedAt      time.Time
 }
 
 type OwnThread struct {
 	SpaceID  uuid.UUID
 	MemberID uuid.UUID
 	Unread   int64
+}
+
+type PushSubscription struct {
+	SessionID uuid.UUID
+	AccountID uuid.UUID
+	Endpoint  string
+	CreatedAt time.Time
 }
 
 type Reaction struct {

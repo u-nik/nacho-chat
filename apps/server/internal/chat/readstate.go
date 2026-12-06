@@ -70,6 +70,7 @@ func (s *Service) Unread(ctx context.Context, accountID uuid.UUID) (openapi.Unre
 		for _, row := range rows {
 			counts.Spaces = append(counts.Spaces, openapi.UnreadCount{
 				SpaceId: row.SpaceID, UnreadCount: row.Unread, MentionCount: row.Mentions, ThreadCount: row.Threads,
+				MutedCount: row.Muted,
 			})
 		}
 		return nil

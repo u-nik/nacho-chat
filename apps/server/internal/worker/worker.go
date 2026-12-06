@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -71,10 +72,20 @@ type Dependencies struct {
 	// that is ready.
 	Events tenant.Publisher
 	Store  chat.Store
+	// Presence says who is at a browser: nobody there gets a push or an e-mail about what they see anyway.
+	Presence chat.Presence
+	// Push sends Web Push; switched off where the environment has no key for it.
+	Push *push.Sender
 }
 
-// imageWorkers is how many images a pod decodes at once (chat.QueueImages).
-const imageWorkers = 2
+const (
+	// imageWorkers is how many images a pod decodes at once (chat.QueueImages).
+	imageWorkers = 2
+	// pushWorkers and digestWorkers are how many jobs of a pod wait for a push service or for the mail
+	// server at once (push.Queue, chat.QueueDigests): a service that hangs fills its own queue and no other.
+	pushWorkers   = 10
+	digestWorkers = 4
+)
 
 // periodic queues a job at a fixed interval. Several worker pods and restarts must not queue the same run
 // twice, hence the uniqueness within the interval.
@@ -137,12 +148,26 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewSearchSweepWorker(chatService)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewNotificationCleanupWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, push.NewWakeWorker(dbgen.New(pool), deps.Push)); err != nil {
+		return nil, err
+	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema: db.JobSchema,
 		Logger: slog.Default(),
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: 10},
 			chat.QueueImages:   {MaxWorkers: imageWorkers},
+			chat.QueueDigests:  {MaxWorkers: digestWorkers},
+			push.Queue:         {MaxWorkers: pushWorkers},
 		},
 		Workers: workers,
 		PeriodicJobs: []*river.PeriodicJob{
@@ -151,6 +176,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 			periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
 			periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
 			periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
+			periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
 		},
 	})
 }

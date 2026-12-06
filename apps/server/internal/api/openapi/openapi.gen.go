@@ -287,6 +287,66 @@ func (e MessageKind) Valid() bool {
 	}
 }
 
+// Defines values for NotificationEventType.
+const (
+	NotificationCreated NotificationEventType = "notification.created"
+)
+
+// Valid indicates whether the value is a known member of the NotificationEventType enum.
+func (e NotificationEventType) Valid() bool {
+	switch e {
+	case NotificationCreated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationKind.
+const (
+	NotificationKindDirect  NotificationKind = "direct"
+	NotificationKindMention NotificationKind = "mention"
+	NotificationKindMessage NotificationKind = "message"
+	NotificationKindThread  NotificationKind = "thread"
+)
+
+// Valid indicates whether the value is a known member of the NotificationKind enum.
+func (e NotificationKind) Valid() bool {
+	switch e {
+	case NotificationKindDirect:
+		return true
+	case NotificationKindMention:
+		return true
+	case NotificationKindMessage:
+		return true
+	case NotificationKindThread:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationLevel.
+const (
+	All      NotificationLevel = "all"
+	Mentions NotificationLevel = "mentions"
+	Muted    NotificationLevel = "muted"
+)
+
+// Valid indicates whether the value is a known member of the NotificationLevel enum.
+func (e NotificationLevel) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Mentions:
+		return true
+	case Muted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PresenceEventType.
 const (
 	Presence PresenceEventType = "presence"
@@ -487,6 +547,9 @@ type Account struct {
 
 	// Name Leer, bis die Person ihn beim ersten Login angegeben hat.
 	Name string `json:"name"`
+
+	// Notifications Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces.
+	Notifications NotificationChannels `json:"notifications"`
 }
 
 // AccountInvitation defines model for AccountInvitation.
@@ -510,8 +573,9 @@ type AccountInvitationList struct {
 // AccountUpdate defines model for AccountUpdate.
 type AccountUpdate struct {
 	// Locale Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
-	Locale *Locale `json:"locale,omitempty"`
-	Name   *string `json:"name,omitempty"`
+	Locale        *Locale                     `json:"locale,omitempty"`
+	Name          *string                     `json:"name,omitempty"`
+	Notifications *NotificationChannelsUpdate `json:"notifications,omitempty"`
 }
 
 // ActivitySignal Die Schemas mit dem Suffix `Signal` beschreiben, was der Client über die WebSocket-Verbindung
@@ -658,7 +722,9 @@ type Conversation struct {
 // Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
 // des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
 // Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
-// gibt es statt eines Events je Channel `members.changed`.
+// gibt es statt eines Events je Channel `members.changed`. Ändert ein Mitglied, wie viel es von der
+// Konversation hören will (`putNotificationLevel`), geht das Event nur an dieses Mitglied, auf allen
+// Geräten.
 type ConversationChangedEvent struct {
 	ConversationId openapi_types.UUID           `json:"conversationId"`
 	SpaceId        openapi_types.UUID           `json:"spaceId"`
@@ -700,7 +766,8 @@ type ConversationMembership struct {
 
 	// MentionCount Wie viele dieser Nachrichten das Mitglied erwähnen, selbst oder mit `@channel` und `@here`.
 	// Eigene Nachrichten zählen nicht.
-	MentionCount int64 `json:"mentionCount"`
+	MentionCount      int64             `json:"mentionCount"`
+	NotificationLevel NotificationLevel `json:"notificationLevel"`
 
 	// UnreadCount Nachrichten nach dem Lesestand. Antworten in Threads zählen nicht.
 	UnreadCount int64 `json:"unreadCount"`
@@ -1108,6 +1175,104 @@ type MessageUpdate struct {
 	Body string `json:"body"`
 }
 
+// Notification defines model for Notification.
+type Notification struct {
+	// Body Der Anfang der Nachricht als Text, höchstens 200 Zeichen: Mentions stehen mit Namen da,
+	// Auszeichnung bleibt, wie sie getippt wurde. Bei einer Nachricht ohne Text die Namen ihrer
+	// Dateien.
+	Body           string             `json:"body"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+
+	// Kind Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
+	// oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
+	// Konversation, in der es alles hören will.
+	Kind      NotificationKind   `json:"kind"`
+	MessageId openapi_types.UUID `json:"messageId"`
+
+	// Permalink Adresse der Nachricht in der Anwendung, wie `Message.permalink`.
+	Permalink string             `json:"permalink"`
+	SpaceId   openapi_types.UUID `json:"spaceId"`
+
+	// Title Wer geschrieben hat, wo und in welchem Space, in der Sprache des Accounts.
+	Title string `json:"title"`
+}
+
+// NotificationChannels Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces.
+type NotificationChannels struct {
+	// Browser Benachrichtigung des Browsers, solange ein Tab offen ist, aber nicht im Vordergrund.
+	Browser bool `json:"browser"`
+
+	// Email Eine E-Mail je Space über das, was nach 15 Minuten noch ungelesen ist, wenn der Account in der
+	// Zeit an keinem Browser war.
+	Email bool `json:"email"`
+
+	// Push Web Push an die Browser, die sich dafür angemeldet haben.
+	Push bool `json:"push"`
+}
+
+// NotificationChannelsUpdate defines model for NotificationChannelsUpdate.
+type NotificationChannelsUpdate struct {
+	Browser *bool `json:"browser,omitempty"`
+	Email   *bool `json:"email,omitempty"`
+	Push    *bool `json:"push,omitempty"`
+}
+
+// NotificationEvent Eine Nachricht geht das Mitglied etwas an (`NotificationKind`). Geht nur an dieses Mitglied, auf
+// allen Geräten. Das Event trägt keinen Inhalt: Ein Client, der eine Benachrichtigung zeigen will,
+// holt sie mit `getNotification`.
+type NotificationEvent struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// Kind Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
+	// oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
+	// Konversation, in der es alles hören will.
+	Kind      NotificationKind      `json:"kind"`
+	MessageId openapi_types.UUID    `json:"messageId"`
+	SpaceId   openapi_types.UUID    `json:"spaceId"`
+	Type      NotificationEventType `json:"type"`
+}
+
+// NotificationEventType defines model for NotificationEvent.Type.
+type NotificationEventType string
+
+// NotificationKind Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
+// oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
+// Konversation, in der es alles hören will.
+type NotificationKind string
+
+// NotificationLevel defines model for NotificationLevel.
+type NotificationLevel string
+
+// NotificationLevelState defines model for NotificationLevelState.
+type NotificationLevelState struct {
+	Level NotificationLevel `json:"level"`
+}
+
+// NotificationLevelUpdate defines model for NotificationLevelUpdate.
+type NotificationLevelUpdate struct {
+	Level NotificationLevel `json:"level"`
+}
+
+// NotificationRef defines model for NotificationRef.
+type NotificationRef struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+
+	// Kind Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
+	// oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
+	// Konversation, in der es alles hören will.
+	Kind      NotificationKind   `json:"kind"`
+	MessageId openapi_types.UUID `json:"messageId"`
+	SpaceId   openapi_types.UUID `json:"spaceId"`
+}
+
+// NotificationRefList defines model for NotificationRefList.
+type NotificationRefList struct {
+	Items      []NotificationRef `json:"items"`
+	NextCursor *string           `json:"nextCursor"`
+}
+
 // PresenceEvent Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es die
 // gemeldeten Mitglieder, über die der Server etwas weiß, danach bei jedem Wechsel das eine, das ihn
 // vollzogen hat. Wer in einer Antwort fehlt, über den sagt sie nichts: Er ist deshalb nicht offline.
@@ -1140,6 +1305,24 @@ type PresenceWatchSignal struct {
 
 // PresenceWatchSignalType defines model for PresenceWatchSignal.Type.
 type PresenceWatchSignalType string
+
+// PushConfiguration defines model for PushConfiguration.
+type PushConfiguration struct {
+	// ApplicationServerKey Der öffentliche Schlüssel (VAPID, P-256, unkomprimiert, base64url), mit dem sich ein Browser beim
+	// Push-Dienst anmeldet; `null`, wenn die Umgebung kein Web Push anbietet.
+	ApplicationServerKey *string `json:"applicationServerKey"`
+}
+
+// PushSubscription defines model for PushSubscription.
+type PushSubscription struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Endpoint  string    `json:"endpoint"`
+}
+
+// PushSubscriptionUpdate defines model for PushSubscriptionUpdate.
+type PushSubscriptionUpdate struct {
+	Endpoint string `json:"endpoint"`
+}
 
 // Reaction defines model for Reaction.
 type Reaction struct {
@@ -1433,11 +1616,16 @@ type TypingSignalType string
 // UnreadCount defines model for UnreadCount.
 type UnreadCount struct {
 	// MentionCount Ungelesene Nachrichten, die das Mitglied erwähnen.
-	MentionCount int64              `json:"mentionCount"`
-	SpaceId      openapi_types.UUID `json:"spaceId"`
+	MentionCount int64 `json:"mentionCount"`
+
+	// MutedCount Wie viele seiner Konversationen das Mitglied stumm geschaltet hat. Ein Client, der `unreadCount` bei einer neuen Nachricht selbst weiterzählt, ohne die Konversationen des Space zu kennen, fragt neu, sobald der Wert über 0 liegt: Ob die Nachricht in einer stummen Konversation steht, weiß er nicht.
+	MutedCount int64              `json:"mutedCount"`
+	SpaceId    openapi_types.UUID `json:"spaceId"`
 
 	// ThreadCount Threads, denen das Mitglied folgt und in denen es ungelesene Antworten gibt.
 	ThreadCount int64 `json:"threadCount"`
+
+	// UnreadCount Ungelesene Nachrichten in den Konversationen des Mitglieds; ohne die, die es stumm geschaltet hat.
 	UnreadCount int64 `json:"unreadCount"`
 }
 
@@ -1524,6 +1712,15 @@ type ListAccountInvitationsParams struct {
 type GetBootstrapParams struct {
 	// SpaceId Der Space, den der Client gerade zeigt.
 	SpaceId *openapi_types.UUID `form:"spaceId,omitempty" json:"spaceId,omitempty"`
+}
+
+// ListNotificationsParams defines parameters for ListNotifications.
+type ListNotificationsParams struct {
+	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Höchstzahl der Einträge einer Seite.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListSpacesParams defines parameters for ListSpaces.
@@ -1677,6 +1874,9 @@ type ListThreadsParams struct {
 // UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
 type UpdateAccountJSONRequestBody = AccountUpdate
 
+// PutPushSubscriptionJSONRequestBody defines body for PutPushSubscription for application/json ContentType.
+type PutPushSubscriptionJSONRequestBody = PushSubscriptionUpdate
+
 // CreateSpaceJSONRequestBody defines body for CreateSpace for application/json ContentType.
 type CreateSpaceJSONRequestBody = SpaceCreate
 
@@ -1706,6 +1906,9 @@ type CreateReplyJSONRequestBody = MessageCreate
 
 // PutThreadReadStateJSONRequestBody defines body for PutThreadReadState for application/json ContentType.
 type PutThreadReadStateJSONRequestBody = ReadStateUpdate
+
+// PutNotificationLevelJSONRequestBody defines body for PutNotificationLevel for application/json ContentType.
+type PutNotificationLevelJSONRequestBody = NotificationLevelUpdate
 
 // PutReadStateJSONRequestBody defines body for PutReadState for application/json ContentType.
 type PutReadStateJSONRequestBody = ReadStateUpdate
@@ -1748,9 +1951,21 @@ type ServerInterface interface {
 	// AcceptInvitation Einladung über ihren Link annehmen
 	// (PUT /api/v1/invitations/{token}/acceptance)
 	AcceptInvitation(w http.ResponseWriter, r *http.Request, token InvitationToken)
+	// ListNotifications Worüber der Account benachrichtigt wurde und was er davon nicht gelesen hat
+	// (GET /api/v1/notifications)
+	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
+	// GetPushConfiguration Womit sich ein Browser für Web Push anmeldet
+	// (GET /api/v1/push-configuration)
+	GetPushConfiguration(w http.ResponseWriter, r *http.Request)
 	// DeleteSession Abmelden
 	// (DELETE /api/v1/session)
 	DeleteSession(w http.ResponseWriter, r *http.Request)
+	// DeletePushSubscription Diesen Browser von Web Push abmelden
+	// (DELETE /api/v1/session/push-subscription)
+	DeletePushSubscription(w http.ResponseWriter, r *http.Request)
+	// PutPushSubscription Diesen Browser für Web Push anmelden
+	// (PUT /api/v1/session/push-subscription)
+	PutPushSubscription(w http.ResponseWriter, r *http.Request)
 	// ListSpaces Die Spaces des Accounts
 	// (GET /api/v1/spaces)
 	ListSpaces(w http.ResponseWriter, r *http.Request, params ListSpacesParams)
@@ -1841,6 +2056,9 @@ type ServerInterface interface {
 	// PutThreadSubscription Einem Thread folgen
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription)
 	PutThreadSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// PutNotificationLevel Festlegen, worüber die Konversation benachrichtigt
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level)
+	PutNotificationLevel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// PutReadState Lesestand setzen
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
@@ -1898,6 +2116,9 @@ type ServerInterface interface {
 	// SearchMessages Nachrichten des Space durchsuchen
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params SearchMessagesParams)
+	// GetNotification Was die Benachrichtigung über eine Nachricht zeigt
+	// (GET /api/v1/spaces/{spaceId}/notifications/{messageId})
+	GetNotification(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId)
 	// ListThreads Threads, denen das Mitglied folgt
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListThreadsParams)
@@ -2141,11 +2362,99 @@ func (siw *ServerInterfaceWrapper) AcceptInvitation(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListNotifications operation middleware
+func (siw *ServerInterfaceWrapper) ListNotifications(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListNotificationsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListNotifications(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPushConfiguration operation middleware
+func (siw *ServerInterfaceWrapper) GetPushConfiguration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPushConfiguration(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteSession operation middleware
 func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePushSubscription operation middleware
+func (siw *ServerInterfaceWrapper) DeletePushSubscription(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePushSubscription(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutPushSubscription operation middleware
+func (siw *ServerInterfaceWrapper) PutPushSubscription(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutPushSubscription(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3546,6 +3855,41 @@ func (siw *ServerInterfaceWrapper) PutThreadSubscription(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// PutNotificationLevel operation middleware
+func (siw *ServerInterfaceWrapper) PutNotificationLevel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutNotificationLevel(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PutReadState operation middleware
 func (siw *ServerInterfaceWrapper) PutReadState(w http.ResponseWriter, r *http.Request) {
 
@@ -4333,6 +4677,41 @@ func (siw *ServerInterfaceWrapper) SearchMessages(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetNotification operation middleware
+func (siw *ServerInterfaceWrapper) GetNotification(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetNotification(w, r, spaceId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListThreads operation middleware
 func (siw *ServerInterfaceWrapper) ListThreads(w http.ResponseWriter, r *http.Request) {
 
@@ -4528,7 +4907,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/invitations", wrapper.ListAccountInvitations)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/invitations/{invitationId}/acceptance", wrapper.AcceptAccountInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/unread", wrapper.GetUnread)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/push-configuration", wrapper.GetPushConfiguration)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/notifications", wrapper.ListNotifications)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/session", wrapper.DeleteSession)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/session/push-subscription", wrapper.DeletePushSubscription)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/session/push-subscription", wrapper.PutPushSubscription)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces", wrapper.ListSpaces)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces", wrapper.CreateSpace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}", wrapper.GetSpace)
@@ -4559,6 +4942,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}", wrapper.DeleteConversationMember)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}", wrapper.PutConversationMember)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state", wrapper.PutReadState)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level", wrapper.PutNotificationLevel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", wrapper.ListMessages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", wrapper.CreateMessage)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}", wrapper.DeleteMessage)
@@ -4582,6 +4966,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/commands", wrapper.RunCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/messages", wrapper.SearchMessages)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/threads", wrapper.ListThreads)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/notifications/{messageId}", wrapper.GetNotification)
 
 	return m
 }
@@ -4980,6 +5365,83 @@ func (response AcceptInvitationdefaultJSONResponse) VisitAcceptInvitationRespons
 	return err
 }
 
+type ListNotificationsRequestObject struct {
+	Params ListNotificationsParams
+}
+
+type ListNotificationsResponseObject interface {
+	VisitListNotificationsResponse(w http.ResponseWriter) error
+}
+
+type ListNotifications200JSONResponse NotificationRefList
+
+func (response ListNotifications200JSONResponse) VisitListNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNotificationsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListNotificationsdefaultJSONResponse) VisitListNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPushConfigurationRequestObject struct {
+}
+
+type GetPushConfigurationResponseObject interface {
+	VisitGetPushConfigurationResponse(w http.ResponseWriter) error
+}
+
+type GetPushConfiguration200JSONResponse PushConfiguration
+
+func (response GetPushConfiguration200JSONResponse) VisitGetPushConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPushConfigurationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPushConfigurationdefaultJSONResponse) VisitGetPushConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteSessionRequestObject struct {
 }
 
@@ -5013,6 +5475,77 @@ type DeleteSessiondefaultJSONResponse struct {
 }
 
 func (response DeleteSessiondefaultJSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePushSubscriptionRequestObject struct {
+}
+
+type DeletePushSubscriptionResponseObject interface {
+	VisitDeletePushSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type DeletePushSubscription204Response struct {
+}
+
+func (response DeletePushSubscription204Response) VisitDeletePushSubscriptionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePushSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePushSubscriptiondefaultJSONResponse) VisitDeletePushSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutPushSubscriptionRequestObject struct {
+	Body *PutPushSubscriptionJSONRequestBody
+}
+
+type PutPushSubscriptionResponseObject interface {
+	VisitPutPushSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type PutPushSubscription200JSONResponse PushSubscription
+
+func (response PutPushSubscription200JSONResponse) VisitPutPushSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutPushSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutPushSubscriptiondefaultJSONResponse) VisitPutPushSubscriptionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6403,6 +6936,47 @@ func (response PutThreadSubscriptiondefaultJSONResponse) VisitPutThreadSubscript
 	return err
 }
 
+type PutNotificationLevelRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Body           *PutNotificationLevelJSONRequestBody
+}
+
+type PutNotificationLevelResponseObject interface {
+	VisitPutNotificationLevelResponse(w http.ResponseWriter) error
+}
+
+type PutNotificationLevel200JSONResponse NotificationLevelState
+
+func (response PutNotificationLevel200JSONResponse) VisitPutNotificationLevelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutNotificationLeveldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutNotificationLeveldefaultJSONResponse) VisitPutNotificationLevelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PutReadStateRequestObject struct {
 	SpaceId        SpaceId        `json:"spaceId"`
 	ConversationId ConversationId `json:"conversationId"`
@@ -7246,6 +7820,46 @@ func (response SearchMessagesdefaultJSONResponse) VisitSearchMessagesResponse(w 
 	return err
 }
 
+type GetNotificationRequestObject struct {
+	SpaceId   SpaceId   `json:"spaceId"`
+	MessageId MessageId `json:"messageId"`
+}
+
+type GetNotificationResponseObject interface {
+	VisitGetNotificationResponse(w http.ResponseWriter) error
+}
+
+type GetNotification200JSONResponse Notification
+
+func (response GetNotification200JSONResponse) VisitGetNotificationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNotificationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetNotificationdefaultJSONResponse) VisitGetNotificationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListThreadsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListThreadsParams
@@ -7350,9 +7964,21 @@ type StrictServerInterface interface {
 	// AcceptInvitation Einladung über ihren Link annehmen
 	// (PUT /api/v1/invitations/{token}/acceptance)
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequestObject) (AcceptInvitationResponseObject, error)
+	// ListNotifications Worüber der Account benachrichtigt wurde und was er davon nicht gelesen hat
+	// (GET /api/v1/notifications)
+	ListNotifications(ctx context.Context, request ListNotificationsRequestObject) (ListNotificationsResponseObject, error)
+	// GetPushConfiguration Womit sich ein Browser für Web Push anmeldet
+	// (GET /api/v1/push-configuration)
+	GetPushConfiguration(ctx context.Context, request GetPushConfigurationRequestObject) (GetPushConfigurationResponseObject, error)
 	// DeleteSession Abmelden
 	// (DELETE /api/v1/session)
 	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
+	// DeletePushSubscription Diesen Browser von Web Push abmelden
+	// (DELETE /api/v1/session/push-subscription)
+	DeletePushSubscription(ctx context.Context, request DeletePushSubscriptionRequestObject) (DeletePushSubscriptionResponseObject, error)
+	// PutPushSubscription Diesen Browser für Web Push anmelden
+	// (PUT /api/v1/session/push-subscription)
+	PutPushSubscription(ctx context.Context, request PutPushSubscriptionRequestObject) (PutPushSubscriptionResponseObject, error)
 	// ListSpaces Die Spaces des Accounts
 	// (GET /api/v1/spaces)
 	ListSpaces(ctx context.Context, request ListSpacesRequestObject) (ListSpacesResponseObject, error)
@@ -7443,6 +8069,9 @@ type StrictServerInterface interface {
 	// PutThreadSubscription Einem Thread folgen
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription)
 	PutThreadSubscription(ctx context.Context, request PutThreadSubscriptionRequestObject) (PutThreadSubscriptionResponseObject, error)
+	// PutNotificationLevel Festlegen, worüber die Konversation benachrichtigt
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level)
+	PutNotificationLevel(ctx context.Context, request PutNotificationLevelRequestObject) (PutNotificationLevelResponseObject, error)
 	// PutReadState Lesestand setzen
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(ctx context.Context, request PutReadStateRequestObject) (PutReadStateResponseObject, error)
@@ -7500,6 +8129,9 @@ type StrictServerInterface interface {
 	// SearchMessages Nachrichten des Space durchsuchen
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(ctx context.Context, request SearchMessagesRequestObject) (SearchMessagesResponseObject, error)
+	// GetNotification Was die Benachrichtigung über eine Nachricht zeigt
+	// (GET /api/v1/spaces/{spaceId}/notifications/{messageId})
+	GetNotification(ctx context.Context, request GetNotificationRequestObject) (GetNotificationResponseObject, error)
 	// ListThreads Threads, denen das Mitglied folgt
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(ctx context.Context, request ListThreadsRequestObject) (ListThreadsResponseObject, error)
@@ -7761,6 +8393,56 @@ func (sh *strictHandler) AcceptInvitation(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ListNotifications operation middleware
+func (sh *strictHandler) ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams) {
+	var request ListNotificationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListNotifications(ctx, request.(ListNotificationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListNotifications")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListNotificationsResponseObject); ok {
+		if err := validResponse.VisitListNotificationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPushConfiguration operation middleware
+func (sh *strictHandler) GetPushConfiguration(w http.ResponseWriter, r *http.Request) {
+	var request GetPushConfigurationRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPushConfiguration(ctx, request.(GetPushConfigurationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPushConfiguration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPushConfigurationResponseObject); ok {
+		if err := validResponse.VisitGetPushConfigurationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteSession operation middleware
 func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 	var request DeleteSessionRequestObject
@@ -7778,6 +8460,61 @@ func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteSessionResponseObject); ok {
 		if err := validResponse.VisitDeleteSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePushSubscription operation middleware
+func (sh *strictHandler) DeletePushSubscription(w http.ResponseWriter, r *http.Request) {
+	var request DeletePushSubscriptionRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePushSubscription(ctx, request.(DeletePushSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePushSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePushSubscriptionResponseObject); ok {
+		if err := validResponse.VisitDeletePushSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutPushSubscription operation middleware
+func (sh *strictHandler) PutPushSubscription(w http.ResponseWriter, r *http.Request) {
+	var request PutPushSubscriptionRequestObject
+
+	var body PutPushSubscriptionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutPushSubscription(ctx, request.(PutPushSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutPushSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutPushSubscriptionResponseObject); ok {
+		if err := validResponse.VisitPutPushSubscriptionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -8679,6 +9416,40 @@ func (sh *strictHandler) PutThreadSubscription(w http.ResponseWriter, r *http.Re
 	}
 }
 
+// PutNotificationLevel operation middleware
+func (sh *strictHandler) PutNotificationLevel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request PutNotificationLevelRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	var body PutNotificationLevelJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutNotificationLevel(ctx, request.(PutNotificationLevelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutNotificationLevel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutNotificationLevelResponseObject); ok {
+		if err := validResponse.VisitPutNotificationLevelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PutReadState operation middleware
 func (sh *strictHandler) PutReadState(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
 	var request PutReadStateRequestObject
@@ -9216,6 +9987,33 @@ func (sh *strictHandler) SearchMessages(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SearchMessagesResponseObject); ok {
 		if err := validResponse.VisitSearchMessagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetNotification operation middleware
+func (sh *strictHandler) GetNotification(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId) {
+	var request GetNotificationRequestObject
+
+	request.SpaceId = spaceId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetNotification(ctx, request.(GetNotificationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetNotification")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetNotificationResponseObject); ok {
+		if err := validResponse.VisitGetNotificationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

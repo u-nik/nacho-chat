@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,6 +33,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
@@ -57,6 +60,107 @@ type app struct {
 	bus *nats.Conn
 	// store is the bucket files go into, in a real object store.
 	store *storage.Store
+	// pushes stands in for the push service of the browsers, presence for who is at one.
+	pushes   *pushService
+	pusher   *push.Sender
+	presence *presence
+}
+
+// pushService is a push service of a test: it notes which addresses were woken and answers what the test
+// tells it to.
+type pushService struct {
+	server *httptest.Server
+	mu     sync.Mutex
+	woken  []string
+	// gone are the addresses the service says it no longer knows.
+	gone map[string]bool
+}
+
+// pushHost is the name the stand-in for a push service goes by: the one the certificate of httptest is
+// made out to. The server only calls push services at the port of HTTPS, so the transport leads there.
+const pushHost = "example.com"
+
+func newPushService(t *testing.T) *pushService {
+	t.Helper()
+	p := &pushService{gone: map[string]bool{}}
+	p.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.gone[r.URL.Path] {
+			w.WriteHeader(http.StatusGone)
+			return
+		}
+		p.woken = append(p.woken, r.URL.Path)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(p.server.Close)
+	return p
+}
+
+// endpoint is the address of a browser at the service.
+func (p *pushService) endpoint(name string) string {
+	return "https://" + pushHost + "/" + name
+}
+
+// transport reaches the service under its name.
+func (p *pushService) transport() http.RoundTripper {
+	transport := p.server.Client().Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, p.server.Listener.Addr().String())
+	}
+	return transport
+}
+
+// pushed returns how often the browser behind an address was woken.
+func (p *pushService) pushed(name string) (n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, path := range p.woken {
+		if path == "/"+name {
+			n++
+		}
+	}
+	return n
+}
+
+// forget makes the service answer that it no longer knows the address.
+func (p *pushService) forget(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.gone["/"+name] = true
+}
+
+// presence says where members are, for the jobs that ask before they send a push or an e-mail. Nobody is
+// anywhere until a test says so.
+type presence struct {
+	mu     sync.Mutex
+	status map[uuid.UUID]openapi.PresenceStatus
+	// down makes the store fail, as it does without NATS.
+	down bool
+}
+
+func (p *presence) Status(_ context.Context, _, memberID uuid.UUID) (openapi.PresenceStatus, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.down {
+		return openapi.Offline, events.ErrStoreUnavailable
+	}
+	if status, ok := p.status[memberID]; ok {
+		return status, nil
+	}
+	return openapi.Offline, nil
+}
+
+func (p *presence) set(member uuid.UUID, status openapi.PresenceStatus) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.status[member] = status
+}
+
+func (p *presence) fail(down bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.down = down
 }
 
 func newApp(t *testing.T) *app {
@@ -95,9 +199,18 @@ func newApp(t *testing.T) *app {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
 	})
+	pushes := newPushService(t)
+	// Any key will do: the stand-in for the push service does not check who signs.
+	pusher, err := push.NewSender(push.Config{
+		PrivateKey: bytes.Repeat([]byte{7}, 32), Subject: server.URL,
+		Hosts: []string{pushHost}, Transport: pushes.transport(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	signIn.Register(mux)
-	api.Register(mux, sessions, public, accounts.NewService(database.Pool), spaceService, chatService)
+	api.Register(mux, sessions, public, accounts.NewService(database.Pool, pusher), spaceService, chatService)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)
@@ -107,6 +220,7 @@ func newApp(t *testing.T) *app {
 	return &app{
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
 		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus, store: store,
+		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 	}
 }
 
@@ -116,6 +230,7 @@ func (a *app) startWorker(t *testing.T) {
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
 		IdentityProvider: a.idp, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: a.store,
+		Presence: a.presence, Push: a.pusher,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

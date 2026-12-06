@@ -11,9 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -56,12 +61,19 @@ func (f *fixture) run(t *testing.T) (stop func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As in an environment without a key for Web Push: the sender is there and switched off.
+	pusher, err := push.NewSender(push.Config{Subject: origin.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	client, err := worker.NewClient(f.database.Pool, worker.Dependencies{
 		IdentityProvider: f.idp,
 		Box:              f.box,
 		Public:           urls.New(origin),
 		Mail:             f.outbox,
 		Store:            testenv.ObjectStore(t, origin.String()),
+		Presence:         realtime.NewPresenceReader(events.OpenPresenceStore(testenv.NATS(t)), prometheus.NewRegistry()),
+		Push:             pusher,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

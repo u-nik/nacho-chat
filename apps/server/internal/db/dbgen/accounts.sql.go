@@ -24,18 +24,21 @@ func (q *Queries) AccountExistsWithEmail(ctx context.Context, email string) (boo
 }
 
 const getAccount = `-- name: GetAccount :one
-select id, email, name, locale, version, created_at
+select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email
 from accounts
 where id = $1
 `
 
 type GetAccountRow struct {
-	ID        uuid.UUID
-	Email     string
-	Name      string
-	Locale    string
-	Version   int32
-	CreatedAt time.Time
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Locale        string
+	Version       int32
+	CreatedAt     time.Time
+	NotifyBrowser bool
+	NotifyPush    bool
+	NotifyEmail   bool
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
@@ -48,6 +51,9 @@ func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, 
 		&i.Locale,
 		&i.Version,
 		&i.CreatedAt,
+		&i.NotifyBrowser,
+		&i.NotifyPush,
+		&i.NotifyEmail,
 	)
 	return i, err
 }
@@ -116,29 +122,38 @@ func (q *Queries) UpdateAccountEmail(ctx context.Context, arg UpdateAccountEmail
 
 const updateAccountProfile = `-- name: UpdateAccountProfile :one
 update accounts
-set name       = coalesce($1, name),
-    locale     = coalesce($2, locale),
-    version    = version + 1,
-    updated_at = now()
-where id = $3
-  and version = $4
-returning id, email, name, locale, version, created_at
+set name           = coalesce($1, name),
+    locale         = coalesce($2, locale),
+    notify_browser = coalesce($3, notify_browser),
+    notify_push    = coalesce($4, notify_push),
+    notify_email   = coalesce($5, notify_email),
+    version        = version + 1,
+    updated_at     = now()
+where id = $6
+  and version = $7
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email
 `
 
 type UpdateAccountProfileParams struct {
-	Name    *string
-	Locale  *string
-	ID      uuid.UUID
-	Version int32
+	Name          *string
+	Locale        *string
+	NotifyBrowser *bool
+	NotifyPush    *bool
+	NotifyEmail   *bool
+	ID            uuid.UUID
+	Version       int32
 }
 
 type UpdateAccountProfileRow struct {
-	ID        uuid.UUID
-	Email     string
-	Name      string
-	Locale    string
-	Version   int32
-	CreatedAt time.Time
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Locale        string
+	Version       int32
+	CreatedAt     time.Time
+	NotifyBrowser bool
+	NotifyPush    bool
+	NotifyEmail   bool
 }
 
 // Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.
@@ -146,6 +161,9 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 	row := q.db.QueryRow(ctx, updateAccountProfile,
 		arg.Name,
 		arg.Locale,
+		arg.NotifyBrowser,
+		arg.NotifyPush,
+		arg.NotifyEmail,
 		arg.ID,
 		arg.Version,
 	)
@@ -157,6 +175,9 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		&i.Locale,
 		&i.Version,
 		&i.CreatedAt,
+		&i.NotifyBrowser,
+		&i.NotifyPush,
+		&i.NotifyEmail,
 	)
 	return i, err
 }

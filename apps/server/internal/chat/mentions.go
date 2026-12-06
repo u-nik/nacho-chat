@@ -14,7 +14,12 @@ import (
 var (
 	memberToken   = regexp.MustCompile(`<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>`)
 	everyoneToken = regexp.MustCompile(`<@(?:channel|here)>`)
+	channelToken  = regexp.MustCompile(`<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>`)
 )
+
+// channelWide is the token that addresses everybody in a conversation, here or not; <@here> addresses
+// only those who are connected. The difference shows in who is notified (docs/spezifikation.md 3.14).
+const channelWide = "<@channel>"
 
 // mentioned is whom a text names: members, each once and in the order they first appear, and whether it
 // addresses everybody.

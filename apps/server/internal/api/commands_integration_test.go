@@ -48,7 +48,7 @@ func TestCommandsAreListedInTheLanguageOfWhoAsks(t *testing.T) {
 			t.Errorf("command %+v does not say how it is called and what it does", command)
 		}
 	}
-	want := []string{"me", "shrug", "dm", "join", "leave", "invite", "remove", "topic", "rename", "archive", "search", "who", "away", "active", "help"}
+	want := []string{"me", "shrug", "dm", "join", "leave", "invite", "remove", "topic", "rename", "archive", "mute", "unmute", "search", "who", "away", "active", "help"}
 	if !slices.Equal(listed, want) {
 		t.Errorf("commands = %v, want %v", listed, want)
 	}
@@ -94,9 +94,8 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 	if got := a.run(t, ada, acme, general.Id, "/dance all night"); !got.failed(t, http.StatusBadRequest, "unknown_command") {
 		t.Errorf("unknown command: status %d, body %q", got.status, got.body)
 	}
-	// /mute and /unmute come with what they silence. Two slashes are how the input writes a text that
-	// starts with one; sent as a command, it is none.
-	for _, later := range []string{"/mute", "/unmute", "//hello", "/me\u00e9 waves"} {
+	// Two slashes are how the input writes a text that starts with one; sent as a command, it is none.
+	for _, later := range []string{"//hello", "/me\u00e9 waves"} {
 		if got := a.run(t, ada, acme, general.Id, later); !got.failed(t, http.StatusBadRequest, "unknown_command") {
 			t.Errorf("%s: status %d, body %q", later, got.status, got.body)
 		}
@@ -126,6 +125,8 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 		// A command that takes nothing does not pass over what follows it.
 		"/leave later":                       "text: invalid",
 		"/archive not yet":                   "text: invalid",
+		"/mute for an hour":                  "text: invalid",
+		"/unmute now":                        "text: invalid",
 		"/away for an hour":                  "text: invalid",
 		"/active again":                      "text: invalid",
 		"/who is here":                       "text: invalid",

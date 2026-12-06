@@ -153,6 +153,17 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- if and (ne $role "realtime") $.Values.push.enabled }}
+            # Web Push: api nennt den Browsern den öffentlichen Teil des Schlüssels und prüft ihre Adressen,
+            # worker sendet. Beide lesen denselben Schlüssel und dieselbe Liste der Push-Dienste.
+            - name: NACHO_PUSH_VAPID_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.push }}, key: vapidPrivateKey }
+            {{- with $.Values.push.extraHosts }}
+            - name: NACHO_PUSH_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- end }}
             {{- if eq $role "worker" }}
             # Derselbe SMTP-Server, über den auch Keycloak sendet (templates/keycloak-realm.yaml).
             - name: NACHO_SMTP_HOST

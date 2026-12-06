@@ -37,6 +37,8 @@ type PresenceStore struct {
 	conn     *nats.Conn
 	name     string
 	replicas int
+	// readOnly says that the role only reads: it takes the bucket as the pods of realtime made it.
+	readOnly bool
 	now      func() time.Time
 
 	mu      sync.Mutex
@@ -50,6 +52,13 @@ func NewPresenceStore(conn *nats.Conn, replicas int) *PresenceStore {
 	return &PresenceStore{conn: conn, name: presenceBucket, replicas: max(replicas, 1), now: time.Now}
 }
 
+// OpenPresenceStore returns the store for a role that only reads it: worker asks who is at a browser
+// before it sends a push or an e-mail. Such a role never makes or changes the bucket, so it needs to know
+// nothing about how NATS is set up; until a pod of realtime has made it, every question fails.
+func OpenPresenceStore(conn *nats.Conn) *PresenceStore {
+	return &PresenceStore{conn: conn, name: presenceBucket, readOnly: true, now: time.Now}
+}
+
 func (p *PresenceStore) open(ctx context.Context) (jetstream.KeyValue, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -60,7 +69,9 @@ func (p *PresenceStore) open(ctx context.Context) (jetstream.KeyValue, error) {
 		return nil, ErrStoreUnavailable
 	}
 	stream, err := jetstream.New(p.conn)
-	if err == nil {
+	if err == nil && p.readOnly {
+		p.bucket, err = stream.KeyValue(ctx, p.name)
+	} else if err == nil {
 		p.bucket, err = stream.CreateOrUpdateKeyValue(ctx, jetstream.KeyValueConfig{
 			Bucket:      p.name,
 			Description: "Who is connected to realtime, by space and member",

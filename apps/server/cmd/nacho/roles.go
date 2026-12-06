@@ -21,6 +21,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
+	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
@@ -64,6 +65,12 @@ func prepareBucket(ctx context.Context, store *storage.Store, origins []string) 
 		case <-time.After(bucketRetry):
 		}
 	}
+}
+
+// pushSender builds what signs Web Push. The push service is told to turn to the address of the
+// application; without a key the environment offers no Web Push.
+func pushSender(cfg config.Push, public *urls.Public) (*push.Sender, error) {
+	return push.NewSender(push.Config{PrivateKey: cfg.PrivateKey, Subject: public.Origin(), Hosts: cfg.Hosts})
 }
 
 func onPanic(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +143,11 @@ func runAPI(ctx context.Context) error {
 	}
 	chatService := chat.NewService(tenants, jobs, public, store)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)
+	// api only hands out the public key and checks addresses; worker sends.
+	pusher, err := pushSender(cfg.Push, public)
+	if err != nil {
+		return err
+	}
 	// The sign-in asks the invitation somebody arrives with whom it is for.
 	invited := func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
@@ -145,7 +157,7 @@ func runAPI(ctx context.Context) error {
 
 	mux := http.NewServeMux()
 	signIn.Register(mux)
-	api.Register(mux, sessions, public, accounts.NewService(pool), spaceService, chatService)
+	api.Register(mux, sessions, public, accounts.NewService(pool, pusher), spaceService, chatService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -252,12 +264,20 @@ func runWorker(ctx context.Context) error {
 	defer nats.Close()
 	// The worker only ends sessions at Keycloak; it never sends a browser there, so it has no redirect URI.
 	idp := auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, "")
+	public := urls.New(cfg.PublicURL)
+	pusher, err := pushSender(cfg.Push, public)
+	if err != nil {
+		return err
+	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
 		Box:              box,
-		Public:           urls.New(cfg.PublicURL),
+		Public:           public,
 		Events:           events.NewPublisher(nats, registry),
 		Store:            objectStore(cfg.ObjectStore),
+		// Who is at a browser decides whether a push or an e-mail goes out; worker only reads it.
+		Presence: realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
+		Push:     pusher,
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
 			Port:     cfg.Mail.Port,

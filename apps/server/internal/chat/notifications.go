@@ -1,0 +1,220 @@
+package chat
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+)
+
+// What a message is to a member who is told about it, as the database stores it (openapi.NotificationKind).
+const (
+	noteDirect  = string(openapi.NotificationKindDirect)
+	noteMention = string(openapi.NotificationKindMention)
+	noteThread  = string(openapi.NotificationKindThread)
+	noteMessage = string(openapi.NotificationKindMessage)
+)
+
+// DefaultNotificationLevel is what a conversation tells a member who has chosen nothing: everything in a
+// direct message, where each message is meant for them, and what mentions them in a channel
+// (docs/spezifikation.md 3.14).
+func DefaultNotificationLevel(kind openapi.ConversationKind) openapi.NotificationLevel {
+	if kind == openapi.ConversationKind(kindDM) || kind == openapi.ConversationKind(kindGroupDM) {
+		return openapi.All
+	}
+	return openapi.Mentions
+}
+
+// notificationLevel is the level that holds for a member: the one they chose, otherwise the default.
+func notificationLevel(conversation dbgen.Conversation, chosen *string) openapi.NotificationLevel {
+	if chosen != nil {
+		return openapi.NotificationLevel(*chosen)
+	}
+	return DefaultNotificationLevel(openapi.ConversationKind(conversation.Kind))
+}
+
+// SetNotificationLevel says how much of a conversation the member wants to be told about. Like the read
+// state it belongs to the member, not to a device: the other tabs hear of it.
+func (s *Service) SetNotificationLevel(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.NotificationLevelUpdate) (openapi.NotificationLevelState, error) {
+	if !body.Level.Valid() {
+		return openapi.NotificationLevelState{}, invalidField("level", apierror.FieldInvalid)
+	}
+	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		conversation, own, err := find(ctx, scope, conversationID)
+		if err != nil {
+			return err
+		}
+		if own == nil {
+			return apierror.Forbidden()
+		}
+		if notificationLevel(conversation, own.NotificationLevel) == body.Level {
+			return nil
+		}
+		// The default is stored as no choice, so that it stays the default should that ever change.
+		var chosen *string
+		if body.Level != DefaultNotificationLevel(openapi.ConversationKind(conversation.Kind)) {
+			level := string(body.Level)
+			chosen = &level
+		}
+		changed, err := scope.Queries.SetNotificationLevel(ctx, dbgen.SetNotificationLevelParams{
+			Level: chosen, SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("set notification level: %w", err)
+		}
+		if changed == 0 {
+			// Left the conversation between the two statements: there is nothing of theirs to set.
+			return apierror.NotFound()
+		}
+		scope.Emit(events.ToMember(spaceID, scope.Member.ID), openapi.ConversationChangedEvent{
+			Type: openapi.ConversationChanged, SpaceId: spaceID, ConversationId: conversationID,
+		})
+		return nil
+	})
+	return openapi.NotificationLevelState(body), err
+}
+
+// notificationCursor is the last entry of a page: notifications are listed by when they came about, not
+// by their message. A job tells of an older message after a newer one whenever it gets to it later.
+type notificationCursor struct {
+	At time.Time `json:"t"`
+	ID uuid.UUID `json:"i"`
+}
+
+// ListNotifications returns what the account was told about and has not read, across its spaces, the
+// latest notification first. It names messages only; what a notification shows comes from
+// GetNotification, in the space of the message.
+func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cursor *string, limit *int) (openapi.NotificationRefList, error) {
+	list := openapi.NotificationRefList{Items: []openapi.NotificationRef{}}
+	size, err := page.Limit(limit)
+	if err != nil {
+		return list, err
+	}
+	// Before everything: later than any notification, behind any id.
+	position := notificationCursor{At: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), ID: uuid.Max}
+	if err := page.Decode(cursor, &position); err != nil {
+		return list, err
+	}
+	// PostgreSQL takes no year beyond its range; a cursor the server handed out never has one.
+	if year := position.At.Year(); year < 1 || year > 9999 {
+		return list, page.InvalidCursor()
+	}
+	query := dbgen.ListOwnNotificationsParams{BeforeAt: position.At, BeforeID: position.ID, MaxRows: int32(size) + 1}
+	err = s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		rows, err := work.Queries.ListOwnNotifications(ctx, query)
+		if err != nil {
+			return fmt.Errorf("list notifications: %w", err)
+		}
+		rows, more := page.Next(rows, size)
+		for _, row := range rows {
+			list.Items = append(list.Items, openapi.NotificationRef{
+				SpaceId: row.SpaceID, ConversationId: row.ConversationID, MessageId: row.MessageID,
+				Kind: openapi.NotificationKind(row.Kind), CreatedAt: row.CreatedAt,
+			})
+		}
+		if more {
+			last := rows[len(rows)-1]
+			list.NextCursor, err = page.Encode(notificationCursor{At: last.CreatedAt, ID: last.MessageID})
+		}
+		return err
+	})
+	return list, err
+}
+
+// GetNotification returns what the notification about a message shows to the member who was told about
+// it: who wrote where, and the beginning of the text. For anybody else there is none, nor for a message
+// that is deleted or a conversation the member has left. language is what the browser prefers; it applies
+// unless the account has chosen one.
+func (s *Service) GetNotification(ctx context.Context, accountID, spaceID, messageID uuid.UUID, language string) (openapi.Notification, error) {
+	var result openapi.Notification
+	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		note, err := scope.Queries.GetNotification(ctx, dbgen.GetNotificationParams{
+			SpaceID: spaceID, MemberID: scope.Member.ID, MessageID: messageID,
+		})
+		if isNoRows(err) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("load notification: %w", err)
+		}
+		conversation, own, err := find(ctx, scope, note.ConversationID)
+		if err != nil {
+			return err
+		}
+		if own == nil {
+			return apierror.NotFound()
+		}
+		message, err := scope.Queries.GetMessage(ctx, dbgen.GetMessageParams{SpaceID: spaceID, ConversationID: conversation.ID, ID: messageID})
+		if isNoRows(err) || (err == nil && message.DeletedAt != nil) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("load message of notification: %w", err)
+		}
+		shown, err := s.show(ctx, scope, message)
+		if err != nil {
+			return err
+		}
+		channels, err := channelNames(ctx, scope, shown.Body)
+		if err != nil {
+			return err
+		}
+		account, err := scope.Queries.GetAccount(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("load language of account: %w", err)
+		}
+		reads := locale.Resolve(account.Locale, language)
+		place := ""
+		if conversation.Name != nil {
+			place = "#" + *conversation.Name
+		}
+		result = openapi.Notification{
+			SpaceId:        spaceID,
+			ConversationId: conversation.ID,
+			MessageId:      messageID,
+			Kind:           openapi.NotificationKind(note.Kind),
+			Title:          notificationTitle(reads, note.ThreadRootID != nil, shown.Author.Name, place, scope.Space.Name),
+			Body:           notificationBody(reads, shown, channels),
+			Permalink:      shown.Permalink,
+			CreatedAt:      note.CreatedAt,
+		}
+		return nil
+	})
+	return result, err
+}
+
+// channelNames returns the names of the channels a text refers to, as far as the acting member may know
+// them: a private channel of others stays a reference without a name.
+func channelNames(ctx context.Context, scope *tenant.Scope, body string) (map[uuid.UUID]string, error) {
+	var ids []uuid.UUID
+	for _, match := range channelToken.FindAllStringSubmatch(body, MaxMentionsPerMessage) {
+		if id, err := uuid.Parse(match[1]); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	names := map[uuid.UUID]string{}
+	if len(ids) == 0 {
+		return names, nil
+	}
+	rows, err := scope.Queries.ListVisibleChannelNames(ctx, dbgen.ListVisibleChannelNamesParams{
+		SpaceID: scope.Space.ID, Ids: ids, MemberID: scope.Member.ID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("load names of channels: %w", err)
+	}
+	for _, row := range rows {
+		if row.Name != nil {
+			names[row.ID] = *row.Name
+		}
+	}
+	return names, nil
+}
