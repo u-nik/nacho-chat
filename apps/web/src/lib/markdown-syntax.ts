@@ -1,7 +1,12 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { MARKDOWN_DEPTH_MAX, MARKDOWN_LENGTH_MAX, MARKDOWN_READINGS_MAX } from "../constants/chat.ts";
+import {
+  MARKDOWN_DEPTH_MAX,
+  MARKDOWN_LENGTH_MAX,
+  MARKDOWN_READINGS_MAX,
+  MARKDOWN_SYNC_LENGTH,
+} from "../constants/chat.ts";
 
 // Welche Syntax von Markdown eine Nachricht kennt (Spezifikation 3.7), ob sich ein Text damit darstellen lässt und was darin Code ist. Wer das wissen muss, fragt hier denselben Parser wie die Darstellung, statt Zäune und Backticks ein zweites Mal zu deuten.
 
@@ -55,7 +60,8 @@ export interface Reading {
   code: readonly CodeRange[];
 }
 
-const PLAIN: Reading = { markdown: false, code: [] };
+// Ein Text, der als Text dasteht: ohne Markdown, ohne Code.
+export const PLAIN: Reading = { markdown: false, code: [] };
 
 function read(text: string): Reading {
   let root: SyntaxNode;
@@ -87,26 +93,38 @@ function read(text: string): Reading {
   return { markdown: true, code: code.sort((left, right) => left[0] - right[0]) };
 }
 
-// Was zuletzt gelesen wurde: Der Verlauf zeichnet beim Rollen dieselben Texte immer wieder, und die Darstellung liest jeden danach noch einmal selbst.
+// Was zuletzt gelesen wurde, hier oder im Worker: Der Verlauf zeichnet beim Rollen dieselben Texte immer wieder, und die Darstellung liest jeden danach noch einmal selbst.
 const readings = new Map<string, Reading>();
 
-// Liest einen Text, wie die Darstellung ihn läse, und sagt, ob sie ihn darstellen darf. Nicht als Markdown gilt ein Text, dessen Baum tiefer reicht als erlaubt (ineinander gesteckte Zitate, Listen, Betonungen), an dem der Parser scheitert, oder der weit länger ist, als eine Nachricht sein darf: Die Darstellung dahinter arbeitet rekursiv, und eine einzige solche Nachricht nähme sonst jedem, der die Konversation öffnet, den Verlauf.
-export function readMarkdown(text: string): Reading {
-  if (text.length > MARKDOWN_LENGTH_MAX) {
-    return PLAIN;
-  }
-  const known = readings.get(text);
-  if (known !== undefined) {
-    return known;
-  }
-  const reading = read(text);
-  if (readings.size >= MARKDOWN_READINGS_MAX) {
+// Liest einen Text, wie die Darstellung ihn läse, und sagt, ob sie ihn darstellen darf. Nicht als Markdown gilt ein Text, dessen Baum tiefer reicht als erlaubt (ineinander gesteckte Zitate, Listen, Betonungen), an dem der Parser scheitert, oder der weit länger ist, als eine Nachricht sein darf: Die Darstellung dahinter arbeitet rekursiv, und eine einzige solche Nachricht nähme sonst jedem, der die Konversation öffnet, den Verlauf. Ohne Gedächtnis: So liest auch der Worker (src/lib/markdown-worker.ts).
+export function parseReading(text: string): Reading {
+  return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : read(text);
+}
+
+// Was zu einem Text schon gelesen ist; undefined, wenn noch nichts.
+export function knownReading(text: string): Reading | undefined {
+  return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : readings.get(text);
+}
+
+// Merkt sich, was zu einem Text gelesen ist; der älteste Eintrag geht, wenn zu viele da sind.
+export function rememberReading(text: string, reading: Reading): void {
+  if (readings.size >= MARKDOWN_READINGS_MAX && !readings.has(text)) {
     for (const oldest of readings.keys()) {
       readings.delete(oldest);
       break;
     }
   }
   readings.set(text, reading);
+}
+
+// Liest einen Text sofort, auf der Seite, und merkt sich das Ergebnis (parseReading). Für Texte, die die Person selbst tippt; was andere schrieben, liest bei mehr als MARKDOWN_SYNC_LENGTH Zeichen der Worker mit Zeitgrenze (src/lib/markdown-reader.ts).
+export function readMarkdown(text: string): Reading {
+  const known = knownReading(text);
+  if (known !== undefined) {
+    return known;
+  }
+  const reading = parseReading(text);
+  rememberReading(text, reading);
   return reading;
 }
 
@@ -116,4 +134,12 @@ const MAY_HOLD_CODE = /[`\t]|~~~| {4}/u;
 // Wo im Text Code steht (Reading.code).
 export function codeRanges(text: string): readonly CodeRange[] {
   return MAY_HOLD_CODE.test(text) ? readMarkdown(text).code : [];
+}
+
+// Wo im Text Code steht, soweit das ohne Warten bekannt ist: Ein langer Text, den noch niemand gelesen hat, gilt als ohne Code. Für Zusammenfassungen von Texten anderer, die nichts zurück zum Server schicken.
+export function knownCodeRanges(text: string): readonly CodeRange[] {
+  if (!MAY_HOLD_CODE.test(text)) {
+    return [];
+  }
+  return text.length <= MARKDOWN_SYNC_LENGTH ? readMarkdown(text).code : (knownReading(text)?.code ?? []);
 }

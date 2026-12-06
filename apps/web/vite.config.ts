@@ -78,7 +78,13 @@ export default defineConfig(({ command }) => {
       sonnerWithoutInlineCss(),
     ],
     resolve: {
-      alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+      alias: {
+        "@": fileURLToPath(new URL("./src", import.meta.url)),
+        // micromark löst benannte Zeichen (`&amp;`) im Browser über `document` auf, das es im Worker für lange Texte nicht gibt (src/lib/markdown-worker.ts): Er bräche beim Laden ab. Die Fassung mit eigener Tabelle läuft überall, auf der Seite wie im Worker.
+        "decode-named-character-reference": fileURLToPath(
+          new URL("./node_modules/decode-named-character-reference/index.js", import.meta.url),
+        ),
+      },
     },
     html: { cspNonce: NONCE_PLACEHOLDER },
     build: {

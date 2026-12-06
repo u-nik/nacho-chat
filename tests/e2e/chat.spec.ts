@@ -756,6 +756,28 @@ test("eine Nachricht, die tiefer verschachtelt, als sich darstellen lässt, steh
   }
 });
 
+test("einen langen Text liest ein Worker mit Zeitgrenze: Was zu lange braucht, steht als Text da, Gewöhnliches dargestellt", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  // Nirgends zu tief, aber der Parser braucht dafür ein Vielfaches der Zeitgrenze: Auf der Seite gelesen, stünde der Verlauf jedes Mal still.
+  const slow = "*a_".repeat(3300);
+  // Lang, aber gewöhnlich: weit über dem, was die Seite sofort selbst liest.
+  const long = `**Anfang**\n\n${"Ein ganz gewöhnlicher Satz mit `code` darin. ".repeat(40)}\n\n- eins\n- zwei`;
+  await postMessages(bensPage, main, [slow, long, "**danach**"]);
+
+  for (const view of [page, bensPage]) {
+    await expect(bodyAt(view, 3).getByRole("strong")).toHaveText("danach");
+    await expect(bodyAt(view, 1)).toHaveAttribute("data-markdown", "false");
+    await expect(bodyAt(view, 1)).toHaveText(slow);
+    await expect(bodyAt(view, 1).getByRole("emphasis")).toHaveCount(0);
+    await expect(bodyAt(view, 2)).toHaveAttribute("data-markdown", "true");
+    await expect(bodyAt(view, 2).getByRole("strong")).toHaveText("Anfang");
+    await expect(bodyAt(view, 2).getByRole("listitem")).toHaveText(["eins", "zwei"]);
+  }
+});
+
 test("Enter sendet, Umschalt+Enter beginnt eine neue Zeile", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);

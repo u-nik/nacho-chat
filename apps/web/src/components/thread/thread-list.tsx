@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatRecent } from "@/lib/format";
+import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
 import { summarize } from "@/lib/messages";
@@ -65,7 +66,10 @@ export function ThreadList({ space }: { space: Space }) {
               ? messages.message.deleted
               : root.body === ""
                 ? messages.files.count(root.attachments.length)
-                : summarize(decodeMentions(root.body, root.mentions, channelName).text, THREAD_SUMMARY_LENGTH);
+                : summarize(
+                    decodeMentions(root.body, root.mentions, channelName, knownCodeRanges).text,
+                    THREAD_SUMMARY_LENGTH,
+                  );
           return (
             <li key={root.id}>
               <Link
