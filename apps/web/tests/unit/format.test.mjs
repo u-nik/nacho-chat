@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { formatDate, formatDateTime, formatDay, formatRecent, formatTime } from "../../src/lib/format.ts";
-import { memberLabel } from "../../src/lib/members.ts";
+import { memberLabel, nameQuery } from "../../src/lib/members.ts";
 
 test("ein Datum erscheint in der Sprache der Oberfläche", () => {
   // Mittag in UTC ist in jeder Zeitzone, in der die Tests laufen, derselbe Kalendertag.
@@ -63,4 +63,11 @@ test("was heute geschah, nennt nur die Uhrzeit, Älteres auch den Tag", () => {
   // Das Jahr steht nur dabei, wenn es nicht das laufende ist.
   assert.equal(formatRecent("de", lastYear, now), `3. Nov. 2029, ${formatTime("de", lastYear)}`);
   assert.equal(formatRecent("de", "bald", now), "bald");
+});
+
+test("eine Suche nach Mitgliedern fragt höchstens so viele Zeichen, wie ein Name haben kann", () => {
+  assert.equal(nameQuery("  Ben "), "Ben");
+  assert.equal(nameQuery("a".repeat(200)), "a".repeat(80));
+  // Gezählt wird in Zeichen wie am Server, nicht in Einheiten von UTF-16.
+  assert.equal(nameQuery("🌮".repeat(100)), "🌮".repeat(80));
 });
