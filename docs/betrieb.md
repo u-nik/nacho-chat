@@ -13,7 +13,7 @@ Der Chart legt nur die Anwendung und ihre Datenspeicher an (Spezifikation 7.1). 
 
 | Baustein | Wofür | Lokal mit |
 |---|---|---|
-| Mindestens drei Knoten, vier mit einem Verbund für die Dateien | Zwei Instanzen von PostgreSQL und der Speicher der Sicherung liegen auf verschiedenen Knoten (`backup.store.separateNodes: required`), ebenso die Pods eines Verbunds (`objectStore.replicas: 4`, `objectStore.separateNodes: required`) | einem Knoten, `preferred` |
+| Mindestens vier Knoten | Die zwei Instanzen von PostgreSQL liegen auf verschiedenen Knoten. Der Speicher der Sicherung liegt auf keinem davon und nicht neben dem einen Pod der Dateien (`backup.store.separateNodes: required`); neben einem Pod eines Verbunds darf er stehen. Die Pods eines Verbunds liegen auf verschiedenen Knoten (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). Mit weniger Knoten bleibt ein Pod `Pending`, im ungünstigen Fall der Speicher der Sicherung, und mit ihm das Archiv des WAL | einem Knoten, `preferred` |
 | StorageClass mit replizierten Volumes | Datenbank, Dateien, Sicherung (7.3). Ein Verbund für die Dateien trägt seine Redundanz selbst und kommt mit Volumes aus, die nur auf ihrem Knoten liegen (`objectStore.storage.storageClass`) | local-path |
 | Netzwerk-Plugin, das NetworkPolicies durchsetzt | `networkPolicies` (7.1); ohne bleiben sie wirkungslos | kindnet |
 | Traefik als Ingress-Controller | Middleware für die Grenze je IP-Adresse; `readTimeout` des Entrypoints von mindestens 15 Minuten für Uploads (5.10) | Chart 43.0.1 |

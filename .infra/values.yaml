@@ -403,7 +403,8 @@ backup:
     databaseBucket: nacho-db
     filesBucket: nacho-files
     # Der Speicher läuft nicht auf dem Knoten der Datenbank oder des Datei-Speichers: required verlangt das,
-    # preferred versucht es nur (lokal, mit einem Knoten).
+    # preferred versucht es nur (lokal, mit einem Knoten). Neben einem Pod eines Verbunds (objectStore.replicas > 1)
+    # darf er stehen: Den Verlust eines Knotens übersteht der Verbund selbst.
     separateNodes: required
     storage:
       size: 100Gi

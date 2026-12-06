@@ -1,7 +1,7 @@
 {{- if .Values.backup.enabled }}
 {{- /*
 Sicherung und geprobte Wiederherstellung (docs/spezifikation.md 7.4):
-  nacho-backup-store    eigener Objektspeicher, nicht auf den Knoten von Datenbank und Dateien
+  nacho-backup-store    eigener Objektspeicher, nicht auf den Knoten der Datenbank und des einen Pods der Dateien
   nacho-backup          WAL laufend und täglich eine Vollsicherung der Datenbank (Plugin Barman Cloud)
   nacho-backup-files    täglicher Abgleich der Dateien; was verschwindet, bleibt retentionDays Tage
   nacho-backup-offsite  stündlich verschlüsselt nach außerhalb (nur mit backup.offsite.enabled)
@@ -16,9 +16,11 @@ Sicherung und geprobte Wiederherstellung (docs/spezifikation.md 7.4):
 {{- $endpoint := include "nacho.backupStoreEndpoint" . }}
 {{- $region := ternary "us-east-1" $b.store.external.region $b.store.enabled }}
 {{- if $b.store.enabled }}
-{{- $data := list
-  (dict "labelSelector" (dict "matchLabels" (include "nacho.selectorLabels" (dict "component" "object-store") | fromYaml)) "topologyKey" "kubernetes.io/hostname")
-  (dict "labelSelector" (dict "matchLabels" (dict "cnpg.io/cluster" "nacho-postgres")) "topologyKey" "kubernetes.io/hostname") }}
+{{- /* Nicht neben PostgreSQL und nicht neben dem einen Pod des Datei-Speichers. Ein Verbund übersteht den Verlust eines Knotens selbst: Neben einem seiner Pods darf die Sicherung stehen, sonst bräuchte der Cluster einen Knoten mehr. */}}
+{{- $data := list (dict "labelSelector" (dict "matchLabels" (dict "cnpg.io/cluster" "nacho-postgres")) "topologyKey" "kubernetes.io/hostname") }}
+{{- if le (int (.Values.objectStore.replicas | default 1)) 1 }}
+{{- $data = prepend $data (dict "labelSelector" (dict "matchLabels" (include "nacho.selectorLabels" (dict "component" "object-store") | fromYaml)) "topologyKey" "kubernetes.io/hostname") }}
+{{- end }}
 {{- $affinity := dict }}
 {{- if eq $b.store.separateNodes "required" }}
 {{- $affinity = dict "podAntiAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" $data) }}
