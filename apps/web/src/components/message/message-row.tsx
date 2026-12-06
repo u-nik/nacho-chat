@@ -2,6 +2,7 @@ import { MessageSquareReply, SmilePlus, Trash2 } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
+import { MessageAttachments } from "@/components/files/message-attachments";
 import { Button } from "@/components/ui/button";
 import { memberLabel } from "@/lib/members";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
@@ -98,9 +99,11 @@ export const MessageRow = memo(function MessageRow({
     );
   }
 
-  const body = (
-    <MessageBody body={message.body} space={space} mentions={message.mentions} mentionsAll={message.mentionsAll} />
-  );
+  // Eine Nachricht mit Datei kommt ohne Text aus.
+  const body =
+    message.body === "" ? null : (
+      <MessageBody body={message.body} space={space} mentions={message.mentions} mentionsAll={message.mentionsAll} />
+    );
   return (
     <div
       className="group relative flex gap-3 px-6 py-1 hover:bg-surface-raised data-[highlighted=true]:bg-surface-raised"
@@ -135,6 +138,7 @@ export const MessageRow = memo(function MessageRow({
           <MessageEditor
             text={editText}
             body={editBody ?? editText}
+            canBeEmpty={message.attachments.length > 0}
             saving={saving}
             error={editError}
             takeFocus={() => handlers.takeEditFocus(message)}
@@ -160,6 +164,7 @@ export const MessageRow = memo(function MessageRow({
             )}
           </>
         )}
+        <MessageAttachments attachments={message.attachments} />
         <MessageReactions message={message} canReact={!archived} onToggle={(emoji) => handlers.react(message, emoji)} />
         {openThread !== null && <ThreadSummary message={message} onOpen={openThread} />}
       </div>

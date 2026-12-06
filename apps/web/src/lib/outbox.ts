@@ -1,4 +1,5 @@
 import type { components } from "./api/schema";
+import type { OutgoingAttachment } from "./attachments.ts";
 
 type Message = components["schemas"]["Message"];
 
@@ -12,6 +13,8 @@ export interface OutgoingMessage {
   mentions: OutgoingMention[];
   // Der Text richtet sich an alle (`@channel`, `@here`).
   mentionsAll: boolean;
+  // Die Dateien, die mit hinausgehen: schon hochgeladen, mit der Kennung des Servers.
+  attachments: OutgoingAttachment[];
   // Woran der letzte Versuch scheiterte; null, solange er läuft.
   error: unknown;
 }
@@ -28,6 +31,7 @@ export function queued(
   now: Date,
   mentions: readonly OutgoingMention[] = [],
   mentionsAll = false,
+  attachments: readonly OutgoingAttachment[] = [],
 ): OutgoingMessage[] {
   if (outbox.some((entry) => entry.clientId === clientId)) {
     return [...outbox];
@@ -42,6 +46,7 @@ export function queued(
       error: null,
       mentions: [...mentions],
       mentionsAll,
+      attachments: [...attachments],
     },
   ];
 }

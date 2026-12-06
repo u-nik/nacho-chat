@@ -15,6 +15,7 @@ test("eine gesendete Nachricht wartet unter ihrer Client-ID, und zwar einmal", (
       error: null,
       mentions: [],
       mentionsAll: false,
+      attachments: [],
     },
   ]);
   assert.deepEqual(queued(outbox, "a", "Hallo", NOW), outbox);
@@ -98,4 +99,14 @@ test("eine wartende Nachricht kennt die Namen derer, die sie erwähnt", () => {
   assert.equal(entry.mentionsAll, true);
   // Die Liste gehört dem Eintrag: Was das Eingabefeld danach mit seiner Auswahl tut, ändert ihn nicht.
   assert.notEqual(entry.mentions, picked);
+});
+
+test("eine Nachricht nimmt ihre Dateien mit in die Warteschlange, auch ohne Text", () => {
+  const files = [{ id: "f1", name: "bericht.pdf", size: 2048 }];
+  const [entry] = queued([], "a", "", NOW, [], false, files);
+  assert.deepEqual(entry.attachments, files);
+  assert.equal(entry.body, "");
+  // Die Liste gehört dem Eintrag: Was der Aufrufer danach mit seiner tut, ändert ihn nicht.
+  files.push({ id: "f2", name: "später.txt", size: 1 });
+  assert.equal(entry.attachments.length, 1);
 });

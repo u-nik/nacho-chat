@@ -16,6 +16,7 @@ function message(overrides = {}) {
     reactions: [],
     threadRootId: null,
     thread: null,
+    attachments: [],
     revision: 1,
     editedAt: null,
     deletedAt: null,
@@ -74,8 +75,8 @@ test("eine gelöschte Nachricht kommt mit leerem Text und Zeitpunkt an, ein gel�
   assert.deepEqual(event?.message, deleted);
 });
 
-test("was mit Threads, Reactions und Mentions dazukam, darf fehlen: Ein älterer Server sendet es nicht", () => {
-  const { kind, mentions, mentionsAll, reactions, threadRootId, thread, revision, ...old } = message();
+test("was mit Threads, Reactions, Mentions und Dateien dazukam, darf fehlen: Ein älterer Server sendet es nicht", () => {
+  const { kind, mentions, mentionsAll, reactions, threadRootId, thread, attachments, revision, ...old } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
   assert.deepEqual(event?.message, message());
 });
@@ -103,6 +104,66 @@ test("eine Nachricht trägt ihre Art, wen sie erwähnt, ihre Reactions, ihren Th
     message: message({ id: "n2", seq: 1, threadRootId: "n1" }),
   });
   assert.equal(reply?.message.threadRootId, "n1");
+});
+
+function attachment(overrides = {}) {
+  return {
+    id: "f1",
+    name: "foto.png",
+    size: 2048,
+    mediaType: "image/png",
+    status: "released",
+    unscanned: false,
+    url: "/api/v1/spaces/s1/files/f1/content",
+    image: { width: 1600, height: 1200 },
+    thumbnail: { url: "/api/v1/spaces/s1/files/f1/content?variant=thumbnail", width: 720, height: 540 },
+    createdAt: "2030-03-05T11:59:00Z",
+    ...overrides,
+  };
+}
+
+test("eine Nachricht trägt ihre Dateien mit Stand, Adresse und Vorschaubild", () => {
+  const files = [
+    attachment(),
+    attachment({ id: "f2", name: "bericht.pdf", mediaType: "application/pdf", image: null, thumbnail: null }),
+    attachment({ id: "f3", status: "scanning", url: null, image: null, thumbnail: null }),
+    attachment({ id: "f4", status: "blocked", url: null, image: null, thumbnail: null }),
+    attachment({ id: "f5", unscanned: true, image: null, thumbnail: null }),
+  ];
+  const event = parse({
+    type: "message.updated",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({ body: "", attachments: files.map((file) => ({ ...file, checksum: "x" })) }),
+  });
+  assert.deepEqual(event?.message.attachments, files);
+});
+
+test("eine Datei, die sich nicht lesen lässt, fällt weg; ein halbes Vorschaubild auch, nicht die Datei", () => {
+  const event = parse({
+    type: "message.updated",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({
+      attachments: [
+        attachment({ id: "" }),
+        attachment({ id: "f2", status: "quarantined" }),
+        attachment({ id: "f3", size: -1 }),
+        "f4",
+        attachment({ id: "f5", thumbnail: { url: "/x", width: 0, height: 10 }, image: { width: "breit" } }),
+        attachment({ id: "f6", mediaType: undefined, unscanned: "ja", url: 7 }),
+      ],
+    }),
+  });
+  assert.deepEqual(event?.message.attachments, [
+    attachment({ id: "f5", thumbnail: null, image: null }),
+    attachment({ id: "f6", mediaType: "application/octet-stream", unscanned: false, url: null }),
+  ]);
+  assert.deepEqual(
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ attachments: "viele" }) })
+      ?.message.attachments,
+    [],
+  );
 });
 
 test("was an den neuen Feldern einer Nachricht nicht stimmt, fällt weg, nicht die Nachricht", () => {

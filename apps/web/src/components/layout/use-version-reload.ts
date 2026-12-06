@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { hasPendingAttachments } from "@/lib/attachment-store";
 import { publicConfig } from "@/lib/public-config";
 import { versionQueries } from "@/lib/queries/version";
 import { useRealtimeStore } from "@/lib/realtime/store";
@@ -42,7 +43,8 @@ export function useVersionReload(): void {
         serverBuild,
         lastReloadAt: readSessionNumber("reload-at"),
         now,
-        busy: queryClient.isMutating() > 0 || isEditing(),
+        // Eine Datei am Eingabefeld, hochgeladen oder unterwegs, wäre nach dem Neuladen weg.
+        busy: queryClient.isMutating() > 0 || isEditing() || hasPendingAttachments(),
       });
       if (reload) {
         writeSessionNumber("reload-at", now);

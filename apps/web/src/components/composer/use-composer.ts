@@ -30,6 +30,7 @@ import { useTypingSignal } from "@/lib/realtime/use-typing";
 import { insertOf, type Suggestion, steppedKey, suggestionKey } from "@/lib/suggestions";
 import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, Space } from "@/types";
+import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
 import { useRunCommand } from "./use-run-command";
 import { useSendMessage } from "./use-send-message";
@@ -55,7 +56,9 @@ interface Composer {
   submit: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   insertEmoji: (emoji: string) => void;
-  // Leeres und zu Langes geht nicht hinaus.
+  // Die Dateien, die mit der nächsten Nachricht hinausgehen.
+  attachments: Attachments;
+  // Leeres und zu Langes geht nicht hinaus, und nichts, solange eine Datei noch hochlädt.
   canSend: boolean;
   // Ob die Person hier `@channel` und `@here` verwenden darf.
   broadcast: boolean;
@@ -88,6 +91,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   // Nach dem Einsetzen steht die Schreibmarke hinter dem Eingesetzten; setzen lässt sie sich erst, wenn der neue Text im Feld steht.
   const pendingCaret = useRef<number | null>(null);
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
+  const attachments = useAttachments(spaceId, conversationId, threadRootId);
   const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
   const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
   useAutosize(inputRef);
@@ -114,7 +118,11 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     [text, picks, broadcast],
   );
   const running = command.running || queued;
-  const canSend = bodyProblem(body) === null && !running;
+  // Ein Command trägt keine Dateien: Sie bleiben am Feld und halten ihn nicht auf.
+  const isCommand = submissionOf(body).kind === "command";
+  const canSend = isCommand
+    ? bodyProblem(body) === null && !running
+    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
 
   const trigger = useMemo(
     () => (focused && caret !== null && text !== dismissedText ? triggerAt(text, caret) : null),
@@ -195,10 +203,14 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     }
     const used = usedPicks(text, picks);
     command.clear();
-    send(submission.body, {
-      mentions: used.filter((entry) => entry.kind === "member"),
-      mentionsAll: splitMentions(submission.body).some((part) => part.kind === "all"),
-    });
+    send(
+      submission.body,
+      {
+        mentions: used.filter((entry) => entry.kind === "member"),
+        mentionsAll: splitMentions(submission.body).some((part) => part.kind === "all"),
+      },
+      attachments.take(),
+    );
     store({ text: "", picks: [] });
   };
 
@@ -257,6 +269,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       const at = input?.selectionStart ?? text.length;
       replace({ start: at, end: input?.selectionEnd ?? at }, emoji, null);
     },
+    attachments,
     canSend,
     broadcast,
     remaining: remainingNearLimit(body),

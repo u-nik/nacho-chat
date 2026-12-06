@@ -3,6 +3,7 @@ export const ERROR_CODES = [
   "channel_name_taken",
   "conversation_archived",
   "default_channel",
+  "file_not_released",
   "forbidden",
   "internal",
   "invalid_request",
@@ -20,6 +21,7 @@ export const ERROR_CODES = [
   "slug_taken",
   "unauthenticated",
   "unknown_command",
+  "upload_incomplete",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

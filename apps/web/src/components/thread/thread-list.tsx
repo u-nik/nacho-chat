@@ -59,10 +59,13 @@ export function ThreadList({ space }: { space: Space }) {
           const { root } = thread;
           const conversation = conversations?.items.find((entry) => entry.id === root.conversationId);
           const summary = root.thread;
+          // Eine Ausgangsnachricht ohne Text trägt Dateien.
           const text =
-            root.deletedAt === null
-              ? summarize(decodeMentions(root.body, root.mentions, channelName).text, THREAD_SUMMARY_LENGTH)
-              : messages.message.deleted;
+            root.deletedAt !== null
+              ? messages.message.deleted
+              : root.body === ""
+                ? messages.files.count(root.attachments.length)
+                : summarize(decodeMentions(root.body, root.mentions, channelName).text, THREAD_SUMMARY_LENGTH);
           return (
             <li key={root.id}>
               <Link

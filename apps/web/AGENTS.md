@@ -79,6 +79,12 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   von dort aus in Abhängigkeitslisten.
 - Senden ist optimistisch: Die Nachricht steht sofort mit ihrer Client-ID im Cache und wird durch Antwort oder Event
   ersetzt, je nachdem, was zuerst eintrifft. Ein Fehlschlag bleibt sichtbar an der Nachricht, mit erneutem Versuch.
+- Dateien am Eingabefeld liegen im zustand-Store `src/lib/attachment-store.ts`, je Eingabefeld; die Regeln dazu
+  (was angenommen wird, wie ein Upload fortschreitet, wann gesendet werden darf) sind reine Funktionen in
+  `src/lib/attachments.ts`. Ein Upload läuft weiter, wenn die Person die Konversation wechselt: Er schreibt deshalb
+  nur in den Store, nie in den Zustand einer Komponente. Bilder und Downloads zeigen auf die Adresse, die die API an
+  der Datei nennt (`url`), nie auf eine des Objektspeichers: Die API prüft bei jedem Abruf, wer fragt, und leitet
+  dann weiter.
 - Tastenkürzel laufen über `@tanstack/react-hotkeys`: alle stehen mit Namen und Gruppe in `src/constants/hotkeys.ts`,
   Komponenten binden sie mit `useHotkey(HOTKEYS.…)` und zeigen sie mit `useHotkeyLabel`. Kein eigener
   `keydown`-Listener für Tastenkürzel; ausgenommen sind Pfeiltasten in Listen und die Tasten des Eingabefelds (Enter,

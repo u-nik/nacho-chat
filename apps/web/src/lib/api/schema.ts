@@ -863,6 +863,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Datei für eine Konversation anmelden
+         * @description Der erste Schritt eines Uploads: Der Client nennt Name und Größe, der Server prüft Grenze und
+         *     Kontingent des Space (`limit_reached`) und antwortet mit der Datei im Status `uploading` und einer
+         *     signierten Adresse im Objektspeicher. Dorthin sendet der Browser den Inhalt selbst, mit `PUT`, genau
+         *     den Headern aus `upload.headers` und genau der angemeldeten Größe; die Datei läuft nicht über die
+         *     API. Danach bestätigt er (`putFileCompletion`) und hängt die Datei an eine Nachricht
+         *     (`attachments` in `createMessage`). Anmelden kann, wer der Konversation angehört; ein archivierter
+         *     Channel nimmt nichts an. Was nach 24 Stunden an keiner Nachricht hängt, entfernt der Server.
+         */
+        post: operations["createFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Eine Datei
+         * @description Sichtbar für alle, die die Konversation lesen, in der die Datei gesendet wurde; vorher nur für die
+         *     Person, die sie hochlädt. Für alle anderen und für eine gelöschte Datei `not_found`.
+         */
+        get: operations["getFile"];
+        put?: never;
+        post?: never;
+        /**
+         * Hochgeladene Datei zurücknehmen
+         * @description Nur wer sie hochgeladen hat, und nur solange sie an keiner Nachricht hängt (sonst `not_found`): Eine
+         *     gesendete Datei verschwindet mit ihrer Nachricht.
+         */
+        delete: operations["deleteFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/files/{fileId}/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload bestätigen
+         * @description Der Inhalt liegt im Objektspeicher. Der Server prüft, dass er da ist und so groß wie angemeldet
+         *     (sonst `upload_incomplete`), liest den tatsächlichen Typ am Anfang der Datei und gibt sie in die
+         *     Prüfung (`scanning`). Nur wer die Datei angemeldet hat. Die Bestätigung zu wiederholen ändert
+         *     nichts und antwortet mit dem jetzigen Stand.
+         */
+        put: operations["putFileCompletion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/files/{fileId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Inhalt einer Datei oder ihr Vorschaubild
+         * @description Leitet auf eine signierte, kurzlebige Adresse im Objektspeicher weiter, unter einem anderen
+         *     Hostnamen als die Anwendung. Die Adresse gilt mindestens eine Viertelstunde; die Weiterleitung darf
+         *     ein Browser fünf Minuten lang behalten. Nur für freigegebene Dateien (sonst `file_not_released`)
+         *     und nur für die, die die Datei sehen (`getFile`). Bilder in den Formaten PNG, JPEG, GIF und WebP
+         *     zeigt der Browser an; alles andere kommt als Download mit dem Typ `application/octet-stream`.
+         *     Maßgeblich ist der Typ, den der Server gelesen hat, nicht der Name. `variant=thumbnail` ist
+         *     `not_found`, solange es kein Vorschaubild gibt.
+         */
+        get: operations["getFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/commands": {
         parameters: {
             query?: never;
@@ -1356,6 +1469,12 @@ export interface components {
             /** @description Je Emoji ein Eintrag, geordnet nach der ältesten Reaction, die je Emoji noch besteht; höchstens 20. */
             reactions: components["schemas"]["Reaction"][];
             /**
+             * @description Die Dateien an der Nachricht in der Reihenfolge, in der sie angehängt wurden, höchstens 10; leer
+             *     bei einer gelöschten Nachricht. Ändert sich der Stand einer Datei (Prüfung, Vorschaubild), steigt
+             *     `revision`, und die Konversation hört `message.updated`.
+             */
+            attachments: components["schemas"]["File"][];
+            /**
              * Format: uuid
              * @description Bei einer Antwort die Nachricht, auf die sie antwortet.
              */
@@ -1363,8 +1482,8 @@ export interface components {
             /** @description Gesetzt an einer Nachricht mit Antworten. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
-             * @description Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten. Von zwei Fassungen
-             *     derselben Nachricht gilt die mit der höheren.
+             * @description Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten, Stand ihrer Dateien.
+             *     Von zwei Fassungen derselben Nachricht gilt die mit der höheren.
              */
             revision: number;
             /** Format: date-time */
@@ -1382,10 +1501,92 @@ export interface components {
         MessageCreate: {
             /** Format: uuid */
             clientId: string;
+            /** @description Darf leer sein, wenn die Nachricht Dateien trägt. */
             body: string;
+            /**
+             * @description Dateien, die das sendende Mitglied für diese Konversation hochgeladen und bestätigt hat und die
+             *     noch an keiner Nachricht hängen, jede einmal. Alles andere ist `invalid_request` am Feld
+             *     `attachments`.
+             */
+            attachments?: string[];
         };
         MessageUpdate: {
+            /** @description Darf leer sein, wenn die Nachricht Dateien trägt. */
             body: string;
+        };
+        /**
+         * @description `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
+         *     freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
+         *     abrufbar.
+         * @enum {string}
+         */
+        FileStatus: "uploading" | "scanning" | "released" | "blocked";
+        /**
+         * @default original
+         * @enum {string}
+         */
+        FileVariant: "original" | "thumbnail";
+        ImageSize: {
+            width: number;
+            height: number;
+        };
+        FileThumbnail: {
+            /** @description Adresse des Vorschaubilds (`getFileContent` mit `variant=thumbnail`), relativ zur Anwendung. */
+            url: string;
+            width: number;
+            height: number;
+        };
+        File: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Größe in Bytes.
+             */
+            size: number;
+            /**
+             * @description Was der Server am Anfang der Datei erkannt hat, etwa `image/png` oder `application/pdf`;
+             *     `application/octet-stream`, solange sie nicht hochgeladen ist oder sich nichts erkennen lässt.
+             */
+            mediaType: string;
+            status: components["schemas"]["FileStatus"];
+            /** @description Freigegeben, ohne dass die Prüfung die Datei lesen konnte, etwa ein verschlüsseltes Archiv. */
+            unscanned: boolean;
+            /** @description Adresse des Inhalts (`getFileContent`), relativ zur Anwendung; nur an einer freigegebenen Datei. */
+            url: string | null;
+            /** @description Breite und Höhe in Pixeln, sobald der Server die Datei als Bild gelesen hat. */
+            image: components["schemas"]["ImageSize"] | null;
+            /** @description Das Vorschaubild eines Bildes, sobald es eines gibt. */
+            thumbnail: components["schemas"]["FileThumbnail"] | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        FileCreate: {
+            /** @description Der Dateiname ohne Pfad. Steuerzeichen und Pfadtrenner entfernt der Server. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Größe in Bytes, höchstens 100 MiB.
+             */
+            size: number;
+        };
+        UploadTarget: {
+            /** @description Signierte Adresse im Objektspeicher für genau ein `PUT` mit genau der angemeldeten Größe. */
+            url: string;
+            /** @description Header, die das `PUT` genau so tragen muss. */
+            headers: {
+                [key: string]: string;
+            };
+            /**
+             * Format: date-time
+             * @description Bis dahin muss der Upload begonnen haben.
+             */
+            expiresAt: string;
+        };
+        FileUpload: {
+            file: components["schemas"]["File"];
+            upload: components["schemas"]["UploadTarget"];
         };
         Command: {
             /** @description Der Name ohne Schrägstrich, etwa `topic`. */
@@ -1781,6 +1982,7 @@ export interface components {
         InvitationId: string;
         ConversationId: string;
         MessageId: string;
+        FileId: string;
         /** @description Ein Emoji, gebaut wie das Icon eines Space. */
         Emoji: string;
         /** @description Das Token aus dem Einladungslink. */
@@ -3168,6 +3370,133 @@ export interface operations {
             /** @description Das Mitglied reagiert nicht mit diesem Emoji. */
             204: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileCreate"];
+            };
+        };
+        responses: {
+            /** @description Die angemeldete Datei und wohin ihr Inhalt geht */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileUpload"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Datei */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Datei ist zurückgenommen. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putFileCompletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Datei im jetzigen Stand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getFileContent: {
+        parameters: {
+            query?: {
+                variant?: components["schemas"]["FileVariant"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Weiter zum Objektspeicher */
+            303: {
+                headers: {
+                    /** @description Die signierte Adresse. */
+                    Location: string;
+                    /** @description Wie lange ein Browser die Weiterleitung behalten darf. */
+                    "Cache-Control": string;
                     [name: string]: unknown;
                 };
                 content?: never;

@@ -1,5 +1,6 @@
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { Avatar } from "@/components/account/avatar";
+import { OutgoingAttachments } from "@/components/files/outgoing-attachments";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api/errors";
 import type { OutgoingRow } from "@/lib/messages";
@@ -35,7 +36,10 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {!grouped && <p className="truncate text-label">{author}</p>}
         <div className={failure === null ? "opacity-50" : undefined}>
-          <MessageBody body={entry.body} space={space} mentions={entry.mentions} mentionsAll={entry.mentionsAll} />
+          {entry.body !== "" && (
+            <MessageBody body={entry.body} space={space} mentions={entry.mentions} mentionsAll={entry.mentionsAll} />
+          )}
+          <OutgoingAttachments attachments={entry.attachments} />
         </div>
         {failure === null ? (
           <p role="status" className="flex items-center gap-1 text-caption text-muted">

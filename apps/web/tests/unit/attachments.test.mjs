@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LIMITS } from "../../src/constants/limits.ts";
+import {
+  allReady,
+  attachmentPlace,
+  outgoingAttachments,
+  sortOffer,
+  started,
+  withFailure,
+  withFileId,
+  withoutAttachment,
+  withProgress,
+  withReady,
+  withRetry,
+} from "../../src/lib/attachments.ts";
+
+const file = (name, size = 10) => ({ name, size });
+
+test("das Eingabefeld eines Threads hält seine Dateien getrennt von dem der Konversation", () => {
+  assert.equal(attachmentPlace("c1", null), "c1");
+  assert.equal(attachmentPlace("c1", "m1"), "c1:m1");
+  assert.notEqual(attachmentPlace("c1", "m1"), attachmentPlace("c1", null));
+});
+
+test("angenommen wird, was der Server annähme: nichts Leeres, nichts zu Großes", () => {
+  const offer = sortOffer(0, [
+    file("a.txt"),
+    file("leer.txt", 0),
+    file("riesig.iso", LIMITS.fileSize + 1),
+    file("b.txt"),
+  ]);
+  assert.deepEqual(
+    offer.accepted.map((entry) => entry.name),
+    ["a.txt", "b.txt"],
+  );
+  assert.deepEqual(offer.refused, [
+    { name: "leer.txt", reason: "empty" },
+    { name: "riesig.iso", reason: "too_large" },
+  ]);
+});
+
+test("über die Höchstzahl je Nachricht hinaus nimmt das Feld nichts mehr an", () => {
+  const many = Array.from({ length: 4 }, (_, index) => file(`${index}.txt`));
+  const offer = sortOffer(LIMITS.attachmentsPerMessage - 2, many);
+  assert.deepEqual(
+    offer.accepted.map((entry) => entry.name),
+    ["0.txt", "1.txt"],
+  );
+  assert.deepEqual(offer.refused, [
+    { name: "2.txt", reason: "too_many" },
+    { name: "3.txt", reason: "too_many" },
+  ]);
+  // Eine abgelehnte Datei nimmt keiner brauchbaren den Platz.
+  const mixed = sortOffer(LIMITS.attachmentsPerMessage - 1, [file("leer.txt", 0), file("gut.txt")]);
+  assert.deepEqual(
+    mixed.accepted.map((entry) => entry.name),
+    ["gut.txt"],
+  );
+});
+
+test("ein Upload läuft von angemeldet über hochgeladen bis bereit", () => {
+  let list = [started("l1", file("a.txt", 100))];
+  assert.deepEqual(list[0], {
+    localId: "l1",
+    name: "a.txt",
+    size: 100,
+    status: "uploading",
+    progress: 0,
+    fileId: null,
+    error: null,
+  });
+  assert.equal(allReady(list), false);
+  list = withFileId(list, "l1", "f1");
+  list = withProgress(list, "l1", 0.4);
+  assert.equal(list[0].progress, 0.4);
+  list = withReady(list, "l1");
+  assert.deepEqual([list[0].status, list[0].progress, list[0].fileId], ["ready", 1, "f1"]);
+  assert.equal(allReady(list), true);
+  assert.deepEqual(outgoingAttachments(list), [{ id: "f1", name: "a.txt", size: 100 }]);
+});
+
+test("der Fortschritt läuft nur vorwärts, bleibt zwischen 0 und 1 und ändert nach dem Ende nichts mehr", () => {
+  let list = withProgress([started("l1", file("a.txt"))], "l1", 0.6);
+  assert.equal(withProgress(list, "l1", 0.2)[0].progress, 0.6);
+  assert.equal(withProgress(list, "l1", 7)[0].progress, 1);
+  assert.equal(withProgress(list, "l1", -1)[0].progress, 0.6);
+  list = withFailure(list, "l1", new Error("weg"));
+  assert.equal(withProgress(list, "l1", 0.9)[0].progress, 0.6);
+});
+
+test("eine gescheiterte Datei hält die Nachricht auf, bis sie wiederholt oder entfernt ist", () => {
+  const error = new Error("keine Verbindung");
+  let list = [started("l1", file("a.txt")), started("l2", file("b.txt"))];
+  list = withReady(withFileId(list, "l1", "f1"), "l1");
+  list = withFailure(withFileId(list, "l2", "f2"), "l2", error);
+  assert.deepEqual([list[1].status, list[1].error], ["failed", error]);
+  assert.equal(allReady(list), false);
+  // Hinaus ginge nur, was hochgeladen ist.
+  assert.deepEqual(outgoingAttachments(list), [{ id: "f1", name: "a.txt", size: 10 }]);
+
+  const retried = withRetry(list, "l2");
+  assert.deepEqual(
+    [retried[1].status, retried[1].progress, retried[1].fileId, retried[1].error],
+    ["uploading", 0, null, null],
+  );
+  assert.equal(allReady(withoutAttachment(list, "l2")), true);
+});
+
+test("ohne Dateien steht dem Senden nichts im Weg, und eine Änderung an einer unbekannten Datei ändert nichts", () => {
+  assert.equal(allReady([]), true);
+  const list = [started("l1", file("a.txt"))];
+  assert.deepEqual(withReady(list, "anders"), list);
+  assert.deepEqual(withoutAttachment(list, "anders"), list);
+});
