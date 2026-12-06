@@ -7,7 +7,7 @@ import type { Waiting } from "@/lib/conversations";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
 import type { ConnectionStatus } from "@/lib/realtime/store";
-import type { ConversationKind, LocaleSetting, MemberStatus, PresenceStatus, Role } from "@/types";
+import type { ConversationKind, LocaleSetting, MemberStatus, PresenceStatus, Role, SearchLanguage } from "@/types";
 
 const plural = new Intl.PluralRules("de");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tage`);
@@ -20,6 +20,7 @@ const members = (count: number) => (plural.select(count) === "one" ? `${count} M
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
+const hits = (count: number) => `${count} Treffer`;
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
 
@@ -569,6 +570,42 @@ export const de = {
     unreadTotal: threadsWithReplies,
     failed: "Die Threads konnten nicht geladen werden.",
   },
+  search: {
+    title: "Suche",
+    description: "Nachrichten und Dateinamen aus den Konversationen, denen du angehörst.",
+    label: "Wonach suchst du?",
+    placeholder: "Wörter aus einer Nachricht oder einem Dateinamen",
+    submit: "Suchen",
+    tooLong: (max: number) => `Die Suche fasst höchstens ${max} Zeichen.`,
+    hint: "Alle Wörter müssen vorkommen, in jeder Form ihres Stamms. Ein Text in Anführungszeichen steht als Wortfolge, „or“ zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus.",
+    filters: {
+      title: "Suche einengen",
+      conversation: "Konversation",
+      anyConversation: "Alle Konversationen",
+      unknownConversation: "Eine andere Konversation",
+      author: "Geschrieben von",
+      anyAuthor: "Allen",
+      unknownAuthor: "Jemand anderem",
+      since: "Von",
+      until: "Bis",
+      hasFile: "Nur Nachrichten mit Datei",
+      reset: "Filter zurücksetzen",
+    },
+    start: {
+      title: "Noch keine Suche",
+      text: "Gib oben ein, wonach du suchst, und drücke Enter.",
+    },
+    pending: "Suche läuft …",
+    empty: {
+      title: (query: string) => `Nichts gefunden für „${query}“`,
+      text: "Die Suche findet ganze Wörter, keine Wortteile. Prüfe die Schreibweise oder nimm ein Wort heraus.",
+      filtered: "Die Suche ist eingeengt. Ohne Filter gibt es vielleicht Treffer.",
+    },
+    results: "Treffer",
+    count: (count: number, more: boolean) => (more ? `${hits(count)}, weitere folgen` : hits(count)),
+    open: "Zur Nachricht",
+    inThread: "Antwort in einem Thread",
+  },
   composer: {
     label: (name: string) => `Nachricht an ${name}`,
     hint: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
@@ -631,6 +668,7 @@ export const de = {
       "conversation.previousUnread": "Vorige ungelesene Konversation",
       "conversation.nextUnread": "Nächste ungelesene Konversation",
       "threads.open": "Threads öffnen",
+      "search.open": "Suche öffnen",
       "shortcuts.show": "Tastenkürzel anzeigen",
     } satisfies Record<HotkeyId, string>,
     unbound: "Nicht belegt",
@@ -805,6 +843,13 @@ export const de = {
         label: "Mitglieder dürfen @channel und @here verwenden",
         hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel. In Direktnachrichten darf es jede Person.",
       },
+    },
+    search: {
+      title: "Suche",
+      language: "Suchsprache",
+      languageHint:
+        "In dieser Sprache bringt die Suche Wörter auf ihren Stamm: „Bericht“ findet dann auch „Berichte“. Nach einem Wechsel dauert es einen Moment, bis sich ältere Nachrichten so finden lassen.",
+      languages: { de: "Deutsch", en: "Englisch" } satisfies Record<SearchLanguage, string>,
     },
     saved: "Einstellungen gespeichert",
     danger: {

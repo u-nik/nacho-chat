@@ -17,6 +17,7 @@ export const LIMITS = {
   fileSize: 104857600,
   fileNameLength: 255,
   attachmentsPerMessage: 10,
+  searchQueryLength: 200,
 } as const;
 
 // Längen zählt der Vertrag in Zeichen (Codepoints); ein Zeichen belegt im Eingabefeld bis zu zwei Einheiten.

@@ -11,6 +11,7 @@ const members = (count: number) => (plural.select(count) === "one" ? `${count} m
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} file` : `${count} files`);
+const hits = (count: number) => (plural.select(count) === "one" ? `${count} hit` : `${count} hits`);
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
 
@@ -551,6 +552,42 @@ export const en: Messages = {
     unreadTotal: threadsWithReplies,
     failed: "The threads could not be loaded.",
   },
+  search: {
+    title: "Search",
+    description: "Messages and file names from the conversations you belong to.",
+    label: "What are you looking for?",
+    placeholder: "Words from a message or a file name",
+    submit: "Search",
+    tooLong: (max) => `A search holds at most ${max} characters.`,
+    hint: "All words must occur, in any form of their stem. Text in quotes is searched as a phrase, “or” between two words lets one of them do, a minus in front of a word excludes it.",
+    filters: {
+      title: "Narrow the search",
+      conversation: "Conversation",
+      anyConversation: "All conversations",
+      unknownConversation: "Another conversation",
+      author: "Written by",
+      anyAuthor: "Anybody",
+      unknownAuthor: "Somebody else",
+      since: "From",
+      until: "To",
+      hasFile: "Only messages with a file",
+      reset: "Reset filters",
+    },
+    start: {
+      title: "No search yet",
+      text: "Type what you are looking for above and press Enter.",
+    },
+    pending: "Searching …",
+    empty: {
+      title: (query) => `Nothing found for “${query}”`,
+      text: "The search finds whole words, not parts of words. Check the spelling or leave a word out.",
+      filtered: "The search is narrowed. Without filters there may be hits.",
+    },
+    results: "Hits",
+    count: (count, more) => (more ? `${hits(count)}, more to come` : hits(count)),
+    open: "Go to message",
+    inThread: "Reply in a thread",
+  },
   composer: {
     label: (name) => `Message to ${name}`,
     hint: "Enter sends, Shift+Enter starts a new line.",
@@ -614,6 +651,7 @@ export const en: Messages = {
       "conversation.previousUnread": "Previous unread conversation",
       "conversation.nextUnread": "Next unread conversation",
       "threads.open": "Open threads",
+      "search.open": "Open search",
       "shortcuts.show": "Show keyboard shortcuts",
     },
     unbound: "Not assigned",
@@ -787,6 +825,13 @@ export const en: Messages = {
         label: "Members may use @channel and @here",
         hint: "Otherwise only owners and admins mention a whole channel. In direct messages everybody may.",
       },
+    },
+    search: {
+      title: "Search",
+      language: "Search language",
+      languageHint:
+        "The search stems words in this language: “report” then finds “reports” as well. After a change it takes a moment until older messages are found that way.",
+      languages: { de: "German", en: "English" },
     },
     saved: "Settings saved",
     danger: {

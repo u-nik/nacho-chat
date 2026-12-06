@@ -1,5 +1,6 @@
 import { type CodeLanguage, codeLanguage } from "./code-language.ts";
 import { type MentionPart, splitMentions } from "./mentions.ts";
+import { matchPattern, splitMatches } from "./search.ts";
 
 // Was aus dem gelesenen Markdown einer Nachricht wird (Spezifikation 3.7). Welche Syntax der Parser dafür überhaupt liest, steht in markdown-syntax.ts.
 
@@ -19,6 +20,8 @@ export const MARKDOWN_ELEMENTS = [
   "a",
   // Nur für Mentions (markMentions): HTML liest der Parser nicht, aus dem Text einer Nachricht entsteht also kein `span`.
   "span",
+  // Nur für Treffer der Suche (matchMarker), aus demselben Grund.
+  "mark",
 ] as const;
 
 interface MarkdownNode {
@@ -109,6 +112,43 @@ function markMentionsIn(node: MarkdownNode): void {
 // remark-Plugin: Kennungen von Mentions und Channels im Text (src/lib/mentions.ts) werden zu eigenen Elementen, die die Darstellung durch Namen ersetzt. In Code bleibt eine Kennung, was getippt wurde: Dort steht der Text als Wert des Knotens, nicht als Textknoten.
 export function markMentions(): (tree: MarkdownNode) => void {
   return markMentionsIn;
+}
+
+function markMatchesIn(node: MarkdownNode, pattern: RegExp): void {
+  if (node.children === undefined) {
+    return;
+  }
+  node.children = node.children.flatMap((child): MarkdownNode[] => {
+    if (child.type !== "text" || child.value === undefined) {
+      return [child];
+    }
+    return splitMatches(child.value, pattern).map(
+      (part): MarkdownNode =>
+        part.match
+          ? {
+              type: "match",
+              data: { hName: "mark", hProperties: {} },
+              children: [{ type: "text", value: part.text }],
+            }
+          : { type: "text", value: part.text },
+    );
+  });
+  for (const child of node.children) {
+    // Eine Kennung ist kein Text, den jemand geschrieben hat; ein Treffer ist schon markiert.
+    if (child.type !== "mention" && child.type !== "match") {
+      markMatchesIn(child, pattern);
+    }
+  }
+}
+
+// remark-Plugin zu den Wörtern, die zur Suche gepasst haben: Wo sie im Text stehen, werden sie zu eigenen Elementen, die die Darstellung hervorhebt. Code bleibt, wie er ist: Dort steht der Text als Wert des Knotens. Läuft nach markMentions.
+export function matchMarker(words: readonly string[]): () => (tree: MarkdownNode) => void {
+  const pattern = matchPattern(words);
+  return () => (tree) => {
+    if (pattern !== null) {
+      markMatchesIn(tree, pattern);
+    }
+  };
 }
 
 const SAFE_LINK = /^(?:https?:\/\/|mailto:)/i;

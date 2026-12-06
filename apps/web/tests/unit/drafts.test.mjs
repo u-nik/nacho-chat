@@ -16,12 +16,13 @@ const SPACE = {
     membersMayCreateChannels: true,
     membersMayMentionChannel: true,
     invitationLinksEnabled: true,
+    searchLanguage: "de",
   },
 };
 
-test("der Entwurf der Einstellungen führt Name, Icon und jeden Schalter", () => {
+test("der Entwurf der Einstellungen führt Name, Icon, jeden Schalter und die Suchsprache", () => {
   const draft = settingsDraft(SPACE);
-  assert.deepEqual(Object.keys(draft).sort(), ["icon", "name", ...SETTING_SWITCHES].sort());
+  assert.deepEqual(Object.keys(draft).sort(), ["icon", "name", "searchLanguage", ...SETTING_SWITCHES].sort());
   assert.equal(draft.name, "Alpha");
   assert.equal(draft.membersMayInvite, false);
 });

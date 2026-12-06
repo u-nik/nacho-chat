@@ -1023,10 +1023,44 @@ export interface paths {
          *     einer Nachricht; ein Channel lässt sich auch beim Namen nennen.
          *
          *     Das Ergebnis ist eine Wirkung ohne Ausgabe, eine Nachricht (`message`) oder eine Antwort, die nur
-         *     die ausführende Person sieht und die niemand speichert (`reply`). Sendet der Command eine
+         *     die ausführende Person sieht und die niemand speichert (`reply`). `/search` bewirkt nichts auf dem
+         *     Server: Es nennt, wonach der Client die Suche öffnet (`search`). Sendet der Command eine
          *     Nachricht, gilt `clientId` wie beim Senden: Derselbe Aufruf ein zweites Mal legt keine zweite an.
          */
         post: operations["runCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Nachrichten des Space durchsuchen
+         * @description Volltextsuche über den Text der Nachrichten und die Namen ihrer Dateien, die jüngste Nachricht zuerst.
+         *     Treffer kommen nur aus Konversationen, denen das Mitglied angehört, auch aus archivierten Channels und
+         *     aus Threads; gelöschte Nachrichten findet niemand.
+         *
+         *     Die Wörter der Anfrage müssen alle vorkommen, in beliebiger Reihenfolge und in jeder Form ihres Stamms
+         *     in der Suchsprache des Space (`settings.searchLanguage`): „Bericht“ findet „Berichte“. Ein Text in
+         *     Anführungszeichen steht als Wortfolge, `or` zwischen zwei Wörtern lässt eines genügen, ein `-` vor
+         *     einem Wort schließt es aus. Eine Anfrage, von der nach den Füllwörtern der Sprache nichts bleibt,
+         *     findet nichts.
+         *
+         *     Die Filter engen ein: auf eine Konversation (`forbidden`, wenn das Mitglied ihr nicht angehört), auf
+         *     ein Mitglied als Verfasser, auf einen Zeitraum und auf Nachrichten mit Datei.
+         */
+        get: operations["searchMessages"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1092,6 +1126,12 @@ export interface components {
         };
         /** @enum {string} */
         Role: "owner" | "admin" | "member";
+        /**
+         * @description Die Sprache, in der die Suche Wörter auf ihren Stamm bringt und Füllwörter übergeht. Ein Space hat
+         *     eine: die, in der dort überwiegend geschrieben wird.
+         * @enum {string}
+         */
+        SearchLanguage: "de" | "en";
         SpaceSettings: {
             /** @description Auch Mitglieder ohne Admin-Rolle dürfen einladen. */
             membersMayInvite: boolean;
@@ -1100,12 +1140,19 @@ export interface components {
             membersMayMentionChannel: boolean;
             /** @description Abgeschaltet lassen sich Einladungslinks weder anlegen noch annehmen. */
             invitationLinksEnabled: boolean;
+            searchLanguage: components["schemas"]["SearchLanguage"];
         };
         SpaceSettingsUpdate: {
             membersMayInvite?: boolean;
             membersMayCreateChannels?: boolean;
             membersMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
+            /**
+             * @description Nach einem Wechsel baut der Server den Suchindex des Space im Hintergrund neu auf; bis er fertig
+             *     ist, findet die Suche ältere Nachrichten nur unter den Wortformen, die beide Sprachen gleich
+             *     behandeln.
+             */
+            searchLanguage?: components["schemas"]["SearchLanguage"];
         };
         /** @description Die eigene Mitgliedschaft im Space. */
         SpaceMembership: {
@@ -1640,6 +1687,8 @@ export interface components {
             conversationId?: string;
             /** @description Die ausführende Person gehört der Konversation, in der der Command lief, nicht mehr an. */
             left?: boolean;
+            /** @description Wonach der Client die Suche des Space öffnet (`/search`). */
+            search?: string;
         };
         /** @description Ein Thread, wie ihn das anfragende Mitglied sieht. */
         Thread: {
@@ -1655,6 +1704,19 @@ export interface components {
              * @description Antworten nach dem Lesestand; 0, wenn das Mitglied dem Thread nicht folgt.
              */
             unreadCount: number;
+        };
+        /** @description Ein Treffer der Suche. */
+        SearchResult: {
+            message: components["schemas"]["Message"];
+            /**
+             * @description Die Wörter aus dem Text der Nachricht, die zur Anfrage gepasst haben, wie sie dort stehen, jedes
+             *     einmal und höchstens 20: Der Client hebt sie hervor. Leer, wenn nur ein Dateiname gepasst hat.
+             */
+            matches: string[];
+        };
+        SearchResultList: {
+            items: components["schemas"]["SearchResult"][];
+            nextCursor: string | null;
         };
         ThreadList: {
             items: components["schemas"]["Thread"][];
@@ -3550,6 +3612,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    searchMessages: {
+        parameters: {
+            query: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Wonach gesucht wird. */
+                query: string;
+                /** @description Nur Nachrichten dieser Konversation. */
+                conversationId?: string;
+                /** @description Nur Nachrichten dieses Mitglieds. */
+                authorId?: string;
+                /** @description Nur Nachrichten ab diesem Zeitpunkt. */
+                since?: string;
+                /** @description Nur Nachrichten vor diesem Zeitpunkt. */
+                until?: string;
+                /** @description `true`: nur Nachrichten mit Datei. */
+                hasFile?: boolean;
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Treffer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResultList"];
                 };
             };
             default: components["responses"]["Error"];

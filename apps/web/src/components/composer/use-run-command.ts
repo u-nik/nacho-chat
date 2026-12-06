@@ -21,7 +21,7 @@ interface RunCommand {
   forget: () => void;
 }
 
-// Führt einen Slash-Command aus. Was er bedeutet, weiß nur der Server; der Client reicht den Text weiter und zeigt, was zurückkommt: eine Nachricht, eine Antwort nur für die Person, oder den Weg in eine andere Konversation.
+// Führt einen Slash-Command aus. Was er bedeutet, weiß nur der Server; der Client reicht den Text weiter und zeigt, was zurückkommt: eine Nachricht, eine Antwort nur für die Person, den Weg in eine andere Konversation oder in die Suche.
 export function useRunCommand(
   space: Space,
   conversationId: string,
@@ -46,7 +46,9 @@ export function useRunCommand(
       }
       setReply(result.reply ?? null);
       onDone();
-      if (result.left === true) {
+      if (result.search !== undefined) {
+        await navigate({ to: "/s/$slug/search", params: { slug: space.slug }, search: { q: result.search } });
+      } else if (result.left === true) {
         // Erst weg von der Ansicht, dann aus der Liste: Sonst meldete sie, die Konversation gebe es nicht mehr.
         await navigate({ to: "/s/$slug", params: { slug: space.slug }, replace: true });
         dropConversation(queryClient, path.spaceId, path.conversationId);

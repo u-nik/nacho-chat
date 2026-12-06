@@ -23,8 +23,10 @@ export type {
   MessageList,
   Reaction,
   ReactionChange,
+  SearchResult,
+  SearchResultList,
   Thread,
   ThreadList,
 } from "./message";
 export type { Schema } from "./schema";
-export type { InvitedSpace, Role, Space, SpaceList, SpaceSettings, SpaceSettingsDraft } from "./space";
+export type { InvitedSpace, Role, SearchLanguage, Space, SpaceList, SpaceSettings, SpaceSettingsDraft } from "./space";

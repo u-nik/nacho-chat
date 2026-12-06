@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { MailPlus, Settings, TriangleAlert, Users } from "lucide-react";
 import { Area } from "@/components/layout/area";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
+import { SearchLink } from "@/components/sidebar/search-link";
 import { SIDEBAR_LINK } from "@/components/sidebar/sidebar-link";
 import { SwitcherButton } from "@/components/sidebar/switcher-button";
 import { ThreadsLink } from "@/components/sidebar/threads-link";
@@ -36,6 +37,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
       <nav aria-label={space.name} className="flex min-h-0 flex-col gap-4 overflow-auto px-3 pb-3 md:flex-1 md:pt-3">
         <div className="flex flex-col gap-1">
           <SwitcherButton />
+          <SearchLink space={space} />
           <ThreadsLink space={space} />
         </div>
         {/* Die Liste scheitert für sich: Die Verwaltung darunter bleibt erreichbar. */}

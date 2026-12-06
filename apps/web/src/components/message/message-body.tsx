@@ -1,6 +1,6 @@
 import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
-import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions } from "@/lib/markdown";
+import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
 import { readMarkdown, SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
 import { mentionToken, splitMentions } from "@/lib/mentions";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,15 @@ const ELEMENTS = [...MARKDOWN_ELEMENTS];
 const COMPONENTS: Components = {
   a: MessageLink,
   span: Mention,
+  // Ein Treffer der Suche: unterstrichen und kräftiger, damit ihn nicht nur die Farbe trägt.
+  mark: ({ children }) => (
+    <mark
+      className="rounded-control bg-warning/10 px-0.5 font-semibold text-foreground underline decoration-warning underline-offset-2"
+      data-testid="search-match"
+    >
+      {children}
+    </mark>
+  ),
   code: ({ children }) => (
     <code className="rounded-control bg-surface-raised px-1 font-mono text-code">{children}</code>
   ),
@@ -46,6 +55,7 @@ const COMPONENTS: Components = {
 };
 
 const NO_MENTIONS: MentionScope["mentions"] = [];
+const NO_MATCHES: readonly string[] = [];
 
 // Ein Text, der sich nicht als Markdown darstellen lässt (readMarkdown): Er steht da, wie er getippt wurde, mit seinen Zeilen. Kennungen darin bleiben Mentions.
 function PlainText({ body }: { body: string }) {
@@ -77,6 +87,8 @@ interface MessageBodyProps {
   // Wen der Text erwähnt (Message.mentions); bei einer Nachricht, die noch unterwegs ist, die Auswahl aus dem Eingabefeld.
   mentions?: MentionScope["mentions"];
   mentionsAll?: boolean;
+  // Wörter, die die Darstellung hervorhebt: die Treffer einer Suche (SearchResult.matches).
+  matches?: readonly string[];
   className?: string;
 }
 
@@ -86,6 +98,7 @@ export const MessageBody = memo(function MessageBody({
   space,
   mentions = NO_MENTIONS,
   mentionsAll = false,
+  matches = NO_MATCHES,
   className,
 }: MessageBodyProps) {
   const spaceId = space.id;
@@ -94,6 +107,10 @@ export const MessageBody = memo(function MessageBody({
   const scope = useMemo<MentionScope>(
     () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll }),
     [spaceId, slug, ownMemberId, mentions, mentionsAll],
+  );
+  const plugins = useMemo(
+    () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),
+    [matches],
   );
   // Erst lesen, dann darstellen: Die Darstellung arbeitet rekursiv und scheiterte an einem Text, der zu tief verschachtelt.
   const { markdown } = readMarkdown(body);
@@ -106,7 +123,7 @@ export const MessageBody = memo(function MessageBody({
       <MentionScopeContext value={scope}>
         {markdown ? (
           <Markdown
-            remarkPlugins={PLUGINS}
+            remarkPlugins={plugins}
             allowedElements={ELEMENTS}
             unwrapDisallowed
             urlTransform={linkTarget}

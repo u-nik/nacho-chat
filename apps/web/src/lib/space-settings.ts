@@ -11,6 +11,7 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     invitationLinksEnabled: space.settings.invitationLinksEnabled,
     membersMayCreateChannels: space.settings.membersMayCreateChannels,
     membersMayMentionChannel: space.settings.membersMayMentionChannel,
+    searchLanguage: space.settings.searchLanguage,
   };
 }
 
@@ -22,6 +23,9 @@ export function settingsUpdate(changes: Partial<SpaceSettingsDraft>): Schema<"Sp
     if (value !== undefined) {
       settings[key] = value;
     }
+  }
+  if (changes.searchLanguage !== undefined) {
+    settings.searchLanguage = changes.searchLanguage;
   }
   return {
     ...(changes.name === undefined ? {} : { name: trimSpace(changes.name) }),
