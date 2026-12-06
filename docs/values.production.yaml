@@ -47,9 +47,16 @@ smtp:
   port: 587
   from: nacho@nacho.example
 
-# Das Ziel außerhalb des Clusters: ein S3-Dienst bei einem anderen Anbieter oder an einem anderen Standort, mit
-# Objektsperre (Spezifikation 10, Frage 1).
 backup:
+  # Der Speicher der Sicherung hält die Vollsicherungen und das WAL der Datenbank für retentionDays Tage, eine
+  # Kopie jeder Datei und gelöschte Dateien ebenso lange; er wächst mit beidem (Vorgabe 100Gi). Die Größe gilt ab
+  # der ersten Installation, denn das Volume entsteht aus dem StatefulSet; mehr Platz gibt danach nur die PVC
+  # selbst, wenn die StorageClass das Vergrößern zulässt.
+  store:
+    storage:
+      size: 500Gi
+  # Das Ziel außerhalb des Clusters: ein S3-Dienst bei einem anderen Anbieter oder an einem anderen Standort, mit
+  # Objektsperre (Spezifikation 10, Frage 1).
   offsite:
     enabled: true
     endpoint: https://s3.offsite.example
