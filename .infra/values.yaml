@@ -256,6 +256,52 @@ nats:
       memoryStore:
         enabled: true
         maxSize: 256Mi
+  # Pod Security „restricted“ wie alle Pods des Namespace (Spezifikation 7.1). Das Image legt keinen Nutzer
+  # fest. nats-server schreibt nur seine PID in ein flüchtiges Verzeichnis, aus dem der Reloader sie liest, und
+  # legt für JetStream ein Verzeichnis unter /tmp an, auch wenn es nichts darin speichert.
+  podTemplate:
+    patch:
+      - op: add
+        path: /spec/volumes/-
+        value: { name: tmp, emptyDir: { sizeLimit: 16Mi } }
+    merge:
+      spec:
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          runAsGroup: 65532
+          fsGroup: 65532
+          seccompProfile: { type: RuntimeDefault }
+    topologySpreadConstraints:
+      kubernetes.io/hostname:
+        maxSkew: 1
+        whenUnsatisfiable: ScheduleAnyway
+  container:
+    merge:
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+    patch:
+      - op: add
+        path: /volumeMounts/-
+        value: { name: tmp, mountPath: /tmp }
+    # Der Speicher für Presence (256 MiB) und die Puffer der Verbindungen. GOMEMLIMIT hält die Speicherbereinigung
+    # unter der Grenze, bevor der Kubelet den Pod beendet.
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 768Mi }
+    env:
+      GOMEMLIMIT: 640MiB
+  reloader:
+    merge:
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
   natsBox:
     enabled: false
 # Nur bei nats.enabled=false: Adresse eines NATS außerhalb des Charts, etwa nats://nats.example:4222, und
@@ -331,3 +377,25 @@ extraCA:
 # PodMonitor für den vorhandenen Observability-Stack (Spezifikation 4.4).
 podMonitor:
   enabled: false
+
+# NetworkPolicies (Spezifikation 4.2, 7.1): In den Namespace kommt nur, was eine Regel zulässt, und jeder Baustein
+# nimmt Verbindungen nur von denen an, die ihn brauchen. Ausgehend ist nur clamd beschränkt. Das Netzwerk-Plugin
+# des Clusters muss NetworkPolicies durchsetzen; sonst bleiben sie wirkungslos, ohne zu stören.
+networkPolicies:
+  enabled: true
+  # Wo der Ingress-Controller läuft; podSelector grenzt ihn dort ein, wenn er sich den Namespace teilt.
+  ingressController:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: traefik }
+    podSelector: {}
+  # Wo Prometheus läuft, der die Metriken holt.
+  monitoring:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: monitoring }
+  # Wo der Operator von CloudNativePG läuft: Er fragt die Instanzen nach ihrem Stand.
+  postgresOperator:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+  # Netze, die clamd nicht erreicht: Cluster, Knoten und alles Private. Nach außen darf es nur zu den
+  # Signatur-Servern von ClamAV über HTTPS, deren Adressen wechseln.
+  privateNetworks: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]

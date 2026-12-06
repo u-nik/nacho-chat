@@ -110,6 +110,7 @@ jobs:
       # Ein abgebrochener Lauf kann seinen Cluster hinterlassen haben; `task up` nähme ihn sonst samt seinen Daten.
       - run: task down
       - run: task up
+      - run: task test:network
       - name: Browser-Abhängigkeiten installieren
         working-directory: tests/e2e
         run: npm ci && npx playwright install chromium
