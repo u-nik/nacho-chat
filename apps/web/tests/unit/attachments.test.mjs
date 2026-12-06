@@ -6,6 +6,7 @@ import {
   attachmentPlace,
   conversationsWithAttachments,
   outgoingAttachments,
+  placesWithBlocked,
   placesWithout,
   sortOffer,
   started,
@@ -150,6 +151,36 @@ test("eine gescheiterte Datei hält die Nachricht auf, bis sie wiederholt oder e
     ["uploading", 0, null, null],
   );
   assert.equal(allReady(withoutAttachment(list, "l2")), true);
+});
+
+test("eine blockierte Datei geht nicht mit hinaus und hält die Nachricht auf, bis sie entfernt ist", () => {
+  const place = attachmentPlace("s1", "c1", null);
+  let list = [started("l1", file("a.txt")), started("l2", file("virus.com"))];
+  list = withReady(withFileId(list, "l1", "f1"), "l1");
+  list = withReady(withFileId(list, "l2", "f2"), "l2");
+  const other = placed("s1", "c2", null, ["b.txt"]);
+  const places = { [place.key]: { ...place, items: list }, [other[0]]: other[1] };
+
+  const blocked = placesWithBlocked(places, "f2");
+  const items = blocked[place.key].items;
+  assert.deepEqual(
+    items.map((entry) => entry.status),
+    ["ready", "blocked"],
+  );
+  assert.equal(allReady(items), false);
+  assert.deepEqual(outgoingAttachments(items), [{ id: "f1", name: "a.txt", size: 10 }]);
+  // Die übrigen Felder bleiben, wie sie sind, und ohne die Datei bleibt alles beim Alten.
+  assert.equal(blocked[other[0]], places[other[0]]);
+  assert.equal(placesWithBlocked(places, "anders"), places);
+  assert.equal(allReady(withoutAttachment(items, "l2")), true);
+});
+
+test("kommt die Sperre vor der Antwort auf die Bestätigung, bleibt die Datei blockiert", () => {
+  const place = attachmentPlace("s1", "c1", null);
+  const places = { [place.key]: { ...place, items: withFileId([started("l1", file("virus.com"))], "l1", "f1") } };
+  const items = withReady(placesWithBlocked(places, "f1")[place.key].items, "l1");
+  assert.equal(items[0].status, "blocked");
+  assert.deepEqual(outgoingAttachments(items), []);
 });
 
 test("ohne Dateien steht dem Senden nichts im Weg, und eine Änderung an einer unbekannten Datei ändert nichts", () => {

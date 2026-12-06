@@ -15,6 +15,11 @@ export function textFile(name: string, content: string): Upload {
   return { name, mimeType: "text/plain", buffer: Buffer.from(content, "utf8") };
 }
 
+/** Die Testdatei der Hersteller von Virenscannern: harmlos, aber jeder Scanner meldet sie, auch der im lokalen Cluster, der nur ihre Signatur kennt. */
+export function eicarFile(name: string): Upload {
+  return textFile(name, "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*");
+}
+
 function chunk(type: string, data: Buffer): Buffer {
   const length = Buffer.alloc(4);
   length.writeUInt32BE(data.length);

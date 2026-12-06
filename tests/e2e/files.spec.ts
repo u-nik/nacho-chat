@@ -12,6 +12,7 @@ import {
 import {
   attach,
   card,
+  eicarFile,
   expectImageLoaded,
   FILES_ORIGIN,
   pending,
@@ -78,6 +79,42 @@ test("eine Datei geht mit der Nachricht hinaus, wird freigegeben und lässt sich
   const refused = await anonymous?.request.get(new URL(href ?? "", bensPage.url()).toString(), { maxRedirects: 0 });
   expect(refused?.status()).toBe(401);
   await anonymous?.close();
+});
+
+test("was der Virenscan findet, geht nicht hinaus, und nur wer es hochgeladen hat, erfährt warum", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const virus = eicarFile("rechnung.com");
+  const notes = textFile("Notizen.txt", "Besprechung am Montag\n");
+
+  await attach(page, [virus, notes]);
+  await page.getByTestId("composer-input").fill("Die Rechnung");
+  // Der Scan ist schneller als die Person: Am Eingabefeld steht die Datei als blockiert, und ein Hinweis sagt, warum.
+  const blocked = pending(page, virus.name);
+  await expect(blocked).toHaveAttribute("data-status", "blocked");
+  await expect(blocked.getByTestId("pending-attachment-blocked")).toBeVisible();
+  await expect(blocked.getByTestId("pending-attachment-retry")).toHaveCount(0);
+  const notice = page.getByTestId("toast-file-blocked");
+  await expect(notice).toContainText(virus.name);
+  await expect(notice).toContainText("Schadsoftware");
+  await expect(pending(page, notes.name)).toHaveAttribute("data-status", "ready");
+  // Mit ihr geht nichts hinaus, ohne sie schon.
+  await expect(page.getByTestId("composer-send")).toBeDisabled();
+  await blocked.getByTestId("pending-attachment-remove").click();
+  await expect(page.getByTestId("composer-send")).toBeEnabled();
+  const sent = await sendMessage(page, "Die Rechnung");
+  await expect(sent.getByTestId("attachment-card")).toHaveCount(1);
+  // Die andere Datei hat der Scan geprüft und freigegeben.
+  await expect(card(sent, notes.name)).toHaveAttribute("data-status", "released");
+  await expect(card(sent, notes.name)).toHaveAttribute("data-unscanned", "false");
+
+  // Ben bekommt nur die geprüfte Datei und keinen Hinweis: Der Grund geht nur die Person an, die hochgeladen hat.
+  const received = messageAt(bensPage, 1);
+  await expect(card(received, notes.name)).toHaveAttribute("data-status", "released");
+  await expect(received.getByTestId("attachment-card")).toHaveCount(1);
+  await expect(bensPage.getByTestId("toast-file-blocked")).toHaveCount(0);
 });
 
 test("eine Nachricht kommt mit einer Datei ohne Text aus, und was entfernt wurde, bleibt da", async ({

@@ -15,7 +15,8 @@ export type RealtimeEvent =
   | Schemas["MembershipsChangedEvent"]
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
-  | Schemas["NotificationEvent"];
+  | Schemas["NotificationEvent"]
+  | Schemas["FileBlockedEvent"];
 
 type Fields = Record<string, unknown>;
 
@@ -269,6 +270,16 @@ function parseFields(record: Fields): RealtimeEvent | null {
         ? { type, spaceId, conversationId, messageId: record.messageId, kind }
         : null;
     }
+    case "file.blocked":
+      return isId(spaceId) && isId(record.fileId) && typeof record.name === "string"
+        ? {
+            type,
+            spaceId,
+            fileId: record.fileId,
+            name: record.name,
+            ...(isId(conversationId) ? { conversationId } : {}),
+          }
+        : null;
     default:
       return null;
   }

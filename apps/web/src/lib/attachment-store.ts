@@ -5,6 +5,7 @@ import {
   conversationsWithAttachments,
   type PendingAttachment,
   type PlacedAttachments,
+  placesWithBlocked,
   placesWithout,
 } from "@/lib/attachments";
 
@@ -42,6 +43,15 @@ export function hasPendingAttachments(): boolean {
 // Die Konversationen, an denen gerade Dateien hängen.
 export function attachmentConversations(): AttachmentConversation[] {
   return conversationsWithAttachments(useAttachmentStore.getState().places);
+}
+
+// Markiert eine Datei am Eingabefeld als blockiert, wenn sie dort noch hängt.
+export function markBlocked(fileId: string): void {
+  const { places } = useAttachmentStore.getState();
+  const next = placesWithBlocked(places, fileId);
+  if (next !== places) {
+    useAttachmentStore.setState({ places: { ...next } });
+  }
 }
 
 // Verwirft die Dateien einer Konversation und ihrer Threads und bricht ihre Uploads ab: Ein Eingabefeld, an dem sie hingen, gibt es dort nicht mehr.
