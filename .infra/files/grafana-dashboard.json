@@ -873,7 +873,7 @@
       "type": "stat",
       "id": 19,
       "title": "Alter der Sicherungen",
-      "description": "Zeit seit der jüngsten gelungenen Sicherung; Alarm ab 26 Stunden, bei der Kopie nach außen ab 3.",
+      "description": "Zeit seit der jüngsten gelungenen Sicherung. Der Alarm richtet sich nach dem Zeitplan (Abstand der Läufe und zwei Stunden), bei der Datenbank 26 Stunden; rot ab 26 Stunden wie mit der Vorgabe.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -938,7 +938,7 @@
       "type": "stat",
       "id": 20,
       "title": "Letzte Probe",
-      "description": "Zeit seit der letzten gelungenen Probe der Wiederherstellung; Alarm ab acht Tagen.",
+      "description": "Zeit seit der letzten gelungenen Probe der Wiederherstellung. Der Alarm richtet sich nach dem Zeitplan (Abstand der Läufe und ein Tag); rot ab acht Tagen wie mit der Vorgabe.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

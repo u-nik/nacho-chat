@@ -661,7 +661,7 @@ Gemessen am 6. Dezember 2026, lokal: ein Knoten kind unter Docker Desktop, Last 
 | Anmeldungen | mehr als 30 gescheiterte je Minute, eine Viertelstunde lang (5.3) | warning |
 
 - Jede Regel hat Fälle in `.infra/files/prometheus-rules.test.yaml`, auch die, in denen sie schweigen muss. `task chart:rules` prüft die Regeln mit `promtool`, spielt die Fälle durch und prüft die Ausdrücke des Dashboards; es ist Teil von `task check` und braucht Docker.
-- Die Fristen der CronJobs folgen ihrem Zeitplan: kube-state-metrics nennt den letzten und den nächsten geplanten Lauf, ihr Abstand ist das Intervall (Vorschlag, M5). Ein ScheduledBackup nennt seinen Zeitplan nicht; deshalb nimmt der Chart für die Vollsicherung der Datenbank nur Zeitpläne an, die mindestens täglich laufen.
+- Die Fristen der CronJobs folgen ihrem Zeitplan: kube-state-metrics nennt den letzten und den nächsten geplanten Lauf, ihr Abstand ist das Intervall (Vorschlag, M5). Nennt es keinen, weil der CronJob angehalten ist oder noch nie geplant lief, gelten 26 Stunden und für die Probe acht Tage: Ein vergessenes Anhalten schweigt nicht. Ein ScheduledBackup nennt seinen Zeitplan nicht; deshalb nimmt der Chart für die Vollsicherung der Datenbank nur Zeitpläne an, die mindestens täglich laufen. Das Dashboard färbt das Alter der Sicherungen nach den Fristen der Vorgabe.
 - Keycloak zählt Ereignisse als `keycloak_user_events_total` je Realm, Art und Fehler, ohne Person; daran hängt der Alarm für Anmeldungen (5.3).
 - Das Dashboard zeigt je Namespace Pods, Anfragen, Fehler und Dauer der API, Verbindungen und Störungen von `realtime` samt abgewiesenen Verbindungen, Rückstand, aufgegebene Jobs und Virenscan, Anmeldungen und gebremste Aktionen und das Alter der Sicherungen.
 
