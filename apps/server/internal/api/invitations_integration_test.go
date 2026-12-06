@@ -505,6 +505,26 @@ func TestInvitationsToAnAccountAreOfferedWithoutTheLink(t *testing.T) {
 	}
 }
 
+// An address matches in any case, beyond ASCII as well: The collation of the database folds only ASCII.
+func TestAnInvitedAddressMatchesInAnyCase(t *testing.T) {
+	a := newApp(t)
+	ada, zoe := a.person(t, "ada"), a.person(t, "zoe")
+	acme := a.space(t, ada, "acme")
+	a.sql(t, "update accounts set email = $1 where id = $2", "zoë@example.com", zoe.id)
+
+	invited := a.invite(t, ada, acme, "ZOË@example.com")
+	if again := a.invite(t, ada, acme, "Zoë@Example.com"); again.Id != invited.Id {
+		t.Errorf("inviting Zoë@Example.com after ZOË@example.com made the invitation %s, want %s renewed", again.Id, invited.Id)
+	}
+	offered := into[openapi.AccountInvitationList](t, a.call(t, zoe, http.MethodGet, "/api/v1/account/invitations", nil), http.StatusOK)
+	if len(offered.Items) != 1 || offered.Items[0].Id != invited.Id {
+		t.Fatalf("invitations offered to zoë@example.com = %+v", offered.Items)
+	}
+	if got := a.call(t, zoe, http.MethodPut, "/api/v1/account/invitations/"+invited.Id.String()+"/acceptance", nil); got.status != http.StatusCreated {
+		t.Errorf("acceptance: status %d, body %q", got.status, got.body)
+	}
+}
+
 func TestWhoMayInvite(t *testing.T) {
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")

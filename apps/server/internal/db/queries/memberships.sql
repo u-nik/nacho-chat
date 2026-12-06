@@ -43,7 +43,7 @@ for no key update;
 -- Konversation nicht angehören.
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
-       lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
+       lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
@@ -54,8 +54,8 @@ where m.space_id = @space_id
                       where cm.space_id = m.space_id and cm.conversation_id = sqlc.narg(outside)::uuid and cm.member_id = m.id))
   and (@search::text = ''
        or position(lower(sqlc.arg(search)::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > (@after_name::text, @after_id::uuid)
-order by lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
+order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
 limit @max_rows;
 
 -- name: ListOwnMemberships :many
@@ -116,7 +116,7 @@ join spaces s on s.id = m.space_id and s.deleted_at is null
 where m.account_id = nacho_account()
   and m.role = 'owner'
   and m.status = 'active'
-order by lower(s.name), s.id;
+order by lower(s.name collate name_order), s.id;
 
 -- name: ListAllOwnMemberships :many
 -- Jede Mitgliedschaft des Accounts der Transaktion, in jedem Zustand und auch in gelöschten Spaces: was das

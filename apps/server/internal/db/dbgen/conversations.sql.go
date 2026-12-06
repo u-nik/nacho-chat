@@ -423,14 +423,14 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 const listConversationMembers = `-- name: ListConversationMembers :many
 select m.id, m.status, m.role, cm.joined_at, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
-       lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
+       lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
 where cm.space_id = $1
   and cm.conversation_id = $2
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > ($3::text, $4::uuid)
-order by lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($3::text, $4::uuid)
+order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
 limit $5
 `
 
@@ -690,8 +690,8 @@ where c.space_id = $2
   and c.kind = 'public'
   and c.deleted_at is null
   and ($3::text = '' or position($3::text in c.name) > 0)
-  and (c.name, c.id) > ($4::text, $5::uuid)
-order by c.name, c.id
+  and (c.name collate name_order, c.id) > ($4::text, $5::uuid)
+order by c.name collate name_order, c.id
 limit $6
 `
 

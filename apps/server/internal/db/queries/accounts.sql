@@ -50,7 +50,7 @@ where id = @id
   and email is distinct from @email;
 
 -- name: AccountExistsWithEmail :one
-select exists (select 1 from accounts where lower(email) = lower(@email::text) and deleted_at is null);
+select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);
 
 -- name: LockAccount :one
 -- Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten).
@@ -63,7 +63,7 @@ for update;
 -- Die Sprache, in der jemand E-Mails lesen will, soweit ein Account mit dieser Adresse es festlegt.
 select locale
 from accounts
-where lower(email) = lower(@email::text)
+where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
   and deleted_at is null
 order by id
 limit 1;

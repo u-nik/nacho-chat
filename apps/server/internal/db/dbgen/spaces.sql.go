@@ -113,14 +113,14 @@ func (q *Queries) GetSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 }
 
 const listSpacesOfAccount = `-- name: ListSpacesOfAccount :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name)::text as sort_name
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name collate name_order)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = $1
   and m.status = 'active'
   and (s.deleted_at is null or m.role = 'owner')
-  and ((s.deleted_at is not null), lower(s.name), s.id) > ($2::boolean, $3::text, $4::uuid)
-order by (s.deleted_at is not null), lower(s.name), s.id
+  and ((s.deleted_at is not null), lower(s.name collate name_order), s.id) > ($2::boolean, $3::text, $4::uuid)
+order by (s.deleted_at is not null), lower(s.name collate name_order), s.id
 limit $5
 `
 

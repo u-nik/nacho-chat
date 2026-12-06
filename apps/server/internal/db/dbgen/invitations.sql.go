@@ -165,7 +165,7 @@ select space_id, id
 from invitations
 where id = $1
   and kind = 'email'
-  and lower(email) = lower($2::text)
+  and lower(email) = lower($2::text collate "pg_c_utf8")
 `
 
 type GetInvitationForEmailParams struct {
@@ -226,7 +226,7 @@ select exists (select 1
                where space_id = $1
                  and id = $2
                  and kind = 'email'
-                 and lower(email) = lower($3::text))
+                 and lower(email) = lower($3::text collate "pg_c_utf8"))
 `
 
 type InvitationIsForParams struct {
@@ -249,7 +249,7 @@ select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as sp
 from invitations i
 join spaces s on s.id = i.space_id
 where i.kind = 'email'
-  and lower(i.email) = lower($1::text)
+  and lower(i.email) = lower($1::text collate "pg_c_utf8")
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()

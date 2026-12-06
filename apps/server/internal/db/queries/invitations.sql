@@ -51,7 +51,7 @@ select space_id, id
 from invitations
 where id = @id
   and kind = 'email'
-  and lower(email) = lower(@email::text);
+  and lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8");
 
 -- name: LockInvitation :one
 select *
@@ -79,7 +79,7 @@ select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as sp
 from invitations i
 join spaces s on s.id = i.space_id
 where i.kind = 'email'
-  and lower(i.email) = lower(@email::text)
+  and lower(i.email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
@@ -126,7 +126,7 @@ select exists (select 1
                where space_id = @space_id
                  and id = @id
                  and kind = 'email'
-                 and lower(email) = lower(@email::text));
+                 and lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8"));
 
 -- name: ForgetInviterName :exec
 -- Wer eingeladen hat, hat seinen Account gelöscht: Die Einladung nennt ihn nicht mehr.

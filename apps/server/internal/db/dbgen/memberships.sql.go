@@ -215,7 +215,7 @@ func (q *Queries) ListAllOwnMemberships(ctx context.Context) ([]ListAllOwnMember
 const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
-       lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
+       lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -226,8 +226,8 @@ where m.space_id = $1
                       where cm.space_id = m.space_id and cm.conversation_id = $3::uuid and cm.member_id = m.id))
   and ($4::text = ''
        or position(lower($4::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > ($5::text, $6::uuid)
-order by lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($5::text, $6::uuid)
+order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
 limit $7
 `
 
@@ -351,7 +351,7 @@ join spaces s on s.id = m.space_id and s.deleted_at is null
 where m.account_id = nacho_account()
   and m.role = 'owner'
   and m.status = 'active'
-order by lower(s.name), s.id
+order by lower(s.name collate name_order), s.id
 `
 
 type ListOwnOwnedSpacesRow struct {
