@@ -89,8 +89,9 @@ func decodeConfig(mediaType string, data []byte) (image.Config, error) {
 
 // decodedBytesPerPixel is how many bytes the decoder of the format takes for one pixel of an image with
 // this header, at most: the decoded image in the form its colour model names, plus what the decoder keeps
-// besides. Measured with the decoders of the standard library and golang.org/x/image.
-func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) int {
+// besides. Measured with the decoders of the standard library and golang.org/x/image. ErrTooLarge stands
+// for an image whose decoding the header does not bound.
+func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) (int, error) {
 	if mediaType == TypeWebP {
 		return webpBytesPerPixel(data)
 	}
@@ -126,41 +127,53 @@ func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) int 
 		// An interlaced PNG is decoded pass by pass; the largest pass holds half of the pixels once more.
 		perPixel += (perPixel + 1) / 2
 	}
-	return perPixel
+	return perPixel, nil
 }
 
 // webpBytesPerPixel is what the decoder of a WebP takes for one pixel. That follows from the chunks it
-// decodes, not from the colour model the header names: A lossless image (VP8L) becomes four bytes per
-// pixel even behind a header that names no alpha, and the alpha channel of a lossy one (ALPH before VP8)
-// is first decoded on its own, as a lossless image. Of a file whose image is not found, assume the most.
-func webpBytesPerPixel(data []byte) int {
+// decodes, not from the colour model the header names. Only a lossy image (VP8) is bounded so, and with an
+// alpha channel (ALPH) only if that is stored uncompressed: The lossless decoder, which also unpacks a
+// compressed alpha channel, keeps tables whose number no header tells, up to about 140 MB for an image of
+// any size. Such a WebP counts as too large. A file with a chunk that claims more bytes than it has is no
+// image: The decoder would allocate for them before it notices.
+func webpBytesPerPixel(data []byte) (int, error) {
 	const (
-		// Four bytes per pixel and room for the tables of the decoder; measured up to 5.2 per pixel.
-		lossless = 6
 		// With full chroma, as a JPEG; a WebP keeps a quarter of it.
 		lossy = 3
-		// The channel itself and the lossless image it comes from.
-		alpha = 1 + lossless
+		// The alpha channel, uncompressed.
+		alpha = 1
 	)
 	withAlpha := false
 	// The file header (RIFF, its size, WEBP) takes 12 bytes; then come chunks of a type, a size and the
 	// content, padded to an even length.
 	for at := 12; at+8 <= len(data); {
-		size := int(binary.LittleEndian.Uint32(data[at+4:]))
+		claimed := binary.LittleEndian.Uint32(data[at+4:])
+		content := at + 8
+		if uint64(claimed) > uint64(len(data)-content) {
+			return 0, ErrNotAnImage
+		}
+		size := int(claimed)
 		switch string(data[at : at+4]) {
 		case "ALPH":
+			if size == 0 {
+				return 0, ErrNotAnImage
+			}
+			// The lowest two bits of its first byte say how the channel is compressed; 0 is not at all.
+			if data[content]&0x03 != 0 {
+				return 0, ErrTooLarge
+			}
 			withAlpha = true
 		case "VP8 ":
 			if withAlpha {
-				return lossy + alpha
+				return lossy + alpha, nil
 			}
-			return lossy
+			return lossy, nil
 		case "VP8L":
-			return lossless
+			return 0, ErrTooLarge
 		}
-		at += 8 + size + size&1
+		at = content + size + size&1
 	}
-	return lossy + alpha
+	return 0, ErrNotAnImage
 }
 
 // interlaced reports whether a PNG says it is stored in passes (Adam7). The header chunk comes first and
@@ -210,7 +223,11 @@ func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded 
 	if config.Width <= 0 || config.Height <= 0 {
 		return Preview{}, ErrNotAnImage
 	}
-	if config.Width > maxDecoded/decodedBytesPerPixel(mediaType, data, config.ColorModel)/config.Height {
+	perPixel, err := decodedBytesPerPixel(mediaType, data, config.ColorModel)
+	if err != nil {
+		return Preview{}, err
+	}
+	if config.Width > maxDecoded/perPixel/config.Height {
 		return Preview{}, ErrTooLarge
 	}
 	source, err := decode(mediaType, data)

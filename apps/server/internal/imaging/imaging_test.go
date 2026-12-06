@@ -173,10 +173,34 @@ func behindVP8X(t *testing.T, data []byte) []byte {
 	return append(out, body...)
 }
 
-// What decoding a WebP takes follows from what it is stored as, not from the colour model its header
-// names. The pictures were made from one pattern with cwebp (libwebp 1.6): lossy, lossy with alpha and
-// lossless, the last one also behind a header that names no alpha and claims a model of three bytes.
-func TestTheBoundOfAWebPCoversWhatItsDecoderTakes(t *testing.T) {
+// withRawAlpha gives a lossy WebP an alpha channel that is stored uncompressed.
+func withRawAlpha(t *testing.T, data []byte) []byte {
+	t.Helper()
+	config, err := decodeConfig(TypeWebP, data)
+	if err != nil || string(data[12:16]) != "VP8 " {
+		t.Fatalf("not a simple lossy WebP: %v", err)
+	}
+	w, h := config.Width-1, config.Height-1
+	header := []byte{'V', 'P', '8', 'X', 10, 0, 0, 0, 0x10, 0, 0, 0, byte(w), byte(w >> 8), byte(w >> 16), byte(h), byte(h >> 8), byte(h >> 16)}
+	// Compression 0, then a byte per pixel, padded to an even length.
+	alpha := make([]byte, 1+config.Width*config.Height)
+	for i := 1; i < len(alpha); i++ {
+		alpha[i] = byte(i)
+	}
+	chunk := binary.LittleEndian.AppendUint32([]byte("ALPH"), uint32(len(alpha)))
+	chunk = append(chunk, alpha...)
+	if len(alpha)%2 == 1 {
+		chunk = append(chunk, 0)
+	}
+	body := append(append(append([]byte("WEBP"), header...), chunk...), data[12:]...)
+	out := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body)))
+	return append(out, body...)
+}
+
+// A WebP gets a preview only where its header bounds what decoding takes: lossy, with an alpha channel only
+// if that is uncompressed. What the lossless decoder needs (also for a compressed alpha channel) no header
+// tells, whatever colour model it names. The pictures were made from one pattern with cwebp (libwebp 1.6).
+func TestAWebPGetsAPreviewOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
 	read := func(name string) []byte {
 		data, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
@@ -184,22 +208,22 @@ func TestTheBoundOfAWebPCoversWhatItsDecoderTakes(t *testing.T) {
 		}
 		return data
 	}
-	lossless := read("lossless.webp")
-	cases := []struct {
+	lossy, lossless := read("lossy.webp"), read("lossless.webp")
+	for _, c := range []struct {
 		name string
 		data []byte
 	}{
-		{"lossy", read("lossy.webp")},
-		{"lossy with alpha", read("lossy-with-alpha.webp")},
-		{"lossless", lossless},
-		{"lossless behind a header without alpha", behindVP8X(t, lossless)},
-	}
-	for _, c := range cases {
+		{"lossy", lossy},
+		{"lossy with an uncompressed alpha channel", withRawAlpha(t, lossy)},
+	} {
 		config, err := decodeConfig(TypeWebP, c.data)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		bound := uint64(decodedBytesPerPixel(TypeWebP, c.data, config.ColorModel) * config.Width * config.Height)
+		perPixel, err := decodedBytesPerPixel(TypeWebP, c.data, config.ColorModel)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
 		runtime.GC()
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
@@ -208,8 +232,34 @@ func TestTheBoundOfAWebPCoversWhatItsDecoderTakes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
+		bound := uint64(perPixel * config.Width * config.Height)
 		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > bound {
 			t.Errorf("%s: decoding took %d bytes, the bound counts %d", c.name, allocated, bound)
+		}
+		if _, err := MakePreview(TypeWebP, c.data, 720, 540, decodedBound); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+
+	// A chunk that claims more than the file has: The decoder would allocate for the claim first.
+	claiming := bytes.Clone(lossy)
+	binary.LittleEndian.PutUint32(claiming[4:], 1<<30)
+	binary.LittleEndian.PutUint32(claiming[16:], 1<<29)
+	if _, err := decodeConfig(TypeWebP, claiming); err != nil {
+		t.Fatalf("the header of the claiming WebP does not read: %v", err)
+	}
+	for _, c := range []struct {
+		name string
+		data []byte
+		want error
+	}{
+		{"lossless", lossless, ErrTooLarge},
+		{"lossless behind a header that names no alpha", behindVP8X(t, lossless), ErrTooLarge},
+		{"lossy with a compressed alpha channel", read("lossy-with-alpha.webp"), ErrTooLarge},
+		{"lossy with a chunk that claims more than the file has", claiming, ErrNotAnImage},
+	} {
+		if _, err := MakePreview(TypeWebP, c.data, 720, 540, decodedBound); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
 }
