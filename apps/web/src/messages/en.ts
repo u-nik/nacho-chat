@@ -104,6 +104,7 @@ export const en: Messages = {
     origin_rejected: "The request was rejected for security reasons. Please reload the page.",
     precondition_failed: "Someone has changed this in the meantime. Your input is not saved.",
     precondition_required: "The version to save against is missing. Please reload the page.",
+    rate_limited: "That was too much in a short time. Please wait a moment and try again.",
     slug_taken: "This address is already taken.",
     unauthenticated: "You are no longer signed in.",
     unknown_command: "There is no such command. /help shows them all.",

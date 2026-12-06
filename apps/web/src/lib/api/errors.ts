@@ -35,6 +35,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   origin_rejected: { tone: "error", retryable: false },
   precondition_failed: { tone: "warning", retryable: false },
   precondition_required: { tone: "error", retryable: false },
+  // Die Bremse gibt nach Sekunden wieder frei: Ein Abruf darf es nach seiner Pause noch einmal versuchen.
+  rate_limited: { tone: "warning", retryable: true },
   slug_taken: { tone: "warning", retryable: false },
   unauthenticated: { tone: "info", retryable: false },
   unknown_command: { tone: "warning", retryable: false },

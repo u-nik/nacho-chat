@@ -125,6 +125,7 @@ export const de = {
     origin_rejected: "Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte lade die Seite neu.",
     precondition_failed: "Jemand hat das inzwischen geändert. Deine Eingaben sind nicht gespeichert.",
     precondition_required: "Der Stand zum Speichern fehlt. Bitte lade die Seite neu.",
+    rate_limited: "Das war zu viel in kurzer Zeit. Bitte warte einen Moment und versuche es dann noch einmal.",
     slug_taken: "Diese Adresse ist schon vergeben.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
     unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",

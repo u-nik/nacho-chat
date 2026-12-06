@@ -36,6 +36,16 @@ test("eine Fehlerantwort im einheitlichen Format wird vollständig übernommen",
   assert.equal(isRetryable(error), false);
 });
 
+test("gegen die Bremse hilft Warten, gegen eine Grenze nicht: nur das eine darf ein Abruf wiederholen", async () => {
+  const braked = await toApiError(
+    json(429, { code: "rate_limited", error: "too many requests", requestId: "req-2" }, { "Retry-After": "2" }),
+  );
+  assert.equal(braked.code, "rate_limited");
+  assert.equal(isRetryable(braked), true);
+  const reached = await toApiError(json(429, { code: "limit_reached", error: "limit", requestId: "req-3" }));
+  assert.equal(isRetryable(reached), false);
+});
+
 test("Feldfehler werden übernommen, kaputte Einträge verworfen", async () => {
   const error = await toApiError(
     json(400, {
