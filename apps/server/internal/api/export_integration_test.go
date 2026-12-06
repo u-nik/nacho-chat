@@ -179,6 +179,9 @@ func TestTheAccountExportHoldsADeletedSpaceUntilItIsRemoved(t *testing.T) {
 	bobMember := a.join(t, ada, acme, bob, "member")
 	general := a.mainChannel(t, ada, acme)
 	a.say(t, bob, acme, general.Id, "before the end")
+	plan := a.upload(t, bob, acme, general.Id, "plan.txt", []byte("the plan"))
+	a.sayWith(t, bob, acme, general.Id, "with a file", plan.Id)
+	a.sql(t, "update files set status = 'released' where id = $1", plan.Id)
 	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": acme.Slug}); got.status != http.StatusCreated {
 		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
 	}
@@ -194,8 +197,12 @@ func TestTheAccountExportHoldsADeletedSpaceUntilItIsRemoved(t *testing.T) {
 	if own.Membership.MemberId != bobMember.Id || own.Membership.Role != openapi.RoleMember {
 		t.Errorf("membership %+v", own.Membership)
 	}
-	if got := exportedBodies(own.Messages); !slices.Equal(got, []string{"before the end"}) {
+	if got := exportedBodies(own.Messages); !slices.Equal(got, []string{"before the end", "with a file"}) {
 		t.Errorf("messages %v", got)
+	}
+	// The file is named, but without an address: Nobody fetches anything from a deleted space.
+	if files := byBody(t, own.Messages, "with a file").Files; len(files) != 1 || files[0].Id != plan.Id || files[0].ContentPath != nil {
+		t.Errorf("files in a deleted space %+v, want plan.txt without an address", files)
 	}
 	if got := a.call(t, bob, http.MethodGet, spacePath(acme, ""), nil); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("a member reads a deleted space: status %d, body %q", got.status, got.body)
@@ -300,8 +307,14 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": "acme"}); got.status != http.StatusCreated {
 		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
 	}
-	if again := exported[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme"); again.Space.DeletedAt == nil {
+	again := exported[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme")
+	if again.Space.DeletedAt == nil {
 		t.Error("the export of the deleted space does not say it is deleted")
+	}
+	for _, f := range byBody(t, again.Messages, "with a file").Files {
+		if f.ContentPath != nil {
+			t.Errorf("%s in the export of a deleted space has the address %s, which nobody can fetch", f.Name, *f.ContentPath)
+		}
 	}
 }
 
