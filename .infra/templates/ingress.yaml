@@ -2,7 +2,7 @@
 Ein Hostname für die Anwendung: /ws geht an realtime, alles andere an api (REST, Anmeldung, Web-Client).
 Keycloak hat seinen eigenen Hostnamen und zeigt nach außen nur, was Browser brauchen, andere Realms als den der
 Anwendung nur mit der Admin-Konsole. Was vor der Anmeldung erreichbar ist (Keycloak und /auth/ der Anwendung), bremst Traefik je
-IP-Adresse (docs/spezifikation.md 5.7); ausgenommen ist, was api selbst bei Keycloak abruft. Der Objektspeicher
+IP-Adresse (docs/spezifikation.md 5.7); ausgenommen ist, was api und worker selbst bei Keycloak abrufen. Der Objektspeicher
 des Charts hat einen dritten: Browser laden Dateien dort hoch und herunter, an der Anwendung vorbei, und nur
 mit einer Adresse, die api für genau diese Datei signiert hat (docs/spezifikation.md 5.10).
 */}}
