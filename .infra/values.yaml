@@ -45,7 +45,8 @@ image:
     repository: docker.io/alpine/kubectl
     tag: 1.36.4
 
-# Für jeden Pod des Charts; NATS nennt sie als nats.global.image.pullSecretNames.
+# Für jeden Pod des Charts, auch die von CloudNativePG (nacho-postgres und die Kopie der Probe); NATS nennt sie
+# als nats.global.image.pullSecretNames.
 imagePullSecrets: []
 
 logLevel: info

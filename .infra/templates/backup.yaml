@@ -235,6 +235,10 @@ data:
     spec:
       instances: 1
       imageName: {{ .Values.image.postgres | quote }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       storage:
         size: {{ .Values.postgres.storage.size }}
         {{- with .Values.postgres.storage.storageClass }}
