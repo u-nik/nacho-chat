@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { Notice } from "@/components/layout/notice";
 import { useAllPages } from "@/components/members/use-all-pages";
@@ -29,6 +29,7 @@ export function SearchForm({ space }: { space: Space }) {
   const since = useDayField(address.since, (day) => setFilter({ since: day }));
   const until = useDayField(address.until, (day) => setFilter({ until: day }));
   const id = useId();
+  const authorRef = useRef<HTMLSelectElement>(null);
   // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
   const nameOf = useConversationName(space);
@@ -102,6 +103,7 @@ export function SearchForm({ space }: { space: Space }) {
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor={`${id}-by`}>{texts.filters.author}</Label>
             <NativeSelect
+              ref={authorRef}
               id={`${id}-by`}
               value={authorId}
               onChange={(event) => setFilter({ by: event.target.value })}
@@ -126,9 +128,11 @@ export function SearchForm({ space }: { space: Space }) {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() =>
-                      void (memberList.isFetchNextPageError ? memberList.fetchNextPage() : memberList.refetch())
-                    }
+                    onClick={() => {
+                      // Während des neuen Versuchs ist die Meldung samt Schaltfläche weg: Der Fokus geht an den Filter, um den es geht.
+                      authorRef.current?.focus();
+                      void (memberList.isFetchNextPageError ? memberList.fetchNextPage() : memberList.refetch());
+                    }}
                     data-testid="search-authors-retry"
                   >
                     {messages.errorView.retry}

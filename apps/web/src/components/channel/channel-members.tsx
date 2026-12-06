@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Ban, UserRoundMinus } from "lucide-react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -38,6 +38,8 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const actions = useChannelMemberActions(space, conversation);
   // null: die Liste. Sonst die Auswahl derer, die hinzukommen sollen.
   const [selected, setSelected] = useState<string[] | null>(null);
+  const id = useId();
+  const listRef = useRef<HTMLUListElement>(null);
   useFormDialogGuard({ dirty: selected !== null && selected.length > 0, busy: actions.busy });
 
   const rights = channelRights(space.membership, conversation);
@@ -91,9 +93,11 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
             <Button
               variant="secondary"
               size="sm"
-              onClick={() =>
-                void (spaceMembers.isFetchNextPageError ? spaceMembers.fetchNextPage() : spaceMembers.refetch())
-              }
+              onClick={() => {
+                // Während des neuen Versuchs ist die Meldung samt Schaltfläche weg: Der Fokus geht an die Liste, der die Rollen fehlen.
+                listRef.current?.focus();
+                void (spaceMembers.isFetchNextPageError ? spaceMembers.fetchNextPage() : spaceMembers.refetch());
+              }}
               data-testid="channel-member-roles-retry"
             >
               {messages.errorView.retry}
@@ -105,10 +109,18 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
           {rolesError.requestId !== "" && <p>{messages.errorView.reference(rolesError.requestId)}</p>}
         </Notice>
       )}
-      <p className="text-caption text-muted" data-testid="channel-members-count" data-count={conversation.memberCount}>
+      <p
+        id={`${id}-count`}
+        className="text-caption text-muted"
+        data-testid="channel-members-count"
+        data-count={conversation.memberCount}
+      >
         {conversation.isMain ? texts.main : texts.count(conversation.memberCount)}
       </p>
       <ul
+        ref={listRef}
+        tabIndex={-1}
+        aria-labelledby={`${id}-count`}
         className="flex flex-col divide-y divide-border rounded-surface border border-border"
         aria-busy={actions.busy}
         data-testid="channel-member-list"

@@ -7,7 +7,8 @@ export type PictureProblem = "unreadable";
 
 export interface PictureControl {
   choose: (file: File) => void;
-  remove: () => void;
+  // Fragt nach und entfernt dann; true, wenn die Person es bestätigt hat.
+  remove: () => Promise<boolean>;
   // Das Bild wird umgerechnet, gespeichert oder entfernt; bis dahin startet nichts Neues.
   busy: boolean;
   problem: PictureProblem | null;
@@ -50,16 +51,16 @@ export function usePictureControl(requests: PictureRequests): PictureControl {
         .catch(() => setProblem("unreadable"))
         .finally(() => setPreparing(false));
     },
-    remove: () => {
+    remove: async () => {
       if (busy) {
-        return;
+        return false;
       }
-      void alert({ ...requests.removal, tone: "danger" }).then((confirmed) => {
-        if (confirmed) {
-          start();
-          requests.remove();
-        }
-      });
+      const confirmed = await alert({ ...requests.removal, tone: "danger" });
+      if (confirmed) {
+        start();
+        requests.remove();
+      }
+      return confirmed;
     },
     busy,
     problem,

@@ -296,8 +296,6 @@ export function applyNotificationLevel(
   level: NotificationLevel,
 ): void {
   changeList(queryClient, spaceId, (list) => withNotificationLevel(list, conversationId, level));
-  // Gefolgte Threads einer stummen Konversation zählen am Space nicht: Das rechnet nur der Server aus der Stufe neu.
-  reloadUnread(queryClient);
   const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
   if (queryClient.getQueryData(detailKey) === undefined) {
     // Noch nichts geladen: Ein Einzelabruf, der unterwegs ist, begann vor der Wahl und fragt neu.
@@ -364,6 +362,18 @@ function changeList(
   if (fetching) {
     void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
   }
+  if (changesLevel(list, next)) {
+    // Gefolgte Threads einer stummen Konversation zählen am Space nicht: Das rechnet nur der Server aus der Stufe neu. So auch nach `/mute` und einer Wahl in einem anderen Tab.
+    reloadUnread(queryClient);
+  }
+}
+
+// Ob eine Konversation, die in beiden Listen steht, eine andere Stufe der Benachrichtigung hat.
+function changesLevel(before: ConversationList, after: ConversationList): boolean {
+  const levels = new Map(before.items.map((entry) => [entry.id, entry.membership?.notificationLevel]));
+  return after.items.some(
+    (entry) => levels.has(entry.id) && levels.get(entry.id) !== entry.membership?.notificationLevel,
+  );
 }
 
 // Lädt eine Konversation neu und trägt sie in die eigene Liste ein. Gibt es sie für das Mitglied nicht mehr, verschwindet sie dort; null heißt dann: weg.
@@ -417,8 +427,15 @@ export function adoptConversation(queryClient: QueryClient, spaceId: string, con
   changeList(queryClient, spaceId, (list) => withConversation(list, conversation));
   const detailKey = conversationQueries.detail(spaceId, conversation.id).queryKey;
   // Ein Einzelabruf, der noch unterwegs ist, begann vor der Aktion und brächte den Stand von vorher zurück.
-  void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+  const fetching = queryClient.isFetching({ queryKey: detailKey, exact: true }) > 0;
+  if (fetching) {
+    void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+  }
   queryClient.setQueryData(detailKey, conversation);
+  if (fetching) {
+    // Was er sonst mitbrachte (ein gleichzeitiges `conversation.changed`), holt ein neuer Abruf, der die Aktion kennt. Scheitert er, lädt die Liste neu (reloadConversation).
+    reloadConversation(queryClient, spaceId, conversation.id).catch(() => {});
+  }
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
 }
 

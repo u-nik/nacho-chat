@@ -121,6 +121,17 @@ test("ein gefolgter Thread zählt am Space nicht mehr, sobald seine Konversation
   await bensPage.getByTestId("notification-level-mentions").click();
   await expect(level).toHaveAttribute("data-level", "mentions");
   await expect(rail).toHaveAttribute("data-threads", "1");
+
+  // Ein Command ändert die Stufe ohne eigene Antwort darauf: Die Seite erfährt sie über das Event, wie ein anderes Gerät.
+  const input = bensPage.getByTestId("composer-input");
+  await input.fill("/mute");
+  await input.press("Enter");
+  await expect(level).toHaveAttribute("data-level", "muted");
+  await expect(rail).toHaveAttribute("data-threads", "0");
+  await input.fill("/unmute");
+  await input.press("Enter");
+  await expect(level).toHaveAttribute("data-level", "mentions");
+  await expect(rail).toHaveAttribute("data-threads", "1");
 });
 
 test("der Zähler eines anderen Space zählt dessen stumme Konversationen nicht mit", async ({ page, newSession }) => {

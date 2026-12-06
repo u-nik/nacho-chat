@@ -527,6 +527,8 @@ test("lassen sich im Dialog „Mitglieder“ die Rollen nicht laden, sagt er es 
   await page.getByTestId("channel-member-roles-retry").click();
   await expect(page.getByTestId("channel-member-row").getByTestId("member-role")).toHaveAttribute("data-role", "owner");
   await expect(page.getByTestId("channel-member-roles-error")).toHaveCount(0);
+  // Mit der Meldung ging ihre Schaltfläche: Der Fokus steht an der Liste, der die Rollen fehlten.
+  await expect(page.getByTestId("channel-member-list")).toBeFocused();
 });
 
 test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, bis ihn jemand zurückholt", async ({
