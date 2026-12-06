@@ -1489,7 +1489,7 @@ Storelogix betreibt PostgreSQL als einfaches StatefulSet und sichert per Dump. D
 
 **Die Grenze dieses Aufbaus.** Daten und Sicherung liegen im selben Cluster. Ein Bedienfehler, eine defekte Datenbank oder ein verlorenes Volume sind abgedeckt; der Verlust des Clusters oder seines Speichersystems ist es nicht. Vor dem ersten zahlenden Kunden braucht es deshalb eine Kopie außerhalb. Sie ist derselbe Abgleich mit einem zweiten Ziel: ein beliebiger S3-Endpunkt, eingetragen im Chart. Was den Cluster verlässt, wird vorher verschlüsselt, wie in Storelogix. Der Weg dorthin ist seit M5 im Chart; wohin, ist offen (10).
 
-**Datenbank und Dateien passen nach einer Wiederherstellung zusammen.** Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt. Eine Datenbank, die auf einen Zeitpunkt der letzten 30 Tage zurückgesetzt wird, findet deshalb jede Datei, auf die sie verweist.
+**Datenbank und Dateien passen nach einer Wiederherstellung zusammen.** Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt. Eine Datenbank, die auf einen Zeitpunkt der letzten 30 Tage zurückgesetzt wird, findet deshalb jede Datei, auf die sie verweist. Hält die Sicherung länger (`backup.retentionDays` über 30), liegen die Objekte, die der Speicher der Dateien seit dem Zeitpunkt schon entfernt hat, in der Sicherung bei den verschwundenen; die Anleitung holt sie zurück (Vorschlag, M5).
 
 **Die Wiederherstellung wird geprobt.** Ein wöchentlicher Job stellt die jüngste Sicherung in eine Wegwerf-Datenbank wieder her, prüft sie und misst die Dauer gegen das Ziel von einer Stunde. Schlägt er fehl oder bleibt eine Sicherung aus, gibt es einen Alarm (4.4).
 
