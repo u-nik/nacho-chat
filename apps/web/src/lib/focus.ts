@@ -94,7 +94,7 @@ function signatureOf(element: HTMLElement): string {
   return `${element.tagName}|${element.textContent?.trim() ?? ""}`;
 }
 
-// Hält den Fokus in einem Bereich, dessen Inhalt wechselt: einer Liste, aus der eine Zeile verschwindet, oder einer Fehleransicht, die beim neuen Versuch der Ladeanzeige weicht. Verschwindet das Element mit dem Fokus, geht er an das, was an seiner Stelle steht (focusSpot). Ist dort nichts oder ist es gerade gesperrt, hält ihn der Bereich selbst, bis wieder etwas bereitsteht. Wer den Fokus inzwischen woanders hat, behält ihn. Gibt die Funktion zurück, die das Beobachten beendet.
+// Hält den Fokus in einem Bereich, dessen Inhalt wechselt: einer Liste, aus der eine Zeile verschwindet, oder einer Fehleransicht, die beim neuen Versuch der Ladeanzeige weicht. Verschwindet das Element mit dem Fokus, geht er an das, was an seiner Stelle steht (focusSpot). Ist dort nichts oder ist es gerade gesperrt, hält ihn der Bereich selbst, bis wieder etwas bereitsteht. Wer den Fokus inzwischen woanders hat oder ihn abgegeben hat, behält das. Gibt die Funktion zurück, die das Beobachten beendet.
 export function keepFocusIn(container: HTMLElement): () => void {
   // Das Element mit dem Fokus und wo es stand, zuletzt gesehen.
   let last: HTMLElement | null = null;
@@ -140,6 +140,19 @@ export function keepFocusIn(container: HTMLElement): () => void {
       index: Math.max(all.indexOf(event.target), 0),
     };
   };
+  // Gibt die Person den Fokus ins Leere ab, etwa mit einem Klick neben alles Bedienbare, steht das Element danach noch da: Dann holt ihn der Bereich nicht zurück, wenn es später verschwindet. Verschwindet es selbst, ist es danach nicht mehr verbunden, und es bleibt gemerkt; ebenso, wenn der Fokus an ein Menü oder eine Rückfrage dazu geht.
+  const leave = (event: FocusEvent) => {
+    if (event.relatedTarget !== null) {
+      return;
+    }
+    const left = event.target;
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      if (last !== null && left === last && last.isConnected && (active === null || active === document.body)) {
+        last = null;
+      }
+    });
+  };
   const observer = new MutationObserver(settle);
   observer.observe(container, {
     childList: true,
@@ -148,8 +161,10 @@ export function keepFocusIn(container: HTMLElement): () => void {
     attributeFilter: ["disabled", "hidden"],
   });
   container.addEventListener("focusin", remember);
+  container.addEventListener("focusout", leave);
   return () => {
     observer.disconnect();
     container.removeEventListener("focusin", remember);
+    container.removeEventListener("focusout", leave);
   };
 }

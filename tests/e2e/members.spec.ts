@@ -202,6 +202,12 @@ test("wer die eigene Rolle herabstuft, wird vorher gefragt", async ({ page, newS
 test("ein Mitglied verlässt den Space", async ({ page, newSession }) => {
   const { ben, space, bensPage } = await spaceWithMember(page, newSession);
   const own = ownMemberRow(bensPage);
+  // Anna war an Bens Menü und hat den Fokus dann abgegeben, wie mit einem Klick ins Leere.
+  await openView(page, "members");
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await page.keyboard.press("Escape");
+  await expect(memberRow(page, ben).getByTestId("member-menu")).toBeFocused();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
   // „Abbrechen“ lässt alles, wie es ist; der Fokus liegt wieder auf dem Menü, aus dem die Rückfrage kam.
   await own.getByTestId("member-menu").click();
@@ -218,6 +224,9 @@ test("ein Mitglied verlässt den Space", async ({ page, newSession }) => {
   await expect(bensPage.getByTestId("start")).toBeVisible();
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
   await expect(bensPage.getByTestId("space-not-found")).toHaveCount(0);
+  // Bens Zeile verschwindet bei Anna, ohne dass ihr der Fokus ungefragt an die nächste Zeile springt.
+  await expect(memberRow(page, ben)).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
 
   await bensPage.reload();
   await expect(bensPage.getByTestId("start")).toBeVisible();
