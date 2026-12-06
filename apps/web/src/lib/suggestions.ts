@@ -7,7 +7,7 @@ type Schemas = components["schemas"];
 
 // Ein Eintrag einer Auswahlliste des Eingabefelds (`@`, `#`, `:`, `/`).
 export type Suggestion =
-  | { kind: "member"; id: string; name: string }
+  | { kind: "member"; id: string; name: string; avatarUrl: string | null }
   // Alle Mitglieder der Konversation (`channel`) oder die, die gerade da sind (`here`).
   | { kind: "broadcast"; scope: "channel" | "here" }
   | { kind: "channel"; id: string; name: string; private: boolean }
@@ -44,10 +44,12 @@ export function stillMatching<T extends { name: string }>(members: readonly T[],
 }
 
 // Mitglieder, die sich erwähnen lassen: Wer deaktiviert oder entfernt ist, liest nichts mehr.
-export function memberSuggestions(members: readonly Pick<Schemas["Member"], "id" | "name" | "status">[]): Suggestion[] {
+export function memberSuggestions(
+  members: readonly Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl">[],
+): Suggestion[] {
   return members
     .filter((member) => member.status === "active" && member.name !== "")
-    .map((member) => ({ kind: "member", id: member.id, name: member.name }));
+    .map((member) => ({ kind: "member", id: member.id, name: member.name, avatarUrl: member.avatarUrl }));
 }
 
 type Channel = Pick<Schemas["Conversation"], "id" | "name" | "kind" | "archivedAt">;

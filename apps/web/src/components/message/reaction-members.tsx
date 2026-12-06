@@ -60,7 +60,7 @@ export function ReactionMembers({ spaceId, conversationId, messageId }: Reaction
               data-name={name}
             >
               <span className="flex size-8 shrink-0 items-center justify-center text-title">{reaction.emoji}</span>
-              <Avatar name={reaction.member.name} size="sm" />
+              <Avatar name={reaction.member.name} src={reaction.member.avatarUrl} size="sm" />
               <span className="truncate text-label">{name}</span>
             </li>
           );

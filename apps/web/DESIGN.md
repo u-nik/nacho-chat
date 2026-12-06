@@ -123,7 +123,7 @@ Zwischenwerte (`p-5`, `gap-7`) und freie Werte (`p-[18px]`) gibt es nicht.
 | 32 px (`h-8`, `size-8`)   | Kompakte Bedienelemente in Zeilen und Hinweisen; kleines Icon eines Space |
 | 36 px (`h-9`)             | Einträge der Navigation und von Menüs                                     |
 | 40 px (`h-10`, `size-10`) | Bedienelemente (nur mit Icon: `iconLg`); Avatar und Icon eines Space      |
-| 48 px (`h-12`, `size-12`) | Die große Variante eines Buttons; großes Icon eines Space                 |
+| 48 px (`h-12`, `size-12`) | Die große Variante eines Buttons; großer Avatar, großes Icon eines Space  |
 | 16 px (`size-4`)          | Icons in Text, Buttons und Menüs                                          |
 
 Das Grundgerüst hat feste Maße: Die Space-Leiste ist 64 px breit (`w-16`), die Kopfzeile von Seitenleiste und

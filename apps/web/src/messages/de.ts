@@ -835,6 +835,8 @@ export const de = {
     icon: "Icon",
     slug: "Adresse",
     slugHint: "Die Adresse steht seit dem Anlegen fest.",
+    picture: "Bild als Icon",
+    pictureHint: "Hat Vorrang vor dem Emoji. Nacho schneidet es quadratisch zu.",
     rights: "Rechte der Mitglieder",
     switches: {
       membersMayInvite: {
@@ -913,6 +915,15 @@ export const de = {
       },
     },
   },
+  picture: {
+    choose: "Bild wählen …",
+    change: "Anderes Bild …",
+    remove: "Bild entfernen",
+    saved: "Bild gespeichert",
+    removed: "Bild entfernt",
+    unreadable: "Diese Datei lässt sich nicht als Bild lesen.",
+    refused: "Das Bild wurde nicht angenommen.",
+  },
   accountInvitations: {
     title: "Offene Einladungen",
     description: "Einladungen an deine E-Mail-Adresse.",
@@ -990,6 +1001,8 @@ export const de = {
       en: "English",
     } satisfies Record<LocaleSetting, string>,
     saved: "Profil gespeichert",
+    picture: "Bild",
+    pictureHint: "Steht in allen Spaces neben deinem Namen. Nacho schneidet es quadratisch zu.",
     security: {
       title: "Anmeldung und Sicherheit",
       text: "E-Mail-Adresse, Passwort und Zwei-Faktor-Anmeldung verwaltest du auf den Kontoseiten der Anmeldung.",

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AccountSecurity } from "@/components/account/account-security";
 import { ProfileForm } from "@/components/account/profile-form";
+import { ProfilePicture } from "@/components/account/profile-picture";
 import { ContentPage } from "@/components/layout/content-page";
 import { Section } from "@/components/layout/section";
 import { DeviceNotifications } from "@/components/notifications/device-notifications";
@@ -14,6 +15,7 @@ function Profile() {
   const messages = useMessages();
   return (
     <ContentPage title={messages.profile.title} description={messages.profile.description} testId="profile">
+      <ProfilePicture />
       <ProfileForm />
       <Section
         title={messages.notify.device.title}

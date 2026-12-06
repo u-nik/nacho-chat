@@ -18,8 +18,8 @@ export type SwitcherItem =
   // Ein öffentlicher Channel, dem die Person nicht angehört.
   | { kind: "channel"; id: string; name: string }
   // Ein Mitglied: Die Direktnachricht mit ihm öffnet oder entsteht.
-  | { kind: "member"; id: string; name: string }
-  | { kind: "space"; id: string; slug: string; name: string; icon: string };
+  | { kind: "member"; id: string; name: string; avatarUrl: string | null }
+  | { kind: "space"; id: string; slug: string; name: string; icon: string; iconUrl: string | null };
 
 export function switcherKey(item: SwitcherItem): string {
   return `${item.kind}:${item.id}`;
@@ -31,8 +31,8 @@ export interface SwitcherSources {
   nameOf: (conversation: Conversation) => string;
   // Was der Server zum Getippten gefunden hat: öffentliche Channels und Mitglieder des Space.
   channels: readonly Pick<Conversation, "id" | "name" | "kind" | "archivedAt">[];
-  members: readonly Pick<Schemas["Member"], "id" | "name" | "status">[];
-  spaces: readonly Pick<Schemas["Space"], "id" | "slug" | "name" | "icon" | "deletion">[];
+  members: readonly Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl">[];
+  spaces: readonly Pick<Schemas["Space"], "id" | "slug" | "name" | "icon" | "iconUrl" | "deletion">[];
   // Der gezeigte Space und das eigene Mitglied darin; null außerhalb eines Space.
   activeSpaceId: string | null;
   ownMemberId: string | null;
@@ -109,12 +109,19 @@ export function switcherGroups(sources: SwitcherSources, query: string, locale: 
     conversations: conversations.slice(0, limit),
     people: ranked(people, wanted, locale)
       .slice(0, limit)
-      .map((member) => ({ kind: "member", id: member.id, name: member.name })),
+      .map((member) => ({ kind: "member", id: member.id, name: member.name, avatarUrl: member.avatarUrl })),
     channels: ranked(channels, wanted, locale)
       .slice(0, limit)
       .map((channel) => ({ kind: "channel", id: channel.id, name: channel.name })),
     spaces: ranked(spaces, wanted, locale)
       .slice(0, limit)
-      .map((space) => ({ kind: "space", id: space.id, slug: space.slug, name: space.name, icon: space.icon })),
+      .map((space) => ({
+        kind: "space",
+        id: space.id,
+        slug: space.slug,
+        name: space.name,
+        icon: space.icon,
+        iconUrl: space.iconUrl,
+      })),
   };
 }
