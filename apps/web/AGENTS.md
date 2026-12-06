@@ -122,6 +122,11 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Darstellung steht `readMarkdown`: Ein Text, dessen Baum zu tief reicht oder an dem der Parser scheitert, wird als
   Text gezeigt und nie an `react-markdown` gegeben, denn dessen Weg zum Element ist rekursiv und scheitert an fremdem
   Text, der mit Absicht verschachtelt.
+  Texte über `MARKDOWN_SYNC_LENGTH` liest die Seite nie selbst, denn ein gebauter kostet dort Sekunden. Die
+  Darstellung fragt `src/lib/markdown-reader.ts`, der sie einem Worker mit Zeitgrenze gibt (`useMarkdownReading`);
+  bis zu seinem Urteil steht der Text als Text da. Zusammenfassungen von Texten anderer, etwa Listen von Threads
+  oder Benachrichtigungen, fragen `knownCodeRanges` statt `codeRanges`: Was dort noch niemand gelesen hat, gilt als
+  ohne Code. `codeRanges` bleibt dem, was einen Text zurück zum Server schickt (Bearbeiten, Senden).
   Mentions und Channel-Verweise sind IDs im Text und werden beim Rendern aufgelöst. Links öffnen in einem neuen Tab
   mit `rel="noopener noreferrer"`. `shiki` wird erst geladen, wenn ein Codeblock sichtbar ist (`import()` in
   `src/lib/highlight.ts`, je Sprache eine Datei); seine Farben sind die Tokens `--code-*` und kommen als Stil am
