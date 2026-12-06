@@ -47,6 +47,9 @@ const (
 	reasonDenied      = "denied"
 	reasonUnverified  = "unverified"
 	reasonUnavailable = "unavailable"
+	// reasonDeleted: the person deleted the account; until Keycloak has forgotten them too, a sign-in there
+	// still succeeds.
+	reasonDeleted = "deleted"
 )
 
 // loginState travels in an encrypted cookie from /auth/login to /auth/callback. Nothing is written to the
@@ -276,6 +279,10 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token, err := h.sessions.Start(ctx, tokens)
+	if errors.Is(err, ErrAccountDeleted) {
+		h.fail(w, r, reasonDeleted)
+		return
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "start session", "requestId", requestID, "error", err)
 		h.fail(w, r, reasonUnavailable)

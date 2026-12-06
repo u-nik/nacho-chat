@@ -152,6 +152,52 @@ paths:
                 $ref: "#/components/schemas/Account"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/deletion:
+    get:
+      operationId: getAccountDeletion
+      tags: [account]
+      summary: Ob sich der Account löschen lässt
+      description: |
+        Nennt die Spaces, in denen die Person der letzte aktive Owner ist. Solange es welche gibt, lässt sich
+        der Account nicht löschen: Sie ernennt dort zuerst einen weiteren Owner oder löscht den Space.
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Was dem Löschen im Weg steht
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountDeletionCheck"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putAccountDeletion
+      tags: [account]
+      summary: Account löschen
+      description: |
+        Die E-Mail-Adresse im Body bestätigt, dass dieser Account gemeint ist. Danach enden alle Sessions,
+        und der Account meldet sich nicht mehr an. Kurz darauf entfernt `worker` den Login bei Keycloak und
+        nimmt die Person aus jedem Space: Was sie geschrieben hat, bleibt, als Verfasser steht „Gelöschter
+        Nutzer“. Zurücknehmen lässt sich das nicht. `last_owner`, solange ein Space ohne aktiven Owner
+        zurückbliebe (`getAccountDeletion`).
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, last_owner, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountDeletionRequest"
+      responses:
+        "204":
+          description: Die Löschung hat begonnen, die Session ist beendet und das Cookie gelöscht.
+          headers:
+            Set-Cookie:
+              description: Löscht das Session-Cookie.
+              required: true
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account/avatar:
     get:
       operationId: getAccountAvatar
@@ -2406,6 +2452,33 @@ components:
           type: string
           format: date-time
           description: Ab dann ist der Space endgültig entfernt.
+    AccountDeletionCheck:
+      type: object
+      required: [lastOwnerOf]
+      properties:
+        lastOwnerOf:
+          type: array
+          description: Die Spaces, in denen die Person der letzte aktive Owner ist, nach Namen.
+          items:
+            $ref: "#/components/schemas/OwnedSpace"
+    OwnedSpace:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+    AccountDeletionRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht.
     SpaceDeletionRequest:
       type: object
       required: [slug]

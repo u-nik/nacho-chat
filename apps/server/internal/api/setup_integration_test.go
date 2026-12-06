@@ -49,10 +49,12 @@ import (
 // app is the role api as cmd/nacho wires it, with a stand-in for Keycloak. Tests that follow a change all
 // the way to an e-mail also start the role worker (startWorker), with an outbox instead of a mail server.
 type app struct {
-	origin   string
-	idp      *authtest.IdentityProvider
-	database *testenv.DB
-	server   *httptest.Server
+	origin string
+	idp    *authtest.IdentityProvider
+	// directory stands in for the admin API of Keycloak; every person a test signs in is known there.
+	directory *authtest.Directory
+	database  *testenv.DB
+	server    *httptest.Server
 	// internal serves what api offers on its internal port.
 	internal http.Handler
 	outbox   *mailtest.Outbox
@@ -242,7 +244,7 @@ func newApp(t *testing.T) *app {
 	internal.Handle("POST "+auth.BackchannelLogoutPath, httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic))
 	return &app{
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
-		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus, store: store,
+		outbox: &mailtest.Outbox{}, directory: authtest.NewDirectory(), box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits,
 	}
@@ -259,7 +261,7 @@ func (a *app) startWorker(t *testing.T) {
 func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	t.Helper()
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
-		IdentityProvider: a.idp, Box: a.box, Public: a.public, Mail: a.outbox,
+		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store,
 		Presence: a.presence, Push: a.pusher, Scanner: a.scanner,
 	})
@@ -472,6 +474,7 @@ func (a *app) person(t *testing.T, name string) *person {
 	p := &person{name: name, email: name + "@example.com", client: a.browser(t)}
 	tokens := authtest.Tokens("kc-"+name, p.email, "refresh-"+name)
 	tokens.Name = strings.ToUpper(name[:1]) + name[1:]
+	a.directory.SetUser(tokens.Subject, auth.DirectoryUser{Email: p.email, EmailVerified: true})
 	a.signInWith(t, p.client, tokens)
 	p.id = into[openapi.Account](t, a.call(t, p, http.MethodGet, "/api/v1/account", nil), http.StatusOK).Id
 	return p

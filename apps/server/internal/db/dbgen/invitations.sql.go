@@ -73,6 +73,25 @@ func (q *Queries) CreateLinkInvitation(ctx context.Context, arg CreateLinkInvita
 	return i, err
 }
 
+const forgetInviterName = `-- name: ForgetInviterName :exec
+update invitations
+set invited_by_name = ''
+where space_id = $1
+  and created_by = $2
+  and invited_by_name <> ''
+`
+
+type ForgetInviterNameParams struct {
+	SpaceID   uuid.UUID
+	CreatedBy uuid.UUID
+}
+
+// Wer eingeladen hat, hat seinen Account gelöscht: Die Einladung nennt ihn nicht mehr.
+func (q *Queries) ForgetInviterName(ctx context.Context, arg ForgetInviterNameParams) error {
+	_, err := q.db.Exec(ctx, forgetInviterName, arg.SpaceID, arg.CreatedBy)
+	return err
+}
+
 const getInvitationByTokenHash = `-- name: GetInvitationByTokenHash :one
 select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
 from invitations

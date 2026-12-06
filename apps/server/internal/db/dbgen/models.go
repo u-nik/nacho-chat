@@ -23,6 +23,7 @@ type Account struct {
 	NotifyPush    bool
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
+	DeletedAt     *time.Time
 }
 
 type AccountAvatar struct {

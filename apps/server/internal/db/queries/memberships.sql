@@ -72,11 +72,13 @@ where space_id = @space_id
   and away <> @away;
 
 -- name: CountActiveOwners :one
+-- Ein Owner, dessen Account gerade gelöscht wird, zählt nicht mehr: Er ist in wenigen Augenblicken weg.
 select count(*)
-from memberships
-where space_id = @space_id
-  and role = 'owner'
-  and status = 'active';
+from memberships m
+where m.space_id = @space_id
+  and m.role = 'owner'
+  and m.status = 'active'
+  and not exists (select 1 from accounts a where a.id = m.account_id and a.deleted_at is not null);
 
 -- name: UpdateMembership :exec
 update memberships
@@ -92,9 +94,41 @@ where space_id = @space_id
 -- Die Obergrenze kennt auch spaces.maxNoticeRecipients; wer sie erreicht, steht im Log.
 select a.id, a.email, a.name, a.locale
 from memberships m
-join accounts a on a.id = m.account_id
+join accounts a on a.id = m.account_id and a.deleted_at is null
 where m.space_id = @space_id
   and m.role = 'owner'
   and m.status = 'active'
 order by a.id
 limit 100;
+
+-- name: ListOwnOwnedSpaces :many
+-- Die Spaces, die es noch gibt und deren aktiver Owner der Account der Transaktion ist: Wer einen Account löscht,
+-- darf keinen davon ohne Owner zurücklassen (Spezifikation 3.1).
+select s.id, s.slug, s.name
+from memberships m
+join spaces s on s.id = m.space_id and s.deleted_at is null
+where m.account_id = nacho_account()
+  and m.role = 'owner'
+  and m.status = 'active'
+order by lower(s.name), s.id;
+
+-- name: ListAllOwnMemberships :many
+-- Jede Mitgliedschaft des Accounts der Transaktion, in jedem Zustand und auch in gelöschten Spaces: was das
+-- Löschen des Accounts in jedem Space erledigen muss.
+select space_id, id, status
+from memberships
+where account_id = nacho_account()
+order by space_id, id;
+
+-- name: AnonymizeMembership :exec
+-- Der Account ist gelöscht. Die Zeile bleibt, damit was das Mitglied geschrieben hat, einen Verfasser behält,
+-- aber ohne Bezug zum Account und ohne Namen: Als Verfasser steht „Gelöschter Nutzer“.
+update memberships
+set account_id   = null,
+    role         = 'member',
+    status       = 'removed',
+    display_name = '',
+    away         = false,
+    updated_at   = now()
+where space_id = @space_id
+  and id = @id;

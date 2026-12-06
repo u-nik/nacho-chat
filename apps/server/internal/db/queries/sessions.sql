@@ -49,3 +49,9 @@ using accounts a
 where a.id = s.account_id
   and a.keycloak_id = @keycloak_id
 returning s.id;
+
+-- name: DeleteSessionsOfAccount :many
+-- Alle Sessions eines Accounts, dessen Löschung beginnt.
+delete from sessions
+where account_id = @account_id
+returning id;

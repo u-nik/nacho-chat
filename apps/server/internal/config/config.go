@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,16 @@ type Common struct {
 // IdentityProvider is the OIDC client of the application at Keycloak.
 type IdentityProvider struct {
 	IssuerURL    string
+	ClientID     string
+	ClientSecret string
+}
+
+// Directory is the client of worker at the admin API of Keycloak: it may view and delete users of the realm
+// and nothing else (docs/spezifikation.md 5.3). URL is how worker reaches Keycloak inside the cluster; the
+// ingress does not lead to the admin API. Realm is the realm of the application, taken from the issuer.
+type Directory struct {
+	URL          *url.URL
+	Realm        string
 	ClientID     string
 	ClientSecret string
 }
@@ -107,12 +118,14 @@ type Mail struct {
 // Worker ends sessions at Keycloak, so it needs the client and the keys that open stored refresh tokens.
 // It also sends the e-mails of the application; their links start at the public address. It reads
 // uploaded files from the object store and tells browsers over NATS what became of them. It sends Web
-// Push, signed with the same key api hands to browsers. It checks every uploaded file with clamd.
+// Push, signed with the same key api hands to browsers. It checks every uploaded file with clamd. It
+// deletes accounts at Keycloak and asks there for the address before it sends an e-mail.
 type Worker struct {
 	Common
 	PublicURL   *url.URL
 	NATSURL     string
 	OIDC        IdentityProvider
+	Directory   Directory
 	SecretKeys  [][]byte
 	Mail        Mail
 	ObjectStore ObjectStore
@@ -237,6 +250,25 @@ func (r *reader) identityProvider() IdentityProvider {
 		ClientID:     r.required("NACHO_OIDC_CLIENT_ID"),
 		ClientSecret: r.required("NACHO_OIDC_CLIENT_SECRET"),
 	}
+}
+
+// directory reads the client at the admin API of Keycloak. The realm is the last part of the issuer,
+// …/realms/<name>, as Keycloak builds it.
+func (r *reader) directory() Directory {
+	cfg := Directory{
+		URL:          r.endpoint("NACHO_KEYCLOAK_ADMIN_URL", "http", "https"),
+		ClientID:     r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_ID"),
+		ClientSecret: r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET"),
+	}
+	if issuer, err := url.Parse(r.optional("NACHO_OIDC_ISSUER_URL", "")); err == nil {
+		parent, realm := path.Split(strings.TrimSuffix(issuer.EscapedPath(), "/"))
+		if path.Base(parent) == "realms" && realm != "" {
+			cfg.Realm = realm
+			return cfg
+		}
+	}
+	r.fail("NACHO_OIDC_ISSUER_URL", "expected the issuer of a Keycloak realm, …/realms/<name>")
+	return cfg
 }
 
 // secretKeys reads the keys that encrypt refresh tokens and the login cookie. The first key encrypts, all
@@ -423,6 +455,7 @@ func LoadWorker() (Worker, error) {
 		PublicURL:    r.publicURL(),
 		NATSURL:      r.required("NACHO_NATS_URL"),
 		OIDC:         r.identityProvider(),
+		Directory:    r.directory(),
 		SecretKeys:   r.secretKeys(),
 		Mail:         r.mail(),
 		ObjectStore:  r.objectStore(),

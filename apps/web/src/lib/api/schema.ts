@@ -45,6 +45,35 @@ export interface paths {
         patch: operations["updateAccount"];
         trace?: never;
     };
+    "/api/v1/account/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ob sich der Account löschen lässt
+         * @description Nennt die Spaces, in denen die Person der letzte aktive Owner ist. Solange es welche gibt, lässt sich
+         *     der Account nicht löschen: Sie ernennt dort zuerst einen weiteren Owner oder löscht den Space.
+         */
+        get: operations["getAccountDeletion"];
+        /**
+         * Account löschen
+         * @description Die E-Mail-Adresse im Body bestätigt, dass dieser Account gemeint ist. Danach enden alle Sessions,
+         *     und der Account meldet sich nicht mehr an. Kurz darauf entfernt `worker` den Login bei Keycloak und
+         *     nimmt die Person aus jedem Space: Was sie geschrieben hat, bleibt, als Verfasser steht „Gelöschter
+         *     Nutzer“. Zurücknehmen lässt sich das nicht. `last_owner`, solange ein Space ohne aktiven Owner
+         *     zurückbliebe (`getAccountDeletion`).
+         */
+        put: operations["putAccountDeletion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/avatar": {
         parameters: {
             query?: never;
@@ -1492,6 +1521,20 @@ export interface components {
              */
             purgeAt: string;
         };
+        AccountDeletionCheck: {
+            /** @description Die Spaces, in denen die Person der letzte aktive Owner ist, nach Namen. */
+            lastOwnerOf: components["schemas"]["OwnedSpace"][];
+        };
+        OwnedSpace: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+        };
+        AccountDeletionRequest: {
+            /** @description Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht. */
+            email: string;
+        };
         SpaceDeletionRequest: {
             /** @description Der Slug des Space, als Bestätigung. */
             slug: string;
@@ -2519,6 +2562,52 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Account"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAccountDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Was dem Löschen im Weg steht */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDeletionCheck"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putAccountDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountDeletionRequest"];
+            };
+        };
+        responses: {
+            /** @description Die Löschung hat begonnen, die Session ist beendet und das Cookie gelöscht. */
+            204: {
+                headers: {
+                    /** @description Löscht das Session-Cookie. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

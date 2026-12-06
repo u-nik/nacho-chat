@@ -103,6 +103,7 @@ devSecrets:
   enabled: true
   secretKeys: k21eSD38EWIj0C3OvKSnaEdDKi9Fb+zG3pYKtg9oFn4=
   oidcClientSecret: nacho-dev-oidc-client
+  keycloakAdminClientSecret: nacho-dev-keycloak-worker
   dbAppPassword: nacho-dev-app
   dbMigratePassword: nacho-dev-migrate
   dbKeycloakPassword: nacho-dev-keycloak

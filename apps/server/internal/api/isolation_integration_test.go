@@ -71,13 +71,14 @@ func (w world) bodies() map[string]struct {
 		picture []byte
 	}
 	return map[string]request{
-		"updateAccount":    {body: object{"name": "Somebody"}, header: ifMatch(`"1"`)},
-		"createSpace":      {body: object{"name": "Another", "slug": "another"}},
-		"updateSpace":      {body: object{"name": "Taken over"}, header: ifMatch(w.space.Etag)},
-		"putSpaceDeletion": {body: object{"slug": w.space.Slug}},
-		"updateMember":     {body: object{"role": "admin"}},
-		"createInvitation": {body: object{"kind": "link"}},
-		"putSpaceIcon":     {picture: w.picture},
+		"updateAccount":      {body: object{"name": "Somebody"}, header: ifMatch(`"1"`)},
+		"putAccountDeletion": {body: object{"email": "somebody@example.com"}},
+		"createSpace":        {body: object{"name": "Another", "slug": "another"}},
+		"updateSpace":        {body: object{"name": "Taken over"}, header: ifMatch(w.space.Etag)},
+		"putSpaceDeletion":   {body: object{"slug": w.space.Slug}},
+		"updateMember":       {body: object{"role": "admin"}},
+		"createInvitation":   {body: object{"kind": "link"}},
+		"putSpaceIcon":       {picture: w.picture},
 
 		"createChannel":          {body: object{"name": "planted"}},
 		"openDirectConversation": {body: object{"memberIds": []string{w.member.String()}}},

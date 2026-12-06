@@ -123,6 +123,12 @@ export async function signOutAtKeycloak(page: Page): Promise<void> {
   await expect(page.locator("#kc-logout")).toBeHidden();
 }
 
+/** Wartet, bis Keycloak die Anmeldung ablehnt: Es kennt die Adresse nicht oder nicht mit diesem Passwort. */
+export async function expectSignInRefused(page: Page): Promise<void> {
+  await expect(page.locator("#input-error-username")).toBeVisible();
+  await expect(page.locator("#kc-login")).toBeVisible();
+}
+
 /** Wartet, bis die Anmeldeseite von Keycloak zu sehen ist. */
 export async function expectSignInPage(page: Page): Promise<void> {
   await expect(page).toHaveURL(new RegExp(`^${AUTH_ORIGIN.replaceAll(".", "\\.")}/`));

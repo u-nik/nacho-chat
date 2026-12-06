@@ -6,7 +6,7 @@ const LOGIN_PATH = "/auth/login";
 const REGISTER_PATH = "/auth/register";
 
 // Gründe, mit denen api auf /login-failed weiterleitet (apps/server/internal/auth/handlers.go).
-const SERVER_REASONS = ["expired", "denied", "unverified", "unavailable"] as const;
+const SERVER_REASONS = ["expired", "denied", "unverified", "unavailable", "deleted"] as const;
 // Setzt nur der Client: Die Anmeldung lief durch, und trotzdem kommt hier keine Session an.
 const CLIENT_REASONS = ["incomplete"] as const;
 export const LOGIN_FAILED_REASONS = [...SERVER_REASONS, ...CLIENT_REASONS] as const;

@@ -103,6 +103,23 @@ func (q *Queries) ClaimNotificationMails(ctx context.Context, arg ClaimNotificat
 	return err
 }
 
+const deleteNotificationsOfMember = `-- name: DeleteNotificationsOfMember :exec
+delete from notifications
+where space_id = $1
+  and member_id = $2
+`
+
+type DeleteNotificationsOfMemberParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+// Wer den Space verlässt, sieht seine Benachrichtigungen dort nicht mehr; sie gehen mit.
+func (q *Queries) DeleteNotificationsOfMember(ctx context.Context, arg DeleteNotificationsOfMemberParams) error {
+	_, err := q.db.Exec(ctx, deleteNotificationsOfMember, arg.SpaceID, arg.MemberID)
+	return err
+}
+
 const deleteNotificationsOfMessage = `-- name: DeleteNotificationsOfMessage :exec
 delete from notifications
 where space_id = $1

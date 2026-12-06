@@ -1,6 +1,7 @@
 -- name: UpsertAccount :one
 -- Der erste Login legt den Account an; jeder weitere gleicht die Adresse ab. Den Namen aus dem ID-Token
--- übernimmt nur ein Account, der noch keinen hat.
+-- übernimmt nur ein Account, der noch keinen hat. Ein Account, dessen Löschung begonnen hat, liefert keine
+-- Zeile: Er meldet sich nicht mehr an.
 insert into accounts (id, keycloak_id, email, name)
 values (@id, @keycloak_id, @email, @name)
 on conflict (keycloak_id) do update
@@ -11,6 +12,7 @@ on conflict (keycloak_id) do update
                        or (accounts.name = '' and excluded.name <> '') then 1 else 0 end,
         updated_at = case when accounts.email is distinct from excluded.email
                               or (accounts.name = '' and excluded.name <> '') then now() else accounts.updated_at end
+    where accounts.deleted_at is null
 returning id;
 
 -- name: GetAccount :one
@@ -41,7 +43,7 @@ where id = @id
   and email is distinct from @email;
 
 -- name: AccountExistsWithEmail :one
-select exists (select 1 from accounts where lower(email) = lower(@email::text));
+select exists (select 1 from accounts where lower(email) = lower(@email::text) and deleted_at is null);
 
 -- name: LockAccount :one
 -- Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten).
@@ -55,5 +57,26 @@ for update;
 select locale
 from accounts
 where lower(email) = lower(@email::text)
+  and deleted_at is null
 order by id
 limit 1;
+
+-- name: MarkAccountDeleted :one
+-- Beginnt die Löschung (Spezifikation 3.1): Ab jetzt meldet sich der Account nicht mehr an und zählt nirgends
+-- mehr als Owner. Den Rest erledigt der Job account_delete.
+update accounts
+set deleted_at = now(),
+    version    = version + 1,
+    updated_at = now()
+where id = @id
+  and deleted_at is null
+returning keycloak_id;
+
+-- name: GetAccountBeingDeleted :one
+-- Der Account, dessen Löschung begonnen hat; keine Zeile, wenn es ihn nicht mehr gibt.
+select keycloak_id, deleted_at
+from accounts
+where id = @id;
+
+-- name: DeleteAccount :one
+select nacho_delete_account(@id);

@@ -571,6 +571,18 @@ type Account struct {
 	Notifications NotificationChannels `json:"notifications"`
 }
 
+// AccountDeletionCheck defines model for AccountDeletionCheck.
+type AccountDeletionCheck struct {
+	// LastOwnerOf Die Spaces, in denen die Person der letzte aktive Owner ist, nach Namen.
+	LastOwnerOf []OwnedSpace `json:"lastOwnerOf"`
+}
+
+// AccountDeletionRequest defines model for AccountDeletionRequest.
+type AccountDeletionRequest struct {
+	// Email Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht.
+	Email string `json:"email"`
+}
+
 // AccountInvitation defines model for AccountInvitation.
 type AccountInvitation struct {
 	ExpiresAt time.Time          `json:"expiresAt"`
@@ -1312,6 +1324,13 @@ type NotificationRefList struct {
 	NextCursor *string           `json:"nextCursor"`
 }
 
+// OwnedSpace defines model for OwnedSpace.
+type OwnedSpace struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+	Slug string             `json:"slug"`
+}
+
 // PresenceEvent Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es die
 // gemeldeten Mitglieder, über die der Server etwas weiß, danach bei jedem Wechsel das eine, das ihn
 // vollzogen hat. Wer in einer Antwort fehlt, über den sagt sie nichts: Er ist deshalb nicht offline.
@@ -1941,6 +1960,9 @@ type ListThreadsParams struct {
 // UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
 type UpdateAccountJSONRequestBody = AccountUpdate
 
+// PutAccountDeletionJSONRequestBody defines body for PutAccountDeletion for application/json ContentType.
+type PutAccountDeletionJSONRequestBody = AccountDeletionRequest
+
 // PutPushSubscriptionJSONRequestBody defines body for PutPushSubscription for application/json ContentType.
 type PutPushSubscriptionJSONRequestBody = PushSubscriptionUpdate
 
@@ -2009,6 +2031,12 @@ type ServerInterface interface {
 	// PutAccountAvatar Bild des Accounts setzen
 	// (PUT /api/v1/account/avatar)
 	PutAccountAvatar(w http.ResponseWriter, r *http.Request)
+	// GetAccountDeletion Ob sich der Account löschen lässt
+	// (GET /api/v1/account/deletion)
+	GetAccountDeletion(w http.ResponseWriter, r *http.Request)
+	// PutAccountDeletion Account löschen
+	// (PUT /api/v1/account/deletion)
+	PutAccountDeletion(w http.ResponseWriter, r *http.Request)
 	// ListAccountInvitations Offene Einladungen an die eigene E-Mail-Adresse
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(w http.ResponseWriter, r *http.Request, params ListAccountInvitationsParams)
@@ -2331,6 +2359,34 @@ func (siw *ServerInterfaceWrapper) PutAccountAvatar(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutAccountAvatar(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAccountDeletion operation middleware
+func (siw *ServerInterfaceWrapper) GetAccountDeletion(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccountDeletion(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutAccountDeletion operation middleware
+func (siw *ServerInterfaceWrapper) PutAccountDeletion(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutAccountDeletion(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5198,6 +5254,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/version", wrapper.GetVersion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account", wrapper.GetAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.GetAccountDeletion)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.PutAccountDeletion)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.DeleteAccountAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.GetAccountAvatar)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.PutAccountAvatar)
@@ -5515,6 +5573,89 @@ type PutAccountAvatardefaultJSONResponse struct {
 }
 
 func (response PutAccountAvatardefaultJSONResponse) VisitPutAccountAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountDeletionRequestObject struct {
+}
+
+type GetAccountDeletionResponseObject interface {
+	VisitGetAccountDeletionResponse(w http.ResponseWriter) error
+}
+
+type GetAccountDeletion200JSONResponse AccountDeletionCheck
+
+func (response GetAccountDeletion200JSONResponse) VisitGetAccountDeletionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountDeletiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetAccountDeletiondefaultJSONResponse) VisitGetAccountDeletionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAccountDeletionRequestObject struct {
+	Body *PutAccountDeletionJSONRequestBody
+}
+
+type PutAccountDeletionResponseObject interface {
+	VisitPutAccountDeletionResponse(w http.ResponseWriter) error
+}
+
+type PutAccountDeletion204ResponseHeaders struct {
+	SetCookie string
+}
+
+type PutAccountDeletion204Response struct {
+	Headers PutAccountDeletion204ResponseHeaders
+}
+
+func (response PutAccountDeletion204Response) VisitPutAccountDeletionResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+		}
+		w.Header().Set("Set-Cookie", v)
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type PutAccountDeletiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutAccountDeletiondefaultJSONResponse) VisitPutAccountDeletionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -8589,6 +8730,12 @@ type StrictServerInterface interface {
 	// PutAccountAvatar Bild des Accounts setzen
 	// (PUT /api/v1/account/avatar)
 	PutAccountAvatar(ctx context.Context, request PutAccountAvatarRequestObject) (PutAccountAvatarResponseObject, error)
+	// GetAccountDeletion Ob sich der Account löschen lässt
+	// (GET /api/v1/account/deletion)
+	GetAccountDeletion(ctx context.Context, request GetAccountDeletionRequestObject) (GetAccountDeletionResponseObject, error)
+	// PutAccountDeletion Account löschen
+	// (PUT /api/v1/account/deletion)
+	PutAccountDeletion(ctx context.Context, request PutAccountDeletionRequestObject) (PutAccountDeletionResponseObject, error)
 	// ListAccountInvitations Offene Einladungen an die eigene E-Mail-Adresse
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(ctx context.Context, request ListAccountInvitationsRequestObject) (ListAccountInvitationsResponseObject, error)
@@ -8963,6 +9110,61 @@ func (sh *strictHandler) PutAccountAvatar(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutAccountAvatarResponseObject); ok {
 		if err := validResponse.VisitPutAccountAvatarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAccountDeletion operation middleware
+func (sh *strictHandler) GetAccountDeletion(w http.ResponseWriter, r *http.Request) {
+	var request GetAccountDeletionRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAccountDeletion(ctx, request.(GetAccountDeletionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccountDeletion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccountDeletionResponseObject); ok {
+		if err := validResponse.VisitGetAccountDeletionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutAccountDeletion operation middleware
+func (sh *strictHandler) PutAccountDeletion(w http.ResponseWriter, r *http.Request) {
+	var request PutAccountDeletionRequestObject
+
+	var body PutAccountDeletionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutAccountDeletion(ctx, request.(PutAccountDeletionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutAccountDeletion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutAccountDeletionResponseObject); ok {
+		if err := validResponse.VisitPutAccountDeletionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

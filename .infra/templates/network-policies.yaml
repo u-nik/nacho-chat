@@ -64,12 +64,15 @@ spec:
       {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    # Browser und api kommen über den Ingress, keycloak-config-cli über den Service.
+    # Browser und api kommen über den Ingress; keycloak-config-cli und worker mit der Admin-API über den
+    # Service.
     - from:
         - {{ toYaml $ingressController | nindent 10 | trim }}
+        {{- range $component := list "keycloak-config" "worker" }}
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "keycloak-config") | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
+        {{- end }}
       ports:
         - port: http
     - from:

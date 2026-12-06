@@ -13,8 +13,8 @@ kubectl=(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$n
 checks=$(
   cat <<'EOF'
 probe-stranger run=nacho-network-probe nacho-api:9090=zu nacho-clamd:3310=zu nacho-postgres-rw:5432=zu nacho-nats:4222=zu nacho-object-store:9000=zu nacho-keycloak:8080=zu nacho-mailpit:1025=zu nacho-backup-store:9000=zu
-probe-worker app.kubernetes.io/name=nacho,app.kubernetes.io/component=worker nacho-clamd:3310=offen nacho-postgres-rw:5432=offen nacho-nats:4222=offen nacho-object-store:9000=offen nacho-mailpit:1025=offen nacho-api:9090=zu nacho-keycloak:8080=zu nacho-backup-store:9000=zu
-probe-api app.kubernetes.io/name=nacho,app.kubernetes.io/component=api nacho-postgres-rw:5432=offen nacho-nats:4222=offen nacho-object-store:9000=offen nacho-clamd:3310=zu nacho-mailpit:1025=zu nacho-backup-store:9000=zu
+probe-worker app.kubernetes.io/name=nacho,app.kubernetes.io/component=worker nacho-clamd:3310=offen nacho-postgres-rw:5432=offen nacho-nats:4222=offen nacho-object-store:9000=offen nacho-mailpit:1025=offen nacho-keycloak:8080=offen nacho-api:9090=zu nacho-backup-store:9000=zu
+probe-api app.kubernetes.io/name=nacho,app.kubernetes.io/component=api nacho-postgres-rw:5432=offen nacho-nats:4222=offen nacho-object-store:9000=offen nacho-clamd:3310=zu nacho-mailpit:1025=zu nacho-keycloak:8080=zu nacho-backup-store:9000=zu
 probe-realtime app.kubernetes.io/name=nacho,app.kubernetes.io/component=realtime nacho-postgres-rw:5432=offen nacho-nats:4222=offen nacho-object-store:9000=zu nacho-clamd:3310=zu
 probe-keycloak app.kubernetes.io/name=nacho,app.kubernetes.io/component=keycloak nacho-api:9090=offen nacho-postgres-rw:5432=offen nacho-mailpit:1025=offen nacho-nats:4222=zu
 probe-config app.kubernetes.io/name=nacho,app.kubernetes.io/component=keycloak-config nacho-keycloak:8080=offen nacho-postgres-rw:5432=zu

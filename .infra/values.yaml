@@ -155,6 +155,9 @@ keycloak:
   replicas: 2
   realm: nacho
   clientId: nacho-web
+  # Der Client, mit dem worker die Admin-API anspricht (templates/keycloak-realm.yaml); sein Secret steht im
+  # Secret secrets.app.
+  adminClientId: nacho-worker
   # Die Admin-Konsole gehört nicht ins Internet; lokal ist sie über den Ingress erreichbar.
   exposeAdmin: false
   # Sitzungsdauer: ohne Aktivität und insgesamt. Solange gilt auch eine Session in Nacho.
@@ -405,7 +408,7 @@ mailpit:
   host: mail.nacho.example
 
 # Namen der Secrets, die vor der Installation bestehen müssen (Produktion: External Secrets mit OpenBao).
-#   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET
+#   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET, NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
 #   dbApp, dbMigrate, dbKeycloak: username, password (Typ kubernetes.io/basic-auth). `username` ist in
 #                  dbApp immer nacho_app; mit CloudNativePG außerdem nacho_migrate und keycloak, weil der
 #                  Chart die Rollen unter diesen Namen anlegt.

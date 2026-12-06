@@ -12,14 +12,40 @@ import (
 	"github.com/google/uuid"
 )
 
-const countActiveOwners = `-- name: CountActiveOwners :one
-select count(*)
-from memberships
+const anonymizeMembership = `-- name: AnonymizeMembership :exec
+update memberships
+set account_id   = null,
+    role         = 'member',
+    status       = 'removed',
+    display_name = '',
+    away         = false,
+    updated_at   = now()
 where space_id = $1
-  and role = 'owner'
-  and status = 'active'
+  and id = $2
 `
 
+type AnonymizeMembershipParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// Der Account ist gelöscht. Die Zeile bleibt, damit was das Mitglied geschrieben hat, einen Verfasser behält,
+// aber ohne Bezug zum Account und ohne Namen: Als Verfasser steht „Gelöschter Nutzer“.
+func (q *Queries) AnonymizeMembership(ctx context.Context, arg AnonymizeMembershipParams) error {
+	_, err := q.db.Exec(ctx, anonymizeMembership, arg.SpaceID, arg.ID)
+	return err
+}
+
+const countActiveOwners = `-- name: CountActiveOwners :one
+select count(*)
+from memberships m
+where m.space_id = $1
+  and m.role = 'owner'
+  and m.status = 'active'
+  and not exists (select 1 from accounts a where a.id = m.account_id and a.deleted_at is not null)
+`
+
+// Ein Owner, dessen Account gerade gelöscht wird, zählt nicht mehr: Er ist in wenigen Augenblicken weg.
 func (q *Queries) CountActiveOwners(ctx context.Context, spaceID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countActiveOwners, spaceID)
 	var count int64
@@ -151,6 +177,41 @@ func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipO
 	return i, err
 }
 
+const listAllOwnMemberships = `-- name: ListAllOwnMemberships :many
+select space_id, id, status
+from memberships
+where account_id = nacho_account()
+order by space_id, id
+`
+
+type ListAllOwnMembershipsRow struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+	Status  string
+}
+
+// Jede Mitgliedschaft des Accounts der Transaktion, in jedem Zustand und auch in gelöschten Spaces: was das
+// Löschen des Accounts in jedem Space erledigen muss.
+func (q *Queries) ListAllOwnMemberships(ctx context.Context) ([]ListAllOwnMembershipsRow, error) {
+	rows, err := q.db.Query(ctx, listAllOwnMemberships)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllOwnMembershipsRow
+	for rows.Next() {
+		var i ListAllOwnMembershipsRow
+		if err := rows.Scan(&i.SpaceID, &i.ID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
@@ -273,10 +334,48 @@ func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]List
 	return items, nil
 }
 
+const listOwnOwnedSpaces = `-- name: ListOwnOwnedSpaces :many
+select s.id, s.slug, s.name
+from memberships m
+join spaces s on s.id = m.space_id and s.deleted_at is null
+where m.account_id = nacho_account()
+  and m.role = 'owner'
+  and m.status = 'active'
+order by lower(s.name), s.id
+`
+
+type ListOwnOwnedSpacesRow struct {
+	ID   uuid.UUID
+	Slug string
+	Name string
+}
+
+// Die Spaces, die es noch gibt und deren aktiver Owner der Account der Transaktion ist: Wer einen Account löscht,
+// darf keinen davon ohne Owner zurücklassen (Spezifikation 3.1).
+func (q *Queries) ListOwnOwnedSpaces(ctx context.Context) ([]ListOwnOwnedSpacesRow, error) {
+	rows, err := q.db.Query(ctx, listOwnOwnedSpaces)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnOwnedSpacesRow
+	for rows.Next() {
+		var i ListOwnOwnedSpacesRow
+		if err := rows.Scan(&i.ID, &i.Slug, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnerAccounts = `-- name: ListOwnerAccounts :many
 select a.id, a.email, a.name, a.locale
 from memberships m
-join accounts a on a.id = m.account_id
+join accounts a on a.id = m.account_id and a.deleted_at is null
 where m.space_id = $1
   and m.role = 'owner'
   and m.status = 'active'

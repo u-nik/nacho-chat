@@ -67,6 +67,10 @@ export const en: Messages = {
     text: "Your session has ended in all tabs of this browser.",
     signIn: "Sign in again",
   },
+  accountDeleted: {
+    title: "Your account is being deleted",
+    text: "You are signed out on all devices. In a few minutes your sign-in, your profile and your memberships are gone. What you wrote stays in the spaces, as “Deleted user”.",
+  },
   loginFailed: {
     title: "Sign-in not completed",
     reasons: {
@@ -74,6 +78,7 @@ export const en: Messages = {
       denied: "Signing in was cancelled.",
       unverified: "Your email address is not verified yet. Please open the link in the email from Nacho.",
       unavailable: "Signing in is unavailable right now. Please try again in a few minutes.",
+      deleted: "This account is being deleted. Afterwards you can sign up again with the same email address.",
       incomplete:
         "Signing in was not completed. If you end up here again after signing in, your browser does not accept the cookie of this site.",
     },
@@ -1000,6 +1005,20 @@ export const en: Messages = {
       email: "Email address",
       link: "Open account pages",
       newTab: "(opens in a new tab)",
+    },
+    deletion: {
+      title: "Delete account",
+      text: "Removes your sign-in, your profile and your membership in all spaces. This cannot be undone.",
+      button: "Delete account …",
+      dialog: {
+        title: "Delete account?",
+        text: "You are signed out on all devices at once. Your messages and files stay in the spaces; instead of your name they show “Deleted user”.",
+        lastOwner:
+          "You are the only owner of these spaces. Make someone else an owner there or delete the space first, then you can delete your account.",
+        confirmLabel: (email: string) => `To confirm, enter your email address: ${email}`,
+        confirm: "Delete account",
+        deleting: "Deleting …",
+      },
     },
   },
 };

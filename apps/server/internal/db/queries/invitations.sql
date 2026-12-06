@@ -127,3 +127,11 @@ select exists (select 1
                  and id = @id
                  and kind = 'email'
                  and lower(email) = lower(@email::text));
+
+-- name: ForgetInviterName :exec
+-- Wer eingeladen hat, hat seinen Account gelöscht: Die Einladung nennt ihn nicht mehr.
+update invitations
+set invited_by_name = ''
+where space_id = @space_id
+  and created_by = @created_by
+  and invited_by_name <> '';
