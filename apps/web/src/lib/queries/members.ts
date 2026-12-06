@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { LIMITS } from "@/constants/limits";
 import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
+import { nameQuery } from "@/lib/members";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
 // So viele Treffer zeigt eine Auswahlliste; wer mehr braucht, tippt weiter.
@@ -13,7 +14,7 @@ const AUTHOR_CHOICE_SIZE = 20;
 type MemberListQuery = NonNullable<paths["/api/v1/spaces/{spaceId}/members"]["get"]["parameters"]["query"]>;
 
 export const memberQueries = {
-  // Die ganze Liste in den größten Seiten: Die Auswahlen lesen sie bis zum Ende, und jede Seite zählt bei der Bremse des Servers.
+  // Die ganze Liste in den größten Seiten: Jede Seite zählt bei der Bremse des Servers.
   list: (spaceId: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", { params: { path: { spaceId } } }).queryKey,
@@ -26,7 +27,8 @@ export const memberQueries = {
       },
     ),
   // Wen eine Auswahl anbietet: aktive Mitglieder, deren Name `query` enthält, mit `outside` nur die, die dieser Konversation nicht angehören. Gesucht wird auf dem Server, weitere Seiten auf Wunsch.
-  choices: (spaceId: string, query: string, outside?: string) => {
+  choices: (spaceId: string, text: string, outside?: string) => {
+    const query = nameQuery(text);
     const filter: MemberListQuery = {
       status: "active",
       limit: MEMBER_CHOICE_SIZE,
@@ -46,23 +48,25 @@ export const memberQueries = {
     );
   },
   // Wen der Filter „Geschrieben von“ anbietet: auch Deaktivierte, denn ihre Nachrichten bleiben.
-  authors: (spaceId: string, query: string) =>
-    queryOptions({
+  authors: (spaceId: string, text: string) => {
+    const query = nameQuery(text);
+    return queryOptions({
       ...$api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", {
         params: { path: { spaceId }, query: { limit: AUTHOR_CHOICE_SIZE, ...(query === "" ? {} : { query }) } },
       }),
       staleTime: 30 * 1000,
-    }),
+    });
+  },
   // Ein Mitglied, auch ein entferntes: für einen Namen, den keine geladene Liste kennt.
   one: (spaceId: string, memberId: string) =>
     $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members/{memberId}", {
       params: { path: { spaceId, memberId } },
     }),
   // Die ersten Mitglieder, deren Name `query` enthält: für Auswahllisten, die nicht blättern.
-  search: (spaceId: string, query: string) =>
+  search: (spaceId: string, text: string) =>
     queryOptions({
       ...$api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", {
-        params: { path: { spaceId }, query: { query, limit: MEMBER_SEARCH_SIZE } },
+        params: { path: { spaceId }, query: { query: nameQuery(text), limit: MEMBER_SEARCH_SIZE } },
       }),
       staleTime: 30 * 1000,
     }),
