@@ -225,3 +225,28 @@ export async function createProviderAccount(
     credentials: [{ type: "password", value: person.password, temporary: false }],
   });
 }
+
+/** Wie der Realm von Nacho mit Ereignissen umgeht: ob er sie speichert und welchen Listenern er sie gibt. */
+export async function realmEvents(): Promise<{ eventsEnabled: boolean; eventsListeners: string[] }> {
+  const path = `/realms/${REALM}/events/config`;
+  const response = await admin("GET", path);
+  if (!response.ok) {
+    throw new Error(`Admin-API von Keycloak: GET ${path} antwortet mit ${response.status}`);
+  }
+  return (await response.json()) as { eventsEnabled: boolean; eventsListeners: string[] };
+}
+
+/** Die Fehler der gescheiterten Anmeldungen, die Keycloak zur Person gespeichert hat. */
+export async function signInErrors(person: Person): Promise<string[]> {
+  const users = await list<{ id: string }>(
+    `/realms/${REALM}/users?${new URLSearchParams({ email: person.email, exact: "true" })}`,
+  );
+  const [user] = users;
+  if (user === undefined) {
+    throw new Error("Keycloak kennt die Person nicht");
+  }
+  const events = await list<{ error?: string }>(
+    `/realms/${REALM}/events?${new URLSearchParams({ type: "LOGIN_ERROR", user: user.id })}`,
+  );
+  return events.map((event) => event.error ?? "");
+}

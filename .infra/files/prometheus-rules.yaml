@@ -1,0 +1,266 @@
+# Alarmregeln von Nacho (docs/spezifikation.md 4.4). templates/observability.yaml legt sie als PrometheusRule an;
+# `task chart:rules` prüft sie mit promtool und spielt die Fälle in prometheus-rules.test.yaml durch.
+#
+# Die Metriken der Rollen, von Keycloak und PostgreSQL kommen über die PodMonitor des Charts, die von
+# Deployments, Jobs und CronJobs über kube-state-metrics aus dem Observability-Stack. Jede Regel rechnet je
+# Namespace; zwei Installationen bringen dieselben Regeln zweimal, und Alertmanager führt die gleichen Alarme
+# zusammen.
+#
+# severity: critical weckt jemanden, warning gehört in den nächsten Arbeitstag, info nur aufs Dashboard.
+groups:
+  - name: nacho.availability
+    rules:
+      - alert: NachoDeploymentUnavailable
+        expr: |
+          max by (namespace, deployment) (
+            kube_deployment_status_replicas_available{deployment=~"nacho-(api|realtime|worker|keycloak|clamd)"}
+          ) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.deployment }} hat keinen bereiten Pod"
+          description: >-
+            Seit fünf Minuten ist kein Pod von {{ $labels.deployment }} bereit. Bei nacho-clamd heißt das oft,
+            dass die Signaturen älter als zwei Tage sind (5.10).
+      - alert: NachoMetricsMissing
+        expr: up{component=~"api|realtime|worker|keycloak|postgres"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus erreicht {{ $labels.pod }} nicht"
+          description: >-
+            Seit zehn Minuten liefert {{ $labels.pod }} keine Metriken. Alarme, die auf ihnen beruhen, schweigen
+            so lange.
+
+  - name: nacho.api
+    rules:
+      - alert: NachoServerErrors
+        # Erst ab einer Anfrage alle zehn Sekunden: Nachts machen zwei Fehler sonst schon fünf Prozent.
+        expr: |
+          sum by (namespace) (rate(nacho_http_requests_total{role="api", status=~"5.."}[5m]))
+            / sum by (namespace) (rate(nacho_http_requests_total{role="api"}[5m])) > 0.05
+          and sum by (namespace) (rate(nacho_http_requests_total{role="api"}[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mehr als 5 % der Anfragen an api scheitern"
+          description: >-
+            Seit zehn Minuten endet mehr als jede zwanzigste Anfrage an api mit einem Fehler des Servers. Die
+            Logs nennen jede mit ihrer requestId.
+      - alert: NachoSlowResponses
+        # Ohne die Exporte: Sie kommen nach und nach und dauern so lange, wie sie groß sind (5.7).
+        expr: |
+          histogram_quantile(0.95, sum by (namespace, le) (
+            rate(nacho_http_request_duration_seconds_bucket{role="api", route=~"[A-Z]+ /api/.*", route!~".*/export"}[5m])
+          )) > 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "api antwortet langsam"
+          description: >-
+            Seit einer Viertelstunde braucht jede zwanzigste Anfrage an die API länger als eine Sekunde.
+      - alert: NachoRateLimited
+        expr: sum by (namespace, class) (rate(nacho_rate_limited_total[15m])) > 1
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Viele Aktionen der Klasse {{ $labels.class }} werden gebremst"
+          description: >-
+            Seit einer Viertelstunde lehnt api mehr als eine Aktion der Klasse {{ $labels.class }} je Sekunde
+            ab: ein Skript, ein Fehler im Client oder Grenzen, die zu eng sind (5.7).
+
+  - name: nacho.realtime
+    rules:
+      - alert: NachoNATSDisconnected
+        expr: min by (namespace, pod) (nacho_nats_connected) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.pod }} hat keine Verbindung zu NATS"
+          description: >-
+            Seit fünf Minuten ist {{ $labels.pod }} ohne NATS. Senden und Lesen gehen weiter, die
+            Live-Zustellung setzt aus (4.4).
+      - alert: NachoEventsLost
+        expr: sum by (namespace) (rate(nacho_events_failed_total[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Events erreichen NATS nicht"
+          description: >-
+            Seit zehn Minuten gehen Events nicht an NATS. Offene Tabs sehen die Änderungen erst, wenn sie neu
+            laden (5.8).
+      - alert: NachoSlowClients
+        expr: sum by (namespace) (increase(nacho_realtime_slow_clients_total[15m])) > 50
+        labels:
+          severity: info
+        annotations:
+          summary: "realtime trennt viele Browser, die nicht nachkommen"
+          description: >-
+            In der letzten Viertelstunde hat realtime mehr als 50 Verbindungen getrennt, weil der Browser zu
+            weit hinter den Events lag (5.8).
+      - alert: NachoPresenceFailing
+        expr: |
+          sum by (namespace) (rate({__name__=~"nacho_presence_(store|read)_failures_total"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Der Speicher der Anwesenheit antwortet nicht"
+          description: >-
+            Seit einer Viertelstunde scheitert realtime daran, die Anwesenheit festzuhalten, oder worker daran,
+            sie zu lesen. Benachrichtigungen gehen dann auch an Personen, die gerade lesen (5.8, 5.9).
+
+  - name: nacho.jobs
+    rules:
+      - alert: NachoJobsBehind
+        # Bei keiner Auswertung einer halben Stunde war die Warteschlange leer; gesund holt worker einen Job
+        # binnen einer Sekunde ab.
+        expr: max by (namespace, queue) (nacho_jobs_waiting) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Die Warteschlange {{ $labels.queue }} holt nicht auf"
+          description: >-
+            Seit einer halben Stunde warten in der Warteschlange {{ $labels.queue }} ständig Jobs, zuletzt
+            {{ $value }}. Mehr Pods von worker helfen, solange die Datenbank nicht der Engpass ist (5.9, 7.1).
+      - alert: NachoJobsNotCounted
+        expr: |
+          count by (namespace) (up{component="worker"} == 1)
+            unless count by (namespace) (nacho_jobs_waiting)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "worker zählt die wartenden Jobs nicht"
+          description: >-
+            worker läuft, sagt aber seit zehn Minuten nicht, wie viele Jobs warten. Ohne die Zahl skaliert der
+            Autoscaler nicht (7.1); meist erreicht worker die Datenbank nicht.
+      - alert: NachoJobsDiscarded
+        expr: max by (namespace, kind) (nacho_jobs_discarded) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Die Warteschlange hat Jobs {{ $labels.kind }} aufgegeben"
+          description: >-
+            In den letzten 24 Stunden hat die Warteschlange {{ $value }} Jobs {{ $labels.kind }} nach dem letzten
+            Versuch aufgegeben. Von selbst geschieht nichts mehr; was der Job erledigen sollte, steht in 5.9. Der
+            Alarm endet einen Tag nach dem letzten aufgegebenen Job.
+      - alert: NachoScansFailing
+        expr: |
+          sum by (namespace) (rate(nacho_file_scans_total{result="error"}[15m])) > 0
+          unless sum by (namespace) (rate(nacho_file_scans_total{result!="error"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Der Virenscan bringt kein Ergebnis"
+          description: >-
+            Seit einer Viertelstunde endet jeder Scan ohne Ergebnis. Neue Dateien bleiben gesperrt, bis clamd
+            wieder antwortet (5.10).
+
+  - name: nacho.backup
+    rules:
+      # Wann der jüngste gescheiterte Lauf jedes CronJob der Sicherung begann. CronJobs nennen ihre Jobs
+      # <Name>-<Minute des Plans>.
+      - record: namespace_cronjob:nacho_backup_failed_start_time:max
+        expr: |
+          max by (namespace, cronjob) (label_replace(
+            kube_job_status_start_time{job_name=~"nacho-(backup-files|backup-offsite|restore-check)-[0-9]+"}
+              and on (namespace, job_name) (kube_job_failed{condition="true"} > 0),
+            "cronjob", "$1", "job_name", "(.+)-[0-9]+"
+          ))
+      - alert: NachoBackupJobFailed
+        # Bis zum nächsten gelungenen Lauf; einer, der nie gelungen ist, zählt als gelungen zur Zeit 0.
+        expr: |
+          namespace_cronjob:nacho_backup_failed_start_time:max
+            > on (namespace, cronjob) (
+              max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)
+              or 0 * namespace_cronjob:nacho_backup_failed_start_time:max
+            )
+        labels:
+          severity: warning
+        annotations:
+          summary: "Der letzte Lauf von {{ $labels.cronjob }} ist gescheitert"
+          description: >-
+            {{ $labels.cronjob }} ist nach allen Versuchen gescheitert; das Log des Jobs sagt, woran. Der Alarm
+            endet mit dem nächsten gelungenen Lauf (7.4).
+      - alert: NachoBackupOverdue
+        # Die Fristen passen zu den Zeitplänen in values.yaml (backup.filesSchedule, backup.offsite.schedule).
+        expr: |
+          time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-backup-files"}) > 26 * 3600
+          or time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-backup-offsite"}) > 3 * 3600
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.cronjob }} ist überfällig"
+          description: >-
+            {{ $labels.cronjob }} ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
+            dazukam, ist nicht gesichert (7.4).
+      - alert: NachoRestoreCheckOverdue
+        expr: |
+          time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="nacho-restore-check"}) > 8 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "Die Wiederherstellung ist seit über einer Woche nicht geprobt"
+          description: >-
+            nacho-restore-check ist seit mehr als acht Tagen nicht gelungen. Ob sich die Sicherung
+            wiederherstellen lässt, ist so lange nicht geprüft (7.4).
+      - alert: NachoDatabaseBackupOverdue
+        expr: |
+          time() - max by (namespace) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{pod=~"nacho-postgres-.*"}) > 26 * 3600
+        labels:
+          severity: critical
+        annotations:
+          summary: "Die jüngste Vollsicherung der Datenbank ist älter als einen Tag"
+          description: >-
+            Die jüngste Vollsicherung von nacho-postgres ist älter als 26 Stunden; der Status des
+            ScheduledBackup nacho-postgres und seiner Backups sagt, warum (7.4).
+      - alert: NachoDatabaseBackupFailed
+        expr: |
+          max by (namespace) (barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{pod=~"nacho-postgres-.*"})
+            > max by (namespace) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{pod=~"nacho-postgres-.*"})
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Die letzte Vollsicherung der Datenbank ist gescheitert"
+          description: >-
+            Nach der jüngsten gelungenen Vollsicherung von nacho-postgres ist eine gescheitert. Die nächste
+            läuft nach Plan; scheitert auch sie, folgt NachoDatabaseBackupOverdue (7.4).
+      - alert: NachoWALArchivingFailing
+        # Ohne Fehlschlag steht last_failed_time auf -1.
+        expr: |
+          max by (namespace, pod) (cnpg_pg_stat_archiver_last_failed_time{pod=~"nacho-postgres-.*"})
+            > max by (namespace, pod) (cnpg_pg_stat_archiver_last_archived_time{pod=~"nacho-postgres-.*"})
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.pod }} archiviert sein WAL nicht"
+          description: >-
+            Seit einer Viertelstunde scheitert {{ $labels.pod }} daran, WAL in die Sicherung zu schreiben. So
+            lange lässt sich die Datenbank nicht auf die Zeit danach zurücksetzen, und das WAL füllt das
+            Volume (7.4).
+
+  - name: nacho.keycloak
+    rules:
+      - alert: NachoSignInErrors
+        # Gescheiterte Anmeldungen als Zahl, ohne Adresse oder Person (5.3).
+        expr: sum by (namespace) (rate(keycloak_user_events_total{event="login", error!=""}[15m])) * 60 > 30
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Ungewöhnlich viele Anmeldungen scheitern"
+          description: >-
+            Seit einer Viertelstunde scheitern mehr als 30 Anmeldungen je Minute: Jemand rät Passwörter, oder
+            die Anmeldung ist gestört. Wen es traf, steht 30 Tage in den Ereignissen des Realms (5.3).
