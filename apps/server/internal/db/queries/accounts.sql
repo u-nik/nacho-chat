@@ -53,10 +53,13 @@ where id = @id
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);
 
 -- name: LockAccount :one
--- Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten).
+-- Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten, wiederherstellen), und
+-- das Löschen des Accounts dahinter. Ein Account, dessen Löschung begonnen hat, liefert keine Zeile: Eine Anfrage,
+-- die vorher an der Anmeldung vorbeikam und auf die Sperre wartete, macht ihn nirgends mehr zum Mitglied.
 select id, email, name, locale
 from accounts
 where id = @id
+  and deleted_at is null
 for update;
 
 -- name: GetLocaleByEmail :one

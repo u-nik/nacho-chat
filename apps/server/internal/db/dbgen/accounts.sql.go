@@ -168,6 +168,7 @@ const lockAccount = `-- name: LockAccount :one
 select id, email, name, locale
 from accounts
 where id = $1
+  and deleted_at is null
 for update
 `
 
@@ -178,7 +179,9 @@ type LockAccountRow struct {
 	Locale string
 }
 
-// Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten).
+// Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten, wiederherstellen), und
+// das Löschen des Accounts dahinter. Ein Account, dessen Löschung begonnen hat, liefert keine Zeile: Eine Anfrage,
+// die vorher an der Anmeldung vorbeikam und auf die Sperre wartete, macht ihn nirgends mehr zum Mitglied.
 func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) (LockAccountRow, error) {
 	row := q.db.QueryRow(ctx, lockAccount, id)
 	var i LockAccountRow
