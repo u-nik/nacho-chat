@@ -307,6 +307,22 @@ test("presence nennt den Status von Mitgliedern eines Space; ein unbekannter Sta
   assert.equal(parse({ ...event, spaceId: undefined }), null);
 });
 
+test("notification.created nennt die Nachricht und den Grund; ein unbekannter Grund gilt als der allgemeinste", () => {
+  const event = { type: "notification.created", spaceId: "s1", conversationId: "c1", messageId: "n1", kind: "mention" };
+  assert.deepEqual(parse({ ...event, body: "geheim" }), event);
+  for (const kind of ["mention", "thread", "direct", "message"]) {
+    assert.equal(parse({ ...event, kind }).kind, kind);
+  }
+  // Ein neuerer Server kennt Gründe, die dieser Tab nicht kennt: Gemeldet wird trotzdem.
+  assert.equal(parse({ ...event, kind: "reminder" }).kind, "message");
+  assert.equal(parse({ ...event, kind: undefined }).kind, "message");
+  for (const field of ["spaceId", "conversationId", "messageId"]) {
+    assert.equal(parse({ ...event, [field]: undefined }), null);
+    assert.equal(parse({ ...event, [field]: "" }), null);
+    assert.equal(parse({ ...event, [field]: 7 }), null);
+  }
+});
+
 test("Events eines Space nennen ihn", () => {
   for (const type of ["conversations.changed", "space.changed", "members.changed"]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });

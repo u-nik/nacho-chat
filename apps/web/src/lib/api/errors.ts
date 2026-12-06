@@ -131,6 +131,11 @@ export function errorCode(error: unknown): KnownErrorCode {
   return asApiError(error).code;
 }
 
+// Die Referenz, unter der der Server den Fehler kennt; leer, wenn er nicht geantwortet hat.
+export function requestIdOf(error: unknown): string {
+  return asApiError(error).requestId;
+}
+
 // Was an einem Feld nicht stimmt (Schema `FieldError`); `invalid_request` nennt die Felder in `fields`.
 export const FIELD_ERROR_CODES = ["required", "too_short", "too_long", "invalid", "reserved", "not_allowed"] as const;
 export type FieldErrorCode = (typeof FIELD_ERROR_CODES)[number];

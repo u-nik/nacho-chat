@@ -3,6 +3,7 @@ import { AccountSecurity } from "@/components/account/account-security";
 import { ProfileForm } from "@/components/account/profile-form";
 import { ContentPage } from "@/components/layout/content-page";
 import { Section } from "@/components/layout/section";
+import { DeviceNotifications } from "@/components/notifications/device-notifications";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/account")({
@@ -14,6 +15,13 @@ function Profile() {
   return (
     <ContentPage title={messages.profile.title} description={messages.profile.description} testId="profile">
       <ProfileForm />
+      <Section
+        title={messages.notify.device.title}
+        description={messages.notify.device.text}
+        testId="profile-device-notifications"
+      >
+        <DeviceNotifications />
+      </Section>
       <Section title={messages.profile.security.title} description={messages.profile.security.text}>
         <AccountSecurity />
       </Section>

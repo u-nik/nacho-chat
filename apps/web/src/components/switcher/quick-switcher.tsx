@@ -25,7 +25,13 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
         <>
           <ConversationIcon kind={item.conversationKind} />
           <span className="truncate">{item.name}</span>
-          {item.unread > 0 && (
+          {/* Eine stumme Konversation meldet nur ihre Erwähnungen; die tragen wie in der Seitenleiste ihr Zeichen. */}
+          {item.unread > 0 && item.mentionsOnly && (
+            <Badge variant="warning" className="ml-auto" aria-label={texts.mentions(item.unread)}>
+              @{unreadBadge(item.unread)}
+            </Badge>
+          )}
+          {item.unread > 0 && !item.mentionsOnly && (
             <Badge variant="accent" className="ml-auto" aria-label={texts.unread(item.unread)}>
               {unreadBadge(item.unread)}
             </Badge>

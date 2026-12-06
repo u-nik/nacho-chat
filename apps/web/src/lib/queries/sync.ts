@@ -1,12 +1,17 @@
 import { isCancelledError, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { hasErrorCode } from "@/lib/api/errors";
 import {
   countMessage,
+  levelled,
   mentionTotal,
+  mutedTotal,
   spaceMentions,
+  spaceMuted,
   spaceUnread,
   unreadTotal,
   withConversation,
+  withNotificationLevel,
   withoutConversation,
   withReadState,
   withSpaceUnread,
@@ -14,7 +19,7 @@ import {
 import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { withOwnChange } from "@/lib/reactions";
-import type { Conversation, ConversationList, Message, ReactionChange, Thread } from "@/types";
+import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { messageQueries } from "./messages";
@@ -57,7 +62,7 @@ function adoptList(queryClient: QueryClient, spaceId: string, list: Conversation
   reloadAfterFetch(queryClient, listKey);
   const unreadKey = unreadQueries.counts().queryKey;
   queryClient.setQueryData(unreadKey, (counts) =>
-    withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items)),
+    withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items), mutedTotal(list.items)),
   );
   reloadAfterFetch(queryClient, unreadKey);
 }
@@ -241,7 +246,8 @@ export function applyMessage(
     return;
   }
   const mentioned = message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId);
-  const counted = countMessage(list, conversationId, message.seq, own, mentioned);
+  const muted = spaceMuted(queryClient.getQueryData(unreadQueries.counts().queryKey), spaceId);
+  const counted = countMessage(list, conversationId, message.seq, own, mentioned, muted);
   switch (counted.kind) {
     case "listed":
       if (counted.list !== list) {
@@ -262,7 +268,45 @@ export function applyMessage(
         reloadUnread(queryClient);
       }
       return;
+    case "uncertain":
+      forgetList(queryClient, spaceId);
+      reloadUnreadSoon(queryClient);
+      return;
   }
+}
+
+let unreadReload: ReturnType<typeof setTimeout> | null = null;
+
+// Fragt die Zähler neu, für alles, was bis dahin eintrifft, einmal: In einer belebten stummen Konversation fragte sonst jede Nachricht.
+function reloadUnreadSoon(queryClient: QueryClient): void {
+  if (unreadReload !== null) {
+    return;
+  }
+  unreadReload = setTimeout(() => {
+    unreadReload = null;
+    reloadUnread(queryClient);
+  }, UNREAD_RELOAD_PACE_MS);
+}
+
+// Die Stufe, die die Person für eine Konversation gewählt hat, aus der Antwort auf die eigene Wahl: Mit ihr ändert sich, was im Space als ungelesen zählt.
+export function applyNotificationLevel(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  level: NotificationLevel,
+): void {
+  changeList(queryClient, spaceId, (list) => withNotificationLevel(list, conversationId, level));
+  const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
+  if (queryClient.getQueryData(detailKey) === undefined) {
+    // Noch nichts geladen: Ein Einzelabruf, der unterwegs ist, begann vor der Wahl und fragt neu.
+    void queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
+    return;
+  }
+  // Ein Einzelabruf, der noch unterwegs ist, begann vor der Wahl.
+  void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+  queryClient.setQueryData(detailKey, (conversation) =>
+    conversation === undefined ? conversation : levelled(conversation, level),
+  );
 }
 
 // Der Lesestand einer Konversation, vom eigenen Aufruf oder von einem anderen Gerät. `mentionCount`: in wie vielen der ungelesenen Nachrichten die Person danach erwähnt ist.

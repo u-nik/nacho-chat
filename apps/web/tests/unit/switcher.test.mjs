@@ -45,6 +45,27 @@ test("ohne Eingabe: die eigenen Konversationen, Ungelesenes zuerst, und die ande
   assert.deepEqual(names(groups.spaces), ["Bauhof"]);
 });
 
+test("eine stumme Konversation rückt nur mit einer Erwähnung nach vorn", () => {
+  const muted = (id, name, mentionCount) => ({
+    ...conversation(id, "public", name, 7),
+    membership: { unreadCount: 7, mentionCount, notificationLevel: "muted" },
+  });
+  const sources = {
+    ...SOURCES,
+    conversations: [...SOURCES.conversations, muted("c-laerm", "lärm", 0), muted("c-ruf", "ruf", 2)],
+  };
+  const groups = switcherGroups(sources, "", "de", 6);
+  assert.deepEqual(names(groups.conversations), ["bau", "ruf", "allgemein", "Ben", "lärm", "neubau"]);
+  const unread = Object.fromEntries(groups.conversations.map((item) => [item.name, item.unread]));
+  assert.equal(unread.lärm, 0);
+  assert.equal(unread.ruf, 2);
+  // Die Zahl einer stummen Konversation nennt Erwähnungen, nicht Ungelesenes: Der Schnellwechsler zeigt sie so.
+  const mentionsOnly = Object.fromEntries(groups.conversations.map((item) => [item.name, item.mentionsOnly]));
+  assert.equal(mentionsOnly.ruf, true);
+  assert.equal(mentionsOnly.lärm, true);
+  assert.equal(mentionsOnly.bau, false);
+});
+
 test("mit Eingabe: was damit beginnt, steht vor dem, was es nur enthält", () => {
   const groups = switcherGroups(SOURCES, " BAU ", "de", 6);
   assert.deepEqual(names(groups.conversations), ["bau", "neubau"]);

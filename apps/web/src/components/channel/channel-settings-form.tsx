@@ -1,5 +1,6 @@
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
+import { SettingSwitch } from "@/components/form/setting-switch";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Notice } from "@/components/layout/notice";
@@ -11,7 +12,6 @@ import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS }
 import type { ChannelField } from "@/lib/channels";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
-import { ChannelSwitch } from "./channel-switch";
 import { useChannelNameInput } from "./use-channel-name-input";
 import { useChannelSettingsForm } from "./use-channel-settings-form";
 
@@ -130,7 +130,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
       <fieldset disabled={busy} className="flex flex-col gap-2">
         <legend className="pb-2 text-label">{settings.properties}</legend>
         <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
-          <ChannelSwitch
+          <SettingSwitch
             label={texts.private}
             hint={settings.privateHint}
             lock={lockOf("private")}
@@ -139,7 +139,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
             onCheckedChange={(next) => setField("private", next)}
             testId="channel-setting-private"
           />
-          <ChannelSwitch
+          <SettingSwitch
             label={settings.default}
             hint={settings.defaultHint}
             lock={lockOf("default")}
@@ -150,7 +150,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           />
           {/* Beim Schritt zum Standard-Channel, und solange der Wunsch steht, auch wenn der Channel es inzwischen ohne eigenes Zutun ist. */}
           {draft.default && !draft.main && (form.changes.default === true || draft.addExistingMembers) && (
-            <ChannelSwitch
+            <SettingSwitch
               label={settings.addExistingMembers}
               hint={settings.addExistingMembersHint}
               lock={null}
@@ -160,7 +160,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
               testId="channel-setting-addExistingMembers"
             />
           )}
-          <ChannelSwitch
+          <SettingSwitch
             label={settings.main}
             hint={settings.mainHint}
             lock={lockOf("main")}
@@ -169,7 +169,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
             onCheckedChange={(next) => setField("main", next)}
             testId="channel-setting-main"
           />
-          <ChannelSwitch
+          <SettingSwitch
             label={settings.archived}
             hint={settings.archivedHint}
             lock={lockOf("archived")}

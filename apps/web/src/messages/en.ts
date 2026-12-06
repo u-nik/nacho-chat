@@ -682,6 +682,7 @@ export const en: Messages = {
       spaces: "Spaces",
     },
     unread: (count) => `${count} unread`,
+    mentions,
     directFailed: "The direct message was not opened",
   },
   roles: {
@@ -893,9 +894,64 @@ export const en: Messages = {
     accept: "Join",
     acceptSpace: (space) => `Join ${space}`,
   },
+  notify: {
+    level: {
+      label: (level) => `Notifications of this conversation: ${level}`,
+      title: "Notify me about",
+      levels: {
+        all: "All messages",
+        mentions: "Mentions only",
+        muted: "Nothing (muted)",
+      },
+      hints: {
+        all: "Every new message notifies you.",
+        mentions: "When somebody mentions you, and for replies in threads you follow.",
+        muted: "No notifications, not even for mentions. Unread messages do not count.",
+      },
+      failed: "The notifications were not changed",
+      muted: "Muted",
+    },
+    profile: {
+      title: "Notifications",
+      text: "The ways Nacho reaches you. What it notifies you about, you choose at each conversation.",
+      browser: "In the browser",
+      browserHint: "A notification while Nacho is open in a tab and you are not looking at it.",
+      push: "Web push",
+      pushHint: "Even when no tab is open, in every browser where you allowed notifications.",
+      email: "Email",
+      emailHint:
+        "When something stays unread for 15 minutes and you are not on Nacho. The email says where something is waiting, not what was written.",
+    },
+    fallback: {
+      title: "Nacho",
+      body: "There is something new for you.",
+    },
+    device: {
+      title: "This browser",
+      text: "Whether a browser may show notifications is yours to decide in each browser.",
+      access: {
+        unsupported: "This browser cannot show notifications.",
+        default: "Notifications are not allowed in this browser yet.",
+        granted: "Notifications are allowed in this browser.",
+        denied: "Notifications are blocked in this browser. You can allow them in its settings for this site.",
+      },
+      allow: "Allow notifications",
+      asking: "The browser is asking …",
+      push: {
+        unsupported: "Web push: this browser cannot do it.",
+        off: "Web push: off",
+        pending: "Web push: being set up …",
+        on: "Web push: set up",
+        unavailable: "Web push: not set up in this environment.",
+        refused: "Web push: the push service of this browser did not take the sign-up.",
+        failed: "Web push: Nacho could not sign this browser up right now.",
+      },
+      retry: "Try again",
+    },
+  },
   profile: {
     title: "Profile",
-    description: "Your name and language apply in all spaces.",
+    description: "Your name, language and notifications apply in all spaces.",
     name: "Name",
     locale: "Language",
     locales: {

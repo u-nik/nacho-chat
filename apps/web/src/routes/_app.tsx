@@ -7,6 +7,7 @@ import { AppOverlays } from "@/components/hotkeys/app-overlays";
 import { Area } from "@/components/layout/area";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { useVersionReload } from "@/components/layout/use-version-reload";
+import { useNotificationSetup } from "@/components/notifications/use-notification-setup";
 import { SpaceRail } from "@/components/space/space-rail";
 import { hasErrorCode } from "@/lib/api/errors";
 import { loginSucceeded, redirectToLogin } from "@/lib/auth";
@@ -62,6 +63,7 @@ function AppLayout() {
   useActivitySignal();
   useVersionReload();
   useFileDropGuard();
+  useNotificationSetup();
   const account = useSignedInAccount();
   // Vor allem anderen: Ohne Namen kann die Person in keinem Space auftreten. Die Adresse bleibt, danach geht es dort weiter.
   if (account.name === "") {

@@ -1,5 +1,6 @@
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
+import { SettingSwitch } from "@/components/form/setting-switch";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Input } from "@/components/ui/input";
@@ -11,11 +12,12 @@ import { useProfileForm } from "./use-profile-form";
 
 const LOCALE_SETTINGS = ["auto", "de", "en"] as const satisfies readonly LocaleSetting[];
 
-// Name und Sprache des Accounts.
+// Name und Sprache des Accounts und die Wege, auf denen er benachrichtigt wird.
 export function ProfileForm() {
   const messages = useMessages();
   const { form, submit, busy, nameError, error } = useProfileForm();
   const texts = messages.profile;
+  const notify = messages.notify.profile;
   return (
     <form
       onSubmit={submit}
@@ -67,6 +69,33 @@ export function ProfileForm() {
             </div>
           )}
         </FormField>
+      </fieldset>
+      <fieldset disabled={busy} className="flex flex-col gap-2" data-testid="profile-notifications">
+        <legend className="pb-1 text-label">{notify.title}</legend>
+        <p className="pb-2 text-caption text-muted">{notify.text}</p>
+        <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
+          <SettingSwitch
+            label={notify.browser}
+            hint={notify.browserHint}
+            checked={form.draft.notifyBrowser}
+            onCheckedChange={(next) => form.setField("notifyBrowser", next)}
+            testId="profile-notify-browser"
+          />
+          <SettingSwitch
+            label={notify.push}
+            hint={notify.pushHint}
+            checked={form.draft.notifyPush}
+            onCheckedChange={(next) => form.setField("notifyPush", next)}
+            testId="profile-notify-push"
+          />
+          <SettingSwitch
+            label={notify.email}
+            hint={notify.emailHint}
+            checked={form.draft.notifyEmail}
+            onCheckedChange={(next) => form.setField("notifyEmail", next)}
+            testId="profile-notify-email"
+          />
+        </ul>
       </fieldset>
       <div className="flex flex-col gap-4">
         {/* Der Konflikt zeigt sich nach dem Klick auf „Speichern“; der Hinweis steht deshalb dort und nicht am Anfang des Formulars. */}

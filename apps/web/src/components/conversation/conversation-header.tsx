@@ -2,6 +2,7 @@ import { Archive, Ban } from "lucide-react";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { MemberPresence } from "@/components/members/member-presence";
+import { NotificationLevelMenu } from "@/components/notifications/notification-level-menu";
 import { Badge } from "@/components/ui/badge";
 import { channelMenu } from "@/lib/channels";
 import { directPeer, inactiveParticipants, isChannel } from "@/lib/conversations";
@@ -17,7 +18,7 @@ interface ConversationHeaderProps {
   actions: ChannelActions;
 }
 
-// Die Kopfzeile einer Konversation: Name, Thema, Zahl der Mitglieder, was an ihr besonders ist, und bei Channels das Menü. Sie setzt den Titel des Fensters.
+// Die Kopfzeile einer Konversation: Name, Thema, Zahl der Mitglieder, was an ihr besonders ist, für ihre Mitglieder die Stufe der Benachrichtigungen und bei Channels das Menü. Sie setzt den Titel des Fensters.
 export function ConversationHeader({ space, conversation, actions }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;
@@ -68,6 +69,7 @@ export function ConversationHeader({ space, conversation, actions }: Conversatio
           )}
         </p>
       </div>
+      <NotificationLevelMenu space={space} conversation={conversation} />
       {menu !== null && <ConversationMenu space={space} conversation={conversation} menu={menu} actions={actions} />}
     </header>
   );

@@ -155,7 +155,19 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Dialogen oder fokussiertem Eingabefeld. Höchstens ein automatischer Reload in 30 Minuten, damit gemischte Pods im
   Rollout keine Schleife auslösen.
 - Web Push läuft über einen Service Worker in `public/sw.js`. Er zeigt nur Benachrichtigungen an und öffnet die
-  Anwendung; er puffert keine Anwendungsdaten.
+  Anwendung; er puffert keine Anwendungsdaten und beantwortet keinen Abruf der Seite. Er ist reines JavaScript ohne
+  Build-Schritt und ohne Importe; was er zeigt, fragt er bei der API (`docs/spezifikation.md` 3.14). Mit ihm und mit
+  den Benachrichtigungen des Browsers (`Notification`, `PushManager`) spricht nur `src/lib/browser-notifications.ts`;
+  die Regeln dazu (wann zeigen, wann anmelden) stehen ohne Browser in `src/lib/notifications.ts`. Die Gestalt einer
+  Benachrichtigung (`tag`, `data`) ist in Seite und Worker dieselbe; wer sie an einer Stelle ändert, ändert beide.
+  Die Seite sagt dem Worker dreierlei (`WorkerNotice`: wovon sie gehört hat, wer angemeldet ist, die Abmeldung); er
+  fragt sie eines (`WorkerRequest`: eine Nachricht öffnen), und sie öffnet erst auf sein Wort. Sein Zustand sind
+  Kennungen und Zeitpunkte von Benachrichtigungen, nie Inhalte; was er tut, tut er nacheinander (`inTurn`). Er
+  ordnet nichts nach der Kennung der Nachricht: Benachrichtigungen entstehen nicht in dieser Reihenfolge.
+- Was ein Tab im Hintergrund abruft, um eine Benachrichtigung zu zeigen, setzt `retry: false` und
+  `networkMode: "always"`: Wiederholungen ruhen in einem verborgenen Tab, bis er wieder vorn ist, und der Abruf
+  hinge so lange.
+  Der Browser fragt nach der Erlaubnis nur auf einen Klick der Person.
 - Biome formatiert und lintet nach `biome.json` (Regelsatz `recommended` inklusive React-Regeln). Ausnahmen stehen nur
   als `overrides` in `biome.json`, nie als `biome-ignore` im Code. Effekte, die nur auf einen Auslöser reagieren und
   dabei aktuelle Werte lesen, nutzen `useEffectEvent` statt unvollständiger Abhängigkeitslisten.
@@ -184,7 +196,9 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Was ein Unit-Test lädt, liegt in `src/lib/` oder `src/constants/`, kommt ohne React, ohne `@/`-Alias und ohne
   Browser-Globals beim Laden aus und importiert seine Nachbarn relativ mit der Endung `.ts`.
   Braucht ein Test den Cache selbst, legt er einen `QueryClient` aus `@tanstack/react-query` an
-  (`tests/unit/changes.test.mjs`); das geprüfte Modul importiert von dort nur Typen.
+  (`tests/unit/changes.test.mjs`); das geprüfte Modul importiert von dort nur Typen. Einzige Ausnahme vom Ort ist
+  `tests/unit/sw.test.mjs`: Der Service Worker ist kein Modul und läuft dort in einem eigenen Kontext (`node:vm`)
+  mit Stand-ins für alles, was ihm der Browser gibt.
 - Browser-Tests mit Playwright liegen in `../../tests/e2e/` und laufen gegen den lokalen Cluster (`task test:e2e` im
   Repository-Root).
 
@@ -224,7 +238,10 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   einer Antwort liegt unter `draft:<conversationId>:<Ausgangsnachricht>`. Diese Schlüssel sind je Account getrennt
   (`nacho-<accountId>-…`). Daneben steht einmal je Gerät `nacho-account`, der zuletzt angemeldete Account, über den
   der Start die übrigen findet. Abmelden löscht alles zum Account und diesen Verweis (`clearAccountStorage`); jeder
-  neue Schlüssel gehört in `AccountKey` und in diese Liste.
+  neue Schlüssel gehört in `AccountKey` und in diese Liste. Außerhalb davon merkt sich nur der Service Worker etwas:
+  welche Benachrichtigungen das Gerät kennt und welchem Account das gehört (IndexedDB `nacho-notifications`).
+  Abmelden löscht auch das, schließt offene Benachrichtigungen und meldet den Browser bei seinem Push-Dienst ab
+  (`forgetSession`); nennt die Seite dem Worker einen anderen Account, löscht er es selbst.
 - Formulare prüfen Eingaben vor dem Senden und zeigen Feldfehler aus `ApiError.fields` am betreffenden Feld. Fehler
   an Feldern erscheinen in allen Formularen erst nach dem ersten Absenden, danach folgen sie der Eingabe. Solange
   gespeichert wird, sind wiederholtes Absenden und konkurrierende Aktionen gesperrt.
