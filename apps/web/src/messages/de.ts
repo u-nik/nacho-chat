@@ -80,6 +80,8 @@ export const de = {
     optional: "optional",
     back: "Zurück",
     exporting: "Wird zusammengestellt …",
+    // Die Klasse der Exporte gibt nur alle paar Minuten einen neuen frei, nicht nach einem Moment.
+    exportsLimited: "Du hast in kurzer Zeit mehrere Exporte gestartet. Versuche es in ein paar Minuten noch einmal.",
   },
   notifications: {
     region: "Benachrichtigungen",

@@ -59,6 +59,7 @@ export const en: Messages = {
     optional: "optional",
     back: "Back",
     exporting: "Putting it together …",
+    exportsLimited: "You started several exports in a short time. Please try again in a few minutes.",
   },
   notifications: {
     region: "Notifications",
