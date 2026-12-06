@@ -18,6 +18,7 @@ export const ERROR_CODES = [
   "origin_rejected",
   "precondition_failed",
   "precondition_required",
+  "rate_limited",
   "slug_taken",
   "unauthenticated",
   "unknown_command",

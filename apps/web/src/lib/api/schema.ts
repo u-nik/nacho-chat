@@ -573,7 +573,8 @@ export interface paths {
          * Channel anlegen
          * @description Owner und Admins legen Channels an, Mitglieder, wenn der Space es erlaubt
          *     (`settings.membersMayCreateChannels`). Wer anlegt, gehört dem Channel an. Namen sind je Space
-         *     eindeutig (`channel_name_taken`).
+         *     eindeutig (`channel_name_taken`). Ein Space hat höchstens `channelsPerSpace` Channels, archivierte
+         *     mitgezählt (`limit_reached`).
          */
         post: operations["createChannel"];
         delete?: never;
@@ -1017,7 +1018,8 @@ export interface paths {
         /**
          * Datei für eine Konversation anmelden
          * @description Der erste Schritt eines Uploads: Der Client nennt Name und Größe, der Server prüft Grenze und
-         *     Kontingent des Space (`limit_reached`) und antwortet mit der Datei im Status `uploading` und einer
+         *     Kontingent des Space und wie viele Dateien das Mitglied in der letzten Stunde angemeldet hat
+         *     (`uploadsPerMemberAndHour`, beides `limit_reached`) und antwortet mit der Datei im Status `uploading` und einer
          *     signierten Adresse im Objektspeicher. Dorthin sendet der Browser den Inhalt selbst, mit `PUT`, genau
          *     den Headern aus `upload.headers` und genau der angemeldeten Größe; die Datei läuft nicht über die
          *     API. Danach bestätigt er (`putFileCompletion`) und hängt die Datei an eine Nachricht
