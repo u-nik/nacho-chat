@@ -111,6 +111,10 @@ tasks:
     cmds:
       - dev/scripts/certs.sh {{.LOCAL}}/certs
       - for ns in traefik {{.NAMESPACE}}; do {{.KUBECTL}} create namespace $ns --dry-run=client -o yaml | {{.KUBECTL}} apply -f -; done
+      # Pod Security „restricted“ für den Namespace der Anwendung, wie in Produktion (docs/spezifikation.md 7.1).
+      - >-
+        {{.KUBECTL}} label namespace {{.NAMESPACE}} --overwrite
+        pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted
       - >-
         {{.KUBECTL}} --namespace traefik create secret tls nacho-local-tls
         --cert {{.LOCAL}}/certs/tls.crt --key {{.LOCAL}}/certs/tls.key --dry-run=client -o yaml | {{.KUBECTL}} apply -f -
@@ -215,6 +219,11 @@ tasks:
     desc: "Integrationstests des Servers gegen echtes PostgreSQL und NATS (Docker); Auswahl: -- -run Name ./internal/auth/"
     cmds:
       - dev/scripts/integration.sh {{.CLI_ARGS}}
+
+  test:network:
+    desc: Prüft die NetworkPolicies im laufenden lokalen Cluster mit kurzlebigen Pods je Rolle
+    cmds:
+      - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
   test:e2e:
     desc: Browser-Tests gegen den laufenden lokalen Cluster

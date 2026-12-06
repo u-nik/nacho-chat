@@ -1,0 +1,253 @@
+{{- if .Values.networkPolicies.enabled }}
+{{- /*
+NetworkPolicies (docs/spezifikation.md 4.2, 7.1): In den Namespace kommt nur, was eine Regel hier zulässt, und
+jeder Baustein nimmt Verbindungen nur von denen an, die ihn brauchen. Ausgehend ist nur clamd beschränkt. Die
+Prüfungen des Kubelet gehen an den Regeln vorbei; das leistet jedes Netzwerk-Plugin, das NetworkPolicies kennt.
+*/}}
+{{- $np := .Values.networkPolicies }}
+{{- $ingressController := dict "namespaceSelector" $np.ingressController.namespaceSelector }}
+{{- if $np.ingressController.podSelector }}
+{{- $_ := set $ingressController "podSelector" $np.ingressController.podSelector }}
+{{- end }}
+{{- $monitoring := dict "namespaceSelector" $np.monitoring.namespaceSelector }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-default-deny
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+{{- /* Die drei Rollen: HTTP vom Ingress-Controller (nicht worker), der interne Port für Metriken und, bei api, für Keycloak. */}}
+{{- range $role := list "api" "realtime" "worker" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-{{ $role }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    {{- if ne $role "worker" }}
+    - from:
+        - {{ toYaml $ingressController | nindent 10 | trim }}
+      ports:
+        - port: http
+    {{- end }}
+    - from:
+        - {{ toYaml $monitoring | nindent 10 | trim }}
+        {{- if eq $role "api" }}
+        # Keycloak meldet beendete Sitzungen über den Rückkanal (docs/spezifikation.md 5.3).
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}
+        {{- end }}
+      ports:
+        - port: internal
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-keycloak
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # Browser und api kommen über den Ingress, keycloak-config-cli über den Service.
+    - from:
+        - {{ toYaml $ingressController | nindent 10 | trim }}
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "keycloak-config") | nindent 14 }}
+      ports:
+        - port: http
+    - from:
+        - {{ toYaml $monitoring | nindent 10 | trim }}
+      ports:
+        - port: management
+    # Der Verbund der Pods für ihre Caches, auf mehreren Ports.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}
+{{- if .Values.postgres.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-postgres
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: nacho-postgres
+  policyTypes: [Ingress]
+  ingress:
+    # Die Rollen (und ihre Migrationen) und Keycloak; die Instanzen untereinander für die Replikation.
+    - from:
+        {{- range $component := list "api" "realtime" "worker" "keycloak" }}
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
+        {{- end }}
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: nacho-postgres
+      ports:
+        - port: 5432
+    # Der Operator fragt jede Instanz nach ihrem Stand.
+    - from:
+        - namespaceSelector:
+            {{- toYaml $np.postgresOperator.namespaceSelector | nindent 12 }}
+      ports:
+        - port: 8000
+    - from:
+        - {{ toYaml $monitoring | nindent 10 | trim }}
+      ports:
+        - port: 9187
+{{- end }}
+{{- if .Values.nats.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-nats
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nats
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: nats
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range $role := list "api" "realtime" "worker" }}
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 14 }}
+        {{- end }}
+      ports:
+        - port: 4222
+    # Die Knoten untereinander.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nats
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: nats
+      ports:
+        - port: 6222
+    - from:
+        - {{ toYaml $monitoring | nindent 10 | trim }}
+      ports:
+        - port: 8222
+{{- end }}
+{{- if .Values.objectStore.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-object-store
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "object-store") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" "object-store") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # api und worker im Cluster, Browser über den Ingress (hosts.files).
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "api") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "worker") | nindent 14 }}
+        - {{ toYaml $ingressController | nindent 10 | trim }}
+      ports:
+        - port: s3
+{{- end }}
+{{- if .Values.clamav.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-clamd
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  # clamd kennt keine Anmeldung: Nur worker reicht ihm Dateien.
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "worker") | nindent 14 }}
+      ports:
+        - port: clamd
+  {{- if eq .Values.clamav.signatures "official" }}
+  # freshclam holt Signaturen von Servern im Internet mit wechselnden Adressen; ins Netz des Clusters und
+  # andere private Netze geht nichts.
+  egress:
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml $np.privateNetworks | nindent 14 }}
+      ports:
+        - port: 443
+  {{- else }}
+  # Nur die Testsignatur: clamd und der Pod brauchen keine Verbindung nach außen.
+  egress: []
+  {{- end }}
+{{- end }}
+{{- if .Values.mailpit.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-mailpit
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "mailpit") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" "mailpit") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "worker") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}
+      ports:
+        - port: smtp
+    - from:
+        - {{ toYaml $ingressController | nindent 10 | trim }}
+      ports:
+        - port: http
+{{- end }}
+{{- end }}
