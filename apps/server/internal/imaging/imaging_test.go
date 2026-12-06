@@ -232,7 +232,8 @@ func TestAWebPGetsAPreviewOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		bound := uint64(perPixel * config.Width * config.Height)
+		// Besides the pixels, the decoder copies the compressed image.
+		bound := uint64(perPixel*config.Width*config.Height + len(c.data))
 		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > bound {
 			t.Errorf("%s: decoding took %d bytes, the bound counts %d", c.name, allocated, bound)
 		}
@@ -241,12 +242,18 @@ func TestAWebPGetsAPreviewOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
 		}
 	}
 
-	// A chunk that claims more than the file has: The decoder would allocate for the claim first.
+	// A chunk that claims 8 MB more than the file has, below what the decoder refuses: It would allocate for
+	// the claim before it notices. The header itself reads.
 	claiming := bytes.Clone(lossy)
-	binary.LittleEndian.PutUint32(claiming[4:], 1<<30)
-	binary.LittleEndian.PutUint32(claiming[16:], 1<<29)
-	if _, err := decodeConfig(TypeWebP, claiming); err != nil {
+	extra := uint32(1 << 23)
+	binary.LittleEndian.PutUint32(claiming[4:], binary.LittleEndian.Uint32(lossy[4:])+extra)
+	binary.LittleEndian.PutUint32(claiming[16:], binary.LittleEndian.Uint32(lossy[16:])+extra)
+	config, err := decodeConfig(TypeWebP, claiming)
+	if err != nil {
 		t.Fatalf("the header of the claiming WebP does not read: %v", err)
+	}
+	if _, err := decodedBytesPerPixel(TypeWebP, claiming, config.ColorModel); !errors.Is(err, ErrNotAnImage) {
+		t.Errorf("a chunk that claims more than the file has: %v, want ErrNotAnImage", err)
 	}
 	for _, c := range []struct {
 		name string
