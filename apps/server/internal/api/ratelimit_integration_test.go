@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 )
@@ -56,8 +57,43 @@ func TestFrequentActionsAreBrakedPerAccountAndKind(t *testing.T) {
 	}
 }
 
+// The pages of the member list after the first have a bucket of their own: a client reads the list to the
+// end to search in the browser, and for a large space that is one look at it, not a hundred actions
+// (docs/spezifikation.md 5.7).
+func TestReadingTheMemberListToTheEndIsOneLookAtIt(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, a.person(t, "mia"), "member")
+	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{
+		ratelimit.Members:     {Burst: 1, Every: time.Hour},
+		ratelimit.MemberPages: {Burst: 3, Every: time.Hour},
+	}, nil))
+
+	first := into[openapi.MemberList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/members?limit=1"), nil), http.StatusOK)
+	if first.NextCursor == nil {
+		t.Fatal("a page of one holds the whole space")
+	}
+	following := spacePath(acme, "/members?limit=1&cursor=", *first.NextCursor)
+	for i := range 3 {
+		if page := a.call(t, ada, http.MethodGet, following, nil); page.status != http.StatusOK {
+			t.Fatalf("following page %d: status %d, body %q", i+1, page.status, page.body)
+		}
+	}
+	if braked := a.call(t, ada, http.MethodGet, following, nil); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") {
+		t.Errorf("following page beyond its bucket: status %d, body %q", braked.status, braked.body)
+	}
+	// The first page was the one look the bucket of the list allowed: another, or a search, is braked.
+	for _, query := range []string{"/members?limit=1", "/members?query=mi"} {
+		if braked := a.call(t, ada, http.MethodGet, spacePath(acme, query), nil); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") {
+			t.Errorf("%s after the first page: status %d, body %q", query, braked.status, braked.body)
+		}
+	}
+}
+
 // Rare actions are counted exactly where they are stored. A member announces at most 200 files an hour in
-// a space, whatever became of them: taking one back does not give its place back.
+// a space, whatever became of them: taking one back does not give its place back. Waiting helps, so the
+// answer is rate_limited and says how long: until the oldest of the 200 is an hour old.
 func TestAMemberAnnouncesAtMostTwoHundredFilesAnHour(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -74,8 +110,11 @@ func TestAMemberAnnouncesAtMostTwoHundredFilesAnHour(t *testing.T) {
 
 	a.announce(t, ada, acme, channel.Id, "200.txt", 10)
 	refused := a.call(t, ada, http.MethodPost, conversationPath(acme, channel.Id, "/files"), object{"name": "201.txt", "size": 10})
-	if !refused.failed(t, http.StatusTooManyRequests, "limit_reached") {
+	if !refused.failed(t, http.StatusTooManyRequests, "rate_limited") {
 		t.Fatalf("the 201st file within the hour: status %d, body %q", refused.status, refused.body)
+	}
+	if wait, err := strconv.Atoi(refused.header.Get("Retry-After")); err != nil || wait < 590 || wait > 600 {
+		t.Errorf("Retry-After %q, want the ten minutes until the files of 50 minutes ago are an hour old", refused.header.Get("Retry-After"))
 	}
 	// The count belongs to the member: Mia still may.
 	a.announce(t, mia, acme, channel.Id, "mia.txt", 10)

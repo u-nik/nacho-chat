@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -35,6 +36,9 @@ const (
 	// whatever becomes of them.
 	MaxUploadsPerMemberAndHour = 200
 )
+
+// uploadWindow is the hour of MaxUploadsPerMemberAndHour, counted back from now.
+const uploadWindow = time.Hour
 
 const (
 	// sniffLength is how much of a file the server reads to tell what it is.
@@ -229,14 +233,17 @@ func (s *Service) CreateFile(ctx context.Context, accountID, spaceID, conversati
 		if used+body.Size > scope.Space.FileQuota {
 			return apierror.LimitReached("the files of the space have reached its quota")
 		}
-		uploads, err := scope.Queries.CountUploadsSince(ctx, dbgen.CountUploadsSinceParams{
-			SpaceID: spaceID, UploaderID: scope.Member.ID, Since: s.now().Add(-time.Hour),
+		// With as many announcements within the hour as allowed, the next is possible once the oldest of them
+		// is an hour old: waiting helps, so the answer says how long.
+		now := s.now()
+		oldest, err := scope.Queries.NthNewestUploadSince(ctx, dbgen.NthNewestUploadSinceParams{
+			SpaceID: spaceID, UploaderID: scope.Member.ID, Since: now.Add(-uploadWindow), Skip: MaxUploadsPerMemberAndHour - 1,
 		})
-		if err != nil {
+		switch {
+		case err == nil:
+			return apierror.RateLimited(oldest.Add(uploadWindow).Sub(now))
+		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("count uploads: %w", err)
-		}
-		if uploads >= MaxUploadsPerMemberAndHour {
-			return apierror.LimitReached("a member can upload at most 200 files an hour")
 		}
 		file, err := scope.Queries.CreateFile(ctx, dbgen.CreateFileParams{
 			SpaceID: spaceID, ID: id, ConversationID: &conversationID, UploaderID: scope.Member.ID,

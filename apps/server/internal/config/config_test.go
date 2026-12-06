@@ -34,7 +34,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
-		"NACHO_CLAMD_ADDRESS": "",
+		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -243,6 +243,26 @@ func TestClamdAddress(t *testing.T) {
 	for _, value := range []string{"nacho-clamd", ":3310", "nacho-clamd:clamd", "nacho-clamd:0", "nacho-clamd:70000", "tcp://nacho-clamd:3310"} {
 		setAPIEnv(t, map[string]string{"NACHO_CLAMD_ADDRESS": value})
 		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "NACHO_CLAMD_ADDRESS") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// The rate limits are as they are unless a whole number from 1 to 1000 multiplies them.
+func TestRateLimitFactor(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadAPI(); err != nil || cfg.RateLimitFactor != 1 {
+		t.Errorf("without a factor: %d, %v", cfg.RateLimitFactor, err)
+	}
+	for value, want := range map[string]int{"1": 1, "20": 20, "1000": 1000} {
+		setAPIEnv(t, map[string]string{"NACHO_RATE_LIMIT_FACTOR": value})
+		if cfg, err := LoadAPI(); err != nil || cfg.RateLimitFactor != want {
+			t.Errorf("%q: %d, %v", value, cfg.RateLimitFactor, err)
+		}
+	}
+	for _, value := range []string{"0", "-1", "1001", "2.5", "many"} {
+		setAPIEnv(t, map[string]string{"NACHO_RATE_LIMIT_FACTOR": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_RATE_LIMIT_FACTOR") {
 			t.Errorf("%q: err = %v", value, err)
 		}
 	}

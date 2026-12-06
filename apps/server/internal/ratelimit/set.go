@@ -20,6 +20,9 @@ const (
 	Reactions Class = "reactions"
 	// Members: the member list of a space and the search in it, asked with every keystroke of a mention.
 	Members Class = "members"
+	// MemberPages: the pages of the member list after the first. A client reads the list to the end to
+	// search in the browser, up to a hundred pages for the largest space, and reads it again when it changes.
+	MemberPages Class = "member_pages"
 	// Pictures: setting and removing avatar or icon. Each is decoded and written anew.
 	Pictures Class = "pictures"
 	// Notifications: level, push subscription and the text of a notification.
@@ -37,6 +40,7 @@ func Defaults() Rules {
 		Search:        {Burst: 20, Every: 3 * time.Second},
 		Reactions:     {Burst: 30, Every: 500 * time.Millisecond},
 		Members:       {Burst: 60, Every: 500 * time.Millisecond},
+		MemberPages:   {Burst: 300, Every: 100 * time.Millisecond},
 		Pictures:      {Burst: 10, Every: 30 * time.Second},
 		Notifications: {Burst: 60, Every: 500 * time.Millisecond},
 	}

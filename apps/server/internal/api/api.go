@@ -87,6 +87,12 @@ var limitedOperations = map[string]ratelimit.Class{
 	"GetNotification":        ratelimit.Notifications,
 }
 
+// followingPages are the classes whose pages after the first (those with a cursor) go in a bucket of their
+// own: reading the member list of a large space to the end is one look at it, not a hundred actions.
+var followingPages = map[ratelimit.Class]ratelimit.Class{
+	ratelimit.Members: ratelimit.MemberPages,
+}
+
 type Server struct {
 	sessions *auth.Manager
 	accounts *accounts.Service
@@ -174,6 +180,9 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			return nil, err
 		}
 		if class, limited := limitedOperations[operationID]; limited && g.limits != nil {
+			if pages, ok := followingPages[class]; ok && r.URL.Query().Has("cursor") {
+				class = pages
+			}
 			if allowed, wait := g.limits.Allow(class, identity.AccountID.String()); !allowed {
 				return nil, apierror.RateLimited(wait)
 			}

@@ -12,14 +12,17 @@ where space_id = @space_id
   and deleted_at is null
   and (status <> 'uploading' or created_at > @uploading_since);
 
--- name: CountUploadsSince :one
--- Wie viele Dateien das Mitglied seit since angemeldet hat, auch zurückgenommene und blockierte: Sonst ginge
--- die Grenze je Stunde mit jedem Zurücknehmen wieder auf.
-select count(*)
+-- name: NthNewestUploadSince :one
+-- Wann das Mitglied seine n-neueste Datei seit since angemeldet hat (skip = n - 1), auch zurückgenommene und
+-- blockierte: Sonst ginge die Grenze je Stunde mit jedem Zurücknehmen wieder auf. Hat es seither weniger
+-- angemeldet, gibt es keine Zeile. Der Index files_uploader_idx liefert die Dateien schon in dieser Folge.
+select created_at
 from files
 where space_id = @space_id
   and uploader_id = @uploader_id
-  and created_at > @since;
+  and created_at > @since
+order by created_at desc
+offset @skip limit 1;
 
 -- name: CreateFile :one
 insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key)

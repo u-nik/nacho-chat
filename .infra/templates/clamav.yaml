@@ -157,11 +157,10 @@ spec:
             items:
               - { key: nacho-test.hdb, path: nacho-test.hdb }
           {{- end }}
-        # Je Datei, die clamd prüft, der Datenstrom (bis 101 MiB) und was ein Archiv entpackt ergibt (bis
-        # 400 MiB), bei vier zugleich (MaxThreads in files/clamd.conf), mit Reserve.
+        # Jeder angenommene Datenstrom, auch wartende, und was die Threads aus Archiven entpacken (values.yaml).
         - name: tmp
           emptyDir:
-            sizeLimit: 3Gi
+            sizeLimit: {{ .Values.clamav.tmpSize }}
 ---
 apiVersion: v1
 kind: Service

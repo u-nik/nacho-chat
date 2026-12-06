@@ -35,6 +35,10 @@ func TestPublicOperationsMatchTheDescription(t *testing.T) {
 	}
 }
 
+// countedExactly are operations that answer rate_limited from an exact count where they store, not from a
+// bucket of the middleware (docs/spezifikation.md 5.7).
+var countedExactly = map[string]bool{"CreateFile": true}
+
 // An operation is braked exactly when the description lists rate_limited for it: the client needs the
 // text, and a brake the description does not name would surprise it.
 func TestLimitedOperationsMatchTheDescription(t *testing.T) {
@@ -49,8 +53,16 @@ func TestLimitedOperationsMatchTheDescription(t *testing.T) {
 			t.Errorf("%s is braked in the code, but the description does not list rate_limited", name)
 		}
 	}
+	for name := range countedExactly {
+		if !described[name] {
+			t.Errorf("%s counts exactly, but the description does not list rate_limited", name)
+		}
+		if _, ok := limitedOperations[name]; ok {
+			t.Errorf("%s counts exactly and is braked in a bucket as well", name)
+		}
+	}
 	for name := range described {
-		if _, ok := limitedOperations[name]; !ok {
+		if _, ok := limitedOperations[name]; !ok && !countedExactly[name] {
 			t.Errorf("%s lists rate_limited in the description, but the code does not brake it", name)
 		}
 	}
