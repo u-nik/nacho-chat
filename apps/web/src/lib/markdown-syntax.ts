@@ -93,7 +93,7 @@ function read(text: string): Reading {
   return { markdown: true, code: code.sort((left, right) => left[0] - right[0]) };
 }
 
-// Was zuletzt gelesen wurde, hier oder im Worker: Der Verlauf zeichnet beim Rollen dieselben Texte immer wieder, und die Darstellung liest jeden danach noch einmal selbst.
+// Was die Seite zuletzt selbst gelesen hat (was der Worker sagt, merkt sich src/lib/markdown-reader.ts): Der Verlauf zeichnet beim Rollen dieselben Texte immer wieder, und die Darstellung liest jeden danach noch einmal selbst.
 const readings = new Map<string, Reading>();
 
 // Liest einen Text, wie die Darstellung ihn läse, und sagt, ob sie ihn darstellen darf. Nicht als Markdown gilt ein Text, dessen Baum tiefer reicht als erlaubt (ineinander gesteckte Zitate, Listen, Betonungen), an dem der Parser scheitert, oder der weit länger ist, als eine Nachricht sein darf: Die Darstellung dahinter arbeitet rekursiv, und eine einzige solche Nachricht nähme sonst jedem, der die Konversation öffnet, den Verlauf. Ohne Gedächtnis: So liest auch der Worker (src/lib/markdown-worker.ts).
@@ -106,15 +106,20 @@ export function knownReading(text: string): Reading | undefined {
   return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : readings.get(text);
 }
 
-// Merkt sich, was zu einem Text gelesen ist; der älteste Eintrag geht, wenn zu viele da sind.
-export function rememberReading(text: string, reading: Reading): void {
-  if (readings.size >= MARKDOWN_READINGS_MAX && !readings.has(text)) {
-    for (const oldest of readings.keys()) {
-      readings.delete(oldest);
+// Merkt sich in `store`, was zu einem Text gelesen ist; der älteste Eintrag geht, wenn zu viele da sind.
+export function remember(store: Map<string, Reading>, text: string, reading: Reading): void {
+  if (store.size >= MARKDOWN_READINGS_MAX && !store.has(text)) {
+    for (const oldest of store.keys()) {
+      store.delete(oldest);
       break;
     }
   }
-  readings.set(text, reading);
+  store.set(text, reading);
+}
+
+// Merkt sich, was die Seite zu einem Text gelesen hat (readMarkdown).
+export function rememberReading(text: string, reading: Reading): void {
+  remember(readings, text, reading);
 }
 
 // Liest einen Text sofort, auf der Seite, und merkt sich das Ergebnis (parseReading). Für Texte, die die Person selbst tippt; was andere schrieben, liest bei mehr als MARKDOWN_SYNC_LENGTH Zeichen der Worker mit Zeitgrenze (src/lib/markdown-reader.ts).
