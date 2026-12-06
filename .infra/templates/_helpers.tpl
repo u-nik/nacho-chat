@@ -96,6 +96,15 @@ http://nacho-object-store:9000
   value: {{ .Values.postgres.sslmode | quote }}
 {{- end }}
 
+{{- /* Wo worker clamd erreicht; leer ohne Virenscan. */}}
+{{- define "nacho.clamdAddress" -}}
+{{- if .Values.clamav.enabled -}}
+nacho-clamd:3310
+{{- else -}}
+{{- .Values.clamav.external.address -}}
+{{- end -}}
+{{- end }}
+
 {{- define "nacho.podSecurityContext" -}}
 runAsNonRoot: true
 seccompProfile:

@@ -14,6 +14,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -269,6 +270,14 @@ func runWorker(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var scanner chat.Scanner
+	if cfg.ClamdAddress != "" {
+		clamd := clamav.New(cfg.ClamdAddress)
+		registry.MustRegister(clamd)
+		scanner = clamd
+	} else {
+		slog.Warn("no virus scanner: uploaded files are released as not checked")
+	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
 		Box:              box,
@@ -278,6 +287,7 @@ func runWorker(ctx context.Context) error {
 		// Who is at a browser decides whether a push or an e-mail goes out; worker only reads it.
 		Presence: realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
 		Push:     pusher,
+		Scanner:  scanner,
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
 			Port:     cfg.Mail.Port,

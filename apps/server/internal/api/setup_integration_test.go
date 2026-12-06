@@ -29,6 +29,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
@@ -64,6 +65,9 @@ type app struct {
 	pushes   *pushService
 	pusher   *push.Sender
 	presence *presence
+	// scanner is the virus scanner the worker hands files to: the clamd of the test run, unless a test
+	// puts another in place before it starts the worker.
+	scanner chat.Scanner
 }
 
 // pushService is a push service of a test: it notes which addresses were woken and answers what the test
@@ -221,6 +225,7 @@ func newApp(t *testing.T) *app {
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
 		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
+		scanner: clamav.New(testenv.ClamdAddress(t)),
 	}
 }
 
@@ -237,7 +242,7 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
 		IdentityProvider: a.idp, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store,
-		Presence: a.presence, Push: a.pusher,
+		Presence: a.presence, Push: a.pusher, Scanner: a.scanner,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

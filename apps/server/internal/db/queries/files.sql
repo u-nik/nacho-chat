@@ -47,6 +47,17 @@ where space_id = @space_id
   and deleted_at is null
 returning *;
 
+-- name: BlockFile :one
+-- Der Virenscan hat Schadsoftware gefunden: Die Datei ist für niemanden mehr abrufbar. Ihr Objekt geht wie jedes
+-- andere erst 30 Tage, nachdem die Datei gelöscht ist.
+update files
+set status = 'blocked'
+where space_id = @space_id
+  and id = @id
+  and status = 'scanning'
+  and deleted_at is null
+returning *;
+
 -- name: SetFileImage :one
 -- Was der Vorschaubild-Job am Bild gelesen und daraus gemacht hat; einmal je Datei. Auch an einer Datei, die
 -- während des Jobs gelöscht wurde: Ihr Vorschaubild liegt dann schon im Objektspeicher, und das Aufräumen

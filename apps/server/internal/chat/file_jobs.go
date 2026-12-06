@@ -14,7 +14,10 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -24,6 +27,8 @@ const (
 	// QueueImages is the queue of the jobs that decode images. Each of them holds a whole image in memory,
 	// so a pod works only a few at a time (worker.NewClient).
 	QueueImages = "images"
+	// QueueScans is the queue of the virus scans: Each waits for clamd while it reads a whole file.
+	QueueScans = "scans"
 
 	// A preview is made of images up to this size that decode into at most this many bytes; a larger one
 	// stays a file to download. What a pixel takes depends on its depth: four bytes for 8 bits in four
@@ -34,6 +39,8 @@ const (
 	previewWidth      = 720
 	previewHeight     = 540
 	fileScanTimeout   = 5 * time.Minute
+	// fileScanAttempts with the growing pause between them (river: attempt^4 seconds) is about four hours.
+	fileScanAttempts  = 10
 	thumbnailTimeout  = 2 * time.Minute
 	fileCleanupLimit  = 10 * time.Minute
 	spacePurgeTimeout = 30 * time.Minute
@@ -83,9 +90,8 @@ func (s *Service) fileChanged(ctx context.Context, spaceID, fileID uuid.UUID) er
 	return err
 }
 
-// FileScanArgs checks an uploaded file and releases or blocks it. api inserts the job in the transaction
-// that confirms the upload. Until the scanner is connected (M5) the job releases every file: status, lock
-// and job are in place, so that nothing about data or clients changes then (docs/spezifikation.md 5.10).
+// FileScanArgs checks an uploaded file with the virus scanner and releases or blocks it. api inserts the
+// job in the transaction that confirms the upload (docs/spezifikation.md 5.10).
 type FileScanArgs struct {
 	SpaceID uuid.UUID `json:"spaceId"`
 	FileID  uuid.UUID `json:"fileId"`
@@ -93,13 +99,27 @@ type FileScanArgs struct {
 
 func (FileScanArgs) Kind() string { return "file_scan" }
 
+// InsertOpts puts every scan into a queue of its own: what waits for clamd does not hold up the rest. While
+// clamd cannot be reached, the job tries again at growing intervals, for about four hours in all; then the
+// queue gives it up, which raises an alarm, and the file stays locked.
+func (FileScanArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueScans, MaxAttempts: fileScanAttempts}
+}
+
+// Scanner checks a file for known malware (clamav.Client).
+type Scanner interface {
+	Scan(ctx context.Context, r io.Reader) (clamav.Result, error)
+}
+
 type FileScanWorker struct {
 	river.WorkerDefaults[FileScanArgs]
 	service *Service
+	// scanner is nil where the environment has none: Every file is then released as not checked.
+	scanner Scanner
 }
 
-func NewFileScanWorker(service *Service) *FileScanWorker {
-	return &FileScanWorker{service: service}
+func NewFileScanWorker(service *Service, scanner Scanner) *FileScanWorker {
+	return &FileScanWorker{service: service, scanner: scanner}
 }
 
 func (w *FileScanWorker) Timeout(*river.Job[FileScanArgs]) time.Duration {
@@ -108,8 +128,58 @@ func (w *FileScanWorker) Timeout(*river.Job[FileScanArgs]) time.Duration {
 
 func (w *FileScanWorker) Work(ctx context.Context, job *river.Job[FileScanArgs]) error {
 	args := job.Args
+	var file dbgen.File
 	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		file, err := scope.Queries.ReleaseFile(ctx, dbgen.ReleaseFileParams{SpaceID: args.SpaceID, ID: args.FileID})
+		var err error
+		file, err = scope.Queries.GetFile(ctx, dbgen.GetFileParams{SpaceID: args.SpaceID, ID: args.FileID})
+		return err
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) || isNoRows(err) {
+		// The file was taken back, or its space is gone: The cleanup removes the object with it.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load file: %w", err)
+	}
+	if file.Status != fileScanning {
+		// Judged by an earlier run.
+		return nil
+	}
+	result := clamav.Result{Verdict: clamav.Unscannable}
+	if w.scanner != nil {
+		if result, err = w.scan(ctx, file.ObjectKey); err != nil {
+			return err
+		}
+	}
+	if result.Verdict == clamav.Infected {
+		return w.block(ctx, file, result.Name)
+	}
+	if result.Verdict == clamav.Unscannable {
+		slog.InfoContext(ctx, "file released unchecked", "spaceId", args.SpaceID, "fileId", args.FileID, "reason", result.Name)
+	}
+	return w.release(ctx, file, result.Verdict == clamav.Unscannable)
+}
+
+// scan reads the object from the object store and hands it to the scanner as it comes.
+func (w *FileScanWorker) scan(ctx context.Context, key string) (clamav.Result, error) {
+	object, err := w.service.store.Open(ctx, key)
+	if err != nil {
+		// Also a confirmed upload whose object is missing: It stays locked, and the alarm says so.
+		return clamav.Result{}, fmt.Errorf("open object: %w", err)
+	}
+	defer func() { _ = object.Close() }()
+	result, err := w.scanner.Scan(ctx, object)
+	if err != nil {
+		return clamav.Result{}, fmt.Errorf("scan file: %w", err)
+	}
+	return result, nil
+}
+
+// release makes the file available. Only now is an image read for its preview: decoders are an attack
+// surface, too, and one the scanner could not look into gets none.
+func (w *FileScanWorker) release(ctx context.Context, file dbgen.File, unscanned bool) error {
+	err := w.service.tenants.InSpaceAsSystem(ctx, file.SpaceID, func(scope *tenant.Scope) error {
+		released, err := scope.Queries.ReleaseFile(ctx, dbgen.ReleaseFileParams{SpaceID: file.SpaceID, ID: file.ID, Unscanned: unscanned})
 		if isNoRows(err) {
 			// Released by an earlier run, or deleted in the meantime.
 			return nil
@@ -117,10 +187,9 @@ func (w *FileScanWorker) Work(ctx context.Context, job *river.Job[FileScanArgs])
 		if err != nil {
 			return fmt.Errorf("release file: %w", err)
 		}
-		// Only now is the image read: decoders are an attack surface, too.
-		if imaging.Inline(file.MediaType) && file.Size <= maxPreviewSource {
-			_, err := w.service.jobs.InsertTx(ctx, scope.Tx, FileThumbnailArgs(args), &river.InsertOpts{Queue: QueueImages})
-			if err != nil {
+		if !unscanned && imaging.Inline(released.MediaType) && released.Size <= maxPreviewSource {
+			args := FileThumbnailArgs{SpaceID: file.SpaceID, FileID: file.ID}
+			if _, err := w.service.jobs.InsertTx(ctx, scope.Tx, args, &river.InsertOpts{Queue: QueueImages}); err != nil {
 				return fmt.Errorf("queue preview: %w", err)
 			}
 		}
@@ -132,7 +201,44 @@ func (w *FileScanWorker) Work(ctx context.Context, job *river.Job[FileScanArgs])
 	if err != nil {
 		return err
 	}
-	return w.service.fileChanged(ctx, args.SpaceID, args.FileID)
+	return w.service.fileChanged(ctx, file.SpaceID, file.ID)
+}
+
+// block locks the file for good, notes it in the audit log and tells the person who uploaded it. found is
+// what clamd found, the name of a signature. The object stays, out of everyone's reach, and goes like any
+// other 30 days after the file is deleted (docs/spezifikation.md 5.10, 7.4): a restored database finds it,
+// and a false alarm can be undone.
+func (w *FileScanWorker) block(ctx context.Context, file dbgen.File, found string) error {
+	err := w.service.tenants.InSpaceAsSystem(ctx, file.SpaceID, func(scope *tenant.Scope) error {
+		blocked, err := scope.Queries.BlockFile(ctx, dbgen.BlockFileParams{SpaceID: file.SpaceID, ID: file.ID})
+		if isNoRows(err) {
+			// Deleted in the meantime: Nobody sees it any more, and its object goes all the same.
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("block file: %w", err)
+		}
+		event := audit.Event{
+			Action: audit.FileBlocked, TargetType: audit.TargetFile, Target: blocked.ID,
+			Data: map[string]any{"signature": found},
+		}
+		if err := audit.Record(ctx, scope.Queries, file.SpaceID, event); err != nil {
+			return err
+		}
+		scope.Emit(events.ToMember(file.SpaceID, blocked.UploaderID), openapi.FileBlockedEvent{
+			Type: openapi.FileBlocked, SpaceId: file.SpaceID, ConversationId: blocked.ConversationID,
+			FileId: blocked.ID, Name: blocked.Name,
+		})
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "file blocked", "spaceId", file.SpaceID, "fileId", file.ID, "signature", found)
+	return w.service.fileChanged(ctx, file.SpaceID, file.ID)
 }
 
 // FileThumbnailArgs makes the preview of a released image. The scan inserts the job when it releases one.

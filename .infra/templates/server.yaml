@@ -165,6 +165,11 @@ spec:
             {{- end }}
             {{- end }}
             {{- if eq $role "worker" }}
+            {{- with include "nacho.clamdAddress" $ }}
+            # Der Virenscan für hochgeladene Dateien (templates/clamav.yaml).
+            - name: NACHO_CLAMD_ADDRESS
+              value: {{ . | quote }}
+            {{- end }}
             # Derselbe SMTP-Server, über den auch Keycloak sendet (templates/keycloak-realm.yaml).
             - name: NACHO_SMTP_HOST
               value: {{ required "smtp.host fehlt" $.Values.smtp.host | quote }}

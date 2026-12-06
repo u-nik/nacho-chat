@@ -24,6 +24,8 @@ var doors = map[string][]string{
 	// Jobs, which act for the system.
 	"InSpaceAsSystem": {
 		"internal/chat/file_jobs.go: FileScanWorker.Work",
+		"internal/chat/file_jobs.go: FileScanWorker.block",
+		"internal/chat/file_jobs.go: FileScanWorker.release",
 		"internal/chat/file_jobs.go: FileThumbnailWorker.Work",
 		"internal/chat/file_jobs.go: fileChanged",
 		"internal/chat/file_jobs.go: removeDeletedFiles",

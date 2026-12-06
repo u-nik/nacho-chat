@@ -67,9 +67,10 @@ func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
 	putJobs(t, database, "default", "completed", 4)
 	putJobs(t, database, "images", "available", 1)
 	putJobs(t, database, "digests", "scheduled", 2)
+	putJobs(t, database, "scans", "available", 2)
 	putJobs(t, database, "elsewhere", "available", 5)
 
-	want := map[string]float64{"default": 3, "digests": 0, "images": 1, "push": 0}
+	want := map[string]float64{"default": 3, "digests": 0, "images": 1, "push": 0, "scans": 2}
 	if got := waiting(t, worker.NewBacklog(database.Pool)); !maps.Equal(got, want) {
 		t.Fatalf("waiting = %v, want %v", got, want)
 	}
@@ -81,7 +82,7 @@ func TestBacklogStopsCountingAtTheLimit(t *testing.T) {
 	putJobs(t, database, "default", "available", worker.BacklogLimit+7)
 	putJobs(t, database, "push", "available", 2)
 
-	want := map[string]float64{"default": worker.BacklogLimit, "digests": 0, "images": 0, "push": 2}
+	want := map[string]float64{"default": worker.BacklogLimit, "digests": 0, "images": 0, "push": 2, "scans": 0}
 	if got := waiting(t, worker.NewBacklog(database.Pool)); !maps.Equal(got, want) {
 		t.Fatalf("waiting = %v, want %v", got, want)
 	}

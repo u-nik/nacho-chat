@@ -31,6 +31,11 @@ image:
   mailpit:
     repository: docker.io/axllent/mailpit
     tag: v1.34.1
+  # Mit den Signaturen vom Tag des Build; freshclam holt neuere. Das Image auf Debian, weil es das auf Alpine
+  # nur für amd64 gibt; der Tag mit `_base` hat keine Signaturen und genügt für clamav.signatures=test.
+  clamav:
+    repository: docker.io/clamav/clamav-debian
+    tag: 1.5.5
 
 imagePullSecrets: []
 
@@ -89,6 +94,12 @@ autoscaling:
     # die Pods, wüchse der Wert mit jedem neuen Pod. Ein brauchbarer Anfang ist, was ein Pod in wenigen
     # Sekunden abarbeitet.
     targetWaitingJobs: 0
+  # Der Virenscan (clamav): Jede Instanz hält alle Signaturen im Arbeitsspeicher.
+  clamd:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilization: 70
 
 ingress:
   className: traefik
@@ -240,6 +251,30 @@ nats:
 externalNats:
   url: ""
   replicas: 1
+
+# Virenscan (docs/spezifikation.md 5.10): clamd hinter einem Service, den nur worker erreicht. worker
+# reicht ihm jede hochgeladene Datei als Datenstrom; was er findet, ist für niemanden abrufbar.
+clamav:
+  enabled: true
+  replicas: 2
+  # official: die Signaturen von ClamAV. freshclam im selben Pod holt mehrmals täglich neue von
+  # database.clamav.net; der Pod braucht dafür eine Verbindung nach außen. Sind die Signaturen älter als zwei
+  # Tage, meldet sich die Instanz nicht mehr bereit.
+  # test: nur die Signatur der Testdatei EICAR, ohne Verbindung nach außen und mit wenig Arbeitsspeicher.
+  # Lokal und in der CI, nie in Produktion.
+  signatures: official
+  # clamd lädt neue Signaturen neben den alten, bevor er sie tauscht: kurz doppelt so viel Speicher.
+  resources:
+    requests: { cpu: 200m, memory: 2Gi }
+    limits: { memory: 4Gi }
+  # freshclam lädt neue Signaturen zur Probe einmal ganz, bevor es sie hinlegt.
+  freshclamResources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 2Gi }
+  # Nur bei clamav.enabled=false: ein clamd außerhalb des Charts, etwa clamd.example:3310, mit denselben
+  # Einstellungen (files/clamd.conf). Leer gibt worker jede Datei frei und zeigt sie als „nicht geprüft“.
+  external:
+    address: ""
 
 # Lokales Postfach für E-Mails; nie in Produktion.
 mailpit:

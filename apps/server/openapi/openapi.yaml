@@ -3540,6 +3540,30 @@ components:
           format: uuid
         kind:
           $ref: "#/components/schemas/NotificationKind"
+    FileBlockedEvent:
+      type: object
+      description: |
+        Der Virenscan hat in einer Datei, die das Mitglied hochgeladen hat, Schadsoftware gefunden. Geht
+        nur an dieses Mitglied, auf allen Geräten. Die Datei ist für niemanden abrufbar; hängt sie an einer
+        Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. `conversationId` fehlt,
+        wenn die Konversation inzwischen gelöscht ist.
+      required: [type, spaceId, fileId, name]
+      properties:
+        type:
+          type: string
+          enum: [file.blocked]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        fileId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Der Name der Datei, wie ihn das Mitglied hochgeladen hat.
     ReadStateEvent:
       type: object
       description: |

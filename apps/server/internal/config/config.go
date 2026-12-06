@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/mail"
 	"net/url"
 	"os"
@@ -103,7 +104,7 @@ type Mail struct {
 // Worker ends sessions at Keycloak, so it needs the client and the keys that open stored refresh tokens.
 // It also sends the e-mails of the application; their links start at the public address. It reads
 // uploaded files from the object store and tells browsers over NATS what became of them. It sends Web
-// Push, signed with the same key api hands to browsers.
+// Push, signed with the same key api hands to browsers. It checks every uploaded file with clamd.
 type Worker struct {
 	Common
 	PublicURL   *url.URL
@@ -113,6 +114,9 @@ type Worker struct {
 	Mail        Mail
 	ObjectStore ObjectStore
 	Push        Push
+	// ClamdAddress is host:port of clamd. Empty: there is no scanner, and worker releases every file as not
+	// checked.
+	ClamdAddress string
 }
 
 type Migrate struct {
@@ -411,16 +415,31 @@ func LoadRealtime() (Realtime, error) {
 func LoadWorker() (Worker, error) {
 	r := newReader()
 	cfg := Worker{
-		Common:      r.common(),
-		PublicURL:   r.publicURL(),
-		NATSURL:     r.required("NACHO_NATS_URL"),
-		OIDC:        r.identityProvider(),
-		SecretKeys:  r.secretKeys(),
-		Mail:        r.mail(),
-		ObjectStore: r.objectStore(),
-		Push:        r.push(),
+		Common:       r.common(),
+		PublicURL:    r.publicURL(),
+		NATSURL:      r.required("NACHO_NATS_URL"),
+		OIDC:         r.identityProvider(),
+		SecretKeys:   r.secretKeys(),
+		Mail:         r.mail(),
+		ObjectStore:  r.objectStore(),
+		Push:         r.push(),
+		ClamdAddress: r.address("NACHO_CLAMD_ADDRESS"),
 	}
 	return cfg, r.err()
+}
+
+// address reads an optional host:port.
+func (r *reader) address(name string) string {
+	value := r.optional(name, "")
+	if value == "" {
+		return ""
+	}
+	host, port, err := net.SplitHostPort(value)
+	if number, portErr := strconv.ParseUint(port, 10, 16); err != nil || host == "" || portErr != nil || number == 0 {
+		r.fail(name, "expected host:port")
+		return ""
+	}
+	return value
 }
 
 func LoadMigrate() (Migrate, error) {

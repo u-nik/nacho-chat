@@ -98,6 +98,50 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) ([]Fil
 	return items, nil
 }
 
+const blockFile = `-- name: BlockFile :one
+update files
+set status = 'blocked'
+where space_id = $1
+  and id = $2
+  and status = 'scanning'
+  and deleted_at is null
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at
+`
+
+type BlockFileParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// Der Virenscan hat Schadsoftware gefunden: Die Datei ist für niemanden mehr abrufbar. Ihr Objekt geht wie jedes
+// andere erst 30 Tage, nachdem die Datei gelöscht ist.
+func (q *Queries) BlockFile(ctx context.Context, arg BlockFileParams) (File, error) {
+	row := q.db.QueryRow(ctx, blockFile, arg.SpaceID, arg.ID)
+	var i File
+	err := row.Scan(
+		&i.SpaceID,
+		&i.ID,
+		&i.ConversationID,
+		&i.UploaderID,
+		&i.Name,
+		&i.Size,
+		&i.MediaType,
+		&i.ObjectKey,
+		&i.Status,
+		&i.Unscanned,
+		&i.Width,
+		&i.Height,
+		&i.ThumbnailKey,
+		&i.ThumbnailWidth,
+		&i.ThumbnailHeight,
+		&i.MessageID,
+		&i.Position,
+		&i.DeletedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const countAttachments = `-- name: CountAttachments :one
 select count(*)
 from files
