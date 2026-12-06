@@ -3,10 +3,11 @@
 Die Style Reference für alles unter `apps/web/`. Die Werte selbst stehen in `src/globals.css`; diese Datei erklärt,
 wofür sie da sind. `npm run lint` prüft die mechanisch prüfbaren Regeln mit `scripts/check-design.mjs`.
 
-Der Stand ist der von Meilenstein M3: das Grundgerüst aus Space-Leiste, Seitenleiste und Inhalt, dazu Formulare,
+Der Stand ist der von Meilenstein M4: das Grundgerüst aus Space-Leiste, Seitenleiste und Inhalt, dazu Formulare,
 Listen, Dialoge, Menüs und Toasts für Spaces, Mitglieder, Einladungen und das Profil sowie die Ansichten des Chats mit
 Verlauf, Eingabefeld, Channels und Direktnachrichten, der Thread-Spalte, Reactions, Erwähnungen, Auswahllisten,
-Schnellwechsler und Kürzel-Dialog. Neue Tokens und Rollen kommen zuerst hierher und in `globals.css`, dann in die
+Schnellwechsler und Kürzel-Dialog; seit M4 Dateien am Eingabefeld und in Nachrichten, die Suche, Benachrichtigungen
+und Bilder als Avatar und Icon. Neue Tokens und Rollen kommen zuerst hierher und in `globals.css`, dann in die
 Komponenten.
 
 ## Farben

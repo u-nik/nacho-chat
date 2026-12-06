@@ -7,18 +7,19 @@ beibehalten; neue Bibliotheken nur einführen, wenn die vorhandenen und die Plat
 Vorbild ist `apps/frontend/AGENTS.md` aus `storelogix-v2-poc`. Was hier anders ist und warum, steht in
 `../../docs/spezifikation.md`, Abschnitt 5.12.
 
-Stand: Die Meilensteine M0 bis M3 sind umgesetzt: Anmeldung, API-Client, Echtzeit-Verbindung und Design-System,
+Stand: Die Meilensteine M0 bis M4 sind umgesetzt: Anmeldung, API-Client, Echtzeit-Verbindung und Design-System,
 das Grundgerüst mit Space-Leiste und Seitenleiste, Spaces, Mitglieder, Einladungen, Einstellungen und Profil, dazu der
 Chat: der eine Aufruf beim Start, Channels (anlegen, durchstöbern, verwalten, verlassen, löschen), Direktnachrichten,
 der virtualisierte Verlauf, das Eingabefeld mit Entwurf, Senden, Bearbeiten und Löschen, Lesestände und Zähler sowie
 die Events dazu; seit M3 Threads in einer eigenen Spalte, Reactions mit Emoji-Auswahl, Mentions und Slash-Commands
 mit Auswahllisten im Eingabefeld, Tipp-Anzeige, Presence, Tastenkürzel mit Kürzel-Dialog, der Schnellwechsler,
-verstellbare Spalten und Syntaxhervorhebung. Es gibt `sonner` mit `meta.errorToast`, `alert(...)` aus
-`src/lib/alertdialog.ts` und die Bausteine Dialog, AlertDialog, DropdownMenu, Popover, Command, Resizable, Switch,
-Checkbox, Textarea und NativeSelect. Dieses Dokument beschreibt das Ziel. Was es nennt, aber bis M3 niemand braucht,
-fehlt im Code und kommt mit dem Meilenstein, der es braucht (`../../docs/spezifikation.md`, Abschnitt 9): Dateien,
-Suche, Benachrichtigungsstufen und Web Push (M4), außerdem `src/components/motion/` und Sheet. Wer eines davon als
-Erster braucht, führt es ein und verlässt sich nicht darauf, dass es schon wirkt.
+verstellbare Spalten und Syntaxhervorhebung; seit M4 Dateien mit Upload, Prüfstatus und Vorschaubild, die Suche,
+Benachrichtigungen im Browser und über Web Push mit dem Service Worker `public/sw.js`, die Stufe je Konversation und
+Bilder als Avatar und Icon. Es gibt `sonner` mit `meta.errorToast`, `alert(...)` aus `src/lib/alertdialog.ts` und die
+Bausteine Dialog, AlertDialog, DropdownMenu, Popover, Command, Resizable, Switch, Checkbox, Textarea und
+NativeSelect. Dieses Dokument beschreibt das Ziel. Was es nennt, aber bis M4 niemand braucht, fehlt im Code:
+`src/components/motion/` und Sheet. Wer eines davon als Erster braucht, führt es ein und verlässt sich nicht darauf,
+dass es schon wirkt.
 
 ## Komponenten
 

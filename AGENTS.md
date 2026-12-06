@@ -3,9 +3,10 @@
 Leitfaden für KI-Agenten, die in diesem Repository arbeiten. Vorbild sind die Regeln aus `storelogix-v2-poc`.
 
 Stand: Die Meilensteine M0 (Fundament), M1 (Accounts, Spaces, Einladungen, Mandantentrennung), M2 (Channels,
-Direktnachrichten, Nachrichten in Echtzeit, Lesestand) und M3 (Threads, Reactions, Mentions, Slash-Commands,
-Tipp-Anzeige, Presence) sind umgesetzt. Die Regeln zu Mandantendaten, Events und Nachrichten gelten damit; die zu
-Dateien greifen mit dem Meilenstein, der sie einführt (`docs/spezifikation.md`, Abschnitt 9).
+Direktnachrichten, Nachrichten in Echtzeit, Lesestand), M3 (Threads, Reactions, Mentions, Slash-Commands,
+Tipp-Anzeige, Presence) und M4 (Dateien, Suche, Benachrichtigungen, Avatar und Icon als Bild) sind umgesetzt. Alle
+Regeln hier gelten damit; was erst M5 bringt (Virenscan, Rate Limits, Sicherung, NetworkPolicies), steht in
+`docs/spezifikation.md`, Abschnitt 9.
 
 ## Ziel und Architektur
 
