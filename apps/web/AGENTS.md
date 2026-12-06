@@ -243,7 +243,8 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   `src/lib/storage.ts`) hält nur, was am Gerät hängt: Entwürfe (`draft:<conversationId>`), den zuletzt geöffneten
   Space (`last-space`) und die zuletzt geöffnete Konversation (`last-conversation:<spaceId>`), die Kennung zum
   Kurznamen eines Space (`space-id:<slug>`: Damit weiß der Start vor der ersten Antwort, welchen Space die Adresse
-  zeigt), Spaltenbreiten (`panels:<Gruppe>`), eigene Tastenkürzel (`hotkeys`), den Cache für das Theme. Der Entwurf
+  zeigt), Spaltenbreiten (`panels:<Gruppe>`), eigene Tastenkürzel (`hotkeys`), ob die Leiste zu den Benachrichtigungen
+  weggeklickt ist (`notification-prompt`), den Cache für das Theme. Der Entwurf
   einer Antwort liegt unter `draft:<conversationId>:<Ausgangsnachricht>`. Diese Schlüssel sind je Account getrennt
   (`nacho-<accountId>-…`). Daneben steht einmal je Gerät `nacho-account`, der zuletzt angemeldete Account, über den
   der Start die übrigen findet. Abmelden löscht alles zum Account und diesen Verweis (`clearAccountStorage`); jeder
