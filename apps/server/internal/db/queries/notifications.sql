@@ -129,13 +129,15 @@ order by created_at desc, message_id desc
 limit @max_rows;
 
 -- name: GetNotificationRecipient :one
--- An wen die E-Mail über Ungelesenes ginge, und ob der Account sie will.
-select a.id, a.email, a.locale, a.notify_email
+-- An wen die E-Mail über Ungelesenes ginge, und ob der Account sie will. Ein Account, der gelöscht wird,
+-- bekommt keine mehr.
+select a.id, a.email, a.locale, a.notify_email, a.keycloak_id
 from memberships m
 join accounts a on a.id = m.account_id
 where m.space_id = @space_id
   and m.id = @member_id
-  and m.status = 'active';
+  and m.status = 'active'
+  and a.deleted_at is null;
 
 -- name: ClaimNotificationMails :exec
 -- Merkt für einen Job vor, was dem Mitglied noch per E-Mail zu sagen ist: Genau das liest

@@ -65,7 +65,8 @@ func NewInserter(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 // Dependencies is what the jobs of the worker role work with.
 type Dependencies struct {
 	IdentityProvider auth.IdentityProvider
-	// Directory is the admin API of Keycloak: accounts are deleted there.
+	// Directory is the admin API of Keycloak: accounts are deleted there, and e-mails go to the address it
+	// holds.
 	Directory auth.Directory
 	Box       *secret.Box
 	Public    *urls.Public
@@ -129,6 +130,8 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	}
 	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService)
+	// E-mail to an account goes to the address Keycloak holds now (docs/spezifikation.md 5.3).
+	mailbox := auth.NewMailbox(deps.Directory, dbgen.New(pool))
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
 		return nil, err
@@ -139,7 +142,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail, mailbox)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants, jobs)); err != nil {
@@ -175,7 +178,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail)); err != nil {
+	if err := river.AddWorkerSafely(workers, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail, mailbox)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewNotificationCleanupWorker(chatService)); err != nil {

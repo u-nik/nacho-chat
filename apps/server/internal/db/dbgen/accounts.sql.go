@@ -107,6 +107,33 @@ func (q *Queries) GetLocaleByEmail(ctx context.Context, email string) (string, e
 	return locale, err
 }
 
+const getMailRecipient = `-- name: GetMailRecipient :one
+select id, email, locale, keycloak_id
+from accounts
+where id = $1
+  and deleted_at is null
+`
+
+type GetMailRecipientRow struct {
+	ID         uuid.UUID
+	Email      string
+	Locale     string
+	KeycloakID string
+}
+
+// An wen eine E-Mail an den Account ginge. Ein Account, der gelöscht wird, bekommt keine mehr.
+func (q *Queries) GetMailRecipient(ctx context.Context, id uuid.UUID) (GetMailRecipientRow, error) {
+	row := q.db.QueryRow(ctx, getMailRecipient, id)
+	var i GetMailRecipientRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Locale,
+		&i.KeycloakID,
+	)
+	return i, err
+}
+
 const lockAccount = `-- name: LockAccount :one
 select id, email, name, locale
 from accounts

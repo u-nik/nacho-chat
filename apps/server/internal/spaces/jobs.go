@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
@@ -182,10 +183,11 @@ type OwnerNoticeWorker struct {
 	tenants *tenant.Tenants
 	public  *urls.Public
 	sender  mail.Sender
+	mailbox *auth.Mailbox
 }
 
-func NewOwnerNoticeWorker(tenants *tenant.Tenants, public *urls.Public, sender mail.Sender) *OwnerNoticeWorker {
-	return &OwnerNoticeWorker{tenants: tenants, public: public, sender: sender}
+func NewOwnerNoticeWorker(tenants *tenant.Tenants, public *urls.Public, sender mail.Sender, mailbox *auth.Mailbox) *OwnerNoticeWorker {
+	return &OwnerNoticeWorker{tenants: tenants, public: public, sender: sender, mailbox: mailbox}
 }
 
 // nameOf returns the name a member goes by; empty for nobody and for a member whose account is gone.
@@ -206,8 +208,10 @@ func nameOf(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (strin
 func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNoticeArgs]) error {
 	args := job.Args
 	var message *mail.Message
+	var recipient dbgen.GetMailRecipientRow
 	err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		recipient, err := scope.Queries.GetAccount(ctx, args.Recipient)
+		var err error
+		recipient, err = scope.Queries.GetMailRecipient(ctx, args.Recipient)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -252,5 +256,14 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 	if message == nil {
 		return nil
 	}
+	// Outside of the transaction: Keycloak may be slow to answer.
+	address, ok, err := w.mailbox.Address(ctx, recipient.ID, recipient.KeycloakID, recipient.Email)
+	if err != nil {
+		return fmt.Errorf("address of the recipient: %w", err)
+	}
+	if !ok {
+		return nil
+	}
+	message.To = address
 	return deliver(ctx, w.sender, *message)
 }
