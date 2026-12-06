@@ -36,6 +36,12 @@ postgres:
     # Leer: die Vorgabe des Clusters. Sie muss Volumes replizieren (7.3).
     storageClass: ""
 
+# Der Speicher der Dateien als Verbund aus vier Pods auf vier Knoten: Er übersteht den Ausfall eines Knotens ohne
+# Unterbrechung (docs/spezifikation.md 10, Frage 2). Die Zahl gilt ab der ersten Installation. Nutzbar ist die Hälfte
+# des Platzes aller Volumes.
+objectStore:
+  replicas: 4
+
 smtp:
   host: smtp.mail.example
   port: 587

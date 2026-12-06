@@ -201,9 +201,14 @@ spec:
       {{- include "nacho.selectorLabels" (dict "component" "object-store") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    # api und worker im Cluster, Browser über den Ingress (hosts.files), der Abgleich in die Sicherung.
+    # api und worker im Cluster, Browser über den Ingress (hosts.files), der Abgleich in die Sicherung; in einem
+    # Verbund die anderen Pods des Speichers.
     - from:
-        {{- range $component := list "api" "worker" "backup-files" }}
+        {{- $clients := list "api" "worker" "backup-files" }}
+        {{- if gt (int .Values.objectStore.replicas) 1 }}
+        {{- $clients = append $clients "object-store" }}
+        {{- end }}
+        {{- range $component := $clients }}
         - podSelector:
             matchLabels:
               {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}

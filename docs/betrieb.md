@@ -13,8 +13,8 @@ Der Chart legt nur die Anwendung und ihre Datenspeicher an (Spezifikation 7.1). 
 
 | Baustein | Wofür | Lokal mit |
 |---|---|---|
-| Mindestens drei Knoten | Zwei Instanzen von PostgreSQL und der Speicher der Sicherung liegen auf verschiedenen Knoten (`backup.store.separateNodes: required`) | einem Knoten, `preferred` |
-| StorageClass mit replizierten Volumes | Datenbank, Dateien, Sicherung (7.3) | local-path |
+| Mindestens drei Knoten, vier mit einem Verbund für die Dateien | Zwei Instanzen von PostgreSQL und der Speicher der Sicherung liegen auf verschiedenen Knoten (`backup.store.separateNodes: required`), ebenso die Pods eines Verbunds (`objectStore.replicas: 4`, `objectStore.separateNodes: required`) | einem Knoten, `preferred` |
+| StorageClass mit replizierten Volumes | Datenbank, Dateien, Sicherung (7.3). Ein Verbund für die Dateien trägt seine Redundanz selbst und kommt mit Volumes aus, die nur auf ihrem Knoten liegen (`objectStore.storage.storageClass`) | local-path |
 | Netzwerk-Plugin, das NetworkPolicies durchsetzt | `networkPolicies` (7.1); ohne bleiben sie wirkungslos | kindnet |
 | Traefik als Ingress-Controller | Middleware für die Grenze je IP-Adresse; `readTimeout` des Entrypoints von mindestens 15 Minuten für Uploads (5.10) | Chart 43.0.1 |
 | cert-manager | Zertifikate der drei Hostnamen; das Plugin Barman Cloud braucht ihn ebenso | v1.21.3 |
@@ -191,6 +191,14 @@ Namen eine Warnung ins Log: `collation "name_order" has version mismatch`. Kein 
 (Spezifikation 5.6); es genügt, als Owner der Datenbank die Version nachzutragen:
 `ALTER COLLATION name_order REFRESH VERSION;`. Bis dahin ordnen die Listen nach den Regeln der neuen Version.
 
+`objectStore.replicas` gilt ab der ersten Installation (Spezifikation 7.1). Der Umstieg von einem Pod auf einen
+Verbund ist ein Umzug der Dateien, am besten in einem Wartungsfenster ohne Uploads: den Abgleich in die Sicherung
+laufen lassen (`kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual`), StatefulSet und Volume
+von `nacho-object-store` löschen, mit `replicas: 4` ausrollen, `api` neu starten, damit sie den Bucket anlegt, und die
+Dateien zurückkopieren wie unter „Der Speicher der Dateien ist verloren“. Beim Start warnt jeder Pod eines Verbunds
+mit `Detected multi-drive local set host failure risk`; RustFS meldet das für jeden Verbund, es sagt nichts über
+dessen Aufbau.
+
 Offen ist noch, dass im Rollout jeder Pod von `api` nur die Dateien des Web-Clients seines eigenen Builds ausliefert
 (Spezifikation 9, „Dateien des Clients über ein Release hinweg“). Das muss vor dem zweiten Release gelöst sein.
 
@@ -228,6 +236,7 @@ Tempo.
 | Alarm | Zuerst |
 |---|---|
 | NachoDeploymentUnavailable | `kubectl describe deployment/<name>` und die Ereignisse der Pods. Bei `nacho-clamd` die Logs von `freshclam`: Ohne Signaturen, die höchstens zwei Tage alt sind, meldet sich `clamd` nicht bereit |
+| NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (oder `backup-store`) und die Ereignisse der Pods. Einen Pod auf einem ausgefallenen Knoten ersetzt Kubernetes erst, wenn der Knoten den Taint `node.kubernetes.io/out-of-service` trägt oder entfernt ist. Was ein Pod eines Verbunds verpasst hat, holt er nach seiner Rückkehr selbst nach |
 | NachoMetricsMissing | Läuft der Pod? Lässt die NetworkPolicy Prometheus herein (`networkPolicies.monitoring`)? |
 | NachoServerErrors | Logs von `api` mit dem Level `ERROR`; die `requestId` aus einer Fehlermeldung im Client führt zur Anfrage |
 | NachoSlowResponses | Die Spuren der langsamen Route in Tempo zeigen, welche Abfrage dauert; dazu Last und Verbindungen von PostgreSQL |
