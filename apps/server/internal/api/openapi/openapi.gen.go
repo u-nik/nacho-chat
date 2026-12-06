@@ -1073,7 +1073,8 @@ type ExportedConversationMembership struct {
 // ExportedFile Die Angaben zu einer Datei an einer Nachricht; der Inhalt steht nicht in der Datei des Exports.
 type ExportedFile struct {
 	// ContentPath Wo eine freigegebene Datei abzurufen ist (`getFileContent`), relativ zur Anwendung; abrufen
-	// darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist.
+	// darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist, und
+	// in einem gelöschten Space: Dort ruft niemand etwas ab, bis er wiederhergestellt ist.
 	ContentPath *string            `json:"contentPath"`
 	CreatedAt   time.Time          `json:"createdAt"`
 	Id          openapi_types.UUID `json:"id"`

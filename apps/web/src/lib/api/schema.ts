@@ -398,8 +398,8 @@ export interface paths {
          *     mit E-Mail-Adresse, die öffentlichen Channels und die privaten Channels und Direktnachrichten, denen
          *     der Owner angehört, je mit Mitgliedern, Nachrichten, Antworten, Reactions und den Angaben zu den
          *     Dateien, dazu das Audit-Protokoll. Gelöschte Nachrichten und Channels fehlen. Die Dateien selbst
-         *     lädt, wer sie braucht, über `contentPath`, solange es den Space gibt. Jeder Export steht im
-         *     Audit-Protokoll (`space.exported`).
+         *     lädt, wer sie braucht, über `contentPath`; im Export eines gelöschten Space fehlt er, bis der
+         *     Space wiederhergestellt ist. Jeder Export steht im Audit-Protokoll (`space.exported`).
          *
          *     Die Datei kommt nach und nach wie bei `getAccountExport`. Verliert der Owner währenddessen seine
          *     Rolle, bricht der Export ab.
@@ -1772,7 +1772,8 @@ export interface components {
             createdAt: string;
             /**
              * @description Wo eine freigegebene Datei abzurufen ist (`getFileContent`), relativ zur Anwendung; abrufen
-             *     darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist.
+             *     darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist, und
+             *     in einem gelöschten Space: Dort ruft niemand etwas ab, bis er wiederhergestellt ist.
              */
             contentPath: string | null;
         };

@@ -202,7 +202,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		var page []openapi.ExportedMessage
 		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
-			page, err = exportMessages(ctx, scope.Queries, space.ID, all, &author, after)
+			page, err = exportMessages(ctx, scope, all, &author, after)
 			return err
 		})
 		if err != nil {
@@ -256,9 +256,11 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	return w.Err()
 }
 
-// exportMessages reads a page of the messages and replies in conversations, with their reactions and
-// files; with author only those of this member.
-func exportMessages(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, conversations []uuid.UUID, author *uuid.UUID, after uuid.UUID) ([]openapi.ExportedMessage, error) {
+// exportMessages reads a page of the messages and replies in conversations of the scope's space, with
+// their reactions and files; with author only those of this member. A file has an address only while it
+// can be fetched there: released, and in a space that is not deleted (getFileContent).
+func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uuid.UUID, author *uuid.UUID, after uuid.UUID) ([]openapi.ExportedMessage, error) {
+	queries, spaceID := scope.Queries, scope.Space.ID
 	rows, err := queries.ListMessagesForExport(ctx, dbgen.ListMessagesForExportParams{
 		SpaceID: spaceID, ConversationIds: conversations, AuthorID: author, After: after, MaxRows: exportPage,
 	})
@@ -305,7 +307,7 @@ func exportMessages(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 			Id: row.ID, Name: row.Name, Size: row.Size, MediaType: row.MediaType, Status: openapi.FileStatus(row.Status),
 			UploaderId: row.UploaderID, CreatedAt: row.CreatedAt,
 		}
-		if chat.Downloadable(row.Status) {
+		if chat.Downloadable(row.Status) && scope.Space.DeletedAt == nil {
 			address := urls.FileContent(spaceID.String(), row.ID.String(), false)
 			file.ContentPath = &address
 		}
@@ -506,7 +508,7 @@ func (s *Service) exportSpaceMessages(ctx context.Context, accountID, spaceID uu
 			if last != nil {
 				after = last.Id
 			}
-			return exportMessages(ctx, scope.Queries, spaceID, ids, nil, after)
+			return exportMessages(ctx, scope, ids, nil, after)
 		},
 		func(message openapi.ExportedMessage) any { return message })
 }
