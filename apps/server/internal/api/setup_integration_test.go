@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +36,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
@@ -68,6 +70,22 @@ type app struct {
 	// scanner is the virus scanner the worker hands files to: the clamd of the test run, unless a test
 	// puts another in place before it starts the worker.
 	scanner chat.Scanner
+	// limits brakes frequent actions once a test puts rules in place; until then nothing is braked, as
+	// many tests send long histories in a moment.
+	limits *testLimits
+}
+
+// testLimits are the rate limits of the API in a test: none, or a set the test puts in place.
+type testLimits struct {
+	set atomic.Pointer[ratelimit.Set]
+}
+
+func (l *testLimits) Allow(class ratelimit.Class, key string) (bool, time.Duration) {
+	set := l.set.Load()
+	if set == nil {
+		return true, 0
+	}
+	return set.Allow(class, key)
 }
 
 // pushService is a push service of a test: it notes which addresses were woken and answers what the test
@@ -214,7 +232,8 @@ func newApp(t *testing.T) *app {
 	}
 	mux := http.NewServeMux()
 	signIn.Register(mux)
-	api.Register(mux, sessions, public, accounts.NewService(database.Pool, pusher), spaceService, chatService)
+	limits := &testLimits{}
+	api.Register(mux, sessions, public, limits, accounts.NewService(database.Pool, pusher), spaceService, chatService)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)
@@ -225,7 +244,7 @@ func newApp(t *testing.T) *app {
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
 		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
-		scanner: clamav.New(testenv.ClamdAddress(t)),
+		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits,
 	}
 }
 

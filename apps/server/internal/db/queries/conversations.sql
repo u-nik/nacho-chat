@@ -244,3 +244,11 @@ select o.space_id, sum(o.unread)::bigint as unread, sum(o.mentions)::bigint as m
 from own_conversations o
 group by o.space_id
 order by o.space_id;
+
+-- name: CountChannels :one
+-- Die Channels des Space, die nicht gelöscht sind, auch archivierte: gegen die Obergrenze je Space.
+select count(*)
+from conversations
+where space_id = @space_id
+  and kind in ('public', 'private')
+  and deleted_at is null;

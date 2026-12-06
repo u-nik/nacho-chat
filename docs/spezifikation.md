@@ -15,6 +15,8 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Einen Fund erfährt die hochladende Person über das Event `file.blocked`; am Eingabefeld geht eine blockierte Datei nicht mehr mit hinaus (3.11, 5.8).
 - `file_scan` läuft in einer eigenen Warteschlange (`scans`) mit zehn Versuchen über etwa vier Stunden; `nacho_file_scans_total` zählt die Ergebnisse (5.9).
 - `clamd` im Chart: eigenes Deployment mit `freshclam` im Pod, bereit nur mit Signaturen, die höchstens zwei Tage alt sind; lokal und in den Tests nur mit der Signatur der Testdatei EICAR. Ein Scanner außerhalb des Charts geht auch (7.1, 7.2).
+- Rate Limits im Einzelnen: sieben Klassen häufiger Aktionen mit Stoß und Nachschub je Account, die Antwort `429 rate_limited` mit `Retry-After` und die Metrik `nacho_rate_limited_total` (5.7). Exakt gezählt werden dazu höchstens 200 angemeldete Dateien je Mitglied und Stunde (3.11) und höchstens 1000 Channels je Space (3.5). Vor der Anmeldung bremst Traefik je IP-Adresse, ausgenommen was `api` selbst bei Keycloak abruft (5.7, 7.1). Lokal ist der Spielraum der häufigen Aktionen zwanzigmal so groß (7.3).
+- Keycloak zeigt nach außen nur noch den Realm der Anwendung; `master` und andere Realms nur mit der Admin-Konsole. Am Token-Endpunkt meldet sich niemand mehr mit Passwort an, auch nicht über `admin-cli` (5.3, 7.1).
 
 **v0.10** (Umsetzung von M4). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
@@ -301,7 +303,7 @@ Im Einzelnen (Vorschlag, in M2 so umgesetzt):
 - Privat macht einen Channel nur, wer ihm angehört, auch als Owner oder Admin. Wer nicht dazugehört, verlöre ihn mit der Änderung selbst aus dem Blick, und einen Channel ohne Mitglieder sähe danach niemand mehr. Ein privater Channel hat so immer mindestens ein Mitglied. Wer ihn privat machen will, tritt vorher bei.
 - Weil auch Owner und Admins einen privaten Channel nicht sehen, dem sie nicht angehören, kann ihn in zwei Fällen niemand verwalten. Ist sein einziges Mitglied deaktiviert, bleibt er bestehen und sein Name belegt, bis die Person wieder aktiv ist oder den Space verlässt. Und wer das letzte Mitglied eines privaten Channels aus dem Space entfernt, löscht damit den Channel und alles darin, ohne von ihm zu wissen; das Audit-Protokoll hält die Löschung fest. Ob Owner private Channels verwalten können sollen, ohne sie zu lesen, ist offen (10).
 - Wird ein anderer Standard-Channel zum Haupt-Channel, gehören ihm von da an alle Mitglieder des Space an; der bisherige bleibt ein Standard-Channel. Ein privater oder archivierter Channel wird weder Standard- noch Haupt-Channel.
-- Eine Obergrenze für die Zahl der Channels eines Space gibt es noch nicht; sie kommt mit den Rate Limits (M5).
+- Ein Space hat höchstens 1000 Channels, archivierte mitgezählt, gelöschte nicht (Vorschlag, M5). Darüber lehnt der Server das Anlegen mit `limit_reached` ab.
 - Im Web-Client hilft das Namensfeld beim Tippen: Es schreibt klein und macht aus Leerraum einen Bindestrich. Mehr ändert es nicht; ein Zeichen, das nicht erlaubt ist, bleibt stehen und wird als Fehler gezeigt. Was jemand an einem Channel nicht darf, ist dort nicht bedienbar und sagt, woran es liegt (Recht, kein Mitglied, archiviert, privat, Standard- oder Haupt-Channel). Vor „privat machen“, „Haupt-Channel“, Verlassen, Entfernen und Löschen fragt er nach; Archivieren lässt sich zurücknehmen und fragt nicht.
 
 ### 3.6 Direktnachrichten
@@ -336,7 +338,7 @@ Im Einzelnen (Vorschlag, in M2 so umgesetzt):
 - Der Verlauf wird in Seiten nach der Sequenznummer gelesen, rückwärts von einer Nachricht aus oder vorwärts; gelöschte Nachrichten stehen als Platzhalter darin.
 - Der Permalink ist `/s/<slug>/c/<konversation>/m/<nachricht>` und öffnet die Konversation an dieser Stelle. Wer sie nicht lesen darf, bekommt dasselbe zu sehen wie für eine Adresse, die es nicht gibt.
 - Wer etwas sendet, hat die Konversation bis dahin gelesen.
-- Eine Bremse gegen zu häufiges Senden kommt mit den Rate Limits (M5).
+- Wer zu oft in kurzer Zeit sendet, bearbeitet oder löscht, wird gebremst (5.7, M5).
 
 ### 3.8 Threads
 
@@ -426,7 +428,7 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 
 Im Einzelnen (Vorschlag, M4):
 
-- Höchstens 10 Dateien je Nachricht, jede höchstens 100 MiB groß und nicht leer; der Dateiname hat höchstens 255 Zeichen. Eine Nachricht mit Datei darf ohne Text sein, auch nach dem Bearbeiten.
+- Höchstens 10 Dateien je Nachricht, jede höchstens 100 MiB groß und nicht leer; der Dateiname hat höchstens 255 Zeichen. Ein Mitglied meldet in einem Space höchstens 200 Dateien je Stunde an, zurückgenommene mitgezählt; darüber lehnt der Server mit `limit_reached` ab (Vorschlag, M5). Eine Nachricht mit Datei darf ohne Text sein, auch nach dem Bearbeiten.
 - Der Dateiname kommt von der Platte der Person und wird deshalb nicht abgelehnt: Was in einem angezeigten Namen nicht stehen darf (5.7: Steuerzeichen, unsichtbare Zeichen, Marken, die die Schreibrichtung drehen), lässt der Server beim Anmelden weg, ebenso Schrägstriche. Aus `Rechnung‮fdp.exe` wird so `Rechnungfdp.exe` statt eines scheinbaren `Rechnungexe.pdf`. Bleibt nichts zu sehen übrig, fehlt der Name (Vorschlag, M4).
 - Das Kontingent eines Space beträgt 5 GiB, solange es keine Pläne gibt. Es zählt jede Datei, die nicht gelöscht ist, auch eine blockierte (Vorschlag, M5); eine angemeldete, deren Inhalt noch aussteht, zählt eine Stunde lang mit. Danach ist die Anmeldung verfallen und lässt sich nicht mehr bestätigen, sonst ginge eine spät bestätigte Datei am Kontingent vorbei (Vorschlag, M4). Ist es erschöpft, lehnt der Server die Anmeldung mit `limit_reached` ab.
 - Eine Datei wird für eine Konversation hochgeladen. Anhängen lässt sie sich nur dort, nur von der Person, die sie hochgeladen hat, und an genau eine Nachricht. Bis dahin sieht sie niemand sonst. Die hochladende Person kann sie vor dem Senden zurücknehmen; was nach 24 Stunden nicht gesendet ist, nimmt der Server zurück.
@@ -459,7 +461,7 @@ Im Einzelnen (Vorschlag, M4):
 - Ein Treffer ist die Nachricht, wie der Verlauf sie zeigt, mit ihren Dateien; dazu nennt der Server die Wörter ihres Textes, die zur Anfrage gepasst haben, höchstens 20. Die Oberfläche hebt sie hervor, nicht in Code und nicht in Mentions, und führt vom Treffer zum Permalink der Nachricht; eine Antwort öffnet ihren Thread (3.16).
 - Die Suchsprache eines Space ist Deutsch oder Englisch. Ein neuer Space sucht in der Sprache der Person, die ihn anlegt; wer die Einstellungen des Space ändern darf (3.3), stellt sie um. Danach schreibt ein Job den Index des Space neu (5.9). Bis er fertig ist, finden sich ältere Nachrichten zum Teil noch nicht unter den Wortformen der neuen Sprache; neue und bearbeitete Nachrichten stehen sofort richtig darin.
 - Die Ansicht „Suche“ steht in der Seitenleiste des Space. Gesucht wird mit dem Absenden, ein Filter wirkt sofort. Jedes Absenden sucht neu, auch dieselbe Anfrage noch einmal; ein Datumsfeld übernimmt einen Tag erst, wenn er vollständig ist. In der offenen Suche führt das Tastenkürzel ins Suchfeld, Anfrage und Filter bleiben. Anfrage und Filter stehen in der Adresse (`q`, `in`, `by`, `since`, `until`, `files`): Eine Suche übersteht das Neuladen, lässt sich als Link weitergeben, und „zurück“ führt zur vorigen. Die Treffer bleiben, wie sie beim Suchen waren; neue Nachrichten erscheinen erst mit der nächsten Suche.
-- Rate Limits für das Suchen kommen mit M5 (5.7).
+- Wer zu oft in kurzer Zeit sucht, wird gebremst (5.7, M5).
 
 ### 3.13 Presence, Tipp-Anzeige, Lesestand
 
@@ -562,7 +564,7 @@ Die Werte sind bestätigt und bestimmen, worauf Lasttests und Betrieb ausgelegt 
 - Keine Tokens im Browser; Session-Cookie mit `HttpOnly`, `Secure`, `SameSite`, gebunden an genau einen Hostnamen.
 - Markdown wird ohne HTML gerendert; strikte Content Security Policy mit Nonce je Dokument.
 - Objektspeicher ist nie öffentlich; Zugriff nur über kurzlebige signierte URLs nach Rechteprüfung. Hochgeladene Dateien werden von einem anderen Hostnamen als die Anwendung ausgeliefert und außer bei unbedenklichen Bildformaten immer als Download, damit eine hochgeladene HTML- oder SVG-Datei nie im Kontext der Anwendung läuft. Ausnahme sind Avatar und Icon eines Space: Sie stehen nicht im Objektspeicher, sondern sind Bilder, die der Server selbst neu geschrieben hat, und kommen nur als PNG oder JPEG von der Anwendung (5.10).
-- Rate Limits je Account und Mitglied für Senden, Einladen, Suchen, Commands, Uploads und das Anlegen von Spaces.
+- Rate Limits je Account und Mitglied für Senden, Einladen, Suchen, Commands, Uploads und das Anlegen von Spaces, vor der Anmeldung je IP-Adresse (5.7).
 - TLS für jede Verbindung von außen; im Cluster NetworkPolicies und Pod Security Standard „restricted“.
 - Der Datenbanknutzer der Anwendung darf Row-Level Security nicht umgehen. Migrationen laufen unter einem eigenen Nutzer, Keycloak hat eine eigene Datenbank.
 
@@ -677,7 +679,7 @@ Geprüft vor der Übernahme: Die Erweiterung besteht aus einer einzigen eigenen 
 
 Bekannte Schwächen, in Kauf genommen:
 
-- Eine Rechenaufgabe bremst Skripte, sie hält niemanden auf, der Rechenzeit bezahlt. Zusammen mit der Bestätigung der Adresse und dem Rate Limit je IP-Adresse (5.7, M5) reicht das gegen Massenregistrierung.
+- Eine Rechenaufgabe bremst Skripte, sie hält niemanden auf, der Rechenzeit bezahlt. Zusammen mit der Bestätigung der Adresse und dem Rate Limit je IP-Adresse (5.7) reicht das gegen Massenregistrierung.
 - Welche Lösungen schon eingereicht wurden, merkt sich jeder Keycloak-Pod für sich im Arbeitsspeicher. Eine Lösung lässt sich deshalb je Pod einmal und nach dessen Neustart erneut einreichen, bis sie abläuft. Aufgaben gelten darum nur 15 Minuten.
 - Diese Liste leert sich nur mit dem Neustart des Pods. Sie wächst um wenige hundert Byte je Registrierung; bei der erwarteten Menge und einem Neustart mit jedem Release ist das unkritisch. Sollte es anders kommen, ist das ein Fehlerbericht an die Erweiterung, kein eigener Java-Code.
 - Die Erweiterung liest ihre Einstellungen ungeprüft; fehlt eine, scheitert jede Registrierung. Der Chart setzt deshalb alle, und der Browser-Test der Registrierung läuft in CI.
@@ -719,6 +721,7 @@ Das Theme setzt Farben, Schrift und Texte und lässt Keycloaks Vorlagen sonst un
 | Sitzung | Endet nach 30 Tagen ohne Aktivität, spätestens nach 90 Tagen. Solange gilt auch die Session in Nacho |
 | Access-Token | 5 Minuten; bei der Erneuerung gleicht `api` die E-Mail-Adresse ab |
 | Refresh-Token | Mehrfach verwendbar: Mehrere Pods von `api` erneuern dieselbe Session |
+| Anmelden mit Passwort am Token-Endpunkt | Kein Client des Realms darf es, auch nicht `admin-cli`, den Keycloak in jedem Realm anlegt. Passwörter gehen nur über die Anmeldeseite, hinter Captcha und Grenze je IP-Adresse (Vorschlag, M5) |
 
 **Session in der Anwendung.** Das Cookie trägt ein Zufallstoken; in PostgreSQL steht davon nur der Hash, das Refresh-Token liegt verschlüsselt daneben. Die Schlüssel dafür lassen sich im laufenden Betrieb tauschen, in drei Releases, weil während eines Rollouts Pods zweier Releases nebeneinander laufen: Der neue Schlüssel kommt erst ans Ende der Liste, damit jeder Pod ihn lesen kann, rückt dann nach vorn und verschlüsselt, und zuletzt entfällt der alte. Der letzte Schritt wartet so lange, wie eine Sitzung ohne Aktivität lebt (30 Tage): Ein Refresh-Token wird erst bei seiner nächsten Erneuerung neu verschlüsselt. Wer den alten Schlüssel früher entfernt, meldet alle ab, deren Token noch mit ihm verschlüsselt ist, und ihre Sitzung bei Keycloak läuft erst dort aus.
 
@@ -831,6 +834,27 @@ Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintr
 - Seltene Aktionen (Einladungen, neue Spaces, Uploads gegen das Kontingent) zählt `api` exakt in PostgreSQL, aus den Zeilen, die dabei ohnehin entstehen. Einladungen zählt sie im Audit-Protokoll, weil eine erneuerte Einladung keine neue Zeile ist. Wer die Grenze erreicht, bekommt `429 limit_reached`.
 - Häufige Aktionen (Senden, Commands, Suchen) begrenzt jeder Pod mit einem Zähler im eigenen Arbeitsspeicher. Das ist bewusst ungenau: Bei n Pods ist im ungünstigsten Fall das n-Fache möglich. Als Bremse gegen Missbrauch reicht das; verlangt ein Tarif später exakte Limits, kommt ein gemeinsamer Zähler dazu.
 - Unangemeldete Aufrufe (Login, Registrierung) begrenzt der Ingress je IP-Adresse.
+
+Im Einzelnen (Vorschlag, M5):
+
+- *Häufige Aktionen.* Jede Klasse ist ein Eimer je Account: Ein Stoß geht auf einmal durch, danach kommt je Abstand eine Aktion dazu, bis der Eimer wieder voll ist. Eine abgelehnte Aktion kostet nichts. Die Werte sind großzügig für eine Person und eng für ein Skript:
+
+  | Klasse | Routen | Stoß | danach eine je |
+  |---|---|---|---|
+  | `messages` | Nachricht und Antwort senden, bearbeiten, löschen | 30 | Sekunde |
+  | `commands` | Slash-Command ausführen | 10 | 3 Sekunden |
+  | `search` | Suche über die Nachrichten | 20 | 3 Sekunden |
+  | `reactions` | Reaction setzen und entfernen | 30 | halbe Sekunde |
+  | `members` | Mitgliederliste und die Suche darin | 60 | halbe Sekunde |
+  | `pictures` | Avatar und Icon setzen und entfernen | 10 | 30 Sekunden |
+  | `notifications` | Stufe, Push-Anmeldung, Liste und Text der Benachrichtigungen | 60 | halbe Sekunde |
+
+- *Antwort.* Wer gebremst wird, bekommt `429 rate_limited` mit `Retry-After` in Sekunden; geprüft wird nach der Session, gezählt je Account. Anders als bei `limit_reached` hilft Warten: Der Client wiederholt einen Abruf deshalb nach seiner üblichen Pause, eine Aktion nur, wenn die Person es tut.
+- *Speicher.* Ein Pod vergisst einen Account, sobald dessen Eimer wieder voll ist; was er hält, folgt den Accounts, die gerade handeln. Was er ablehnt, zählt er als `nacho_rate_limited_total` je Klasse.
+- *Seltene Aktionen*, exakt in PostgreSQL: höchstens 5 neue Spaces je Account und Tag, 200 Einladungen je Space und Tag (beides seit M1), 200 angemeldete Dateien je Mitglied, Space und Stunde, auch zurückgenommene (3.11), und 1000 Channels je Space (3.5). Die angemeldeten Dateien zählt ein Index über Space, Person und Zeitpunkt (Migration `00010`).
+- *Vor der Anmeldung* bremst Traefik je IP-Adresse alles, was ohne Session erreichbar ist: Keycloak und `/auth/` der Anwendung, im Mittel 20 Anfragen je Sekunde mit einem Stoß von 100 (`ingress.signInRateLimit`). Eine Seite von Keycloak lädt ein gutes Dutzend Dateien, und hinter einer Adresse können viele Personen stehen. Gegen das Raten von Passwörtern hilft zusätzlich der Schutz von Keycloak je Account (5.3).
+- *Ausgenommen* ist, was `api` selbst bei Keycloak abruft: Token-Endpunkt, Schlüssel und Beschreibung des Realms. Alle Pods von `api` kommen von wenigen Adressen, und jede Session erneuert ihr Token alle fünf Minuten; mit der Grenze wären bei einigen tausend Sessions die Anmeldungen aller gebremst. Raten lässt sich dort nichts: Code und Refresh-Token gelten nur mit dem Secret des Clients, und mit Passwort anmelden kann sich am Token-Endpunkt niemand (5.3).
+- *Lokal* ist der Spielraum der häufigen Aktionen zwanzigmal so groß (`api.rateLimitFactor`): Die Browser-Tests füllen lange Verläufe in Sekunden. Geprüft wird die Bremse mit den Werten der Produktion in den Integrationstests.
 
 ### 5.8 Echtzeit
 
@@ -1059,7 +1083,7 @@ Im Einzelnen (Vorschlag, M5):
 - *Kontingent.* Anmeldungen eines Space laufen nacheinander (eine Sperre der Transaktion je Space), damit zwei zugleich nicht jede für sich noch Platz sehen.
 - *CORS.* Der Browser lädt von der Origin der Anwendung in den Objektspeicher. Für den Speicher des Charts trägt `api` beim Start die erlaubten Origins am Bucket ein (`PUT`, Header `content-type` und `if-none-match`), aus derselben Funktion wie für CSRF und WebSocket (5.13), und legt den Bucket an, wenn er fehlt. `api` startet und bedient auch ohne Objektspeicher; bis die Einrichtung einmal gelungen ist, scheitern nur Uploads. Bei einem fremden S3-Dienst richtet der Betrieb beides ein (7.1). Lokal steht eine zweite Origin am Bucket (`objectStore.extraUploadOrigins`): die des Vite-Servers aus `task web`, der den Client unter einem eigenen Port ausliefert. An der CSRF-Prüfung ändert sie nichts.
 - *Content Security Policy.* Die Origin des Objektspeichers steht in `img-src` und `connect-src` des Dokuments, sonst nirgends.
-- *Grenzen des Stands.* Bis zu den Rate Limits (M5) gibt es für Uploads keine Grenze über das Kontingent hinaus. Ein mehrteiliger Upload ist nicht vorgesehen: 100 MiB gehen in einem `PUT`.
+- *Grenzen des Stands.* Ein mehrteiliger Upload ist nicht vorgesehen: 100 MiB gehen in einem `PUT`.
 
 **Bilder von Accounts und Spaces** (Vorschlag, M4). Avatar und Icon eines Space sind keine Dateien im Sinne dieses Abschnitts: Sie gehören zu keiner Nachricht, zählen nicht zum Kontingent und liegen nicht im Objektspeicher.
 
@@ -1184,7 +1208,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | Web-Client | React, TypeScript, Vite, TanStack | Siehe 5.12 |
 | Datenbank | PostgreSQL, betrieben mit CloudNativePG | Row-Level Security, Volltextsuche, Job-Warteschlange: ein System für alles Dauerhafte. Der Operator liefert Replikat, laufende Sicherung und Wiederherstellung auf einen Zeitpunkt (7.4) |
 | Verteilung von Events, Presence | NATS | Für genau diese Aufgabe gebaut: Subjects mit Platzhaltern passen auf das Mandantenschema, und ein Cluster aus drei gleichberechtigten Knoten hat keinen Primärknoten als Engpass. Presence liegt im Schlüssel-Wert-Speicher von NATS (JetStream), nur im Arbeitsspeicher und auf allen Knoten; NATS braucht deshalb keine Volumes. JetStream dient allein dazu: Events bleiben einfaches Publish/Subscribe |
-| Rate Limits | PostgreSQL, Arbeitsspeicher der Pods, Ingress | Kein eigener Speicher; siehe 5.7 |
+| Rate Limits | PostgreSQL, Arbeitsspeicher der Pods, Middleware von Traefik am Ingress | Kein eigener Speicher; siehe 5.7 |
 | Jobs | River in PostgreSQL | Job und fachliche Änderung in einer Transaktion |
 | Objektspeicher | S3-Schnittstelle, im Cluster RustFS | Wie lokal in Storelogix; Eignung für Produktion wird in M5 geprüft (10). Die Anwendung spricht ihn ohne SDK an (5.10) |
 | Virenscan | ClamAV | Verbreiteter freier Scanner mit Netzwerkdienst |
@@ -1279,6 +1303,8 @@ Alles läuft im Namespace `nacho`.
 - E-Mail: Keycloak und `worker` verschicken über denselben SMTP-Server. Er steht einmal im Chart (`smtp`), mit Absender, Art der Verschlüsselung und einem Secret für die Anmeldung.
 - Der interne Port von `api` (9090) ist als zweiter Port des Service im Cluster erreichbar, damit Keycloak beendete Sitzungen melden kann (5.3). Der Ingress leitet nur den öffentlichen Port weiter.
 - Hostnamen: `app.nacho.example` (Anwendung), `auth.nacho.example` (Keycloak), `files.nacho.example` (Objektspeicher für Uploads und Downloads). Die echte Domain ist offen (10).
+- Keycloak zeigt nach außen nur den Realm der Anwendung und die Dateien seiner Seiten. Die Admin-Konsole und die anderen Realms, `master` und was ein Admin anlegt, leitet der Ingress nur mit `keycloak.exposeAdmin` weiter, lokal (Vorschlag, M5). Die Browser-Tests legen dort einen Realm als Stellvertreter für Google und Microsoft an.
+- Grenze je IP-Adresse vor der Anmeldung (seit M5, Vorschlag): Mit `ingress.signInRateLimit.enabled` (Vorgabe: an) legt der Chart eine Middleware von Traefik an und hängt sie an die Ingresse von Keycloak und von `/auth/` der Anwendung (5.7). Sie setzt Traefik voraus; mit einem anderen Ingress-Controller wird sie abgeschaltet und dort eingerichtet. Steht vor Traefik ein Proxy, der die Adresse nur in `X-Forwarded-For` weitergibt, sagt `ipDepth`, wie viele es sind; sonst zählen alle Anfragen für die Adresse des Proxys. `api.rateLimitFactor` vervielfacht die Grenzen der häufigen Aktionen, in Produktion bleibt er 1.
 
 Vorausgesetzt und nicht Teil des Charts: Ingress-Controller, cert-manager, External Secrets mit OpenBao, ArgoCD, Observability-Stack, die Operatoren für PostgreSQL, für die Autoskalierung der metrics-server.
 
@@ -1311,6 +1337,7 @@ Bekannter Stolperstein: Keycloak muss für den Browser und für die Pods unter d
 | E-Mail | Mailpit | SMTP-Anbieter |
 | Observability | aus | an |
 | Virenscan | nur die Signatur der Testdatei EICAR | Signaturen von ClamAV, alle zwei Stunden aktualisiert |
+| Rate Limits | häufige Aktionen mit zwanzigfachem Spielraum, je IP-Adresse 100 Anfragen je Sekunde mit einem Stoß von 400: Die Browser-Tests kommen alle von einer Adresse | wie in 5.7 |
 
 ### 7.4 Datenhaltung im Cluster, Sicherung und Wiederherstellung
 
@@ -1378,7 +1405,7 @@ Bewusst nicht in M4, obwohl an anderer Stelle beschrieben:
 | Thema | Kommt mit |
 |---|---|
 | Der Virenscan: Der Prüf-Job gibt jede Datei frei, und bei einem Fund erfährt die hochladende Person nichts (5.10) | M5, mit ClamAV; erledigt |
-| Uploads, Suche, Avatar und Icon als Bild und die Routen für Stufe, Push-Anmeldung und Benachrichtigungen haben noch keine Bremse (3.12, 5.7, 5.10) | M5, mit den Rate Limits |
+| Uploads, Suche, Avatar und Icon als Bild und die Routen für Stufe, Push-Anmeldung und Benachrichtigungen haben noch keine Bremse (3.12, 5.7, 5.10) | M5, mit den Rate Limits; erledigt |
 | Anzeigename und Avatar je Space zu überschreiben (3.1): Bisher gelten Name und Bild des Profils in allen Spaces | Bei Bedarf |
 | Der Filter „Verfasser“ der Suche lädt die ganze Mitgliederliste des Space, wie die Auswahl von Mitgliedern für Channels und Direktnachrichten (3.12) | M5, mit den Lasttests |
 | Die Vorschau einer Einladung zeigt das Icon eines Space nur als Emoji, nicht als Bild: Wer noch nicht Mitglied ist, bekommt das Bild nicht (3.4) | Bei Bedarf |
@@ -1426,7 +1453,7 @@ Bewusst nicht in M3, obwohl an anderer Stelle beschrieben:
 | Ein Verweis auf einen privaten Channel, dem man nicht angehört, steht als „unbekannter Channel“ da; der Client fragt dafür einmal vergeblich den Server | Bei Bedarf |
 | Der Name im Tipp-Signal kann bis zu fünf Minuten alt sein; `threads.changed` geht an jedes Mitglied, das dem Thread folgt, einzeln (5.8) | M5, mit den Lasttests |
 | NATS begrenzt den Speicher der Presence auf 256 MiB je Knoten, seine Container haben im Chart aber weder Anforderung noch Grenze für Arbeitsspeicher und CPU (7.1) | M5, mit der Härtung |
-| Reactions, Slash-Commands und die Mitgliedersuche haben wie das Senden noch keine Bremse (5.7) | M5, mit den Rate Limits |
+| Reactions, Slash-Commands und die Mitgliedersuche haben wie das Senden noch keine Bremse (5.7) | M5, mit den Rate Limits; erledigt |
 | Wer eine Konversation verlässt, behält seine Zeilen in `thread_subscriptions`: Sie zählen und benachrichtigen nicht, werden aber erst mit der Konversation gelöscht (3.8) | M5, mit Export und Löschung |
 | JetStream mit drei Knoten ist nur in Containern geprüft, nirgends ausgerollt; was die Presence bei voller Last an Schreib- und Lesevorgängen kostet, ist nicht gemessen (5.8) | M5, mit Lasttests und Produktionsumgebung |
 | Dieselbe Reaction mit und ohne Variantenselektor (❤ und ❤️) zählt als zwei: Der Server vergleicht die Zeichenfolge, wie sie ankommt (3.9) | Bei Bedarf |
@@ -1444,7 +1471,7 @@ Bewusst nicht in M2, obwohl an anderer Stelle beschrieben:
 | Suche nach Mitgliedern auf dem Server: Wer Mitglieder auswählt (Channel, Direktnachricht), lädt bisher die ganze Liste des Space | M3; erledigt für Eingabefeld und Schnellwechsler, die Auswahl von Mitgliedern lädt weiter die Liste (Stand M3) |
 | Der Name eines Mitglieds an schon geladenen Nachrichten folgt einer Umbenennung erst beim nächsten Laden; Events für Einladungen gibt es nicht, ihre Listen laden beim Öffnen (5.8) | Bei Bedarf |
 | Wird ein gelöschter Space wiederhergestellt, erfahren es nur die Tabs der Person, die ihn zurückholt; alle anderen beim nächsten Laden (5.8) | Bei Bedarf |
-| Bremse gegen zu häufiges Senden; Obergrenze für Channels je Space (3.5, 3.7, 5.7) | M5, mit den Rate Limits |
+| Bremse gegen zu häufiges Senden; Obergrenze für Channels je Space (3.5, 3.7, 5.7) | M5, mit den Rate Limits; erledigt |
 | Der Verlauf einer Konversation bleibt im Browser, soweit er geladen wurde; bei sehr langem Zurückblättern wächst der Speicher | M5, mit den Lasttests |
 | `worker` skaliert nicht von selbst (7.1) | M4, mit den Jobs, die Last machen; erledigt |
 | Alarm, wenn die Warteschlange einen Job aufgibt, etwa `conversation_purge` (5.9) | M5, mit den Alarmregeln |
@@ -1466,7 +1493,7 @@ Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
 | Aufbewahrung des Audit-Protokolls über die endgültige Löschung eines Space hinaus (5.6) | M5, mit Export und Löschung |
 | Events an verbundene Clients, wenn sich Mitglieder, Rollen oder Einstellungen ändern (5.8): Bis dahin sieht ein zweiter Tab die Änderung beim nächsten Laden | M2; erledigt |
 | Account löschen (3.1, 5.3) | M5, mit Export und Löschung |
-| Rate Limit je IP-Adresse vor Login und Registrierung (5.7) | M5 |
+| Rate Limit je IP-Adresse vor Login und Registrierung (5.7) | M5; erledigt |
 | Oberfläche für das Audit-Protokoll (3.15) | Nach v1 |
 
 **Stand M0.** Umgesetzt und getestet: Registrierung mit bestätigter E-Mail-Adresse, Anmeldung, Abmeldung in allen Tabs und bei Keycloak, die Echtzeit-Verbindung mit ihrem ersten Event, die Bereinigung abgelaufener Sessions als erster Job, CI mit Prüfung, Integrationstests und Browser-Tests im kind-Cluster.
@@ -1480,7 +1507,7 @@ Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
 | Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2 und M4; erledigt |
 | Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
 | Bucket und Hostname für Dateien (5.10, 7.1) | M4; erledigt |
-| NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5 |
+| NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5; Rate Limits am Ingress erledigt |
 | Keycloak schreibt gescheiterte Anmeldungen und Registrierungen mit E-Mail- und IP-Adresse ins Log seiner Pods. Dorthin gehören sie nicht; sie stehen ohnehin 30 Tage in seiner Datenbank (5.3) | M5, mit den Alarmregeln, die diese Ereignisse dann als Zahlen brauchen |
 | Tilt (7.2) | Offen; `task deploy` deckt den Bedarf bisher |
 

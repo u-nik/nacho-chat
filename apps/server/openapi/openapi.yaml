@@ -33,13 +33,19 @@ info:
 
     Der Körper einer Anfrage ist höchstens 64 KiB groß; was darüber liegt, beantwortet die API mit
     `invalid_request`, ohne es zu lesen.
+
+    Häufige Aktionen (Senden, Commands, Suchen, Reactions, Mitgliederliste, Bilder, Benachrichtigungen)
+    bremst die API je Account. Wer zu viele in kurzer Zeit schickt, bekommt `429 rate_limited` und im Header
+    `Retry-After`, nach wie vielen Sekunden die nächste angenommen wird. Anders als bei `limit_reached` hilft
+    hier Warten.
 servers:
   - url: /
 # Codes, die jede Route liefern kann, auch eine unbekannte.
 x-error-codes: [internal, invalid_request, not_found]
 # Grenzen, die Server und Client kennen müssen. Der Server setzt sie durch (apps/server/internal/spaces).
 # „PerDay“ zählt die letzten 24 Stunden, nicht den Kalendertag. `limit_reached` meint je Route eine davon:
-# beim Anlegen, Annehmen und Wiederherstellen die Spaces des Accounts, beim Einladen die Einladungen des Space.
+# beim Anlegen, Annehmen und Wiederherstellen die Spaces des Accounts, beim Einladen die Einladungen des Space,
+# beim Anlegen eines Channels die Channels des Space, beim Anmelden einer Datei Kontingent und Uploads je Stunde.
 # Längen (`minLength`, `maxLength`) zählen Zeichen (Codepoints), wie es OpenAPI festlegt, nicht Bytes und nicht
 # die UTF-16-Einheiten von JavaScript; die Ausnahme ist die E-Mail-Adresse, deren Länge in Bytes (UTF-8) zählt.
 x-limits:
@@ -60,6 +66,8 @@ x-limits:
   fileSize: 104857600
   fileNameLength: 255
   attachmentsPerMessage: 10
+  uploadsPerMemberAndHour: 200
+  channelsPerSpace: 1000
   pictureBytes: 524288
   pictureSourceSide: 1024
   pictureSide: 256
@@ -187,7 +195,7 @@ paths:
         Der Avatar gilt in allen Spaces des Accounts. `etag` des Profils ändert sich nicht: Er gilt dem,
         was `updateAccount` speichert. Andere sehen das neue Bild, sobald sie Mitglieder oder Nachrichten
         neu laden.
-      x-error-codes: [unauthenticated, origin_rejected, invalid_request, internal]
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
       requestBody:
         required: true
         content:
@@ -209,7 +217,7 @@ paths:
       tags: [account]
       summary: Bild des Accounts entfernen
       description: Danach zeigen Clients wieder die Initialen. Ohne Bild ändert der Aufruf nichts.
-      x-error-codes: [unauthenticated, origin_rejected, internal]
+      x-error-codes: [unauthenticated, origin_rejected, rate_limited, internal]
       responses:
         "200":
           description: Das Profil ohne Bild
@@ -308,7 +316,7 @@ paths:
         Benachrichtigung später bekommen als eine jüngere. Die Liste nennt nur, worum es geht; was eine
         Benachrichtigung zeigt, liefert `getNotification`. Der Service Worker fragt hier, wenn ihn ein Push
         weckt, und zeigt, was er davon noch nicht kennt. Was älter ist als 30 Tage, steht nicht mehr darin.
-      x-error-codes: [unauthenticated, invalid_request, internal]
+      x-error-codes: [unauthenticated, invalid_request, rate_limited, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -355,7 +363,7 @@ paths:
         Betreiber zulässt, und nur über HTTPS; alles andere ist `invalid_request` am Feld `endpoint`, auch
         dann, wenn die Umgebung kein Web Push anbietet (`PushConfiguration`). Der Server schickt nie eine
         Nutzlast: Ein Push weckt nur den Service Worker, der über diese API fragt, was es Neues gibt.
-      x-error-codes: [unauthenticated, origin_rejected, invalid_request, internal]
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
       requestBody:
         required: true
         content:
@@ -376,7 +384,7 @@ paths:
       tags: [notifications]
       summary: Diesen Browser von Web Push abmelden
       description: Auch ohne Anmeldung ist die Antwort `204`.
-      x-error-codes: [unauthenticated, origin_rejected, internal]
+      x-error-codes: [unauthenticated, origin_rejected, rate_limited, internal]
       responses:
         "204":
           description: Der Browser bekommt keinen Push mehr.
@@ -565,7 +573,7 @@ paths:
         Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht. `query` schränkt
         auf Namen ein, die den Text enthalten, ohne Rücksicht auf Groß- und Kleinschreibung: So sucht, wer
         jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -884,7 +892,8 @@ paths:
       description: |
         Owner und Admins legen Channels an, Mitglieder, wenn der Space es erlaubt
         (`settings.membersMayCreateChannels`). Wer anlegt, gehört dem Channel an. Namen sind je Space
-        eindeutig (`channel_name_taken`).
+        eindeutig (`channel_name_taken`). Ein Space hat höchstens `channelsPerSpace` Channels, archivierte
+        mitgezählt (`limit_reached`).
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -892,6 +901,7 @@ paths:
         - forbidden
         - invalid_request
         - channel_name_taken
+        - limit_reached
         - internal
       requestBody:
         required: true
@@ -1159,7 +1169,7 @@ paths:
         `mentions`. Eine stumme Konversation zählt nicht zum Ungelesenen des Space; Mentions dort zählen
         weiter. Wer der Konversation nicht angehört, hat keine Stufe (`forbidden` bei einem öffentlichen
         Channel).
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
       requestBody:
         required: true
         content:
@@ -1232,6 +1242,7 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - rate_limited
         - internal
       requestBody:
         required: true
@@ -1292,6 +1303,7 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - rate_limited
         - internal
       requestBody:
         required: true
@@ -1317,7 +1329,7 @@ paths:
         Konversation, der man angehört. Der Text ist sofort weg; im Verlauf bleibt ein Platzhalter, damit
         die Sequenz lückenlos bleibt. Wer löschen darf, bekommt für eine schon gelöschte Nachricht wieder
         204. In einem archivierten Channel bleibt alles, wie es ist (`conversation_archived`).
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, conversation_archived, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, conversation_archived, rate_limited, internal]
       responses:
         "204":
           description: Die Nachricht ist gelöscht.
@@ -1379,6 +1391,7 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - rate_limited
         - internal
       requestBody:
         required: true
@@ -1534,6 +1547,7 @@ paths:
         - invalid_request
         - conversation_archived
         - limit_reached
+        - rate_limited
         - internal
       responses:
         "200":
@@ -1555,6 +1569,7 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - rate_limited
         - internal
       responses:
         "204":
@@ -1571,7 +1586,8 @@ paths:
       summary: Datei für eine Konversation anmelden
       description: |
         Der erste Schritt eines Uploads: Der Client nennt Name und Größe, der Server prüft Grenze und
-        Kontingent des Space (`limit_reached`) und antwortet mit der Datei im Status `uploading` und einer
+        Kontingent des Space und wie viele Dateien das Mitglied in der letzten Stunde angemeldet hat
+        (`uploadsPerMemberAndHour`, beides `limit_reached`) und antwortet mit der Datei im Status `uploading` und einer
         signierten Adresse im Objektspeicher. Dorthin sendet der Browser den Inhalt selbst, mit `PUT`, genau
         den Headern aus `upload.headers` und genau der angemeldeten Größe; die Datei läuft nicht über die
         API. Danach bestätigt er (`putFileCompletion`) und hängt die Datei an eine Nachricht
@@ -1739,7 +1755,7 @@ paths:
         Wie `putAccountAvatar`, für das Icon des Space. Darf, wer den Space ändern darf (Owner und Admins).
         Das Bild hat Vorrang vor dem Emoji in `icon`; das Emoji bleibt gespeichert. `etag` des Space
         ändert sich nicht. Die Mitglieder erfahren es mit `space.changed`.
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
       requestBody:
         required: true
         content:
@@ -1761,7 +1777,7 @@ paths:
       tags: [spaces]
       summary: Bild des Space entfernen
       description: Danach gilt wieder das Emoji in `icon`. Ohne Bild ändert der Aufruf nichts.
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
       responses:
         "200":
           description: Der Space ohne Bild
@@ -1857,6 +1873,7 @@ paths:
         - default_channel
         - main_channel
         - precondition_failed
+        - rate_limited
         - internal
       requestBody:
         required: true
@@ -1893,7 +1910,7 @@ paths:
 
         Die Filter engen ein: auf eine Konversation (`forbidden`, wenn das Mitglied ihr nicht angehört), auf
         ein Mitglied als Verfasser, auf einen Zeitraum und auf Nachrichten mit Datei.
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, rate_limited, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1978,7 +1995,7 @@ paths:
         Titel und Text in der Sprache des Accounts, dazu die Adresse der Nachricht. Nur für das Mitglied, das
         über die Nachricht benachrichtigt wurde; für jedes andere, für eine gelöschte Nachricht und für eine
         Konversation, der es nicht mehr angehört, ist sie `not_found`.
-      x-error-codes: [unauthenticated, not_found, internal]
+      x-error-codes: [unauthenticated, not_found, rate_limited, internal]
       responses:
         "200":
           description: Die Benachrichtigung

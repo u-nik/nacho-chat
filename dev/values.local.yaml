@@ -20,6 +20,8 @@ logLevel: debug
 
 api:
   replicas: 1
+  # Die Browser-Tests füllen lange Verläufe in Sekunden.
+  rateLimitFactor: 20
 realtime:
   replicas: 1
 worker:
@@ -62,6 +64,12 @@ nats:
   config:
     cluster:
       enabled: false
+
+# Alle Browser-Tests kommen von derselben Adresse, vier zugleich.
+ingress:
+  signInRateLimit:
+    average: 100
+    burst: 400
 
 # Nur die Testsignatur EICAR: Die Signaturen von ClamAV brauchten Gigabytes und eine Verbindung nach außen.
 clamav:

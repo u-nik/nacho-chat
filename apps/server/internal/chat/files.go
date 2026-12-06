@@ -31,6 +31,9 @@ const (
 	MaxFileSize              = 100 << 20
 	MaxFileNameLength        = 255
 	MaxAttachmentsPerMessage = 10
+	// MaxUploadsPerMemberAndHour bounds how many files a member announces in a space within an hour,
+	// whatever becomes of them.
+	MaxUploadsPerMemberAndHour = 200
 )
 
 const (
@@ -224,6 +227,15 @@ func (s *Service) CreateFile(ctx context.Context, accountID, spaceID, conversati
 		}
 		if used+body.Size > scope.Space.FileQuota {
 			return apierror.LimitReached("the files of the space have reached its quota")
+		}
+		uploads, err := scope.Queries.CountUploadsSince(ctx, dbgen.CountUploadsSinceParams{
+			SpaceID: spaceID, UploaderID: scope.Member.ID, Since: s.now().Add(-time.Hour),
+		})
+		if err != nil {
+			return fmt.Errorf("count uploads: %w", err)
+		}
+		if uploads >= MaxUploadsPerMemberAndHour {
+			return apierror.LimitReached("a member can upload at most 200 files an hour")
 		}
 		file, err := scope.Queries.CreateFile(ctx, dbgen.CreateFileParams{
 			SpaceID: spaceID, ID: id, ConversationID: &conversationID, UploaderID: scope.Member.ID,

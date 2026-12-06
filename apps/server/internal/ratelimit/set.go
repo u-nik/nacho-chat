@@ -1,0 +1,94 @@
+package ratelimit
+
+import (
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+)
+
+// Class is a kind of action with a bucket of its own: a burst of searches does not cost messages.
+type Class string
+
+const (
+	// Messages: sending, answering in a thread, editing and deleting.
+	Messages Class = "messages"
+	// Commands: slash commands, which can do what several routes do.
+	Commands Class = "commands"
+	// Search: the search over the messages of a space.
+	Search Class = "search"
+	// Reactions: setting and removing an emoji.
+	Reactions Class = "reactions"
+	// Members: the member list of a space and the search in it, asked with every keystroke of a mention.
+	Members Class = "members"
+	// Pictures: setting and removing avatar or icon. Each is decoded and written anew.
+	Pictures Class = "pictures"
+	// Notifications: level, push subscription and the text of a notification.
+	Notifications Class = "notifications"
+)
+
+// Rules says what each class allows.
+type Rules map[Class]Rule
+
+// Defaults are generous for a person and tight for a script (docs/spezifikation.md 5.7).
+func Defaults() Rules {
+	return Rules{
+		Messages:      {Burst: 30, Every: time.Second},
+		Commands:      {Burst: 10, Every: 3 * time.Second},
+		Search:        {Burst: 20, Every: 3 * time.Second},
+		Reactions:     {Burst: 30, Every: 500 * time.Millisecond},
+		Members:       {Burst: 60, Every: 500 * time.Millisecond},
+		Pictures:      {Burst: 10, Every: 30 * time.Second},
+		Notifications: {Burst: 60, Every: 500 * time.Millisecond},
+	}
+}
+
+// Scaled multiplies every rule by factor: factor times the burst and factor times as fast. Locally the
+// browser tests fill long histories in seconds.
+func (r Rules) Scaled(factor int) Rules {
+	if factor <= 1 {
+		return r
+	}
+	scaled := make(Rules, len(r))
+	for class, rule := range r {
+		scaled[class] = Rule{Burst: rule.Burst * factor, Every: rule.Every / time.Duration(factor)}
+	}
+	return scaled
+}
+
+// Set holds one limiter per class. It counts what it refuses as a metric (prometheus.Collector).
+type Set struct {
+	limiters map[Class]*Limiter
+	refused  *prometheus.CounterVec
+}
+
+// NewSet returns limiters for rules; now is the clock, nil for time.Now.
+func NewSet(rules Rules, now func() time.Time) *Set {
+	refused := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "nacho_rate_limited_total",
+		Help: "Requests this pod refused because their account acted too often, by class of action.",
+	}, []string{"class"})
+	limiters := make(map[Class]*Limiter, len(rules))
+	for class, rule := range rules {
+		limiters[class] = New(rule, now)
+		// Every class from the start: a rate over a counter that appears late misses its first increase.
+		refused.WithLabelValues(string(class))
+	}
+	return &Set{limiters: limiters, refused: refused}
+}
+
+func (s *Set) Describe(ch chan<- *prometheus.Desc) { s.refused.Describe(ch) }
+
+func (s *Set) Collect(ch chan<- prometheus.Metric) { s.refused.Collect(ch) }
+
+// Allow takes one action of class for key. A class without a rule is not limited.
+func (s *Set) Allow(class Class, key string) (bool, time.Duration) {
+	limiter, ok := s.limiters[class]
+	if !ok {
+		return true, 0
+	}
+	allowed, wait := limiter.Allow(key)
+	if !allowed {
+		s.refused.WithLabelValues(string(class)).Inc()
+	}
+	return allowed, wait
+}

@@ -47,6 +47,8 @@ api:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
+  # Vervielfacht die Rate Limits der häufigen Aktionen je Account (Stoß und Nachschub); 1 in Produktion.
+  rateLimitFactor: 1
 realtime:
   replicas: 2
   resources:
@@ -104,6 +106,16 @@ autoscaling:
 ingress:
   className: traefik
   annotations: {}
+  # Grenze je IP-Adresse für alles, was vor der Anmeldung erreichbar ist: Keycloak und /auth/ der Anwendung.
+  # Eine Middleware von Traefik; mit einem anderen Ingress-Controller abschalten und dort einrichten.
+  # Gezählt wird je Sekunde im Mittel, mit einem Stoß darüber. Eine Seite von Keycloak lädt ein gutes Dutzend
+  # Dateien, und hinter einer Adresse können viele Personen stehen (Büro, Mobilfunk).
+  signInRateLimit:
+    enabled: true
+    average: 20
+    burst: 100
+    # Wie viele Proxys vor Traefik die Adresse in X-Forwarded-For anhängen; 0 nimmt die der Verbindung.
+    ipDepth: 0
   # Secret mit dem Zertifikat je Hostname. Leer: Standardzertifikat des Ingress-Controllers.
   tlsSecrets:
     app: ""
