@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 )
 
 func (s *Server) ListReplies(ctx context.Context, request openapi.ListRepliesRequestObject) (openapi.ListRepliesResponseObject, error) {
@@ -100,6 +101,26 @@ func (s *Server) ListThreads(ctx context.Context, request openapi.ListThreadsReq
 		return nil, err
 	}
 	return openapi.ListThreads200JSONResponse(list), nil
+}
+
+func (s *Server) SearchMessages(ctx context.Context, request openapi.SearchMessagesRequestObject) (openapi.SearchMessagesResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	params := request.Params
+	filter := chat.SearchFilter{
+		ConversationID: params.ConversationId,
+		AuthorID:       params.AuthorId,
+		Since:          params.Since,
+		Until:          params.Until,
+		HasFile:        params.HasFile != nil && *params.HasFile,
+	}
+	list, err := s.chat.SearchMessages(ctx, who.AccountID, request.SpaceId, params.Query, filter, params.Cursor, params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.SearchMessages200JSONResponse(list), nil
 }
 
 func (s *Server) ListReactions(ctx context.Context, request openapi.ListReactionsRequestObject) (openapi.ListReactionsResponseObject, error) {

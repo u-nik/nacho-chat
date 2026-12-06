@@ -60,6 +60,7 @@ x-limits:
   fileSize: 104857600
   fileNameLength: 255
   attachmentsPerMessage: 10
+  searchQueryLength: 200
 security:
   - session: []
 tags:
@@ -73,6 +74,7 @@ tags:
   - name: messages
   - name: files
   - name: commands
+  - name: search
 paths:
   /api/version:
     get:
@@ -1544,7 +1546,8 @@ paths:
         einer Nachricht; ein Channel lässt sich auch beim Namen nennen.
 
         Das Ergebnis ist eine Wirkung ohne Ausgabe, eine Nachricht (`message`) oder eine Antwort, die nur
-        die ausführende Person sieht und die niemand speichert (`reply`). Sendet der Command eine
+        die ausführende Person sieht und die niemand speichert (`reply`). `/search` bewirkt nichts auf dem
+        Server: Es nennt, wonach der Client die Suche öffnet (`search`). Sendet der Command eine
         Nachricht, gilt `clientId` wie beim Senden: Derselbe Aufruf ein zweites Mal legt keine zweite an.
       x-error-codes:
         - unauthenticated
@@ -1572,6 +1575,76 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommandResult"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: searchMessages
+      tags: [search]
+      summary: Nachrichten des Space durchsuchen
+      description: |
+        Volltextsuche über den Text der Nachrichten und die Namen ihrer Dateien, die jüngste Nachricht zuerst.
+        Treffer kommen nur aus Konversationen, denen das Mitglied angehört, auch aus archivierten Channels und
+        aus Threads; gelöschte Nachrichten findet niemand.
+
+        Die Wörter der Anfrage müssen alle vorkommen, in beliebiger Reihenfolge und in jeder Form ihres Stamms
+        in der Suchsprache des Space (`settings.searchLanguage`): „Bericht“ findet „Berichte“. Ein Text in
+        Anführungszeichen steht als Wortfolge, `or` zwischen zwei Wörtern lässt eines genügen, ein `-` vor
+        einem Wort schließt es aus. Eine Anfrage, von der nach den Füllwörtern der Sprache nichts bleibt,
+        findet nichts.
+
+        Die Filter engen ein: auf eine Konversation (`forbidden`, wenn das Mitglied ihr nicht angehört), auf
+        ein Mitglied als Verfasser, auf einen Zeitraum und auf Nachrichten mit Datei.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: query
+          in: query
+          required: true
+          description: Wonach gesucht wird.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: conversationId
+          in: query
+          description: Nur Nachrichten dieser Konversation.
+          schema:
+            type: string
+            format: uuid
+        - name: authorId
+          in: query
+          description: Nur Nachrichten dieses Mitglieds.
+          schema:
+            type: string
+            format: uuid
+        - name: since
+          in: query
+          description: Nur Nachrichten ab diesem Zeitpunkt.
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          description: Nur Nachrichten vor diesem Zeitpunkt.
+          schema:
+            type: string
+            format: date-time
+        - name: hasFile
+          in: query
+          description: "`true`: nur Nachrichten mit Datei."
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Eine Seite der Treffer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResultList"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/threads:
@@ -1774,9 +1847,15 @@ components:
     Role:
       type: string
       enum: [owner, admin, member]
+    SearchLanguage:
+      type: string
+      enum: [de, en]
+      description: |
+        Die Sprache, in der die Suche Wörter auf ihren Stamm bringt und Füllwörter übergeht. Ein Space hat
+        eine: die, in der dort überwiegend geschrieben wird.
     SpaceSettings:
       type: object
-      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, invitationLinksEnabled]
+      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, invitationLinksEnabled, searchLanguage]
       properties:
         membersMayInvite:
           type: boolean
@@ -1789,6 +1868,8 @@ components:
         invitationLinksEnabled:
           type: boolean
           description: Abgeschaltet lassen sich Einladungslinks weder anlegen noch annehmen.
+        searchLanguage:
+          $ref: "#/components/schemas/SearchLanguage"
     SpaceSettingsUpdate:
       type: object
       properties:
@@ -1800,6 +1881,13 @@ components:
           type: boolean
         invitationLinksEnabled:
           type: boolean
+        searchLanguage:
+          allOf:
+            - $ref: "#/components/schemas/SearchLanguage"
+          description: |
+            Nach einem Wechsel baut der Server den Suchindex des Space im Hintergrund neu auf; bis er fertig
+            ist, findet die Suche ältere Nachrichten nur unter den Wortformen, die beide Sprachen gleich
+            behandeln.
     SpaceMembership:
       type: object
       description: Die eigene Mitgliedschaft im Space.
@@ -2692,6 +2780,11 @@ components:
         left:
           type: boolean
           description: Die ausführende Person gehört der Konversation, in der der Command lief, nicht mehr an.
+        search:
+          type: string
+          description: Wonach der Client die Suche des Space öffnet (`/search`).
+          minLength: 1
+          maxLength: 200
     Thread:
       type: object
       description: Ein Thread, wie ihn das anfragende Mitglied sieht.
@@ -2709,6 +2802,31 @@ components:
           type: integer
           format: int64
           description: Antworten nach dem Lesestand; 0, wenn das Mitglied dem Thread nicht folgt.
+    SearchResult:
+      type: object
+      description: Ein Treffer der Suche.
+      required: [message, matches]
+      properties:
+        message:
+          $ref: "#/components/schemas/Message"
+        matches:
+          type: array
+          description: |
+            Die Wörter aus dem Text der Nachricht, die zur Anfrage gepasst haben, wie sie dort stehen, jedes
+            einmal und höchstens 20: Der Client hebt sie hervor. Leer, wenn nur ein Dateiname gepasst hat.
+          items:
+            type: string
+    SearchResultList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchResult"
+        nextCursor:
+          type: string
+          nullable: true
     ThreadList:
       type: object
       required: [items, nextCursor]

@@ -121,6 +121,7 @@ func newWorld(t *testing.T) *world {
 			messageID := id(t)
 			exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, $4, $5, $6, 'hello')",
 				spaceID, messageID, conversationID, seq, members[0], id(t))
+			exec("insert into message_search (space_id, message_id, search) values ($1, $2, to_tsvector('simple', 'hello'))", spaceID, messageID)
 			if seq > 1 {
 				continue
 			}

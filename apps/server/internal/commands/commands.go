@@ -20,6 +20,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
 const (
@@ -92,8 +93,8 @@ func texts(german, english string) map[string]string {
 	return map[string]string{locale.German: german, locale.English: english}
 }
 
-// builtin are the commands of v1 in the order the input shows them. /mute, /unmute and /search come with
-// the features they open (docs/spezifikation.md 9).
+// builtin are the commands of v1 in the order the input shows them. /mute and /unmute come with the
+// notifications they silence (docs/spezifikation.md 9).
 var builtin []command
 
 // The list is filled here because /help reads it.
@@ -109,6 +110,7 @@ func init() {
 		{"topic", texts("/topic [Text]", "/topic [text]"), texts("Thema des Channels setzen oder leeren", "Set or clear the topic of the channel"), plainArgs, runTopic},
 		{"rename", both("/rename name"), texts("Channel umbenennen", "Rename the channel"), plainArgs, runRename},
 		{"archive", both("/archive"), texts("Channel archivieren", "Archive the channel"), noArgs, runArchive},
+		{"search", texts("/search Begriff", "/search term"), texts("Nachrichten und Dateien durchsuchen", "Search messages and files"), plainArgs, runSearch},
 		{"who", both("/who"), texts("Zeigen, wer dieser Konversation angehört", "Show who belongs to this conversation"), noArgs, runWho},
 		{"away", both("/away"), texts("Sich abwesend melden", "Set yourself away"), noArgs, runAway},
 		{"active", both("/active"), texts("Wieder da: abwesend zurücknehmen", "Back again: stop being away"), noArgs, runActive},
@@ -416,6 +418,17 @@ func runAway(ctx context.Context, s *Service, c call) (openapi.CommandResult, er
 
 func runActive(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	return c.setAway(ctx, s, false)
+}
+
+// runSearch opens the search: the client shows what it finds. The command checks the query as the search
+// does and runs nothing itself.
+func runSearch(_ context.Context, _ *Service, c call) (openapi.CommandResult, error) {
+	fields := &validate.Fields{}
+	query := chat.SearchQuery(fields, "text", c.args)
+	if err := fields.Err(); err != nil {
+		return openapi.CommandResult{}, err
+	}
+	return openapi.CommandResult{Search: &query}, nil
 }
 
 func mention(id uuid.UUID) string {

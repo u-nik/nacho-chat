@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -16,6 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
@@ -119,12 +121,16 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 		if err := tenant.Enter(ctx, tx, spaceID); err != nil {
 			return err
 		}
+		// The first channel is named in the language of whoever creates the space, and its search stems
+		// words in that language until somebody says otherwise.
+		language := locale.Resolve(account.Locale, actor.Language)
 		space, err := queries.CreateSpace(ctx, dbgen.CreateSpaceParams{
-			ID:        spaceID,
-			Slug:      slug,
-			Name:      name,
-			Icon:      icon,
-			CreatedBy: &actor.AccountID,
+			ID:             spaceID,
+			Slug:           slug,
+			Name:           name,
+			Icon:           icon,
+			CreatedBy:      &actor.AccountID,
+			SearchLanguage: language,
 		})
 		if slugTaken(err) {
 			return apierror.SlugTaken()
@@ -140,11 +146,6 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 		})
 		if err != nil {
 			return fmt.Errorf("create first owner: %w", err)
-		}
-		// The first channel is named in the language of whoever creates the space.
-		language, err := languageOf(ctx, queries, actor)
-		if err != nil {
-			return err
 		}
 		change := chat.Change{Tx: tx, Queries: queries, Outbox: work.Outbox, SpaceID: spaceID}
 		if err := s.channels.SpaceCreated(ctx, change, memberID, language); err != nil {
@@ -177,6 +178,9 @@ func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (open
 	return view, err
 }
 
+// searchLanguageSetting is the name of the setting in the spelling of the API.
+const searchLanguageSetting = "settings.searchLanguage"
+
 // changedFields names what an update would change, in the spelling of the API.
 func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 	var changed []string
@@ -185,6 +189,9 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 	}
 	if update.Icon != nil && *update.Icon != space.Icon {
 		changed = append(changed, "icon")
+	}
+	if update.SearchLanguage != nil && *update.SearchLanguage != space.SearchLanguage {
+		changed = append(changed, searchLanguageSetting)
 	}
 	for _, setting := range []struct {
 		name    string
@@ -220,6 +227,12 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayCreateChannels = body.Settings.MembersMayCreateChannels
 		update.MembersMayMentionChannel = body.Settings.MembersMayMentionChannel
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
+		if language := body.Settings.SearchLanguage; language != nil {
+			if !language.Valid() {
+				fields.Add(searchLanguageSetting, apierror.FieldInvalid)
+			}
+			update.SearchLanguage = (*string)(language)
+		}
 	}
 	if err := fields.Err(); err != nil {
 		return openapi.Space{}, err
@@ -263,6 +276,12 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		})
 		if err != nil {
 			return err
+		}
+		if slices.Contains(changed, searchLanguageSetting) {
+			change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
+			if err := s.channels.SearchLanguageChanged(ctx, change); err != nil {
+				return err
+			}
 		}
 		spaceChanged(scope.Outbox, spaceID)
 		view = spaceView(space, scope.Member)

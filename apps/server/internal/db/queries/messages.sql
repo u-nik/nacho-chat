@@ -7,8 +7,9 @@ where space_id = @space_id
 returning last_seq;
 
 -- name: CreateMessage :one
-insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id)
-values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id)
+-- Wer eine Nachricht speichert, trägt sie in derselben Transaktion in den Suchindex ein (IndexMessages).
+insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed)
+values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true)
 returning *;
 
 -- name: NoteReply :one

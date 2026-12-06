@@ -79,6 +79,9 @@ func (w world) bodies() map[string]struct {
 	}
 }
 
+// queries are what an operation needs behind its path to succeed for the owner.
+var queries = map[string]string{"searchMessages": "?query=hello"}
+
 // path fills the placeholders of a path of the description.
 func (w world) path(pattern string, space, member uuid.UUID) string {
 	return strings.NewReplacer(
@@ -100,6 +103,7 @@ func (a *app) send(t *testing.T, client *http.Client, w world, op api.Operation,
 	if strings.ContainsAny(path, "{}") {
 		t.Fatalf("%s: the path %s has a placeholder this test does not fill", op.ID, op.Path)
 	}
+	path += queries[op.ID]
 	all := map[string]string{}
 	for name, value := range header {
 		all[name] = value
@@ -142,6 +146,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'mention ' || t::text from mentions t
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
+			union all select 'search ' || t::text from message_search t
 			union all select 'account ' || t::text from accounts t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)

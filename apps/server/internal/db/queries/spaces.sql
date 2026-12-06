@@ -1,6 +1,6 @@
 -- name: CreateSpace :one
-insert into spaces (id, slug, name, icon, created_by)
-values (@id, @slug, @name, @icon, @created_by)
+insert into spaces (id, slug, name, icon, created_by, search_language)
+values (@id, @slug, @name, @icon, @created_by, @search_language)
 returning *;
 
 -- name: GetSpace :one
@@ -53,6 +53,7 @@ set name                        = coalesce(sqlc.narg('name'), name),
     members_may_create_channels = coalesce(sqlc.narg('members_may_create_channels'), members_may_create_channels),
     members_may_mention_channel = coalesce(sqlc.narg('members_may_mention_channel'), members_may_mention_channel),
     invitation_links_enabled    = coalesce(sqlc.narg('invitation_links_enabled'), invitation_links_enabled),
+    search_language             = coalesce(sqlc.narg('search_language'), search_language),
     version                     = version + 1,
     updated_at                  = now()
 where id = @id
