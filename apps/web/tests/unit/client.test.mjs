@@ -6,7 +6,7 @@ const encoder = new TextEncoder();
 // Im Browser gilt die Adresse der Seite; Node braucht eine ganze.
 const baseUrl = "http://nacho.test/";
 
-// Eine Antwort, deren Körper nach dem ersten Stück stehen bleibt, bis `finish` ihn schließt. Bricht der Aufruf ab, bricht auch der Körper ab, wie im Browser.
+// Eine Antwort, deren Körper nach dem ersten Stück stehen bleibt, bis `finish` ihn schließt oder `drop` die Verbindung abreißen lässt. Bricht der Aufruf ab, bricht auch der Körper ab, wie im Browser.
 function stallingServer(status = 200) {
   let body;
   const server = {
@@ -19,6 +19,7 @@ function stallingServer(status = 200) {
         // Schon abgebrochen.
       }
     },
+    drop: () => body.error(new TypeError("network error")),
     fetch: async (request) => {
       const stream = new ReadableStream({
         start(controller) {
@@ -63,6 +64,22 @@ test("bleibt der Körper eines Fehlers stehen, ist der Fehler die Frist", async 
   await settle();
   server.finish();
   await failed;
+});
+
+test("reißt die Verbindung nach den Headern ab, ist das ein Fehler des Netzes, der wiederholt wird", async (t) => {
+  const server = stallingServer();
+  t.mock.method(globalThis, "fetch", server.fetch);
+  const failed = assert.rejects(api.GET("/api/version", { baseUrl }), { name: "ApiError", code: "network" });
+  await settle();
+  server.drop();
+  await failed;
+});
+
+test("eine Antwort ohne Körper kommt an, wie sie ist", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
+  const { response, error } = await api.GET("/api/version", { baseUrl });
+  assert.equal(response.status, 204);
+  assert.equal(error, undefined);
 });
 
 test("einen Export liest der Client nach den Headern ohne Frist, solange er kommt", async (t) => {
