@@ -118,6 +118,17 @@ data:
 {{- end }}
 {{- if .Values.postgres.enabled }}
 ---
+{{- /* Die Region des Speichers, wie sie die Abgleiche mit rclone auch bekommen. Das Plugin nimmt sie nur aus einem Secret; sie ist kein Geheimnis. Ohne sie signiert es für us-east-1, und ein Dienst, der die Region prüft, lehnt WAL und Vollsicherungen ab. */}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nacho-backup-region
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  region: {{ $region | quote }}
+---
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
@@ -137,6 +148,9 @@ spec:
       secretAccessKey:
         name: {{ .Values.secrets.backupStore }}
         key: secretKey
+      region:
+        name: nacho-backup-region
+        key: region
     wal:
       compression: gzip
     data:
