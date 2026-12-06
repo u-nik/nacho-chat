@@ -658,6 +658,15 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 	if _, err := enter(w.cy, w.acme, tenant.OwnPart); !notFound(err) {
 		t.Errorf("deactivated member of a deleted space, for what is their own: error = %v, want not_found", err)
 	}
+	// What lets every member in only reads, whoever calls it: a write fails in the database.
+	err = w.tenants.InSpace(ctx, w.bob, w.acme, tenant.OwnPart, func(scope *tenant.Scope) error {
+		_, err := scope.Tx.Exec(ctx, "update memberships set away = true where id = $1", w.bobInAcme)
+		return err
+	})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "25006" {
+		t.Errorf("writing in a deleted space, for what is their own: error = %v, want read_only_sql_transaction", err)
+	}
 }
 
 // What a transaction was bound to ends with it: the next one on the same connection starts with nothing.

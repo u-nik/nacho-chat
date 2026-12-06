@@ -98,8 +98,10 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   Transaktionen öffnet nur `internal/tenant`: `InSpace` für alles, was ein Mitglied in einem Space tut (prüft die
   Mitgliedschaft), `AsAccount` für das, was ein Account über Spaces hinweg sieht. Die übrigen Türen (`Enter`,
   `InSpaceAsSystem`, `Unbound`, `PresentInvitationToken`) prüfen keine Mitgliedschaft; ein Test führt die Liste
-  ihrer Aufrufer, und ein neuer Aufrufer braucht dort eine Zeile und im Review eine Begründung. Der
-  Datenbanknutzer der Anwendung darf Row-Level Security nicht umgehen; Migrationen laufen unter einem eigenen Nutzer.
+  ihrer Aufrufer, und ein neuer Aufrufer braucht dort eine Zeile und im Review eine Begründung. Ebenso führt er
+  (`openings`) die Aufrufer von `InSpace` mit `tenant.OwnPart`, das jedes Mitglied nur lesend in einen gelöschten
+  Space lässt: Was dort gelesen wird, muss dem Mitglied gehören. Der Datenbanknutzer der Anwendung darf Row-Level
+  Security nicht umgehen; Migrationen laufen unter einem eigenen Nutzer.
 - Was Mitglieder, Rollen, Einladungen oder die Löschung eines Space ändert, ruft zuerst `Scope.Lock` und prüft
   Rechte erst danach. Dasselbe gilt für alles, was ändert, wer einer Konversation angehört oder was für ein
   Channel sie ist. Sperren immer in der Reihenfolge Account, Space, Konversation, dann Mitglied, Einladung oder
