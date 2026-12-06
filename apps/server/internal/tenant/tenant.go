@@ -105,7 +105,11 @@ func New(pool *pgxpool.Pool, publisher Publisher) *Tenants {
 }
 
 func (t *Tenants) inTx(ctx context.Context, fn func(tx pgx.Tx, outbox *Outbox) error) error {
-	tx, err := t.pool.Begin(ctx)
+	return t.inTxWith(ctx, pgx.TxOptions{}, fn)
+}
+
+func (t *Tenants) inTxWith(ctx context.Context, options pgx.TxOptions, fn func(tx pgx.Tx, outbox *Outbox) error) error {
+	tx, err := t.pool.BeginTx(ctx, options)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
@@ -183,8 +187,8 @@ const (
 	// this.
 	IncludingDeleted
 	// OwnPart admits every active member into a space that is deleted but can still be restored, to read
-	// what Nacho holds about them there: The account export (Auskunft) uses it, and nothing else. It
-	// changes nothing in the space.
+	// what Nacho holds about them there: The account export (Auskunft) uses it, and nothing else. Its
+	// transaction is read-only, so it changes nothing in the space, whoever calls it.
 	OwnPart
 )
 
@@ -198,7 +202,11 @@ func admits(space dbgen.Space, member authz.Member, access Access) bool {
 // active member. Whoever is not gets the same answer as for a space that does not exist: nothing reveals
 // that the space is there. This is the central check for access to a space (docs/spezifikation.md 5.3).
 func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, access Access, fn func(scope *Scope) error) error {
-	return t.inTx(ctx, func(tx pgx.Tx, outbox *Outbox) error {
+	var options pgx.TxOptions
+	if access == OwnPart {
+		options.AccessMode = pgx.ReadOnly
+	}
+	return t.inTxWith(ctx, options, func(tx pgx.Tx, outbox *Outbox) error {
 		if err := setAccount(ctx, tx, accountID); err != nil {
 			return err
 		}

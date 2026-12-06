@@ -64,8 +64,8 @@ var doors = map[string][]string{
 	},
 }
 
-// openings are the kinds of access that let a member into a deleted space without the role of owner. They
-// are read-only by agreement only: each caller is listed here as well.
+// openings are the kinds of access that let a member into a deleted space without the role of owner. Their
+// transactions are read-only; what a caller reads there is still theirs to check, so each is listed here.
 var openings = map[string][]string{
 	// What Nacho holds about the account, for the information it is owed (Auskunft).
 	"OwnPart": {
