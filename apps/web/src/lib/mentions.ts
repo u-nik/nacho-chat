@@ -1,5 +1,7 @@
 import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
 
+type CodeOf = (text: string) => readonly CodeRange[];
+
 // Mentions und Verweise auf Channels stehen im Text einer Nachricht als Kennungen (Spezifikation 3.9): `<@Mitglied>`, `<@channel>`, `<@here>`, `<#Konversation>`. Angezeigt und getippt werden Namen; diese Datei übersetzt in beide Richtungen.
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -75,10 +77,10 @@ function standsAt(text: string, index: number, word: string): boolean {
 }
 
 // Der Text in Stücken, abwechselnd Text und Code.
-function pieces(text: string): { code: boolean; text: string }[] {
+function pieces(text: string, codeOf: CodeOf): { code: boolean; text: string }[] {
   const parts: { code: boolean; text: string }[] = [];
   let end = 0;
-  for (const [start, stop] of codeRanges(text)) {
+  for (const [start, stop] of codeOf(text)) {
     parts.push({ code: false, text: text.slice(end, start) }, { code: true, text: text.slice(start, stop) });
     end = stop;
   }
@@ -132,11 +134,12 @@ export interface DecodedText {
   picks: MentionPick[];
 }
 
-// Macht aus einem gespeicherten Text den, der im Eingabefeld steht. Eine Kennung, zu der kein Name bekannt ist, bleibt stehen, wie sie ist, und geht so auch wieder hinaus; ebenso eine in Code.
+// Macht aus einem gespeicherten Text den, der im Eingabefeld steht. Eine Kennung, zu der kein Name bekannt ist, bleibt stehen, wie sie ist, und geht so auch wieder hinaus; ebenso eine in Code. `codeOf` sagt, wo Code steht; für eine Zusammenfassung, die nichts zurückschickt, genügt, was ohne Warten bekannt ist (knownCodeRanges).
 export function decodeMentions(
   body: string,
   members: readonly { id: string; name: string }[],
   channelName: (id: string) => string | null,
+  codeOf: CodeOf = codeRanges,
 ): DecodedText {
   const picks: MentionPick[] = [];
   const pick = (entry: MentionPick): string => {
@@ -167,7 +170,7 @@ export function decodeMentions(
   if (!body.includes("<@") && !body.includes("<#")) {
     return { text: body, picks };
   }
-  const text = pieces(body)
+  const text = pieces(body, codeOf)
     .map((piece) => (piece.code ? piece.text : splitMentions(piece.text).map(decoded).join("")))
     .join("");
   return { text, picks };

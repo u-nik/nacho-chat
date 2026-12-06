@@ -1,13 +1,14 @@
 import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
-import { readMarkdown, SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
+import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
 import { mentionToken, splitMentions } from "@/lib/mentions";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { CodeBlock } from "./code-block";
 import { Mention } from "./mention";
+import { useMarkdownReading } from "./use-markdown-reading";
 import { type MentionScope, MentionScopeContext } from "./use-mention-scope";
 
 // Eine Adresse, die `linkTarget` nicht durchlässt, kommt leer an: Dann bleibt der Text, ohne Link.
@@ -57,7 +58,7 @@ const COMPONENTS: Components = {
 const NO_MENTIONS: MentionScope["mentions"] = [];
 const NO_MATCHES: readonly string[] = [];
 
-// Ein Text, der sich nicht als Markdown darstellen lässt (readMarkdown): Er steht da, wie er getippt wurde, mit seinen Zeilen. Kennungen darin bleiben Mentions.
+// Ein Text, der sich nicht als Markdown darstellen lässt oder noch gelesen wird (useMarkdownReading): Er steht da, wie er getippt wurde, mit seinen Zeilen. Kennungen darin bleiben Mentions.
 function PlainText({ body }: { body: string }) {
   return (
     <p className="whitespace-pre-wrap">
@@ -112,13 +113,14 @@ export const MessageBody = memo(function MessageBody({
     () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),
     [matches],
   );
-  // Erst lesen, dann darstellen: Die Darstellung arbeitet rekursiv und scheiterte an einem Text, der zu tief verschachtelt.
-  const { markdown } = readMarkdown(body);
+  // Erst lesen, dann darstellen: Die Darstellung arbeitet rekursiv und scheiterte an einem Text, der zu tief verschachtelt; einen langen liest ein Worker mit Zeitgrenze. Bis dahin steht er als Text da.
+  const reading = useMarkdownReading(body);
+  const markdown = reading?.markdown ?? false;
   return (
     <div
       className={cn("flex min-w-0 flex-col gap-2 text-body wrap-anywhere", className)}
       data-testid="message-body"
-      data-markdown={markdown}
+      data-markdown={reading === undefined ? "pending" : markdown}
     >
       <MentionScopeContext value={scope}>
         {markdown ? (

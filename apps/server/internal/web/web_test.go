@@ -115,6 +115,10 @@ func TestStaticFiles(t *testing.T) {
 	if asset.Code != http.StatusOK || asset.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
 		t.Errorf("asset: status %d, cache %q", asset.Code, asset.Header().Get("Cache-Control"))
 	}
+	// A worker started from a script under assets/ may load and call nothing.
+	if policy := asset.Header().Get("Content-Security-Policy"); policy != "default-src 'none'" {
+		t.Errorf("asset: policy %q", policy)
+	}
 	icon := serve(site, http.MethodGet, "/favicon.svg")
 	if icon.Code != http.StatusOK || icon.Header().Get("Cache-Control") != "no-cache" {
 		t.Errorf("favicon: status %d, cache %q", icon.Code, icon.Header().Get("Cache-Control"))

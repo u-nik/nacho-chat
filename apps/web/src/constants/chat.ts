@@ -12,6 +12,12 @@ export const MARKDOWN_DEPTH_MAX = 100;
 export const MARKDOWN_LENGTH_MAX = 2 * LIMITS.messageLength;
 // So viele gelesene Texte bleiben gemerkt.
 export const MARKDOWN_READINGS_MAX = 200;
+// Bis zu so vielen Zeichen liest die Seite einen Text sofort selbst: Auch ein mit Absicht gebauter braucht dafür nur Millisekunden. Längere liest ein Worker mit Zeitgrenze (src/lib/markdown-reader.ts).
+export const MARKDOWN_SYNC_LENGTH = 1000;
+// So lange darf das Lesen eines Textes im Worker dauern; was länger braucht, steht als Text da. Die Darstellung liest ihn danach noch einmal, auf der Seite. Ein gewöhnlicher Text der größten erlaubten Länge braucht gut ein Viertel davon.
+export const MARKDOWN_TIME_MAX_MS = 50;
+// Antwortet der Worker so lange nicht, steckt er in einem Text fest: Er wird beendet und neu gestartet.
+export const MARKDOWN_WORKER_STALL_MS = 250;
 
 // Der Zähler am Eingabefeld erscheint erst, wenn die Grenze in Sicht kommt.
 export const COMPOSER_COUNTER_FROM = 0.9;

@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MARKDOWN_DEPTH_MAX, MARKDOWN_LENGTH_MAX, MARKDOWN_READINGS_MAX } from "../../src/constants/chat.ts";
-import { codeRanges, readMarkdown, restrictSyntax, SYNTAX_PLUGINS } from "../../src/lib/markdown-syntax.ts";
+import {
+  MARKDOWN_DEPTH_MAX,
+  MARKDOWN_LENGTH_MAX,
+  MARKDOWN_READINGS_MAX,
+  MARKDOWN_SYNC_LENGTH,
+} from "../../src/constants/chat.ts";
+import {
+  codeRanges,
+  knownCodeRanges,
+  knownReading,
+  PLAIN,
+  parseReading,
+  readMarkdown,
+  rememberReading,
+  restrictSyntax,
+  SYNTAX_PLUGINS,
+} from "../../src/lib/markdown-syntax.ts";
 
 // Der Code in einem Text, wie `codeRanges` ihn findet.
 function code(text) {
@@ -142,4 +157,25 @@ test("was gelesen wurde, bleibt gemerkt, aber nicht mehr als eine feste Zahl von
   const again = readMarkdown("`gemerkt`");
   assert.notEqual(again, first);
   assert.deepEqual(again, first);
+});
+
+test("parseReading liest ohne Gedächtnis, wie der Worker; was er liest, merkt sich die Seite erst mit rememberReading", () => {
+  const text = "`nur im Worker` gelesen";
+  const reading = parseReading(text);
+  assert.deepEqual(reading, { markdown: true, code: [[0, 15]] });
+  assert.equal(knownReading(text), undefined);
+  rememberReading(text, reading);
+  assert.equal(knownReading(text), reading);
+  assert.equal(readMarkdown(text), reading);
+  // Was zu lang ist, steht ohne Lesen fest.
+  assert.equal(knownReading("a".repeat(MARKDOWN_LENGTH_MAX + 1)), PLAIN);
+});
+
+test("ohne Warten bekannt: Code in kurzen Texten und in langen, die schon gelesen sind; ein ungelesener langer gilt als ohne Code", () => {
+  assert.deepEqual(knownCodeRanges("kurz `code`"), [[5, 11]]);
+  const long = `${"x".repeat(MARKDOWN_SYNC_LENGTH)} \`code\` <@id>`;
+  assert.deepEqual(knownCodeRanges(long), []);
+  rememberReading(long, parseReading(long));
+  assert.equal(knownCodeRanges(long).length, 1);
+  assert.deepEqual(knownCodeRanges(`${"x".repeat(MARKDOWN_SYNC_LENGTH)} ohne`), []);
 });
