@@ -2,11 +2,13 @@ package chat
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -474,8 +476,14 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 			if err != nil || len(page) == 0 {
 				return err
 			}
-			params := make([]river.InsertManyParams, len(page))
-			for i, file := range page {
+			// Sorted by the key of the job (AGENTS.md), not in the order of the page, which goes on from its
+			// last row.
+			files := slices.Clone(page)
+			slices.SortFunc(files, func(a, b dbgen.FilesWaitingForScanRow) int {
+				return cmp.Or(compareIDs(a.SpaceID, b.SpaceID), compareIDs(a.ID, b.ID))
+			})
+			params := make([]river.InsertManyParams, len(files))
+			for i, file := range files {
 				params[i] = river.InsertManyParams{Args: FileScanArgs{SpaceID: file.SpaceID, FileID: file.ID}}
 			}
 			results, err := s.jobs.InsertManyTx(ctx, tx, params)
