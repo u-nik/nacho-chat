@@ -46,8 +46,9 @@ CLAUDE.md, `.dockerignore`). Neues kommt in den passenden Ordner, nicht in den R
 - `task up` startet den lokalen Cluster, `task deploy` baut und rollt eine Änderung dorthin aus, `task web` startet
   den Vite-Server mit Hot Reload dagegen, `task down` löscht den Cluster. Alle Aufgaben zeigt `task --list`.
 - Vor jedem Abschluss `task check`; bei laufendem Cluster zusätzlich `task deploy` und `task test:e2e`. Wer Go-Code
-  ändert, der PostgreSQL oder NATS anspricht, lässt außerdem `task test:integration` laufen (braucht Docker). Alles
-  davon ist Teil der Definition of Done.
+  ändert, der PostgreSQL oder NATS anspricht, lässt außerdem `task test:integration` laufen (braucht Docker). Wer
+  NetworkPolicies, die Sicherung oder ihre Skripte ändert, lässt `task test:network` und `task test:restore`
+  laufen; die CI tut beides. Alles davon ist Teil der Definition of Done.
 - Go-Tests, die PostgreSQL oder NATS brauchen, tragen das Build-Tag `integration` und holen sich beides aus
   `internal/testenv`; alle anderen laufen ohne Dienste mit `go test ./...`.
 - Ändert sich die API, wird `apps/server/openapi/openapi.yaml` mit committet und der erzeugte Code auf beiden Seiten
