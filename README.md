@@ -22,8 +22,7 @@ Reactions und Mentions folgen mit M3.
 ## Lokal starten
 
 Voraussetzungen: Docker, [kind](https://kind.sigs.k8s.io), kubectl, [Helm](https://helm.sh) 4,
-[Task](https://taskfile.dev), [mkcert](https://github.com/FiloSottile/mkcert), Go 1.27, Node 22 (ab 22.18) und
-python3 (für `task test:network`).
+[Task](https://taskfile.dev), [mkcert](https://github.com/FiloSottile/mkcert), Go 1.27 und Node 22 (ab 22.18).
 
 ```sh
 mkcert -install   # einmal: die lokale Zertifizierungsstelle im System eintragen
