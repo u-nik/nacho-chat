@@ -3,7 +3,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { $api } from "@/lib/api/client";
 import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
+import { searchQueries } from "@/lib/queries/search";
 import { applyMessage, dropConversation } from "@/lib/queries/sync";
+import { searchAddress, searchRequest } from "@/lib/search";
 import type { CommandReply, Space } from "@/types";
 
 const COMMANDS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/commands";
@@ -47,7 +49,16 @@ export function useRunCommand(
       setReply(result.reply ?? null);
       onDone();
       if (result.search !== undefined) {
-        await navigate({ to: "/s/$slug/search", params: { slug: space.slug }, search: { q: result.search } });
+        const address = searchAddress({ q: result.search });
+        await navigate({ to: "/s/$slug/search", params: { slug: space.slug }, search: address });
+        // Wie jedes Absenden im Suchfeld eine neue Suche, auch dieselbe noch einmal: Die Treffer von vorhin kennen neue Nachrichten nicht.
+        const request = searchRequest(address);
+        if (request !== null) {
+          void queryClient.invalidateQueries({
+            queryKey: searchQueries.results(path.spaceId, request).queryKey,
+            exact: true,
+          });
+        }
       } else if (result.left === true) {
         // Erst weg von der Ansicht, dann aus der Liste: Sonst meldete sie, die Konversation gebe es nicht mehr.
         await navigate({ to: "/s/$slug", params: { slug: space.slug }, replace: true });

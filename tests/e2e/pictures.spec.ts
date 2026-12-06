@@ -76,6 +76,8 @@ test("ein Bild im Profil steht neben dem eigenen Namen, bei anderen nach dem nä
   await expect(page.getByTestId("toast-picture-removed")).toBeVisible();
   await expect(field).not.toHaveAttribute("data-picture");
   await expect(page.getByTestId("profile-picture-remove")).toHaveCount(0);
+  // Mit dem Bild ging die Schaltfläche, an die der Dialog den Fokus zurückgab: Er steht jetzt an der Wahl eines neuen.
+  await expect(page.getByTestId("profile-picture-choose")).toBeFocused();
 
   await bensPage.reload();
   await expect(memberRow(bensPage, anna)).toBeVisible();
@@ -115,6 +117,7 @@ test("ein Bild als Icon des Space sehen alle Mitglieder sofort; ein offenes Form
   await confirmAlert(page);
   await expect(page.getByTestId("toast-picture-removed")).toBeVisible();
   await expect(page.getByTestId("settings-picture")).not.toHaveAttribute("data-picture");
+  await expect(page.getByTestId("settings-picture-choose")).toBeFocused();
   await expect(bensIcon).not.toHaveAttribute("data-picture");
 });
 

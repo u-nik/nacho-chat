@@ -207,6 +207,16 @@ test("/search und ein Tastenkürzel führen in die Suche", async ({ page }) => {
   await expect(messageAt(page, 1)).toHaveAttribute("data-highlighted", "true");
   await expect(input).toHaveValue("");
 
+  // Derselbe Command noch einmal ist eine neue Suche: Sie findet auch, was seitdem geschrieben wurde.
+  await postMessages(page, main, ["Der zweite Vertrag folgt"]);
+  await expect(messageAt(page, 2)).toBeVisible();
+  await input.fill("/search Vertrag");
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/search\?q=Vertrag$/);
+  await expect(hits).toHaveCount(2);
+  await hits.first().getByTestId("search-hit-link").click();
+  await expectConversation(page, main.name);
+
   // Das Kürzel öffnet eine leere Suche, auch aus dem Eingabefeld heraus; die Hilfe nennt es.
   await input.focus();
   await page.keyboard.press("ControlOrMeta+Shift+f");
@@ -373,4 +383,6 @@ test("lassen sich die Mitglieder nicht laden, sagt der Filter „Geschrieben von
   await page.getByTestId("search-authors-retry").click();
   await expect(author.getByRole("option", { name: person.name })).toHaveCount(1);
   await expect(failure).toHaveCount(0);
+  // Mit der Meldung ging ihre Schaltfläche: Der Fokus steht am Filter, um den es ging.
+  await expect(author).toBeFocused();
 });

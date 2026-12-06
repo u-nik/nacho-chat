@@ -1,5 +1,5 @@
 import { ImageMinus, ImagePlus } from "lucide-react";
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
@@ -22,6 +22,19 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
   const texts = messages.picture;
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const chooseRef = useRef<HTMLButtonElement>(null);
+  // Die Person hat das Entfernen bestätigt; mit dem Bild verschwindet die Schaltfläche dazu.
+  const removing = useRef(false);
+  useEffect(() => {
+    if (!removing.current || control.busy) {
+      return;
+    }
+    removing.current = false;
+    // Der Fokus, der an „Entfernen“ zurückging, wäre sonst am Anfang des Dokuments.
+    if (!hasPicture && (document.activeElement === null || document.activeElement === document.body)) {
+      chooseRef.current?.focus();
+    }
+  }, [hasPicture, control.busy]);
   return (
     <fieldset
       aria-describedby={`${id}-hint`}
@@ -53,6 +66,7 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
         />
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            ref={chooseRef}
             variant="secondary"
             size="sm"
             disabled={control.busy}
@@ -67,7 +81,11 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
               variant="dangerGhost"
               size="sm"
               disabled={control.busy}
-              onClick={control.remove}
+              onClick={() =>
+                void control.remove().then((confirmed) => {
+                  removing.current = confirmed;
+                })
+              }
               data-testid={`${testId}-remove`}
             >
               <ImageMinus aria-hidden="true" />
