@@ -1,12 +1,13 @@
-import { createSpace, memberRow, openProfile, openView, ownMemberRow, signUp } from "./support/app.ts";
+import { memberRow, openProfile, openView, ownMemberRow, roleOption } from "./support/app.ts";
 import { expectConversation, messageAt, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { expectSignInPage, expectSignInRefused, newPerson, signIn } from "./support/keycloak.ts";
+import { expectSignInPage, expectSignInRefused, signIn } from "./support/keycloak.ts";
 
-test("der einzige Owner eines Space löscht seinen Account erst, wenn es dort einen weiteren gibt", async ({ page }) => {
-  const person = newPerson();
-  await signUp(page, person);
-  const space = await createSpace(page);
+test("der einzige Owner eines Space löscht seinen Account erst, wenn es dort einen weiteren gibt", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space } = await spaceWithTwo(page, newSession);
 
   await openProfile(page);
   await page.getByTestId("delete-account").click();
@@ -21,6 +22,15 @@ test("der einzige Owner eines Space löscht seinen Account erst, wenn es dort ei
   await expect(page.getByTestId("delete-account-dialog")).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/s/${space.slug}/members$`));
   await expect(ownMemberRow(page)).toBeVisible();
+
+  // Ist Ben Owner, lässt sich der Account löschen: Der Dialog fragt nach der Adresse.
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "owner").click();
+  await expect(page.getByTestId("toast-role-changed")).toBeVisible();
+  await openProfile(page);
+  await page.getByTestId("delete-account").click();
+  await expect(page.getByTestId("delete-account-confirmation")).toBeVisible();
+  await expect(page.getByTestId("delete-account-blocked")).toHaveCount(0);
 });
 
 test("ein gelöschter Account verlässt seine Spaces, was er schrieb, bleibt ohne Namen, und er meldet sich nicht mehr an", async ({
@@ -57,9 +67,10 @@ test("ein gelöschter Account verlässt seine Spaces, was er schrieb, bleibt ohn
     });
   }).toPass({ timeout: 30_000 });
   await expect(messageAt(page, seq).getByTestId("message-body")).toHaveText("Bis bald");
+  // Nicht nur ohne Namen: Bens Zeile ist ganz fort, Anna steht allein da.
   await openView(page, "members");
   await expect(ownMemberRow(page)).toBeVisible();
-  await expect(memberRow(page, ben)).toHaveCount(0);
+  await expect(page.getByTestId("member-row")).toHaveCount(1);
 
   // Auch bei Keycloak ist Ben gelöscht, mit seiner Sitzung.
   await bensPage.goto("/");
