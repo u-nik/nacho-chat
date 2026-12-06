@@ -58,6 +58,7 @@ var doors = map[string][]string{
 		"internal/chat/search.go: SearchSweepWorker.Work",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",
+		"internal/spaces/deletion_marks.go: DeletionRedoWorker.redo",
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",
 	},

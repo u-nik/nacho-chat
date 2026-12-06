@@ -80,6 +80,8 @@ type Dependencies struct {
 	// that is ready.
 	Events tenant.Publisher
 	Store  chat.Store
+	// Marks are the marks of deleted accounts in the object store, which outlive a rebuild of the database.
+	Marks spaces.MarkStore
 	// Presence says who is at a browser: nobody there gets a push or an e-mail about what they see anyway.
 	Presence chat.Presence
 	// Push sends Web Push; switched off where the environment has no key for it.
@@ -156,7 +158,10 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Directory)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Directory, deps.Marks)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewDeletionRedoWorker(tenants, spacesService, deps.Marks)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewPurgeWorker(tenants)); err != nil {
@@ -202,6 +207,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
 			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
 			periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
+			periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
 			periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
 			periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
 			periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),

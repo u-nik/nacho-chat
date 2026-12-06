@@ -39,6 +39,9 @@ const (
 // ErrNotFound means the object store has nothing under the key.
 var ErrNotFound = errors.New("storage: object does not exist")
 
+// ErrExists means something lies under the key already, and Create leaves it as it is.
+var ErrExists = errors.New("storage: object exists already")
+
 // Error is a refusal of the object store. Its message stays out: it may name keys.
 type Error struct {
 	Operation string
@@ -146,6 +149,9 @@ func (s *Store) send(ctx context.Context, operation, method, path string, query 
 	if contentType, ok := header["Content-Type"]; ok {
 		signed["content-type"] = contentType
 	}
+	if condition, ok := header["If-None-Match"]; ok {
+		signed["if-none-match"] = condition
+	}
 	target := presign(s.credentials(), method, s.cfg.Endpoint, path, query, signed, s.now().UTC(), time.Minute)
 	var payload io.Reader
 	if body != nil {
@@ -173,6 +179,9 @@ func (s *Store) send(ctx context.Context, operation, method, path string, query 
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode == http.StatusNotFound {
 		return nil, ErrNotFound
+	}
+	if response.StatusCode == http.StatusPreconditionFailed && header["If-None-Match"] == "*" {
+		return nil, ErrExists
 	}
 	var refusal struct {
 		Code string `xml:"Code"`
@@ -236,6 +245,14 @@ func (s *Store) Put(ctx context.Context, key, contentType string, data []byte) e
 	return err
 }
 
+// Create stores an object under a key nothing lies under yet; otherwise it returns ErrExists and leaves what
+// is there (If-None-Match: *).
+func (s *Store) Create(ctx context.Context, key, contentType string, data []byte) error {
+	header := map[string]string{"Content-Type": contentType, "If-None-Match": "*"}
+	_, _, err := s.do(ctx, "create object", http.MethodPut, s.objectPath(key), nil, header, data)
+	return err
+}
+
 // Delete removes an object for good. Removing what is not there is no error.
 func (s *Store) Delete(ctx context.Context, key string) error {
 	_, _, err := s.do(ctx, "delete object", http.MethodDelete, s.objectPath(key), nil, nil, nil)
@@ -248,7 +265,16 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 // List returns keys that start with prefix, at most a page, and whether there are more. Removing the
 // returned keys and asking again walks through all of them.
 func (s *Store) List(ctx context.Context, prefix string) (keys []string, more bool, err error) {
+	return s.ListAfter(ctx, prefix, "")
+}
+
+// ListAfter is List from the first key after the given one on, in the order of the keys: asking again after
+// the last key of a page walks through all of them without removing any.
+func (s *Store) ListAfter(ctx context.Context, prefix, after string) (keys []string, more bool, err error) {
 	query := url.Values{"list-type": {"2"}, "prefix": {prefix}, "max-keys": {strconv.Itoa(listPage)}}
+	if after != "" {
+		query.Set("start-after", after)
+	}
 	raw, _, err := s.do(ctx, "list objects", http.MethodGet, s.bucketPath(), query, nil, nil)
 	if err != nil {
 		return nil, false, err

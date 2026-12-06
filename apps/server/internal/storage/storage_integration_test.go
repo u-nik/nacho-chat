@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -212,6 +213,36 @@ func TestTheServerStoresReadsListsAndRemovesObjects(t *testing.T) {
 	}
 	if keys, _, err := store.List(ctx, prefix); err != nil || len(keys) != 0 {
 		t.Fatalf("List after removing = %v, %v", keys, err)
+	}
+}
+
+// Create never replaces an object, and a listing goes on after any key without removing what it has seen.
+func TestCreateKeepsWhatIsThereAndAListingGoesOnAfterAKey(t *testing.T) {
+	store := testenv.ObjectStore(t, origin)
+	ctx := testContext(t)
+	prefix := randomKey(t, "marks/") + "/"
+	if err := store.Create(ctx, prefix+"a", "text/plain", []byte("first")); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := store.Create(ctx, prefix+"a", "text/plain", []byte("second")); !errors.Is(err, storage.ErrExists) {
+		t.Fatalf("second Create: %v, want ErrExists", err)
+	}
+	if content, err := store.Head(ctx, prefix+"a", 100); err != nil || string(content) != "first" {
+		t.Fatalf("the object holds %q, %v; want the first", content, err)
+	}
+	for _, key := range []string{prefix + "b", prefix + "c"} {
+		if err := store.Create(ctx, key, "text/plain", nil); err != nil {
+			t.Fatalf("Create %s: %v", key, err)
+		}
+	}
+	keys, more, err := store.ListAfter(ctx, prefix, prefix+"a")
+	if err != nil || more || !slices.Equal(keys, []string{prefix + "b", prefix + "c"}) {
+		t.Fatalf("ListAfter = %v, %v, %v", keys, more, err)
+	}
+	for _, key := range []string{prefix + "a", prefix + "b", prefix + "c"} {
+		if err := store.Delete(ctx, key); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
 	}
 }
 

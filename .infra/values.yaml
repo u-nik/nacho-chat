@@ -384,7 +384,9 @@ clamav:
 backup:
   enabled: true
   # So viele Tage zurück lässt sich die Datenbank auf jeden Zeitpunkt setzen, und so lange bleibt eine Datei in
-  # der Sicherung, nachdem sie aus dem Speicher der Dateien verschwunden ist.
+  # der Sicherung, nachdem sie aus dem Speicher der Dateien verschwunden ist. Höchstens 85: So lange und noch
+  # etwas länger hält worker fest, welche Accounts gelöscht wurden, damit ein Neuaufbau keinen zurückbringt
+  # (docs/spezifikation.md 7.4).
   retentionDays: 30
   # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG). Die Alarmregeln
   # (files/prometheus-rules.yaml) erwarten jeden Tag eine Sicherung von Datenbank und Dateien, jede Stunde die

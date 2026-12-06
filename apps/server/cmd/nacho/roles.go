@@ -330,13 +330,15 @@ func runWorker(ctx context.Context) error {
 	} else {
 		slog.Warn("no virus scanner: uploaded files are released as not checked")
 	}
+	store := objectStore(cfg.ObjectStore)
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
 		Directory:        auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret),
 		Box:              box,
 		Public:           public,
 		Events:           events.NewPublisher(nats, registry),
-		Store:            objectStore(cfg.ObjectStore),
+		Store:            store,
+		Marks:            store,
 		// Who is at a browser decides whether a push or an e-mail goes out; worker only reads it.
 		Presence: realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
 		Push:     pusher,
