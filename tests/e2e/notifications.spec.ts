@@ -134,6 +134,49 @@ test("ein gefolgter Thread zählt am Space nicht mehr, sobald seine Konversation
   await expect(rail).toHaveAttribute("data-threads", "1");
 });
 
+test("ein gefolgter Thread zählt nicht mehr, auch wenn die Liste Neues erfährt, während die stumme Konversation lädt", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const rail = railItem(bensPage, space.slug);
+  await sendMessage(page, "Wer schaut sich das an?");
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await replyInThread(bensPage, "Ich");
+  await openView(bensPage, "members");
+  await openThread(page, messageAt(page, 1));
+  await replyInThread(page, "Danke");
+  await expect(rail).toHaveAttribute("data-threads", "1");
+  await openConversation(bensPage, main.name);
+
+  // Den Einzelabruf nach dem Event hält der Test auf, bis eine neue Nachricht die Liste geändert hat: Seine Antwort kommt dann nicht mehr in sie.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let holding = false;
+  await bensPage.route(
+    (url) => url.pathname === `/api/v1/spaces/${main.spaceId}/conversations/${main.id}`,
+    async (route) => {
+      if (route.request().method() === "GET") {
+        holding = true;
+        await held;
+      }
+      await route.fallback();
+    },
+  );
+  const input = bensPage.getByTestId("composer-input");
+  await input.fill("/mute");
+  await input.press("Enter");
+  await expect.poll(() => holding).toBe(true);
+  const [later] = await postMessages(page, main, ["Noch etwas"]);
+  await expect(messageAt(bensPage, later?.seq ?? 0)).toBeVisible();
+  release();
+  await expect(bensPage.getByTestId("notification-level")).toHaveAttribute("data-level", "muted");
+  await expect(rail).toHaveAttribute("data-threads", "0");
+  await bensPage.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("der Zähler eines anderen Space zählt dessen stumme Konversationen nicht mit", async ({ page, newSession }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);

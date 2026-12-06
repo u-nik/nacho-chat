@@ -6,6 +6,7 @@ import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Notice } from "@/components/layout/notice";
+import { useFocusFallback } from "@/components/layout/use-focus-fallback";
 import { RoleBadge } from "@/components/members/role-badge";
 import { useAllPages } from "@/components/members/use-all-pages";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +41,8 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const [selected, setSelected] = useState<string[] | null>(null);
   const id = useId();
   const listRef = useRef<HTMLUListElement>(null);
+  // Mit der Meldung zu den Rollen geht ihre Schaltfläche: Der Fokus geht dann an die Liste, der sie fehlten.
+  const keepFocus = useFocusFallback(spaceMembers.isError, listRef);
   useFormDialogGuard({ dirty: selected !== null && selected.length > 0, busy: actions.busy });
 
   const rights = channelRights(space.membership, conversation);
@@ -94,8 +97,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
               variant="secondary"
               size="sm"
               onClick={() => {
-                // Während des neuen Versuchs ist die Meldung samt Schaltfläche weg: Der Fokus geht an die Liste, der die Rollen fehlen.
-                listRef.current?.focus();
+                keepFocus();
                 void (spaceMembers.isFetchNextPageError ? spaceMembers.fetchNextPage() : spaceMembers.refetch());
               }}
               data-testid="channel-member-roles-retry"
