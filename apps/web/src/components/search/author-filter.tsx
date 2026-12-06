@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { describeError } from "@/lib/api/errors";
+import { describeError, hasErrorCode } from "@/lib/api/errors";
 import { memberLabel } from "@/lib/members";
 import { memberQueries } from "@/lib/queries/members";
 import { stillMatching } from "@/lib/suggestions";
@@ -34,10 +34,12 @@ export function AuthorFilter({ space, value, onChange }: AuthorFilterProps) {
   const listed = value === "" || members.some((member) => member.id === value);
   // Wen die Adresse nennt, aber keine Seite der Auswahl, holt die Auswahl einzeln; auch wer den Space verlassen hat.
   const chosen = useQuery({ ...memberQueries.one(space.id, value), enabled: !listed });
-  // Ohne die Liste fehlen dem Filter Verfasser: Das sagt er, statt nur „Allen“ anzubieten.
-  const error = found.isError ? describeError(found.error, messages.errors) : null;
+  // Ohne die Liste fehlen dem Filter Verfasser: Das sagt er, statt nur „Allen“ anzubieten. Ebenso, wenn sich nicht laden ließ, wen die Adresse nennt; wen es im Space nicht gibt, der bleibt „Jemand anderem“.
+  const chosenFailed = !listed && chosen.isError && !hasErrorCode(chosen.error, "not_found");
+  const failed = found.isError ? found : chosenFailed ? chosen : null;
+  const error = failed === null ? null : describeError(failed.error, messages.errors);
   // Mit der Meldung geht ihre Schaltfläche: Der Fokus geht dann an die Auswahl, um die es geht.
-  const keepFocus = useFocusFallback(error !== null, found.isFetching, selectRef);
+  const keepFocus = useFocusFallback(error !== null, found.isFetching || chosen.isFetching, selectRef);
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={`${id}-by`}>{texts.author}</Label>
@@ -82,14 +84,14 @@ export function AuthorFilter({ space, value, onChange }: AuthorFilterProps) {
         <Notice
           tone="warning"
           role="alert"
-          title={texts.authorsFailed}
+          title={found.isError ? texts.authorsFailed : texts.authorFailed}
           actions={
             <Button
               variant="secondary"
               size="sm"
               onClick={() => {
                 keepFocus();
-                void found.refetch();
+                void failed?.refetch();
               }}
               data-testid="search-authors-retry"
             >

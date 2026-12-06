@@ -614,6 +614,7 @@ export const de = {
       anyAuthor: "Allen",
       unknownAuthor: "Jemand anderem",
       authorsFailed: "Die Mitglieder für „Geschrieben von“ wurden nicht geladen",
+      authorFailed: "Wer unter „Geschrieben von“ gewählt ist, wurde nicht geladen",
       authorSearch: "Verfasser suchen",
       authorSearchPlaceholder: "Name",
       authorsMore: "Es gibt weitere; das Suchfeld grenzt die Auswahl ein.",
