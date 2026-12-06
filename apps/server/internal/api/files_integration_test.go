@@ -321,6 +321,79 @@ func TestAPreviewMadeForAFileDeletedMeanwhileIsRemovedWithIt(t *testing.T) {
 	}
 }
 
+// failingStore fails the first preview it stores, after storing it and after the test has let it go:
+// the run of the job ends with an error although the object arrived.
+type failingStore struct {
+	chat.Store
+	once   sync.Once
+	stored chan struct{}
+	resume chan struct{}
+}
+
+func (s *failingStore) Put(ctx context.Context, key, contentType string, data []byte) error {
+	if err := s.Store.Put(ctx, key, contentType, data); err != nil {
+		return err
+	}
+	failed := false
+	s.once.Do(func() {
+		close(s.stored)
+		select {
+		case <-s.resume:
+		case <-ctx.Done():
+		}
+		failed = true
+	})
+	if failed {
+		return errors.New("the connection broke after the object arrived")
+	}
+	return nil
+}
+
+// A preview that a failed run stored, but did not note, is removed with its file: The file was deleted
+// before the next run, which then found nothing to do.
+func TestAPreviewAFailedRunLeftBehindIsRemovedWithItsFile(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	file := a.upload(t, ada, acme, channel.Id, "chart.png", pngOf(t, 64, 48))
+	store := &failingStore{Store: a.store, stored: make(chan struct{}), resume: make(chan struct{})}
+	a.startWorkerOn(t, store)
+
+	select {
+	case <-store.stored:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the preview job stored nothing")
+	}
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, file.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back: status %d, body %q", got.status, got.body)
+	}
+	close(store.resume)
+	eventually(t, "the run after the failed one", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'file_thumbnail' and state = 'completed'") == 1
+	})
+	key := a.objectKey(t, file.Id)
+	var previews []string
+	for _, candidate := range []string{key + "-preview.jpg", key + "-preview.png"} {
+		if a.stored(t, candidate) {
+			previews = append(previews, candidate)
+		}
+	}
+	if len(previews) != 1 || a.count(t, "select count(*) from files where id = $1 and thumbnail_key is null", file.Id) != 1 {
+		t.Fatalf("want one preview stored and none noted, got %v", previews)
+	}
+
+	a.sql(t, "update files set deleted_at = now() - interval '31 days' where id = $1", file.Id)
+	a.sql(t, "delete from river.river_job where kind = 'file_cleanup'")
+	a.sql(t, `insert into river.river_job (kind, args, queue, max_attempts, priority, state) values ('file_cleanup', '{}', 'default', 25, 1, 'available')`)
+	eventually(t, "the removal of the file", func() bool {
+		return a.count(t, "select count(*) from files where id = $1", file.Id) == 0
+	})
+	if a.stored(t, previews[0]) || a.stored(t, key) {
+		t.Error("the removed file left an object behind")
+	}
+}
+
 func TestAFileIsOnlyThereForThoseWhoReadItsConversation(t *testing.T) {
 	a := newApp(t)
 	ada, mia, sam := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam")

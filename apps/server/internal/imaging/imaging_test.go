@@ -10,6 +10,8 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 )
@@ -118,6 +120,97 @@ func TestThePreviewBoundCountsTheBytesAnImageDecodesInto(t *testing.T) {
 	}
 	if _, err := MakePreview(TypeJPEG, asProgressive(t, baseline), 720, 540, bound); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("the same JPEG in several passes: %v, want ErrTooLarge", err)
+	}
+}
+
+// The frame that says whether a JPEG is stored in several passes is read where the decoder reads it. Fill
+// bytes, bytes between segments and restart markers move no frame into view or out of it: a comment
+// behind a fill byte, full of baseline frames, does not hide a progressive JPEG.
+func TestTheFrameOfAJPEGIsReadWhereTheDecoderReadsIt(t *testing.T) {
+	baseline := encodeJPEG(t, filled(300, 300, color.NRGBA{R: 200, A: 255}))
+	inFront := func(data []byte, bytes ...byte) []byte {
+		return append(append(append([]byte{}, data[:2]...), bytes...), data[2:]...)
+	}
+	// A comment of the largest length (0xffff), whose content repeats a baseline frame without content.
+	comment := append([]byte{0xff, 0xfe, 0xff, 0xff}, bytes.Repeat([]byte{0xff, markerSOF0, 0, 2}, 1<<14)[:0xffff-2]...)
+	disguised := inFront(asProgressive(t, baseline), append([]byte{0xff}, comment...)...)
+	cases := []struct {
+		name        string
+		data        []byte
+		progressive bool
+	}{
+		{"baseline", baseline, false},
+		{"in several passes", asProgressive(t, baseline), true},
+		{"in several passes, behind a fill byte and a comment full of baseline frames", disguised, true},
+		{"baseline, behind fill bytes", inFront(baseline, 0xff, 0xff), false},
+		{"baseline, behind bytes that are no marker", inFront(baseline, 0x00, 0x12), false},
+		{"baseline, behind an escaped 0xff and a restart marker", inFront(baseline, 0xff, 0x00, 0xff, 0xd0), false},
+	}
+	for _, c := range cases {
+		if _, err := jpeg.DecodeConfig(bytes.NewReader(c.data)); err != nil {
+			t.Fatalf("%s: the decoder does not read it: %v", c.name, err)
+		}
+		if got := progressive(c.data); got != c.progressive {
+			t.Errorf("%s: progressive = %v, want %v", c.name, got, c.progressive)
+		}
+	}
+	if _, err := MakePreview(TypeJPEG, disguised, 720, 540, 300*300*4); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("the disguised JPEG: %v, want ErrTooLarge", err)
+	}
+}
+
+// behindVP8X puts a lossless WebP behind the header of the extended format, which names no alpha.
+func behindVP8X(t *testing.T, data []byte) []byte {
+	t.Helper()
+	config, err := decodeConfig(TypeWebP, data)
+	if err != nil || string(data[12:16]) != "VP8L" {
+		t.Fatalf("not a lossless WebP: %v", err)
+	}
+	w, h := config.Width-1, config.Height-1
+	header := []byte{'V', 'P', '8', 'X', 10, 0, 0, 0, 0, 0, 0, 0, byte(w), byte(w >> 8), byte(w >> 16), byte(h), byte(h >> 8), byte(h >> 16)}
+	body := append(append([]byte("WEBP"), header...), data[12:]...)
+	out := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body)))
+	return append(out, body...)
+}
+
+// What decoding a WebP takes follows from what it is stored as, not from the colour model its header
+// names. The pictures were made from one pattern with cwebp (libwebp 1.6): lossy, lossy with alpha and
+// lossless, the last one also behind a header that names no alpha and claims a model of three bytes.
+func TestTheBoundOfAWebPCoversWhatItsDecoderTakes(t *testing.T) {
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	lossless := read("lossless.webp")
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{"lossy", read("lossy.webp")},
+		{"lossy with alpha", read("lossy-with-alpha.webp")},
+		{"lossless", lossless},
+		{"lossless behind a header without alpha", behindVP8X(t, lossless)},
+	}
+	for _, c := range cases {
+		config, err := decodeConfig(TypeWebP, c.data)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		bound := uint64(decodedBytesPerPixel(TypeWebP, c.data, config.ColorModel) * config.Width * config.Height)
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err = decode(TypeWebP, c.data)
+		runtime.ReadMemStats(&after)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > bound {
+			t.Errorf("%s: decoding took %d bytes, the bound counts %d", c.name, allocated, bound)
+		}
 	}
 }
 

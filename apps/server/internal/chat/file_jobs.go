@@ -216,8 +216,9 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	} else if err != nil {
 		return err
 	}
-	// The preview is noted even on a file deleted in the meantime: the object lies there now, and only
-	// the row leads the cleanup to it (removeDeletedFiles).
+	// The preview is noted even on a file deleted in the meantime: the object lies there now, and the row
+	// leads the cleanup to it (removeDeletedFiles). Should this run fail before, the cleanup looks for it
+	// anyway (previewsOf).
 	shown := false
 	err = w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		width, height := int32(preview.Width), int32(preview.Height)
@@ -332,8 +333,8 @@ func (s *Service) removeDeletedFiles(ctx context.Context, spaceID uuid.UUID, del
 		if err := s.store.Delete(ctx, file.ObjectKey); err != nil {
 			return err
 		}
-		if file.ThumbnailKey != nil {
-			if err := s.store.Delete(ctx, *file.ThumbnailKey); err != nil {
+		for _, key := range previewsOf(file) {
+			if err := s.store.Delete(ctx, key); err != nil {
 				return err
 			}
 		}
@@ -350,6 +351,19 @@ func (s *Service) removeDeletedFiles(ctx context.Context, spaceID uuid.UUID, del
 		slog.InfoContext(ctx, "deleted files removed for good", "spaceId", spaceID, "count", len(ids))
 	}
 	return err
+}
+
+// previewsOf names the previews a file to remove may have. The one in its row, or, of an image without
+// one, both a run of the preview job may have stored: A run that failed after storing its preview leaves
+// it unnoted, and once the file is deleted, the next run finds nothing to do.
+func previewsOf(file dbgen.ListFilesToRemoveRow) []string {
+	if file.ThumbnailKey != nil {
+		return []string{*file.ThumbnailKey}
+	}
+	if imaging.Inline(file.MediaType) {
+		return []string{file.ObjectKey + previewSuffixJPEG, file.ObjectKey + previewSuffixPNG}
+	}
+	return nil
 }
 
 // SpaceFilesPurgeArgs removes every object of a space that no longer exists. The job that removes the

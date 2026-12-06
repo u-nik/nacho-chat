@@ -264,7 +264,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 }
 
 const listFilesToRemove = `-- name: ListFilesToRemove :many
-select id, object_key, thumbnail_key
+select id, object_key, media_type, thumbnail_key
 from files
 where space_id = $1
   and deleted_at < $2
@@ -281,6 +281,7 @@ type ListFilesToRemoveParams struct {
 type ListFilesToRemoveRow struct {
 	ID           uuid.UUID
 	ObjectKey    string
+	MediaType    string
 	ThumbnailKey *string
 }
 
@@ -293,7 +294,12 @@ func (q *Queries) ListFilesToRemove(ctx context.Context, arg ListFilesToRemovePa
 	var items []ListFilesToRemoveRow
 	for rows.Next() {
 		var i ListFilesToRemoveRow
-		if err := rows.Scan(&i.ID, &i.ObjectKey, &i.ThumbnailKey); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ObjectKey,
+			&i.MediaType,
+			&i.ThumbnailKey,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
