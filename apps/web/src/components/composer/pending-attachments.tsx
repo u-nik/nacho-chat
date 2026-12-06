@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, LoaderCircle, RotateCw, X } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle, RotateCw, ShieldAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api/errors";
 import type { PendingAttachment } from "@/lib/attachments";
@@ -32,7 +32,7 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
         return (
           <li
             key={item.localId}
-            className="flex max-w-full min-w-48 items-center gap-2 rounded-control border border-border bg-surface-raised py-1 pr-1 pl-3 data-[status=failed]:border-danger data-[status=failed]:bg-danger/10"
+            className="flex max-w-full min-w-48 items-center gap-2 rounded-control border border-border bg-surface-raised py-1 pr-1 pl-3 data-[status=blocked]:border-danger data-[status=failed]:border-danger data-[status=blocked]:bg-danger/10 data-[status=failed]:bg-danger/10"
             data-testid="pending-attachment"
             data-status={item.status}
             data-file-id={item.fileId ?? ""}
@@ -61,6 +61,12 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
                   <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
                   <span className="sr-only">{texts.uploaded}, </span>
                   {formatFileSize(locale, item.size)}
+                </span>
+              )}
+              {item.status === "blocked" && (
+                <span className="flex items-center gap-1 text-caption" data-testid="pending-attachment-blocked">
+                  <ShieldAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
+                  {texts.blockedPending}
                 </span>
               )}
               {failure !== null && (

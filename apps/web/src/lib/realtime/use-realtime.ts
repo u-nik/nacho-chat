@@ -5,6 +5,7 @@ import { hasErrorCode } from "@/lib/api/errors";
 import { accountQueries } from "@/lib/queries/account";
 import { reloadStart } from "@/lib/queries/bootstrap";
 import { forgetSession } from "@/lib/queries/session";
+import { tellBlocked } from "./blocked-file";
 import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
 import { announce } from "./notifier";
@@ -64,6 +65,10 @@ export function useRealtime(): void {
         }
         if (event.type === "notification.created") {
           announce(queryClient, event);
+          return;
+        }
+        if (event.type === "file.blocked") {
+          tellBlocked(queryClient, event);
           return;
         }
         if (event.type === "message.created") {

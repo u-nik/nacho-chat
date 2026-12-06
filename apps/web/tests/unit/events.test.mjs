@@ -340,6 +340,22 @@ test("notification.created nennt die Nachricht und den Grund; ein unbekannter Gr
   }
 });
 
+test("file.blocked nennt die Datei und, wo es eine gibt, die Konversation", () => {
+  const event = { type: "file.blocked", spaceId: "s1", fileId: "f1", name: "eicar.com" };
+  assert.deepEqual(parse({ ...event, conversationId: "c1", signature: "Eicar" }), { ...event, conversationId: "c1" });
+  // Eine Datei, die noch an keiner Nachricht hängt, gehört zu keiner Konversation.
+  assert.deepEqual(parse(event), event);
+  assert.deepEqual(parse({ ...event, conversationId: "" }), event);
+  // Ein leerer Name ist ein Name: Die Person soll trotzdem erfahren, dass ihre Datei blockiert ist.
+  assert.equal(parse({ ...event, name: "" }).name, "");
+  for (const field of ["spaceId", "fileId"]) {
+    assert.equal(parse({ ...event, [field]: undefined }), null);
+    assert.equal(parse({ ...event, [field]: "" }), null);
+  }
+  assert.equal(parse({ ...event, name: undefined }), null);
+  assert.equal(parse({ ...event, name: 7 }), null);
+});
+
 test("Events eines Space nennen ihn", () => {
   for (const type of ["conversations.changed", "space.changed", "members.changed"]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });

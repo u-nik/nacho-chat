@@ -127,7 +127,7 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
   spread(() => reloadUnread(queryClient));
 }
 
-// Die einzige Stelle, die Events in den Query-Cache überträgt. `hello` trägt nichts für den Cache; was flüchtig ist (`typing`, `presence`), steht in den Stores daneben, und `notification.created` meldet der Browser (notifier.ts).
+// Die einzige Stelle, die Events in den Query-Cache überträgt. `hello` trägt nichts für den Cache; was flüchtig ist (`typing`, `presence`), steht in den Stores daneben, `notification.created` meldet der Browser (notifier.ts) und `file.blocked` ein Toast (blocked-file.ts); den neuen Stand der Datei bringt `message.updated`.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
     case "hello":
@@ -148,6 +148,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "typing":
     case "presence":
     case "notification.created":
+    case "file.blocked":
       return;
     case "conversation.changed":
       conversationChanged(queryClient, event.spaceId, event.conversationId);

@@ -12,7 +12,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 
 - Virenscan mit ClamAV: `worker` reicht jede Datei als Datenstrom an `clamd` weiter, ohne Bibliothek. Was niemand prüfen kann, wird als „nicht geprüft“ freigegeben und bekommt kein Vorschaubild; ohne Scanner gilt das für jede Datei (3.11, 5.10).
 - Bei einem Fund bleibt das Objekt liegen, unerreichbar, bis die Datei gelöscht ist, und geht wie jedes andere 30 Tage danach; bisher stand hier, dass es sofort gelöscht wird. Die blockierte Datei zählt deshalb weiter zum Kontingent (3.11, 5.10).
-- Einen Fund erfährt die hochladende Person über das Event `file.blocked` (3.11, 5.8).
+- Einen Fund erfährt die hochladende Person über das Event `file.blocked`; am Eingabefeld geht eine blockierte Datei nicht mehr mit hinaus (3.11, 5.8).
 - `file_scan` läuft in einer eigenen Warteschlange (`scans`) mit zehn Versuchen über etwa vier Stunden; `nacho_file_scans_total` zählt die Ergebnisse (5.9).
 - `clamd` im Chart: eigenes Deployment mit `freshclam` im Pod, bereit nur mit Signaturen, die höchstens zwei Tage alt sind; lokal und in den Tests nur mit der Signatur der Testdatei EICAR. Ein Scanner außerhalb des Charts geht auch (7.1, 7.2).
 
@@ -437,7 +437,7 @@ Im Einzelnen (Vorschlag, M4):
 
 Zum Virenscan im Einzelnen (Vorschlag, M5):
 
-- Einen Fund erfährt die Person, die die Datei hochgeladen hat, auf allen Geräten: ein Hinweis mit dem Namen der Datei und dem Grund. Alle anderen sehen an der Nachricht nur „blockiert“.
+- Einen Fund erfährt die Person, die die Datei hochgeladen hat, auf allen Geräten: ein Hinweis mit dem Namen der Datei und dem Grund. Alle anderen sehen an der Nachricht nur „blockiert“. Hängt die Datei noch am Eingabefeld, steht sie dort als blockiert und hält das Senden auf, bis die Person sie entfernt; so bekommt sie niemand sonst zu sehen. Wer schneller sendet als der Scan, schickt sie mit, und die Nachricht zeigt sie danach als blockiert.
 - Eine Datei, in die der Scanner nicht hineinsehen kann (ein verschlüsseltes Archiv, eines, das entpackt mehr enthält, als er prüft), wird mit dem Hinweis „nicht geprüft“ freigegeben und bekommt kein Vorschaubild: Ein Bilddekoder läse, was niemand geprüft hat. Dasselbe gilt für jede Datei einer Umgebung ohne Scanner.
 
 ### 3.12 Suche
@@ -873,7 +873,7 @@ Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungs
 | `threads.changed` (M3) | ein Mitglied auf allen Geräten: bei einer neuen Antwort jeder, der dem Thread folgt; wer folgt, entfolgt oder dort liest, nur selbst | Die Ansicht „Threads“, ihren Zähler und den Thread neu laden |
 | `conversation.changed` | Ändert sich der Channel selbst (neu, Name, Thema, Art, archiviert, gelöscht): bei einem öffentlichen Channel alle im Space, sonst die Mitglieder. Kommt oder geht jemand: nur die Mitglieder der Konversation. Ändert jemand seine Benachrichtigungsstufe (M4): nur dieses Mitglied, auf allen Geräten | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
 | `notification.created` (M4) | ein Mitglied auf allen Geräten, wenn eine Nachricht es etwas angeht (3.14) | Dem Service Worker sagen, dass die Seite davon weiß; eine Benachrichtigung zeigen, wenn die Person es will und nicht hinsieht. Das Event nennt Space, Konversation, Nachricht und Grund, nichts aus der Nachricht: Den Text holt die Seite über die API |
-| `file.blocked` (M5) | die Person, die eine Datei hochgeladen hat, auf allen Geräten, wenn der Virenscan darin etwas findet (3.11) | Einen Hinweis mit dem Namen der Datei zeigen. Das Event nennt Space, Konversation, Datei und ihren Namen, nicht die Signatur: Den Namen kennt die Person ohnehin, und eine Datei am Eingabefeld gehört noch zu keiner Nachricht, die ihn bringen könnte. Hängt sie an einer, kommt deren neuer Stand als `message.updated` |
+| `file.blocked` (M5) | die Person, die eine Datei hochgeladen hat, auf allen Geräten, wenn der Virenscan darin etwas findet (3.11) | Einen Hinweis mit dem Namen der Datei zeigen und sie am Eingabefeld als blockiert markieren, wenn sie dort hängt. Das Event nennt Space, Konversation, Datei und ihren Namen, nicht die Signatur: Den Namen kennt die Person ohnehin, und eine Datei am Eingabefeld gehört noch zu keiner Nachricht, die ihn bringen könnte. Hängt sie an einer, kommt deren neuer Stand als `message.updated` |
 | `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden, dazu den Verlauf, den er in diesem Space zeigt |
 | `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
 | `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden; bei `members.changed` auch die Liste der eigenen Konversationen, über eine Sekunde verteilt |

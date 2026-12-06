@@ -7,7 +7,8 @@ export interface PendingAttachment {
   localId: string;
   name: string;
   size: number;
-  status: "uploading" | "ready" | "failed";
+  // "blocked": Der Virenscan hat darin Schadsoftware gefunden, bevor sie gesendet war.
+  status: "uploading" | "ready" | "failed" | "blocked";
   // Der Anteil des Inhalts, der im Objektspeicher angekommen ist, von 0 bis 1.
   progress: number;
   fileId: string | null;
@@ -131,8 +132,11 @@ export function withProgress(list: readonly PendingAttachment[], localId: string
   );
 }
 
+// Das Event zur Sperre kann vor der Antwort auf die Bestätigung eintreffen: Was blockiert ist, bleibt es.
 export function withReady(list: readonly PendingAttachment[], localId: string): PendingAttachment[] {
-  return changed(list, localId, (entry) => ({ ...entry, status: "ready", progress: 1, error: null }));
+  return changed(list, localId, (entry) =>
+    entry.status === "blocked" ? entry : { ...entry, status: "ready", progress: 1, error: null },
+  );
 }
 
 export function withFailure(list: readonly PendingAttachment[], localId: string, error: unknown): PendingAttachment[] {
@@ -148,7 +152,25 @@ export function withoutAttachment(list: readonly PendingAttachment[], localId: s
   return list.filter((entry) => entry.localId !== localId);
 }
 
-// Ob eine Nachricht mit diesen Dateien hinausgehen kann: Jede ist hochgeladen. Eine gescheiterte hält auf, bis die Person sie wiederholt oder entfernt, damit keine Nachricht ohne die Datei hinausgeht, die sie tragen sollte.
+// Die Eingabefelder, nachdem der Virenscan diese Datei blockiert hat; dieselben, wenn sie an keinem hängt.
+export function placesWithBlocked(
+  places: Readonly<Record<string, PlacedAttachments>>,
+  fileId: string,
+): Readonly<Record<string, PlacedAttachments>> {
+  let next: Readonly<Record<string, PlacedAttachments>> = places;
+  for (const [key, place] of Object.entries(places)) {
+    if (place.items.some((entry) => entry.fileId === fileId)) {
+      const items = place.items.map(
+        (entry): PendingAttachment =>
+          entry.fileId === fileId ? { ...entry, status: "blocked", progress: 1, error: null } : entry,
+      );
+      next = { ...next, [key]: { ...place, items } };
+    }
+  }
+  return next;
+}
+
+// Ob eine Nachricht mit diesen Dateien hinausgehen kann: Jede ist hochgeladen. Eine gescheiterte hält auf, bis die Person sie wiederholt oder entfernt, damit keine Nachricht ohne die Datei hinausgeht, die sie tragen sollte; eine blockierte, bis sie entfernt ist, damit niemand sonst sie zu sehen bekommt.
 export function allReady(list: readonly PendingAttachment[]): boolean {
   return list.every((entry) => entry.status === "ready");
 }
