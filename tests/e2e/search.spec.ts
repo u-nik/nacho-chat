@@ -130,10 +130,15 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   await expect(hits).toHaveCount(4);
   await expect(page.getByTestId("search-conversation")).toHaveValue("");
 
-  // Wer geschrieben hat. Das Suchfeld darüber grenzt die Auswahl auf dem Server ein.
+  // Wer geschrieben hat. Das Suchfeld darüber grenzt die Auswahl auf dem Server ein: Die Seite fragt mit dem Getippten.
   const author = page.getByTestId("search-author");
   const authorSearch = page.getByTestId("search-author-search");
+  const asked = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return MEMBERS_PATH.test(url.pathname) && url.searchParams.get("query") === ben.name;
+  });
   await authorSearch.fill(ben.name);
+  await asked;
   await expect(author.getByRole("option")).toHaveCount(2);
   await author.selectOption(bensId);
   await expect(hits).toHaveCount(1);
