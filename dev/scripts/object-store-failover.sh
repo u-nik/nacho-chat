@@ -5,10 +5,10 @@
 # abgeschossen, einen eingefroren, zwei zugleich, einen mit leerem Laufwerk ersetzt. Aufruf: object-store-failover.sh
 set -euo pipefail
 
-# Die Fassung des Charts (images.objectStore in .infra/values.yaml).
+# Die Fassung des Charts (image.objectStore in .infra/values.yaml).
 image=$(awk '/^  objectStore:$/ { found = 1; next } found && /repository:/ { repository = $2 } found && /tag:/ { print repository ":" $2; exit }' \
   "$(dirname "$0")/../../.infra/values.yaml")
-[[ $image == */rustfs:* ]] || { echo "Die Fassung von RustFS steht nicht in .infra/values.yaml unter images.objectStore." >&2; exit 1; }
+[[ $image == */rustfs:* ]] || { echo "Die Fassung von RustFS steht nicht in .infra/values.yaml unter image.objectStore." >&2; exit 1; }
 run=$$
 prefix=nacho-failover-$run
 network=$prefix
