@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
@@ -42,6 +43,9 @@ var (
 	// ErrTooLarge means the image is larger than the bound allows, or that what decoding it takes cannot be
 	// told beforehand.
 	ErrTooLarge = errors.New("imaging: image is too large")
+	// errUnbounded is ErrTooLarge for an image whose header does not bound what decoding it takes; the log
+	// says which of the two it was.
+	errUnbounded = fmt.Errorf("%w: decoding is not bounded by the header", ErrTooLarge)
 )
 
 // Preview is a smaller copy of an image, and what was read about the image itself.
@@ -57,7 +61,8 @@ type Preview struct {
 
 const jpegQuality = 82
 
-// decode reads an image of one of the formats a browser may show. Of an animation it reads the first frame.
+// decode reads an image of one of the formats a browser may show. Of an animated GIF it reads the first
+// frame; an animated WebP gets no preview and never comes here (webpBytesPerPixel).
 func decode(mediaType string, data []byte) (image.Image, error) {
 	reader := bytes.NewReader(data)
 	switch mediaType {
@@ -136,7 +141,8 @@ func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) (int
 // alpha channel (ALPH) only if that is stored uncompressed: The lossless decoder, which also unpacks a
 // compressed alpha channel, keeps tables whose number no header tells, up to about 140 MB for an image of
 // any size. Such a WebP counts as too large. A file with a chunk that claims more bytes than it has is no
-// image: The decoder would allocate for the claim, up to 16 MB, before it notices. Besides the pixels, the
+// image: The decoder would allocate for the claim before it notices, up to 8 × 16 MB (eight partitions).
+// An animation has no image chunk at the top and is no image to it either. Besides the pixels, the
 // decoder keeps a copy of the compressed image (MakePreview).
 func webpBytesPerPixel(data []byte) (int, error) {
 	const (
@@ -162,7 +168,7 @@ func webpBytesPerPixel(data []byte) (int, error) {
 			}
 			// The lowest two bits of its first byte say how the channel is compressed; 0 is not at all.
 			if data[content]&0x03 != 0 {
-				return 0, ErrTooLarge
+				return 0, errUnbounded
 			}
 			withAlpha = true
 		case "VP8 ":
@@ -171,7 +177,7 @@ func webpBytesPerPixel(data []byte) (int, error) {
 			}
 			return lossy, nil
 		case "VP8L":
-			return 0, ErrTooLarge
+			return 0, errUnbounded
 		}
 		at = content + size + size&1
 	}
@@ -217,6 +223,7 @@ func opaque(img image.Image) bool {
 // MakePreview reads an image of the given type and scales it down to fit into maxWidth by maxHeight; an
 // image that already fits keeps its size. maxDecoded bounds the bytes decoding takes, by pixels and their
 // depth (decodedBytesPerPixel): the check reads only the header, so an image that claims more costs nothing.
+// Of a WebP, the file counts as well: Its decoder copies the compressed data first.
 func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded int) (Preview, error) {
 	config, err := decodeConfig(mediaType, data)
 	if err != nil {

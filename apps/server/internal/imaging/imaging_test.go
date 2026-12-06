@@ -197,6 +197,31 @@ func withRawAlpha(t *testing.T, data []byte) []byte {
 	return append(out, body...)
 }
 
+// animated makes of a lossy WebP an animation with it as the only frame.
+func animated(t *testing.T, data []byte) []byte {
+	t.Helper()
+	config, err := decodeConfig(TypeWebP, data)
+	if err != nil || string(data[12:16]) != "VP8 " {
+		t.Fatalf("not a simple lossy WebP: %v", err)
+	}
+	w, h := config.Width-1, config.Height-1
+	size := []byte{byte(w), byte(w >> 8), byte(w >> 16), byte(h), byte(h >> 8), byte(h >> 16)}
+	header := append([]byte{'V', 'P', '8', 'X', 10, 0, 0, 0, 0x02, 0, 0, 0}, size...)
+	// Background colour and number of loops.
+	header = append(header, 'A', 'N', 'I', 'M', 6, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	// At the top left, for 100 ms, then the frame chunk itself.
+	frame := append(append([]byte{0, 0, 0, 0, 0, 0}, size...), 100, 0, 0, 0)
+	frame = append(frame, data[12:]...)
+	chunk := binary.LittleEndian.AppendUint32([]byte("ANMF"), uint32(len(frame)))
+	chunk = append(chunk, frame...)
+	if len(frame)%2 == 1 {
+		chunk = append(chunk, 0)
+	}
+	body := append(append([]byte("WEBP"), header...), chunk...)
+	out := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body)))
+	return append(out, body...)
+}
+
 // A WebP gets a preview only where its header bounds what decoding takes: lossy, with an alpha channel only
 // if that is uncompressed. What the lossless decoder needs (also for a compressed alpha channel) no header
 // tells, whatever colour model it names. The pictures were made from one pattern with cwebp (libwebp 1.6).
@@ -240,6 +265,14 @@ func TestAWebPGetsAPreviewOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
 		if _, err := MakePreview(TypeWebP, c.data, 720, 540, decodedBound); err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}
+		// The bound counts the copy as well: Room for the pixels alone is not enough.
+		need := perPixel*config.Width*config.Height + len(c.data)
+		if _, err := MakePreview(TypeWebP, c.data, 720, 540, need-1); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s with room for one byte less than pixels and copy: %v, want ErrTooLarge", c.name, err)
+		}
+		if _, err := MakePreview(TypeWebP, c.data, 720, 540, need); err != nil {
+			t.Errorf("%s with room for pixels and copy: %v", c.name, err)
+		}
 	}
 
 	// A chunk that claims 8 MB more than the file has, below what the decoder refuses: It would allocate for
@@ -264,6 +297,7 @@ func TestAWebPGetsAPreviewOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
 		{"lossless behind a header that names no alpha", behindVP8X(t, lossless), ErrTooLarge},
 		{"lossy with a compressed alpha channel", read("lossy-with-alpha.webp"), ErrTooLarge},
 		{"lossy with a chunk that claims more than the file has", claiming, ErrNotAnImage},
+		{"an animation of one lossy frame", animated(t, lossy), ErrNotAnImage},
 	} {
 		if _, err := MakePreview(TypeWebP, c.data, 720, 540, decodedBound); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
