@@ -25,6 +25,8 @@ import { newPerson } from "./support/keycloak.ts";
 // Ein einzelner Space, die Liste der Spaces, das Löschen, die Einladungen und die Channels eines Space.
 const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;
 const SPACE_LIST_PATH = /^\/api\/v1\/spaces$/;
+// Die Liste der eigenen Konversationen eines Space.
+const CONVERSATIONS_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 const DELETION_PATH = /^\/api\/v1\/spaces\/[^/]+\/deletion$/;
 const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
 const CHANNEL_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
@@ -305,7 +307,7 @@ test("zwei Tabs: „Neuen Stand laden“ verwirft die eigenen Eingaben", async (
   await expect(page.getByTestId("settings-name")).toHaveValue(renamed);
 });
 
-test("Space löschen und wiederherstellen", async ({ page, newSession }) => {
+test("Space löschen und wiederherstellen", async ({ page, newSession, guard }) => {
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -313,6 +315,8 @@ test("Space löschen und wiederherstellen", async ({ page, newSession }) => {
   const bensPage = await newSession();
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
+  // Bens Beitritt lässt beide Seiten die Liste der Konversationen nachladen, über eine Sekunde verteilt. Trifft der Abruf auf den eben gelöschten Space, gibt es ihn nicht mehr; die Seite erfährt es im selben Augenblick über ihre Verbindung.
+  guard.allowStatus(404, CONVERSATIONS_PATH);
 
   await openView(page, "settings");
   await page.getByTestId("delete-space").click();
