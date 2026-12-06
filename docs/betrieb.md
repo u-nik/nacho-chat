@@ -250,7 +250,7 @@ Tempo.
 | NachoPresenceFailing | Logs von `realtime`, `worker` und `nacho-nats`: Der Speicher liegt in JetStream von NATS (5.8) |
 | NachoJobsBehind | Rückstand je Warteschlange auf dem Dashboard; mehr Pods von `worker` helfen, solange PostgreSQL nicht der Engpass ist |
 | NachoJobsNotCounted | Logs von `worker`; meist erreicht er die Datenbank nicht |
-| NachoJobsDiscarded | Was der Job tun sollte, steht in 5.9. Den Fehler des letzten Versuchs zeigt die Tabelle `river.river_job` (`errors` der Zeilen mit `state = 'discarded'`) |
+| NachoJobsDiscarded | Was der Job tun sollte, steht in 5.9. Den Fehler des letzten Versuchs zeigt die Tabelle `river.river_job` (`errors` der Zeilen mit `state = 'discarded'`). Scheitert `file_scan` an `object does not exist`, fehlt das Objekt einer Datei, die auf ihre Prüfung wartet: Es aus der Sicherung zurückholen (Der Speicher der Dateien ist verloren), der Schlüssel steht in `files.object_key`. Bis dahin bleibt die Datei gesperrt, `file_cleanup` trägt den Scan nach jedem Aufgeben neu ein, und der Alarm schweigt erst, wenn das Objekt wieder da ist oder die Nachricht gelöscht |
 | NachoScansFailing | Logs von `nacho-clamd` und `worker`; neue Dateien bleiben bis dahin gesperrt |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<letzter Job des CronJob>`; den Lauf mit `kubectl create job --from=cronjob/<name> <name>-manual` wiederholen |
 | NachoRestoreCheckOverdue | Ebenso für `nacho-restore-check`. Eine Kopie `nacho-restore-copy`, die ein abgebrochener Lauf liegen ließ, entfernt der nächste Lauf zu Beginn selbst; bis dahin belegt sie ein Volume |
@@ -341,7 +341,9 @@ rclone copy backup:nacho-files/current files:nacho --ignore-existing
 
 Die Remotes `backup:` und `files:` sind wie im CronJob `nacho-backup-files` eingerichtet; ihn als Vorlage nehmen
 (`kubectl get cronjob nacho-backup-files -o yaml`). Dateien, die nach dem letzten Abgleich hochgeladen wurden, sind
-verloren; ihre Nachrichten zeigen sie als nicht verfügbar. Objekte, auf die keine Zeile mehr zeigt, schaden nicht.
+verloren; ihre Nachrichten zeigen sie als nicht verfügbar. Wartete eine davon noch auf ihre Prüfung, versucht
+`file_scan` es weiter, und NachoJobsDiscarded schlägt an, bis die Nachricht gelöscht ist. Objekte, auf die keine Zeile
+mehr zeigt, schaden nicht.
 
 ### Der Cluster ist verloren
 
