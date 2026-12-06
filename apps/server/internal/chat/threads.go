@@ -290,7 +290,9 @@ func (s *Service) ListReplies(ctx context.Context, accountID, spaceID, conversat
 
 // CreateReply answers a message: Send into its thread.
 func (s *Service) CreateReply(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
-	return s.Send(ctx, accountID, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body, ThreadRootID: &messageID})
+	return s.Send(ctx, accountID, spaceID, conversationID, Post{
+		ClientID: body.ClientId, Body: body.Body, ThreadRootID: &messageID, Attachments: attachmentsIn(body),
+	})
 }
 
 type threadCursor struct {

@@ -1,0 +1,202 @@
+//go:build integration
+
+package storage_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
+	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
+)
+
+const origin = "https://app.nacho.example"
+
+func randomKey(t *testing.T, prefix string) string {
+	t.Helper()
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	return prefix + hex.EncodeToString(raw)
+}
+
+func testContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// upload sends what a browser sends to a signed address: the body, the headers it was told to set, and
+// the length the HTTP client derives from the body.
+func upload(t *testing.T, to storage.Upload, body []byte) *http.Response {
+	t.Helper()
+	request, err := http.NewRequestWithContext(testContext(t), http.MethodPut, to.URL, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range to.Headers {
+		request.Header.Set(name, value)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	t.Cleanup(func() { _ = response.Body.Close() })
+	return response
+}
+
+func fetch(t *testing.T, address string) (*http.Response, []byte) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(testContext(t), http.MethodGet, address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response, body
+}
+
+func TestABrowserUploadsExactlyWhatWasSignedAndDownloadsItAsItIsHandedOut(t *testing.T) {
+	store := testenv.ObjectStore(t, origin)
+	ctx := testContext(t)
+	key := randomKey(t, "spaces/test/")
+	content := []byte("<script>alert(1)</script> just bytes")
+
+	if _, err := store.Size(ctx, key); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("Size of nothing: %v, want ErrNotFound", err)
+	}
+
+	// Another body than the announced one: the size is part of the signature.
+	if response := upload(t, store.UploadURL(key, int64(len(content))), append(content, '!')); response.StatusCode < 400 {
+		t.Fatalf("a longer body was taken: status %d", response.StatusCode)
+	}
+	// Another type than the fixed one.
+	typed := store.UploadURL(key, int64(len(content)))
+	typed.Headers = map[string]string{"Content-Type": "text/html"}
+	if response := upload(t, typed, content); response.StatusCode < 400 {
+		t.Fatalf("another content type was taken: status %d", response.StatusCode)
+	}
+	if _, err := store.Size(ctx, key); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("a refused upload left something behind: %v", err)
+	}
+
+	if response := upload(t, store.UploadURL(key, int64(len(content))), content); response.StatusCode != http.StatusOK {
+		t.Fatalf("upload: status %d", response.StatusCode)
+	}
+	size, err := store.Size(ctx, key)
+	if err != nil || size != int64(len(content)) {
+		t.Fatalf("Size = %d, %v; want %d", size, err, len(content))
+	}
+	head, err := store.Head(ctx, key, 8)
+	if err != nil || string(head) != "<script>" {
+		t.Fatalf("Head = %q, %v", head, err)
+	}
+
+	response, body := fetch(t, store.DownloadURL(key, storage.Download{Name: "Notiz für später.html", ContentType: storage.UploadContentType}))
+	if response.StatusCode != http.StatusOK || !bytes.Equal(body, content) {
+		t.Fatalf("download: status %d, %d bytes", response.StatusCode, len(body))
+	}
+	if got := response.Header.Get("Content-Type"); got != storage.UploadContentType {
+		t.Errorf("Content-Type = %q, want the one the address names", got)
+	}
+	if got := response.Header.Get("Content-Disposition"); !strings.HasPrefix(got, "attachment") || !strings.Contains(got, "Notiz") {
+		t.Errorf("Content-Disposition = %q, want a download under the name", got)
+	}
+	inline, _ := fetch(t, store.DownloadURL(key, storage.Download{Name: "a.png", ContentType: "image/png", Inline: true}))
+	if got := inline.Header.Get("Content-Type"); got != "image/png" {
+		t.Errorf("Content-Type = %q, want image/png", got)
+	}
+	if got := inline.Header.Get("Content-Disposition"); !strings.HasPrefix(got, "inline") {
+		t.Errorf("Content-Disposition = %q, want inline", got)
+	}
+
+	// Without a signature nothing is handed out, and a signature does not carry over to another object.
+	address := store.DownloadURL(key, storage.Download{Name: "a", ContentType: storage.UploadContentType})
+	if response, _ := fetch(t, strings.SplitN(address, "?", 2)[0]); response.StatusCode != http.StatusForbidden {
+		t.Errorf("without signature: status %d, want 403", response.StatusCode)
+	}
+	if response, _ := fetch(t, strings.Replace(address, key, key+"x", 1)); response.StatusCode != http.StatusForbidden {
+		t.Errorf("signature of another object: status %d, want 403", response.StatusCode)
+	}
+}
+
+func TestTheServerStoresReadsListsAndRemovesObjects(t *testing.T) {
+	store := testenv.ObjectStore(t, origin)
+	ctx := testContext(t)
+	prefix := randomKey(t, "spaces/") + "/"
+	first, second := prefix+"a", prefix+"b"
+
+	for _, key := range []string{first, second} {
+		if err := store.Put(ctx, key, "image/jpeg", []byte("preview of "+key)); err != nil {
+			t.Fatalf("Put: %v", err)
+		}
+	}
+	reader, err := store.Open(ctx, first)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	content, err := io.ReadAll(reader)
+	_ = reader.Close()
+	if err != nil || string(content) != "preview of "+first {
+		t.Fatalf("Open read %q, %v", content, err)
+	}
+	if _, err := store.Open(ctx, prefix+"missing"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("Open of nothing: %v, want ErrNotFound", err)
+	}
+
+	keys, more, err := store.List(ctx, prefix)
+	if err != nil || more || len(keys) != 2 || keys[0] != first || keys[1] != second {
+		t.Fatalf("List = %v, %v, %v", keys, more, err)
+	}
+	for _, key := range append(keys, prefix+"missing") {
+		if err := store.Delete(ctx, key); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+	}
+	if keys, _, err := store.List(ctx, prefix); err != nil || len(keys) != 0 {
+		t.Fatalf("List after removing = %v, %v", keys, err)
+	}
+}
+
+func TestOnlyPagesOfTheApplicationMayUpload(t *testing.T) {
+	store := testenv.ObjectStore(t, origin)
+	target := strings.SplitN(store.UploadURL("spaces/test/cors", 1).URL, "?", 2)[0]
+	preflight := func(from string) *http.Response {
+		request, err := http.NewRequestWithContext(testContext(t), http.MethodOptions, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Origin", from)
+		request.Header.Set("Access-Control-Request-Method", http.MethodPut)
+		request.Header.Set("Access-Control-Request-Headers", "content-type")
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response
+	}
+	if response := preflight(origin); response.Header.Get("Access-Control-Allow-Origin") != origin {
+		t.Errorf("the application is not let in: status %d, allow-origin %q", response.StatusCode, response.Header.Get("Access-Control-Allow-Origin"))
+	}
+	if response := preflight("https://evil.example"); response.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("another origin is let in: allow-origin %q", response.Header.Get("Access-Control-Allow-Origin"))
+	}
+}

@@ -67,7 +67,14 @@ type Dependencies struct {
 	Box              *secret.Box
 	Public           *urls.Public
 	Mail             mail.Sender
+	// Events sends what the jobs change to the browsers that show it: a file that is released, a preview
+	// that is ready.
+	Events tenant.Publisher
+	Store  chat.Store
 }
+
+// imageWorkers is how many images a pod decodes at once (chat.QueueImages).
+const imageWorkers = 2
 
 // periodic queues a job at a fixed interval. Several worker pods and restarts must not queue the same run
 // twice, hence the uniqueness within the interval.
@@ -83,8 +90,13 @@ func periodic(interval time.Duration, args river.JobArgs) *river.PeriodicJob {
 
 // NewClient builds the job client of the worker role.
 func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], error) {
-	// The worker has no connection to NATS: its jobs change nothing a browser shows live.
-	tenants := tenant.New(pool, nil)
+	tenants := tenant.New(pool, deps.Events)
+	// What a job queues in turn goes through a client that only inserts, as in api.
+	jobs, err := NewInserter(pool)
+	if err != nil {
+		return nil, err
+	}
+	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
 		return nil, err
@@ -98,7 +110,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants, jobs)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
@@ -107,15 +119,31 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewPurgeWorker(tenants)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, chat.NewFileScanWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewFileThumbnailWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewFileCleanupWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewSpaceFilesPurgeWorker(deps.Store)); err != nil {
+		return nil, err
+	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema:  db.JobSchema,
-		Logger:  slog.Default(),
-		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
+		Schema: db.JobSchema,
+		Logger: slog.Default(),
+		Queues: map[string]river.QueueConfig{
+			river.QueueDefault: {MaxWorkers: 10},
+			chat.QueueImages:   {MaxWorkers: imageWorkers},
+		},
 		Workers: workers,
 		PeriodicJobs: []*river.PeriodicJob{
 			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
 			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
 			periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
+			periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
 		},
 	})
 }

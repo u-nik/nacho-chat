@@ -8,6 +8,14 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 
 ## Änderungen
 
+**v0.10** (Umsetzung von M4). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+
+- Dateien im Einzelnen: Höchstzahl je Nachricht, Nachrichten ohne Text, wem eine Datei vor dem Senden gehört, was mit ihr beim Löschen geschieht, welche Bilder ein Vorschaubild bekommen (3.11).
+- Upload und Download mit Routen, signierten Adressen, Kontingent, Vorschaubildern und Aufräumen. Die Signatur der Adressen rechnet der Server selbst, ohne SDK (5.10, 6).
+- `files` trägt die Zuordnung zur Nachricht selbst; eine Tabelle `message_attachments` gibt es nicht (5.6).
+- Der Stand einer Datei geht als `message.updated` an die Konversation; `worker` meldet dafür über NATS (5.8, 5.9). Neue Jobs für Prüfung, Vorschaubild und Aufräumen (5.9).
+- Bucket, Hostname `files.` und was ein fremder S3-Dienst mitbringen muss (7.1).
+
 **v0.9** (Umsetzung von M3). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
 - Threads im Einzelnen: Antworten zählen in einer eigenen Folge je Thread, wer wann folgt, der Lesestand je Thread und die Ansicht der gefolgten Threads (3.8).
@@ -393,6 +401,16 @@ Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine exte
 - Zugriff auf eine Datei hat nur, wer die Konversation lesen darf, in der sie geteilt wurde.
 - Eine Datei ist erst abrufbar, wenn sie freigegeben ist. Bis dahin zeigt die Nachricht „wird geprüft“; eine blockierte Datei zeigt „blockiert“ und ist für niemanden abrufbar. Ablauf in 5.10.
 
+Im Einzelnen (Vorschlag, M4):
+
+- Höchstens 10 Dateien je Nachricht, jede höchstens 100 MiB groß und nicht leer; der Dateiname hat höchstens 255 Zeichen. Eine Nachricht mit Datei darf ohne Text sein, auch nach dem Bearbeiten.
+- Das Kontingent eines Space beträgt 5 GiB, solange es keine Pläne gibt. Es zählt jede Datei, die nicht gelöscht ist; eine angemeldete, deren Inhalt noch aussteht, zählt eine Stunde lang mit. Ist es erschöpft, lehnt der Server die Anmeldung mit `limit_reached` ab.
+- Eine Datei wird für eine Konversation hochgeladen. Anhängen lässt sie sich nur dort, nur von der Person, die sie hochgeladen hat, und an genau eine Nachricht. Bis dahin sieht sie niemand sonst. Die hochladende Person kann sie vor dem Senden zurücknehmen; was nach 24 Stunden nicht gesendet ist, nimmt der Server zurück.
+- In einem archivierten Channel lässt sich nichts hochladen.
+- Mit der Nachricht gehen ihre Dateien: Wer die Nachricht löscht, löscht sie mit; dasselbe gilt für das Löschen des Channels und des Space. Abrufbar ist eine gelöschte Datei sofort nicht mehr, ihr Objekt wird 30 Tage später entfernt (7.4). Einzelne Dateien aus einer gesendeten Nachricht zu nehmen, ist in v1 nicht vorgesehen.
+- Was eine Datei ist, liest der Server an ihrem Inhalt ab, nicht an ihrem Namen und nicht an dem, was der Browser nennt. Ein Vorschaubild bekommen PNG, JPEG, GIF und WebP bis 25 MB und 25 Megapixel. Es passt in 720 × 540 Pixel, folgt der Ausrichtung, die eine Kamera vermerkt hat, und zeigt von einer Animation das erste Bild. Ein Klick darauf öffnet das Original in einem neuen Tab. Alles andere, auch SVG, HTML und PDF, liefert der Objektspeicher nur als Download aus (4.2).
+- Der Client lädt mehrere Dateien nebeneinander hoch und zeigt je Datei den Fortschritt. Senden wartet, bis alle hochgeladen sind; ein gescheiterter Upload lässt sich wiederholen oder entfernen. Was im Eingabefeld hängt, übersteht den Wechsel der Konversation, aber nicht das Neuladen der Seite.
+
 ### 3.12 Suche
 
 - Volltextsuche über Nachrichten und Dateinamen eines Space.
@@ -687,7 +705,7 @@ Dazu mit M2:
 |---|---|
 | `accounts` | Globale Identität: Keycloak-ID, Kopie der E-Mail-Adresse, Name, Avatar, Sprache, Version |
 | `sessions` | Web-Sessions mit verschlüsseltem Refresh-Token, verwendetem IdP und der zugehörigen Sitzung bei Keycloak |
-| `spaces` | Slug, Name, Icon, Einstellungen, Plan, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
+| `spaces` | Slug, Name, Icon, Einstellungen, Plan, Kontingent für Dateien, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
 | `memberships` | Account in Space: Rolle, Anzeigename, Status. Die ID ist die Mitglieds-ID, auf die alles andere im Space verweist |
 | `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen, Widerruf |
 | `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Beschreibung, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein, wer sie angelegt hat, Zahl der Mitglieder, letzte Sequenznummer, bei Direktnachrichten ein Schlüssel aus den Teilnehmern, Version, Zeitpunkt der Löschung |
@@ -696,7 +714,7 @@ Dazu mit M2:
 | `reactions` | Je Nachricht, Emoji und Mitglied eine Zeile |
 | `mentions` | Abgeleitet aus dem Text: je erwähntem Mitglied eine Zeile, eine ohne Mitglied für `@channel` und `@here`; dient dem Zählen |
 | `thread_subscriptions` | Wer welchem Thread folgt, mit Lesestand |
-| `files`, `message_attachments` | Metadaten, Speicherort, Prüfstatus, Vorschaubilder |
+| `files` | Je Datei: Konversation, hochladendes Mitglied, Name, Größe, erkannter Typ, Schlüssel im Objektspeicher, Prüfstatus, bei Bildern Maße und Vorschaubild, die Nachricht, an der sie hängt, mit ihrer Position, Zeitpunkt der Löschung. Eine eigene Tabelle `message_attachments` gibt es nicht: Eine Datei hängt an höchstens einer Nachricht (Vorschlag, M4) |
 | `notification_settings`, `push_subscriptions` | Einstellungen und Web-Push-Endpunkte |
 | `audit_events` | Wer hat wann was geändert |
 
@@ -775,7 +793,7 @@ Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungs
 |---|---|---|
 | `hello` | die Verbindung, als Erstes | Die Verbindung steht. Nach einer Unterbrechung lädt er, was er zeigt, neu |
 | `resync` | alle Verbindungen eines Pods, oder eine einzelne, die erst nachträglich etwas Neues hört | Events können verloren sein: neu laden wie nach einer Unterbrechung |
-| `message.created`, `message.updated` | Mitglieder der Konversation | Die Nachricht in den Verlauf setzen; bearbeitete und gelöschte ersetzen die bisherige. Seit M3: Eine Antwort gehört in ihren Thread; `message.updated` kommt auch, wenn jemand reagiert oder antwortet, und nennt bei einer Reaction, wer welches Emoji gesetzt oder entfernt hat |
+| `message.created`, `message.updated` | Mitglieder der Konversation | Die Nachricht in den Verlauf setzen; bearbeitete und gelöschte ersetzen die bisherige. Seit M3: Eine Antwort gehört in ihren Thread; `message.updated` kommt auch, wenn jemand reagiert oder antwortet, und nennt bei einer Reaction, wer welches Emoji gesetzt oder entfernt hat. Seit M4: Die Nachricht trägt ihre Dateien, und `message.updated` kommt auch, wenn eine davon freigegeben oder blockiert wird oder ihr Vorschaubild bekommt |
 | `threads.changed` (M3) | ein Mitglied auf allen Geräten: bei einer neuen Antwort jeder, der dem Thread folgt; wer folgt, entfolgt oder dort liest, nur selbst | Die Ansicht „Threads“, ihren Zähler und den Thread neu laden |
 | `conversation.changed` | Ändert sich der Channel selbst (neu, Name, Thema, Art, archiviert, gelöscht): bei einem öffentlichen Channel alle im Space, sonst die Mitglieder. Kommt oder geht jemand: nur die Mitglieder der Konversation | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
 | `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden, dazu den Verlauf, den er in diesem Space zeigt |
@@ -865,14 +883,25 @@ Jobs bis M2:
 | `invitation_cleanup` | täglich | Einladungen löschen, die seit 30 Tagen abgelaufen oder zurückgezogen sind (3.4) |
 | `conversation_purge` | ein Channel wird gelöscht | Den Channel mit Mitgliedschaften und Nachrichten entfernen (3.5). Sichtbar ist er schon seit der Löschung nicht mehr; der Job räumt nur auf, damit das Entfernen vieler Nachrichten keine Anfrage aufhält. Ist der Space inzwischen endgültig entfernt, ist nichts mehr zu tun. Gibt die Warteschlange den Job nach allen Versuchen auf, bleibt der Channel unsichtbar, aber gespeichert, bis jemand den Job neu anstößt; der Alarm für aufgegebene Jobs kommt mit M5 |
 
+Jobs seit M4 (Vorschlag):
+
+| Job | Wann | Aufgabe |
+|---|---|---|
+| `file_scan` | ein Upload ist bestätigt | Die Datei prüfen und freigeben oder blockieren (5.10). Bis ClamAV angeschlossen ist (M5), gibt der Job jede Datei frei. Für ein Bild trägt er in derselben Transaktion `file_thumbnail` ein |
+| `file_thumbnail` | ein Bild ist freigegeben | Das Bild lesen, seine Maße und das Vorschaubild speichern. Der Job läuft in einer eigenen Warteschlange (`images`) mit zwei Jobs je Pod, weil jeder ein ganzes Bild im Arbeitsspeicher hält. Ein Bild, das sich nicht lesen lässt oder die Grenzen überschreitet (3.11), bleibt ohne Vorschaubild; das ist kein Fehler und wird nicht wiederholt |
+| `file_cleanup` | stündlich | Dateien zurücknehmen, die seit 24 Stunden hochgeladen und nicht gesendet sind; Objekte und Zeilen der Dateien entfernen, die seit 30 Tagen gelöscht sind, erst das Objekt, dann die Zeile |
+| `space_files_purge` | 30 Tage, nachdem ein Space endgültig entfernt wurde | Alles unter dem Präfix des Space im Objektspeicher entfernen. Die Zeilen der Dateien sind mit dem Space schon weg; ihre Objekte bleiben wie alle gelöschten 30 Tage (7.4) |
+
+Ändert ein Job, was Clients sehen (bisher nur den Stand einer Datei), meldet `worker` das wie `api` nach dem Commit über NATS. Seit M4 hat `worker` dafür eine Verbindung zu NATS und den Zugang zum Objektspeicher. Der Job ändert zuerst die Datei und zählt danach, in einer eigenen Transaktion, die Fassung der Nachricht hoch: Beide Zeilen zugleich zu sperren, kreuzte die Reihenfolge, in der das Löschen einer Nachricht sie nimmt.
+
 **E-Mails der Anwendung** (Vorschlag). Einladungen und Hinweise an Owner verschickt `worker` über SMTP, mit der Standardbibliothek von Go. Sie sind reiner Text: ohne HTML, ohne Bilder, ohne Zählpixel, und der Link steht ausgeschrieben da. Die Sprache ist die des Empfängers, wenn sein Account eine gewählt hat; sonst die der Person, die die E-Mail ausgelöst hat (ihre gewählte Sprache, ersatzweise die ihres Browsers); sonst Englisch. Meldet der Mailserver, dass es an der Adresse liegt (erweiterter Statuscode für ein unbekanntes, geschlossenes oder umgezogenes Postfach oder eine Domain ohne Postfächer), gibt der Job auf, statt es tagelang zu wiederholen. Alles andere wird wiederholt, auch ein nicht erreichbarer Server und jede Ablehnung ohne diesen Grund: Mailserver lehnen den Empfänger auch dann endgültig ab, wenn sie Absender, Relay oder Kontingent meinen, und ein solcher Fehler in der eigenen Einrichtung darf die E-Mails dieser Zeit nicht kosten. Was der Mailserver antwortet, steht weder im Log noch in der Warteschlange, nur Antwortcode und Statuscode: Die Antwort nennt oft die Adresse. Gestaltete E-Mails kommen mit den Benachrichtigungen (M4). Die E-Mails zu Registrierung, Passwort und Adresse verschickt weiterhin Keycloak.
 
 ### 5.10 Dateien und Virenscan
 
 **Ablauf eines Uploads.**
 
-1. Der Client meldet Name, Größe und Typ an. `api` prüft Limits und Kontingent, legt die Datei mit Status „hochladen“ an und antwortet mit einer signierten URL, die nur das Hochladen genau dieses Objekts erlaubt.
-2. Der Client lädt direkt in den Objektspeicher und bestätigt. `api` prüft Größe und tatsächlichen Dateityp, setzt den Status auf „wird geprüft“ und trägt in derselben Transaktion den Prüf-Job ein.
+1. Der Client meldet Name und Größe an. `api` prüft Limits und Kontingent, legt die Datei mit Status „hochladen“ an und antwortet mit einer signierten URL, die nur das Hochladen genau dieses Objekts erlaubt.
+2. Der Client lädt direkt in den Objektspeicher und bestätigt. `api` prüft, dass das Objekt da und so groß ist wie angemeldet, liest den tatsächlichen Dateityp an seinem Anfang ab, setzt den Status auf „wird geprüft“ und trägt in derselben Transaktion den Prüf-Job ein.
 3. Ein Worker liest das Objekt als Datenstrom aus dem Objektspeicher und reicht ihn an ClamAV weiter (Dienst `clamd` im Cluster, Übergabe über dessen Netzwerkprotokoll). Die Datei liegt dabei nie auf der Platte des Workers.
 4. Ergebnis:
    - *Unauffällig:* Status „freigegeben“. Bei Bildern erzeugt ein weiterer Job das Vorschaubild; erst jetzt, weil auch Bilddekoder eine Angriffsfläche sind.
@@ -895,6 +924,27 @@ Jobs bis M2:
 **Zeitpunkt.** Status, Sperre und Job gehören von Anfang an zum Upload (M4); bis ClamAV angeschlossen ist, gibt der Prüf-Job jede Datei frei. Der Scanner selbst kommt in M5, vor dem ersten zahlenden Kunden. So ändert sich später weder Datenmodell noch Client.
 
 **Ablage.** Objekte liegen unter einem Präfix je Space, jedes unter einem zufälligen Namen. Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt (7.4).
+
+**Im Einzelnen** (Vorschlag, M4).
+
+| Schritt | Route |
+|---|---|
+| Anmelden | `POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files` mit Name und Größe; `201` mit der Datei und dem Ziel des Uploads (Adresse, Header, Ablauf) |
+| Hochladen | `PUT` an die signierte Adresse im Objektspeicher, mit genau den genannten Headern |
+| Bestätigen | `PUT /api/v1/spaces/{spaceId}/files/{fileId}/completion`; `409 upload_incomplete`, wenn das Objekt fehlt oder eine andere Größe hat. Wiederholt ändert es nichts |
+| Senden | `attachments` (Liste von Datei-IDs) an der Nachricht oder Antwort |
+| Zurücknehmen | `DELETE /api/v1/spaces/{spaceId}/files/{fileId}`, nur vor dem Senden und nur durch die hochladende Person |
+| Stand | `GET /api/v1/spaces/{spaceId}/files/{fileId}`; an einer gesendeten Datei steht er auch in der Nachricht |
+| Abrufen | `GET /api/v1/spaces/{spaceId}/files/{fileId}/content`, mit `variant=thumbnail` das Vorschaubild; `303` auf eine signierte Adresse im Objektspeicher, `409 file_not_released` vor der Freigabe |
+
+- *Signierte Adressen.* Der Server rechnet die Signatur von S3 (Version 4, in der Abfrage der Adresse) selbst: ein gutes Hundert Zeilen mit der Standardbibliothek, geprüft gegen das Beispiel aus der Dokumentation von S3 und gegen RustFS. Ein SDK brächte für diese eine Rechnung und eine Handvoll Aufrufe (Objekt lesen, schreiben, löschen, auflisten) dutzende Pakete mit. Auch die eigenen Aufrufe von `api` und `worker` gehen über signierte Adressen. Den Bucket adressiert der Server über den Pfad (`https://host/bucket/objekt`).
+- *Upload.* Die Adresse gilt 15 Minuten und für genau ein `PUT`. Die angemeldete Größe und ein fester Inhaltstyp (`application/octet-stream`) sind Teil der Signatur: Der Objektspeicher lehnt einen Körper anderer Größe ab, und niemand lädt unter dieser Adresse etwas hoch, das ein Browser als Seite läse. Was der Browser über den Typ der Datei weiß, erfährt der Server nicht und braucht es nicht.
+- *Download.* Die Route prüft Session, Mitgliedschaft, Lesbarkeit der Konversation und den Status und antwortet erst dann mit der Weiterleitung. So bleibt die Adresse einer Datei in Nachrichten stabil, `<img>` kommt ohne eigenes Skript aus, und eine signierte Adresse steht nie in einer gespeicherten Nachricht. Die Signatur rundet ihren Beginn auf Viertelstunden und gilt 30 Minuten: Wer dieselbe Datei kurz darauf wieder braucht, bekommt dieselbe Adresse, und der Browser nimmt sie aus seinem Speicher. Die Weiterleitung selbst darf er fünf Minuten behalten. Wer aus einer Konversation entfernt wird, kommt also noch höchstens eine halbe Stunde an eine Datei, deren Adresse er schon hat.
+- *Auslieferung.* Die Signatur legt fest, wie der Objektspeicher antwortet: PNG, JPEG, GIF und WebP mit ihrem Typ und zur Anzeige, alles andere als `application/octet-stream` mit `Content-Disposition: attachment` und dem Namen der Datei. Vorschaubilder hat der Server selbst erzeugt; sie sind JPEG oder, mit durchsichtigen Stellen, PNG.
+- *Kontingent.* Anmeldungen eines Space laufen nacheinander (eine Sperre der Transaktion je Space), damit zwei zugleich nicht jede für sich noch Platz sehen.
+- *CORS.* Der Browser lädt von der Origin der Anwendung in den Objektspeicher. Für den Speicher des Charts trägt `api` beim Start die erlaubten Origins am Bucket ein (`PUT`, Header `content-type`), aus derselben Funktion wie für CSRF und WebSocket (5.13), und legt den Bucket an, wenn er fehlt. `api` startet und bedient auch ohne Objektspeicher; bis die Einrichtung einmal gelungen ist, scheitern nur Uploads. Bei einem fremden S3-Dienst richtet der Betrieb beides ein (7.1).
+- *Content Security Policy.* Die Origin des Objektspeichers steht in `img-src` und `connect-src` des Dokuments, sonst nirgends.
+- *Grenzen des Stands.* Bis M5 gibt es keinen Scanner (der Prüf-Job gibt frei), keinen Hinweis an die hochladende Person bei einem Fund und kein eigenes Rate Limit für Uploads über das Kontingent hinaus. Ein mehrteiliger Upload ist nicht vorgesehen: 100 MiB gehen in einem `PUT`.
 
 ### 5.11 Suche
 
@@ -972,7 +1022,7 @@ v1 hat genau einen Hostnamen für die Anwendung und Pfade der Form `/s/<slug>/�
 3. **Niemand setzt URLs von Hand zusammen.** Der Server baut Links für E-Mails und Benachrichtigungen über eine einzige Funktion; der Client verlinkt nur über den Router. Wechselt ein Space seine Adresse, ändert sich eine Stelle.
 4. **Die API kennt nur Space-IDs** (5.7) und bleibt von der Adresse unberührt.
 5. **Das Session-Cookie gilt für genau einen Hostnamen**, nie für eine ganze Domain. Ein Cookie für `*.nacho.example` würde jedem Space das Cookie aller anderen ausliefern.
-6. **Erlaubte Origins kommen aus einer Funktion**, nicht aus einer Konstante: für CSRF-Prüfung, WebSocket-Handshake und CORS des Objektspeichers. Heute liefert sie einen Wert.
+6. **Erlaubte Origins kommen aus einer Funktion**, nicht aus einer Konstante: für CSRF-Prüfung, WebSocket-Handshake und CORS des Objektspeichers (seit M4 trägt `api` sie am Bucket ein, 5.10). Heute liefert sie einen Wert.
 
 Was später dazukommt, ohne dass v1 es behindert:
 
@@ -992,7 +1042,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | Verteilung von Events, Presence | NATS | Für genau diese Aufgabe gebaut: Subjects mit Platzhaltern passen auf das Mandantenschema, und ein Cluster aus drei gleichberechtigten Knoten hat keinen Primärknoten als Engpass. Presence liegt im Schlüssel-Wert-Speicher von NATS (JetStream), nur im Arbeitsspeicher und auf allen Knoten; NATS braucht deshalb keine Volumes. JetStream dient allein dazu: Events bleiben einfaches Publish/Subscribe |
 | Rate Limits | PostgreSQL, Arbeitsspeicher der Pods, Ingress | Kein eigener Speicher; siehe 5.7 |
 | Jobs | River in PostgreSQL | Job und fachliche Änderung in einer Transaktion |
-| Objektspeicher | S3-Schnittstelle, im Cluster RustFS | Wie lokal in Storelogix; Eignung für Produktion wird in M5 geprüft (10) |
+| Objektspeicher | S3-Schnittstelle, im Cluster RustFS | Wie lokal in Storelogix; Eignung für Produktion wird in M5 geprüft (10). Die Anwendung spricht ihn ohne SDK an (5.10) |
 | Virenscan | ClamAV | Verbreiteter freier Scanner mit Netzwerkdienst |
 | Identity Provider | Keycloak mit Theme und keycloak-config-cli | Wie in Storelogix, ohne SPI; siehe 5.3 |
 | Routing | Ingress mit Traefik | Storelogix nutzt Ingress mit ingress-nginx, ein Branch dort stellt auf Traefik um; WebSockets ohne Sonderkonfiguration |
@@ -1033,6 +1083,7 @@ Was später dazukommt, ohne dass v1 es behindert:
 | Eingaben prüfen im Web-Client | zod | Für alles, was von außen kommt und keinen erzeugten Typ hat: Suchparameter der Adresse und die Konfiguration im HTML |
 | Verhalten der Bausteine im Web-Client | radix-ui | Kommt mit den shadcn-Bausteinen: Dialog, Menü und Schalter mit Tastaturbedienung und ARIA |
 | Captcha | ALTCHA: Erweiterung `keycloak-altcha` und Widget `altcha` im Keycloak-Image | Selbst gehostet, ohne Aufruf bei Dritten; Auswahl, Versionen und Prüfung in 5.3 |
+| Vorschaubilder | `x/image` | Skalieren in guter Qualität (`draw`) und WebP lesen; beides fehlt der Standardbibliothek. PNG, JPEG und GIF liest und schreibt sie selbst. Kein cgo, keine Bibliothek in C im Image (M4) |
 
 Die Regel „neue Abhängigkeiten nur mit Entscheidung in der Spezifikation“ meint diese beiden Tabellen und für den Web-Client die Tabelle in 5.12: Was eine Rolle oder der Client direkt einbindet, steht an einer der drei Stellen.
 
@@ -1071,6 +1122,7 @@ Alles läuft im Namespace `nacho`.
   - `worker` skaliert noch nicht von selbst: Es gibt bis M3 keinen Job, der Last macht. Das kommt mit der Dateiprüfung (M4), zusammen mit einer Metrik für den Rückstand.
 - PodDisruptionBudgets, NetworkPolicies und Verteilung über Knoten für alle Rollen.
 - Datenspeicher, alle im Cluster: PostgreSQL (Datenbanken `nacho` und `keycloak`), Objektspeicher für Dateien, getrennter Objektspeicher für Sicherungen.
+- Objektspeicher für Dateien (Vorschlag, M4): ein Bucket (`objectStore.bucket`, Vorgabe `nacho`), den `api` anlegt und für Uploads aus dem Browser einrichtet (5.10). `api` und `worker` erreichen ihn im Cluster, Browser unter `files.nacho.example`; der Ingress dort leitet nur den Pfad des Buckets weiter, alles andere am Speicher bleibt im Cluster. Der Ingress-Controller muss Anfragen bis 100 MiB durchlassen und ihnen Zeit geben: Traefik bricht das Lesen einer Anfrage in der Vorgabe nach 60 Sekunden ab (`readTimeout` des Entrypoints), lokal steht die Grenze deshalb auf 15 Minuten, so lange wie die Adresse eines Uploads gilt. Mit `objectStore.enabled=false` nutzt die Anwendung einen S3-Dienst außerhalb des Charts (`objectStore.external`): Er muss Buckets über den Pfad adressieren, und der Betrieb legt dort den Bucket an und erlaubt der Origin der Anwendung in dessen CORS-Regeln `PUT` mit dem Header `content-type`.
 - NATS mit drei Knoten, ohne Volumes. Seit M3 mit JetStream, nur im Arbeitsspeicher (höchstens 256 MiB je Knoten) und nur für Presence (5.8); `realtime` erfährt die Zahl der Knoten (`NACHO_NATS_REPLICAS`) und verteilt den Speicher auf alle. Ein NATS außerhalb des Charts braucht dasselbe.
 - Keycloak und ClamAV.
 - E-Mail: Keycloak und `worker` verschicken über denselben SMTP-Server. Er steht einmal im Chart (`smtp`), mit Absender, Art der Verschlüsselung und einem Secret für die Anmeldung.
@@ -1079,7 +1131,7 @@ Alles läuft im Namespace `nacho`.
 
 Vorausgesetzt und nicht Teil des Charts: Ingress-Controller, cert-manager, External Secrets mit OpenBao, ArgoCD, Observability-Stack, die Operatoren für PostgreSQL, für die Autoskalierung der metrics-server.
 
-Secrets, die der Chart erwartet und nicht selbst anlegt, außer lokal mit festen Entwicklungswerten: die Zugänge zu PostgreSQL, der Client und der Admin von Keycloak, die Schlüssel für Sessions, der Zugang zum SMTP-Server, seit M1 der Schlüssel des Captchas und, wenn eingeschaltet, die Client-Secrets von Google und Microsoft. Die Namen stehen unter `secrets` in `.infra/values.yaml`.
+Secrets, die der Chart erwartet und nicht selbst anlegt, außer lokal mit festen Entwicklungswerten: die Zugänge zu PostgreSQL, der Client und der Admin von Keycloak, die Schlüssel für Sessions, der Zugang zum SMTP-Server, der Zugang zum Objektspeicher, seit M1 der Schlüssel des Captchas und, wenn eingeschaltet, die Client-Secrets von Google und Microsoft. Die Namen stehen unter `secrets` in `.infra/values.yaml`.
 
 ### 7.2 Lokal mit kind
 
@@ -1090,7 +1142,7 @@ Gegen kind spricht nichts. Es startet schnell, läuft in CI genauso wie auf dem 
 - `task deploy` baut die Images, lädt sie in den Cluster und rollt aus. Jedes Image trägt eine Kennung aus dem Inhalt seiner Quellen; was sich nicht geändert hat, wird weder neu gebaut noch neu gestartet. Tilt, das bei jeder Änderung von selbst neu baut, ist noch nicht eingerichtet (9).
 - Alle Datenspeicher laufen im Cluster, wie in Produktion, nur mit je einer Instanz. Sicherung und Wiederherstellung lassen sich deshalb lokal und in CI proben (`task test:restore`).
 - E-Mails landen in einem lokalen Postfach (Mailpit).
-- Lokale Hostnamen mit TLS aus einer lokalen Zertifizierungsstelle (mkcert), damit Cookies und OIDC sich wie in Produktion verhalten: `app.nacho.localhost`, `auth.nacho.localhost` und `mail.nacho.localhost`, alle auf Port 8443. Namen unter `localhost` löst jeder Browser ohne Eintrag in `/etc/hosts` auf den eigenen Rechner auf; Port 443 ist auf Entwicklungsrechnern oft belegt.
+- Lokale Hostnamen mit TLS aus einer lokalen Zertifizierungsstelle (mkcert), damit Cookies und OIDC sich wie in Produktion verhalten: `app.nacho.localhost`, `auth.nacho.localhost`, `files.nacho.localhost` und `mail.nacho.localhost`, alle auf Port 8443. Namen unter `localhost` löst jeder Browser ohne Eintrag in `/etc/hosts` auf den eigenen Rechner auf; Port 443 ist auf Entwicklungsrechnern oft belegt.
 - Alle Aufgaben arbeiten mit einem eigenen Kubeconfig unter `dev/.local/` und erreichen keinen anderen Cluster: `kubectl` und `helm` bekommen Datei und Kontext bei jedem Aufruf als Argument, unabhängig davon, worauf die Shell gerade zeigt.
 - Kein Observability-Stack und kein ClamAV im Standard; beides lässt sich bei Bedarf zuschalten.
 
@@ -1245,7 +1297,7 @@ Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
 | Row-Level Security und Tests der Mandantentrennung (5.5) | M1; erledigt |
 | Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2; erledigt für `api` und `realtime`, `worker` mit M4 |
 | Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
-| Bucket und Hostname für Dateien (5.10, 7.1) | M4; der Objektspeicher läuft bereits |
+| Bucket und Hostname für Dateien (5.10, 7.1) | M4; erledigt |
 | NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5 |
 | Keycloak schreibt gescheiterte Anmeldungen und Registrierungen mit E-Mail- und IP-Adresse ins Log seiner Pods. Dorthin gehören sie nicht; sie stehen ohnehin 30 Tage in seiner Datenbank (5.3) | M5, mit den Alarmregeln, die diese Ereignisse dann als Zahlen brauchen |
 | Tilt (7.2) | Offen; `task deploy` deckt den Bedarf bisher |

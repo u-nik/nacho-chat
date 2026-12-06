@@ -42,6 +42,12 @@ func (w *PurgeWorker) Timeout(*river.Job[PurgeArgs]) time.Duration {
 func (w *PurgeWorker) Work(ctx context.Context, job *river.Job[PurgeArgs]) error {
 	args := job.Args
 	err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		// The files of the channel outlive it as deleted ones: their objects stay for a while, and the rows
+		// say where they lie (DeletedFileRetention).
+		err := scope.Queries.MarkFilesOfConversationDeleted(ctx, dbgen.MarkFilesOfConversationDeletedParams{SpaceID: args.SpaceID, ConversationID: &args.ConversationID})
+		if err != nil {
+			return fmt.Errorf("delete files of channel: %w", err)
+		}
 		// The statement only removes what is marked as deleted; running it twice removes nothing more.
 		removed, err := scope.Queries.PurgeConversation(ctx, dbgen.PurgeConversationParams{SpaceID: args.SpaceID, ID: args.ConversationID})
 		if err != nil {

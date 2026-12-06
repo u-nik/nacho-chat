@@ -39,7 +39,7 @@ func newSite(t *testing.T, index string) (*Site, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account")
+	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example")
 }
 
 func serve(site *Site, method, target string) *httptest.ResponseRecorder {
@@ -73,7 +73,12 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if match == nil || !strings.Contains(body, `nonce="`+match[1]+`"`) {
 			t.Errorf("%s: nonce of the policy is not the one in the document; policy %q", target, policy)
 		}
-		for _, directive := range []string{"default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "connect-src 'self' wss://app.nacho.example"} {
+		for _, directive := range []string{
+			"default-src 'self'", "object-src 'none'", "frame-ancestors 'none'",
+			// Uploads go to the object store, and images of messages come from there.
+			"connect-src 'self' wss://app.nacho.example https://files.nacho.example",
+			"img-src 'self' data: blob: https://files.nacho.example",
+		} {
 			if !strings.Contains(policy, directive) {
 				t.Errorf("%s: policy lacks %q", target, directive)
 			}

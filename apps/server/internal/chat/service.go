@@ -1,5 +1,5 @@
 // Package chat holds the conversations of a space and what is said in them: channels with their default
-// and main channel, direct messages, messages and the read state. Every entry point checks the right of
+// and main channel, direct messages, messages with their files and the read state. Every entry point checks the right of
 // the acting member itself (docs/spezifikation.md 3.5 to 3.7, 3.13).
 //
 // Locks are taken in the order space, then conversation. Whatever changes who belongs to a conversation
@@ -59,11 +59,12 @@ type Service struct {
 	tenants *tenant.Tenants
 	jobs    Jobs
 	public  *urls.Public
+	store   Store
 	now     func() time.Time
 }
 
-func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public) *Service {
-	return &Service{tenants: tenants, jobs: jobs, public: public, now: time.Now}
+func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public, store Store) *Service {
+	return &Service{tenants: tenants, jobs: jobs, public: public, store: store, now: time.Now}
 }
 
 func isNoRows(err error) bool {

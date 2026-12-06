@@ -57,6 +57,9 @@ x-limits:
   mentionsPerMessage: 50
   reactionsPerMessage: 20
   presenceWatchMembers: 200
+  fileSize: 104857600
+  fileNameLength: 255
+  attachmentsPerMessage: 10
 security:
   - session: []
 tags:
@@ -68,6 +71,7 @@ tags:
   - name: invitations
   - name: conversations
   - name: messages
+  - name: files
   - name: commands
 paths:
   /api/version:
@@ -1363,6 +1367,144 @@ paths:
           description: Das Mitglied reagiert nicht mit diesem Emoji.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/files:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: createFile
+      tags: [files]
+      summary: Datei für eine Konversation anmelden
+      description: |
+        Der erste Schritt eines Uploads: Der Client nennt Name und Größe, der Server prüft Grenze und
+        Kontingent des Space (`limit_reached`) und antwortet mit der Datei im Status `uploading` und einer
+        signierten Adresse im Objektspeicher. Dorthin sendet der Browser den Inhalt selbst, mit `PUT`, genau
+        den Headern aus `upload.headers` und genau der angemeldeten Größe; die Datei läuft nicht über die
+        API. Danach bestätigt er (`putFileCompletion`) und hängt die Datei an eine Nachricht
+        (`attachments` in `createMessage`). Anmelden kann, wer der Konversation angehört; ein archivierter
+        Channel nimmt nichts an. Was nach 24 Stunden an keiner Nachricht hängt, entfernt der Server.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FileCreate"
+      responses:
+        "201":
+          description: Die angemeldete Datei und wohin ihr Inhalt geht
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUpload"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/files/{fileId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/FileId"
+    get:
+      operationId: getFile
+      tags: [files]
+      summary: Eine Datei
+      description: |
+        Sichtbar für alle, die die Konversation lesen, in der die Datei gesendet wurde; vorher nur für die
+        Person, die sie hochlädt. Für alle anderen und für eine gelöschte Datei `not_found`.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Die Datei
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteFile
+      tags: [files]
+      summary: Hochgeladene Datei zurücknehmen
+      description: |
+        Nur wer sie hochgeladen hat, und nur solange sie an keiner Nachricht hängt (sonst `not_found`): Eine
+        gesendete Datei verschwindet mit ihrer Nachricht.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, internal]
+      responses:
+        "204":
+          description: Die Datei ist zurückgenommen.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/files/{fileId}/completion:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/FileId"
+    put:
+      operationId: putFileCompletion
+      tags: [files]
+      summary: Upload bestätigen
+      description: |
+        Der Inhalt liegt im Objektspeicher. Der Server prüft, dass er da ist und so groß wie angemeldet
+        (sonst `upload_incomplete`), liest den tatsächlichen Typ am Anfang der Datei und gibt sie in die
+        Prüfung (`scanning`). Nur wer die Datei angemeldet hat. Die Bestätigung zu wiederholen ändert
+        nichts und antwortet mit dem jetzigen Stand.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, upload_incomplete, internal]
+      responses:
+        "200":
+          description: Die Datei im jetzigen Stand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/files/{fileId}/content:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/FileId"
+    get:
+      operationId: getFileContent
+      tags: [files]
+      summary: Inhalt einer Datei oder ihr Vorschaubild
+      description: |
+        Leitet auf eine signierte, kurzlebige Adresse im Objektspeicher weiter, unter einem anderen
+        Hostnamen als die Anwendung. Die Adresse gilt mindestens eine Viertelstunde; die Weiterleitung darf
+        ein Browser fünf Minuten lang behalten. Nur für freigegebene Dateien (sonst `file_not_released`)
+        und nur für die, die die Datei sehen (`getFile`). Bilder in den Formaten PNG, JPEG, GIF und WebP
+        zeigt der Browser an; alles andere kommt als Download mit dem Typ `application/octet-stream`.
+        Maßgeblich ist der Typ, den der Server gelesen hat, nicht der Name. `variant=thumbnail` ist
+        `not_found`, solange es kein Vorschaubild gibt.
+      x-error-codes: [unauthenticated, not_found, invalid_request, file_not_released, internal]
+      parameters:
+        - name: variant
+          in: query
+          schema:
+            $ref: "#/components/schemas/FileVariant"
+      responses:
+        "303":
+          description: Weiter zum Objektspeicher
+          headers:
+            Location:
+              description: Die signierte Adresse.
+              required: true
+              schema:
+                type: string
+            Cache-Control:
+              description: Wie lange ein Browser die Weiterleitung behalten darf.
+              required: true
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/commands:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -1492,6 +1634,13 @@ components:
         format: uuid
     MessageId:
       name: messageId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    FileId:
+      name: fileId
       in: path
       required: true
       schema:
@@ -2232,6 +2381,7 @@ components:
         - mentions
         - mentionsAll
         - reactions
+        - attachments
         - threadRootId
         - thread
         - revision
@@ -2280,6 +2430,14 @@ components:
           description: Je Emoji ein Eintrag, geordnet nach der ältesten Reaction, die je Emoji noch besteht; höchstens 20.
           items:
             $ref: "#/components/schemas/Reaction"
+        attachments:
+          type: array
+          description: |
+            Die Dateien an der Nachricht in der Reihenfolge, in der sie angehängt wurden, höchstens 10; leer
+            bei einer gelöschten Nachricht. Ändert sich der Stand einer Datei (Prüfung, Vorschaubild), steigt
+            `revision`, und die Konversation hört `message.updated`.
+          items:
+            $ref: "#/components/schemas/File"
         threadRootId:
           type: string
           format: uuid
@@ -2293,8 +2451,8 @@ components:
         revision:
           type: integer
           description: |
-            Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten. Von zwei Fassungen
-            derselben Nachricht gilt die mit der höheren.
+            Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten, Stand ihrer Dateien.
+            Von zwei Fassungen derselben Nachricht gilt die mit der höheren.
         editedAt:
           type: string
           format: date-time
@@ -2326,16 +2484,135 @@ components:
           format: uuid
         body:
           type: string
-          minLength: 1
           maxLength: 10000
+          description: Darf leer sein, wenn die Nachricht Dateien trägt.
+        attachments:
+          type: array
+          maxItems: 10
+          description: |
+            Dateien, die das sendende Mitglied für diese Konversation hochgeladen und bestätigt hat und die
+            noch an keiner Nachricht hängen, jede einmal. Alles andere ist `invalid_request` am Feld
+            `attachments`.
+          items:
+            type: string
+            format: uuid
     MessageUpdate:
       type: object
       required: [body]
       properties:
         body:
           type: string
-          minLength: 1
           maxLength: 10000
+          description: Darf leer sein, wenn die Nachricht Dateien trägt.
+    FileStatus:
+      type: string
+      enum: [uploading, scanning, released, blocked]
+      description: |
+        `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
+        freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
+        abrufbar.
+    FileVariant:
+      type: string
+      enum: [original, thumbnail]
+      default: original
+    ImageSize:
+      type: object
+      required: [width, height]
+      properties:
+        width:
+          type: integer
+        height:
+          type: integer
+    FileThumbnail:
+      type: object
+      required: [url, width, height]
+      properties:
+        url:
+          type: string
+          description: Adresse des Vorschaubilds (`getFileContent` mit `variant=thumbnail`), relativ zur Anwendung.
+        width:
+          type: integer
+        height:
+          type: integer
+    File:
+      type: object
+      required: [id, name, size, mediaType, status, unscanned, url, image, thumbnail, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+          description: Größe in Bytes.
+        mediaType:
+          type: string
+          description: |
+            Was der Server am Anfang der Datei erkannt hat, etwa `image/png` oder `application/pdf`;
+            `application/octet-stream`, solange sie nicht hochgeladen ist oder sich nichts erkennen lässt.
+        status:
+          $ref: "#/components/schemas/FileStatus"
+        unscanned:
+          type: boolean
+          description: Freigegeben, ohne dass die Prüfung die Datei lesen konnte, etwa ein verschlüsseltes Archiv.
+        url:
+          type: string
+          nullable: true
+          description: Adresse des Inhalts (`getFileContent`), relativ zur Anwendung; nur an einer freigegebenen Datei.
+        image:
+          allOf:
+            - $ref: "#/components/schemas/ImageSize"
+          nullable: true
+          description: Breite und Höhe in Pixeln, sobald der Server die Datei als Bild gelesen hat.
+        thumbnail:
+          allOf:
+            - $ref: "#/components/schemas/FileThumbnail"
+          nullable: true
+          description: Das Vorschaubild eines Bildes, sobald es eines gibt.
+        createdAt:
+          type: string
+          format: date-time
+    FileCreate:
+      type: object
+      required: [name, size]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Der Dateiname ohne Pfad. Steuerzeichen und Pfadtrenner entfernt der Server.
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 104857600
+          description: Größe in Bytes, höchstens 100 MiB.
+    UploadTarget:
+      type: object
+      required: [url, headers, expiresAt]
+      properties:
+        url:
+          type: string
+          description: Signierte Adresse im Objektspeicher für genau ein `PUT` mit genau der angemeldeten Größe.
+        headers:
+          type: object
+          description: Header, die das `PUT` genau so tragen muss.
+          additionalProperties:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+          description: Bis dahin muss der Upload begonnen haben.
+    FileUpload:
+      type: object
+      required: [file, upload]
+      properties:
+        file:
+          $ref: "#/components/schemas/File"
+        upload:
+          $ref: "#/components/schemas/UploadTarget"
     Command:
       type: object
       required: [name, usage, description, mentions]

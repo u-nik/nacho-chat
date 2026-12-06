@@ -1,14 +1,15 @@
 //go:build integration
 
-// Package testenv gives integration tests a real PostgreSQL database with the schema of this build and a
-// connection to NATS. dev/scripts/integration.sh starts both and sets the variables read here; run the
-// tests with `task test:integration`.
+// Package testenv gives integration tests a real PostgreSQL database with the schema of this build, a
+// connection to NATS and a bucket in an S3 object store. dev/scripts/integration.sh starts all three and
+// sets the variables read here; run the tests with `task test:integration`.
 package testenv
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"net/url"
 	"os"
 	"strconv"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
+	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 )
 
 const (
@@ -156,4 +158,32 @@ func NATS(t *testing.T) *nats.Conn {
 	}
 	t.Cleanup(conn.Close)
 	return conn
+}
+
+// objectStoreBucket is shared by all tests of a run: every object gets a random key, so they do not meet.
+const objectStoreBucket = "nacho-test"
+
+// ObjectStore returns the bucket of the test run, prepared the way api prepares the one of the chart:
+// it exists, and pages of the given origins may upload into it. Browsers reach the object store of the
+// tests under the same address as the server does.
+func ObjectStore(t *testing.T, origins ...string) *storage.Store {
+	t.Helper()
+	endpoint, err := url.Parse(env(t, "NACHO_TEST_S3_ENDPOINT"))
+	if err != nil {
+		t.Fatalf("NACHO_TEST_S3_ENDPOINT: %v", err)
+	}
+	store := storage.New(storage.Config{
+		Endpoint:  endpoint,
+		PublicURL: endpoint,
+		Region:    "us-east-1",
+		Bucket:    objectStoreBucket,
+		AccessKey: env(t, "NACHO_TEST_S3_ACCESS_KEY"),
+		SecretKey: env(t, "NACHO_TEST_S3_SECRET_KEY"),
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := store.Prepare(ctx, origins); err != nil {
+		t.Fatalf("prepare bucket: %v", err)
+	}
+	return store
 }

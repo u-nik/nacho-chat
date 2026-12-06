@@ -23,6 +23,10 @@ var doors = map[string][]string{
 	},
 	// Jobs, which act for the system.
 	"InSpaceAsSystem": {
+		"internal/chat/file_jobs.go: FileScanWorker.Work",
+		"internal/chat/file_jobs.go: FileThumbnailWorker.Work",
+		"internal/chat/file_jobs.go: fileChanged",
+		"internal/chat/file_jobs.go: removeDeletedFiles",
 		"internal/chat/purge.go: PurgeWorker.Work",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
@@ -37,6 +41,7 @@ var doors = map[string][]string{
 	// Questions across spaces that the schema answers through functions, and the look at an invitation
 	// before anybody has signed in.
 	"Unbound": {
+		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
 		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",

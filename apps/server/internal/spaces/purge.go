@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -32,10 +33,12 @@ func (PurgeArgs) Kind() string { return "space_purge" }
 type PurgeWorker struct {
 	river.WorkerDefaults[PurgeArgs]
 	tenants *tenant.Tenants
+	jobs    Jobs
+	now     func() time.Time
 }
 
-func NewPurgeWorker(tenants *tenant.Tenants) *PurgeWorker {
-	return &PurgeWorker{tenants: tenants}
+func NewPurgeWorker(tenants *tenant.Tenants, jobs Jobs) *PurgeWorker {
+	return &PurgeWorker{tenants: tenants, jobs: jobs, now: time.Now}
 }
 
 func (w *PurgeWorker) Timeout(*river.Job[PurgeArgs]) time.Duration {
@@ -62,9 +65,18 @@ func (w *PurgeWorker) Work(ctx context.Context, _ *river.Job[PurgeArgs]) error {
 			if err != nil {
 				return err
 			}
-			if removed > 0 {
-				slog.InfoContext(ctx, "deleted space removed for good", "spaceId", spaceID)
+			if removed == 0 {
+				return nil
 			}
+			// With the space went the rows that say where its files lie. Their objects stay as long as those
+			// of any deleted file, then one job removes everything under the prefix of the space.
+			_, err = w.jobs.InsertTx(ctx, scope.Tx, chat.SpaceFilesPurgeArgs{SpaceID: spaceID}, &river.InsertOpts{
+				ScheduledAt: w.now().Add(chat.DeletedFileRetention),
+			})
+			if err != nil {
+				return fmt.Errorf("queue removal of objects: %w", err)
+			}
+			slog.InfoContext(ctx, "deleted space removed for good", "spaceId", spaceID)
 			return nil
 		})
 		if errors.Is(err, tenant.ErrSpaceGone) {

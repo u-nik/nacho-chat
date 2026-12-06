@@ -61,6 +61,7 @@ func (f *fixture) run(t *testing.T) (stop func()) {
 		Box:              f.box,
 		Public:           urls.New(origin),
 		Mail:             f.outbox,
+		Store:            testenv.ObjectStore(t, origin.String()),
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

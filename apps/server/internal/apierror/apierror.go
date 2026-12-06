@@ -18,6 +18,7 @@ const (
 	CodeChannelNameTaken     Code = "channel_name_taken"
 	CodeConversationArchived Code = "conversation_archived"
 	CodeDefaultChannel       Code = "default_channel"
+	CodeFileNotReleased      Code = "file_not_released"
 	CodeForbidden            Code = "forbidden"
 	CodeInternal             Code = "internal"
 	CodeInvalidRequest       Code = "invalid_request"
@@ -35,14 +36,16 @@ const (
 	CodeSlugTaken            Code = "slug_taken"
 	CodeUnauthenticated      Code = "unauthenticated"
 	CodeUnknownCommand       Code = "unknown_command"
+	CodeUploadIncomplete     Code = "upload_incomplete"
 )
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeForbidden, CodeInternal,
+	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
+	CodeUploadIncomplete,
 }
 
 // Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
@@ -127,6 +130,17 @@ func MainChannel() *Error {
 // ConversationArchived answers a change to an archived channel or to what is said in it.
 func ConversationArchived() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeConversationArchived, Message: "the channel is archived"}
+}
+
+// UploadIncomplete answers the confirmation of an upload whose content is not in the object store, or not
+// all of it.
+func UploadIncomplete() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeUploadIncomplete, Message: "the content of the file has not arrived"}
+}
+
+// FileNotReleased answers a request for the content of a file that is still being scanned or is blocked.
+func FileNotReleased() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeFileNotReleased, Message: "the file is not released"}
 }
 
 func LastOwner() *Error {

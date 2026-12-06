@@ -1,0 +1,405 @@
+package chat
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
+	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+)
+
+// Limits of files. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in step.
+const (
+	MaxFileSize              = 100 << 20
+	MaxFileNameLength        = 255
+	MaxAttachmentsPerMessage = 10
+)
+
+const (
+	// sniffLength is how much of a file the server reads to tell what it is.
+	sniffLength = 512
+	// uploadGrace is how long a file that was announced but not confirmed counts against the quota of its
+	// space: the signed address works for a quarter of an hour, and the upload itself takes its time.
+	uploadGrace = time.Hour
+	// redirectLifetime is how long a browser may keep the redirect to the object store. It is shorter than
+	// the address behind it stays valid.
+	redirectLifetime = 5 * time.Minute
+
+	fileUploading = "uploading"
+	fileScanning  = "scanning"
+	fileReleased  = "released"
+)
+
+// Store is what the service needs of the object store (storage.Store).
+type Store interface {
+	UploadURL(key string, size int64) storage.Upload
+	DownloadURL(key string, as storage.Download) string
+	Size(ctx context.Context, key string) (int64, error)
+	Head(ctx context.Context, key string, n int) ([]byte, error)
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
+	Put(ctx context.Context, key, contentType string, data []byte) error
+	Delete(ctx context.Context, key string) error
+	List(ctx context.Context, prefix string) (keys []string, more bool, err error)
+}
+
+// objectPrefix is under what the objects of a space lie.
+func objectPrefix(spaceID uuid.UUID) string {
+	return "spaces/" + spaceID.String() + "/"
+}
+
+// newObjectKey returns a place for a new object: under the prefix of its space, with a name nobody can guess.
+func newObjectKey(spaceID uuid.UUID) (string, error) {
+	name := make([]byte, 16)
+	if _, err := rand.Read(name); err != nil {
+		return "", fmt.Errorf("draw object name: %w", err)
+	}
+	return objectPrefix(spaceID) + hex.EncodeToString(name), nil
+}
+
+const (
+	previewSuffixJPEG = "-preview.jpg"
+	previewSuffixPNG  = "-preview.png"
+)
+
+// previewKey is where the preview of a file lies: next to it, so that making it twice stores it once. The
+// ending says which of the two formats a preview can have it is.
+func previewKey(file dbgen.File, contentType string) string {
+	if contentType == imaging.TypePNG {
+		return file.ObjectKey + previewSuffixPNG
+	}
+	return file.ObjectKey + previewSuffixJPEG
+}
+
+// previewType is the format of the preview under key.
+func previewType(key string) string {
+	if strings.HasSuffix(key, previewSuffixPNG) {
+		return imaging.TypePNG
+	}
+	return imaging.TypeJPEG
+}
+
+func fileView(spaceID uuid.UUID, file dbgen.File) openapi.File {
+	view := openapi.File{
+		Id:        file.ID,
+		Name:      file.Name,
+		Size:      file.Size,
+		MediaType: file.MediaType,
+		Status:    openapi.FileStatus(file.Status),
+		Unscanned: file.Unscanned,
+		CreatedAt: file.CreatedAt,
+	}
+	if file.Status != fileReleased {
+		return view
+	}
+	content := urls.FileContent(spaceID.String(), file.ID.String(), false)
+	view.Url = &content
+	if file.Width != nil && file.Height != nil {
+		view.Image = &openapi.ImageSize{Width: int(*file.Width), Height: int(*file.Height)}
+	}
+	if file.ThumbnailKey != nil && file.ThumbnailWidth != nil && file.ThumbnailHeight != nil {
+		view.Thumbnail = &openapi.FileThumbnail{
+			Url:    urls.FileContent(spaceID.String(), file.ID.String(), true),
+			Width:  int(*file.ThumbnailWidth),
+			Height: int(*file.ThumbnailHeight),
+		}
+	}
+	return view
+}
+
+// attachmentsOf returns the files of the given messages, each list in the order the files were attached.
+func attachmentsOf(ctx context.Context, scope *tenant.Scope, messageIDs []uuid.UUID) (map[uuid.UUID][]openapi.File, error) {
+	rows, err := scope.Queries.ListAttachments(ctx, dbgen.ListAttachmentsParams{SpaceID: scope.Space.ID, MessageIds: messageIDs})
+	if err != nil {
+		return nil, fmt.Errorf("load attachments: %w", err)
+	}
+	found := map[uuid.UUID][]openapi.File{}
+	for _, row := range rows {
+		found[*row.MessageID] = append(found[*row.MessageID], fileView(scope.Space.ID, row))
+	}
+	return found, nil
+}
+
+// checkAttachments looks at the list of files a message wants to carry before anything is stored.
+func checkAttachments(ids []uuid.UUID) error {
+	if len(ids) > MaxAttachmentsPerMessage {
+		return invalidField("attachments", apierror.FieldInvalid)
+	}
+	seen := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			return invalidField("attachments", apierror.FieldInvalid)
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+// attach hangs files on a message that was just stored. Only files count that the acting member uploaded
+// for this conversation, confirmed, and has not sent yet; one that does not takes the message back.
+func attach(ctx context.Context, scope *tenant.Scope, message dbgen.Message, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	attached, err := scope.Queries.AttachFiles(ctx, dbgen.AttachFilesParams{
+		SpaceID:        message.SpaceID,
+		MessageID:      &message.ID,
+		FileIds:        ids,
+		ConversationID: &message.ConversationID,
+		UploaderID:     scope.Member.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("attach files: %w", err)
+	}
+	if len(attached) != len(ids) {
+		return invalidField("attachments", apierror.FieldInvalid)
+	}
+	return nil
+}
+
+// CreateFile announces a file for a conversation and returns where its content goes: a signed address in
+// the object store that takes exactly this object. The file counts against the quota of the space from
+// now on.
+func (s *Service) CreateFile(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.FileCreate) (openapi.FileUpload, error) {
+	var fields []apierror.FieldError
+	name := storage.SafeName(body.Name)
+	switch length := utf8.RuneCountInString(name); {
+	case !utf8.ValidString(body.Name):
+		fields = append(fields, apierror.FieldError{Field: "name", Code: apierror.FieldInvalid})
+	case length == 0:
+		fields = append(fields, apierror.FieldError{Field: "name", Code: apierror.FieldRequired})
+	case length > MaxFileNameLength:
+		fields = append(fields, apierror.FieldError{Field: "name", Code: apierror.FieldTooLong})
+	}
+	if body.Size < 1 || body.Size > MaxFileSize {
+		fields = append(fields, apierror.FieldError{Field: "size", Code: apierror.FieldInvalid})
+	}
+	if len(fields) > 0 {
+		return openapi.FileUpload{}, apierror.InvalidFields(fields)
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return openapi.FileUpload{}, err
+	}
+	key, err := newObjectKey(spaceID)
+	if err != nil {
+		return openapi.FileUpload{}, err
+	}
+
+	var result openapi.FileUpload
+	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		conversation, err := readable(ctx, scope, conversationID)
+		if err != nil {
+			return err
+		}
+		if conversation.ArchivedAt != nil {
+			return apierror.ConversationArchived()
+		}
+		// One announcement after the other: two at once would each see room for themselves.
+		if err := scope.Queries.LockFileQuota(ctx, spaceID.String()); err != nil {
+			return fmt.Errorf("line up for the quota: %w", err)
+		}
+		used, err := scope.Queries.SumFileSizes(ctx, dbgen.SumFileSizesParams{SpaceID: spaceID, UploadingSince: s.now().Add(-uploadGrace)})
+		if err != nil {
+			return fmt.Errorf("sum up files: %w", err)
+		}
+		if used+body.Size > scope.Space.FileQuota {
+			return apierror.LimitReached("the files of the space have reached its quota")
+		}
+		file, err := scope.Queries.CreateFile(ctx, dbgen.CreateFileParams{
+			SpaceID: spaceID, ID: id, ConversationID: &conversationID, UploaderID: scope.Member.ID,
+			Name: name, Size: body.Size, ObjectKey: key,
+		})
+		if err != nil {
+			return fmt.Errorf("store file: %w", err)
+		}
+		upload := s.store.UploadURL(key, body.Size)
+		result = openapi.FileUpload{
+			File:   fileView(spaceID, file),
+			Upload: openapi.UploadTarget{Url: upload.URL, Headers: upload.Headers, ExpiresAt: upload.ExpiresAt},
+		}
+		return nil
+	})
+	return result, err
+}
+
+// visibleFile returns a file the acting member may see: one sent in a conversation they read, or one of
+// their own that is not sent yet. Everything else is as good as not there.
+func visibleFile(ctx context.Context, scope *tenant.Scope, fileID uuid.UUID) (dbgen.File, error) {
+	file, err := scope.Queries.GetFile(ctx, dbgen.GetFileParams{SpaceID: scope.Space.ID, ID: fileID})
+	if isNoRows(err) {
+		return file, apierror.NotFound()
+	}
+	if err != nil {
+		return file, fmt.Errorf("load file: %w", err)
+	}
+	if file.MessageID == nil {
+		if file.UploaderID != scope.Member.ID {
+			return file, apierror.NotFound()
+		}
+		return file, nil
+	}
+	if file.ConversationID == nil {
+		return file, apierror.NotFound()
+	}
+	if _, err := readable(ctx, scope, *file.ConversationID); err != nil {
+		var refused *apierror.Error
+		if errors.As(err, &refused) {
+			// Whoever does not read the conversation learns nothing about its files, not even that they exist.
+			return file, apierror.NotFound()
+		}
+		return file, err
+	}
+	return file, nil
+}
+
+// ownUpload returns a file the acting member announced themselves.
+func ownUpload(ctx context.Context, scope *tenant.Scope, fileID uuid.UUID) (dbgen.File, error) {
+	file, err := scope.Queries.GetFile(ctx, dbgen.GetFileParams{SpaceID: scope.Space.ID, ID: fileID})
+	if isNoRows(err) || (err == nil && file.UploaderID != scope.Member.ID) {
+		return file, apierror.NotFound()
+	}
+	if err != nil {
+		return file, fmt.Errorf("load file: %w", err)
+	}
+	return file, nil
+}
+
+// mediaTypeOf tells what a file is from its first bytes. What the uploading browser claims counts for nothing.
+func mediaTypeOf(head []byte) string {
+	detected, _, err := mime.ParseMediaType(http.DetectContentType(head))
+	if err != nil {
+		return storage.UploadContentType
+	}
+	return detected
+}
+
+// CompleteFile confirms an upload: the content lies in the object store. The server checks that it is
+// there and as large as announced, reads what it is, and hands the file to the scan. Confirming again
+// changes nothing.
+func (s *Service) CompleteFile(ctx context.Context, accountID, spaceID, fileID uuid.UUID) (openapi.File, error) {
+	var file dbgen.File
+	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		var err error
+		file, err = ownUpload(ctx, scope, fileID)
+		return err
+	})
+	if err != nil {
+		return openapi.File{}, err
+	}
+	if file.Status != fileUploading {
+		return fileView(spaceID, file), nil
+	}
+	// The object store is asked outside of any transaction: it may take its time.
+	size, err := s.store.Size(ctx, file.ObjectKey)
+	if errors.Is(err, storage.ErrNotFound) || (err == nil && size != file.Size) {
+		return openapi.File{}, apierror.UploadIncomplete()
+	}
+	if err != nil {
+		return openapi.File{}, err
+	}
+	head, err := s.store.Head(ctx, file.ObjectKey, sniffLength)
+	if err != nil {
+		return openapi.File{}, err
+	}
+	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		uploaded, err := scope.Queries.MarkFileUploaded(ctx, dbgen.MarkFileUploadedParams{SpaceID: spaceID, ID: fileID, MediaType: mediaTypeOf(head)})
+		if isNoRows(err) {
+			// Confirmed a second time at the same moment, or taken back in between.
+			file, err = ownUpload(ctx, scope, fileID)
+			return err
+		}
+		if err != nil {
+			return fmt.Errorf("mark file as uploaded: %w", err)
+		}
+		file = uploaded
+		if _, err := s.jobs.InsertTx(ctx, scope.Tx, FileScanArgs{SpaceID: spaceID, FileID: fileID}, nil); err != nil {
+			return fmt.Errorf("queue scan: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return openapi.File{}, err
+	}
+	return fileView(spaceID, file), nil
+}
+
+// GetFile returns a file as the acting member sees it.
+func (s *Service) GetFile(ctx context.Context, accountID, spaceID, fileID uuid.UUID) (openapi.File, error) {
+	var result openapi.File
+	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		file, err := visibleFile(ctx, scope, fileID)
+		if err != nil {
+			return err
+		}
+		result = fileView(spaceID, file)
+		return nil
+	})
+	return result, err
+}
+
+// DeleteFile takes back a file that is not sent yet. Only who uploaded it can; a file that hangs on a
+// message goes with the message.
+func (s *Service) DeleteFile(ctx context.Context, accountID, spaceID, fileID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		removed, err := scope.Queries.MarkFileDeleted(ctx, dbgen.MarkFileDeletedParams{SpaceID: spaceID, ID: fileID, UploaderID: scope.Member.ID})
+		if err != nil {
+			return fmt.Errorf("take back file: %w", err)
+		}
+		if removed == 0 {
+			return apierror.NotFound()
+		}
+		return nil
+	})
+}
+
+// FileContent returns a signed address under which a browser loads a released file, or its preview, from
+// the object store, and for how long the browser may keep the answer. This is the only place that hands
+// out such an address (docs/spezifikation.md 5.10): the check of who asks stands right before it.
+func (s *Service) FileContent(ctx context.Context, accountID, spaceID, fileID uuid.UUID, variant openapi.FileVariant) (string, time.Duration, error) {
+	if variant != "" && !slices.Contains([]openapi.FileVariant{openapi.Original, openapi.Thumbnail}, variant) {
+		return "", 0, invalidField("variant", apierror.FieldInvalid)
+	}
+	var address string
+	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		file, err := visibleFile(ctx, scope, fileID)
+		if err != nil {
+			return err
+		}
+		if file.Status != fileReleased {
+			return apierror.FileNotReleased()
+		}
+		if variant == openapi.Thumbnail {
+			if file.ThumbnailKey == nil {
+				return apierror.NotFound()
+			}
+			// The preview was made by this server: its type is known and harmless.
+			as := storage.Download{Name: file.Name, ContentType: previewType(*file.ThumbnailKey), Inline: true}
+			address = s.store.DownloadURL(*file.ThumbnailKey, as)
+			return nil
+		}
+		as := storage.Download{Name: file.Name, ContentType: storage.UploadContentType}
+		if imaging.Inline(file.MediaType) {
+			as.ContentType, as.Inline = file.MediaType, true
+		}
+		address = s.store.DownloadURL(file.ObjectKey, as)
+		return nil
+	})
+	return address, redirectLifetime, err
+}

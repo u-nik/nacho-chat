@@ -54,6 +54,10 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 	for _, row := range rows {
 		members[row.ID] = memberRef(row.ID, row.Name, row.Status)
 	}
+	attachments, err := attachmentsOf(ctx, scope, messageIDs)
+	if err != nil {
+		return nil, err
+	}
 	summaries, err := scope.Queries.SummarizeReactions(ctx, dbgen.SummarizeReactionsParams{
 		SpaceID: scope.Space.ID, MessageIds: messageIDs, MemberID: scope.Member.ID,
 	})
@@ -78,6 +82,7 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 			Mentions:       []openapi.MemberRef{},
 			MentionsAll:    named[i].everyone,
 			Reactions:      []openapi.Reaction{},
+			Attachments:    []openapi.File{},
 			ThreadRootId:   message.ThreadRootID,
 			Revision:       int(message.Revision),
 			EditedAt:       message.EditedAt,
@@ -93,6 +98,9 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 		}
 		if own := reactions[message.ID]; own != nil {
 			view.Reactions = own
+		}
+		if files := attachments[message.ID]; files != nil {
+			view.Attachments = files
 		}
 		if message.ReplyCount > 0 && message.LastReplyAt != nil {
 			summary := openapi.ThreadSummary{
@@ -229,17 +237,35 @@ func (s *Service) ListMessages(ctx context.Context, accountID, spaceID, conversa
 
 // Post is a message on its way into a conversation. ClientID names it for the client that sends it.
 // ThreadRootID makes it an answer to that message; Kind is text unless a command says otherwise.
+// Attachments are files the sender has uploaded for the conversation; with them the text may be empty.
 type Post struct {
 	ClientID     uuid.UUID
 	Body         string
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
+	Attachments  []uuid.UUID
+}
+
+// attachmentsIn returns the files a request names, none if it names none.
+func attachmentsIn(body openapi.MessageCreate) []uuid.UUID {
+	if body.Attachments == nil {
+		return nil
+	}
+	return *body.Attachments
+}
+
+// minBodyLength is how much text a message needs: none if it carries files.
+func minBodyLength(attachments int) int {
+	if attachments > 0 {
+		return 0
+	}
+	return 1
 }
 
 // CreateMessage says something in a conversation. clientId names the message for the client that sends
 // it: the same one arriving again returns the message there is, and created is false.
 func (s *Service) CreateMessage(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
-	return s.Send(ctx, accountID, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body})
+	return s.Send(ctx, accountID, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body)})
 }
 
 // mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name, and
@@ -297,11 +323,14 @@ func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Mess
 // arriving again, by the id its client gave it, returns the message there is.
 func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, post Post) (openapi.Message, bool, error) {
 	fields := &validate.Fields{}
-	text := fields.Text("body", post.Body, 1, MaxMessageLength)
+	text := fields.Text("body", post.Body, minBodyLength(len(post.Attachments)), MaxMessageLength)
 	if post.ClientID == uuid.Nil {
 		fields.Add("clientId", apierror.FieldRequired)
 	}
 	if err := fields.Err(); err != nil {
+		return openapi.Message{}, false, err
+	}
+	if err := checkAttachments(post.Attachments); err != nil {
 		return openapi.Message{}, false, err
 	}
 	kind := post.Kind
@@ -364,6 +393,9 @@ func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID u
 			return fmt.Errorf("store message: %w", err)
 		}
 		if err := recordMentions(ctx, scope, message, named, false); err != nil {
+			return err
+		}
+		if err := attach(ctx, scope, message, post.Attachments); err != nil {
 			return err
 		}
 		if root == nil {
@@ -438,8 +470,9 @@ func lockMessage(ctx context.Context, scope *tenant.Scope, conversationID, messa
 
 // UpdateMessage changes the text of a message of one's own.
 func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, body openapi.MessageUpdate) (openapi.Message, error) {
+	// Whether the text may be empty depends on the message: one with files needs none.
 	fields := &validate.Fields{}
-	text := fields.Text("body", body.Body, 1, MaxMessageLength)
+	text := fields.Text("body", body.Body, 0, MaxMessageLength)
 	if err := fields.Err(); err != nil {
 		return openapi.Message{}, err
 	}
@@ -462,6 +495,15 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 		}
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
+		}
+		if text == "" {
+			files, err := scope.Queries.CountAttachments(ctx, dbgen.CountAttachmentsParams{SpaceID: spaceID, MessageID: &messageID})
+			if err != nil {
+				return fmt.Errorf("count attachments: %w", err)
+			}
+			if files == 0 {
+				return invalidField("body", apierror.FieldRequired)
+			}
 		}
 		// Saving the text as it stands is no edit: the message keeps looking untouched and nobody hears of it.
 		changed := message.Body != text
@@ -524,6 +566,10 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 		}
 		if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 			return fmt.Errorf("clear reactions: %w", err)
+		}
+		// Its files are gone for everybody at once; their objects stay for a while (DeletedFileRetention).
+		if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {
+			return fmt.Errorf("delete files of message: %w", err)
 		}
 		if message.AuthorID != scope.Member.ID {
 			err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{

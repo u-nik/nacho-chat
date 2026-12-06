@@ -39,9 +39,13 @@ type Site struct {
 	files  http.Handler
 	root   fs.FS
 	public *urls.Public
+	// fileOrigin is where browsers reach the object store.
+	fileOrigin string
 }
 
-func NewSite(dir string, public *urls.Public, accountConsoleURL string) (*Site, error) {
+// NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
+// reach it: the client uploads files there and shows images from there (docs/spezifikation.md 5.10).
+func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
@@ -56,7 +60,7 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL string) (*Site, 
 		return nil, err
 	}
 	index = bytes.ReplaceAll(index, []byte(configPlaceholder), config)
-	return &Site{index: index, files: http.FileServerFS(root), root: root, public: public}, nil
+	return &Site{index: index, files: http.FileServerFS(root), root: root, public: public, fileOrigin: fileOrigin}, nil
 }
 
 func newNonce() string {
@@ -71,9 +75,10 @@ func (s *Site) policy(nonce string) string {
 		"default-src 'self'",
 		"script-src 'self' 'nonce-" + nonce + "'",
 		"style-src 'self' 'nonce-" + nonce + "'",
-		"img-src 'self' data: blob:",
+		// An image of a message is a route of the API that redirects to the object store.
+		"img-src 'self' data: blob: " + s.fileOrigin,
 		"font-src 'self'",
-		"connect-src 'self' " + s.public.WebSocketOrigin(),
+		"connect-src 'self' " + s.public.WebSocketOrigin() + " " + s.fileOrigin,
 		"object-src 'none'",
 		"base-uri 'none'",
 		"form-action 'self'",

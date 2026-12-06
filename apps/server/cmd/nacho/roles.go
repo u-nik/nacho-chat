@@ -24,6 +24,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/web"
@@ -35,7 +36,35 @@ const (
 	// the stop signal until the ingress has dropped the pod (preStop).
 	shutdownGrace = 20 * time.Second
 	startTimeout  = 15 * time.Second
+	// bucketRetry is how long api waits before it tries again to set up the bucket.
+	bucketRetry = 15 * time.Second
 )
+
+func objectStore(cfg config.ObjectStore) *storage.Store {
+	return storage.New(storage.Config{
+		Endpoint: cfg.Endpoint, PublicURL: cfg.PublicURL, Region: cfg.Region, Bucket: cfg.Bucket,
+		AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey,
+	})
+}
+
+// prepareBucket sets up the bucket of the chart's own object store: it exists, and pages of the
+// application may upload into it. api starts and serves without the object store, as it does without NATS;
+// until this has worked once, only uploads fail.
+func prepareBucket(ctx context.Context, store *storage.Store, origins []string) {
+	for {
+		err := store.Prepare(ctx, origins)
+		if err == nil {
+			slog.Info("bucket for files is set up")
+			return
+		}
+		slog.Warn("bucket for files is not set up yet", "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(bucketRetry):
+		}
+	}
+}
 
 func onPanic(w http.ResponseWriter, r *http.Request) {
 	apierror.Write(w, r, &apierror.Error{Status: http.StatusInternalServerError, Code: apierror.CodeInternal, Message: "internal error"})
@@ -96,12 +125,16 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	sessions := auth.NewManager(pool, idp, box, nats, jobs)
-	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL))
+	store := objectStore(cfg.ObjectStore)
+	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin())
 	if err != nil {
 		return err
 	}
 	tenants := tenant.New(pool, events.NewPublisher(nats, registry))
-	chatService := chat.NewService(tenants, jobs, public)
+	if cfg.ObjectStore.ManageBucket {
+		go prepareBucket(ctx, store, public.AllowedOrigins())
+	}
+	chatService := chat.NewService(tenants, jobs, public, store)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)
 	// The sign-in asks the invitation somebody arrives with whom it is for.
 	invited := func(ctx context.Context, token string) (string, bool, bool, error) {
@@ -211,12 +244,20 @@ func runWorker(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	registry := ops.NewRegistry()
+	nats, err := events.Connect(cfg.NATSURL, "nacho-worker", registry)
+	if err != nil {
+		return err
+	}
+	defer nats.Close()
 	// The worker only ends sessions at Keycloak; it never sends a browser there, so it has no redirect URI.
 	idp := auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, "")
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
 		Box:              box,
 		Public:           urls.New(cfg.PublicURL),
+		Events:           events.NewPublisher(nats, registry),
+		Store:            objectStore(cfg.ObjectStore),
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
 			Port:     cfg.Mail.Port,
@@ -230,7 +271,6 @@ func runWorker(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	registry := ops.NewRegistry()
 	internal := ops.Server(ctx, cfg.InternalAddr, registry, pool)
 	slog.Info("worker started")
 

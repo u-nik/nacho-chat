@@ -75,6 +75,16 @@ func (p *Public) Message(slug, conversationID, messageID string) string {
 	return p.Space(slug) + conversationSegment + url.PathEscape(conversationID) + messageSegment + url.PathEscape(messageID)
 }
 
+// FileContent is where a browser asks for the content of a file or its preview: a route of the API, given
+// relative to the application, which checks who asks and sends the browser on to the object store.
+func FileContent(spaceID, fileID string, thumbnail bool) string {
+	address := "/api/v1/spaces/" + url.PathEscape(spaceID) + "/files/" + url.PathEscape(fileID) + "/content"
+	if thumbnail {
+		address += "?variant=thumbnail"
+	}
+	return address
+}
+
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
 // sign-in uses it to preset the invited address.
 func InvitationToken(target string) (string, bool) {

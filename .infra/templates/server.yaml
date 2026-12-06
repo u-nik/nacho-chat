@@ -2,7 +2,8 @@
 Die drei Rollen des Servers. Sie teilen sich Image, Datenbank-Login und Aufbau und unterscheiden sich im
 ersten Argument und in ihren Ports. Keycloak und die Schlüssel kennen api und worker: api meldet an und
 erneuert Tokens, worker beendet abgemeldete Sitzungen bei Keycloak. worker sendet außerdem die E-Mails der
-Anwendung.
+Anwendung. Den Objektspeicher kennen ebenfalls api und worker: api stellt die Adressen für Upload und
+Download aus, worker prüft Dateien, rechnet Vorschaubilder und räumt auf.
 */}}
 {{- range $role := list "api" "realtime" "worker" }}
 {{- $cfg := index $.Values $role }}
@@ -102,10 +103,10 @@ spec:
             # baut damit die Links in E-Mails.
             - name: NACHO_PUBLIC_URL
               value: {{ include "nacho.origin" (dict "root" $ "host" $.Values.hosts.app) | quote }}
-            {{- if $serves }}
+            # api und worker melden über NATS, was sich geändert hat (worker: den Stand einer Datei); realtime
+            # hört dort zu.
             - name: NACHO_NATS_URL
               value: {{ include "nacho.natsURL" $ | quote }}
-            {{- end }}
             {{- if eq $role "realtime" }}
             # realtime legt in NATS ab, wer online ist, auf allen Knoten des Clusters.
             - name: NACHO_NATS_REPLICAS
@@ -123,6 +124,30 @@ spec:
             - name: NACHO_SECRET_KEYS
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_SECRET_KEYS }
+            {{- end }}
+            {{- if ne $role "realtime" }}
+            # Dateien (docs/spezifikation.md 5.10). Die Rollen sprechen den Speicher im Cluster an; Browser
+            # laden unter NACHO_S3_PUBLIC_URL hoch und herunter, mit Adressen, die api signiert.
+            - name: NACHO_S3_ENDPOINT
+              value: {{ include "nacho.objectStoreEndpoint" $ | quote }}
+            - name: NACHO_S3_PUBLIC_URL
+              value: {{ include "nacho.objectStorePublicURL" $ | quote }}
+            - name: NACHO_S3_REGION
+              value: {{ $.Values.objectStore.region | quote }}
+            - name: NACHO_S3_BUCKET
+              value: {{ required "objectStore.bucket fehlt" $.Values.objectStore.bucket | quote }}
+            - name: NACHO_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.objectStore }}, key: accessKey }
+            - name: NACHO_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.objectStore }}, key: secretKey }
+            {{- if eq $role "api" }}
+            # Den Speicher des Charts richtet api selbst ein: Bucket und die Origins, die hochladen dürfen.
+            # Bei einem fremden Dienst ist beides Sache des Betriebs.
+            - name: NACHO_S3_MANAGE_BUCKET
+              value: {{ $.Values.objectStore.enabled | quote }}
+            {{- end }}
             {{- end }}
             {{- if eq $role "worker" }}
             # Derselbe SMTP-Server, über den auch Keycloak sendet (templates/keycloak-realm.yaml).
