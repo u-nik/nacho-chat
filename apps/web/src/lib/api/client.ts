@@ -24,7 +24,8 @@ async function send(input: Request, streamed: boolean): Promise<Response> {
     headers.set(CSRF_HEADER, "1");
   }
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
+  // Mit diesem Grund scheitert auch das Lesen eines Körpers, der stehen bleibt, als `timeout`; ohne ihn käme ein AbortError an, der `unknown` hieße und nicht wiederholt würde.
+  const timer = setTimeout(() => timeout.abort(clientError("timeout", "Zeitüberschreitung")), REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch(new Request(input, { headers, signal: AbortSignal.any([input.signal, timeout.signal]) }));
@@ -40,8 +41,9 @@ async function send(input: Request, streamed: boolean): Promise<Response> {
     throw clientError("network", error instanceof Error ? error.message : "Netzwerkfehler");
   }
   if (!response.ok) {
-    // Auch der Körper eines Fehlers kommt in der Frist.
-    throw await toApiError(response);
+    // Auch der Körper eines Fehlers kommt in der Frist; blieb er aus, ist das der Fehler.
+    const error = await toApiError(response);
+    throw timeout.signal.aborted ? timeout.signal.reason : error;
   }
   if (streamed) {
     clearTimeout(timer);
