@@ -15,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/jsonstream"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -304,7 +305,7 @@ func exportMessages(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 			Id: row.ID, Name: row.Name, Size: row.Size, MediaType: row.MediaType, Status: openapi.FileStatus(row.Status),
 			UploaderId: row.UploaderID, CreatedAt: row.CreatedAt,
 		}
-		if row.Status == "released" {
+		if chat.Downloadable(row.Status) {
 			address := urls.FileContent(spaceID.String(), row.ID.String(), false)
 			file.ContentPath = &address
 		}
@@ -356,10 +357,10 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 		if err != nil {
 			return fmt.Errorf("list conversations: %w", err)
 		}
-		// The owner reads every public channel; a private channel or a direct conversation only as a member
-		// of it (docs/spezifikation.md 3.3).
+		// The owner exports what they see: every public channel, a private channel or a direct conversation
+		// only as a member of it.
 		for _, row := range rows {
-			if row.Kind == "public" || row.JoinedAt != nil {
+			if chat.SeesConversation(row.Kind, row.JoinedAt != nil) {
 				conversations = append(conversations, row)
 			}
 		}

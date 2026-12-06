@@ -231,7 +231,9 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 		object{"memberIds": []uuid.UUID{acme.Membership.MemberId}}), http.StatusCreated)
 	a.say(t, bob, acme, direct.Id, "to ada")
 	file := a.upload(t, ada, acme, general.Id, "plan.txt", []byte("the plan"))
-	a.sayWith(t, ada, acme, general.Id, "with a file", file.Id)
+	// The second is still being scanned: The export names it, but gives no address for its content.
+	scanning := a.upload(t, ada, acme, general.Id, "draft.txt", []byte("the draft"))
+	a.sayWith(t, ada, acme, general.Id, "with a file", file.Id, scanning.Id)
 	a.sql(t, "update files set status = 'released' where id = $1", file.Id)
 	a.bulk(t, acme, general.Id, cyMember.Id, 1100)
 
@@ -276,9 +278,16 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 		t.Errorf("%d messages, want 1103", got)
 	}
 	inTimeOrder(t, export.Messages)
-	attached := byBody(t, export.Messages, "with a file").Files
-	if len(attached) != 1 || attached[0].Name != "plan.txt" || attached[0].ContentPath == nil || *attached[0].ContentPath != filePath(acme, file.Id, "/content") {
+	attached := map[string]openapi.ExportedFile{}
+	for _, f := range byBody(t, export.Messages, "with a file").Files {
+		attached[f.Name] = f
+	}
+	plan, draft := attached["plan.txt"], attached["draft.txt"]
+	if len(attached) != 2 || plan.ContentPath == nil || *plan.ContentPath != filePath(acme, file.Id, "/content") {
 		t.Errorf("files %+v", attached)
+	}
+	if draft.Id != scanning.Id || draft.Status != openapi.Scanning || draft.ContentPath != nil {
+		t.Errorf("a file under scan in the export: %+v, want it without an address for its content", draft)
 	}
 	if got := a.audits(t, acme, "space.exported"); got != 1 {
 		t.Errorf("%d exports in the audit log, want 1", got)
