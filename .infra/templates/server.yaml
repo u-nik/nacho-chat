@@ -278,6 +278,17 @@ spec:
           type: AverageValue
           averageValue: {{ $scale.targetConnections | quote }}
     {{- end }}
+    {{- if and (eq $role "worker") (gt (int $scale.targetWaitingJobs) 0) }}
+    # Jobs, die auf einen Worker warten, geteilt durch die Zahl der Pods (apps/server/internal/worker). Die
+    # Metrik gilt der ganzen Warteschlange, nicht einem Pod: deshalb extern und nicht je Pod.
+    - type: External
+      external:
+        metric:
+          name: nacho_jobs_waiting
+        target:
+          type: AverageValue
+          averageValue: {{ $scale.targetWaitingJobs | quote }}
+    {{- end }}
   {{- if eq $role "realtime" }}
   # Jeder Pod, der geht, trennt seine Verbindungen: selten und einzeln abbauen, zügig aufbauen.
   behavior:

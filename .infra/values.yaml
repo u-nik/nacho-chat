@@ -53,9 +53,9 @@ worker:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
 
-# Autoskalierung für api und realtime (docs/spezifikation.md 7.1). Eingeschaltet bestimmt der
+# Autoskalierung der drei Rollen (docs/spezifikation.md 7.1). Eingeschaltet bestimmt der
 # HorizontalPodAutoscaler die Zahl der Pods, und `replicas` der Rolle gilt nicht mehr. Der Cluster braucht
-# dafür metrics-server. worker skaliert noch nicht von selbst.
+# dafür metrics-server.
 # Beim ersten Einschalten in einer laufenden Umgebung verschwindet `replicas` aus dem Deployment, und Kubernetes
 # setzt die Zahl der Pods auf 1, bis der Autoscaler Sekunden später nachzieht. Deshalb in einem ruhigen Moment
 # einschalten.
@@ -76,6 +76,19 @@ autoscaling:
     # prometheus-adapter aus dem Observability-Stack). Der Speicher eines Pods reicht für weit mehr; die
     # Grenze hält klein, wie viele Clients ein Pod beim Beenden auf einmal umziehen lässt.
     targetConnections: 0
+  worker:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilization: 70
+    # Jobs, die bereitstehen und auf einen Worker warten, je Pod; 0 lässt diese Metrik weg. Sie setzt voraus,
+    # dass der Cluster `nacho_jobs_waiting` als externe Metrik anbietet (external.metrics.k8s.io, etwa über
+    # prometheus-adapter aus dem Observability-Stack), und zwar als eine Zahl für den Namespace: Jeder Pod
+    # zählt die ganze Warteschlange, die Regel des Adapters nimmt deshalb je Warteschlange den höchsten Wert
+    # der Pods und addiert die Warteschlangen, etwa `sum(max by (queue) (nacho_jobs_waiting))`. Addierte sie
+    # die Pods, wüchse der Wert mit jedem neuen Pod. Ein brauchbarer Anfang ist, was ein Pod in wenigen
+    # Sekunden abarbeitet.
+    targetWaitingJobs: 0
 
 ingress:
   className: traefik

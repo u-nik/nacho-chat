@@ -79,6 +79,8 @@ type Dependencies struct {
 }
 
 const (
+	// defaultWorkers is how many jobs of the queue for everything else a pod works at once.
+	defaultWorkers = 10
 	// imageWorkers is how many images a pod decodes at once (chat.QueueImages).
 	imageWorkers = 2
 	// pushWorkers and digestWorkers are how many jobs of a pod wait for a push service or for the mail
@@ -86,6 +88,16 @@ const (
 	pushWorkers   = 10
 	digestWorkers = 4
 )
+
+// queues is every queue a pod of the worker role works, with how many of its jobs run at once.
+func queues() map[string]river.QueueConfig {
+	return map[string]river.QueueConfig{
+		river.QueueDefault: {MaxWorkers: defaultWorkers},
+		chat.QueueImages:   {MaxWorkers: imageWorkers},
+		chat.QueueDigests:  {MaxWorkers: digestWorkers},
+		push.Queue:         {MaxWorkers: pushWorkers},
+	}
+}
 
 // periodic queues a job at a fixed interval. Several worker pods and restarts must not queue the same run
 // twice, hence the uniqueness within the interval.
@@ -161,14 +173,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema: db.JobSchema,
-		Logger: slog.Default(),
-		Queues: map[string]river.QueueConfig{
-			river.QueueDefault: {MaxWorkers: 10},
-			chat.QueueImages:   {MaxWorkers: imageWorkers},
-			chat.QueueDigests:  {MaxWorkers: digestWorkers},
-			push.Queue:         {MaxWorkers: pushWorkers},
-		},
+		Schema:  db.JobSchema,
+		Logger:  slog.Default(),
+		Queues:  queues(),
 		Workers: workers,
 		PeriodicJobs: []*river.PeriodicJob{
 			periodic(sessionCleanupInterval, SessionCleanupArgs{}),

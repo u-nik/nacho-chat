@@ -291,6 +291,8 @@ func runWorker(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// What the role scales on: how many jobs wait (docs/spezifikation.md 7.1).
+	registry.MustRegister(worker.NewBacklog(pool))
 	internal := ops.Server(ctx, cfg.InternalAddr, registry, pool)
 	slog.Info("worker started")
 

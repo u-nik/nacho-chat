@@ -21,6 +21,7 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - Web Push trägt keine Nutzlast und kommt ohne Bibliothek aus; die Adresse eines Browsers gehört zu seiner Session, und der Server ruft nur Push-Dienste, die er kennt (5.9, 6, 7.1). Der Web-Client hat dafür einen Service Worker (5.12).
 - Tabellen `notifications` und `push_subscriptions`, die Stufe an der Mitgliedschaft in der Konversation, die Schalter am Account (5.6); die Routen dazu (5.7); das Event `notification.created` (5.8); vier Jobs, und `worker` liest die Presence (5.9).
 - E-Mails der Anwendung haben neben dem Text eine gestaltete Fassung (5.9).
+- `worker` skaliert im Chart nach CPU und, wo der Cluster die Metrik anbietet, nach dem Rückstand der Jobs; `worker` meldet ihn als `nacho_jobs_waiting` (5.9, 7.1).
 - Der Abgleich der E-Mail-Adresse ohne Zutun der Person kommt mit M5 statt mit M4 (5.3).
 
 **v0.9** (Umsetzung von M3). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
@@ -952,6 +953,12 @@ Jobs seit M4 (Vorschlag):
 | `notification_digest` | 15 Minuten nach einer Benachrichtigung an ein Mitglied, das nicht online war | Die E-Mail über Ungelesenes senden (3.14) und vermerken, was sie abdeckt. Innerhalb der Frist steht ein Job je Mitglied und Space für alle Benachrichtigungen; ist die älteste beim Lauf jünger als 15 Minuten, weil die früheren gelesen sind, wartet der Job den Rest ab. Der Job merkt zuerst vor, was er ansieht, und nur das gilt nach der E-Mail als gesagt: Was eine andere Transaktion speichert, während die E-Mail hinausgeht, wartet auf die nächste. Die Vormerkung gehört dem Job: Ein zweiter Job desselben Mitglieds, der der nächsten Viertelstunde, findet neben ihm nichts Eigenes und schreibt keine zweite E-Mail über dasselbe. Was ein Job vorgemerkt und zehn Minuten nicht mehr angefasst hat, weil er aufgegeben hat, übernimmt der nächste. Die E-Mail geht hinaus, bevor sie vermerkt wird: Ein Abbruch dazwischen sendet sie lieber zweimal als nie. Eigene Warteschlange (`digests`, vier Jobs je Pod): Ein Mailserver, der nicht antwortet, hält keine anderen Jobs auf |
 | `notification_cleanup` | täglich | Benachrichtigungen entfernen, die älter als 30 Tage sind: Bis dahin sind sie gelesen oder werden es nicht mehr. In Schüben über alle Spaces, ohne einen Space zu sperren. Bleibt nach einer Million Zeilen noch etwas übrig, macht der Job eine Minute später weiter und sagt das im Log |
 
+**Rückstand** (Vorschlag, M4). Jeder Pod von `worker` meldet als `nacho_jobs_waiting`, wie viele Jobs bereitstehen und auf einen Worker warten, je Warteschlange (`default`, `images`, `digests`, `push`). Was läuft, was auf seinen Zeitpunkt oder seinen nächsten Versuch wartet, zählt nicht. Danach skaliert die Rolle (7.1).
+
+- Der Pod zählt, wenn seine Metriken abgefragt werden, mit einer Frist von zwei Sekunden und je Warteschlange bis höchstens 10 000: Ab da heißt die Zahl „mindestens“, und das Zählen bleibt billig, wie weit eine Warteschlange auch zurückliegt.
+- Jeder Pod zählt die ganze Warteschlange, alle melden also dasselbe. Wer die Metrik liest, nimmt je Warteschlange den höchsten Wert der Pods, nie ihre Summe.
+- Antwortet die Datenbank nicht, fehlt die Metrik, statt eine Zahl zu nennen, die nicht stimmt; die übrigen Metriken des Pods kommen weiter.
+
 Ändert ein Job, was Clients sehen (den Stand einer Datei, eine neue Benachrichtigung), meldet `worker` das wie `api` nach dem Commit über NATS. Seit M4 hat `worker` dafür eine Verbindung zu NATS und den Zugang zum Objektspeicher. Der Job ändert zuerst die Datei und zählt danach, in einer eigenen Transaktion, die Fassung der Nachricht hoch: Beide Zeilen zugleich zu sperren, kreuzte die Reihenfolge, in der das Löschen einer Nachricht sie nimmt.
 
 **Web Push** (Vorschlag, M4). `worker` weckt Browser nach RFC 8030 mit einer leeren Anfrage an die Adresse, die der Browser bei seinem Push-Dienst bekommen hat. Wer sendet, sagt ein Token nach VAPID (RFC 8292), signiert mit dem privaten Schlüssel der Umgebung (P-256); den öffentlichen bekommt der Browser, bevor er sich anmeldet. Weil kein Push eine Nutzlast trägt, entfällt deren Verschlüsselung und mit ihr die einzige Stelle, für die es eine Bibliothek bräuchte (6). Im Einzelnen:
@@ -1197,12 +1204,14 @@ Rust gewinnt dort, wo Speicher und Latenzspitzen des Verbindungsdienstes die Kos
 Alles läuft im Namespace `nacho`.
 
 - Anwendung: Deployments `api`, `realtime`, `worker`. Der Web-Client steckt als statische Dateien im selben Image und wird von `api` ausgeliefert.
-- Autoskalierung: `api` nach CPU, `realtime` nach Verbindungszahl, `worker` nach Rückstand der Jobs. Seit M2 im Chart für `api` und `realtime`, je Rolle einzuschalten (`autoscaling`) und lokal aus (Vorschlag):
+- Autoskalierung: `api` nach CPU, `realtime` nach Verbindungszahl, `worker` nach Rückstand der Jobs. Im Chart seit M2 für `api` und `realtime`, seit M4 für `worker`, je Rolle einzuschalten (`autoscaling`) und lokal aus (Vorschlag):
   - `api` skaliert nach der Auslastung der angeforderten CPU.
   - `realtime` skaliert nach CPU und, wenn der Cluster die Metrik `nacho_realtime_connections` je Pod anbietet, nach der Zahl offener Verbindungen je Pod. Dafür braucht es einen Adapter für eigene Metriken (etwa prometheus-adapter); er gehört zum Observability-Stack des Clusters, nicht zum Chart. Ohne ihn bleibt es bei CPU.
   - `realtime` wird langsam kleiner: frühestens nach zehn ruhigen Minuten und einen Pod je zwei Minuten, weil jeder Pod, der geht, seine Clients umziehen lässt (5.8).
   - Mit Autoskalierung steht im Deployment keine Zahl von Pods mehr, damit ein Rollout sie nicht zurücksetzt.
-  - `worker` skaliert noch nicht von selbst: Es gibt bis M3 keinen Job, der Last macht. Das kommt mit der Dateiprüfung (M4), zusammen mit einer Metrik für den Rückstand.
+  - `worker` skaliert nach CPU und, wenn der Cluster `nacho_jobs_waiting` (5.9) als externe Metrik anbietet, nach dem Rückstand: der Zahl der wartenden Jobs, geteilt durch die Zahl der Pods (`autoscaling.worker.targetWaitingJobs`; 0 lässt die Metrik weg). CPU zeigt die Jobs, die rechnen (Vorschaubilder, Suchindex); Jobs, die auf einen Push-Dienst oder den Mailserver warten, zeigt nur der Rückstand.
+  - Der Rückstand gilt der ganzen Warteschlange, nicht einem Pod; deshalb ist er für den Autoscaler eine externe Metrik (`external.metrics.k8s.io`) und keine je Pod. Der Adapter dafür (etwa prometheus-adapter) gehört wie der für `realtime` zum Observability-Stack. Seine Regel liefert eine Zahl für den Namespace: je Warteschlange den höchsten Wert der Pods, über die Warteschlangen addiert, etwa `sum(max by (queue) (nacho_jobs_waiting))`. Addierte sie die Pods, wüchse der Wert mit jedem neuen Pod, und die Rolle liefe bis zur Obergrenze hoch.
+  - Fehlt die Metrik, weil der Adapter fehlt oder die Datenbank nicht antwortet, baut der Autoscaler keine Pods ab und skaliert sonst nach CPU.
 - PodDisruptionBudgets, NetworkPolicies und Verteilung über Knoten für alle Rollen.
 - Datenspeicher, alle im Cluster: PostgreSQL (Datenbanken `nacho` und `keycloak`), Objektspeicher für Dateien, getrennter Objektspeicher für Sicherungen.
 - Objektspeicher für Dateien (Vorschlag, M4): ein Bucket (`objectStore.bucket`, Vorgabe `nacho`), den `api` anlegt und für Uploads aus dem Browser einrichtet (5.10). `api` und `worker` erreichen ihn im Cluster, Browser unter `files.nacho.example`; der Ingress dort leitet nur den Pfad des Buckets weiter, alles andere am Speicher bleibt im Cluster. Der Ingress-Controller muss Anfragen bis 100 MiB durchlassen und ihnen Zeit geben: Traefik bricht das Lesen einer Anfrage in der Vorgabe nach 60 Sekunden ab (`readTimeout` des Entrypoints), lokal steht die Grenze deshalb auf 15 Minuten, so lange wie die Adresse eines Uploads gilt. Mit `objectStore.enabled=false` nutzt die Anwendung einen S3-Dienst außerhalb des Charts (`objectStore.external`): Er muss Buckets über den Pfad adressieren, und der Betrieb legt dort den Bucket an und erlaubt der Origin der Anwendung in dessen CORS-Regeln `PUT` mit dem Header `content-type`.
@@ -1303,7 +1312,7 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
 | M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
 
-**Stand M4.** Umgesetzt und getestet: Dateien an Nachrichten mit Upload direkt in den Objektspeicher, Prüfstatus und Sperre, Vorschaubildern, Kontingent und Aufräumen; die Suche über Nachrichten und Dateinamen eines Space mit Filtern, Hervorhebung, Suchsprache je Space und eigener Ansicht; Benachrichtigungen mit der Stufe je Konversation, `/mute` und `/unmute`, im Browser, über Web Push und per E-Mail, mit den Schaltern im Profil; E-Mails der Anwendung in Text und HTML.
+**Stand M4.** Umgesetzt und getestet: Dateien an Nachrichten mit Upload direkt in den Objektspeicher, Prüfstatus und Sperre, Vorschaubildern, Kontingent und Aufräumen; die Suche über Nachrichten und Dateinamen eines Space mit Filtern, Hervorhebung, Suchsprache je Space und eigener Ansicht; Benachrichtigungen mit der Stufe je Konversation, `/mute` und `/unmute`, im Browser, über Web Push und per E-Mail, mit den Schaltern im Profil; E-Mails der Anwendung in Text und HTML; die Autoskalierung von `worker` im Chart mit der Metrik für den Rückstand der Jobs.
 
 Bewusst nicht in M4, obwohl an anderer Stelle beschrieben:
 
@@ -1320,6 +1329,8 @@ Bewusst nicht in M4, obwohl an anderer Stelle beschrieben:
 | Hinter einem `push_wake`, der noch läuft, folgt ein zweiter Push, der meist nichts Neues findet; der Service Worker stellt dann die neueste Benachrichtigung noch einmal hin. Ob jeder Browser das still tut (gleiches `tag`, kein neues Signal), ist an keinem echten Gerät geprüft (3.14, 5.9) | Mit der ersten Umgebung beobachten |
 | Die Liste der Push-Dienste nennt die Namen, unter denen die Browser heute Adressen vergeben. Vergibt einer Adressen unter einem weiteren Namen, scheitert die Anmeldung dieses Browsers sichtbar im Profil, bis der Betrieb den Namen zulässt (5.9, 7.1) | Mit der ersten Umgebung beobachten |
 | `worker` erreicht die Push-Dienste nur, wenn der Cluster Verbindungen nach außen zulässt; die NetworkPolicies dazu fehlen wie alle anderen (7.1) | M5 |
+| Die Autoskalierung ist in keinem Cluster gelaufen: Lokal gibt es weder metrics-server noch einen Adapter für eigene Metriken. Geprüft ist, dass der Chart die Autoscaler rendert und ein Cluster sie annimmt, und für `worker` die Metrik selbst. Welcher Rückstand je Pod der richtige ist, ist nicht gemessen (7.1) | Erste Umgebung mit Observability-Stack; der Wert mit den Lasttests (M5) |
+| Ein Alarm, wenn der Rückstand der Jobs nicht abnimmt oder `nacho_jobs_waiting` fehlt (5.9) | M5, mit den Alarmregeln |
 | „Kein Client aktiv“ ist für die E-Mail eine Näherung aus zwei Augenblicken; eine bearbeitete Nachricht benachrichtigt niemanden neu, auch wenn sie jetzt jemanden nennt (3.14) | Bei Bedarf |
 | Mehrere Tabs stimmen sich nicht ab: Jeder ohne Fokus holt den Text und zeigt die Benachrichtigung, und der Browser lässt eine stehen (3.14) | Bei Bedarf |
 | Benachrichtigungen ohne eigenes Bild und ohne Aktionen (antworten, als gelesen markieren); ein Ton | Nach v1 |
@@ -1370,7 +1381,7 @@ Bewusst nicht in M2, obwohl an anderer Stelle beschrieben:
 | Wird ein gelöschter Space wiederhergestellt, erfahren es nur die Tabs der Person, die ihn zurückholt; alle anderen beim nächsten Laden (5.8) | Bei Bedarf |
 | Bremse gegen zu häufiges Senden; Obergrenze für Channels je Space (3.5, 3.7, 5.7) | M5, mit den Rate Limits |
 | Der Verlauf einer Konversation bleibt im Browser, soweit er geladen wurde; bei sehr langem Zurückblättern wächst der Speicher | M5, mit den Lasttests |
-| `worker` skaliert nicht von selbst (7.1) | M4, mit den Jobs, die Last machen |
+| `worker` skaliert nicht von selbst (7.1) | M4, mit den Jobs, die Last machen; erledigt |
 | Alarm, wenn die Warteschlange einen Job aufgibt, etwa `conversation_purge` (5.9) | M5, mit den Alarmregeln |
 | Ob Owner private Channels verwalten können, ohne sie zu lesen (3.5, 10) | Offene Entscheidung |
 | Antworten in Threads und der Zähler für Ungelesenes: Bisher ist ungelesen, was nach dem Lesestand in der Konversation steht (3.13) | M3; erledigt: Antworten zählen nicht am Channel, gefolgte Threads zählen eigens (3.8) |
@@ -1401,7 +1412,7 @@ Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
 |---|---|
 | Google und Microsoft, Captcha, Name beim ersten Login, Texte der übrigen Keycloak-Seiten und E-Mails, Abmeldung durch Keycloak über den Rückkanal, Identity Provider an der Session (5.3) | M1; erledigt bis auf die Prüfung von Google und Microsoft mit echten Zugangsdaten |
 | Row-Level Security und Tests der Mandantentrennung (5.5) | M1; erledigt |
-| Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2; erledigt für `api` und `realtime`, `worker` mit M4 |
+| Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2 und M4; erledigt |
 | Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
 | Bucket und Hostname für Dateien (5.10, 7.1) | M4; erledigt |
 | NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5 |
