@@ -39,7 +39,8 @@ func Inline(mediaType string) bool {
 var (
 	// ErrNotAnImage means the data is none of the formats above or is damaged.
 	ErrNotAnImage = errors.New("imaging: not a readable image")
-	// ErrTooLarge means the image is larger than the bound allows.
+	// ErrTooLarge means the image is larger than the bound allows, or that what decoding it takes cannot be
+	// told beforehand.
 	ErrTooLarge = errors.New("imaging: image is too large")
 )
 
@@ -135,7 +136,8 @@ func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) (int
 // alpha channel (ALPH) only if that is stored uncompressed: The lossless decoder, which also unpacks a
 // compressed alpha channel, keeps tables whose number no header tells, up to about 140 MB for an image of
 // any size. Such a WebP counts as too large. A file with a chunk that claims more bytes than it has is no
-// image: The decoder would allocate for them before it notices.
+// image: The decoder would allocate for the claim, up to 16 MB, before it notices. Besides the pixels, the
+// decoder keeps a copy of the compressed image (MakePreview).
 func webpBytesPerPixel(data []byte) (int, error) {
 	const (
 		// With full chroma, as a JPEG; a WebP keeps a quarter of it.
@@ -227,7 +229,12 @@ func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded 
 	if err != nil {
 		return Preview{}, err
 	}
-	if config.Width > maxDecoded/perPixel/config.Height {
+	budget := maxDecoded
+	if mediaType == TypeWebP {
+		// The decoder of a lossy WebP copies its compressed data first: at most the whole file.
+		budget -= len(data)
+	}
+	if budget <= 0 || config.Width > budget/perPixel/config.Height {
 		return Preview{}, ErrTooLarge
 	}
 	source, err := decode(mediaType, data)
