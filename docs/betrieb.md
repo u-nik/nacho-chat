@@ -193,8 +193,9 @@ Namen eine Warnung ins Log: `collation "name_order" has version mismatch`. Kein 
 
 `objectStore.replicas` gilt ab der ersten Installation (Spezifikation 7.1). Der Umstieg von einem Pod auf einen
 Verbund ist ein Umzug der Dateien, am besten in einem Wartungsfenster ohne Uploads: den Abgleich in die Sicherung
-laufen lassen (`kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual`), StatefulSet und Volume
-von `nacho-object-store` löschen, mit `replicas: 4` ausrollen, `api` neu starten, damit sie den Bucket anlegt, und die
+laufen lassen (`kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual`), den automatischen Sync
+von ArgoCD aussetzen (wie unter „Die Datenbank ist falsch oder verloren“), StatefulSet und Volume von
+`nacho-object-store` löschen, mit `replicas: 4` ausrollen und den Sync wieder einschalten, `api` neu starten, damit sie den Bucket anlegt, und die
 Dateien zurückkopieren wie unter „Der Speicher der Dateien ist verloren“. Beim Start warnt jeder Pod eines Verbunds
 mit `Detected multi-drive local set host failure risk`; RustFS meldet das für jeden Verbund, es sagt nichts über
 dessen Aufbau.
@@ -236,7 +237,7 @@ Tempo.
 | Alarm | Zuerst |
 |---|---|
 | NachoDeploymentUnavailable | `kubectl describe deployment/<name>` und die Ereignisse der Pods. Bei `nacho-clamd` die Logs von `freshclam`: Ohne Signaturen, die höchstens zwei Tage alt sind, meldet sich `clamd` nicht bereit |
-| NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (oder `backup-store`) und die Ereignisse der Pods. Einen Pod auf einem ausgefallenen Knoten ersetzt Kubernetes erst, wenn der Knoten den Taint `node.kubernetes.io/out-of-service` trägt oder entfernt ist. Was ein Pod eines Verbunds verpasst hat, holt er nach seiner Rückkehr selbst nach |
+| NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (oder `backup-store`) und die Ereignisse der Pods. Einen Pod auf einem ausgefallenen Knoten ersetzt Kubernetes erst, wenn der Knoten den Taint `node.kubernetes.io/out-of-service` trägt oder entfernt ist. Was ein Pod eines Verbunds verpasst hat, holt er nach seiner Rückkehr selbst nach. Liegt sein Volume nur auf dem verlorenen Knoten (knotenlokale StorageClass), bleibt der neue Pod `Pending`, bis PVC und PV gelöscht sind (`kubectl delete pvc data-nacho-object-store-<n>`); dann startet er mit leerem Laufwerk, und der Verbund füllt es wieder |
 | NachoMetricsMissing | Läuft der Pod? Lässt die NetworkPolicy Prometheus herein (`networkPolicies.monitoring`)? |
 | NachoServerErrors | Logs von `api` mit dem Level `ERROR`; die `requestId` aus einer Fehlermeldung im Client führt zur Anfrage |
 | NachoSlowResponses | Die Spuren der langsamen Route in Tempo zeigen, welche Abfrage dauert; dazu Last und Verbindungen von PostgreSQL |
@@ -251,9 +252,21 @@ Tempo.
 | NachoScansFailing | Logs von `nacho-clamd` und `worker`; neue Dateien bleiben bis dahin gesperrt |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<letzter Job des CronJob>`; den Lauf mit `kubectl create job --from=cronjob/<name> <name>-manual` wiederholen |
 | NachoRestoreCheckOverdue | Ebenso für `nacho-restore-check`. Bleibt die Kopie `nacho-restore-copy` liegen, scheitert auch der nächste Lauf: dann `kubectl delete cluster nacho-restore-copy` |
-| NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` und der Status des jüngsten; Logs des Plugins in `cnpg-system` |
+| NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` und der Status des jüngsten; Logs des Plugins in `cnpg-system`. Nach der ersten Installation und nach einem Neuaufbau schlägt Overdue an, bis die erste Vollsicherung da ist: Sie gleich anstoßen (Erste Installation, Schritt 5) |
 | NachoWALArchivingFailing | Erreicht PostgreSQL den Speicher der Sicherung (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Ist dort Platz? Das WAL füllt sonst das Volume der Datenbank |
-| NachoSignInErrors | Die Ereignisse des Realms in der Admin-Konsole von Keycloak (30 Tage): wer, von wo, welcher Fehler (5.3) |
+| NachoSignInErrors | Die Ereignisse des Realms (30 Tage): wer, von wo, welcher Fehler (5.3). Die Admin-Konsole ist in Produktion nicht erreichbar (`keycloak.exposeAdmin: false`); `kcadm.sh` im Pod liest sie mit dem Admin-Zugang aus dessen Umgebung, ohne ihn auszugeben (Befehl unter der Tabelle) |
+
+Die Fehler bei der Anmeldung seit heute früh (UTC), im Pod von Keycloak gelesen:
+
+```sh
+kubectl exec deploy/nacho-keycloak -c keycloak -- sh -c '
+  kc=/opt/keycloak/bin/kcadm.sh; conf=/tmp/kcadm.config
+  $kc config credentials --config $conf --server http://localhost:8080 --realm master \
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 &&
+  $kc get events --config $conf -r nacho -q type=LOGIN_ERROR -q dateFrom=$(date -u +%F) \
+    --fields time,type,clientId,ipAddress,error --limit 100
+  rm -f $conf'
+```
 
 ## Wiederherstellung
 
@@ -262,17 +275,23 @@ Was die Sicherung enthält und wie oft, steht in 7.4. Drei Fälle:
 ### Die Datenbank ist falsch oder verloren
 
 Ein Bedienfehler, eine kaputte Migration oder ein verlorenes Volume: Der Cluster `nacho-postgres` wird aus der
-Sicherung neu aufgebaut, auf einen Zeitpunkt der letzten 30 Tage. Dateien müssen dafür nicht zurück: Ein Objekt
-wird nie überschrieben und erst 30 Tage nach dem Löschen entfernt, die Datenbank findet also jede Datei, auf die
-sie verweist (7.4).
+Sicherung neu aufgebaut, auf einen Zeitpunkt der letzten `backup.retentionDays` Tage (Vorgabe 30). Dateien müssen
+für einen Zeitpunkt der letzten 30 Tage nicht zurück: Ein Objekt wird nie überschrieben und erst 30 Tage nach dem
+Löschen entfernt, die Datenbank findet also jede Datei, auf die sie verweist (7.4). Liegt der Zeitpunkt weiter
+zurück, siehe Schritt 4.
+
+Läuft die Umgebung über ArgoCD mit automatischem Sync, diesen zuerst aussetzen (`spec.syncPolicy.automated` der
+Application entfernen oder `argocd app set nacho --sync-policy none`) und erst nach Schritt 3 wieder einschalten.
+Sonst stellt ArgoCD die Zahl der Pods zurück und legt den gelöschten Cluster aus den alten Values sofort leer neu
+an; der Aufbau aus der Sicherung wirkt dann nicht mehr, denn er gilt nur beim Anlegen.
 
 1. Den Zeitpunkt festlegen, kurz vor dem Fehler. Die Anwendung und Keycloak stilllegen, damit niemand mehr schreibt;
    Keycloak geht mit zurück, denn seine Datenbank liegt im selben Cluster:
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker nacho-keycloak --replicas=0
    ```
-   Mit Autoskalierung zuerst `autoscaling.<rolle>.enabled: false` und `replicas: 0` in den Values der Umgebung,
-   sonst startet der Autoscaler die Pods wieder.
+   Mit Autoskalierung zuerst `autoscaling.<rolle>.enabled: false` und `replicas: 0` in den Values der Umgebung
+   und ausrollen, sonst startet der Autoscaler die Pods wieder.
 2. Den alten Cluster entfernen. Die Sicherung bleibt im eigenen Speicher; die Volumes der Datenbank gehen mit.
    ```sh
    kubectl delete cluster nacho-postgres
@@ -295,6 +314,11 @@ sie verweist (7.4).
    Datenbank vergessen hat, auch bei Keycloak (Spezifikation 7.4). Steht danach im Log von `worker`
    `a deletion done again leaves a space without an active owner`, hat der genannte Space keinen aktiven Owner mehr;
    dort einem Mitglied die Rolle `owner` geben (`memberships.role`).
+
+   Liegt der Zeitpunkt mehr als 30 Tage zurück, hat der Speicher der Dateien Objekte schon entfernt, auf die die
+   Datenbank wieder verweist; ihre Nachrichten zeigen sie als nicht verfügbar. Sie liegen in der Sicherung unter
+   `nacho-files/deleted/<Tag>`: die Tage ab dem Zeitpunkt zurückkopieren wie unter „Der Speicher der Dateien ist
+   verloren“, nur die mit `deleted/`.
 5. Sofort eine Vollsicherung wie bei der ersten Installation: Im neuen Ordner liegt sonst bis zur Nacht keine, und
    `NachoDatabaseBackupOverdue` schlägt an. Danach die Probe der Wiederherstellung.
 6. Die Werte unter `postgres.recovery` bleiben stehen; sie wirken nur beim Anlegen. Den alten Ordner der Sicherung
@@ -327,6 +351,11 @@ so nicht. Der Weg, Vorschlag und nicht geprobt:
    rclone copy offsite:nacho-db restore:nacho-db
    rclone copy offsite:nacho-files restore:nacho-files
    ```
+
+   Die Kopie ist ein Spiegel: Wurde die Sicherung im Cluster vor dem Verlust geleert oder beschädigt, hat der
+   nächste Lauf das übernommen, und die alten Stände hält nur noch die Objektsperre als frühere Versionen. Dann mit
+   `--s3-version-at "<Zeitpunkt vor dem Schaden>"` kopieren; rclone liest damit die Versionen, die zu diesem
+   Zeitpunkt galten.
 2. Einen neuen Cluster einrichten wie bei der ersten Installation, mit denselben Einträgen in OpenBao. Die Sicherung
    zeigt zunächst auf den Speicher aus Schritt 1 (`backup.store.enabled: false`, `backup.store.external.endpoint`,
    sein Zugang in `nacho/nacho-backup-store`), und der Cluster der Datenbank entsteht daraus wie oben ab Schritt 3,
