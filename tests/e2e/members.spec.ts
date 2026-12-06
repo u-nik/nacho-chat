@@ -19,9 +19,10 @@ import {
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, type Person } from "./support/keycloak.ts";
 
-// Die Aufrufe an einem einzelnen Mitglied und die Liste der Mitglieder eines Space.
+// Die Aufrufe an einem einzelnen Mitglied, die Liste der Mitglieder eines Space und die seiner Konversationen.
 const MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
 const MEMBER_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
+const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 
 interface Pair {
   anna: Person;
@@ -86,9 +87,13 @@ test("Rollen: Zum Admin ernannt, sieht ein Mitglied die Einstellungen", async ({
 test("die Antwort auf eine Aktion steht sofort in der Liste, auch wenn das Nachladen hängt", async ({
   page,
   newSession,
+  guard,
 }) => {
   const { ben } = await spaceWithMember(page, newSession);
   const release = await holdReads(page, MEMBER_LIST_PATH);
+  // Bens Tab lädt nach jeder Änderung der Mitglieder seine Konversationen verteilt nach. Fällt das in den Augenblick, in dem er
+  // deaktiviert ist, aber seine Liste der Spaces noch nicht neu hat, antwortet der Server mit 404.
+  guard.allowStatus(404, CONVERSATION_LIST_PATH);
 
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "admin").click();

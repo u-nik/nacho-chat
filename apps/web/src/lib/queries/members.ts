@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { LIMITS } from "@/constants/limits";
 import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
@@ -7,12 +8,13 @@ import { cursorQuery, cursorQueryOptions } from "./cursor";
 const MEMBER_SEARCH_SIZE = 8;
 
 export const memberQueries = {
+  // Die ganze Liste in den größten Seiten: Die Auswahlen lesen sie bis zum Ende, und jede Seite zählt bei der Bremse des Servers.
   list: (spaceId: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", { params: { path: { spaceId } } }).queryKey,
       async (cursor, signal) => {
         const { data } = await api.GET("/api/v1/spaces/{spaceId}/members", {
-          params: { path: { spaceId }, query: cursorQuery(cursor) },
+          params: { path: { spaceId }, query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax } },
           signal,
         });
         return data;

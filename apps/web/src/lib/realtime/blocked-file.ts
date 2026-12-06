@@ -1,11 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ERROR_TOAST_MS } from "@/constants/app";
-import { $api } from "@/lib/api/client";
 import { describeError } from "@/lib/api/errors";
 import type { components } from "@/lib/api/schema";
 import { markBlocked, pendingAttachment } from "@/lib/attachment-store";
 import { accountQueries } from "@/lib/queries/account";
+import { fileQueries } from "@/lib/queries/files";
 import { messagesFor } from "@/messages";
 
 type FileBlockedEvent = components["schemas"]["FileBlockedEvent"];
@@ -19,12 +19,7 @@ export async function tellBlocked(queryClient: QueryClient, event: FileBlockedEv
   let name = pendingAttachment(event.fileId)?.name;
   if (name === undefined) {
     try {
-      const path = { spaceId: event.spaceId, fileId: event.fileId };
-      name = (
-        await queryClient.fetchQuery(
-          $api.queryOptions("get", "/api/v1/spaces/{spaceId}/files/{fileId}", { params: { path } }),
-        )
-      ).name;
+      name = (await queryClient.fetchQuery(fileQueries.detail(event.spaceId, event.fileId))).name;
     } catch (error) {
       // Dass die Datei blockiert ist, sagt der Hinweis trotzdem; warum ihr Name fehlt, steht darunter.
       const description = describeError(error, messages.errors);

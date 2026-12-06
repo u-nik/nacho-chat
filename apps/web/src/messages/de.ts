@@ -328,6 +328,8 @@ export const de = {
       submit: "Channel anlegen",
       submitting: "Wird angelegt …",
       created: (name: string) => `#${name} ist angelegt`,
+      limitReached: (perSpace: number) =>
+        `Dieser Space hat schon ${perSpace} Channels, archivierte mitgezählt. Ein neuer geht erst, wenn einer gelöscht ist.`,
     },
     browse: {
       title: "Channels",
@@ -504,6 +506,8 @@ export const de = {
     // Der Objektspeicher nennt keinen Grund, den die Person lesen könnte.
     refusedByStore: "Der Speicher hat die Datei nicht angenommen.",
     quota: "Der Speicherplatz dieses Space ist voll.",
+    uploadsPerHour: (perHour: number) =>
+      `Du hast in diesem Space in der letzten Stunde ${perHour} Dateien angemeldet. Versuche es später noch einmal.`,
     retry: "Erneut versuchen",
     remove: (name: string) => `${name} entfernen`,
     refused: {

@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck, LoaderCircle, RotateCw, ShieldAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LIMITS } from "@/constants/limits";
 import { describeError } from "@/lib/api/errors";
 import type { PendingAttachment } from "@/lib/attachments";
 import { formatFileSize } from "@/lib/files";
@@ -27,7 +28,11 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
         const percent = Math.round(item.progress * 100);
         const failure =
           item.status === "failed"
-            ? describeError(item.error, messages.errors, { unknown: texts.refusedByStore, limit_reached: texts.quota })
+            ? describeError(item.error, messages.errors, {
+                unknown: texts.refusedByStore,
+                limit_reached: texts.quota,
+                rate_limited: texts.uploadsPerHour(LIMITS.uploadsPerMemberAndHour),
+              })
             : null;
         return (
           <li

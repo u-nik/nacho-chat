@@ -323,6 +323,36 @@ test("der Name eines Channels: Tipphilfe, Prüfung und „schon vergeben“ am F
   await expect(page.getByTestId("create-channel")).toBeFocused();
 });
 
+test("hat der Space schon so viele Channels wie erlaubt, sagt der Dialog es mit der Grenze und bleibt offen", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  // Der Server antwortet, als hätte der Space schon 1000 Channels.
+  guard.allowStatus(429, CHANNEL_LIST_PATH);
+  await page.route(
+    (url) => CHANNEL_LIST_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "POST") {
+        await route.fulfill(apiError(429, "limit_reached"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+
+  await page.getByTestId("create-channel").click();
+  await page.getByTestId("channel-name-input").fill("einer-zu-viel");
+  await page.getByTestId("create-channel-submit").click();
+  const error = page.getByTestId("create-channel-error");
+  await expect(error).toHaveAttribute("data-code", "limit_reached");
+  await expect(error).toContainText("1000 Channels");
+  await expect(error).toContainText("archivierte mitgezählt");
+  await expect(page.getByTestId("create-channel-dialog")).toBeVisible();
+  await expect(page.getByTestId("channel-name-input")).toHaveValue("einer-zu-viel");
+});
+
 test("Umbenennen und ein neues Thema stehen sofort im Kopf und in der Seitenleiste der anderen", async ({
   page,
   newSession,

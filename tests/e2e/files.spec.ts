@@ -245,6 +245,43 @@ test("scheitert eine Datei am Server, steht die Referenz seiner Antwort daneben"
   await expect(entry.getByTestId("pending-attachment-reference")).toContainText("e2e-internal");
 });
 
+test("ist die Grenze der Dateien je Stunde erreicht, nennt der Entwurf sie, und ein späterer Versuch geht durch", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  // Der Server antwortet, als hätte die Person in der letzten Stunde schon 200 Dateien angemeldet.
+  guard.allowStatus(429, ANNOUNCE_PATH);
+  let limited = true;
+  await page.route(
+    (url) => ANNOUNCE_PATH.test(url.pathname),
+    async (route) => {
+      if (limited) {
+        await route.fulfill(apiError(429, "rate_limited"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+
+  const file = textFile("eine-zu-viel.txt", "kommt später");
+  await attach(page, [file]);
+  const entry = pending(page, file.name);
+  await expect(entry).toHaveAttribute("data-status", "failed");
+  const alert = entry.getByRole("alert");
+  await expect(alert).toHaveAttribute("data-code", "rate_limited");
+  await expect(alert).toContainText("200 Dateien");
+  await expect(alert).toContainText("letzten Stunde");
+
+  // Anders als beim vollen Speicher hilft Warten.
+  limited = false;
+  await entry.getByTestId("pending-attachment-retry").click();
+  await expect(entry).toHaveAttribute("data-status", "ready");
+});
+
 test("Dateien kommen auch durch Ablegen auf dem Feld und durch Einfügen aus der Zwischenablage dazu", async ({
   page,
   newSession,

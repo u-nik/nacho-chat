@@ -105,7 +105,13 @@ export function CreateChannelForm({ space }: { space: Space }) {
           )}
         </FormField>
       </fieldset>
-      {form.error !== null && <ErrorNote error={form.error} testId="create-channel-error" />}
+      {form.error !== null && (
+        <ErrorNote
+          error={form.error}
+          testId="create-channel-error"
+          overrides={{ limit_reached: texts.create.limitReached(LIMITS.channelsPerSpace) }}
+        />
+      )}
       <DialogFooter>
         <DialogClose asChild>
           <Button variant="secondary" disabled={form.busy}>

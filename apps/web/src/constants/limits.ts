@@ -17,6 +17,8 @@ export const LIMITS = {
   fileSize: 104857600,
   fileNameLength: 255,
   attachmentsPerMessage: 10,
+  uploadsPerMemberAndHour: 200,
+  channelsPerSpace: 1000,
   pictureBytes: 524288,
   pictureSourceSide: 1024,
   pictureSide: 256,

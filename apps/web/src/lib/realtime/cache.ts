@@ -32,12 +32,15 @@ export function reloadAfterInterruption(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ predicate: (query) => !LOCAL.includes(query.queryKey[0]) });
 }
 
+// Ob der Space in der Liste der Person steht. In einem, dem sie nicht mehr angehört oder in dem sie deaktiviert ist, gibt es für sie nichts nachzuladen.
+function isMemberOf(queryClient: QueryClient, spaceId: string): boolean {
+  const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
+  return spaces?.items.some((space) => space.id === spaceId) ?? false;
+}
+
 // Eine Konversation ist neu, geändert oder gelöscht. Betroffen ist nur, wer sie in seiner Liste hat oder gerade ansieht.
 function conversationChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
-  // In einem Space, dem die Person nicht mehr angehört, gibt es für sie nichts nachzuladen.
-  const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
-  const member = spaces?.items.some((space) => space.id === spaceId) ?? false;
-  if (!member) {
+  if (!isMemberOf(queryClient, spaceId)) {
     return;
   }
   // Unter „Channels durchstöbern“ steht jeder öffentliche Channel, auch einer, dem die Person nicht angehört.
@@ -104,6 +107,10 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   // Die Mitglieder eines Channels tragen Namen und Status; neu lädt, was davon offen ist.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   spread(() => {
+    // Bis die Frist um ist, kann die Person selbst den Space verloren haben: Das Event galt dann auch ihr.
+    if (!isMemberOf(queryClient, spaceId)) {
+      return;
+    }
     void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
     // Ein öffentlicher Channel, den jemand ansieht, ohne ihm anzugehören, steht in keiner Liste.
     void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
