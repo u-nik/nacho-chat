@@ -18,6 +18,11 @@ export function DeviceNotifications() {
         region.current?.focus();
       }
     });
+  // Während des neuen Versuchs ist die Schaltfläche weg; ebenso.
+  const retry = (again: () => void) => {
+    region.current?.focus();
+    again();
+  };
   return (
     // Ziel des Fokus nach der Antwort des Browsers: Als Gruppe mit Namen sagt ein Screenreader, wo er steht.
     <fieldset
@@ -55,7 +60,7 @@ export function DeviceNotifications() {
             </p>
           )}
           {retryPush !== null && (
-            <Button variant="secondary" size="sm" onClick={retryPush} data-testid="push-retry">
+            <Button variant="secondary" size="sm" onClick={() => retry(retryPush)} data-testid="push-retry">
               {texts.retry}
             </Button>
           )}

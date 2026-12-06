@@ -296,17 +296,26 @@ export function applyNotificationLevel(
   level: NotificationLevel,
 ): void {
   changeList(queryClient, spaceId, (list) => withNotificationLevel(list, conversationId, level));
+  // Gefolgte Threads einer stummen Konversation zählen am Space nicht: Das rechnet nur der Server aus der Stufe neu.
+  reloadUnread(queryClient);
   const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
   if (queryClient.getQueryData(detailKey) === undefined) {
     // Noch nichts geladen: Ein Einzelabruf, der unterwegs ist, begann vor der Wahl und fragt neu.
     void queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
     return;
   }
-  // Ein Einzelabruf, der noch unterwegs ist, begann vor der Wahl.
-  void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+  // Ein Einzelabruf, der noch unterwegs ist, begann vor der Wahl und brächte die alte Stufe zurück.
+  const fetching = queryClient.isFetching({ queryKey: detailKey, exact: true }) > 0;
+  if (fetching) {
+    void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+  }
   queryClient.setQueryData(detailKey, (conversation) =>
     conversation === undefined ? conversation : levelled(conversation, level),
   );
+  if (fetching) {
+    // Was er sonst mitbrachte (ein gleichzeitiges `conversation.changed`: Name, Archiv), holt ein neuer Abruf, der die Wahl kennt, auch in die Liste. Scheitert er, lädt die Liste neu (reloadConversation).
+    reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
+  }
 }
 
 // Der Lesestand einer Konversation, vom eigenen Aufruf oder von einem anderen Gerät. `mentionCount`: in wie vielen der ungelesenen Nachrichten die Person danach erwähnt ist.

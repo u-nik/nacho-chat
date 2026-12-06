@@ -34,9 +34,59 @@ export interface Offer<T> {
   refused: Refusal[];
 }
 
-// Wo Dateien hängen: am Eingabefeld einer Konversation oder eines Threads darin.
-export function attachmentPlace(conversationId: string, threadRootId: string | null): string {
-  return threadRootId === null ? conversationId : `${conversationId}:${threadRootId}`;
+// Wo Dateien hängen: am Eingabefeld einer Konversation oder eines Threads darin. `key` trennt die Felder.
+export interface AttachmentPlace {
+  key: string;
+  spaceId: string;
+  conversationId: string;
+}
+
+export function attachmentPlace(spaceId: string, conversationId: string, threadRootId: string | null): AttachmentPlace {
+  return { key: threadRootId === null ? conversationId : `${conversationId}:${threadRootId}`, spaceId, conversationId };
+}
+
+// Die Dateien an einem Eingabefeld.
+export interface PlacedAttachments extends AttachmentPlace {
+  items: PendingAttachment[];
+}
+
+export type AttachmentConversation = Pick<AttachmentPlace, "spaceId" | "conversationId">;
+
+// Die Konversationen, an deren Eingabefeldern (auch denen ihrer Threads) Dateien hängen, jede einmal.
+export function conversationsWithAttachments(
+  places: Readonly<Record<string, PlacedAttachments>>,
+): AttachmentConversation[] {
+  const found = new Map<string, AttachmentConversation>();
+  for (const { spaceId, conversationId } of Object.values(places)) {
+    if (!found.has(conversationId)) {
+      found.set(conversationId, { spaceId, conversationId });
+    }
+  }
+  return [...found.values()];
+}
+
+// Die Eingabefelder ohne die einer Konversation und ihrer Threads, dazu die Dateien, die damit wegfallen.
+export function placesWithout(
+  places: Readonly<Record<string, PlacedAttachments>>,
+  conversationId: string,
+): { places: Record<string, PlacedAttachments>; dropped: PendingAttachment[] } {
+  const kept: Record<string, PlacedAttachments> = {};
+  const dropped: PendingAttachment[] = [];
+  for (const [key, place] of Object.entries(places)) {
+    if (place.conversationId === conversationId) {
+      dropped.push(...place.items);
+    } else {
+      kept[key] = place;
+    }
+  }
+  return { places: kept, dropped };
+}
+
+// Ob eine Konversation, wie die Person sie kennt, ein Eingabefeld hat: Sie gehört ihr an, und archiviert ist sie nicht. Ohne Eintrag (gelöscht, verlassen, entfernt) hat sie keins.
+export function takesAttachments(
+  conversation: { membership: object | null; archivedAt: string | null } | undefined,
+): boolean {
+  return conversation !== undefined && conversation.membership !== null && conversation.archivedAt === null;
 }
 
 // Welche der angebotenen Dateien das Feld annimmt, das schon `count` hält. Abgelehnt wird nur, was auch der Server ablehnte: Leeres, zu Großes und alles über die Höchstzahl je Nachricht hinaus.

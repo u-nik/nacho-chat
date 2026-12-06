@@ -1,6 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
-import { queryProblem, type SearchAddress, type SearchAddressDraft, searchAddress } from "@/lib/search";
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { searchQueries } from "@/lib/queries/search";
+import { queryProblem, type SearchAddress, type SearchAddressDraft, searchAddress, searchRequest } from "@/lib/search";
+import { registerSearchField } from "@/lib/search-focus";
 
 const route = getRouteApi("/_app/s/$slug/search");
 
@@ -15,10 +18,12 @@ interface SearchForm {
   // Ein Filter wirkt sofort: Er engt die Suche ein, die schon dasteht.
   setFilter: (change: SearchAddressDraft) => void;
   resetFilters: () => void;
+  inputRef: RefObject<HTMLInputElement | null>;
 }
 
 // Die Suche eines Space: Der Text geht mit dem Absenden in die Adresse, ein Filter sofort. So übersteht eine Suche das Neuladen, lässt sich teilen, und „zurück“ führt zur vorigen.
-export function useSearchForm(): SearchForm {
+export function useSearchForm(spaceId: string): SearchForm {
+  const queryClient = useQueryClient();
   const address = route.useSearch();
   const navigate = route.useNavigate();
   const query = address.q ?? "";
@@ -29,6 +34,16 @@ export function useSearchForm(): SearchForm {
     setSeen(query);
     setText(query);
   }
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Das Tastenkürzel zur Suche führt hier ins Feld, mit markiertem Text: Anfrage und Filter bleiben stehen.
+  useEffect(
+    () =>
+      registerSearchField(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }),
+    [],
+  );
   const problem = queryProblem(text);
   return {
     text,
@@ -39,10 +54,17 @@ export function useSearchForm(): SearchForm {
       if (problem !== null) {
         return;
       }
-      void navigate({ search: searchAddress({ ...address, q: text }) });
+      const next = searchAddress({ ...address, q: text });
+      void navigate({ search: next });
+      // Jedes Absenden ist eine neue Suche, auch dasselbe noch einmal: Die Treffer von vorhin kennen neue Nachrichten nicht.
+      const request = searchRequest(next);
+      if (request !== null) {
+        void queryClient.invalidateQueries({ queryKey: searchQueries.results(spaceId, request).queryKey, exact: true });
+      }
     },
     address,
     setFilter: (change) => void navigate({ search: searchAddress({ ...address, ...change }), replace: true }),
     resetFilters: () => void navigate({ search: searchAddress({ q: query }), replace: true }),
+    inputRef,
   };
 }

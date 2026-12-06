@@ -19,3 +19,8 @@ export const reactionQueries = {
       },
     ),
 };
+
+export const reactionKeys = {
+  // Wer reagiert hat, zu jeder Nachricht.
+  all: () => ["get", REACTIONS_PATH] as const,
+};

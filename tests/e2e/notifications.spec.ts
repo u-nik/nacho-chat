@@ -1,6 +1,7 @@
 import { createSpace, openProfile, openView, railItem, signOut, signUp, spacePath } from "./support/app.ts";
 import {
   addToChannel,
+  changeChannel,
   conversationLink,
   createChannel,
   expectConversation,
@@ -9,9 +10,11 @@ import {
   openConversation,
   ownMemberId,
   postMessages,
+  sendMessage,
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { openThread, replyInThread } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
 import {
   accountOf,
@@ -30,6 +33,7 @@ import {
 } from "./support/notifications.ts";
 
 const SUBSCRIPTION_PATH = "/api/v1/session/push-subscription";
+const ACCOUNT_PATH = "/api/v1/account";
 // Der Abruf dessen, was die Benachrichtigung zu einer Nachricht zeigt.
 const TEXT_PATH = /^\/api\/v1\/spaces\/[^/]+\/notifications\/[^/]+$/;
 
@@ -90,6 +94,35 @@ test("eine stumme Konversation meldet Ungelesenes nicht, Erwähnungen schon", as
   await expect(rail).toHaveAttribute("data-unread", "1");
 });
 
+test("ein gefolgter Thread zählt am Space nicht mehr, sobald seine Konversation stumm ist", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const rail = railItem(bensPage, space.slug);
+  const level = bensPage.getByTestId("notification-level");
+  await sendMessage(page, "Wer schaut sich das an?");
+  // Ben antwortet und folgt dem Thread damit.
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await replyInThread(bensPage, "Ich");
+  await openView(bensPage, "members");
+  await openThread(page, messageAt(page, 1));
+  await replyInThread(page, "Danke");
+  await expect(rail).toHaveAttribute("data-threads", "1");
+
+  // Die Stufe wählt Ben an der Konversation; den Thread öffnet er dabei nicht, er bleibt ungelesen.
+  await openConversation(bensPage, main.name);
+  await level.click();
+  await bensPage.getByTestId("notification-level-muted").click();
+  await expect(level).toHaveAttribute("data-level", "muted");
+  await expect(rail).toHaveAttribute("data-threads", "0");
+
+  await level.click();
+  await bensPage.getByTestId("notification-level-mentions").click();
+  await expect(level).toHaveAttribute("data-level", "mentions");
+  await expect(rail).toHaveAttribute("data-threads", "1");
+});
+
 test("der Zähler eines anderen Space zählt dessen stumme Konversationen nicht mit", async ({ page, newSession }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
@@ -111,6 +144,65 @@ test("der Zähler eines anderen Space zählt dessen stumme Konversationen nicht 
   await postMessages(page, loud, ["laut 1"]);
   await expect(rail).toHaveAttribute("data-mentions", "1");
   await expect(rail).toHaveAttribute("data-unread", "1");
+});
+
+test("was ein Abruf der Konversation mitbringt, geht mit der eigenen Wahl der Stufe nicht verloren", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const topic = bensPage.getByTestId("conversation-topic");
+  const level = bensPage.getByTestId("notification-level");
+  // Vom ersten Thema hört Ben über ein Event und lädt die Konversation dafür einzeln.
+  await changeChannel(page, main, { topic: "Erstes Thema" });
+  await expect(topic).toHaveText("Erstes Thema");
+
+  // Bens nächste zwei Abrufe der Konversation halten an: der zum zweiten Thema und der, den das Event zu seiner eigenen
+  // Wahl auslöst. Die Antwort auf die Wahl erreicht ihn erst danach und bricht den zweiten ab.
+  const detailPath = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}`;
+  let reads = 0;
+  let secondRead = () => {};
+  const bothReading = new Promise<void>((resolve) => {
+    secondRead = resolve;
+  });
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await bensPage.route(
+    (url) => url.pathname === detailPath,
+    async (route) => {
+      if (route.request().method() !== "GET" || reads >= 2) {
+        await route.fallback();
+        return;
+      }
+      reads += 1;
+      if (reads === 2) {
+        secondRead();
+      }
+      await released;
+      // Die Seite hat den Abruf inzwischen verworfen: Ihn beantwortet niemand mehr.
+      await route.abort().catch(() => {});
+    },
+  );
+  await bensPage.route(
+    (url) => url.pathname === `${detailPath}/notification-level`,
+    async (route) => {
+      const response = await route.fetch();
+      await bothReading;
+      await route.fulfill({ response });
+    },
+  );
+
+  await changeChannel(page, main, { topic: "Zweites Thema" });
+  await expect.poll(() => reads).toBe(1);
+  await level.click();
+  await bensPage.getByTestId("notification-level-muted").click();
+  await expect(level).toHaveAttribute("data-level", "muted");
+  // Das zweite Thema kam mit keinem der abgebrochenen Abrufe an: Ein neuer, nach der Wahl, bringt es.
+  await expect(topic).toHaveText("Zweites Thema");
+  release();
+  await bensPage.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("/mute stellt die Konversation stumm, /unmute gibt ihr die Stufe ihrer Art zurück", async ({ page }) => {
@@ -243,8 +335,21 @@ test("schaltet ein anderer Tab die Benachrichtigungen im Profil ab, bleibt auch 
   // Vom Speichern hört der Tab im Hintergrund nichts.
   await expect(known).toHaveAttribute("aria-checked", "true");
 
-  // Er fragt, bevor er etwas zeigt: Mit der nächsten Nachricht weiß er es und bleibt still.
+  // Er fragt, bevor er etwas zeigt: Mit der nächsten Nachricht weiß er es und bleibt still. Der Account kommt erst nach
+  // dem Text an: Wenn der Schalter umspringt, liegt alles da, was eine Benachrichtigung bräuchte, und sie stünde schon
+  // da, prüfte die Seite nach den Abrufen nicht noch einmal.
+  const textAnswered = bensPage.waitForResponse((response) => TEXT_PATH.test(new URL(response.url()).pathname));
+  await bensPage.route(
+    (url) => url.pathname === ACCOUNT_PATH,
+    async (route) => {
+      if (route.request().method() === "GET") {
+        await textAnswered;
+      }
+      await route.fallback();
+    },
+  );
   await postMessages(page, main, [`<@${bensId}> zwei`]);
+  await textAnswered;
   await expect(known).toHaveAttribute("aria-checked", "false");
   expect((await shownBy(bensPage)).map((notification) => notification.tag)).toEqual([first?.id]);
 });
@@ -365,8 +470,12 @@ test("eine Adresse, die kein Push-Dienst ist, nimmt der Server nicht an", async 
     (response) => response.request().method() === "PUT" && new URL(response.url()).pathname === SUBSCRIPTION_PATH,
   );
   await page.getByTestId("push-retry").click();
+  // Die Schaltfläche verschwindet, solange es läuft: Der Fokus steht auf dem Bereich, der sagt, wie es steht.
+  await expect(device).toBeFocused();
   expect((await again).status()).toBe(400);
   await expect(device).toHaveAttribute("data-push", "failed");
+  await expect(page.getByTestId("push-retry")).toBeVisible();
+  await expect(device).toBeFocused();
 });
 
 test("lehnt der Push-Dienst des Browsers ab, sagt das Profil, dass es an ihm lag", async ({ page }) => {

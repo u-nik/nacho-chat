@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { type AlertOptions, alert } from "@/lib/alertdialog";
 import { preparePicture } from "@/lib/picture";
 
 // Warum aus der gewählten Datei kein Bild wurde, bevor der Server sie sah.
@@ -18,6 +19,8 @@ export interface PictureControl {
 interface PictureRequests {
   send: (picture: Blob) => void;
   remove: () => void;
+  // Die Rückfrage vor dem Entfernen: Es gilt sofort, beim Icon eines Space für alle.
+  removal: Pick<AlertOptions, "title" | "description" | "confirm">;
   pending: boolean;
   error: unknown;
   reset: () => void;
@@ -51,8 +54,12 @@ export function usePictureControl(requests: PictureRequests): PictureControl {
       if (busy) {
         return;
       }
-      start();
-      requests.remove();
+      void alert({ ...requests.removal, tone: "danger" }).then((confirmed) => {
+        if (confirmed) {
+          start();
+          requests.remove();
+        }
+      });
     },
     busy,
     problem,

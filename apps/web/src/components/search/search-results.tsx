@@ -50,8 +50,8 @@ export function SearchResults({ space }: { space: Space }) {
     return <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />;
   }
   const hits = list.data.pages.flatMap((page) => page.items);
-  // Die Treffer gehören noch zur vorigen Suche.
-  const stale = list.isPlaceholderData;
+  // Die Treffer gehören noch zur vorigen Suche, oder dieselbe Suche fragt eben neu.
+  const stale = list.isPlaceholderData || list.isRefetching;
   if (hits.length === 0) {
     // Die vorige Suche fand nichts, die neue ist unterwegs: Noch weiß niemand, ob es Treffer gibt.
     if (stale) {

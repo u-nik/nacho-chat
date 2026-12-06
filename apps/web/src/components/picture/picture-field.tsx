@@ -16,7 +16,7 @@ interface PictureFieldProps {
   testId: string;
 }
 
-// Ein Bild wählen, ändern oder entfernen. Jede Aktion gilt sofort, ohne „Speichern“. Das Feld für die Datei ist unsichtbar und nimmt keinen Fokus: Bedient werden die Schaltflächen.
+// Ein Bild wählen, ändern oder entfernen. Jede Aktion gilt sofort, ohne „Speichern“; vor dem Entfernen steht eine Rückfrage. Das Feld für die Datei ist unsichtbar und nimmt keinen Fokus: Bedient werden die Schaltflächen.
 export function PictureField({ label, hint, preview, hasPicture, control, testId }: PictureFieldProps) {
   const messages = useMessages();
   const texts = messages.picture;

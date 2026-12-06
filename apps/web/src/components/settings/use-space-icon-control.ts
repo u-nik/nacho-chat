@@ -38,6 +38,7 @@ export function useSpaceIconControl(spaceId: string): PictureControl {
   return usePictureControl({
     send: (picture) => upload.mutate({ ...path, ...pictureBody(picture) }),
     remove: () => removal.mutate(path),
+    removal: { ...texts.confirmRemove.icon, confirm: texts.confirmRemove.confirm },
     pending: upload.isPending || removal.isPending,
     error: upload.error ?? removal.error,
     reset: () => {

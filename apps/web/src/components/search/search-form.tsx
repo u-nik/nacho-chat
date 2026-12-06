@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useId } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { Notice } from "@/components/layout/notice";
 import { useAllPages } from "@/components/members/use-all-pages";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS } from "@/constants/limits";
+import { describeError } from "@/lib/api/errors";
 import { isChannel } from "@/lib/conversations";
 import { memberLabel } from "@/lib/members";
 import { conversationQueries } from "@/lib/queries/conversations";
@@ -16,13 +18,16 @@ import { memberQueries } from "@/lib/queries/members";
 import { filterCount } from "@/lib/search";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
+import { useDayField } from "./use-day-field";
 import { useSearchForm } from "./use-search-form";
 
 // Das Suchfeld eines Space mit seinen Filtern: Konversation, Verfasser, Zeitraum und „hat Datei“.
 export function SearchForm({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.search;
-  const { text, setText, problem, submit, address, setFilter, resetFilters } = useSearchForm();
+  const { text, setText, problem, submit, address, setFilter, resetFilters, inputRef } = useSearchForm(space.id);
+  const since = useDayField(address.since, (day) => setFilter({ since: day }));
+  const until = useDayField(address.until, (day) => setFilter({ until: day }));
   const id = useId();
   // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
@@ -30,6 +35,8 @@ export function SearchForm({ space }: { space: Space }) {
   const memberList = useInfiniteQuery(memberQueries.list(space.id));
   useAllPages(memberList);
   const members = memberList.data?.pages.flatMap((page) => page.items) ?? [];
+  // Ohne die Liste fehlen dem Filter Verfasser: Das sagt er, statt nur „Allen“ anzubieten.
+  const membersError = memberList.isError ? describeError(memberList.error, messages.errors) : null;
   const own = conversations?.items ?? [];
   const conversationId = address.in ?? "";
   const authorId = address.by ?? "";
@@ -39,6 +46,7 @@ export function SearchForm({ space }: { space: Space }) {
         <Label htmlFor={`${id}-query`}>{texts.label}</Label>
         <div className="flex gap-2">
           <Input
+            ref={inputRef}
             id={`${id}-query`}
             type="search"
             value={text}
@@ -109,15 +117,39 @@ export function SearchForm({ space }: { space: Space }) {
                 </option>
               ))}
             </NativeSelect>
+            {membersError !== null && (
+              <Notice
+                tone="warning"
+                role="alert"
+                title={texts.filters.authorsFailed}
+                actions={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      void (memberList.isFetchNextPageError ? memberList.fetchNextPage() : memberList.refetch())
+                    }
+                    data-testid="search-authors-retry"
+                  >
+                    {messages.errorView.retry}
+                  </Button>
+                }
+                testId="search-authors-error"
+              >
+                <p>{membersError.title}</p>
+                {membersError.requestId !== "" && <p>{messages.errorView.reference(membersError.requestId)}</p>}
+              </Notice>
+            )}
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor={`${id}-since`}>{texts.filters.since}</Label>
             <Input
               id={`${id}-since`}
               type="date"
-              value={address.since ?? ""}
+              value={since.value}
               max={address.until}
-              onChange={(event) => setFilter({ since: event.target.value })}
+              onChange={since.onChange}
+              onBlur={since.onBlur}
               data-testid="search-since"
             />
           </div>
@@ -126,9 +158,10 @@ export function SearchForm({ space }: { space: Space }) {
             <Input
               id={`${id}-until`}
               type="date"
-              value={address.until ?? ""}
+              value={until.value}
               min={address.since}
-              onChange={(event) => setFilter({ until: event.target.value })}
+              onChange={until.onChange}
+              onBlur={until.onBlur}
               data-testid="search-until"
             />
           </div>

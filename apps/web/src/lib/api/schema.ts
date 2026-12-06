@@ -1075,8 +1075,9 @@ export interface paths {
          * Upload bestätigen
          * @description Der Inhalt liegt im Objektspeicher. Der Server prüft, dass er da ist und so groß wie angemeldet
          *     (sonst `upload_incomplete`), liest den tatsächlichen Typ am Anfang der Datei und gibt sie in die
-         *     Prüfung (`scanning`). Nur wer die Datei angemeldet hat. Die Bestätigung zu wiederholen ändert
-         *     nichts und antwortet mit dem jetzigen Stand.
+         *     Prüfung (`scanning`). Nur wer die Datei angemeldet hat. Eine Anmeldung, die älter als eine Stunde
+         *     ist, ist verfallen und lässt sich nicht mehr bestätigen (`upload_incomplete`): So lange zählt sie
+         *     zum Kontingent. Die Bestätigung zu wiederholen ändert nichts und antwortet mit dem jetzigen Stand.
          */
         put: operations["putFileCompletion"];
         post?: never;

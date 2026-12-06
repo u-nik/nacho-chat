@@ -4,6 +4,7 @@ import { LIMITS } from "../../src/constants/limits.ts";
 import {
   dayStart,
   filterCount,
+  isEnteredDay,
   matchPattern,
   queryProblem,
   searchAddress,
@@ -24,6 +25,20 @@ test("ein Tag, den es nicht gibt, ist keiner", () => {
   for (const day of ["", "2026-02-31", "2026-13-01", "2026-00-10", "0050-01-01", "05.12.2026", "2026-12-5", "heute"]) {
     assert.equal(dayStart(day), null, day);
   }
+});
+
+test("solange jemand das Jahr Ziffer für Ziffer tippt, geht der Tag nicht in die Suche", () => {
+  // So meldet Chrome das Feld auf dem Weg zu 2026, wenn Tag und Monat schon stehen.
+  for (const typing of ["0002-01-15", "0020-01-15", "0202-01-15"]) {
+    assert.equal(isEnteredDay(typing), false, typing);
+    assert.equal(dayStart(typing), null, typing);
+    assert.deepEqual(searchAddress({ since: typing }), {}, typing);
+  }
+  assert.equal(isEnteredDay("2026-01-15"), true);
+  assert.equal(isEnteredDay("1999-12-31"), true);
+  // Ein leeres Feld hebt die Grenze auf; ein Tag, den es nicht gibt, bleibt im Feld stehen.
+  assert.equal(isEnteredDay(""), true);
+  assert.equal(isEnteredDay("2026-02-31"), false);
 });
 
 test("eine Suche ist so lang, wie der Server sie nimmt, ohne den Leerraum am Rand", () => {

@@ -39,6 +39,20 @@ export function reloadAfterFetch(queryClient: QueryClient, queryKey: QueryKey): 
   void settled.then(() => queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false }));
 }
 
+// Was sich unter diesen Präfixen geändert haben kann, ohne dass ein Event es sagt: Was niemand zeigt, fällt weg und lädt beim nächsten Zeigen frisch; was zu sehen ist, lädt neu. Holt ein Loader gerade etwas davon, bleibt sein Abruf, denn verworfen bräche er ab, und danach gilt die Abfrage als veraltet.
+export function reloadUnder(queryClient: QueryClient, prefixes: readonly QueryKey[]): void {
+  for (const queryKey of prefixes) {
+    for (const query of queryClient.getQueryCache().findAll({ queryKey, type: "inactive" })) {
+      if (query.state.fetchStatus === "idle") {
+        queryClient.removeQueries({ queryKey: query.queryKey, exact: true });
+      } else {
+        reloadAfterFetch(queryClient, query.queryKey);
+      }
+    }
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
 // Der Abruf, der unter dem Schlüssel gerade unterwegs ist. Einer, der auf das Netz wartet, zählt nicht: Wann er endet, weiß niemand.
 function runningFetch(queryClient: QueryClient, queryKey: QueryKey): Promise<unknown> | undefined {
   const query = queryClient.getQueryCache().find({ queryKey, exact: true });

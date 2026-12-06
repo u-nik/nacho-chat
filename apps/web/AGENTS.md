@@ -85,7 +85,8 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   `src/lib/attachments.ts`. Ein Upload läuft weiter, wenn die Person die Konversation wechselt: Er schreibt deshalb
   nur in den Store, nie in den Zustand einer Komponente. Bilder und Downloads zeigen auf die Adresse, die die API an
   der Datei nennt (`url`), nie auf eine des Objektspeichers: Die API prüft bei jedem Abruf, wer fragt, und leitet
-  dann weiter.
+  dann weiter. Dateien halten das Neuladen auf einen neuen Build auf; vorher verwirft `dropOrphanedAttachments`
+  (`src/lib/queries/attachments.ts`) die an Konversationen, die kein Eingabefeld mehr haben, und bricht ihre Uploads ab.
 - Avatar und Icon eines Space zeigen `Avatar` und `SpaceIcon` mit der Adresse, die die API nennt (`avatarUrl`,
   `iconUrl`); ohne Bild oder wenn es nicht lädt, stehen Initialen oder Emoji. Ein gewähltes Bild rechnet
   `preparePicture` aus `src/lib/picture.ts` vorher zum Quadrat um; geschickt wird es mit `pictureBody` über `$api`.
@@ -103,7 +104,8 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   soll, erkennt `validate` am Ziel des Ereignisses.
 - Wer per Tastatur zu einer Konversation wechselt, ruft davor `requestComposerFocus` aus `src/lib/composer-focus.ts`:
   Ihr Eingabefeld nimmt den Fokus, sobald es steht. Ein Dialog, der dabei offen war, gibt den Fokus beim Schließen mit
-  `grantComposerFocus` weiter, statt ihn zurückzuholen.
+  `grantComposerFocus` weiter, statt ihn zurückzuholen. Ebenso meldet sich das Suchfeld der offenen Suche bei
+  `src/lib/search-focus.ts` an: Das Kürzel zur Suche führt dann in das Feld, statt die Suche leer neu zu öffnen.
 - `openapi-typescript` erzeugt aus `../server/openapi/openapi.yaml` die Datei `src/lib/api/schema.ts`
   (`npm run api:generate`), `scripts/api-error-codes.mjs` daneben `src/lib/api/error-codes.ts`. Beide werden nie von
   Hand geändert, Biome ignoriert sie. `npm run api:check` schlägt fehl, sobald sie nicht mehr zur Beschreibung passen.
