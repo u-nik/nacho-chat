@@ -62,7 +62,7 @@ func testStore(now time.Time) *Store {
 	return store
 }
 
-func TestAnUploadIsSignedForTheBrowserWithItsSizeAndAFixedType(t *testing.T) {
+func TestAnUploadIsSignedForTheBrowserWithItsSizeAFixedTypeAndForANewObjectOnly(t *testing.T) {
 	now := time.Date(2026, 12, 6, 10, 7, 30, 0, time.UTC)
 	upload := testStore(now).UploadURL("spaces/s/abc", 1234)
 
@@ -73,11 +73,11 @@ func TestAnUploadIsSignedForTheBrowserWithItsSizeAndAFixedType(t *testing.T) {
 	if address.Scheme != "https" || address.Host != "files.example.com" || address.Path != "/nacho/spaces/s/abc" {
 		t.Errorf("the address leads to %s://%s%s, want the public host and the object", address.Scheme, address.Host, address.Path)
 	}
-	if got := address.Query().Get("X-Amz-SignedHeaders"); got != "content-length;content-type;host" {
-		t.Errorf("signed headers = %q: size and type must be part of the signature", got)
+	if got := address.Query().Get("X-Amz-SignedHeaders"); got != "content-length;content-type;host;if-none-match" {
+		t.Errorf("signed headers = %q: size, type and the condition of a new object must be part of the signature", got)
 	}
-	if upload.Headers["Content-Type"] != UploadContentType {
-		t.Errorf("headers = %v, want the fixed content type", upload.Headers)
+	if upload.Headers["Content-Type"] != UploadContentType || upload.Headers["If-None-Match"] != "*" {
+		t.Errorf("headers = %v, want the fixed content type and If-None-Match: *", upload.Headers)
 	}
 	if !upload.ExpiresAt.Equal(now.Add(UploadValidity)) {
 		t.Errorf("expires at %s, want %s", upload.ExpiresAt, now.Add(UploadValidity))

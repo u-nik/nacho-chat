@@ -110,9 +110,11 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   verweist auf seine Zeile und darf darauf nicht warten. Ein Job, der über alle Spaces aufräumt, sperrt keinen Space: Er übergeht
   Zeilen, die jemand hält (`for update skip locked`), und prüft seine Bedingung an der gesperrten Zeile.
   Wer Zeilen anlegt, die auf Konversation und Nachricht verweisen, ohne sie zu ändern (Benachrichtigungen), hält
-  beide in dieser Reihenfolge mit `for key share` fest: Das schließt niemanden aus, der sendet, und zeigt doch,
-  ob es sie noch gibt. Eindeutige Jobs (`UniqueOpts`) trägt eine Transaktion nach ihrem Schlüssel sortiert und
-  in einer Anweisung ein (`InsertManyTx`): Das Eintragen sperrt den Job, der schon dafür steht.
+  beide in dieser Reihenfolge mit `for key share` fest: Das zeigt, ob es sie noch gibt, und hält nur auf, wer
+  sie mit `for update` sperrt. Das Senden sperrt die Konversation so und wartet deshalb, bis eine solche kurze
+  Transaktion endet, wie sie umgekehrt auf das Senden wartet; gegenseitig warten beide nie. Eindeutige Jobs
+  (`UniqueOpts`) trägt eine Transaktion nach ihrem Schlüssel sortiert und in einer Anweisung ein
+  (`InsertManyTx`): Das Eintragen sperrt den Job, der schon dafür steht.
 - Die Fachpakete (`internal/spaces`, `internal/accounts`, `internal/chat`) prüfen Rechte und Eingaben und geben die
   Typen der API-Beschreibung zurück; die Handler in `internal/api` übersetzen nur zwischen HTTP und diesen
   Aufrufen. `internal/spaces` ruft `internal/chat` für das, was Konversationen bei einem Eintritt oder Austritt

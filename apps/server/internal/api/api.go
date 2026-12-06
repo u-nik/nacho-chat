@@ -66,8 +66,8 @@ type Server struct {
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
 
-// Register mounts the API on mux. Paths under /api/ that no operation claims answer in the uniform error
-// format instead of falling through to the web client.
+// Register mounts the API on mux, everything under /api/. Paths there that no operation claims answer in
+// the uniform error format instead of falling through to the web client.
 func Register(mux *http.ServeMux, sessions *auth.Manager, public *urls.Public, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service) {
 	server := &Server{
 		sessions: sessions, accounts: accountService, spaces: spaceService, chat: chatService,
@@ -81,15 +81,32 @@ func Register(mux *http.ServeMux, sessions *auth.Manager, public *urls.Public, a
 			},
 			ResponseErrorHandlerFunc: apierror.Write,
 		})
+	routes := http.NewServeMux()
 	openapi.HandlerWithOptions(strict, openapi.StdHTTPServerOptions{
-		BaseRouter:  mux,
+		BaseRouter:  routes,
 		Middlewares: []openapi.MiddlewareFunc{limitBody},
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
 			apierror.Write(w, r, apierror.InvalidRequest("parameter is invalid"))
 		},
 	})
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+	routes.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, apierror.NotFound())
+	})
+	mux.Handle("/api/", noPage(routes))
+}
+
+// noPage marks every answer under /api/ before anything else runs: also those that never reach an
+// operation, because a parameter or the body cannot be read or no operation claims the path.
+func noPage(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		// An operation that may be kept says so itself.
+		header.Set("Cache-Control", "no-store")
+		// No answer of the API is a page: a browser takes each for what its type says and runs nothing in
+		// it, also when somebody opens the address of a picture in a tab of its own.
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox")
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -108,11 +125,6 @@ type languageKey struct{}
 // of writing requests), then the session.
 func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) openapi.StrictHandlerFunc {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		w.Header().Set("Cache-Control", "no-store")
-		// No answer of the API is a page: a browser takes each for what its type says and runs nothing in
-		// it, also when somebody opens the address of a picture in a tab of its own.
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox")
 		if !safeMethod(r.Method) {
 			if r.Header.Get(csrfHeader) != "1" || !g.public.OriginAllowed(r.Header.Get("Origin")) {
 				return nil, apierror.OriginRejected()

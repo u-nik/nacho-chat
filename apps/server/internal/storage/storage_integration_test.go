@@ -137,6 +137,46 @@ func TestABrowserUploadsExactlyWhatWasSignedAndDownloadsItAsItIsHandedOut(t *tes
 	}
 }
 
+func TestAnUploadAddressTakesOnePutAndNeverReplacesTheObject(t *testing.T) {
+	store := testenv.ObjectStore(t, origin)
+	ctx := testContext(t)
+	key := randomKey(t, "spaces/test/")
+	content := []byte("the bytes that were confirmed")
+	forged := []byte("other bytes of the same size!")
+	if len(forged) != len(content) {
+		t.Fatal("the forged body must have the announced size")
+	}
+
+	address := store.UploadURL(key, int64(len(content)))
+	if response := upload(t, address, content); response.StatusCode != http.StatusOK {
+		t.Fatalf("first upload: status %d", response.StatusCode)
+	}
+	// The same address again, within its validity, with other bytes of the announced size.
+	if response := upload(t, address, forged); response.StatusCode != http.StatusPreconditionFailed {
+		t.Errorf("second PUT to the same address: status %d, want 412", response.StatusCode)
+	}
+	// Leaving out the condition breaks the signature.
+	unconditional := address
+	unconditional.Headers = map[string]string{"Content-Type": storage.UploadContentType}
+	if response := upload(t, unconditional, forged); response.StatusCode < 400 {
+		t.Errorf("a PUT without If-None-Match was taken: status %d", response.StatusCode)
+	}
+	// Nor does a fresh address for the same key replace what lies there.
+	if response := upload(t, store.UploadURL(key, int64(len(content))), forged); response.StatusCode != http.StatusPreconditionFailed {
+		t.Errorf("PUT with a fresh address: status %d, want 412", response.StatusCode)
+	}
+
+	reader, err := store.Open(ctx, key)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	stored, err := io.ReadAll(reader)
+	_ = reader.Close()
+	if err != nil || !bytes.Equal(stored, content) {
+		t.Fatalf("the object holds %q, %v; want the first upload", stored, err)
+	}
+}
+
 func TestTheServerStoresReadsListsAndRemovesObjects(t *testing.T) {
 	store := testenv.ObjectStore(t, origin)
 	ctx := testContext(t)
@@ -185,7 +225,7 @@ func TestOnlyPagesOfTheApplicationMayUpload(t *testing.T) {
 		}
 		request.Header.Set("Origin", from)
 		request.Header.Set("Access-Control-Request-Method", http.MethodPut)
-		request.Header.Set("Access-Control-Request-Headers", "content-type")
+		request.Header.Set("Access-Control-Request-Headers", "content-type,if-none-match")
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)

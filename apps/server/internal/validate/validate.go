@@ -135,6 +135,50 @@ func Displayable(value string) bool {
 	return shown || value == ""
 }
 
+// Shown returns what of value may stand where a name is shown (Displayable): without control characters,
+// without the characters nobody sees, without tags that spell out no flag and without the space around it.
+// If nothing is left to see, nothing is left. It is for names that come from elsewhere and are better shown
+// in part than refused, such as the name of a file on the disk of whoever uploads it.
+func Shown(value string) string {
+	value = strings.ToValidUTF8(value, "")
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, value)
+	value = strings.TrimSpace(WithoutUnseen(value))
+	if !Displayable(value) {
+		return ""
+	}
+	return value
+}
+
+// WithoutUnseen returns value without the characters nobody sees that Displayable refuses, and without
+// tags that spell out no flag. Control characters stay for the check that follows, and so does text that
+// is not valid. It is for text that may carry such characters without meaning them, such as what was
+// copied out of a message to search for it.
+func WithoutUnseen(value string) string {
+	if !utf8.ValidString(value) {
+		return value
+	}
+	value = strings.Map(func(r rune) rune {
+		if unseen(r) {
+			return -1
+		}
+		return r
+	}, value)
+	if !flagTags(value) {
+		value = strings.Map(func(r rune) rune {
+			if tag(r) {
+				return -1
+			}
+			return r
+		}, value)
+	}
+	return value
+}
+
 // Line checks a single line of text meant for display, such as a name, and returns it without surrounding
 // space (Displayable). Lengths count characters, not bytes.
 func (f *Fields) Line(field, value string, minLen, maxLen int) string {

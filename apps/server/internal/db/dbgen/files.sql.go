@@ -347,19 +347,27 @@ set status     = 'scanning',
 where space_id = $2
   and id = $3
   and status = 'uploading'
+  and created_at > $4
   and deleted_at is null
 returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at
 `
 
 type MarkFileUploadedParams struct {
-	MediaType string
-	SpaceID   uuid.UUID
-	ID        uuid.UUID
+	MediaType      string
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	UploadingSince time.Time
 }
 
-// Der Upload ist bestätigt: Die Datei wartet auf ihre Prüfung.
+// Der Upload ist bestätigt: Die Datei wartet auf ihre Prüfung. Eine Anmeldung, die nicht mehr zum Kontingent
+// zählt (SumFileSizes), ist verfallen und lässt sich nicht mehr bestätigen.
 func (q *Queries) MarkFileUploaded(ctx context.Context, arg MarkFileUploadedParams) (File, error) {
-	row := q.db.QueryRow(ctx, markFileUploaded, arg.MediaType, arg.SpaceID, arg.ID)
+	row := q.db.QueryRow(ctx, markFileUploaded,
+		arg.MediaType,
+		arg.SpaceID,
+		arg.ID,
+		arg.UploadingSince,
+	)
 	var i File
 	err := row.Scan(
 		&i.SpaceID,
@@ -499,7 +507,6 @@ set width            = $1,
 where space_id = $6
   and id = $7
   and thumbnail_key is null
-  and deleted_at is null
 returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at
 `
 
@@ -513,7 +520,9 @@ type SetFileImageParams struct {
 	ID              uuid.UUID
 }
 
-// Was der Vorschaubild-Job am Bild gelesen und daraus gemacht hat; einmal je Datei.
+// Was der Vorschaubild-Job am Bild gelesen und daraus gemacht hat; einmal je Datei. Auch an einer Datei, die
+// während des Jobs gelöscht wurde: Ihr Vorschaubild liegt dann schon im Objektspeicher, und das Aufräumen
+// findet es nur über diese Zeile.
 func (q *Queries) SetFileImage(ctx context.Context, arg SetFileImageParams) (File, error) {
 	row := q.db.QueryRow(ctx, setFileImage,
 		arg.Width,

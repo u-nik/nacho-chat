@@ -760,7 +760,7 @@ type ListUnreadBySpaceRow struct {
 // Ungelesenes je Space des Accounts der Transaktion: höchstens so viele Zeilen, wie ein Account Spaces hat.
 // mentions zählt die ungelesenen Nachrichten, die das Mitglied erwähnen, threads die Threads, denen es folgt
 // und in denen es Ungelesenes gibt, muted die Konversationen, die es stumm geschaltet hat: Deren Ungelesenes
-// steckt nicht in unread.
+// steckt weder in unread noch in threads.
 func (q *Queries) ListUnreadBySpace(ctx context.Context) ([]ListUnreadBySpaceRow, error) {
 	rows, err := q.db.Query(ctx, listUnreadBySpace)
 	if err != nil {

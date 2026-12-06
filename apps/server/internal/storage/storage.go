@@ -97,13 +97,19 @@ type Upload struct {
 }
 
 // UploadURL signs the upload of exactly one object of exactly this size. The size is part of the
-// signature: a request with another body is refused by the object store.
+// signature: a request with another body is refused by the object store. So is the condition that nothing
+// lies under the key yet (If-None-Match: *): the address takes one PUT, and once that has arrived, the
+// object can no longer be replaced by other bytes of the same size (docs/spezifikation.md 5.10).
 func (s *Store) UploadURL(key string, size int64) Upload {
 	at := s.now().UTC()
-	signed := map[string]string{"content-length": strconv.FormatInt(size, 10), "content-type": UploadContentType}
+	signed := map[string]string{
+		"content-length": strconv.FormatInt(size, 10),
+		"content-type":   UploadContentType,
+		"if-none-match":  "*",
+	}
 	return Upload{
 		URL:       presign(s.credentials(), http.MethodPut, s.cfg.PublicURL, s.objectPath(key), nil, signed, at, UploadValidity),
-		Headers:   map[string]string{"Content-Type": UploadContentType},
+		Headers:   map[string]string{"Content-Type": UploadContentType, "If-None-Match": "*"},
 		ExpiresAt: at.Add(UploadValidity),
 	}
 }
@@ -292,7 +298,7 @@ func (s *Store) Prepare(ctx context.Context, origins []string) error {
 	rules, err := xml.Marshal(corsConfiguration{Rules: []corsRule{{
 		AllowedOrigin: origins,
 		AllowedMethod: []string{http.MethodPut},
-		AllowedHeader: []string{"content-type"},
+		AllowedHeader: []string{"content-type", "if-none-match"},
 		MaxAgeSeconds: 3600,
 	}}})
 	if err != nil {

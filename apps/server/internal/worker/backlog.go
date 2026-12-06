@@ -12,6 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 )
 
 const (
@@ -20,6 +21,8 @@ const (
 	// BacklogLimit is where the count of a queue stops: from there on the number says "at least". It keeps
 	// the count cheap however far a queue has fallen behind.
 	BacklogLimit = 10_000
+	// backlogWarnings is how often at most a pod says that it could not count: every scrape would.
+	backlogWarnings = time.Minute
 )
 
 // Backlog says how many jobs are ready and wait for a worker, by queue: what the worker role scales on
@@ -34,6 +37,7 @@ type Backlog struct {
 	queues  []string
 	query   string
 	waiting *prometheus.Desc
+	warned  ops.Seldom
 }
 
 func NewBacklog(pool *pgxpool.Pool) *Backlog {
@@ -61,7 +65,9 @@ func (b *Backlog) Collect(ch chan<- prometheus.Metric) {
 	defer cancel()
 	counts, err := b.count(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "waiting jobs not counted", "error", err)
+		if b.warned.Due(time.Now(), backlogWarnings) {
+			slog.WarnContext(ctx, "waiting jobs not counted", "error", err)
+		}
 		return
 	}
 	for _, queue := range b.queues {

@@ -2,16 +2,20 @@ package imaging
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"runtime"
 	"testing"
 )
 
-const pixelBound = 4_000_000
+// decodedBound is the bound for the bytes a preview may decode into in the tests that are not about it.
+const decodedBound = 16_000_000
 
 func filled(width, height int, fill color.NRGBA) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, width, height))
@@ -55,8 +59,90 @@ func withOrientation(data []byte, turn byte) []byte {
 	return append(append(append([]byte{}, data[:2]...), segment...), data[2:]...)
 }
 
+// claimingPNG is a PNG of a single pixel whose header claims the given size, with a valid checksum: a
+// reader of the header believes it, a decoder runs out of pixels.
+func claimingPNG(t *testing.T, width, height uint32) []byte {
+	t.Helper()
+	data := encodePNG(t, filled(1, 1, color.NRGBA{A: 255}))
+	// Signature (8), length of the header chunk (4), its type (4), then width and height; the checksum
+	// covers type and content and follows the 13 bytes of content.
+	binary.BigEndian.PutUint32(data[16:], width)
+	binary.BigEndian.PutUint32(data[20:], height)
+	binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
+	config, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width != int(width) || config.Height != int(height) {
+		t.Fatalf("the forged header reads as %dx%d, %v", config.Width, config.Height, err)
+	}
+	return data
+}
+
+// asProgressive marks a JPEG as stored in several passes, without changing anything else.
+func asProgressive(t *testing.T, data []byte) []byte {
+	t.Helper()
+	marked := bytes.Clone(data)
+	at := bytes.Index(marked, []byte{0xff, markerSOF0})
+	if at < 0 {
+		t.Fatal("the JPEG has no baseline frame")
+	}
+	marked[at+1] = markerSOF2
+	if !progressive(marked) || progressive(data) {
+		t.Fatal("the mark is not read")
+	}
+	return marked
+}
+
+// What decoding an image takes depends on its depth, not only on its pixels: 16 bits per channel take
+// twice the bytes, and a JPEG in several passes keeps its coefficients besides the image.
+func TestThePreviewBoundCountsTheBytesAnImageDecodesInto(t *testing.T) {
+	bound := 300 * 300 * 4
+	if _, err := MakePreview(TypePNG, encodePNG(t, filled(300, 300, color.NRGBA{A: 255})), 720, 540, bound); err != nil {
+		t.Errorf("8 bits per channel at the bound: %v", err)
+	}
+	deep := func(width, height int) []byte {
+		img := image.NewNRGBA64(image.Rect(0, 0, width, height))
+		for i := 6; i < len(img.Pix); i += 8 {
+			img.Pix[i], img.Pix[i+1] = 0xff, 0xff
+		}
+		return encodePNG(t, img)
+	}
+	if _, err := MakePreview(TypePNG, deep(300, 300), 720, 540, bound); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("16 bits per channel, as many pixels: %v, want ErrTooLarge", err)
+	}
+	if _, err := MakePreview(TypePNG, deep(300, 150), 720, 540, bound); err != nil {
+		t.Errorf("16 bits per channel, half the pixels: %v", err)
+	}
+
+	baseline := encodeJPEG(t, filled(300, 300, color.NRGBA{R: 200, A: 255}))
+	if _, err := MakePreview(TypeJPEG, baseline, 720, 540, bound); err != nil {
+		t.Errorf("a baseline JPEG below the bound: %v", err)
+	}
+	if _, err := MakePreview(TypeJPEG, asProgressive(t, baseline), 720, 540, bound); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("the same JPEG in several passes: %v, want ErrTooLarge", err)
+	}
+}
+
+// Scaling a large image down keeps no buffer the size of the image: the scaler that looks good gets an
+// image of twice the target size at most. Nor does it allocate for every pixel on the way.
+func TestScalingALargeImageDownKeepsItsBuffersSmall(t *testing.T) {
+	source := image.NewGray(image.Rect(0, 0, 4000, 4000))
+	target := image.NewNRGBA(image.Rect(0, 0, 540, 540))
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	scaleInto(target, source, source.Bounds())
+	runtime.ReadMemStats(&after)
+	// In one step, the scaler alone took 540 x 4000 x 32 bytes, about 69 MB. In two, it takes 540 x 1080
+	// x 32 bytes, about 19 MB, besides the 5 MB of the image halfway.
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 30_000_000 {
+		t.Errorf("scaling took %d MB", allocated/1_000_000)
+	}
+	if allocations := after.Mallocs - before.Mallocs; allocations > 100 {
+		t.Errorf("scaling allocated %d times", allocations)
+	}
+}
+
 func TestALargeImageIsScaledDownToFitAndKeepsItsProportions(t *testing.T) {
-	preview, err := MakePreview(TypeJPEG, encodeJPEG(t, filled(1600, 400, color.NRGBA{R: 200, A: 255})), 720, 540, pixelBound)
+	preview, err := MakePreview(TypeJPEG, encodeJPEG(t, filled(1600, 400, color.NRGBA{R: 200, A: 255})), 720, 540, decodedBound)
 	if err != nil {
 		t.Fatalf("MakePreview: %v", err)
 	}
@@ -74,14 +160,14 @@ func TestALargeImageIsScaledDownToFitAndKeepsItsProportions(t *testing.T) {
 		t.Errorf("the preview does not decode to its size: %v", err)
 	}
 
-	tall, err := MakePreview(TypePNG, encodePNG(t, filled(300, 1500, color.NRGBA{G: 200, A: 255})), 720, 540, pixelBound)
+	tall, err := MakePreview(TypePNG, encodePNG(t, filled(300, 1500, color.NRGBA{G: 200, A: 255})), 720, 540, decodedBound)
 	if err != nil || tall.PreviewWidth != 108 || tall.PreviewHeight != 540 {
 		t.Errorf("tall preview = %dx%d, %v; want 108x540", tall.PreviewWidth, tall.PreviewHeight, err)
 	}
 }
 
 func TestASmallImageKeepsItsSizeAndATransparentOneStaysTransparent(t *testing.T) {
-	preview, err := MakePreview(TypePNG, encodePNG(t, filled(40, 30, color.NRGBA{B: 255, A: 100})), 720, 540, pixelBound)
+	preview, err := MakePreview(TypePNG, encodePNG(t, filled(40, 30, color.NRGBA{B: 255, A: 100})), 720, 540, decodedBound)
 	if err != nil {
 		t.Fatalf("MakePreview: %v", err)
 	}
@@ -111,7 +197,7 @@ func TestOfAnAnimationThePreviewShowsTheFirstFrame(t *testing.T) {
 	if err := gif.EncodeAll(&out, &gif.GIF{Image: []*image.Paletted{first, second}, Delay: []int{10, 10}}); err != nil {
 		t.Fatal(err)
 	}
-	preview, err := MakePreview(TypeGIF, out.Bytes(), 720, 540, pixelBound)
+	preview, err := MakePreview(TypeGIF, out.Bytes(), 720, 540, decodedBound)
 	if err != nil {
 		t.Fatalf("MakePreview: %v", err)
 	}
@@ -132,7 +218,7 @@ func TestAPhotoTakenUprightStandsUprightInThePreview(t *testing.T) {
 			stored.SetNRGBA(x, y, color.NRGBA{B: 255, A: 255})
 		}
 	}
-	preview, err := MakePreview(TypeJPEG, withOrientation(encodeJPEG(t, stored), 6), 720, 540, pixelBound)
+	preview, err := MakePreview(TypeJPEG, withOrientation(encodeJPEG(t, stored), 6), 720, 540, decodedBound)
 	if err != nil {
 		t.Fatalf("MakePreview: %v", err)
 	}
@@ -151,7 +237,7 @@ func TestAPhotoTakenUprightStandsUprightInThePreview(t *testing.T) {
 	}
 
 	// A wide photo held upright fits the box as a viewer sees it, not as it is stored.
-	wide, err := MakePreview(TypeJPEG, withOrientation(encodeJPEG(t, filled(1440, 400, color.NRGBA{A: 255})), 6), 720, 540, pixelBound)
+	wide, err := MakePreview(TypeJPEG, withOrientation(encodeJPEG(t, filled(1440, 400, color.NRGBA{A: 255})), 6), 720, 540, decodedBound)
 	if err != nil || wide.PreviewWidth != 150 || wide.PreviewHeight != 540 {
 		t.Errorf("turned preview = %dx%d, %v; want 150x540", wide.PreviewWidth, wide.PreviewHeight, err)
 	}
@@ -181,24 +267,23 @@ func TestEveryOrientationACameraNotesMovesEachCornerToItsPlace(t *testing.T) {
 }
 
 func TestWhatIsNoImageOrClaimsTooManyPixelsIsRefusedBeforeItIsDecoded(t *testing.T) {
-	if _, err := MakePreview(TypePNG, []byte("<svg onload=alert(1)>"), 720, 540, pixelBound); !errors.Is(err, ErrNotAnImage) {
+	if _, err := MakePreview(TypePNG, []byte("<svg onload=alert(1)>"), 720, 540, decodedBound); !errors.Is(err, ErrNotAnImage) {
 		t.Errorf("text as PNG: %v, want ErrNotAnImage", err)
 	}
-	if _, err := MakePreview("image/svg+xml", []byte("<svg/>"), 720, 540, pixelBound); !errors.Is(err, ErrNotAnImage) {
+	if _, err := MakePreview("image/svg+xml", []byte("<svg/>"), 720, 540, decodedBound); !errors.Is(err, ErrNotAnImage) {
 		t.Errorf("an unknown type: %v, want ErrNotAnImage", err)
 	}
 	damaged := encodePNG(t, filled(50, 50, color.NRGBA{A: 255}))
-	if _, err := MakePreview(TypePNG, damaged[:len(damaged)/2], 720, 540, pixelBound); !errors.Is(err, ErrNotAnImage) {
+	if _, err := MakePreview(TypePNG, damaged[:len(damaged)/2], 720, 540, decodedBound); !errors.Is(err, ErrNotAnImage) {
 		t.Errorf("half a PNG: %v, want ErrNotAnImage", err)
 	}
-	if _, err := MakePreview(TypePNG, encodePNG(t, filled(300, 300, color.NRGBA{A: 255})), 720, 540, 300*300-1); !errors.Is(err, ErrTooLarge) {
+	if _, err := MakePreview(TypePNG, encodePNG(t, filled(300, 300, color.NRGBA{A: 255})), 720, 540, 300*300*4-1); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("more pixels than allowed: %v, want ErrTooLarge", err)
 	}
-	// A header that claims a huge image, with no pixels behind it.
-	huge := encodePNG(t, filled(1, 1, color.NRGBA{A: 255}))
-	copy(huge[16:24], []byte{0, 0, 0xff, 0xff, 0, 0, 0xff, 0xff})
-	if _, err := MakePreview(TypePNG, huge, 720, 540, pixelBound); !errors.Is(err, ErrTooLarge) && !errors.Is(err, ErrNotAnImage) {
-		t.Errorf("a header that claims 65535x65535: %v, want a refusal", err)
+	// A header that claims a large image, with no pixels behind it. Decoding it would find the pixels
+	// missing (ErrNotAnImage); only the check of the header knows it is too large.
+	if _, err := MakePreview(TypePNG, claimingPNG(t, 8000, 8000), 720, 540, decodedBound); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a header that claims 8000x8000: %v, want ErrTooLarge", err)
 	}
 	if !Inline(TypeWebP) || Inline("image/svg+xml") || Inline("text/html") {
 		t.Error("only PNG, JPEG, GIF and WebP are shown in place")
@@ -358,5 +443,9 @@ func TestWhatIsNoPictureOrHasTooLongASideIsRefused(t *testing.T) {
 	}
 	if _, _, err := MakeSquare(TypePNG, encodePNG(t, filled(1024, 1024, color.NRGBA{A: 255})), 256, 1024); err != nil {
 		t.Errorf("an image of exactly the bound: %v", err)
+	}
+	// Only the header says the image is too large; decoding it would find the pixels missing.
+	if _, _, err := MakeSquare(TypePNG, claimingPNG(t, 4096, 4096), 256, 1024); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a header that claims 4096x4096: err = %v, want ErrTooLarge", err)
 	}
 }

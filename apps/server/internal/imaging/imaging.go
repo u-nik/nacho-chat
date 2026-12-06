@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
+	"image/color"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
@@ -38,8 +39,8 @@ func Inline(mediaType string) bool {
 var (
 	// ErrNotAnImage means the data is none of the formats above or is damaged.
 	ErrNotAnImage = errors.New("imaging: not a readable image")
-	// ErrTooLarge means the image has more pixels than the bound allows.
-	ErrTooLarge = errors.New("imaging: image has too many pixels")
+	// ErrTooLarge means the image is larger than the bound allows.
+	ErrTooLarge = errors.New("imaging: image is too large")
 )
 
 // Preview is a smaller copy of an image, and what was read about the image itself.
@@ -86,6 +87,65 @@ func decodeConfig(mediaType string, data []byte) (image.Config, error) {
 	return image.Config{}, ErrNotAnImage
 }
 
+// decodedBytesPerPixel is how many bytes the decoder of the format takes for one pixel of an image with
+// this header, at most: the decoded image in the form its colour model names, plus what the decoder keeps
+// besides. Measured with the decoders of the standard library and golang.org/x/image.
+func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) int {
+	// Of an unknown model, assume the largest: four channels of 16 bits.
+	perPixel, channels := 8, 4
+	if _, ok := model.(color.Palette); ok {
+		perPixel, channels = 1, 1
+	} else {
+		switch model {
+		case color.GrayModel:
+			perPixel, channels = 1, 1
+		case color.Gray16Model:
+			perPixel, channels = 2, 1
+		case color.YCbCrModel:
+			// With full chroma; a subsampled image takes less.
+			perPixel, channels = 3, 3
+		case color.NYCbCrAModel:
+			perPixel, channels = 4, 4
+		case color.RGBAModel, color.NRGBAModel:
+			perPixel, channels = 4, 4
+		case color.CMYKModel:
+			// Decoded as YCbCr and black first, then converted.
+			perPixel, channels = 8, 4
+		case color.RGBA64Model, color.NRGBA64Model:
+			perPixel, channels = 8, 4
+		}
+	}
+	switch {
+	case mediaType == TypeJPEG && progressive(data):
+		// A JPEG in several passes keeps every coefficient until the last one: four bytes for each sample.
+		perPixel += 4 * channels
+	case mediaType == TypePNG && interlaced(data):
+		// An interlaced PNG is decoded pass by pass; the largest pass holds half of the pixels once more.
+		perPixel += (perPixel + 1) / 2
+	}
+	return perPixel
+}
+
+// interlaced reports whether a PNG says it is stored in passes (Adam7). The header chunk comes first and
+// has a fixed layout; its last byte says so.
+func interlaced(data []byte) bool {
+	return len(data) > 28 && data[28] != 0
+}
+
+// scaleInto scales the part sr of src down into all of dst. The scaler that looks good keeps a buffer of
+// 32 bytes for each pixel of the width of dst times the height of sr; a large image is first scaled to
+// twice the size of dst by one that keeps none. The image halfway is premultiplied: Only into that kind
+// does the first scaler write without allocating for every pixel, whatever kind of image it reads.
+func scaleInto(dst *image.NRGBA, src image.Image, sr image.Rectangle) {
+	width, height := dst.Bounds().Dx(), dst.Bounds().Dy()
+	if sr.Dx() > 2*width || sr.Dy() > 2*height {
+		halfway := image.NewRGBA(image.Rect(0, 0, min(sr.Dx(), 2*width), min(sr.Dy(), 2*height)))
+		draw.ApproxBiLinear.Scale(halfway, halfway.Bounds(), src, sr, draw.Src, nil)
+		src, sr = halfway, halfway.Bounds()
+	}
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, sr, draw.Src, nil)
+}
+
 // opaque reports whether every pixel of the image covers what lies behind it.
 func opaque(img image.Image) bool {
 	if known, ok := img.(interface{ Opaque() bool }); ok {
@@ -103,9 +163,9 @@ func opaque(img image.Image) bool {
 }
 
 // MakePreview reads an image of the given type and scales it down to fit into maxWidth by maxHeight; an
-// image that already fits keeps its size. maxPixels bounds what is decoded at all: the check reads only
-// the header, so an image that claims more costs nothing.
-func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxPixels int) (Preview, error) {
+// image that already fits keeps its size. maxDecoded bounds the bytes decoding takes, by pixels and their
+// depth (decodedBytesPerPixel): the check reads only the header, so an image that claims more costs nothing.
+func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded int) (Preview, error) {
 	config, err := decodeConfig(mediaType, data)
 	if err != nil {
 		return Preview{}, ErrNotAnImage
@@ -113,7 +173,7 @@ func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxPixels i
 	if config.Width <= 0 || config.Height <= 0 {
 		return Preview{}, ErrNotAnImage
 	}
-	if config.Width > maxPixels/config.Height {
+	if config.Width > maxDecoded/decodedBytesPerPixel(mediaType, data, config.ColorModel)/config.Height {
 		return Preview{}, ErrTooLarge
 	}
 	source, err := decode(mediaType, data)
@@ -141,7 +201,7 @@ func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxPixels i
 		}
 	}
 	scaled := image.NewNRGBA(image.Rect(0, 0, scaledWidth, scaledHeight))
-	draw.CatmullRom.Scale(scaled, scaled.Bounds(), source, bounds, draw.Src, nil)
+	scaleInto(scaled, source, bounds)
 	upright := turned(scaled, turn)
 
 	preview := Preview{Width: width, Height: height, PreviewWidth: upright.Bounds().Dx(), PreviewHeight: upright.Bounds().Dy()}
@@ -199,7 +259,7 @@ func MakeSquare(mediaType string, data []byte, side, maxSourceSide int) (content
 	left, top := bounds.Min.X+(bounds.Dx()-edge)/2, bounds.Min.Y+(bounds.Dy()-edge)/2
 	size := min(edge, side)
 	scaled := image.NewNRGBA(image.Rect(0, 0, size, size))
-	draw.CatmullRom.Scale(scaled, scaled.Bounds(), source, image.Rect(left, top, left+edge, top+edge), draw.Src, nil)
+	scaleInto(scaled, source, image.Rect(left, top, left+edge, top+edge))
 	// The middle of an image stays its middle however it is turned.
 	return encode(turned(scaled, turn))
 }
@@ -246,34 +306,64 @@ const (
 	markerSOI  = 0xd8
 	markerAPP1 = 0xe1
 	markerSOS  = 0xda
+	// The frames a JPEG decoder of the standard library reads: baseline, extended, progressive.
+	markerSOF0 = 0xc0
+	markerSOF1 = 0xc1
+	markerSOF2 = 0xc2
 	// tagOrientation is the Exif field that says how a camera was held.
 	tagOrientation = 0x0112
 )
 
-// orientation reads from a JPEG how the camera was held: 1 (upright) to 8, and 1 if nothing says so.
-func orientation(data []byte) int {
+// jpegSegments hands the segments of a JPEG before its image data to visit, marker and content, until
+// visit returns true or the image data begins. It stops where the file does not read as expected.
+func jpegSegments(data []byte, visit func(marker byte, segment []byte) bool) {
 	if len(data) < 4 || data[0] != 0xff || data[1] != markerSOI {
-		return 1
+		return
 	}
 	for at := 2; at+4 <= len(data); {
 		if data[at] != 0xff {
-			return 1
+			return
 		}
 		marker := data[at+1]
 		if marker == markerSOS {
-			return 1
+			return
 		}
 		length := int(binary.BigEndian.Uint16(data[at+2:]))
 		if length < 2 || at+2+length > len(data) {
-			return 1
+			return
 		}
-		segment := data[at+4 : at+2+length]
-		if marker == markerAPP1 && bytes.HasPrefix(segment, []byte("Exif\x00\x00")) {
-			return exifOrientation(segment[6:])
+		if visit(marker, data[at+4:at+2+length]) {
+			return
 		}
 		at += 2 + length
 	}
-	return 1
+}
+
+// orientation reads from a JPEG how the camera was held: 1 (upright) to 8, and 1 if nothing says so.
+func orientation(data []byte) int {
+	turn := 1
+	jpegSegments(data, func(marker byte, segment []byte) bool {
+		if marker == markerAPP1 && bytes.HasPrefix(segment, []byte("Exif\x00\x00")) {
+			turn = exifOrientation(segment[6:])
+			return true
+		}
+		return false
+	})
+	return turn
+}
+
+// progressive reports whether a JPEG is stored in several passes. One whose frame cannot be found counts
+// as progressive: that is the more expensive kind to decode.
+func progressive(data []byte) bool {
+	frame := byte(0)
+	jpegSegments(data, func(marker byte, _ []byte) bool {
+		if marker == markerSOF0 || marker == markerSOF1 || marker == markerSOF2 {
+			frame = marker
+			return true
+		}
+		return false
+	})
+	return frame != markerSOF0 && frame != markerSOF1
 }
 
 // exifOrientation reads the orientation from the first directory of an Exif block (a TIFF header and its

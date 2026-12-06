@@ -15,10 +15,11 @@ import (
 const indexMessages = `-- name: IndexMessages :exec
 insert into message_search (space_id, message_id, search)
 select m.space_id, m.id,
-       to_tsvector(nacho_search_config($1),
+       to_tsvector(nacho_search_config(s.search_language),
                    regexp_replace(m.body, '<[@#][0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
                    regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g'))
 from messages m
+join spaces s on s.id = m.space_id
 cross join lateral (
     select coalesce(string_agg(f.name, ' ' order by f.position), '') as names
     from files f
@@ -26,24 +27,32 @@ cross join lateral (
       and f.message_id = m.id
       and f.deleted_at is null
 ) n
-where m.space_id = $2
-  and m.id = any ($3::uuid[])
+where m.space_id = $1
+  and m.id = any ($2::uuid[])
   and m.deleted_at is null
+order by m.id
+for no key update of m
 on conflict (space_id, message_id) do update set search = excluded.search
 `
 
 type IndexMessagesParams struct {
-	SearchLanguage string
-	SpaceID        uuid.UUID
-	Ids            []uuid.UUID
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
 }
 
 // Schreibt den Suchindex der genannten Nachrichten neu: den Text ohne die Kennungen von Mentions und
 // Channels (internal/chat/mentions.go), dazu die Namen der Dateien, einmal wie geschrieben und einmal an
 // ihren Trennzeichen zerlegt. Ohne das zweite fände „bericht“ die Datei „bericht_final.pdf“ nicht: Die
 // Volltextsuche liest einen Dateinamen als ein Wort.
+// Die Sprache gilt, wie der Space sie beim Schreiben hat, nicht wie zu Beginn der Transaktion: Ein
+// Sprachwechsel, der dazwischen festgeschrieben wird, gilt schon (Spezifikation 3.12).
+// Die Nachrichten werden gesperrt, bevor ihre Zeile im Index geschrieben wird, in der Reihenfolge ihrer ID:
+// dieselbe Reihenfolge wie beim Bearbeiten und Löschen (erst die Nachricht, dann der Index). Wer gerade
+// bearbeitet oder löscht, wird abgewartet, danach liest PostgreSQL den neuesten Stand; eine inzwischen
+// gelöschte Nachricht fällt heraus. Ein Job, der danach markiert, was im Index steht
+// (MarkMessagesIndexed), hält die Zeilen damit schon so fest, wie er sie ändert.
 func (q *Queries) IndexMessages(ctx context.Context, arg IndexMessagesParams) error {
-	_, err := q.db.Exec(ctx, indexMessages, arg.SearchLanguage, arg.SpaceID, arg.Ids)
+	_, err := q.db.Exec(ctx, indexMessages, arg.SpaceID, arg.Ids)
 	return err
 }
 

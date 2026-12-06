@@ -2,11 +2,14 @@ package pictures
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -75,6 +78,36 @@ func TestNewRefusesWhatIsNoPictureAndNamesEveryPictureAnew(t *testing.T) {
 	}
 	if first.ContentType != "image/png" || len(first.Data) == 0 {
 		t.Errorf("picture = %s, %d bytes", first.ContentType, len(first.Data))
+	}
+}
+
+// A picture whose header claims more than the bound allows is refused before it is decoded: decoding it
+// would take the memory of the claimed size before finding the pixels missing.
+func TestNewRefusesAPictureThatClaimsTooLongASideWithoutDecodingIt(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	forged := encoded.Bytes()
+	// Width and height in the header chunk, then its checksum over type and content.
+	binary.BigEndian.PutUint32(forged[16:], 4096)
+	binary.BigEndian.PutUint32(forged[20:], 4096)
+	binary.BigEndian.PutUint32(forged[29:], crc32.ChecksumIEEE(forged[12:29]))
+	if config, err := png.DecodeConfig(bytes.NewReader(forged)); err != nil || config.Width != 4096 {
+		t.Fatalf("the forged header reads as %d wide, %v", config.Width, err)
+	}
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := New(forged)
+	runtime.ReadMemStats(&after)
+	if got := refusal(t, err); got != "image: invalid" {
+		t.Errorf("refusal = %q, want image: invalid", got)
+	}
+	// Decoded, the claimed image takes 4096 x 4096 x 4 bytes, 64 MiB.
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+		t.Errorf("refusing took %d KiB: the picture was decoded", allocated>>10)
 	}
 }
 
