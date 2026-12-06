@@ -244,8 +244,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	}
 	if len(readers) > 0 && cfg.ReadRate > 0 {
 		tickers = append(tickers, ticker{rate: cfg.ReadRate, each: func(n int) {
-			p := readers[n%len(readers)]
-			call := readCalls[n%len(readCalls)]
+			reader, which := readTurn(n, len(readers), len(readCalls))
+			p := readers[reader]
+			call := readCalls[which]
 			inflight.Go(func() {
 				elapsed, err := client.call(ctx, p, http.MethodGet, call.path(space.Id, channel), nil, nil)
 				if err != nil {
@@ -447,4 +448,11 @@ func (e *errorOnce) get() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.err
+}
+
+// readTurn names the reader and the call of the n-th read. Every reader goes through all calls in turn: if
+// the call followed n alone, a number of readers that shares a divisor with the number of calls would keep
+// each reader on one call, and the readers that only search would run into the limit of the search.
+func readTurn(n, readers, calls int) (reader, call int) {
+	return n % readers, (n / readers) % calls
 }
