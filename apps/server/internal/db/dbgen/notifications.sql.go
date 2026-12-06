@@ -20,6 +20,12 @@ where cm.space_id = $1
   and cm.conversation_id = $3
   and cm.member_id = any ($8::uuid[])
   and cm.notification_level is distinct from 'muted'
+  and exists (select 1
+              from memberships m
+              where m.space_id = $1
+                and m.id = cm.member_id
+                and m.status = 'active'
+              for share)
 order by cm.member_id
 on conflict do nothing
 returning member_id
@@ -40,6 +46,11 @@ type AddNotificationsParams struct {
 // Abfrage und nennt ihn nicht: So löst ein wiederholter Job nichts doppelt aus. Wer die Konversation
 // inzwischen verlassen oder stumm gestellt hat, bekommt keine. In fester Reihenfolge, damit zwei Läufe zur
 // selben Nachricht nicht aufeinander warten.
+// Wer den Space verlässt, bleibt Teilnehmer seiner Direktnachrichten; dass er geht, zeigt nur die
+// Mitgliedschaft. Die Abfrage hält sie mit for share fest: Wer das Mitglied gerade entfernt, sperrt sie mit
+// for no key update und löscht seine Benachrichtigungen (ForgetMember). Kommt er zuerst, wartet die Abfrage
+// und sieht danach, dass das Mitglied nicht mehr aktiv ist; kommt sie zuerst, wartet er und löscht auch,
+// was sie angelegt hat.
 func (q *Queries) AddNotifications(ctx context.Context, arg AddNotificationsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, addNotifications,
 		arg.SpaceID,

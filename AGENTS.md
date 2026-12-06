@@ -115,7 +115,10 @@ Vor jedem PR und nach dem Beheben von Review-Findings läuft der Skill `nacho-re
   Wer Zeilen anlegt, die auf Konversation und Nachricht verweisen, ohne sie zu ändern (Benachrichtigungen), hält
   beide in dieser Reihenfolge mit `for key share` fest: Das zeigt, ob es sie noch gibt, und hält nur auf, wer
   sie mit `for update` sperrt. Das Senden sperrt die Konversation so und wartet deshalb, bis eine solche kurze
-  Transaktion endet, wie sie umgekehrt auf das Senden wartet; gegenseitig warten beide nie. Eindeutige Jobs
+  Transaktion endet, wie sie umgekehrt auf das Senden wartet; gegenseitig warten beide nie. Danach hält sie die
+  Mitgliedschaften der Benachrichtigten mit `for share` fest und wartet so auf ein Entfernen, das gerade läuft.
+  Das geht, weil kein Weg mehr als ein Mitglied sperrt und keiner erst nach einem Mitglied eine Konversation
+  oder Nachricht mit `for update` sperrt. Eindeutige Jobs
   (`UniqueOpts`) trägt eine Transaktion nach ihrem Schlüssel sortiert und in einer Anweisung ein
   (`InsertManyTx`): Das Eintragen sperrt den Job, der schon dafür steht.
 - Die Fachpakete (`internal/spaces`, `internal/accounts`, `internal/chat`) prüfen Rechte und Eingaben und geben die

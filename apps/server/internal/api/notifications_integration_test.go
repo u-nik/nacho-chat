@@ -1244,6 +1244,62 @@ func TestNothingIsToldOfASpaceSomebodyIsNoLongerIn(t *testing.T) {
 	a.notify(t, acme, named.Id, 500)
 }
 
+// Whoever is removed from a space stays in their direct conversations. A job that tells of a message in
+// one of them while the removal is under way waits for it and then tells nobody who is gone; the removal
+// does not leave a notification behind that came in after it cleared them.
+func TestARemovalUnderWayKeepsTheJobFromTellingWhoIsGone(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+	said := a.say(t, ada, acme, direct.Id, "a last word")
+
+	// The removal in the order the API makes it, not committed yet: lock the member, mark them removed,
+	// clear their notifications (ForgetMember).
+	remover := a.database.Owner(t)
+	tx, err := remover.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, statement := range []string{
+		"select id from memberships where space_id = $1 and id = $2 for no key update",
+		"update memberships set status = 'removed' where space_id = $1 and id = $2",
+		"delete from notifications where space_id = $1 and member_id = $2",
+	} {
+		if _, err := tx.Exec(t.Context(), statement, acme.Id, bobMember.Id); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- chat.NewNotifyWorker(a.chat(t), a.presence, true).Work(context.Background(),
+			&river.Job[chat.NotifyArgs]{Args: chat.NotifyArgs{SpaceID: acme.Id, MessageID: said.Id}})
+	}()
+	// The job read bob as a member before the removal. Either it waits for the removal now, or it is
+	// through already and the count below tells.
+	var pid int32
+	if err := remover.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the job waiting for the removal or being done", func() bool {
+		return len(done) > 0 ||
+			a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+	})
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("notify: %v", err)
+	}
+	if n := a.count(t, "select count(*) from notifications where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
+		t.Errorf("%d notifications of somebody who was removed while the job ran", n)
+	}
+}
+
 // meanwhile is a mail server during whose work something else happens.
 type meanwhile struct {
 	mail.Sender
