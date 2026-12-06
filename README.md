@@ -17,6 +17,7 @@ Reactions und Mentions folgen mit M3.
 | `.infra/` | Helm-Chart für lokal und Produktion |
 | `dev/` | Nur für lokal: kind, Traefik, Values, Skripte |
 | `tests/e2e/` | Browser-Tests gegen den laufenden Stack |
+| `docs/` | Spezifikation; [Betrieb](docs/betrieb.md) einer Umgebung mit einem Beispiel ihrer Values |
 
 ## Lokal starten
 

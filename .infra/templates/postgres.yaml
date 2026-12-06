@@ -6,6 +6,15 @@ PostgreSQL für alles Dauerhafte (CloudNativePG). Drei Logins, getrennt nach Auf
   keycloak       Eigentümer der Datenbank keycloak
 Laufende Sicherung und geprobte Wiederherstellung: templates/backup.yaml (docs/spezifikation.md 7.4).
 */}}
+{{- $recovery := .Values.postgres.recovery }}
+{{- if $recovery.enabled }}
+{{- if not .Values.backup.enabled }}
+{{- fail "postgres.recovery braucht backup.enabled: Die Sicherung, aus der der Cluster entsteht, beschreibt templates/backup.yaml" }}
+{{- end }}
+{{- if eq $recovery.serverName .Values.backup.serverName }}
+{{- fail "postgres.recovery.serverName und backup.serverName müssen sich unterscheiden: In einen Ordner der Sicherung schreibt nur ein Cluster" }}
+{{- end }}
+{{- end }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -30,13 +39,39 @@ spec:
       isWALArchiver: true
       parameters:
         barmanObjectName: nacho-backup
+        serverName: {{ .Values.backup.serverName | quote }}
   {{- end }}
   bootstrap:
+    {{- if $recovery.enabled }}
+    # Aus der Sicherung eines verlorenen Clusters (docs/betrieb.md): Datenbanken, Rollen und Daten wie zum
+    # Zeitpunkt. Das Passwort von nacho_migrate setzt CloudNativePG danach aus dem Secret, die der übrigen
+    # Logins setzt er ohnehin (managed).
+    recovery:
+      source: origin
+      database: nacho
+      owner: nacho_migrate
+      secret:
+        name: {{ .Values.secrets.dbMigrate }}
+      {{- with $recovery.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
     initdb:
       database: nacho
       owner: nacho_migrate
       secret:
         name: {{ .Values.secrets.dbMigrate }}
+    {{- end }}
+  {{- if $recovery.enabled }}
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: nacho-backup
+          serverName: {{ $recovery.serverName | quote }}
+  {{- end }}
   managed:
     roles:
       - name: nacho_app
