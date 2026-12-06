@@ -19,6 +19,26 @@ metadata:
 spec:
   podSelector: {}
   policyTypes: [Ingress]
+---
+{{- /* Mit HTTP-01 legt cert-manager für jede Prüfung eines Zertifikats einen Solver im Namespace an (docs/betrieb.md).
+Let's Encrypt fragt ihn über den Ingress-Controller; ohne diese Regel hielte ihn die Grundsperre fern, und kein
+Zertifikat würde ausgestellt oder erneuert. */}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-acme-http01-solver
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {{ toYaml $ingressController | nindent 10 | trim }}
+      ports:
+        - port: 8089
 {{- /* Die drei Rollen: HTTP vom Ingress-Controller (nicht worker), der interne Port für Metriken und, bei api, für Keycloak. */}}
 {{- range $role := list "api" "realtime" "worker" }}
 ---
