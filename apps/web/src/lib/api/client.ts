@@ -13,19 +13,23 @@ async function request(input: Request): Promise<Response> {
   if (!SAFE_METHODS.has(input.method)) {
     headers.set(CSRF_HEADER, "1");
   }
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  // Die Frist gilt bis zur Antwort des Servers. Einen Körper, der nach und nach kommt (ein Export), liest der Client, solange er kommt.
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetch(new Request(input, { headers, signal: AbortSignal.any([input.signal, timeout]) }));
+    response = await fetch(new Request(input, { headers, signal: AbortSignal.any([input.signal, timeout.signal]) }));
   } catch (error) {
     if (input.signal.aborted) {
       // Der Aufrufer hat abgebrochen (React Query bei verlassener Ansicht); das ist kein Fehler der API.
       throw error;
     }
-    if (timeout.aborted) {
+    if (timeout.signal.aborted) {
       throw clientError("timeout", "Zeitüberschreitung");
     }
     throw clientError("network", error instanceof Error ? error.message : "Netzwerkfehler");
+  } finally {
+    clearTimeout(timer);
   }
   if (!response.ok) {
     throw await toApiError(response);

@@ -14,6 +14,10 @@ export function canDeleteSpace(role: Role): boolean {
   return role === "owner";
 }
 
+export function canExportSpace(role: Role): boolean {
+  return role === "owner";
+}
+
 export function canInvite(role: Role, settings: { membersMayInvite: boolean }): boolean {
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
 }

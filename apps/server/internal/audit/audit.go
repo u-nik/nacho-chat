@@ -20,6 +20,7 @@ const (
 	SpaceUpdated      = "space.updated"
 	SpaceDeleted      = "space.deleted"
 	SpaceRestored     = "space.restored"
+	SpaceExported     = "space.exported"
 	MemberJoined      = "member.joined"
 	MemberRoleChanged = "member.role_changed"
 	MemberDeactivated = "member.deactivated"

@@ -27,6 +27,8 @@ const (
 	Pictures Class = "pictures"
 	// Notifications: level, push subscription and the text of a notification.
 	Notifications Class = "notifications"
+	// Exports: the information about an account and the export of a space. Each reads everything there is.
+	Exports Class = "exports"
 )
 
 // Rules says what each class allows.
@@ -43,6 +45,7 @@ func Defaults() Rules {
 		MemberPages:   {Burst: 300, Every: 100 * time.Millisecond},
 		Pictures:      {Burst: 10, Every: 30 * time.Second},
 		Notifications: {Burst: 60, Every: 500 * time.Millisecond},
+		Exports:       {Burst: 5, Every: 5 * time.Minute},
 	}
 }
 

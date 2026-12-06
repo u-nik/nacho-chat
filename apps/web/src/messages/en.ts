@@ -58,6 +58,7 @@ export const en: Messages = {
     home: "Go to start",
     optional: "optional",
     back: "Back",
+    exporting: "Putting it together …",
   },
   notifications: {
     region: "Notifications",
@@ -236,6 +237,7 @@ export const en: Messages = {
         `Nobody can use the space any more, and it will be removed for good on ${date}. Until then every owner can restore it.`,
       restore: "Restore",
       restoring: "Restoring …",
+      export: "Export first",
       restored: (name) => `${name} has been restored`,
       limitReached: (perAccount) =>
         `There is no room to restore it: an account can be in at most ${perAccount} spaces. Leave another space, then try again.`,
@@ -852,6 +854,11 @@ export const en: Messages = {
       languages: { de: "German", en: "English" },
     },
     saved: "Settings saved",
+    export: {
+      title: "Export",
+      text: "A JSON file with settings, members and the audit log, with the public channels and the conversations you belong to, including their messages. Files appear as references. Every export is recorded in the audit log.",
+      button: "Export space",
+    },
     danger: {
       title: "Danger zone",
       deleteTitle: "Delete space",
@@ -1005,6 +1012,11 @@ export const en: Messages = {
       email: "Email address",
       link: "Open account pages",
       newTab: "(opens in a new tab)",
+    },
+    export: {
+      title: "Your data",
+      text: "A JSON file with your profile, your sign-ins and everything you wrote in your spaces. Your password and sign-ins with Google or Microsoft are shown in the account settings.",
+      button: "Download data",
     },
     deletion: {
       title: "Delete account",

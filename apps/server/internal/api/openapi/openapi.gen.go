@@ -18,6 +18,36 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AccountExportFormat.
+const (
+	NachoAccountExport AccountExportFormat = "nacho.account-export"
+)
+
+// Valid indicates whether the value is a known member of the AccountExportFormat enum.
+func (e AccountExportFormat) Valid() bool {
+	switch e {
+	case NachoAccountExport:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AccountExportVersion.
+const (
+	AccountExportVersionN1 AccountExportVersion = 1
+)
+
+// Valid indicates whether the value is a known member of the AccountExportVersion enum.
+func (e AccountExportVersion) Valid() bool {
+	switch e {
+	case AccountExportVersionN1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActivitySignalType.
 const (
 	Activity ActivitySignalType = "activity"
@@ -81,6 +111,24 @@ const (
 func (e ConversationsChangedEventType) Valid() bool {
 	switch e {
 	case ConversationsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExportedPictureMediaType.
+const (
+	Imagejpeg ExportedPictureMediaType = "image/jpeg"
+	Imagepng  ExportedPictureMediaType = "image/png"
+)
+
+// Valid indicates whether the value is a known member of the ExportedPictureMediaType enum.
+func (e ExportedPictureMediaType) Valid() bool {
+	switch e {
+	case Imagejpeg:
+		return true
+	case Imagepng:
 		return true
 	default:
 		return false
@@ -501,6 +549,36 @@ func (e SpaceChangedEventType) Valid() bool {
 	}
 }
 
+// Defines values for SpaceExportFormat.
+const (
+	NachoSpaceExport SpaceExportFormat = "nacho.space-export"
+)
+
+// Valid indicates whether the value is a known member of the SpaceExportFormat enum.
+func (e SpaceExportFormat) Valid() bool {
+	switch e {
+	case NachoSpaceExport:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SpaceExportVersion.
+const (
+	SpaceExportVersionN1 SpaceExportVersion = 1
+)
+
+// Valid indicates whether the value is a known member of the SpaceExportVersion enum.
+func (e SpaceExportVersion) Valid() bool {
+	switch e {
+	case SpaceExportVersionN1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ThreadsChangedEventType.
 const (
 	ThreadsChanged ThreadsChangedEventType = "threads.changed"
@@ -581,6 +659,44 @@ type AccountDeletionCheck struct {
 type AccountDeletionRequest struct {
 	// Email Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht.
 	Email string `json:"email"`
+}
+
+// AccountExport Die Auskunft über einen Account (`getAccountExport`). `format` und `version` sagen, wie die Datei
+// zu lesen ist; eine neue Version kommt, sobald sich etwas an der Bedeutung ändert. Neue Felder können
+// ohne neue Version dazukommen.
+type AccountExport struct {
+	Account           ExportedAccount            `json:"account"`
+	ExportedAt        time.Time                  `json:"exportedAt"`
+	Format            AccountExportFormat        `json:"format"`
+	PushSubscriptions []ExportedPushSubscription `json:"pushSubscriptions"`
+	Sessions          []ExportedSession          `json:"sessions"`
+
+	// Spaces Die Spaces, in denen der Account aktives Mitglied ist, nach Namen.
+	Spaces  []AccountExportSpace `json:"spaces"`
+	Version AccountExportVersion `json:"version"`
+}
+
+// AccountExportFormat defines model for AccountExport.Format.
+type AccountExportFormat string
+
+// AccountExportVersion defines model for AccountExport.Version.
+type AccountExportVersion int
+
+// AccountExportSpace Was der Account in einem Space ist und geschrieben hat.
+type AccountExportSpace struct {
+	// Conversations Die Konversationen, denen der Account angehört.
+	Conversations []ExportedConversationMembership `json:"conversations"`
+	Id            openapi_types.UUID               `json:"id"`
+	Membership    ExportedMembership               `json:"membership"`
+
+	// Messages Was der Account geschrieben hat, in jeder Konversation, die es noch gibt, auch in einer, der er
+	// nicht mehr angehört; nach Zeit.
+	Messages []ExportedMessage `json:"messages"`
+	Name     string            `json:"name"`
+
+	// Reactions Die Reactions des Accounts, auch an Nachrichten anderer.
+	Reactions []ExportedOwnReaction `json:"reactions"`
+	Slug      string                `json:"slug"`
 }
 
 // AccountInvitation defines model for AccountInvitation.
@@ -860,6 +976,199 @@ type Error struct {
 
 	// RequestId Unter dieser Kennung steht der Vorgang im Log des Servers.
 	RequestId string `json:"requestId"`
+}
+
+// ExportedAccount defines model for ExportedAccount.
+type ExportedAccount struct {
+	Avatar    *ExportedPicture `json:"avatar"`
+	CreatedAt time.Time        `json:"createdAt"`
+
+	// Email Die Kopie der Adresse, die Keycloak bestätigt hat.
+	Email string             `json:"email"`
+	Id    openapi_types.UUID `json:"id"`
+
+	// Locale Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+	Locale Locale `json:"locale"`
+	Name   string `json:"name"`
+
+	// Notifications Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces.
+	Notifications NotificationChannels `json:"notifications"`
+}
+
+// ExportedAuditEvent Ein Eintrag des Audit-Protokolls; er nennt Mitglieder und Objekte nur über ihre ID.
+type ExportedAuditEvent struct {
+	// Action Etwa `member.role_changed` oder `space.exported`.
+	Action string `json:"action"`
+
+	// ActorId Leer, wenn das System gehandelt hat.
+	ActorId   *openapi_types.UUID `json:"actorId"`
+	CreatedAt time.Time           `json:"createdAt"`
+
+	// Data Was sich geändert hat, ohne personenbezogene Daten.
+	Data       map[string]any      `json:"data"`
+	Id         openapi_types.UUID  `json:"id"`
+	TargetId   *openapi_types.UUID `json:"targetId"`
+	TargetType string              `json:"targetType"`
+}
+
+// ExportedConversation defines model for ExportedConversation.
+type ExportedConversation struct {
+	ArchivedAt  *time.Time          `json:"archivedAt"`
+	CreatedAt   time.Time           `json:"createdAt"`
+	CreatedBy   *openapi_types.UUID `json:"createdBy"`
+	Description string              `json:"description"`
+	Id          openapi_types.UUID  `json:"id"`
+	IsDefault   bool                `json:"isDefault"`
+	IsMain      bool                `json:"isMain"`
+
+	// Kind Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+	Kind      ConversationKind     `json:"kind"`
+	MemberIds []openapi_types.UUID `json:"memberIds"`
+
+	// Name Leer bei Direktnachrichten.
+	Name  *string `json:"name"`
+	Topic string  `json:"topic"`
+}
+
+// ExportedConversationMembership defines model for ExportedConversationMembership.
+type ExportedConversationMembership struct {
+	Id       openapi_types.UUID `json:"id"`
+	JoinedAt time.Time          `json:"joinedAt"`
+
+	// Kind Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+	Kind        ConversationKind `json:"kind"`
+	LastReadSeq int64            `json:"lastReadSeq"`
+
+	// Name Leer bei Direktnachrichten.
+	Name *string `json:"name"`
+
+	// NotificationLevel Leer, solange die Voreinstellung der Konversation gilt.
+	NotificationLevel *NotificationLevel `json:"notificationLevel"`
+}
+
+// ExportedFile Die Angaben zu einer Datei an einer Nachricht; der Inhalt steht nicht in der Datei des Exports.
+type ExportedFile struct {
+	// ContentPath Wo eine freigegebene Datei abzurufen ist (`getFileContent`), relativ zur Anwendung; abrufen
+	// darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist.
+	ContentPath *string            `json:"contentPath"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	Id          openapi_types.UUID `json:"id"`
+	MediaType   string             `json:"mediaType"`
+	Name        string             `json:"name"`
+	Size        int64              `json:"size"`
+
+	// Status `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
+	// freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
+	// abrufbar.
+	Status     FileStatus         `json:"status"`
+	UploaderId openapi_types.UUID `json:"uploaderId"`
+}
+
+// ExportedMember defines model for ExportedMember.
+type ExportedMember struct {
+	DisplayName string `json:"displayName"`
+
+	// Email Leer bei einem gelöschten Account.
+	Email    *string            `json:"email"`
+	Id       openapi_types.UUID `json:"id"`
+	JoinedAt time.Time          `json:"joinedAt"`
+
+	// Name Wie bei `Member`; leer bei einem gelöschten Account.
+	Name   string       `json:"name"`
+	Role   Role         `json:"role"`
+	Status MemberStatus `json:"status"`
+}
+
+// ExportedMembership defines model for ExportedMembership.
+type ExportedMembership struct {
+	Away        bool      `json:"away"`
+	DisplayName string    `json:"displayName"`
+	JoinedAt    time.Time `json:"joinedAt"`
+
+	// MemberId Unter dieser ID stehen Nachrichten und Reactions des Accounts im Space.
+	MemberId openapi_types.UUID `json:"memberId"`
+	Role     Role               `json:"role"`
+}
+
+// ExportedMessage Eine Nachricht oder Antwort, wie sie gerade steht. Mentions stehen als IDs im Text, wie in der API
+// (`Message`). `threadRootId` kann eine gelöschte Nachricht nennen, die in der Datei fehlt.
+type ExportedMessage struct {
+	// AuthorId Mitglieds-ID des Verfassers.
+	AuthorId       openapi_types.UUID `json:"authorId"`
+	Body           string             `json:"body"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+	EditedAt       *time.Time         `json:"editedAt"`
+	Files          []ExportedFile     `json:"files"`
+	Id             openapi_types.UUID `json:"id"`
+
+	// Kind `action` ist eine Nachricht in der Form von `/me`: Der Text steht als Handlung hinter dem Namen.
+	Kind      MessageKind        `json:"kind"`
+	Reactions []ExportedReaction `json:"reactions"`
+
+	// Seq Die Stelle im Verlauf, bei einer Antwort die im Thread.
+	Seq int64 `json:"seq"`
+
+	// ThreadRootId Bei einer Antwort die Nachricht, an der der Thread hängt.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+}
+
+// ExportedOwnReaction defines model for ExportedOwnReaction.
+type ExportedOwnReaction struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+	Emoji          string             `json:"emoji"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+}
+
+// ExportedPicture Ein Bild, wie der Server es gespeichert hat.
+type ExportedPicture struct {
+	// Data Die Bytes des Bildes, Base64-kodiert.
+	Data      []byte                   `json:"data"`
+	MediaType ExportedPictureMediaType `json:"mediaType"`
+}
+
+// ExportedPictureMediaType defines model for ExportedPicture.MediaType.
+type ExportedPictureMediaType string
+
+// ExportedPushSubscription Ein Browser, der Web Push bekommt. Die Adresse beim Push-Dienst ist ein Schlüssel, mit dem jeder dem
+// Browser Nachrichten schicken kann; die Datei nennt deshalb nur den Dienst.
+type ExportedPushSubscription struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Service Origin des Push-Dienstes, etwa `https://fcm.googleapis.com`.
+	Service string `json:"service"`
+}
+
+// ExportedReaction Ein Emoji an einer Nachricht und wer damit reagiert hat, in der Reihenfolge der Reactions.
+type ExportedReaction struct {
+	Emoji     string               `json:"emoji"`
+	MemberIds []openapi_types.UUID `json:"memberIds"`
+}
+
+// ExportedSession Eine Anmeldung in einem Browser, die noch gilt.
+type ExportedSession struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExpiresAt Ab dann gilt die Session nicht mehr, auch wenn der Browser sie weiter nutzt.
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// IdentityProvider Über welchen Anbieter die Anmeldung lief, etwa `google`; leer bei E-Mail und Passwort.
+	IdentityProvider string `json:"identityProvider"`
+}
+
+// ExportedSpace defines model for ExportedSpace.
+type ExportedSpace struct {
+	CreatedAt time.Time  `json:"createdAt"`
+	DeletedAt *time.Time `json:"deletedAt"`
+
+	// Icon Ein Emoji oder leer.
+	Icon      string             `json:"icon"`
+	IconImage *ExportedPicture   `json:"iconImage"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	Settings  SpaceSettings      `json:"settings"`
+	Slug      string             `json:"slug"`
 }
 
 // FieldError defines model for FieldError.
@@ -1535,6 +1844,32 @@ type SpaceDeletionRequest struct {
 	Slug string `json:"slug"`
 }
 
+// SpaceExport Der Export eines Space (`getSpaceExport`). `format` und `version` wie bei `AccountExport`.
+type SpaceExport struct {
+	// AuditEvents Das Audit-Protokoll, nach Zeit.
+	AuditEvents   []ExportedAuditEvent   `json:"auditEvents"`
+	Conversations []ExportedConversation `json:"conversations"`
+	ExportedAt    time.Time              `json:"exportedAt"`
+
+	// ExportedBy Mitglieds-ID des Owners, der exportiert hat. Was er lesen kann, bestimmt den Inhalt.
+	ExportedBy openapi_types.UUID `json:"exportedBy"`
+	Format     SpaceExportFormat  `json:"format"`
+
+	// Members Alle Mitglieder, auch deaktivierte und frühere, nach ID.
+	Members []ExportedMember `json:"members"`
+
+	// Messages Nachrichten und Antworten aller Konversationen der Datei, nach Zeit.
+	Messages []ExportedMessage  `json:"messages"`
+	Space    ExportedSpace      `json:"space"`
+	Version  SpaceExportVersion `json:"version"`
+}
+
+// SpaceExportFormat defines model for SpaceExport.Format.
+type SpaceExportFormat string
+
+// SpaceExportVersion defines model for SpaceExport.Version.
+type SpaceExportVersion int
+
 // SpaceList defines model for SpaceList.
 type SpaceList struct {
 	Items      []Space `json:"items"`
@@ -2037,6 +2372,9 @@ type ServerInterface interface {
 	// PutAccountDeletion Account löschen
 	// (PUT /api/v1/account/deletion)
 	PutAccountDeletion(w http.ResponseWriter, r *http.Request)
+	// GetAccountExport Auskunft über den eigenen Account
+	// (GET /api/v1/account/export)
+	GetAccountExport(w http.ResponseWriter, r *http.Request)
 	// ListAccountInvitations Offene Einladungen an die eigene E-Mail-Adresse
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(w http.ResponseWriter, r *http.Request, params ListAccountInvitationsParams)
@@ -2178,6 +2516,9 @@ type ServerInterface interface {
 	// OpenDirectConversation Direktnachricht öffnen
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// GetSpaceExport Export des Space
+	// (GET /api/v1/spaces/{spaceId}/export)
+	GetSpaceExport(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// DeleteFile Hochgeladene Datei zurücknehmen
 	// (DELETE /api/v1/spaces/{spaceId}/files/{fileId})
 	DeleteFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId)
@@ -2387,6 +2728,20 @@ func (siw *ServerInterfaceWrapper) PutAccountDeletion(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutAccountDeletion(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAccountExport operation middleware
+func (siw *ServerInterfaceWrapper) GetAccountExport(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccountExport(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4234,6 +4589,32 @@ func (siw *ServerInterfaceWrapper) OpenDirectConversation(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// GetSpaceExport operation middleware
+func (siw *ServerInterfaceWrapper) GetSpaceExport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSpaceExport(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteFile operation middleware
 func (siw *ServerInterfaceWrapper) DeleteFile(w http.ResponseWriter, r *http.Request) {
 
@@ -5256,6 +5637,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.GetAccountDeletion)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.PutAccountDeletion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/export", wrapper.GetAccountExport)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.DeleteAccountAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.GetAccountAvatar)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.PutAccountAvatar)
@@ -5274,6 +5656,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/deletion", wrapper.DeleteSpaceDeletion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/deletion", wrapper.GetSpaceDeletion)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/deletion", wrapper.PutSpaceDeletion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/export", wrapper.GetSpaceExport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members", wrapper.ListMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.DeleteMember)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.GetMember)
@@ -5656,6 +6039,58 @@ type PutAccountDeletiondefaultJSONResponse struct {
 }
 
 func (response PutAccountDeletiondefaultJSONResponse) VisitPutAccountDeletionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountExportRequestObject struct {
+}
+
+type GetAccountExportResponseObject interface {
+	VisitGetAccountExportResponse(w http.ResponseWriter) error
+}
+
+type GetAccountExport200ResponseHeaders struct {
+	ContentDisposition string
+}
+
+type GetAccountExport200JSONResponse struct {
+	Body    AccountExport
+	Headers GetAccountExport200ResponseHeaders
+}
+
+func (response GetAccountExport200JSONResponse) VisitGetAccountExportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+		}
+		w.Header().Set("Content-Disposition", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountExportdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetAccountExportdefaultJSONResponse) VisitGetAccountExportResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -7825,6 +8260,59 @@ func (response OpenDirectConversationdefaultJSONResponse) VisitOpenDirectConvers
 	return err
 }
 
+type GetSpaceExportRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type GetSpaceExportResponseObject interface {
+	VisitGetSpaceExportResponse(w http.ResponseWriter) error
+}
+
+type GetSpaceExport200ResponseHeaders struct {
+	ContentDisposition string
+}
+
+type GetSpaceExport200JSONResponse struct {
+	Body    SpaceExport
+	Headers GetSpaceExport200ResponseHeaders
+}
+
+func (response GetSpaceExport200JSONResponse) VisitGetSpaceExportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+		}
+		w.Header().Set("Content-Disposition", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSpaceExportdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSpaceExportdefaultJSONResponse) VisitGetSpaceExportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteFileRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	FileId  FileId  `json:"fileId"`
@@ -8736,6 +9224,9 @@ type StrictServerInterface interface {
 	// PutAccountDeletion Account löschen
 	// (PUT /api/v1/account/deletion)
 	PutAccountDeletion(ctx context.Context, request PutAccountDeletionRequestObject) (PutAccountDeletionResponseObject, error)
+	// GetAccountExport Auskunft über den eigenen Account
+	// (GET /api/v1/account/export)
+	GetAccountExport(ctx context.Context, request GetAccountExportRequestObject) (GetAccountExportResponseObject, error)
 	// ListAccountInvitations Offene Einladungen an die eigene E-Mail-Adresse
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(ctx context.Context, request ListAccountInvitationsRequestObject) (ListAccountInvitationsResponseObject, error)
@@ -8877,6 +9368,9 @@ type StrictServerInterface interface {
 	// OpenDirectConversation Direktnachricht öffnen
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(ctx context.Context, request OpenDirectConversationRequestObject) (OpenDirectConversationResponseObject, error)
+	// GetSpaceExport Export des Space
+	// (GET /api/v1/spaces/{spaceId}/export)
+	GetSpaceExport(ctx context.Context, request GetSpaceExportRequestObject) (GetSpaceExportResponseObject, error)
 	// DeleteFile Hochgeladene Datei zurücknehmen
 	// (DELETE /api/v1/spaces/{spaceId}/files/{fileId})
 	DeleteFile(ctx context.Context, request DeleteFileRequestObject) (DeleteFileResponseObject, error)
@@ -9165,6 +9659,30 @@ func (sh *strictHandler) PutAccountDeletion(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutAccountDeletionResponseObject); ok {
 		if err := validResponse.VisitPutAccountDeletionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAccountExport operation middleware
+func (sh *strictHandler) GetAccountExport(w http.ResponseWriter, r *http.Request) {
+	var request GetAccountExportRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAccountExport(ctx, request.(GetAccountExportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccountExport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccountExportResponseObject); ok {
+		if err := validResponse.VisitGetAccountExportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -10528,6 +11046,32 @@ func (sh *strictHandler) OpenDirectConversation(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(OpenDirectConversationResponseObject); ok {
 		if err := validResponse.VisitOpenDirectConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSpaceExport operation middleware
+func (sh *strictHandler) GetSpaceExport(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request GetSpaceExportRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSpaceExport(ctx, request.(GetSpaceExportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSpaceExport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSpaceExportResponseObject); ok {
+		if err := validResponse.VisitGetSpaceExportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

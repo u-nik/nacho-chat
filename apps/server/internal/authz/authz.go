@@ -44,6 +44,8 @@ const (
 	UpdateSpace Action = iota
 	// DeleteSpace deletes the space or takes the deletion back.
 	DeleteSpace
+	// ExportSpace takes everything in the space the member can read with them as a file.
+	ExportSpace
 	// Invite creates, lists, renews and revokes invitations.
 	Invite
 	// CreateChannel creates a public or private channel.
@@ -64,7 +66,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace:
+	case DeleteSpace, ExportSpace:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)

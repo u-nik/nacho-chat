@@ -85,6 +85,8 @@ var limitedOperations = map[string]ratelimit.Class{
 	"DeletePushSubscription": ratelimit.Notifications,
 	"ListNotifications":      ratelimit.Notifications,
 	"GetNotification":        ratelimit.Notifications,
+	"GetAccountExport":       ratelimit.Exports,
+	"GetSpaceExport":         ratelimit.Exports,
 }
 
 // followingPages are the classes whose pages after the first go in a bucket of their own: reading the member

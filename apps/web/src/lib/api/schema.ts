@@ -74,6 +74,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Auskunft über den eigenen Account
+         * @description Was Nacho zur Person speichert, als eine JSON-Datei (`AccountExport`): das Profil mit Bild, die
+         *     Sessions und Anmeldungen für Web Push ohne Tokens und Adressen, und je Space, in dem sie aktives
+         *     Mitglied ist, die Mitgliedschaft, die Konversationen, denen sie angehört, was sie geschrieben hat,
+         *     mit den Reactions daran und den Angaben zu den Dateien, und ihre eigenen Reactions. Gelöschte
+         *     Nachrichten und Konversationen fehlen. Was andere geschrieben haben, enthält der Export des Space
+         *     (`getSpaceExport`). Passwort, zweite Faktoren und Anmeldungen über Google oder Microsoft hält
+         *     Keycloak; was dort steht, zeigt dessen Kontoseite.
+         *
+         *     Die Datei kommt nach und nach, Seite für Seite; was sich währenddessen ändert, steht schon darin
+         *     oder noch nicht. Bricht der Server beim Schreiben ab, endet die Verbindung, bevor die Datei
+         *     vollständig ist.
+         */
+        get: operations["getAccountExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/avatar": {
         parameters: {
             query?: never;
@@ -347,6 +377,37 @@ export interface paths {
          *     einen freien Platz (`limit_reached`).
          */
         delete: operations["deleteSpaceDeletion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Export des Space
+         * @description Nur Owner, auch solange der Space gelöscht und noch wiederherstellbar ist. Was im Space steht und
+         *     der Owner lesen kann, als eine JSON-Datei (`SpaceExport`): Einstellungen und Icon, alle Mitglieder
+         *     mit E-Mail-Adresse, die öffentlichen Channels und die privaten Channels und Direktnachrichten, denen
+         *     der Owner angehört, je mit Mitgliedern, Nachrichten, Antworten, Reactions und den Angaben zu den
+         *     Dateien, dazu das Audit-Protokoll. Gelöschte Nachrichten und Channels fehlen. Die Dateien selbst
+         *     lädt, wer sie braucht, über `contentPath`, solange es den Space gibt. Jeder Export steht im
+         *     Audit-Protokoll (`space.exported`).
+         *
+         *     Die Datei kommt nach und nach wie bei `getAccountExport`. Verliert der Owner währenddessen seine
+         *     Rolle, bricht der Export ab.
+         */
+        get: operations["getSpaceExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1535,6 +1596,264 @@ export interface components {
             /** @description Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht. */
             email: string;
         };
+        /**
+         * @description Die Auskunft über einen Account (`getAccountExport`). `format` und `version` sagen, wie die Datei
+         *     zu lesen ist; eine neue Version kommt, sobald sich etwas an der Bedeutung ändert. Neue Felder können
+         *     ohne neue Version dazukommen.
+         */
+        AccountExport: {
+            /** @enum {string} */
+            format: "nacho.account-export";
+            /** @enum {integer} */
+            version: 1;
+            /** Format: date-time */
+            exportedAt: string;
+            account: components["schemas"]["ExportedAccount"];
+            sessions: components["schemas"]["ExportedSession"][];
+            pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
+            /** @description Die Spaces, in denen der Account aktives Mitglied ist, nach Namen. */
+            spaces: components["schemas"]["AccountExportSpace"][];
+        };
+        ExportedAccount: {
+            /** Format: uuid */
+            id: string;
+            /** @description Die Kopie der Adresse, die Keycloak bestätigt hat. */
+            email: string;
+            name: string;
+            locale: components["schemas"]["Locale"];
+            notifications: components["schemas"]["NotificationChannels"];
+            avatar: components["schemas"]["ExportedPicture"] | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Ein Bild, wie der Server es gespeichert hat. */
+        ExportedPicture: {
+            /** @enum {string} */
+            mediaType: "image/jpeg" | "image/png";
+            /**
+             * Format: byte
+             * @description Die Bytes des Bildes, Base64-kodiert.
+             */
+            data: string;
+        };
+        /** @description Eine Anmeldung in einem Browser, die noch gilt. */
+        ExportedSession: {
+            /** @description Über welchen Anbieter die Anmeldung lief, etwa `google`; leer bei E-Mail und Passwort. */
+            identityProvider: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Ab dann gilt die Session nicht mehr, auch wenn der Browser sie weiter nutzt.
+             */
+            expiresAt: string;
+        };
+        /**
+         * @description Ein Browser, der Web Push bekommt. Die Adresse beim Push-Dienst ist ein Schlüssel, mit dem jeder dem
+         *     Browser Nachrichten schicken kann; die Datei nennt deshalb nur den Dienst.
+         */
+        ExportedPushSubscription: {
+            /** @description Origin des Push-Dienstes, etwa `https://fcm.googleapis.com`. */
+            service: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Was der Account in einem Space ist und geschrieben hat. */
+        AccountExportSpace: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            membership: components["schemas"]["ExportedMembership"];
+            /** @description Die Konversationen, denen der Account angehört. */
+            conversations: components["schemas"]["ExportedConversationMembership"][];
+            /**
+             * @description Was der Account geschrieben hat, in jeder Konversation, die es noch gibt, auch in einer, der er
+             *     nicht mehr angehört; nach Zeit.
+             */
+            messages: components["schemas"]["ExportedMessage"][];
+            /** @description Die Reactions des Accounts, auch an Nachrichten anderer. */
+            reactions: components["schemas"]["ExportedOwnReaction"][];
+        };
+        ExportedMembership: {
+            /**
+             * Format: uuid
+             * @description Unter dieser ID stehen Nachrichten und Reactions des Accounts im Space.
+             */
+            memberId: string;
+            role: components["schemas"]["Role"];
+            displayName: string;
+            away: boolean;
+            /** Format: date-time */
+            joinedAt: string;
+        };
+        ExportedConversationMembership: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConversationKind"];
+            /** @description Leer bei Direktnachrichten. */
+            name: string | null;
+            /** Format: date-time */
+            joinedAt: string;
+            /** Format: int64 */
+            lastReadSeq: number;
+            /** @description Leer, solange die Voreinstellung der Konversation gilt. */
+            notificationLevel: components["schemas"]["NotificationLevel"] | null;
+        };
+        ExportedOwnReaction: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            emoji: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /**
+         * @description Eine Nachricht oder Antwort, wie sie gerade steht. Mentions stehen als IDs im Text, wie in der API
+         *     (`Message`). `threadRootId` kann eine gelöschte Nachricht nennen, die in der Datei fehlt.
+         */
+        ExportedMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: uuid
+             * @description Bei einer Antwort die Nachricht, an der der Thread hängt.
+             */
+            threadRootId: string | null;
+            /**
+             * Format: int64
+             * @description Die Stelle im Verlauf, bei einer Antwort die im Thread.
+             */
+            seq: number;
+            kind: components["schemas"]["MessageKind"];
+            /**
+             * Format: uuid
+             * @description Mitglieds-ID des Verfassers.
+             */
+            authorId: string;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            editedAt: string | null;
+            reactions: components["schemas"]["ExportedReaction"][];
+            files: components["schemas"]["ExportedFile"][];
+        };
+        /** @description Ein Emoji an einer Nachricht und wer damit reagiert hat, in der Reihenfolge der Reactions. */
+        ExportedReaction: {
+            emoji: string;
+            memberIds: string[];
+        };
+        /** @description Die Angaben zu einer Datei an einer Nachricht; der Inhalt steht nicht in der Datei des Exports. */
+        ExportedFile: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            size: number;
+            mediaType: string;
+            status: components["schemas"]["FileStatus"];
+            /** Format: uuid */
+            uploaderId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * @description Wo eine freigegebene Datei abzurufen ist (`getFileContent`), relativ zur Anwendung; abrufen
+             *     darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist.
+             */
+            contentPath: string | null;
+        };
+        /** @description Der Export eines Space (`getSpaceExport`). `format` und `version` wie bei `AccountExport`. */
+        SpaceExport: {
+            /** @enum {string} */
+            format: "nacho.space-export";
+            /** @enum {integer} */
+            version: 1;
+            /** Format: date-time */
+            exportedAt: string;
+            /**
+             * Format: uuid
+             * @description Mitglieds-ID des Owners, der exportiert hat. Was er lesen kann, bestimmt den Inhalt.
+             */
+            exportedBy: string;
+            space: components["schemas"]["ExportedSpace"];
+            /** @description Alle Mitglieder, auch deaktivierte und frühere, nach ID. */
+            members: components["schemas"]["ExportedMember"][];
+            conversations: components["schemas"]["ExportedConversation"][];
+            /** @description Nachrichten und Antworten aller Konversationen der Datei, nach Zeit. */
+            messages: components["schemas"]["ExportedMessage"][];
+            /** @description Das Audit-Protokoll, nach Zeit. */
+            auditEvents: components["schemas"]["ExportedAuditEvent"][];
+        };
+        ExportedSpace: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            /** @description Ein Emoji oder leer. */
+            icon: string;
+            iconImage: components["schemas"]["ExportedPicture"] | null;
+            settings: components["schemas"]["SpaceSettings"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            deletedAt: string | null;
+        };
+        ExportedMember: {
+            /** Format: uuid */
+            id: string;
+            /** @description Wie bei `Member`; leer bei einem gelöschten Account. */
+            name: string;
+            displayName: string;
+            /** @description Leer bei einem gelöschten Account. */
+            email: string | null;
+            role: components["schemas"]["Role"];
+            status: components["schemas"]["MemberStatus"];
+            /** Format: date-time */
+            joinedAt: string;
+        };
+        ExportedConversation: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConversationKind"];
+            /** @description Leer bei Direktnachrichten. */
+            name: string | null;
+            topic: string;
+            description: string;
+            isDefault: boolean;
+            isMain: boolean;
+            /** Format: uuid */
+            createdBy: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            archivedAt: string | null;
+            memberIds: string[];
+        };
+        /** @description Ein Eintrag des Audit-Protokolls; er nennt Mitglieder und Objekte nur über ihre ID. */
+        ExportedAuditEvent: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Leer, wenn das System gehandelt hat.
+             */
+            actorId: string | null;
+            /** @description Etwa `member.role_changed` oder `space.exported`. */
+            action: string;
+            targetType: string;
+            /** Format: uuid */
+            targetId: string | null;
+            /** @description Was sich geändert hat, ohne personenbezogene Daten. */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+        };
         SpaceDeletionRequest: {
             /** @description Der Slug des Space, als Bestätigung. */
             slug: string;
@@ -2486,6 +2805,11 @@ export interface components {
         ETag: string;
         /** @description Adresse der angelegten Ressource. */
         Location: string;
+        /**
+         * @description `attachment` mit dem Namen, unter dem der Browser die Datei speichert, etwa
+         *     `attachment; filename=nacho-account-2026-12-06.json`.
+         */
+        ExportFile: string;
     };
     pathItems: never;
 }
@@ -2608,6 +2932,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAccountExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Export */
+            200: {
+                headers: {
+                    "Content-Disposition": components["headers"]["ExportFile"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountExport"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -3053,6 +3399,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpaceExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Export */
+            200: {
+                headers: {
+                    "Content-Disposition": components["headers"]["ExportFile"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceExport"];
+                };
             };
             default: components["responses"]["Error"];
         };
