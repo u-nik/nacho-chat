@@ -3,8 +3,11 @@
 package worker_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -97,5 +100,27 @@ func TestBacklogSaysNothingWithoutTheDatabase(t *testing.T) {
 
 	if got := waiting(t, worker.NewBacklog(gone)); len(got) != 0 {
 		t.Fatalf("waiting = %v without a database, want nothing", got)
+	}
+}
+
+// While the database is down, every scrape fails to count; the log says so once a minute, not every time.
+func TestBacklogWarnsSeldomWithoutTheDatabase(t *testing.T) {
+	database := testenv.Database(t)
+	gone, err := db.Open(context.Background(), database.App, "nacho-test-gone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone.Close()
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	backlog := worker.NewBacklog(gone)
+	for range 5 {
+		waiting(t, backlog)
+	}
+	if n := strings.Count(logged.String(), "waiting jobs not counted"); n != 1 {
+		t.Errorf("five scrapes without a database logged %d warnings, want 1:\n%s", n, logged.String())
 	}
 }

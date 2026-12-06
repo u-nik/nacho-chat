@@ -25,10 +25,12 @@ const (
 	// so a pod works only a few at a time (worker.NewClient).
 	QueueImages = "images"
 
-	// A preview is made of images up to this size and this number of pixels; a larger one stays a file to
-	// download. A decoded pixel takes four bytes: the bound keeps one job below 100 MB.
+	// A preview is made of images up to this size that decode into at most this many bytes; a larger one
+	// stays a file to download. What a pixel takes depends on its depth: four bytes for 8 bits in four
+	// channels, eight for 16 bits, more for a JPEG in several passes (imaging.MakePreview). With the file
+	// itself and the scaling, one job stays well below 200 MB, and a pod runs two (worker.NewClient).
 	maxPreviewSource  = 25 << 20
-	maxPreviewPixels  = 25_000_000
+	maxPreviewDecoded = 100_000_000
 	previewWidth      = 720
 	previewHeight     = 540
 	fileScanTimeout   = 5 * time.Minute
@@ -195,7 +197,7 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	if err != nil {
 		return err
 	}
-	preview, err := imaging.MakePreview(file.MediaType, data, previewWidth, previewHeight, maxPreviewPixels)
+	preview, err := imaging.MakePreview(file.MediaType, data, previewWidth, previewHeight, maxPreviewDecoded)
 	if errors.Is(err, imaging.ErrNotAnImage) || errors.Is(err, imaging.ErrTooLarge) {
 		// The file stays what it is without a preview: something to download. Trying again would read the same.
 		slog.InfoContext(ctx, "no preview for image", "spaceId", args.SpaceID, "fileId", args.FileID, "reason", err.Error())
@@ -214,16 +216,20 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	} else if err != nil {
 		return err
 	}
+	// The preview is noted even on a file deleted in the meantime: the object lies there now, and only
+	// the row leads the cleanup to it (removeDeletedFiles).
+	shown := false
 	err = w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		width, height := int32(preview.Width), int32(preview.Height)
 		previewWidth, previewHeight := int32(preview.PreviewWidth), int32(preview.PreviewHeight)
-		_, err := scope.Queries.SetFileImage(ctx, dbgen.SetFileImageParams{
+		noted, err := scope.Queries.SetFileImage(ctx, dbgen.SetFileImageParams{
 			SpaceID: args.SpaceID, ID: args.FileID, Width: &width, Height: &height,
 			ThumbnailKey: &key, ThumbnailWidth: &previewWidth, ThumbnailHeight: &previewHeight,
 		})
 		if isNoRows(err) {
 			return nil
 		}
+		shown = err == nil && noted.DeletedAt == nil
 		return err
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
@@ -231,6 +237,10 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	}
 	if err != nil {
 		return fmt.Errorf("note preview: %w", err)
+	}
+	if !shown {
+		// A deleted file concerns no conversation any more.
+		return nil
 	}
 	return w.service.fileChanged(ctx, args.SpaceID, args.FileID)
 }

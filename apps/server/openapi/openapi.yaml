@@ -1649,8 +1649,9 @@ paths:
       description: |
         Der Inhalt liegt im Objektspeicher. Der Server prüft, dass er da ist und so groß wie angemeldet
         (sonst `upload_incomplete`), liest den tatsächlichen Typ am Anfang der Datei und gibt sie in die
-        Prüfung (`scanning`). Nur wer die Datei angemeldet hat. Die Bestätigung zu wiederholen ändert
-        nichts und antwortet mit dem jetzigen Stand.
+        Prüfung (`scanning`). Nur wer die Datei angemeldet hat. Eine Anmeldung, die älter als eine Stunde
+        ist, ist verfallen und lässt sich nicht mehr bestätigen (`upload_incomplete`): So lange zählt sie
+        zum Kontingent. Die Bestätigung zu wiederholen ändert nichts und antwortet mit dem jetzigen Stand.
       x-error-codes: [unauthenticated, origin_rejected, not_found, upload_incomplete, internal]
       responses:
         "200":

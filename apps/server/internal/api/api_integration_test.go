@@ -54,6 +54,38 @@ func TestUnknownAPIPathsAnswerInTheErrorFormat(t *testing.T) {
 	}
 }
 
+// Every answer under /api/ is marked as no page and as nothing to keep, also when no operation is reached:
+// a parameter that cannot be read, a body that cannot be read, a path no operation claims.
+func TestEveryAnswerOfTheAPIIsMarkedAsNoPage(t *testing.T) {
+	a := newApp(t)
+	json := map[string]string{"Content-Type": "application/json"}
+	for _, target := range []struct {
+		name, method, path string
+		header             map[string]string
+		body               string
+		status             int
+	}{
+		{"an operation", http.MethodGet, "/api/version", nil, "", http.StatusOK},
+		{"a parameter that cannot be read", http.MethodGet, "/api/v1/spaces/not-an-id", nil, "", http.StatusBadRequest},
+		{"a body that cannot be read", http.MethodPost, "/api/v1/spaces", json, "{", http.StatusBadRequest},
+		{"a path no operation claims", http.MethodGet, "/api/v1/nothing", nil, "", http.StatusNotFound},
+	} {
+		got := a.request(t, a.browser(t), target.method, target.path, target.header, strings.NewReader(target.body))
+		if got.status != target.status {
+			t.Errorf("%s: status %d, body %q, want %d", target.name, got.status, got.body, target.status)
+		}
+		for name, want := range map[string]string{
+			"X-Content-Type-Options":  "nosniff",
+			"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
+			"Cache-Control":           "no-store",
+		} {
+			if value := got.header.Get(name); value != want {
+				t.Errorf("%s: %s = %q, want %q", target.name, name, value, want)
+			}
+		}
+	}
+}
+
 func TestSignInSetsAHostBoundCookieAndShowsTheAccount(t *testing.T) {
 	a := newApp(t)
 	client := a.browser(t)

@@ -265,8 +265,10 @@ type HoldConversationParams struct {
 	ID      uuid.UUID
 }
 
-// Hält die Konversation fest, ohne jemanden auszuschließen, der in ihr liest oder schreibt: Zeilen, die auf
-// sie verweisen, kommen so in der Reihenfolge an ihre Sperren, in der jede Transaktion sperrt.
+// Hält die Konversation fest und zeigt, ob es sie noch gibt. Wer in ihr liest oder auf sie verweist, kommt
+// daran vorbei; wer sie mit for update sperrt, wie das Senden, wartet, bis diese kurze Transaktion endet, und
+// sie umgekehrt auf ihn. Zeilen, die auf sie verweisen, kommen so in der Reihenfolge an ihre Sperren, in der
+// jede Transaktion sperrt.
 func (q *Queries) HoldConversation(ctx context.Context, arg HoldConversationParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, holdConversation, arg.SpaceID, arg.ID)
 	var id uuid.UUID

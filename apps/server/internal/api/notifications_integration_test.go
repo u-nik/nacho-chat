@@ -229,18 +229,21 @@ func TestAMutedConversationDoesNotCountAsUnread(t *testing.T) {
 	acme := a.space(t, ada, "acme")
 	bobMember := a.join(t, ada, acme, bob, "member")
 	general := a.mainChannel(t, ada, acme)
-	a.say(t, ada, acme, general.Id, "one")
+	one := a.say(t, ada, acme, general.Id, "one")
 	a.say(t, ada, acme, general.Id, "two "+mention(bobMember.Id))
+	// bob follows a thread there with an answer he has not read.
+	a.reply(t, bob, acme, general.Id, one.Id, "me too")
+	a.reply(t, ada, acme, general.Id, one.Id, "good")
 
-	if got := a.unread(t, bob, acme); got.UnreadCount != 2 || got.MentionCount != 1 {
-		t.Fatalf("before muting: %d unread, %d mentions, want 2 and 1", got.UnreadCount, got.MentionCount)
+	if got := a.unread(t, bob, acme); got.UnreadCount != 2 || got.MentionCount != 1 || got.ThreadCount != 1 {
+		t.Fatalf("before muting: %d unread, %d mentions, %d threads, want 2, 1 and 1", got.UnreadCount, got.MentionCount, got.ThreadCount)
 	}
 	if got := a.unread(t, bob, acme); got.MutedCount != 0 {
 		t.Fatalf("before muting: %d muted conversations", got.MutedCount)
 	}
 	a.ran(t, bob, acme, general.Id, "/mute")
-	if got := a.unread(t, bob, acme); got.UnreadCount != 0 || got.MentionCount != 1 || got.MutedCount != 1 {
-		t.Errorf("muted: %d unread, %d mentions, %d muted, want 0, 1 and 1", got.UnreadCount, got.MentionCount, got.MutedCount)
+	if got := a.unread(t, bob, acme); got.UnreadCount != 0 || got.MentionCount != 1 || got.MutedCount != 1 || got.ThreadCount != 0 {
+		t.Errorf("muted: %d unread, %d mentions, %d muted, %d threads, want 0, 1, 1 and 0", got.UnreadCount, got.MentionCount, got.MutedCount, got.ThreadCount)
 	}
 	// The conversation itself still says how much there is to read.
 	if got := a.conversation(t, bob, acme, general.Id).Membership; got.UnreadCount != 2 || got.MentionCount != 1 || got.NotificationLevel != openapi.Muted {
@@ -255,8 +258,8 @@ func TestAMutedConversationDoesNotCountAsUnread(t *testing.T) {
 	if got := a.conversation(t, bob, acme, general.Id).Membership.NotificationLevel; got != openapi.Mentions {
 		t.Errorf("/unmute in a channel leaves the level %q, want mentions", got)
 	}
-	if got := a.unread(t, bob, acme); got.UnreadCount != 2 || got.MutedCount != 0 {
-		t.Errorf("unmuted: %d unread, %d muted, want 2 and 0", got.UnreadCount, got.MutedCount)
+	if got := a.unread(t, bob, acme); got.UnreadCount != 2 || got.MutedCount != 0 || got.ThreadCount != 1 {
+		t.Errorf("unmuted: %d unread, %d muted, %d threads, want 2, 0 and 1", got.UnreadCount, got.MutedCount, got.ThreadCount)
 	}
 	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
 		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
@@ -389,6 +392,49 @@ func TestAnAnswerConcernsWhoFollowsItsThread(t *testing.T) {
 	}
 	// What dan heard of before he left is gone with his membership.
 	a.hears(t, dan, nil)
+}
+
+// <@channel> and <@here> in an answer reach whoever follows the thread and nobody else, whether they are
+// connected or want to hear everything of the channel: answers do not count at the channel, and only who
+// follows a thread has read it so far (docs/spezifikation.md 3.14). Who may use them is checked all the same.
+func TestChannelAndHereInAnAnswerReachOnlyWhoFollowsTheThread(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
+	danMember := a.join(t, ada, acme, dan, "member")
+	a.startWorker(t)
+	team := a.channel(t, ada, acme, "team", nil)
+	for _, member := range []uuid.UUID{bobMember.Id, cyMember.Id, danMember.Id} {
+		a.joinChannel(t, ada, acme, team.Id, member)
+	}
+	// cy is at a browser, dan wants to hear everything of the channel; neither follows the thread.
+	a.presence.set(cyMember.Id, openapi.Online)
+	a.leveled(t, dan, acme, team.Id, "all")
+	root := a.say(t, ada, acme, team.Id, "where do we eat?")
+	first := a.reply(t, bob, acme, team.Id, root.Id, "the usual")
+	a.told(t)
+	a.hears(t, ada, map[uuid.UUID]openapi.NotificationKind{first.Id: openapi.NotificationKindThread})
+	a.hears(t, cy, nil)
+	a.hears(t, dan, map[uuid.UUID]openapi.NotificationKind{root.Id: openapi.NotificationKindMessage})
+
+	everybody := a.reply(t, ada, acme, team.Id, root.Id, "<@channel> decide by noon")
+	here := a.reply(t, ada, acme, team.Id, root.Id, "<@here> anybody?")
+	a.told(t)
+	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{everybody.Id: openapi.NotificationKindThread, here.Id: openapi.NotificationKindThread})
+	a.hears(t, cy, nil)
+	a.hears(t, dan, map[uuid.UUID]openapi.NotificationKind{root.Id: openapi.NotificationKindMessage})
+
+	switched := a.call(t, ada, http.MethodPatch, spacePath(acme), object{"settings": object{"membersMayMentionChannel": false}},
+		ifMatch(into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK).Etag))
+	if switched.status != http.StatusOK {
+		t.Fatalf("switch off: status %d, body %q", switched.status, switched.body)
+	}
+	answer := a.call(t, bob, http.MethodPost, messagePath(acme, team.Id, root.Id)+"/replies", object{"clientId": uuid.NewString(), "body": "<@channel> me too"})
+	if !answer.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("<@channel> in an answer by a member who may not: status %d, body %q", answer.status, answer.body)
+	}
 }
 
 // The list of notifications runs across the spaces of the account in pages, the latest notification

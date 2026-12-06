@@ -237,7 +237,7 @@ limit @max_rows;
 -- Ungelesenes je Space des Accounts der Transaktion: höchstens so viele Zeilen, wie ein Account Spaces hat.
 -- mentions zählt die ungelesenen Nachrichten, die das Mitglied erwähnen, threads die Threads, denen es folgt
 -- und in denen es Ungelesenes gibt, muted die Konversationen, die es stumm geschaltet hat: Deren Ungelesenes
--- steckt nicht in unread.
+-- steckt weder in unread noch in threads.
 select o.space_id, sum(o.unread)::bigint as unread, sum(o.mentions)::bigint as mentions,
        coalesce((select t.unread from own_threads t where t.space_id = o.space_id), 0)::bigint as threads,
        (count(*) filter (where o.muted))::bigint as muted

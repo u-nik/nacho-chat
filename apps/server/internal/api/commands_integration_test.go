@@ -149,6 +149,10 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 	if got := a.ran(t, ada, acme, general.Id, "/search   the plan  "); got.Command != "search" || got.Search == nil || *got.Search != "the plan" || got.Message != nil {
 		t.Errorf("/search = %+v", got)
 	}
+	// What nobody sees, copied along with the words, is left out as by the search.
+	if got := a.ran(t, ada, acme, general.Id, "/search the\u00ad plan\u200e"); got.Search == nil || *got.Search != "the plan" {
+		t.Errorf("/search with characters nobody sees = %+v", got)
+	}
 	// The name of a command is read without regard to case and ends at the first white space.
 	if got := a.ran(t, ada, acme, general.Id, "/ME\twaves"); got.Command != "me" || got.Message == nil || got.Message.Body != "waves" {
 		t.Errorf("/ME = %+v", got)

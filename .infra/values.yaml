@@ -189,7 +189,8 @@ push:
 # Entrypoints), zu knapp für eine große Datei über eine langsame Leitung.
 # Abgeschaltet erwartet der Chart einen S3-Dienst unter `external`, der Buckets über den Pfad adressiert
 # (https://host/bucket/datei). Dort legt der Betrieb den Bucket an und erlaubt in dessen CORS-Regeln der
-# Origin der Anwendung `PUT` mit dem Header `content-type`.
+# Origin der Anwendung `PUT` mit den Headern `content-type` und `if-none-match`. Der Dienst muss bedingtes
+# Schreiben beherrschen (`If-None-Match: *`, Spezifikation 5.10 und 7.1).
 objectStore:
   enabled: true
   bucket: nacho

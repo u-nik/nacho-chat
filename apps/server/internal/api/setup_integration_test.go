@@ -227,9 +227,16 @@ func newApp(t *testing.T) *app {
 // startWorker runs the role worker until the test ends. Jobs the API has queued are worked from then on.
 func (a *app) startWorker(t *testing.T) {
 	t.Helper()
+	a.startWorkerOn(t, a.store)
+}
+
+// startWorkerOn runs the role worker with the given object store, such as one that holds a job up at a
+// moment the test wants to act in.
+func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
+	t.Helper()
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
 		IdentityProvider: a.idp, Box: a.box, Public: a.public, Mail: a.outbox,
-		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: a.store,
+		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store,
 		Presence: a.presence, Push: a.pusher,
 	})
 	if err != nil {

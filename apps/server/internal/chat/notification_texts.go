@@ -149,7 +149,7 @@ func digestLetter(language, space, link string, lines []digestLine, more bool) m
 			Action:     &mail.Action{Label: "Zum Space", URL: link},
 			Notes: []string{
 				"Was geschrieben wurde, steht nicht in dieser E-Mail: Du liest es nach der Anmeldung.",
-				"Du bekommst diese E-Mail, weil du etwas 15 Minuten lang nicht gelesen hast und in der Zeit nicht bei Nacho warst. In deinem Profil stellst du ein, ob du solche E-Mails bekommst; für einzelne Konversationen legst du dort fest, worüber sie dich benachrichtigen.",
+				"Du bekommst diese E-Mail, weil du etwas 15 Minuten lang nicht gelesen hast und in der Zeit nicht bei Nacho warst. In deinem Profil stellst du ein, ob du solche E-Mails bekommst. Worüber dich eine einzelne Konversation benachrichtigt, legst du an der Glocke in ihrer Kopfzeile fest oder mit /mute und /unmute.",
 			},
 		}
 	}
@@ -165,7 +165,7 @@ func digestLetter(language, space, link string, lines []digestLine, more bool) m
 		Action:     &mail.Action{Label: "To the space", URL: link},
 		Notes: []string{
 			"What was written is not in this e-mail: you read it after signing in.",
-			"You get this e-mail because you have not read something for 15 minutes and were not on Nacho in that time. In your profile you choose whether you get such e-mails; for single conversations you choose there what they notify you about.",
+			"You get this e-mail because you have not read something for 15 minutes and were not on Nacho in that time. In your profile you choose whether you get such e-mails. What a single conversation notifies you about you choose at the bell in its header, or with /mute and /unmute.",
 		},
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,7 +31,11 @@ func filePath(space openapi.Space, file uuid.UUID, rest ...string) string {
 func (a *app) announce(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID, name string, size int) openapi.FileUpload {
 	t.Helper()
 	got := a.call(t, who, http.MethodPost, conversationPath(space, conversation, "/files"), object{"name": name, "size": size})
-	return into[openapi.FileUpload](t, got, http.StatusCreated)
+	announced := into[openapi.FileUpload](t, got, http.StatusCreated)
+	if location := got.header.Get("Location"); location != filePath(space, announced.File.Id) {
+		t.Errorf("Location = %q, want the route of the file", location)
+	}
+	return announced
 }
 
 // put sends content to the object store the way a browser does, with the headers the server named.
@@ -254,6 +259,68 @@ func TestAnImageGetsAPreviewOnceItIsReleased(t *testing.T) {
 	}
 }
 
+// pausingStore holds the first read of a whole object until the test lets it go: the preview job is then
+// between loading the file and noting its preview.
+type pausingStore struct {
+	chat.Store
+	once    sync.Once
+	reading chan struct{}
+	resume  chan struct{}
+}
+
+func (s *pausingStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	s.once.Do(func() { close(s.reading) })
+	select {
+	case <-s.resume:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return s.Store.Open(ctx, key)
+}
+
+// A file deleted while its preview is made keeps the preview in its row, so that the cleanup removes the
+// object along with the file's own.
+func TestAPreviewMadeForAFileDeletedMeanwhileIsRemovedWithIt(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	file := a.upload(t, ada, acme, channel.Id, "chart.png", pngOf(t, 64, 48))
+	store := &pausingStore{Store: a.store, reading: make(chan struct{}), resume: make(chan struct{})}
+	a.startWorkerOn(t, store)
+
+	select {
+	case <-store.reading:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the preview job did not start")
+	}
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, file.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back: status %d, body %q", got.status, got.body)
+	}
+	close(store.resume)
+	eventually(t, "the preview noted on the deleted file", func() bool {
+		return a.count(t, "select count(*) from files where id = $1 and deleted_at is not null and thumbnail_key is not null", file.Id) == 1
+	})
+	var previewKey string
+	if err := a.owner.QueryRow(t.Context(), "select thumbnail_key from files where id = $1", file.Id).Scan(&previewKey); err != nil {
+		t.Fatal(err)
+	}
+	if !a.stored(t, previewKey) {
+		t.Fatal("the preview is not stored")
+	}
+
+	a.sql(t, "update files set deleted_at = now() - interval '31 days' where id = $1", file.Id)
+	// The periodic job has had its run at the start; this is the next.
+	a.sql(t, "delete from river.river_job where kind = 'file_cleanup'")
+	a.sql(t, `insert into river.river_job (kind, args, queue, max_attempts, priority, state) values ('file_cleanup', '{}', 'default', 25, 1, 'available')`)
+	eventually(t, "the removal of the file", func() bool {
+		return a.count(t, "select count(*) from files where id = $1", file.Id) == 0
+	})
+	if a.stored(t, previewKey) {
+		t.Error("the preview of the removed file is still stored")
+	}
+}
+
 func TestAFileIsOnlyThereForThoseWhoReadItsConversation(t *testing.T) {
 	a := newApp(t)
 	ada, mia, sam := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam")
@@ -333,6 +400,7 @@ func TestAnAnnouncementIsHeldToTheLimitsAndTheQuotaOfTheSpace(t *testing.T) {
 	}{
 		"no name":            {object{"name": "", "size": 1}, "name: required"},
 		"only a path":        {object{"name": "/\\", "size": 1}, "name: required"},
+		"nothing to see":     {object{"name": "\u200b\u202e\u0085", "size": 1}, "name: required"},
 		"a name too long":    {object{"name": strings.Repeat("ä", chat.MaxFileNameLength+1), "size": 1}, "name: too_long"},
 		"nothing in it":      {object{"name": "a.txt", "size": 0}, "size: invalid"},
 		"more than 100 MiB":  {object{"name": "a.iso", "size": chat.MaxFileSize + 1}, "size: invalid"},
@@ -351,9 +419,14 @@ func TestAnAnnouncementIsHeldToTheLimitsAndTheQuotaOfTheSpace(t *testing.T) {
 	if cleaned.File.Name != "....etcpasswd" {
 		t.Errorf("name = %q, want it without path and control characters", cleaned.File.Name)
 	}
+	// What may not stand in a name that is shown is left out: the override would show "Rechnungexe.pdf".
+	turned := into[openapi.FileUpload](t, announce(object{"name": "Rechnung\u202efdp.exe\u0085\u200b", "size": 5}), http.StatusCreated)
+	if turned.File.Name != "Rechnungfdp.exe" {
+		t.Errorf("name = %q, want it without the marks of direction, C1 controls and what nobody sees", turned.File.Name)
+	}
 
 	// The quota counts what is announced, not only what has arrived, and gives room back at once.
-	a.sql(t, "update spaces set file_quota = $2 where id = $1", acme.Id, chat.MaxFileSize+5+1000)
+	a.sql(t, "update spaces set file_quota = $2 where id = $1", acme.Id, chat.MaxFileSize+5+5+1000)
 	first := into[openapi.FileUpload](t, announce(object{"name": "a.bin", "size": 600}), http.StatusCreated)
 	if got := announce(object{"name": "b.bin", "size": 401}); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
 		t.Errorf("an announcement beyond the quota: status %d, body %q", got.status, got.body)
@@ -411,6 +484,23 @@ func TestAnUploadIsOnlyConfirmedOnceItsContentHasArrived(t *testing.T) {
 	}
 	if got := a.jobs(t, "file_scan"); len(got) != 1 {
 		t.Errorf("%d scans queued for one file, want 1", len(got))
+	}
+
+	// An announcement stops counting against the quota after an hour; confirmed later, the file would
+	// count from then on without ever having been held to the quota. It has run out.
+	late := a.announce(t, ada, acme, channel.Id, "late.pdf", len(content))
+	if status := a.put(t, late.Upload, content); status != http.StatusOK {
+		t.Fatalf("upload: status %d", status)
+	}
+	a.sql(t, "update files set created_at = now() - interval '61 minutes' where space_id = $1 and id = $2", acme.Id, late.File.Id)
+	if got := a.call(t, ada, http.MethodPut, filePath(acme, late.File.Id, "/completion"), nil); !got.failed(t, http.StatusConflict, "upload_incomplete") {
+		t.Errorf("confirming after an hour: status %d, body %q", got.status, got.body)
+	}
+	if got := a.file(t, ada, acme, late.File.Id); got.Status != openapi.Uploading {
+		t.Errorf("the late file is %s, want it still uploading", got.Status)
+	}
+	if got := a.jobs(t, "file_scan"); len(got) != 1 {
+		t.Errorf("%d scans queued, want only the one of the file confirmed in time", len(got))
 	}
 }
 

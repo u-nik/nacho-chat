@@ -18,8 +18,8 @@ import (
 const (
 	// MaxBytes is how large an uploaded picture may be.
 	MaxBytes = 512 << 10
-	// MaxSourceSide is how many pixels a side of an uploaded picture may have: what is decoded stays below
-	// a few megabytes. Clients scale down before they send.
+	// MaxSourceSide is how many pixels a side of an uploaded picture may have: what is decoded stays around
+	// 20 megabytes at most, for 16 bits per channel or a progressive JPEG. Clients scale down before they send.
 	MaxSourceSide = 1024
 	// Side is how many pixels a side of the picture the server keeps has at most.
 	Side = 256

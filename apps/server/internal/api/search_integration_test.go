@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 )
@@ -244,6 +246,11 @@ func TestTheSearchIsNarrowedByConversationAuthorTimeAndFiles(t *testing.T) {
 	if want := []string{"the plan in writing", "", "plan four", "plan three", "plan two", "plan one"}; !slices.Equal(paged, want) {
 		t.Errorf("read in pages, ada finds %v, want %v", paged, want)
 	}
+	// Text copied out of a message may bring along what nobody sees: a soft hyphen, a mark of direction.
+	// The search leaves it out instead of refusing the query.
+	if got, want := a.found(t, ada, acme, "\u200epl\u00adan four\u200b"), a.found(t, ada, acme, "plan four"); len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("with characters nobody sees ada finds %v, want %v", got, want)
+	}
 
 	for query, want := range map[string]string{
 		"":                                       "",
@@ -251,6 +258,7 @@ func TestTheSearchIsNarrowedByConversationAuthorTimeAndFiles(t *testing.T) {
 		"?query=%20%20":                          "query: required",
 		"?query=" + strings.Repeat("x", 201):     "query: too_long",
 		"?query=plan%00":                         "query: invalid",
+		"?query=%C2%AD%E2%80%8E":                 "query: required",
 		"?query=plan&cursor=nonsense":            "cursor: invalid",
 		"?query=plan&limit=0":                    "limit: invalid",
 		"?query=plan&conversationId=general":     "",
@@ -353,5 +361,112 @@ func TestMessagesFromBeforeTheSearchAreIndexedByAJob(t *testing.T) {
 	// A deleted message stays out, and nothing is written twice.
 	if n := a.count(t, "select count(*) from message_search"); n != 2 {
 		t.Errorf("the search index holds %d messages, want 2", n)
+	}
+}
+
+// blockedBy waits until a statement of somebody else waits for a lock the given backend holds.
+func (a *app) blockedBy(t *testing.T, holder *pgx.Conn) {
+	t.Helper()
+	var pid int32
+	if err := holder.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a statement waiting for the lock", func() bool {
+		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+	})
+}
+
+// The jobs that write the index of a space wait for whoever edits or deletes a message at the same time,
+// and then write what the message says: not the text from before the edit, and nothing for a message that
+// is gone.
+func TestTheIndexJobWritesWhatAnEditOrADeletionItMetLeftBehind(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	edited := a.say(t, ada, acme, general.Id, "an apple a day")
+	deleted := a.say(t, ada, acme, general.Id, "a pear a day")
+
+	// An edit and a deletion in the order the API makes them, not committed yet: first the message, then
+	// its row in the index.
+	editor := a.database.Owner(t)
+	tx, err := editor.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, statement := range []struct {
+		sql string
+		id  uuid.UUID
+	}{
+		{"update messages set body = 'a cherry a day' where id = $1", edited.Id},
+		{"update message_search set search = to_tsvector('english', 'a cherry a day') where message_id = $1", edited.Id},
+		{"update messages set deleted_at = now(), body = '' where id = $1", deleted.Id},
+		{"delete from message_search where message_id = $1", deleted.Id},
+	} {
+		if _, err := tx.Exec(t.Context(), statement.sql, statement.id); err != nil {
+			t.Fatalf("%s: %v", statement.sql, err)
+		}
+	}
+
+	// The job a change of the language queues comes in between.
+	a.sql(t, `insert into river.river_job (kind, args, queue, max_attempts, priority, state)
+		values ('search_index', jsonb_build_object('spaceId', $1::text, 'after', $2::text), 'default', 25, 1, 'available')`,
+		acme.Id, uuid.Nil)
+	a.startWorker(t)
+	a.blockedBy(t, editor)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the index job", func() bool { return slices.Equal(a.jobs(t, "search_index"), []string{"completed"}) })
+
+	if got := a.found(t, ada, acme, "cherry"); !slices.Equal(got, []string{"a cherry a day"}) {
+		t.Errorf("the edited text finds %v", got)
+	}
+	if got := a.found(t, ada, acme, "apple"); len(got) != 0 {
+		t.Errorf("the text from before the edit still finds %v", got)
+	}
+	if n := a.count(t, "select count(*) from message_search where message_id = $1", deleted.Id); n != 0 {
+		t.Errorf("the deleted message is back in the index")
+	}
+}
+
+// A message is stemmed in the language the space has when the message is written, even if the language
+// changed while the message waited for its conversation (docs/spezifikation.md 3.12).
+func TestAMessageIsIndexedInTheLanguageTheSpaceHasWhenItIsWritten(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	if acme.Settings.SearchLanguage != openapi.SearchLanguageEn {
+		t.Fatalf("the space searches in %q, want English to begin with", acme.Settings.SearchLanguage)
+	}
+
+	// Somebody else holds the conversation: the message has read its space and waits.
+	holder := a.database.Owner(t)
+	tx, err := holder.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "select id from conversations where id = $1 for update", general.Id); err != nil {
+		t.Fatal(err)
+	}
+	sent := make(chan answer, 1)
+	go func() {
+		sent <- a.call(t, ada, http.MethodPost, conversationPath(acme, general.Id, "/messages"),
+			object{"clientId": uuid.NewString(), "body": "Zwei Häuser stehen am See"})
+	}()
+	a.blockedBy(t, holder)
+	// Meanwhile the language changes. Its job would rewrite the index without the message, which is not
+	// committed yet.
+	a.sql(t, "update spaces set search_language = 'de' where id = $1", acme.Id)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	into[openapi.Message](t, <-sent, http.StatusCreated)
+
+	if got := a.found(t, ada, acme, "Haus"); !slices.Equal(got, []string{"Zwei Häuser stehen am See"}) {
+		t.Errorf("the German stem finds %v: the message was stemmed in the language from before", got)
 	}
 }

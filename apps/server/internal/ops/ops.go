@@ -1,5 +1,6 @@
 // Package ops serves what the cluster asks of every role on an internal port: liveness, readiness and
-// metrics. The port is not routed through the ingress.
+// metrics. The port is not routed through the ingress. It also keeps the logs of a role readable while
+// something it depends on is down (Seldom).
 package ops
 
 import (

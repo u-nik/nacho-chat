@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -205,6 +204,24 @@ func TestTheEmailAboutUnreadMessagesCountsAndDoesNotQuote(t *testing.T) {
 	if more := digestLetter("en", "Acme", "https://nacho.example/s/acme", lines[:1], true); !slices.Equal(more.List, []string{"#general: 1 mention", "and more"}) {
 		t.Errorf("list with more = %q", more.List)
 	}
+	// The switch for e-mails is in the profile; the level of a conversation is chosen at the conversation.
+	for _, letter := range []struct {
+		notes                  []string
+		profile, bell, command string
+	}{
+		{english.Notes, "In your profile you choose whether you get such e-mails", "at the bell in its header", "/mute and /unmute"},
+		{german.Notes, "In deinem Profil stellst du ein, ob du solche E-Mails bekommst", "an der Glocke in ihrer Kopfzeile", "/mute und /unmute"},
+	} {
+		notes := strings.Join(letter.notes, " ")
+		for _, want := range []string{letter.profile, letter.bell, letter.command} {
+			if !strings.Contains(notes, want) {
+				t.Errorf("the notes do not say %q: %q", want, notes)
+			}
+		}
+		if strings.Contains(notes, "conversations you choose there") || strings.Contains(notes, "legst du dort fest") {
+			t.Errorf("the notes send the level of a conversation to the profile: %q", notes)
+		}
+	}
 }
 
 func TestADirectMessageIsNamedByTheOthers(t *testing.T) {
@@ -224,20 +241,5 @@ func TestADirectMessageIsNamedByTheOthers(t *testing.T) {
 		if got := directPlace(tc.language, tc.others); got != tc.want {
 			t.Errorf("directPlace(%s, %v) = %q, want %q", tc.language, tc.others, got, tc.want)
 		}
-	}
-}
-
-// While the presence store is down every job would say so; one line a minute is enough.
-func TestAWarningThatRepeatsIsSaidSeldom(t *testing.T) {
-	var warned seldom
-	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	if !warned.due(start, time.Minute) {
-		t.Error("the first warning was held back")
-	}
-	if warned.due(start.Add(59*time.Second), time.Minute) {
-		t.Error("a second warning within the minute went out")
-	}
-	if !warned.due(start.Add(time.Minute), time.Minute) {
-		t.Error("a warning a minute later was held back")
 	}
 }

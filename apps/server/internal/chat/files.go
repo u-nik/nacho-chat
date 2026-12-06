@@ -23,6 +23,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
 // Limits of files. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in step.
@@ -178,7 +179,9 @@ func attach(ctx context.Context, scope *tenant.Scope, message dbgen.Message, ids
 // now on.
 func (s *Service) CreateFile(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.FileCreate) (openapi.FileUpload, error) {
 	var fields []apierror.FieldError
-	name := storage.SafeName(body.Name)
+	// The name comes from the disk of whoever uploads: what may not be shown in a name is left out rather
+	// than refused, a turn of the direction of the text included.
+	name := validate.Shown(storage.SafeName(body.Name))
 	switch length := utf8.RuneCountInString(name); {
 	case !utf8.ValidString(body.Name):
 		fields = append(fields, apierror.FieldError{Field: "name", Code: apierror.FieldInvalid})
@@ -292,7 +295,8 @@ func mediaTypeOf(head []byte) string {
 
 // CompleteFile confirms an upload: the content lies in the object store. The server checks that it is
 // there and as large as announced, reads what it is, and hands the file to the scan. Confirming again
-// changes nothing.
+// changes nothing. An announcement older than uploadGrace no longer counts against the quota, so it can
+// no longer be confirmed either: the file has run out, as if its content had never arrived.
 func (s *Service) CompleteFile(ctx context.Context, accountID, spaceID, fileID uuid.UUID) (openapi.File, error) {
 	var file dbgen.File
 	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -305,6 +309,9 @@ func (s *Service) CompleteFile(ctx context.Context, accountID, spaceID, fileID u
 	}
 	if file.Status != fileUploading {
 		return fileView(spaceID, file), nil
+	}
+	if !file.CreatedAt.After(s.now().Add(-uploadGrace)) {
+		return openapi.File{}, apierror.UploadIncomplete()
 	}
 	// The object store is asked outside of any transaction: it may take its time.
 	size, err := s.store.Size(ctx, file.ObjectKey)
@@ -319,10 +326,15 @@ func (s *Service) CompleteFile(ctx context.Context, accountID, spaceID, fileID u
 		return openapi.File{}, err
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		uploaded, err := scope.Queries.MarkFileUploaded(ctx, dbgen.MarkFileUploadedParams{SpaceID: spaceID, ID: fileID, MediaType: mediaTypeOf(head)})
+		uploaded, err := scope.Queries.MarkFileUploaded(ctx, dbgen.MarkFileUploadedParams{
+			SpaceID: spaceID, ID: fileID, MediaType: mediaTypeOf(head), UploadingSince: s.now().Add(-uploadGrace),
+		})
 		if isNoRows(err) {
-			// Confirmed a second time at the same moment, or taken back in between.
+			// Confirmed a second time at the same moment, taken back, or run out in between.
 			file, err = ownUpload(ctx, scope, fileID)
+			if err == nil && file.Status == fileUploading {
+				return apierror.UploadIncomplete()
+			}
 			return err
 		}
 		if err != nil {

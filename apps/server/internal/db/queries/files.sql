@@ -25,13 +25,15 @@ where space_id = @space_id
   and deleted_at is null;
 
 -- name: MarkFileUploaded :one
--- Der Upload ist bestätigt: Die Datei wartet auf ihre Prüfung.
+-- Der Upload ist bestätigt: Die Datei wartet auf ihre Prüfung. Eine Anmeldung, die nicht mehr zum Kontingent
+-- zählt (SumFileSizes), ist verfallen und lässt sich nicht mehr bestätigen.
 update files
 set status     = 'scanning',
     media_type = @media_type
 where space_id = @space_id
   and id = @id
   and status = 'uploading'
+  and created_at > @uploading_since
   and deleted_at is null
 returning *;
 
@@ -46,7 +48,9 @@ where space_id = @space_id
 returning *;
 
 -- name: SetFileImage :one
--- Was der Vorschaubild-Job am Bild gelesen und daraus gemacht hat; einmal je Datei.
+-- Was der Vorschaubild-Job am Bild gelesen und daraus gemacht hat; einmal je Datei. Auch an einer Datei, die
+-- während des Jobs gelöscht wurde: Ihr Vorschaubild liegt dann schon im Objektspeicher, und das Aufräumen
+-- findet es nur über diese Zeile.
 update files
 set width            = @width,
     height           = @height,
@@ -56,7 +60,6 @@ set width            = @width,
 where space_id = @space_id
   and id = @id
   and thumbnail_key is null
-  and deleted_at is null
 returning *;
 
 -- name: AttachFiles :many

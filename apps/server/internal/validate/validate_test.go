@@ -90,6 +90,64 @@ func TestLine(t *testing.T) {
 	}
 }
 
+// Shown keeps what a name may show and leaves out the rest, instead of refusing the whole.
+func TestShown(t *testing.T) {
+	flag := "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f"
+	cases := []struct{ name, value, want string }{
+		{"plain", "Bericht März.pdf", "Bericht März.pdf"},
+		{"space around", "  a.txt \t", "a.txt"},
+		// The override turns what follows it around: "Rechnung‮fdp.exe" reads as "Rechnungexe.pdf".
+		{"right-to-left override", "Rechnung\u202efdp.exe", "Rechnungfdp.exe"},
+		{"isolates and marks", "\u2067a\u2069\u200e.txt\u061c", "a.txt"},
+		{"control characters of C0 and C1", "a\x00b\x1bc\u0085d\u009b.txt", "abcd.txt"},
+		{"line breaks of every kind", "a\nb\u2028c\u2029d", "abcd"},
+		{"zero-width space and soft hyphen", "Quar\u200btals\u00adbericht", "Quartalsbericht"},
+		{"what renderers leave out", "a\u3164\u034f\u17b4\u2065\ufff0b", "ab"},
+		{"broken encoding", "a\xffb", "ab"},
+		{"space that an invisible mark held inside", "\u200e a.txt", "a.txt"},
+		{"joiners and variation selectors stay", "👩\u200d💻 می\u200cخواهم ❤\ufe0f", "👩\u200d💻 می\u200cخواهم ❤\ufe0f"},
+		{"a flag stays", "Urlaub " + flag + ".jpg", "Urlaub " + flag + ".jpg"},
+		{"tags away from a flag go", "a\U000e0061\U000e0062.txt", "a.txt"},
+		{"nothing to see", "\u200b\u202e\u0301", ""},
+		{"only joiners", "\u200d\ufe0f", ""},
+		{"empty", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := validate.Shown(tc.value)
+			if got != tc.want {
+				t.Errorf("Shown(%q) = %q, want %q", tc.value, got, tc.want)
+			}
+			if !validate.Displayable(got) {
+				t.Errorf("Shown(%q) = %q, which may not be shown", tc.value, got)
+			}
+		})
+	}
+}
+
+// WithoutUnseen leaves out what nobody sees and leaves every other check to what follows.
+func TestWithoutUnseen(t *testing.T) {
+	flag := "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f"
+	cases := []struct{ name, value, want string }{
+		{"plain", "the plan", "the plan"},
+		{"soft hyphen", "Quar\u00adtals\u00adbericht", "Quartalsbericht"},
+		{"marks of direction", "\u200eplan\u202e\u2067", "plan"},
+		{"zero-width space", "pl\u200ban", "plan"},
+		{"tags away from a flag", "plan\U000e0061", "plan"},
+		{"a flag stays", "plan " + flag, "plan " + flag},
+		{"joiners stay", "👩\u200d💻", "👩\u200d💻"},
+		{"control characters stay for the check", "plan\x00\n", "plan\x00\n"},
+		{"broken encoding stays for the check", "plan\xff\u200e", "plan\xff\u200e"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validate.WithoutUnseen(tc.value); got != tc.want {
+				t.Errorf("WithoutUnseen(%q) = %q, want %q", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestAnOptionalLineMayBeEmpty(t *testing.T) {
 	fields := &validate.Fields{}
 	if got := fields.Line("field", "  ", 0, 10); got != "" || fields.Err() != nil {

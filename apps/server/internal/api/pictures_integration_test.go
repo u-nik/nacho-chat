@@ -276,6 +276,38 @@ func TestWhoMayChangeASpaceGivesItAPictureAsIcon(t *testing.T) {
 	}
 }
 
+// A deleted space shows its icon to its owners, who still see the space and may restore it, and to nobody
+// else: for admins and members the space is gone.
+func TestTheIconOfADeletedSpaceIsForItsOwnersOnly(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy, mia := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "owner")
+	a.join(t, ada, acme, cy, "admin")
+	a.join(t, ada, acme, mia, "member")
+	changed := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), asPNG(t, plain(64, 64, color.NRGBA{B: 200, A: 255}))), http.StatusOK)
+	if changed.IconUrl == nil {
+		t.Fatal("the space names no icon after the upload")
+	}
+	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": "acme"}); got.status != http.StatusCreated {
+		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
+	}
+
+	for _, owner := range []*person{ada, bob} {
+		if got, size := a.shown(t, owner, *changed.IconUrl); got.status != http.StatusOK || size != image.Pt(64, 64) {
+			t.Errorf("the icon of the deleted space for the owner %s: status %d, size %v", owner.name, got.status, size)
+		}
+	}
+	if deleted := into[openapi.Space](t, a.call(t, bob, http.MethodGet, spacePath(acme), nil), http.StatusOK); deleted.IconUrl == nil || *deleted.IconUrl != *changed.IconUrl {
+		t.Errorf("the deleted space names the icon %v to an owner, want %s", deleted.IconUrl, *changed.IconUrl)
+	}
+	for _, other := range []*person{cy, mia} {
+		if got := a.call(t, other, http.MethodGet, *changed.IconUrl, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("the icon of the deleted space for %s: status %d, body %q", other.name, got.status, got.body)
+		}
+	}
+}
+
 // What is no PNG or JPEG, too large or with too long a side is refused with the field `image`, and
 // nothing is stored. A picture larger than any JSON body the API takes goes through.
 func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {

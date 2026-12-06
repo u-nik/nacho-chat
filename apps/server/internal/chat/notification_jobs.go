@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +21,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -62,16 +62,6 @@ const (
 	// presenceWarnings is how often at most a job says that the presence store does not answer.
 	presenceWarnings = time.Minute
 )
-
-// seldom lets one call through per span of time: for a warning every job would repeat while a store is down.
-type seldom struct {
-	last atomic.Int64
-}
-
-func (s *seldom) due(now time.Time, span time.Duration) bool {
-	last := s.last.Load()
-	return now.UnixNano()-last >= int64(span) && s.last.CompareAndSwap(last, now.UnixNano())
-}
 
 // Presence says whether a member is at a browser (realtime.PresenceReader).
 type Presence interface {
@@ -147,7 +137,7 @@ type NotifyWorker struct {
 	push bool
 	// pageSize is notifyPage; a test makes it small.
 	pageSize int32
-	warned   seldom
+	warned   ops.Seldom
 }
 
 func NewNotifyWorker(service *Service, presence Presence, pushEnabled bool) *NotifyWorker {
@@ -214,7 +204,9 @@ func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uu
 			limit = max(limit, MaxMentionsPerMessage)
 		}
 		if message.ThreadRootID != nil {
-			// An answer concerns those who follow its thread, whomever it addresses (3.8).
+			// An answer concerns those who follow its thread, and whom it names: they follow it by now
+			// (3.8). <@channel> and <@here> reach no further, nor does the level "all": answers do not count
+			// at the channel, and only who follows a thread has a read state there (docs/spezifikation.md 3.14).
 			rows, err := scope.Queries.ListThreadNotificationCandidates(ctx, dbgen.ListThreadNotificationCandidatesParams{
 				MessageID: message.ID, SpaceID: args.SpaceID, RootID: *message.ThreadRootID,
 				AuthorID: message.AuthorID, AfterID: after, NamedOnly: namedOnly, MaxRows: limit,
@@ -280,7 +272,7 @@ func (w *NotifyWorker) locate(ctx context.Context, spaceID uuid.UUID, about post
 	// each failure (nacho_presence_read_failures_total).
 	for _, err := range failed {
 		if err != nil {
-			if w.warned.due(time.Now(), presenceWarnings) {
+			if w.warned.Due(time.Now(), presenceWarnings) {
 				slog.WarnContext(ctx, "presence of members to notify is unknown; they count as offline", "spaceId", spaceID, "error", err)
 			}
 			return
@@ -485,7 +477,7 @@ type DigestWorker struct {
 	service  *Service
 	presence Presence
 	sender   mail.Sender
-	warned   seldom
+	warned   ops.Seldom
 }
 
 func NewDigestWorker(service *Service, presence Presence, sender mail.Sender) *DigestWorker {
@@ -626,7 +618,7 @@ func (w *DigestWorker) Work(ctx context.Context, job *river.Job[DigestArgs]) err
 		// Somebody who is at a browser right now sees what is unread there. A store that does not answer
 		// leaves them away: the e-mail is the channel that must not get lost.
 		status, err := w.presence.Status(ctx, args.SpaceID, args.MemberID)
-		if err != nil && w.warned.due(time.Now(), presenceWarnings) {
+		if err != nil && w.warned.Due(time.Now(), presenceWarnings) {
 			slog.WarnContext(ctx, "presence of the recipient is unknown; the e-mail goes out", "spaceId", args.SpaceID, "error", err)
 		}
 		if err != nil || status != openapi.Online {
