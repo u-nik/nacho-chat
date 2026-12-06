@@ -95,9 +95,10 @@ spec:
       cnpg.io/cluster: nacho-postgres
   policyTypes: [Ingress]
   ingress:
-    # Die Rollen (und ihre Migrationen) und Keycloak; die Instanzen untereinander für die Replikation.
+    # Die Rollen (und ihre Migrationen) und Keycloak; die Instanzen untereinander für die Replikation; die Probe
+    # der Wiederherstellung für ihr Zeichen.
     - from:
-        {{- range $component := list "api" "realtime" "worker" "keycloak" }}
+        {{- range $component := list "api" "realtime" "worker" "keycloak" "restore-check" }}
         - podSelector:
             matchLabels:
               {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
@@ -117,6 +118,33 @@ spec:
         - {{ toYaml $monitoring | nindent 10 | trim }}
       ports:
         - port: 9187
+{{- if .Values.backup.enabled }}
+---
+# Die Wegwerf-Kopie der Probe (templates/backup.yaml): nur die Probe selbst und der Operator.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-restore-copy
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "restore-copy") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: nacho-restore-copy
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" "restore-check") | nindent 14 }}
+      ports:
+        - port: 5432
+    - from:
+        - namespaceSelector:
+            {{- toYaml $np.postgresOperator.namespaceSelector | nindent 12 }}
+      ports:
+        - port: 8000
+{{- end }}
 {{- end }}
 {{- if .Values.nats.enabled }}
 ---
@@ -170,15 +198,43 @@ spec:
       {{- include "nacho.selectorLabels" (dict "component" "object-store") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    # api und worker im Cluster, Browser über den Ingress (hosts.files).
+    # api und worker im Cluster, Browser über den Ingress (hosts.files), der Abgleich in die Sicherung.
+    - from:
+        {{- range $component := list "api" "worker" "backup-files" }}
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
+        {{- end }}
+        - {{ toYaml $ingressController | nindent 10 | trim }}
+      ports:
+        - port: s3
+{{- end }}
+{{- if and .Values.backup.enabled .Values.backup.store.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-backup-store
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "backup-store") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "component" "backup-store") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # Die Instanzen von PostgreSQL schreiben WAL und Vollsicherungen, die Kopie der Probe liest sie; dazu der
+    # Job, der die Buckets anlegt, und die Abgleiche der Dateien und nach außerhalb. Sonst niemand, auch nicht
+    # die Anwendung.
     - from:
         - podSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "api") | nindent 14 }}
+            matchExpressions:
+              - { key: cnpg.io/cluster, operator: In, values: [nacho-postgres, nacho-restore-copy] }
+        {{- range $component := list "backup-buckets" "backup-files" "backup-offsite" }}
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "worker") | nindent 14 }}
-        - {{ toYaml $ingressController | nindent 10 | trim }}
+              {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
+        {{- end }}
       ports:
         - port: s3
 {{- end }}
