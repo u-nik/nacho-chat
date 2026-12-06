@@ -37,7 +37,7 @@ export async function tellBlocked(queryClient: QueryClient, event: FileBlockedEv
   });
 }
 
-// Nach einem Abriss der Verbindung: Ein `file.blocked`, das in die Lücke fiel, kommt nicht mehr. Jede Datei, die noch bereit am Eingabefeld hängt, fragt deshalb ihren Stand nach. Scheitert die Frage, bleibt die Datei, wie sie ist: Ist sie doch blockiert, lehnt der Server die Nachricht mit ihr ab, und das Eingabefeld zeigt den Fehler.
+// Nach einem Abriss der Verbindung: Ein `file.blocked`, das in die Lücke fiel, kommt nicht mehr. Jede Datei, die noch bereit am Eingabefeld hängt, fragt deshalb ihren Stand nach. Scheitert die Frage, bleibt die Datei, wie sie ist: Ist sie doch blockiert, lehnt der Server die Nachricht mit ihr ab, und die ausgehende Nachricht steht als nicht gesendet da, mit dem Fehler, aber ohne zu sagen, welche Datei es war. Beides zugleich, das verpasste Event und die gescheiterte Frage, nimmt sie dafür in Kauf.
 export async function recheckBlocked(queryClient: QueryClient): Promise<void> {
   await Promise.allSettled(
     pendingReadyFiles().map(async ({ spaceId, fileId }) => {
