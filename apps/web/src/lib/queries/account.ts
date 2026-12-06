@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { $api, api } from "@/lib/api/client";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
-// Unter diesem Schlüssel führt `$api.useMutation` das Löschen des eigenen Accounts.
+// Methode und Pfad, unter denen `$api.useMutation` das Löschen des eigenen Accounts führt (sein Schlüssel ist [method, path], wie beim Zurückziehen von Einladungen); useDeleteAccount ruft damit auf, useRealtime fragt danach.
 export const ACCOUNT_DELETION_MUTATION = ["put", "/api/v1/account/deletion"] as const;
 
 export const accountQueries = {
