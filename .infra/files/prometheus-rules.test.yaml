@@ -182,6 +182,11 @@ tests:
     input_series:
       - series: nacho_nats_connected{namespace="nacho", pod="nacho-realtime-1"}
         values: 1 1 0x30
+      # Verbunden, und einer, der nach drei Minuten wieder verbunden ist.
+      - series: nacho_nats_connected{namespace="nacho", pod="nacho-realtime-2"}
+        values: 1x30
+      - series: nacho_nats_connected{namespace="nacho", pod="nacho-realtime-3"}
+        values: 1 0 0 0 1x30
       # In nacho scheitert ein einzelnes Event, in broken jede Minute eines.
       - series: nacho_events_failed_total{namespace="nacho", pod="nacho-api-1"}
         values: 0 0 1x30
@@ -189,6 +194,9 @@ tests:
         values: 0+1x30
       - series: nacho_realtime_slow_clients_total{namespace="nacho", pod="nacho-realtime-1"}
         values: 0+5x30
+      # 45 in jeder Viertelstunde: unter der Grenze.
+      - series: nacho_realtime_slow_clients_total{namespace="calm", pod="nacho-realtime-1"}
+        values: 0+3x30
       - series: nacho_presence_store_failures_total{namespace="nacho", pod="nacho-realtime-1"}
         values: 0+1x30
       - series: nacho_presence_read_failures_total{namespace="nacho", pod="nacho-worker-1"}
@@ -199,6 +207,9 @@ tests:
       - series: nacho_realtime_refused_total{namespace="full", pod="nacho-realtime-1"}
         values: 0+4x30
     alert_rule_test:
+      # Vier Minuten ohne NATS sind noch kein Alarm.
+      - eval_time: 6m
+        alertname: NachoNATSDisconnected
       - eval_time: 8m
         alertname: NachoNATSDisconnected
         exp_alerts:
@@ -217,6 +228,9 @@ tests:
               description: >-
                 Seit zehn Minuten gehen Events nicht an NATS. Offene Tabs sehen die Änderungen erst, wenn sie neu
                 laden (5.8).
+      # Genau 50 in der Viertelstunde sind nicht mehr als 50.
+      - eval_time: 10m
+        alertname: NachoSlowClients
       - eval_time: 20m
         alertname: NachoSlowClients
         exp_alerts:
@@ -267,6 +281,9 @@ tests:
         values: 2x40
       - series: nacho_jobs_discarded{namespace="nacho", kind="conversation_purge", pod="nacho-worker-2"}
         values: 2x40
+      # Nichts aufgegeben.
+      - series: nacho_jobs_discarded{namespace="nacho", kind="message_notify", pod="nacho-worker-1"}
+        values: 0x40
       # Nur Fehler in nacho; in mixed kommen auch Ergebnisse.
       - series: nacho_file_scans_total{namespace="nacho", result="error", pod="nacho-worker-1"}
         values: 0+1x40
