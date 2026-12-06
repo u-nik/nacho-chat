@@ -24,7 +24,7 @@ from memberships m
 join spaces s on s.id = m.space_id and s.deleted_at is null
 where m.account_id = nacho_account()
   and m.status = 'active'
-order by s.name, s.id;
+order by lower(s.name collate name_order), s.id;
 
 -- name: GetMembershipForExport :one
 select id, role, display_name, away, created_at

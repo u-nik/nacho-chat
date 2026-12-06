@@ -116,8 +116,8 @@ where c.space_id = @space_id
   and c.kind = 'public'
   and c.deleted_at is null
   and (@search::text = '' or position(@search::text in c.name) > 0)
-  and (c.name, c.id) > (@after_name::text, @after_id::uuid)
-order by c.name, c.id
+  and (c.name collate name_order, c.id) > (@after_name::text, @after_id::uuid)
+order by c.name collate name_order, c.id
 limit @max_rows;
 
 -- name: GetConversationMember :one
@@ -181,14 +181,14 @@ returning id, kind, member_count;
 -- Die Mitglieder einer Konversation nach dem Namen, unter dem sie auftreten, mit ihrer Rolle im Space.
 select m.id, m.status, m.role, cm.joined_at, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
-       lower(coalesce(nullif(m.display_name, ''), a.name, ''))::text as sort_name
+       lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id) > (@after_name::text, @after_id::uuid)
-order by lower(coalesce(nullif(m.display_name, ''), a.name, '')), m.id
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
+order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
 limit @max_rows;
 
 -- name: ListParticipants :many

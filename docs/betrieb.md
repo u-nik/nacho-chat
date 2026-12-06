@@ -186,6 +186,11 @@ Rollen wechseln Pod für Pod. Der erste neue Pod jeder Rolle migriert die Datenb
 (`apps/server/internal/migrate`). Schemaänderungen folgen Expand/Contract (4.4), damit der vorige Build mit dem neuen
 Schema weiterläuft. Verbindungen zu `realtime` ziehen gestaffelt um (5.8), Sitzungen bleiben.
 
+Ein neues Image von PostgreSQL kann eine neue Version von ICU mitbringen. PostgreSQL schreibt dann bei jeder Liste nach
+Namen eine Warnung ins Log: `collation "name_order" has version mismatch`. Kein Index hängt an dieser Sortierfolge
+(Spezifikation 5.6); es genügt, als Owner der Datenbank die Version nachzutragen:
+`ALTER COLLATION name_order REFRESH VERSION;`. Bis dahin ordnen die Listen nach den Regeln der neuen Version.
+
 Offen ist noch, dass im Rollout jeder Pod von `api` nur die Dateien des Web-Clients seines eigenen Builds ausliefert
 (Spezifikation 9, „Dateien des Clients über ein Release hinweg“). Das muss vor dem zweiten Release gelöst sein.
 

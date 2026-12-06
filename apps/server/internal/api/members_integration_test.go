@@ -673,3 +673,72 @@ func TestADeactivatedOwnerLosesTheRoleInTheOpen(t *testing.T) {
 		t.Errorf("%d notices queued, want the 12 of the six changes among owners", n)
 	}
 }
+
+// Lists by name go as people read them, whatever the collation of the database: an umlaut beside its letter,
+// numbers by their value, case aside. Every list is read in pages of one, so that the cursors follow the same
+// order.
+func TestListsByNameGoAsPeopleReadThem(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy, dan, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	town := a.channel(t, ada, acme, "town", object{"private": true})
+	named := map[*person]string{ada: "Zora", bob: "Ärger", cy: "anton 10", dan: "Anton 2", eve: "Émile"}
+	for who, name := range named {
+		member := acme.Membership.MemberId
+		if who != ada {
+			member = a.join(t, ada, acme, who, "member").Id
+			if got := a.call(t, ada, http.MethodPut, conversationPath(acme, town.Id, "/members/", member.String()), nil); got.status != http.StatusCreated {
+				t.Fatalf("add %s to the channel: status %d, body %q", name, got.status, got.body)
+			}
+		}
+		if got := a.call(t, who, http.MethodPatch, memberPath(acme, member), object{"displayName": name}); got.status != http.StatusOK {
+			t.Fatalf("rename to %s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	want := []string{"Anton 2", "anton 10", "Ärger", "Émile", "Zora"}
+	if got := names(a.members(t, ada, acme)); !slices.Equal(got, want) {
+		t.Errorf("members of the space = %v, want %v", got, want)
+	}
+	var inTown []string
+	path := conversationPath(acme, town.Id, "/members?limit=1")
+	for range 10 {
+		page := into[openapi.ConversationMemberList](t, a.call(t, ada, http.MethodGet, path, nil), http.StatusOK)
+		for _, item := range page.Items {
+			inTown = append(inTown, item.Member.Name)
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		path = conversationPath(acme, town.Id, "/members?limit=1&cursor=", *page.NextCursor)
+	}
+	if !slices.Equal(inTown, want) {
+		t.Errorf("members of the channel = %v, want %v", inTown, want)
+	}
+
+	channels := []string{"zebra", "kanal-10", "ärger", "kanal-2", "apfel"}
+	for _, name := range channels {
+		a.channel(t, ada, acme, name, nil)
+	}
+	var browsed []string
+	for _, channel := range a.browse(t, ada, acme, "") {
+		if slices.Contains(channels, channel.Name) {
+			browsed = append(browsed, channel.Name)
+		}
+	}
+	if want := []string{"apfel", "ärger", "kanal-2", "kanal-10", "zebra"}; !slices.Equal(browsed, want) {
+		t.Errorf("public channels = %v, want %v", browsed, want)
+	}
+
+	for slug, name := range map[string]string{"zeta": "Zeta", "aehre": "Ähre"} {
+		if got := a.call(t, ada, http.MethodPost, "/api/v1/spaces", object{"name": name, "slug": slug}); got.status != http.StatusCreated {
+			t.Fatalf("create %s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	var spaces []string
+	for _, space := range a.spacesInPagesOf(t, ada, 1) {
+		spaces = append(spaces, space.Name)
+	}
+	if want := []string{"Acme", "Ähre", "Zeta"}; !slices.Equal(spaces, want) {
+		t.Errorf("spaces = %v, want %v", spaces, want)
+	}
+}

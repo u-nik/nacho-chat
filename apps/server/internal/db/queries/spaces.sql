@@ -21,14 +21,14 @@ for no key update;
 -- nach Namen; after_deleted, after_name und after_id sind der letzte Eintrag der vorigen Seite. Die Grenze von
 -- 50 Mitgliedschaften hält die Liste klein, aber nicht streng: Gelöschte Spaces zählen nicht mit, und andere
 -- können den Account in weiteren reaktivieren.
-select sqlc.embed(s), m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name)::text as sort_name
+select sqlc.embed(s), m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name collate name_order)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = @account_id
   and m.status = 'active'
   and (s.deleted_at is null or m.role = 'owner')
-  and ((s.deleted_at is not null), lower(s.name), s.id) > (@after_deleted::boolean, @after_name::text, @after_id::uuid)
-order by (s.deleted_at is not null), lower(s.name), s.id
+  and ((s.deleted_at is not null), lower(s.name collate name_order), s.id) > (@after_deleted::boolean, @after_name::text, @after_id::uuid)
+order by (s.deleted_at is not null), lower(s.name collate name_order), s.id
 limit @max_rows;
 
 -- name: CountOwnActiveMemberships :one

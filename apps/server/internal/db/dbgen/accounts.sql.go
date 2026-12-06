@@ -13,7 +13,7 @@ import (
 )
 
 const accountExistsWithEmail = `-- name: AccountExistsWithEmail :one
-select exists (select 1 from accounts where lower(email) = lower($1::text) and deleted_at is null)
+select exists (select 1 from accounts where lower(email) = lower($1::text collate "pg_c_utf8") and deleted_at is null)
 `
 
 func (q *Queries) AccountExistsWithEmail(ctx context.Context, email string) (bool, error) {
@@ -93,7 +93,7 @@ func (q *Queries) GetAccountBeingDeleted(ctx context.Context, id uuid.UUID) (Get
 const getLocaleByEmail = `-- name: GetLocaleByEmail :one
 select locale
 from accounts
-where lower(email) = lower($1::text)
+where lower(email) = lower($1::text collate "pg_c_utf8")
   and deleted_at is null
 order by id
 limit 1
