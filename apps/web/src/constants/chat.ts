@@ -77,3 +77,18 @@ export const SWITCHER_GROUP_MAX = 6;
 
 // Über diese Frist verteilt laden die Browser eines Space nach, was alle im selben Augenblick hören: dass sich seine Mitglieder geändert haben oder einer seiner öffentlichen Channels.
 export const SPACE_RELOAD_SPREAD_MS = 1000;
+
+// So lange sammelt der Browser Nachrichten aus einem Space mit stummen Konversationen, bevor er dessen Zähler einmal neu fragt.
+export const UNREAD_RELOAD_PACE_MS = 1000;
+
+// Der Abstand zwischen zwei Benachrichtigungen des Browsers: Trifft in der Zeit mehr ein, zeigt er danach nur das Neueste.
+export const NOTIFICATION_PACE_MS = 1500;
+
+// So lange hat der Push-Dienst des Browsers Zeit, die Anmeldung anzunehmen.
+export const PUSH_SUBSCRIBE_MS = 15_000;
+
+// So oft versucht der Browser es noch einmal, wenn der Server seine Adresse für Web Push gerade nicht annimmt.
+export const PUSH_SIGN_UP_RETRIES = 2;
+
+// Nach so langer Zeit versucht ein Tab noch einmal, den Service Worker zu registrieren, wenn es scheiterte.
+export const WORKER_RETRY_MS = 60_000;

@@ -14,7 +14,8 @@ export type RealtimeEvent =
   | Schemas["SpaceChangedEvent"]
   | Schemas["MembershipsChangedEvent"]
   | Schemas["TypingEvent"]
-  | Schemas["PresenceEvent"];
+  | Schemas["PresenceEvent"]
+  | Schemas["NotificationEvent"];
 
 type Fields = Record<string, unknown>;
 
@@ -182,6 +183,8 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
 
 const PRESENCE_STATUSES: readonly Schemas["PresenceStatus"][] = ["online", "away", "offline"];
 
+const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = ["direct", "mention", "thread", "message"];
+
 // Ein Eintrag mit unbekanntem Status entfällt: Für das Mitglied gilt weiter, was der Tab zuletzt wusste.
 function parsePresence(value: unknown): Schemas["MemberPresence"][] | null {
   if (!Array.isArray(value)) {
@@ -257,6 +260,13 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "presence": {
       const members = parsePresence(record.members);
       return isId(spaceId) && members !== null ? { type, spaceId, members } : null;
+    }
+    case "notification.created": {
+      // Ein Grund, den dieser Tab noch nicht kennt, gilt als der allgemeinste: Gemeldet wird trotzdem.
+      const kind = NOTIFICATION_KINDS.find((candidate) => candidate === record.kind) ?? "message";
+      return isId(spaceId) && isId(conversationId) && isId(record.messageId)
+        ? { type, spaceId, conversationId, messageId: record.messageId, kind }
+        : null;
     }
     default:
       return null;

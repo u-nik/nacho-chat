@@ -7,10 +7,16 @@ import {
   directPeer,
   inactiveParticipants,
   isChannel,
+  isMuted,
+  levelled,
   mentionTotal,
   mergeConversation,
+  mutedTotal,
   neighbourConversation,
+  reportedCount,
+  reportedUnread,
   spaceMentions,
+  spaceMuted,
   spaceThreads,
   spaceUnread,
   startConversation,
@@ -19,6 +25,7 @@ import {
   waitingIn,
   withConversation,
   withMessageSeq,
+  withNotificationLevel,
   withoutConversation,
   withReadState,
   withSpaceUnread,
@@ -101,6 +108,13 @@ test("ein Tastenkürzel wechselt zur nächsten oder vorigen Konversation und beg
   assert.equal(to("c2", 1, true), "c4", "Gelesenes wird übersprungen");
   assert.equal(to("c4", 1, true), "c2");
   assert.equal(to("c1", -1, true), "c4");
+  // Eine stumme Konversation ist nur ein Ziel, wenn die Person dort erwähnt ist: Ihr Ungelesenes meldet sie nicht.
+  const muted = (id, mentionCount) =>
+    channel(id, id, { membership: { lastReadSeq: 0, unreadCount: 4, mentionCount, notificationLevel: "muted" } });
+  const quiet = [ordered[0], muted("c5", 0), muted("c6", 1), ordered[1]];
+  assert.equal(neighbourConversation(quiet, "c1", 1, true)?.id, "c6", "die stumme ohne Erwähnung wird übersprungen");
+  assert.equal(neighbourConversation(quiet, "c2", -1, true)?.id, "c6");
+  assert.equal(neighbourConversation(quiet, "c1", 1, false)?.id, "c5", "ohne die Einschränkung zählt jede");
   // Die gezeigte ist die einzige mit Ungelesenem oder die einzige überhaupt: kein Ziel.
   assert.equal(neighbourConversation([ordered[0], ordered[1]], "c2", 1, true), null);
   assert.equal(neighbourConversation([ordered[0]], "c1", 1, false), null);
@@ -289,11 +303,11 @@ test("der Zähler eines Space lässt sich lesen und setzen; ein unbekannter Spac
   assert.equal(spaceUnread(counts, "s2"), 0);
   assert.equal(spaceUnread(undefined, "s1"), 0);
   assert.deepEqual(withSpaceUnread(counts, "s1", 0).spaces, [
-    { spaceId: "s1", unreadCount: 0, mentionCount: 1, threadCount: 2 },
+    { spaceId: "s1", unreadCount: 0, mentionCount: 1, threadCount: 2, mutedCount: 0 },
   ]);
   assert.deepEqual(withSpaceUnread(counts, "s2", 5).spaces, [
     { spaceId: "s1", unreadCount: 3, mentionCount: 1, threadCount: 2 },
-    { spaceId: "s2", unreadCount: 5, mentionCount: 0, threadCount: 0 },
+    { spaceId: "s2", unreadCount: 5, mentionCount: 0, threadCount: 0, mutedCount: 0 },
   ]);
   assert.equal(withSpaceUnread(counts, "s1", 3), counts, "ohne Änderung bleibt es dasselbe Objekt");
   assert.equal(withSpaceUnread(undefined, "s1", 3), undefined);
@@ -306,16 +320,93 @@ test("neben dem Ungelesenen zählt ein Space Erwähnungen und ungelesene Threads
   assert.equal(spaceThreads(counts, "s1"), 2);
   assert.equal(spaceThreads(undefined, "s1"), 0);
   assert.deepEqual(withSpaceUnread(counts, "s1", 4, 2).spaces, [
-    { spaceId: "s1", unreadCount: 4, mentionCount: 2, threadCount: 2 },
+    { spaceId: "s1", unreadCount: 4, mentionCount: 2, threadCount: 2, mutedCount: 0 },
   ]);
   assert.deepEqual(withSpaceUnread(counts, "s2", 1, 1).spaces[1], {
     spaceId: "s2",
     unreadCount: 1,
     mentionCount: 1,
     threadCount: 0,
+    mutedCount: 0,
   });
   assert.equal(withSpaceUnread(counts, "s1", 3, 1), counts);
   assert.notEqual(withSpaceUnread(counts, "s1", 3, 0), counts);
+});
+
+test("eine stumme Konversation zählt nicht zum Ungelesenen des Space, ihre Erwähnungen schon", () => {
+  const loud = channel("c1", "a", { membership: { lastReadSeq: 0, unreadCount: 3, mentionCount: 1 } });
+  const muted = channel("c2", "b", {
+    lastSeq: 5,
+    membership: { lastReadSeq: 0, unreadCount: 5, mentionCount: 2, notificationLevel: "muted" },
+  });
+  const quiet = channel("c3", "c", {
+    membership: { lastReadSeq: 0, unreadCount: 2, mentionCount: 0, notificationLevel: "mentions" },
+  });
+  assert.equal(isMuted(muted), true);
+  assert.equal(isMuted(quiet), false);
+  // Ein Server vor M4 nennt keine Stufe, und wer nur zusieht, hat keine.
+  assert.equal(isMuted(loud), false);
+  assert.equal(isMuted(channel("c4", "d", { membership: null })), false);
+  assert.equal(unreadTotal([loud, muted, quiet]), 5);
+  // Was eine Konversation meldet, gilt in der Seitenleiste, im Schnellwechsler und für die Kürzel gleich.
+  assert.deepEqual([loud, muted, quiet].map(reportedUnread), [3, 0, 2]);
+  assert.deepEqual([loud, muted, quiet].map(reportedCount), [3, 2, 2], "eine stumme meldet nur ihre Erwähnungen");
+  assert.equal(reportedCount(channel("c4", "d", { membership: null })), 0);
+  assert.equal(mentionTotal([loud, muted, quiet]), 3);
+  assert.equal(mutedTotal([loud, muted, quiet]), 1);
+  // Ihr eigener Zähler bleibt: Wer sie öffnet, sieht, wie viel dort wartet.
+  assert.deepEqual(state(withMessageSeq(list(muted), "c2", 6, false), "c2"), [6, 0, 6]);
+});
+
+test("die gewählte Stufe steht an der Mitgliedschaft und lässt alles andere stehen", () => {
+  const before = list(
+    channel("c1", "a", { lastSeq: 4, membership: { lastReadSeq: 1, unreadCount: 3, notificationLevel: "mentions" } }),
+    channel("c2", "b"),
+  );
+  const after = withNotificationLevel(before, "c1", "muted");
+  assert.deepEqual(after.items[0].membership, { lastReadSeq: 1, unreadCount: 3, notificationLevel: "muted" });
+  assert.equal(after.items[1], before.items[1]);
+  assert.equal(unreadTotal(after.items), 0);
+  assert.equal(unreadTotal(withNotificationLevel(after, "c1", "all").items), 3);
+  assert.equal(withNotificationLevel(before, "fremd", "muted"), before);
+  assert.equal(withNotificationLevel(undefined, "c1", "muted"), undefined);
+  // Dieselbe Stufe noch einmal und eine Konversation, der die Person nicht angehört, bleiben dasselbe Objekt.
+  assert.equal(levelled(before.items[0], "mentions"), before.items[0]);
+  const watched = channel("c3", "c", { membership: null });
+  assert.equal(levelled(watched, "muted"), watched);
+});
+
+test("ohne Liste weiß der Browser in einem Space mit stummen Konversationen nicht, ob eine Nachricht zählt", () => {
+  assert.deepEqual(countMessage(undefined, "c1", 5, false, false, 0), { kind: "unlisted", unread: 1, mentions: 0 });
+  assert.deepEqual(countMessage(undefined, "c1", 5, false, true, 0), { kind: "unlisted", unread: 1, mentions: 1 });
+  assert.deepEqual(countMessage(undefined, "c1", 5, false, false, 1), { kind: "uncertain" });
+  assert.deepEqual(countMessage(undefined, "c1", 5, false, true, 2), { kind: "uncertain" });
+  // Die eigene Nachricht zählt nie; daran ändert eine stumme Konversation nichts.
+  assert.deepEqual(countMessage(undefined, "c1", 5, true, false, 1), { kind: "unlisted", unread: 0, mentions: 0 });
+  // Mit der Liste rechnet der Browser selbst: Sie kennt die Stufe jeder Konversation.
+  const shown = list(
+    channel("c1", "a", { membership: { lastReadSeq: 0, unreadCount: 0, notificationLevel: "muted" } }),
+  );
+  const counted = countMessage(shown, "c1", 1, false, false, 1);
+  assert.equal(counted.kind, "listed");
+  assert.equal(unreadTotal(counted.list.items), 0);
+});
+
+test("ein Space nennt, wie viele Konversationen stumm sind; ein älterer Server nennt es nicht", () => {
+  const counts = {
+    spaces: [
+      { spaceId: "s1", unreadCount: 3, mentionCount: 1, threadCount: 2, mutedCount: 2 },
+      { spaceId: "s2", unreadCount: 0, mentionCount: 0, threadCount: 0 },
+    ],
+  };
+  assert.equal(spaceMuted(counts, "s1"), 2);
+  assert.equal(spaceMuted(counts, "s2"), 0);
+  assert.equal(spaceMuted(counts, "s3"), 0);
+  assert.equal(spaceMuted(undefined, "s1"), 0);
+  // Ohne Angabe bleibt die Zahl; mit ihr folgt sie der Liste.
+  assert.equal(withSpaceUnread(counts, "s1", 4).spaces[0].mutedCount, 2);
+  assert.equal(withSpaceUnread(counts, "s1", 3, 1, 3).spaces[0].mutedCount, 3);
+  assert.equal(withSpaceUnread(counts, "s1", 3, 1, 2), counts);
 });
 
 test("das Label eines Space nennt, woraus sein Zähler besteht: Ein Thread ist keine ungelesene Nachricht", () => {

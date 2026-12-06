@@ -105,6 +105,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/push-configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Womit sich ein Browser für Web Push anmeldet */
+        get: operations["getPushConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Worüber der Account benachrichtigt wurde und was er davon nicht gelesen hat
+         * @description Über alle Spaces des Accounts, die jüngste Benachrichtigung zuerst: geordnet nach `createdAt`, dem
+         *     Augenblick, in dem sie entstand, nicht nach der Nachricht. Eine ältere Nachricht kann ihre
+         *     Benachrichtigung später bekommen als eine jüngere. Die Liste nennt nur, worum es geht; was eine
+         *     Benachrichtigung zeigt, liefert `getNotification`. Der Service Worker fragt hier, wenn ihn ein Push
+         *     weckt, und zeigt, was er davon noch nicht kennt. Was älter ist als 30 Tage, steht nicht mehr darin.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -121,6 +162,37 @@ export interface paths {
          *     WebSocket-Verbindungen der Session enden.
          */
         delete: operations["deleteSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/push-subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Diesen Browser für Web Push anmelden
+         * @description `endpoint` ist die Adresse, die der Push-Dienst des Browsers für ihn vergeben hat
+         *     (`PushSubscription.endpoint` der Web-Push-API). Sie gehört zur Session dieses Browsers, eine je
+         *     Session, und endet mit ihr; eine neue ersetzt die bisherige. Meldet sich im selben Browser ein
+         *     anderer Account an, wandert die Adresse zu dessen Session. Ein Account bekommt Push an höchstens 20
+         *     Browser; der älteste weicht dem neuen. Angenommen werden nur Adressen der Push-Dienste, die der
+         *     Betreiber zulässt, und nur über HTTPS; alles andere ist `invalid_request` am Feld `endpoint`, auch
+         *     dann, wenn die Umgebung kein Web Push anbietet (`PushConfiguration`). Der Server schickt nie eine
+         *     Nutzlast: Ein Push weckt nur den Service Worker, der über diese API fragt, was es Neues gibt.
+         */
+        put: operations["putPushSubscription"];
+        post?: never;
+        /**
+         * Diesen Browser von Web Push abmelden
+         * @description Auch ohne Anmeldung ist die Antwort `204`.
+         */
+        delete: operations["deletePushSubscription"];
         options?: never;
         head?: never;
         patch?: never;
@@ -623,6 +695,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Festlegen, worüber die Konversation benachrichtigt
+         * @description Die Stufe gilt für das Mitglied auf allen Geräten: `all` meldet jede Nachricht, `mentions` nur, was
+         *     das Mitglied nennt oder alle anspricht, `muted` nichts. Antworten in Threads, denen das Mitglied
+         *     folgt, melden sich außer bei `muted`. Ohne Festlegung gilt in Direktnachrichten `all`, in Channels
+         *     `mentions`. Eine stumme Konversation zählt nicht zum Ungelesenen des Space; Mentions dort zählen
+         *     weiter. Wer der Konversation nicht angehört, hat keine Stufe (`forbidden` bei einem öffentlichen
+         *     Channel).
+         */
+        put: operations["putNotificationLevel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages": {
         parameters: {
             query?: never;
@@ -1090,6 +1190,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/notifications/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Was die Benachrichtigung über eine Nachricht zeigt
+         * @description Titel und Text in der Sprache des Accounts, dazu die Adresse der Nachricht. Nur für das Mitglied, das
+         *     über die Nachricht benachrichtigt wurde; für jedes andere, für eine gelöschte Nachricht und für eine
+         *     Konversation, der es nicht mehr angehört, ist sie `not_found`.
+         */
+        get: operations["getNotification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1107,8 +1232,26 @@ export interface components {
             /** @description Leer, bis die Person ihn beim ersten Login angegeben hat. */
             name: string;
             locale: components["schemas"]["Locale"];
+            notifications: components["schemas"]["NotificationChannels"];
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces. */
+        NotificationChannels: {
+            /** @description Benachrichtigung des Browsers, solange ein Tab offen ist, aber nicht im Vordergrund. */
+            browser: boolean;
+            /** @description Web Push an die Browser, die sich dafür angemeldet haben. */
+            push: boolean;
+            /**
+             * @description Eine E-Mail je Space über das, was nach 15 Minuten noch ungelesen ist, wenn der Account in der
+             *     Zeit an keinem Browser war.
+             */
+            email: boolean;
+        };
+        NotificationChannelsUpdate: {
+            browser?: boolean;
+            push?: boolean;
+            email?: boolean;
         };
         /**
          * @description Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
@@ -1123,6 +1266,76 @@ export interface components {
         AccountUpdate: {
             name?: string;
             locale?: components["schemas"]["Locale"];
+            notifications?: components["schemas"]["NotificationChannelsUpdate"];
+        };
+        PushConfiguration: {
+            /**
+             * @description Der öffentliche Schlüssel (VAPID, P-256, unkomprimiert, base64url), mit dem sich ein Browser beim
+             *     Push-Dienst anmeldet; `null`, wenn die Umgebung kein Web Push anbietet.
+             */
+            applicationServerKey: string | null;
+        };
+        PushSubscriptionUpdate: {
+            endpoint: string;
+        };
+        PushSubscription: {
+            endpoint: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @enum {string} */
+        NotificationLevel: "all" | "mentions" | "muted";
+        NotificationLevelUpdate: {
+            level: components["schemas"]["NotificationLevel"];
+        };
+        NotificationLevelState: {
+            level: components["schemas"]["NotificationLevel"];
+        };
+        /**
+         * @description Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
+         *     oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
+         *     Konversation, in der es alles hören will.
+         * @enum {string}
+         */
+        NotificationKind: "direct" | "mention" | "thread" | "message";
+        NotificationRef: {
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
+            kind: components["schemas"]["NotificationKind"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NotificationRefList: {
+            items: components["schemas"]["NotificationRef"][];
+            nextCursor: string | null;
+        };
+        Notification: {
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
+            kind: components["schemas"]["NotificationKind"];
+            /** @description Wer geschrieben hat, wo und in welchem Space, in der Sprache des Accounts. */
+            title: string;
+            /**
+             * @description Der Anfang der Nachricht als Text, höchstens 200 Zeichen: Mentions stehen mit Namen da,
+             *     Auszeichnung bleibt, wie sie getippt wurde. Bei einer Nachricht ohne Text die Namen ihrer
+             *     Dateien.
+             */
+            body: string;
+            /**
+             * Format: uri
+             * @description Adresse der Nachricht in der Anwendung, wie `Message.permalink`.
+             */
+            permalink: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         /** @enum {string} */
         Role: "owner" | "admin" | "member";
@@ -1348,6 +1561,7 @@ export interface components {
         ConversationMembership: {
             /** Format: date-time */
             joinedAt: string;
+            notificationLevel: components["schemas"]["NotificationLevel"];
             /**
              * Format: int64
              * @description Sequenznummer der letzten gelesenen Nachricht; 0, wenn noch keine gelesen ist.
@@ -1735,7 +1949,10 @@ export interface components {
         UnreadCount: {
             /** Format: uuid */
             spaceId: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Ungelesene Nachrichten in den Konversationen des Mitglieds; ohne die, die es stumm geschaltet hat.
+             */
             unreadCount: number;
             /**
              * Format: int64
@@ -1747,6 +1964,11 @@ export interface components {
              * @description Threads, denen das Mitglied folgt und in denen es ungelesene Antworten gibt.
              */
             threadCount: number;
+            /**
+             * Format: int64
+             * @description Wie viele seiner Konversationen das Mitglied stumm geschaltet hat. Ein Client, der `unreadCount` bei einer neuen Nachricht selbst weiterzählt, ohne die Konversationen des Space zu kennen, fragt neu, sobald der Wert über 0 liegt: Ob die Nachricht in einer stummen Konversation steht, weiß er nicht.
+             */
+            mutedCount: number;
         };
         UnreadCounts: {
             /** @description Ein Eintrag je Space, in dem der Account aktives Mitglied ist. */
@@ -1827,7 +2049,9 @@ export interface components {
          *     Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
          *     des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
          *     Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
-         *     gibt es statt eines Events je Channel `members.changed`.
+         *     gibt es statt eines Events je Channel `members.changed`. Ändert ein Mitglied, wie viel es von der
+         *     Konversation hören will (`putNotificationLevel`), geht das Event nur an dieses Mitglied, auf allen
+         *     Geräten.
          */
         ConversationChangedEvent: {
             /** @enum {string} */
@@ -1851,6 +2075,22 @@ export interface components {
             type: "conversations.changed";
             /** Format: uuid */
             spaceId: string;
+        };
+        /**
+         * @description Eine Nachricht geht das Mitglied etwas an (`NotificationKind`). Geht nur an dieses Mitglied, auf
+         *     allen Geräten. Das Event trägt keinen Inhalt: Ein Client, der eine Benachrichtigung zeigen will,
+         *     holt sie mit `getNotification`.
+         */
+        NotificationEvent: {
+            /** @enum {string} */
+            type: "notification.created";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
+            kind: components["schemas"]["NotificationKind"];
         };
         /**
          * @description Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an
@@ -2208,6 +2448,53 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getPushConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der öffentliche Schlüssel des Servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushConfiguration"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Höchstzahl der Einträge einer Seite. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eine Seite der Benachrichtigungen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationRefList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     deleteSession: {
         parameters: {
             query?: never;
@@ -2222,6 +2509,50 @@ export interface operations {
                 headers: {
                     /** @description Löscht das Session-Cookie. */
                     "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putPushSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushSubscriptionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Die Anmeldung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePushSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Der Browser bekommt keinen Push mehr. */
+            204: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -3038,6 +3369,34 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    putNotificationLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationLevelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Die Stufe, die jetzt gilt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationLevelState"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listMessages: {
         parameters: {
             query?: {
@@ -3680,6 +4039,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Benachrichtigung */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
                 };
             };
             default: components["responses"]["Error"];

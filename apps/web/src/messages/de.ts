@@ -6,8 +6,17 @@ import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Waiting } from "@/lib/conversations";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
+import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { ConnectionStatus } from "@/lib/realtime/store";
-import type { ConversationKind, LocaleSetting, MemberStatus, PresenceStatus, Role, SearchLanguage } from "@/types";
+import type {
+  ConversationKind,
+  LocaleSetting,
+  MemberStatus,
+  NotificationLevel,
+  PresenceStatus,
+  Role,
+  SearchLanguage,
+} from "@/types";
 
 const plural = new Intl.PluralRules("de");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tage`);
@@ -699,6 +708,7 @@ export const de = {
       spaces: "Spaces",
     },
     unread: (count: number) => `${count} ungelesen`,
+    mentions,
     directFailed: "Die Direktnachricht wurde nicht geöffnet",
   },
   roles: {
@@ -912,9 +922,66 @@ export const de = {
     accept: "Beitreten",
     acceptSpace: (space: string) => `${space} beitreten`,
   },
+  notify: {
+    level: {
+      label: (level: string) => `Benachrichtigungen dieser Konversation: ${level}`,
+      title: "Benachrichtigen bei",
+      levels: {
+        all: "Allen Nachrichten",
+        mentions: "Nur Erwähnungen",
+        muted: "Nichts (stumm)",
+      } satisfies Record<NotificationLevel, string>,
+      hints: {
+        all: "Jede neue Nachricht meldet sich.",
+        mentions: "Wenn dich jemand erwähnt, und bei Antworten in Threads, denen du folgst.",
+        muted: "Keine Benachrichtigung, auch nicht bei Erwähnungen. Ungelesenes zählt nicht mit.",
+      } satisfies Record<NotificationLevel, string>,
+      failed: "Die Benachrichtigungen wurden nicht geändert",
+      muted: "Stumm",
+    },
+    profile: {
+      title: "Benachrichtigungen",
+      text: "Auf welchen Wegen Nacho dich erreicht. Worüber, legst du an jeder Konversation fest.",
+      browser: "Im Browser",
+      browserHint: "Eine Benachrichtigung, solange Nacho in einem Tab offen ist und du gerade nicht hinsiehst.",
+      push: "Web Push",
+      pushHint: "Auch wenn kein Tab offen ist, in jedem Browser, in dem du Benachrichtigungen erlaubt hast.",
+      email: "E-Mail",
+      emailHint:
+        "Wenn etwas 15 Minuten ungelesen bleibt und du nicht bei Nacho bist. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde.",
+    },
+    // Die Benachrichtigung zu einer Nachricht, deren Text gerade nicht zu holen war; denselben Text zeigt der Service Worker (public/sw.js).
+    fallback: {
+      title: "Nacho",
+      body: "Es gibt Neues für dich.",
+    },
+    device: {
+      title: "Dieser Browser",
+      text: "Ob ein Browser Benachrichtigungen zeigen darf, entscheidest du in jedem Browser einzeln.",
+      access: {
+        unsupported: "Dieser Browser kann keine Benachrichtigungen zeigen.",
+        default: "Benachrichtigungen sind in diesem Browser noch nicht erlaubt.",
+        granted: "Benachrichtigungen sind in diesem Browser erlaubt.",
+        denied:
+          "Benachrichtigungen sind in diesem Browser blockiert. Erlauben kannst du sie in seinen Einstellungen für diese Seite.",
+      } satisfies Record<NotificationAccess, string>,
+      allow: "Benachrichtigungen erlauben",
+      asking: "Der Browser fragt …",
+      push: {
+        unsupported: "Web Push: Dieser Browser kann es nicht.",
+        off: "Web Push: aus",
+        pending: "Web Push: wird eingerichtet …",
+        on: "Web Push: eingerichtet",
+        unavailable: "Web Push: In dieser Umgebung nicht eingerichtet.",
+        refused: "Web Push: Der Push-Dienst dieses Browsers hat die Anmeldung nicht angenommen.",
+        failed: "Web Push: Nacho konnte diesen Browser gerade nicht anmelden.",
+      } satisfies Record<PushState, string>,
+      retry: "Erneut versuchen",
+    },
+  },
   profile: {
     title: "Profil",
-    description: "Dein Name und deine Sprache gelten in allen Spaces.",
+    description: "Dein Name, deine Sprache und deine Benachrichtigungen gelten in allen Spaces.",
     name: "Name",
     locale: "Sprache",
     locales: {

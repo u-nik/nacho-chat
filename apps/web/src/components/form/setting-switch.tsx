@@ -2,20 +2,28 @@ import { useId } from "react";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
-interface ChannelSwitchProps {
+interface SettingSwitchProps {
   label: string;
   hint: string;
   // Warum sich der Schalter gerade nicht bedienen lässt; null, wenn er es tut.
-  lock: string | null;
+  lock?: string | null;
   // Der Grund als Kennung, für Tests (`data-lock`).
-  lockCode: string | null;
+  lockCode?: string | null;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   testId: string;
 }
 
-// Eine Eigenschaft eines Channels als Schalter in einer Liste: was sie bedeutet, und wenn sie feststeht, warum.
-export function ChannelSwitch({ label, hint, lock, lockCode, checked, onCheckedChange, testId }: ChannelSwitchProps) {
+// Eine Eigenschaft als Schalter in einer Liste: was sie bedeutet, und wenn sie feststeht, warum.
+export function SettingSwitch({
+  label,
+  hint,
+  lock = null,
+  lockCode = null,
+  checked,
+  onCheckedChange,
+  testId,
+}: SettingSwitchProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const lockId = `${id}-lock`;

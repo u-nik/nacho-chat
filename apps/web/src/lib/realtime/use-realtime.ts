@@ -7,6 +7,7 @@ import { reloadStart } from "@/lib/queries/bootstrap";
 import { forgetSession } from "@/lib/queries/session";
 import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
+import { announce } from "./notifier";
 import { usePresenceStore } from "./presence-store";
 import { signals } from "./signals";
 import { useRealtimeStore } from "./store";
@@ -25,7 +26,7 @@ function shownSlug(router: AnyRouter): string | null {
   return typeof slug === "string" ? slug : null;
 }
 
-// Die einzige Stelle, an der Events gelesen werden: Der Build geht in den Store der Verbindung, das Flüchtige (wer tippt, wer da ist) in seine Stores, alles andere über `applyEvent` in den Query-Cache.
+// Die einzige Stelle, an der Events gelesen werden: Der Build geht in den Store der Verbindung, das Flüchtige (wer tippt, wer da ist) in seine Stores, eine Benachrichtigung an den Browser, alles andere über `applyEvent` in den Query-Cache.
 export function useRealtime(): void {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -59,6 +60,10 @@ export function useRealtime(): void {
         }
         if (event.type === "presence") {
           usePresenceStore.getState().heard(event.spaceId, event.members);
+          return;
+        }
+        if (event.type === "notification.created") {
+          announce(queryClient, event);
           return;
         }
         if (event.type === "message.created") {

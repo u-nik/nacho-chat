@@ -22,7 +22,7 @@ interface ProfileForm {
   error: unknown;
 }
 
-// Name und Sprache des Accounts als ein Formular mit If-Match; die Sprache gilt ab der Antwort für die ganze Oberfläche.
+// Name, Sprache und die Wege, auf denen Nacho die Person erreicht, als ein Formular mit If-Match; die Sprache gilt ab der Antwort für die ganze Oberfläche.
 export function useProfileForm(): ProfileForm {
   const queryClient = useQueryClient();
   const account = useSignedInAccount();

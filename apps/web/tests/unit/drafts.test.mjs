@@ -50,10 +50,35 @@ test("ein abgeschalteter Schalter und ein geleertes Icon sind Änderungen, kein 
   });
 });
 
+const ACCOUNT = {
+  id: "a1",
+  etag: '"1"',
+  email: "ada@example.com",
+  name: "Ada",
+  locale: "auto",
+  notifications: { browser: true, push: true, email: false },
+};
+
 test("das Profil schickt Name und Sprache je für sich", () => {
-  const account = { id: "a1", etag: '"1"', email: "ada@example.com", name: "Ada", locale: "auto" };
-  const base = profileDraft(account);
-  assert.deepEqual(base, { name: "Ada", locale: "auto" });
+  const base = profileDraft(ACCOUNT);
+  assert.deepEqual(base, { name: "Ada", locale: "auto", notifyBrowser: true, notifyPush: true, notifyEmail: false });
   assert.deepEqual(profileUpdate(changedFields(base, { ...base, locale: "en" })), { locale: "en" });
-  assert.deepEqual(profileUpdate(changedFields(base, { name: " Ada L. ", locale: "auto" })), { name: "Ada L." });
+  assert.deepEqual(profileUpdate(changedFields(base, { ...base, name: " Ada L. " })), { name: "Ada L." });
+  assert.deepEqual(profileUpdate(changedFields(base, base)), {});
+});
+
+test("von den Wegen der Benachrichtigung geht nur hinaus, was sich geändert hat", () => {
+  const base = profileDraft(ACCOUNT);
+  assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyPush: false })), {
+    notifications: { push: false },
+  });
+  assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyBrowser: false, notifyEmail: true })), {
+    notifications: { browser: false, email: true },
+  });
+  // Ein Schalter, der wieder steht wie vorher, ist keine Änderung.
+  assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyEmail: false })), {});
+  assert.deepEqual(profileUpdate(changedFields(base, { ...base, name: "Ada L.", notifyEmail: true })), {
+    name: "Ada L.",
+    notifications: { email: true },
+  });
 });

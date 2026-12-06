@@ -1,12 +1,20 @@
 import type { components } from "./api/schema";
+import { isMuted, reportedCount } from "./conversations.ts";
 
 type Schemas = components["schemas"];
 type Conversation = Schemas["Conversation"];
 
 // Ein Ziel des Schnellwechslers.
 export type SwitcherItem =
-  // Eine eigene Konversation: ein Channel oder eine Direktnachricht.
-  | { kind: "conversation"; id: string; name: string; conversationKind: Conversation["kind"]; unread: number }
+  // Eine eigene Konversation: ein Channel oder eine Direktnachricht. `unread` ist, was sie meldet; `mentionsOnly`: Sie ist stumm, und die Zahl nennt nur, worin die Person erwähnt ist.
+  | {
+      kind: "conversation";
+      id: string;
+      name: string;
+      conversationKind: Conversation["kind"];
+      unread: number;
+      mentionsOnly: boolean;
+    }
   // Ein öffentlicher Channel, dem die Person nicht angehört.
   | { kind: "channel"; id: string; name: string }
   // Ein Mitglied: Die Direktnachricht mit ihm öffnet oder entsteht.
@@ -65,7 +73,8 @@ export function switcherGroups(sources: SwitcherSources, query: string, locale: 
     id: conversation.id,
     name: sources.nameOf(conversation),
     conversationKind: conversation.kind,
-    unread: conversation.membership?.unreadCount ?? 0,
+    unread: reportedCount(conversation),
+    mentionsOnly: isMuted(conversation),
   }));
   const conversations = ranked(own, wanted, locale);
   if (wanted === "") {

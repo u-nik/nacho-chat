@@ -1,4 +1,5 @@
 import { FormField } from "@/components/form/form-field";
+import { SettingSwitch } from "@/components/form/setting-switch";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
-import { ChannelSwitch } from "./channel-switch";
 import { useChannelNameInput } from "./use-channel-name-input";
 import { useCreateChannelForm } from "./use-create-channel-form";
 
@@ -44,7 +44,7 @@ export function CreateChannelForm({ space }: { space: Space }) {
           )}
         </FormField>
         <ul className="flex flex-col rounded-surface border border-border">
-          <ChannelSwitch
+          <SettingSwitch
             label={texts.private}
             hint={texts.create.privateHint}
             lock={null}

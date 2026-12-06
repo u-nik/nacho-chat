@@ -4,6 +4,7 @@ import type { components } from "./api/schema";
 type Conversation = components["schemas"]["Conversation"];
 type ConversationList = components["schemas"]["ConversationList"];
 type MemberRef = components["schemas"]["MemberRef"];
+type NotificationLevel = components["schemas"]["NotificationLevel"];
 type UnreadCounts = components["schemas"]["UnreadCounts"];
 
 export function isChannel(conversation: Pick<Conversation, "kind">): boolean {
@@ -62,7 +63,7 @@ export function neighbourConversation(
     if (candidate === undefined || candidate.id === currentId) {
       continue;
     }
-    if (!unreadOnly || (candidate.membership?.unreadCount ?? 0) > 0) {
+    if (!unreadOnly || reportedCount(candidate) > 0) {
       return candidate;
     }
   }
@@ -113,8 +114,28 @@ export function startConversation(
   );
 }
 
+// Stumm ist eine Konversation für das Mitglied, das sie so gestellt hat: Sie meldet sich nicht und zählt nicht zum Ungelesenen des Space.
+export function isMuted(conversation: Pick<Conversation, "membership">): boolean {
+  return conversation.membership?.notificationLevel === "muted";
+}
+
+// Das Ungelesene, das eine Konversation meldet: keines, wenn sie stumm ist. Was sich in ihr angesammelt hat, steht in ihr selbst; ihre Erwähnungen zählen eigens weiter.
+export function reportedUnread(conversation: Pick<Conversation, "membership">): number {
+  return isMuted(conversation) ? 0 : (conversation.membership?.unreadCount ?? 0);
+}
+
+// Wie viel eine Konversation meldet, wo nur eine Zahl Platz hat (Schnellwechsler, Kürzel zum nächsten Ungelesenen): ihr Ungelesenes und, wenn sie stumm ist, nur das, worin die Person erwähnt ist.
+export function reportedCount(conversation: Pick<Conversation, "membership">): number {
+  return isMuted(conversation) ? (conversation.membership?.mentionCount ?? 0) : reportedUnread(conversation);
+}
+
+// Was im Space ungelesen ist. Eine stumme Konversation zählt nicht mit, so wenig wie beim Server; ihr eigener Zähler bleibt.
 export function unreadTotal(items: readonly Conversation[]): number {
-  return items.reduce((sum, conversation) => sum + (conversation.membership?.unreadCount ?? 0), 0);
+  return items.reduce((sum, conversation) => sum + reportedUnread(conversation), 0);
+}
+
+export function mutedTotal(items: readonly Conversation[]): number {
+  return items.filter(isMuted).length;
 }
 
 // In wie vielen ungelesenen Nachrichten der eigenen Konversationen die Person erwähnt ist.
@@ -198,17 +219,23 @@ export type MessageCount =
   // Der Liste fehlt die Konversation, obwohl nur deren Mitglieder die Nachricht hören: Die Liste ist veraltet und lädt neu.
   | { kind: "missing" }
   // Keine Liste, die zählt: Die Zähler des Space zählen selbst um so viel weiter.
-  | { kind: "unlisted"; unread: number; mentions: number };
+  | { kind: "unlisted"; unread: number; mentions: number }
+  // Keine Liste, und im Space gibt es stumme Konversationen: Ob die Nachricht zählt, weiß nur der Server.
+  | { kind: "uncertain" };
 
-// Wie eine neue Nachricht in die Zähler eines Space eingeht. `list` ist seine Liste nur, solange sie jemand zeigt; eine, die bloß im Cache liegt, lädt niemand nach, und ihr kann die Konversation fehlen.
+// Wie eine neue Nachricht in die Zähler eines Space eingeht. `list` ist seine Liste nur, solange sie jemand zeigt; eine, die bloß im Cache liegt, lädt niemand nach, und ihr kann die Konversation fehlen. `mutedInSpace`: wie viele Konversationen des Space die Person stumm geschaltet hat.
 export function countMessage(
   list: ConversationList | undefined,
   conversationId: string,
   seq: number,
   own: boolean,
   mentioned = false,
+  mutedInSpace = 0,
 ): MessageCount {
   if (list === undefined) {
+    if (!own && mutedInSpace > 0) {
+      return { kind: "uncertain" };
+    }
     return { kind: "unlisted", unread: own ? 0 : 1, mentions: !own && mentioned ? 1 : 0 };
   }
   if (!list.items.some((entry) => entry.id === conversationId)) {
@@ -227,6 +254,22 @@ export function withReadState(
   return changed(list, conversationId, (conversation) =>
     positioned(conversation, conversation.lastSeq, lastReadSeq, mentionCount),
   );
+}
+
+// Die Stufe, die das Mitglied für eine Konversation gewählt hat, aus der Antwort auf die eigene Wahl.
+export function withNotificationLevel(
+  list: ConversationList | undefined,
+  conversationId: string,
+  level: NotificationLevel,
+): ConversationList | undefined {
+  return changed(list, conversationId, (conversation) => levelled(conversation, level));
+}
+
+export function levelled(conversation: Conversation, level: NotificationLevel): Conversation {
+  if (conversation.membership === null || conversation.membership.notificationLevel === level) {
+    return conversation;
+  }
+  return { ...conversation, membership: { ...conversation.membership, notificationLevel: level } };
 }
 
 // Der neu geladene Stand einer Konversation. Was die Liste inzwischen aus Events weiß, bleibt: eine jüngere Nachricht und der Lesestand, den das eigene Senden gesetzt hat.
@@ -284,24 +327,37 @@ export function spaceThreads(counts: UnreadCounts | undefined, spaceId: string):
   return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.threadCount ?? 0;
 }
 
-// Setzt die Zähler eines Space für Ungelesenes und Erwähnungen (ohne Angabe bleiben die Erwähnungen, wie sie sind); ein Space, den die Antwort noch nicht kannte, kommt dazu.
+// Wie viele Konversationen des Space die Person stumm geschaltet hat. Ein Server vor M4 nennt die Zahl nicht; dann gilt keine.
+export function spaceMuted(counts: UnreadCounts | undefined, spaceId: string): number {
+  return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.mutedCount ?? 0;
+}
+
+// Setzt die Zähler eines Space für Ungelesenes, Erwähnungen und stumme Konversationen (ohne Angabe bleiben die beiden letzten, wie sie sind); ein Space, den die Antwort noch nicht kannte, kommt dazu.
 export function withSpaceUnread(
   counts: UnreadCounts | undefined,
   spaceId: string,
   unreadCount: number,
   mentionCount: number = spaceMentions(counts, spaceId),
+  mutedCount: number = spaceMuted(counts, spaceId),
 ): UnreadCounts | undefined {
   if (counts === undefined) {
     return undefined;
   }
   const known = counts.spaces.some((entry) => entry.spaceId === spaceId);
-  if (known && spaceUnread(counts, spaceId) === unreadCount && spaceMentions(counts, spaceId) === mentionCount) {
+  if (
+    known &&
+    spaceUnread(counts, spaceId) === unreadCount &&
+    spaceMentions(counts, spaceId) === mentionCount &&
+    spaceMuted(counts, spaceId) === mutedCount
+  ) {
     return counts;
   }
   return {
     ...counts,
     spaces: known
-      ? counts.spaces.map((entry) => (entry.spaceId === spaceId ? { ...entry, unreadCount, mentionCount } : entry))
-      : [...counts.spaces, { spaceId, unreadCount, mentionCount, threadCount: 0 }],
+      ? counts.spaces.map((entry) =>
+          entry.spaceId === spaceId ? { ...entry, unreadCount, mentionCount, mutedCount } : entry,
+        )
+      : [...counts.spaces, { spaceId, unreadCount, mentionCount, threadCount: 0, mutedCount }],
   };
 }
