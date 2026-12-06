@@ -187,11 +187,17 @@ tasks:
     desc: Helm-Chart prüfen
     deps: [chart:deps]
     cmds:
-      # Einmal mit den Werten der Produktion, einmal mit den lokalen.
+      # Einmal mit den Werten der Produktion, einmal mit den lokalen, einmal mit allem, was die Autoskalierung
+      # an Vorlagen hat: Ausgeschaltet, wie in der Vorgabe, sähe die Prüfung sie nie.
       - >-
         {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
       - >-
         {{.HELM}} lint .infra --strict --values dev/values.local.yaml
+      - >-
+        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        --set autoscaling.api.enabled=true
+        --set autoscaling.realtime.enabled=true --set autoscaling.realtime.targetConnections=2000
+        --set autoscaling.worker.enabled=true --set autoscaling.worker.targetWaitingJobs=100
 
   # Lädt die Subcharts (NATS), sobald sie fehlen oder sich Chart.yaml ändert.
   chart:deps:
