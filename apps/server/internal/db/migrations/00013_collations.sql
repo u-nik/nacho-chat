@@ -11,6 +11,22 @@ create collation name_order (provider = icu, locale = 'und-u-kn');
 -- Codepunkten. Die Indizes auf lower(email) entstehen dabei neu, die Regel für Einladungen muss dafür kurz weichen.
 drop policy invitations_select on invitations;
 alter table accounts alter column email type text collate "pg_c_utf8";
+-- Offene Einladungen an Adressen, die sich nur in Groß- und Kleinschreibung jenseits von ASCII unterscheiden
+-- ("JÖRG@…", "jörg@…"), waren bisher zwei und fallen jetzt zusammen. Es bleibt die jüngste, wie beim erneuten
+-- Einladen; die übrigen gelten als widerrufen. Sonst hielte der Index die Migration auf.
+update invitations older
+set revoked_at = now()
+where older.kind = 'email'
+  and older.revoked_at is null
+  and older.uses = 0
+  and exists (select 1
+              from invitations newer
+              where newer.space_id = older.space_id
+                and newer.kind = 'email'
+                and newer.revoked_at is null
+                and newer.uses = 0
+                and lower(newer.email collate "pg_c_utf8") = lower(older.email collate "pg_c_utf8")
+                and (newer.created_at, newer.id) > (older.created_at, older.id));
 alter table invitations alter column email type text collate "pg_c_utf8";
 create policy invitations_select on invitations for select
     using (space_id = nacho_space()
