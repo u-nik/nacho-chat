@@ -86,6 +86,7 @@ autoscaling:
   worker:
     enabled: false
     minReplicas: 2
+    # Mehr Pods scannen mehr Dateien zugleich: clamav.tmpSize muss mitwachsen.
     maxReplicas: 6
     targetCPUUtilization: 70
     # Jobs, die bereitstehen und auf einen Worker warten, je Pod; 0 lässt diese Metrik weg. Sie setzt voraus,
