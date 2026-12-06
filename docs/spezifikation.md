@@ -24,6 +24,10 @@ Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschn
 - `worker` skaliert im Chart nach CPU und, wo der Cluster die Metrik anbietet, nach dem Rückstand der Jobs; `worker` meldet ihn als `nacho_jobs_waiting` (5.9, 7.1).
 - Der Abgleich der E-Mail-Adresse ohne Zutun der Person kommt mit M5 statt mit M4 (5.3).
 - Avatar und Icon eines Space als Bild: quadratisch, höchstens 256 Pixel, gespeichert in PostgreSQL statt im Objektspeicher, umgerechnet von `api` und ausgeliefert vom Hostnamen der Anwendung (3.1, 3.2, 4.2, 5.6, 5.7, 5.10). Den Avatar je Space zu überschreiben, kommt erst bei Bedarf (3.1).
+- Ein Vorschaubild bekommt nur, wessen Kopf begrenzt, was das Entpacken braucht; WebP deshalb nur verlustbehaftet und ohne komprimierten Alphakanal, kein animiertes (3.11).
+- Die Jobs des Suchindex sperren Nachrichten ohne ihre Konversation, als Ausnahme in der Reihenfolge der Sperren (5.5).
+- Der Client lädt die Zähler neu, sobald in einer Liste eine Konversation stumm oder wieder laut wird, gleich auf welchem Weg der neue Stand kommt (5.12).
+- Stand M4 mit dem, was bewusst fehlt (9).
 
 **v0.9** (Umsetzung von M3). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
 
