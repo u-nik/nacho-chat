@@ -1,6 +1,8 @@
 {{- /*
 Ein Hostname für die Anwendung: /ws geht an realtime, alles andere an api (REST, Anmeldung, Web-Client).
-Keycloak hat seinen eigenen Hostnamen und zeigt nach außen nur, was Browser brauchen. Der Objektspeicher
+Keycloak hat seinen eigenen Hostnamen und zeigt nach außen nur, was Browser brauchen, andere Realms als den der
+Anwendung nur mit der Admin-Konsole. Was vor der Anmeldung erreichbar ist (Keycloak und /auth/ der Anwendung), bremst Traefik je
+IP-Adresse (docs/spezifikation.md 5.7); ausgenommen ist, was api selbst bei Keycloak abruft. Der Objektspeicher
 des Charts hat einen dritten: Browser laden Dateien dort hoch und herunter, an der Anwendung vorbei, und nur
 mit einer Adresse, die api für genau diese Datei signiert hat (docs/spezifikation.md 5.10).
 */}}
@@ -39,11 +41,104 @@ spec:
               service:
                 name: nacho-api
                 port: { name: http }
+{{- if .Values.ingress.signInRateLimit.enabled }}
+---
+# Anmelden, Registrieren und der Rückweg von Keycloak: dieselben Ziele wie oben, aber mit der Grenze je
+# IP-Adresse. Das längere Präfix gewinnt.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nacho-app-sign-in
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+  annotations:
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-nacho-sign-in-limit@kubernetescrd
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.hosts.app | quote }}]
+      {{- with .Values.ingress.tlsSecrets.app }}
+      secretName: {{ . }}
+      {{- end }}
+  rules:
+    - host: {{ .Values.hosts.app | quote }}
+      http:
+        paths:
+          - path: /auth/
+            pathType: Prefix
+            backend:
+              service:
+                name: nacho-api
+                port: { name: http }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: nacho-sign-in-limit
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  rateLimit:
+    average: {{ .Values.ingress.signInRateLimit.average }}
+    burst: {{ .Values.ingress.signInRateLimit.burst }}
+    period: 1s
+    sourceCriterion:
+      ipStrategy:
+        depth: {{ .Values.ingress.signInRateLimit.ipDepth }}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: nacho-auth
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+  {{- if or .Values.ingress.annotations .Values.ingress.signInRateLimit.enabled }}
+  annotations:
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if .Values.ingress.signInRateLimit.enabled }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-nacho-sign-in-limit@kubernetescrd
+    {{- end }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.hosts.auth | quote }}]
+      {{- with .Values.ingress.tlsSecrets.auth }}
+      secretName: {{ . }}
+      {{- end }}
+  rules:
+    - host: {{ .Values.hosts.auth | quote }}
+      http:
+        paths:
+          {{- /* Mit der Admin-Konsole alle Realms: master und, was ein Admin anlegt, etwa der Anbieter der Browser-Tests. */}}
+          {{- $paths := list (printf "/realms/%s/" .Values.keycloak.realm) "/resources/" }}
+          {{- if .Values.keycloak.exposeAdmin }}
+          {{- $paths = list "/realms/" "/resources/" "/admin/" }}
+          {{- end }}
+          {{- range $paths }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: nacho-keycloak
+                port: { name: http }
+          {{- end }}
+{{- if .Values.ingress.signInRateLimit.enabled }}
+---
+# Was api selbst bei Keycloak abruft, ohne die Grenze je IP-Adresse: Alle Pods von api kommen von wenigen
+# Adressen, und jede Session erneuert ihr Token alle fünf Minuten. Raten lässt sich hier nichts: Der Code und
+# das Token zum Erneuern gehen nur mit dem Secret des Clients, und Anmelden mit Passwort kann am Token-Endpunkt
+# kein Client des Realms (templates/keycloak-realm.yaml).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nacho-auth-backchannel
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
   {{- with .Values.ingress.annotations }}
@@ -61,18 +156,16 @@ spec:
     - host: {{ .Values.hosts.auth | quote }}
       http:
         paths:
-          {{- $paths := list "/realms/" "/resources/" }}
-          {{- if .Values.keycloak.exposeAdmin }}
-          {{- $paths = append $paths "/admin/" }}
-          {{- end }}
-          {{- range $paths }}
-          - path: {{ . }}
-            pathType: Prefix
+          {{- $realm := printf "/realms/%s" .Values.keycloak.realm }}
+          {{- range list "/.well-known/openid-configuration" "/protocol/openid-connect/token" "/protocol/openid-connect/certs" }}
+          - path: {{ printf "%s%s" $realm . }}
+            pathType: Exact
             backend:
               service:
                 name: nacho-keycloak
                 port: { name: http }
           {{- end }}
+{{- end }}
 {{- if .Values.objectStore.enabled }}
 ---
 apiVersion: networking.k8s.io/v1

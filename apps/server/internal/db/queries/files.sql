@@ -12,6 +12,15 @@ where space_id = @space_id
   and deleted_at is null
   and (status <> 'uploading' or created_at > @uploading_since);
 
+-- name: CountUploadsSince :one
+-- Wie viele Dateien das Mitglied seit since angemeldet hat, auch zurückgenommene und blockierte: Sonst ginge
+-- die Grenze je Stunde mit jedem Zurücknehmen wieder auf.
+select count(*)
+from files
+where space_id = @space_id
+  and uploader_id = @uploader_id
+  and created_at > @since;
+
 -- name: CreateFile :one
 insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key)
 values (@space_id, @id, @conversation_id, @uploader_id, @name, @size, @object_key)

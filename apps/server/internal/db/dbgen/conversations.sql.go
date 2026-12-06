@@ -101,6 +101,22 @@ func (q *Queries) CountActiveMembersIn(ctx context.Context, arg CountActiveMembe
 	return count, err
 }
 
+const countChannels = `-- name: CountChannels :one
+select count(*)
+from conversations
+where space_id = $1
+  and kind in ('public', 'private')
+  and deleted_at is null
+`
+
+// Die Channels des Space, die nicht gelöscht sind, auch archivierte: gegen die Obergrenze je Space.
+func (q *Queries) CountChannels(ctx context.Context, spaceID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countChannels, spaceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createConversation = `-- name: CreateConversation :one
 insert into conversations (space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)

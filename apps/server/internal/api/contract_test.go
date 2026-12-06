@@ -35,6 +35,27 @@ func TestPublicOperationsMatchTheDescription(t *testing.T) {
 	}
 }
 
+// An operation is braked exactly when the description lists rate_limited for it: the client needs the
+// text, and a brake the description does not name would surprise it.
+func TestLimitedOperationsMatchTheDescription(t *testing.T) {
+	described := map[string]bool{}
+	for _, op := range LoadDescription(t).Operations {
+		if slices.Contains(op.ErrorCodes, string(apierror.CodeRateLimited)) {
+			described[op.HandlerName()] = true
+		}
+	}
+	for name := range limitedOperations {
+		if !described[name] {
+			t.Errorf("%s is braked in the code, but the description does not list rate_limited", name)
+		}
+	}
+	for name := range described {
+		if _, ok := limitedOperations[name]; !ok {
+			t.Errorf("%s lists rate_limited in the description, but the code does not brake it", name)
+		}
+	}
+}
+
 // Clients generate their error catalogue from x-error-codes; a code the backend can answer with must be
 // listed there, and every operation may only name known codes.
 func TestErrorCodesMatchTheDescription(t *testing.T) {
@@ -112,6 +133,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"fileNameLength":            chat.MaxFileNameLength,
 		"searchQueryLength":         chat.MaxSearchQueryLength,
 		"attachmentsPerMessage":     chat.MaxAttachmentsPerMessage,
+		"uploadsPerMemberAndHour":   chat.MaxUploadsPerMemberAndHour,
+		"channelsPerSpace":          chat.MaxChannelsPerSpace,
 		"pictureBytes":              pictures.MaxBytes,
 		"pictureSourceSide":         pictures.MaxSourceSide,
 		"pictureSide":               pictures.Side,

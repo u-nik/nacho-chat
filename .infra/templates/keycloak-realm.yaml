@@ -261,3 +261,8 @@ data:
               id.token.claim: "true"
               access.token.claim: "false"
               userinfo.token.claim: "false"
+      # Keycloak legt admin-cli in jedem Realm an, mit Anmeldung per Passwort am Token-Endpunkt. Hier braucht
+      # ihn niemand, und der Token-Endpunkt hat keine Grenze je IP-Adresse (templates/ingress.yaml): Wer
+      # Passwörter raten will, muss über die Anmeldeseite.
+      - clientId: admin-cli
+        directAccessGrantsEnabled: false

@@ -23,6 +23,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
@@ -158,7 +159,9 @@ func runAPI(ctx context.Context) error {
 
 	mux := http.NewServeMux()
 	signIn.Register(mux)
-	api.Register(mux, sessions, public, accounts.NewService(pool, pusher), spaceService, chatService)
+	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
+	registry.MustRegister(limits)
+	api.Register(mux, sessions, public, limits, accounts.NewService(pool, pusher), spaceService, chatService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")

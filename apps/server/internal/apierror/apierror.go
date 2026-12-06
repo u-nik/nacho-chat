@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 )
@@ -33,6 +36,7 @@ const (
 	CodeOriginRejected       Code = "origin_rejected"
 	CodePreconditionFailed   Code = "precondition_failed"
 	CodePreconditionRequired Code = "precondition_required"
+	CodeRateLimited          Code = "rate_limited"
 	CodeSlugTaken            Code = "slug_taken"
 	CodeUnauthenticated      Code = "unauthenticated"
 	CodeUnknownCommand       Code = "unknown_command"
@@ -44,7 +48,7 @@ var Codes = []Code{
 	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete,
 }
 
@@ -68,6 +72,8 @@ type Error struct {
 	Code    Code
 	Message string
 	Fields  []FieldError
+	// RetryAfter, when set, goes out as the header Retry-After, in whole seconds.
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
@@ -156,6 +162,12 @@ func LimitReached(message string) *Error {
 	return &Error{Status: http.StatusTooManyRequests, Code: CodeLimitReached, Message: message}
 }
 
+// RateLimited answers an action that came too often in a short time; wait is how long until the next one
+// would be allowed. Unlike limit_reached, waiting helps.
+func RateLimited(wait time.Duration) *Error {
+	return &Error{Status: http.StatusTooManyRequests, Code: CodeRateLimited, Message: "too many requests, wait a moment", RetryAfter: wait}
+}
+
 func InvitationGone() *Error {
 	return &Error{Status: http.StatusGone, Code: CodeInvitationGone, Message: "invitation is no longer valid"}
 }
@@ -203,6 +215,9 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	if apiErr.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(apiErr.RetryAfter.Seconds()))))
+	}
 	w.WriteHeader(apiErr.Status)
 	if _, writeErr := w.Write(payload); writeErr != nil {
 		slog.DebugContext(r.Context(), "write error response", "requestId", requestID, "error", writeErr)

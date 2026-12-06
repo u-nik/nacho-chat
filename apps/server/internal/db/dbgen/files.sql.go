@@ -162,6 +162,29 @@ func (q *Queries) CountAttachments(ctx context.Context, arg CountAttachmentsPara
 	return count, err
 }
 
+const countUploadsSince = `-- name: CountUploadsSince :one
+select count(*)
+from files
+where space_id = $1
+  and uploader_id = $2
+  and created_at > $3
+`
+
+type CountUploadsSinceParams struct {
+	SpaceID    uuid.UUID
+	UploaderID uuid.UUID
+	Since      time.Time
+}
+
+// Wie viele Dateien das Mitglied seit since angemeldet hat, auch zurückgenommene und blockierte: Sonst ginge
+// die Grenze je Stunde mit jedem Zurücknehmen wieder auf.
+func (q *Queries) CountUploadsSince(ctx context.Context, arg CountUploadsSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUploadsSince, arg.SpaceID, arg.UploaderID, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createFile = `-- name: CreateFile :one
 insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key)
 values ($1, $2, $3, $4, $5, $6, $7)

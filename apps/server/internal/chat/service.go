@@ -38,6 +38,8 @@ const (
 	MaxMessageLength             = 10000
 	MaxMentionsPerMessage        = 50
 	MaxReactionsPerMessage       = 20
+	// MaxChannelsPerSpace counts every channel that is not deleted, archived ones too.
+	MaxChannelsPerSpace = 1000
 )
 
 // Kinds of a conversation as the database stores them.

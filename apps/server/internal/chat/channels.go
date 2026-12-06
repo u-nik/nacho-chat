@@ -297,6 +297,14 @@ func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUI
 		if !scope.Member.Can(authz.CreateChannel, scope.Settings()) {
 			return apierror.Forbidden()
 		}
+		// Exact: The lock on the space lines up every channel that is created.
+		channels, err := scope.Queries.CountChannels(ctx, spaceID)
+		if err != nil {
+			return fmt.Errorf("count channels: %w", err)
+		}
+		if channels >= MaxChannelsPerSpace {
+			return apierror.LimitReached("a space can have at most 1000 channels")
+		}
 		conversation, err := scope.Queries.CreateConversation(ctx, dbgen.CreateConversationParams{
 			SpaceID:     spaceID,
 			ID:          id,

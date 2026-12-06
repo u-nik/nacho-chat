@@ -164,6 +164,11 @@ spec:
               value: {{ join "," . | quote }}
             {{- end }}
             {{- end }}
+            {{- if and (eq $role "api") (ne (int $.Values.api.rateLimitFactor) 1) }}
+            # Mehr Spielraum für häufige Aktionen als in Produktion, etwa für Browser-Tests (docs/spezifikation.md 5.7).
+            - name: NACHO_RATE_LIMIT_FACTOR
+              value: {{ $.Values.api.rateLimitFactor | quote }}
+            {{- end }}
             {{- if eq $role "worker" }}
             {{- with include "nacho.clamdAddress" $ }}
             # Der Virenscan für hochgeladene Dateien (templates/clamav.yaml).

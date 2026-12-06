@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
@@ -18,6 +19,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -56,6 +58,35 @@ var publicOperations = map[string]bool{
 	"GetVersion": true,
 }
 
+// Limits brakes frequent actions (ratelimit.Set): Allow takes one action of a class for an account, or says
+// how long it has to wait.
+type Limits interface {
+	Allow(class ratelimit.Class, key string) (bool, time.Duration)
+}
+
+// limitedOperations are the frequent actions, each braked per account in a bucket of its class
+// (docs/spezifikation.md 5.7). Rare ones are counted exactly where they are stored.
+var limitedOperations = map[string]ratelimit.Class{
+	"CreateMessage":          ratelimit.Messages,
+	"CreateReply":            ratelimit.Messages,
+	"UpdateMessage":          ratelimit.Messages,
+	"DeleteMessage":          ratelimit.Messages,
+	"RunCommand":             ratelimit.Commands,
+	"SearchMessages":         ratelimit.Search,
+	"PutReaction":            ratelimit.Reactions,
+	"DeleteReaction":         ratelimit.Reactions,
+	"ListMembers":            ratelimit.Members,
+	"PutAccountAvatar":       ratelimit.Pictures,
+	"DeleteAccountAvatar":    ratelimit.Pictures,
+	"PutSpaceIcon":           ratelimit.Pictures,
+	"DeleteSpaceIcon":        ratelimit.Pictures,
+	"PutNotificationLevel":   ratelimit.Notifications,
+	"PutPushSubscription":    ratelimit.Notifications,
+	"DeletePushSubscription": ratelimit.Notifications,
+	"ListNotifications":      ratelimit.Notifications,
+	"GetNotification":        ratelimit.Notifications,
+}
+
 type Server struct {
 	sessions *auth.Manager
 	accounts *accounts.Service
@@ -67,13 +98,14 @@ type Server struct {
 var _ openapi.StrictServerInterface = (*Server)(nil)
 
 // Register mounts the API on mux, everything under /api/. Paths there that no operation claims answer in
-// the uniform error format instead of falling through to the web client.
-func Register(mux *http.ServeMux, sessions *auth.Manager, public *urls.Public, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service) {
+// the uniform error format instead of falling through to the web client. limits brakes the frequent actions;
+// nil leaves them free.
+func Register(mux *http.ServeMux, sessions *auth.Manager, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service) {
 	server := &Server{
 		sessions: sessions, accounts: accountService, spaces: spaceService, chat: chatService,
 		commands: commands.NewService(accountService, spaceService, chatService),
 	}
-	guard := &guard{sessions: sessions, public: public}
+	guard := &guard{sessions: sessions, public: public, limits: limits}
 	strict := openapi.NewStrictHandlerWithOptions(server, []openapi.StrictMiddlewareFunc{guard.middleware},
 		openapi.StrictHTTPServerOptions{
 			RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
@@ -113,6 +145,7 @@ func noPage(next http.Handler) http.Handler {
 type guard struct {
 	sessions *auth.Manager
 	public   *urls.Public
+	limits   Limits
 }
 
 func safeMethod(method string) bool {
@@ -122,7 +155,7 @@ func safeMethod(method string) bool {
 type languageKey struct{}
 
 // middleware runs before every operation: first the checks that need no database (origin and CSRF header
-// of writing requests), then the session.
+// of writing requests), then the session, then the rate limit of the account.
 func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) openapi.StrictHandlerFunc {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		if !safeMethod(r.Method) {
@@ -139,6 +172,11 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 		}
 		if err != nil {
 			return nil, err
+		}
+		if class, limited := limitedOperations[operationID]; limited && g.limits != nil {
+			if allowed, wait := g.limits.Allow(class, identity.AccountID.String()); !allowed {
+				return nil, apierror.RateLimited(wait)
+			}
 		}
 		ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
 		return next(auth.WithIdentity(ctx, identity), w, r, request)

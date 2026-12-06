@@ -77,6 +77,9 @@ type API struct {
 	ObjectStore ObjectStore
 	// Push tells api which key browsers sign up with and which addresses it takes from them.
 	Push Push
+	// RateLimitFactor multiplies the rate limits of frequent actions (ratelimit.Rules.Scaled); 1 in
+	// production. Locally the browser tests fill long histories in seconds.
+	RateLimitFactor int
 }
 
 type Realtime struct {
@@ -391,6 +394,7 @@ func LoadAPI() (API, error) {
 		ObjectStore: r.objectStore(),
 		Push:        r.push(),
 	}
+	cfg.RateLimitFactor = r.factor("NACHO_RATE_LIMIT_FACTOR")
 	return cfg, r.err()
 }
 
@@ -429,6 +433,17 @@ func LoadWorker() (Worker, error) {
 }
 
 // address reads an optional host:port.
+// factor reads a whole number from 1 to 1000; without the variable it is 1.
+func (r *reader) factor(name string) int {
+	value := r.optional(name, "1")
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 || n > 1000 {
+		r.fail(name, "expected a whole number from 1 to 1000")
+		return 1
+	}
+	return n
+}
+
 func (r *reader) address(name string) string {
 	value := r.optional(name, "")
 	if value == "" {
