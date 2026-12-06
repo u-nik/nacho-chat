@@ -215,6 +215,7 @@ tasks:
         --set autoscaling.api.enabled=true
         --set autoscaling.realtime.enabled=true --set autoscaling.realtime.targetConnections=2000
         --set autoscaling.worker.enabled=true --set autoscaling.worker.targetWaitingJobs=100
+        --set autoscaling.clamd.enabled=true
       - >-
         {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
         --set backup.store.enabled=false --set backup.store.external.endpoint=https://s3.backup.example
