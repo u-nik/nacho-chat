@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { useId, useRef } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { Notice } from "@/components/layout/notice";
+import { useFocusFallback } from "@/components/layout/use-focus-fallback";
 import { useAllPages } from "@/components/members/use-all-pages";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,6 +39,8 @@ export function SearchForm({ space }: { space: Space }) {
   const members = memberList.data?.pages.flatMap((page) => page.items) ?? [];
   // Ohne die Liste fehlen dem Filter Verfasser: Das sagt er, statt nur „Allen“ anzubieten.
   const membersError = memberList.isError ? describeError(memberList.error, messages.errors) : null;
+  // Mit der Meldung geht ihre Schaltfläche: Der Fokus geht dann an den Filter, um den es geht.
+  const keepFocus = useFocusFallback(membersError !== null, authorRef);
   const own = conversations?.items ?? [];
   const conversationId = address.in ?? "";
   const authorId = address.by ?? "";
@@ -129,8 +132,7 @@ export function SearchForm({ space }: { space: Space }) {
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      // Während des neuen Versuchs ist die Meldung samt Schaltfläche weg: Der Fokus geht an den Filter, um den es geht.
-                      authorRef.current?.focus();
+                      keepFocus();
                       void (memberList.isFetchNextPageError ? memberList.fetchNextPage() : memberList.refetch());
                     }}
                     data-testid="search-authors-retry"
