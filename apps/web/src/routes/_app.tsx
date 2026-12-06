@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { useRef } from "react";
 import { NameGate } from "@/components/account/name-gate";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useFileDropGuard } from "@/components/files/use-file-drop-guard";
@@ -7,6 +8,7 @@ import { AppOverlays } from "@/components/hotkeys/app-overlays";
 import { Area } from "@/components/layout/area";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { useVersionReload } from "@/components/layout/use-version-reload";
+import { NotificationPrompt } from "@/components/notifications/notification-prompt";
 import { useNotificationSetup } from "@/components/notifications/use-notification-setup";
 import { SpaceRail } from "@/components/space/space-rail";
 import { hasErrorCode } from "@/lib/api/errors";
@@ -65,6 +67,7 @@ function AppLayout() {
   useFileDropGuard();
   useNotificationSetup();
   const account = useSignedInAccount();
+  const content = useRef<HTMLDivElement>(null);
   // Vor allem anderen: Ohne Namen kann die Person in keinem Space auftreten. Die Adresse bleibt, danach geht es dort weiter.
   if (account.name === "") {
     return <NameGate account={account} />;
@@ -75,8 +78,9 @@ function AppLayout() {
         <SpaceRail />
         <div className="flex min-w-0 flex-1 flex-col">
           <ConnectionBanner />
+          <NotificationPrompt next={content} />
           {/* In einem schmalen Fenster steht die Seitenleiste eines Space über dem Inhalt statt daneben. */}
-          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <div ref={content} className="flex min-h-0 flex-1 flex-col md:flex-row">
             <Outlet />
           </div>
         </div>

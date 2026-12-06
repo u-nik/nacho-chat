@@ -5,6 +5,8 @@ import { expect, type Page, type Worker } from "@playwright/test";
 export interface BrowserSetup {
   /** Die Erlaubnis für Benachrichtigungen beim Laden der Seite. */
   access?: "default" | "granted" | "denied";
+  /** Was die Person antwortet, wenn der Browser fragt. Ohne Angabe erlaubt sie es. */
+  answer?: "default" | "granted" | "denied";
   /** Ob jemand vor dem Fenster sitzt. */
   focused?: boolean;
   /** Der Tab liegt im Hintergrund: Der Browser nennt das Dokument verborgen. */
@@ -45,6 +47,7 @@ export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise
   const endpoint = setup.endpoint ?? `https://push.nacho.localhost/${randomUUID()}`;
   const start = {
     access: setup.access ?? "granted",
+    answer: setup.answer ?? "granted",
     focused: setup.focused ?? false,
     hidden: setup.hidden ?? false,
     refused: setup.pushRefused ?? false,
@@ -57,7 +60,7 @@ export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise
     Object.defineProperty(window, given.name, { value: state });
     Object.defineProperty(Notification, "permission", { configurable: true, get: () => state.access });
     Notification.requestPermission = async () => {
-      state.access = "granted";
+      state.access = given.answer;
       return state.access;
     };
     Document.prototype.hasFocus = () => state.focused;
@@ -83,7 +86,10 @@ export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise
         options: { applicationServerKey: key instanceof Uint8Array ? key.buffer : null, userVisibleOnly: true },
         unsubscribe: async () => {
           subscription = null;
-          sessionStorage.setItem(given.unsubscribed, String(Number(sessionStorage.getItem(given.unsubscribed) ?? "0") + 1));
+          sessionStorage.setItem(
+            given.unsubscribed,
+            String(Number(sessionStorage.getItem(given.unsubscribed) ?? "0") + 1),
+          );
           return true;
         },
       } as unknown as PushSubscription;
