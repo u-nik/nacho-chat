@@ -107,13 +107,16 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   // Die Mitglieder eines Channels tragen Namen und Status; neu lädt, was davon offen ist.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   spread(() => {
-    // Bis die Frist um ist, kann die Person selbst den Space verloren haben: Das Event galt dann auch ihr.
-    if (!isMemberOf(queryClient, spaceId)) {
-      return;
-    }
-    void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
-    // Ein öffentlicher Channel, den jemand ansieht, ohne ihm anzugehören, steht in keiner Liste.
-    void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
+    void (async () => {
+      // Bis die Frist um ist, kann die Person selbst den Space verloren haben: Das Event galt dann auch ihr. Lädt ihre Liste der Spaces gerade, zählt die neue.
+      await fetchSettled(queryClient, spaceQueries.list().queryKey);
+      if (!isMemberOf(queryClient, spaceId)) {
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
+      // Ein öffentlicher Channel, den jemand ansieht, ohne ihm anzugehören, steht in keiner Liste.
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
+    })();
   });
 }
 
