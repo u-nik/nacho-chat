@@ -12,6 +12,8 @@ interface MessageEditorProps {
   text: string;
   // Derselbe Text, wie der Server ihn speichern würde (Kennungen statt Namen): Daran misst sich die Länge, und er geht hinaus.
   body: string;
+  // Eine Nachricht mit Datei darf ohne Text sein.
+  canBeEmpty: boolean;
   saving: boolean;
   error: unknown;
   // Ob das Feld den Fokus nehmen soll: einmal, wenn die Bearbeitung beginnt, nicht wenn die Zeile nur wieder ins Bild rollt.
@@ -25,6 +27,7 @@ interface MessageEditorProps {
 export function MessageEditor({
   text,
   body,
+  canBeEmpty,
   saving,
   error,
   takeFocus,
@@ -38,7 +41,7 @@ export function MessageEditor({
   const hintId = `${id}-hint`;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const remaining = remainingNearLimit(body);
-  const canSave = bodyProblem(body) === null && !saving;
+  const canSave = bodyProblem(body, canBeEmpty) === null && !saving;
   useAutosize(inputRef);
 
   // Die Schreibmarke steht am Ende des Textes, wo weitergeschrieben wird.

@@ -14,6 +14,9 @@ export const LIMITS = {
   channelTopicLength: 250,
   channelDescriptionLength: 1000,
   directConversationMembers: 8,
+  fileSize: 104857600,
+  fileNameLength: 255,
+  attachmentsPerMessage: 10,
 } as const;
 
 // Längen zählt der Vertrag in Zeichen (Codepoints); ein Zeichen belegt im Eingabefeld bis zu zwei Einheiten.

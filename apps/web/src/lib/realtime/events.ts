@@ -82,6 +82,55 @@ function parseThread(value: unknown): Schemas["ThreadSummary"] | null {
   };
 }
 
+const FILE_STATUSES: readonly Schemas["FileStatus"][] = ["uploading", "scanning", "released", "blocked"];
+
+function parseSize(value: unknown): Schemas["ImageSize"] | null {
+  return isRecord(value) && isSeq(value.width, 1) && isSeq(value.height, 1)
+    ? { width: value.width, height: value.height }
+    : null;
+}
+
+// Die Dateien einer Nachricht. Eine, die sich nicht lesen lässt, fällt weg; die Nachricht bleibt.
+function parseFiles(value: unknown): Schemas["File"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const files: Schemas["File"][] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const status = FILE_STATUSES.find((candidate) => candidate === entry.status);
+    if (
+      status === undefined ||
+      !isId(entry.id) ||
+      typeof entry.name !== "string" ||
+      !isSeq(entry.size, 0) ||
+      typeof entry.createdAt !== "string"
+    ) {
+      continue;
+    }
+    const thumbnail = isRecord(entry.thumbnail) ? entry.thumbnail : null;
+    const thumbnailSize = parseSize(thumbnail);
+    files.push({
+      id: entry.id,
+      name: entry.name,
+      size: entry.size,
+      mediaType: typeof entry.mediaType === "string" ? entry.mediaType : "application/octet-stream",
+      status,
+      unscanned: entry.unscanned === true,
+      url: typeof entry.url === "string" ? entry.url : null,
+      image: parseSize(entry.image),
+      thumbnail:
+        thumbnail !== null && thumbnailSize !== null && typeof thumbnail.url === "string"
+          ? { url: thumbnail.url, ...thumbnailSize }
+          : null,
+      createdAt: entry.createdAt,
+    });
+  }
+  return files;
+}
+
 function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {
   if (!isRecord(value) || !isId(value.emoji) || !isId(value.memberId) || typeof value.added !== "boolean") {
     return undefined;
@@ -89,7 +138,7 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
   return { emoji: value.emoji, memberId: value.memberId, added: value.added };
 }
 
-// Was mit M3 dazukam (Art, Erwähnungen, Reactions, Thread, Fassung), fehlt in Events eines älteren Servers und bekommt dann den Wert einer Nachricht ohne all das.
+// Was mit M3 und M4 dazukam (Art, Erwähnungen, Reactions, Thread, Fassung, Dateien), fehlt in Events eines älteren Servers und bekommt dann den Wert einer Nachricht ohne all das.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -122,6 +171,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     reactions: parseReactions(value.reactions),
     threadRootId: isId(value.threadRootId) ? value.threadRootId : null,
     thread: parseThread(value.thread),
+    attachments: parseFiles(value.attachments),
     revision: isSeq(value.revision, 1) ? value.revision : 1,
     editedAt: value.editedAt,
     deletedAt: value.deletedAt,

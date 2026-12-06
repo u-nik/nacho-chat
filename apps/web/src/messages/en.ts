@@ -10,6 +10,7 @@ const mentions = (count: number) => (plural.select(count) === "one" ? `${count} 
 const members = (count: number) => (plural.select(count) === "one" ? `${count} member` : `${count} members`);
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
+const files = (count: number) => (plural.select(count) === "one" ? `${count} file` : `${count} files`);
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
 
@@ -87,6 +88,7 @@ export const en: Messages = {
     channel_name_taken: "There is already a channel with this name.",
     conversation_archived: "This channel is archived. Nothing changes here any more.",
     default_channel: "This is not possible while the channel is a default channel.",
+    file_not_released: "This file has not been released yet.",
     forbidden: "You do not have permission to do this.",
     internal: "Something went wrong on the server.",
     invalid_request: "Your input was not accepted.",
@@ -104,6 +106,7 @@ export const en: Messages = {
     slug_taken: "This address is already taken.",
     unauthenticated: "You are no longer signed in.",
     unknown_command: "There is no such command. /help shows them all.",
+    upload_incomplete: "The file did not arrive completely.",
     network: "The server cannot be reached. Please check your connection.",
     timeout: "The server took too long to answer.",
     unknown: "Something went wrong.",
@@ -464,6 +467,31 @@ export const en: Messages = {
     discard: "Discard",
     newTab: "(opens in a new tab)",
     unknownChannel: "unknown channel",
+  },
+  files: {
+    attach: "Attach files",
+    pending: "Attached files",
+    count: files,
+    uploading: (percent) => `Uploading … ${percent}%`,
+    uploaded: "Uploaded",
+    failed: (reason) => `Not uploaded: ${reason}`,
+    refusedByStore: "The storage did not accept the file.",
+    quota: "This space has run out of storage.",
+    retry: "Try again",
+    remove: (name) => `Remove ${name}`,
+    refused: {
+      empty: (name) => `${name} is empty and was not attached.`,
+      too_large: (name, limit) => `${name} is larger than ${limit} and was not attached.`,
+      too_many: (name, limit) => `${name} was not attached: a message takes at most ${limit} files.`,
+    },
+    dismiss: "Dismiss notice",
+    dropHere: "Drop files here",
+    list: "Files",
+    scanning: "Being checked …",
+    blocked: "Blocked",
+    unscanned: "Not checked",
+    download: (name) => `Download ${name}`,
+    open: (name) => `Open ${name} in full size`,
   },
   emoji: {
     title: "Pick an emoji",

@@ -34,7 +34,10 @@ export function useAnnouncement(
         id: arrived.seq,
         text: texts.history.announce(
           memberLabel(arrived.author, texts.members.deletedAccount),
-          summarize(arrived.body, ANNOUNCEMENT_LENGTH),
+          // Eine Nachricht ohne Text trägt Dateien: Dann sagt die Ansage, wie viele.
+          arrived.body === ""
+            ? texts.files.count(arrived.attachments.length)
+            : summarize(arrived.body, ANNOUNCEMENT_LENGTH),
         ),
       });
     }

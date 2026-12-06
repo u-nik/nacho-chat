@@ -1,5 +1,6 @@
 import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
+import type { RefusalReason } from "@/lib/attachments";
 import type { LoginFailedReason } from "@/lib/auth";
 import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Waiting } from "@/lib/conversations";
@@ -18,6 +19,7 @@ const mentions = (count: number) => (plural.select(count) === "one" ? `${count} 
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
+const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
 
@@ -98,6 +100,7 @@ export const de = {
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
+    file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
     internal: "Auf dem Server ist ein Fehler aufgetreten.",
     invalid_request: "Die Eingaben wurden nicht angenommen.",
@@ -115,6 +118,7 @@ export const de = {
     slug_taken: "Diese Adresse ist schon vergeben.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
     unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",
+    upload_incomplete: "Die Datei ist nicht vollständig angekommen.",
     network: "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
     timeout: "Der Server hat zu lange nicht geantwortet.",
     unknown: "Etwas ist schiefgegangen.",
@@ -478,6 +482,33 @@ export const de = {
     discard: "Verwerfen",
     newTab: "(öffnet in einem neuen Tab)",
     unknownChannel: "unbekannter Channel",
+  },
+  files: {
+    attach: "Dateien anhängen",
+    pending: "Angehängte Dateien",
+    count: files,
+    uploading: (percent: number) => `Wird hochgeladen … ${percent} %`,
+    uploaded: "Hochgeladen",
+    failed: (reason: string) => `Nicht hochgeladen: ${reason}`,
+    // Der Objektspeicher nennt keinen Grund, den die Person lesen könnte.
+    refusedByStore: "Der Speicher hat die Datei nicht angenommen.",
+    quota: "Der Speicherplatz dieses Space ist voll.",
+    retry: "Erneut versuchen",
+    remove: (name: string) => `${name} entfernen`,
+    refused: {
+      empty: (name: string) => `${name} ist leer und wurde nicht angehängt.`,
+      too_large: (name: string, limit: string) => `${name} ist größer als ${limit} und wurde nicht angehängt.`,
+      too_many: (name: string, limit: number) =>
+        `${name} wurde nicht angehängt: An eine Nachricht passen höchstens ${limit} Dateien.`,
+    } satisfies Record<RefusalReason, (name: string, limit: never) => string>,
+    dismiss: "Hinweis schließen",
+    dropHere: "Dateien hier ablegen",
+    list: "Dateien",
+    scanning: "Wird geprüft …",
+    blocked: "Blockiert",
+    unscanned: "Nicht geprüft",
+    download: (name: string) => `${name} herunterladen`,
+    open: (name: string) => `${name} in voller Größe öffnen`,
   },
   emoji: {
     title: "Emoji auswählen",

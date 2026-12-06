@@ -11,6 +11,7 @@ export type {
   ReadState,
   UnreadCounts,
 } from "./conversation";
+export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
 export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
 export type { Member, MemberStatus, PresenceStatus } from "./member";
 export type {

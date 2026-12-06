@@ -48,3 +48,9 @@ test("während einer Komposition gehört jede Taste der Eingabemethode", () => {
   assert.equal(isComposing({ isComposing: true, keyCode: 27 }), true);
   assert.equal(isComposing({ isComposing: false, keyCode: 229 }), true);
 });
+
+test("mit einer Datei darf der Text fehlen, zu lang sein darf er auch dann nicht", () => {
+  assert.equal(bodyProblem("", true), null);
+  assert.equal(bodyProblem(" \n ", true), null);
+  assert.equal(bodyProblem("x".repeat(LIMITS.messageLength + 1), true), "too_long");
+});

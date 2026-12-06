@@ -7,10 +7,11 @@ function bodyLength(value: string): number {
   return lengthOf(storedText(value));
 }
 
-export function bodyProblem(value: string): "required" | "too_long" | null {
+// Mit `hasAttachments` darf der Text fehlen: Eine Nachricht mit Datei braucht keinen.
+export function bodyProblem(value: string, hasAttachments = false): "required" | "too_long" | null {
   const length = bodyLength(value);
   if (length === 0) {
-    return "required";
+    return hasAttachments ? null : "required";
   }
   return length > LIMITS.messageLength ? "too_long" : null;
 }

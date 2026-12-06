@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { NameGate } from "@/components/account/name-gate";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { useFileDropGuard } from "@/components/files/use-file-drop-guard";
 import { AccountHotkeys } from "@/components/hotkeys/account-hotkeys";
 import { AppOverlays } from "@/components/hotkeys/app-overlays";
 import { Area } from "@/components/layout/area";
@@ -60,6 +61,7 @@ function AppLayout() {
   useRealtime();
   useActivitySignal();
   useVersionReload();
+  useFileDropGuard();
   const account = useSignedInAccount();
   // Vor allem anderen: Ohne Namen kann die Person in keinem Space auftreten. Die Adresse bleibt, danach geht es dort weiter.
   if (account.name === "") {

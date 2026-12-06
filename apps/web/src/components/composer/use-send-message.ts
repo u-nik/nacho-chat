@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { $api } from "@/lib/api/client";
+import type { OutgoingAttachment } from "@/lib/attachments";
 import { failed, type OutgoingMention, type OutgoingMessage, queued, retried, settled } from "@/lib/outbox";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage } from "@/lib/queries/sync";
@@ -15,7 +16,8 @@ export interface SendMentions {
 }
 
 export interface SendMessage {
-  send: (body: string, mentioned?: SendMentions) => void;
+  // `attachments`: Dateien, die schon hochgeladen sind und mit der Nachricht hinausgehen.
+  send: (body: string, mentioned?: SendMentions, attachments?: readonly OutgoingAttachment[]) => void;
   // Derselbe Text unter derselben Kennung: Kam der erste Versuch doch an, antwortet der Server mit der gespeicherten Nachricht.
   retry: (entry: OutgoingMessage) => void;
   discard: (entry: OutgoingMessage) => void;
@@ -58,30 +60,32 @@ export function useSendMessage(
     },
   });
 
-  const post = (clientId: string, body: string) => {
+  const post = (clientId: string, body: string, attachments: readonly OutgoingAttachment[]) => {
+    const content = {
+      clientId,
+      body,
+      ...(attachments.length > 0 && { attachments: attachments.map((file) => file.id) }),
+    };
     if (threadRootId === null) {
-      message.mutate({ params: { path: { spaceId, conversationId } }, body: { clientId, body } });
+      message.mutate({ params: { path: { spaceId, conversationId } }, body: content });
     } else {
-      reply.mutate({
-        params: { path: { spaceId, conversationId, messageId: threadRootId } },
-        body: { clientId, body },
-      });
+      reply.mutate({ params: { path: { spaceId, conversationId, messageId: threadRootId } }, body: content });
     }
   };
 
   return {
-    send: (body, mentioned) => {
+    send: (body, mentioned, attachments = []) => {
       const clientId = crypto.randomUUID();
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
-        queued(outbox ?? [], clientId, body, new Date(), mentioned?.mentions, mentioned?.mentionsAll),
+        queued(outbox ?? [], clientId, body, new Date(), mentioned?.mentions, mentioned?.mentionsAll, attachments),
       );
-      post(clientId, body);
+      post(clientId, body, attachments);
     },
     retry: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         outbox === undefined ? outbox : retried(outbox, entry.clientId),
       );
-      post(entry.clientId, entry.body);
+      post(entry.clientId, entry.body, entry.attachments);
     },
     discard: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
