@@ -111,8 +111,9 @@ Repository, zusammen mit dem Theme in `src/globals.css` und `cn` in `src/lib/uti
   Hand geändert, Biome ignoriert sie. `npm run api:check` schlägt fehl, sobald sie nicht mehr zur Beschreibung passen.
   Die Typen der WebSocket-Events kommen aus derselben Datei.
 - `openapi-fetch` stellt in `src/lib/api/client.ts` den einzigen API-Client `api` bereit; `openapi-react-query` baut
-  darauf `$api` auf. Sein `fetch` setzt den CSRF-Header, bricht ab, wenn nach `REQUEST_TIMEOUT_MS` keine Antwort da
-  ist (einen Körper, der nach und nach kommt, liest er, solange er kommt), und macht aus jeder
+  darauf `$api` auf. Sein `fetch` setzt den CSRF-Header, bricht ab, wenn die Antwort samt Körper nach
+  `REQUEST_TIMEOUT_MS` nicht da ist (nur die Exporte übergeben `streamedRequest`: Ihr Körper kommt nach und nach, und
+  die Frist gilt bis zu den Headern), und macht aus jeder
   Fehlerantwort einen `ApiError` (`code`, `error`, `requestId`, `fields`, `status`). Keine eigenen `fetch`-Aufrufe,
   keine handgeschriebenen Pfade, Parameter- oder Antworttypen. Ausnahme ist der Upload an die signierte URL des
   Objektspeichers in `src/lib/files.ts`.
