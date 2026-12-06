@@ -253,7 +253,7 @@ Tempo.
 | NachoJobsDiscarded | Was der Job tun sollte, steht in 5.9. Den Fehler des letzten Versuchs zeigt die Tabelle `river.river_job` (`errors` der Zeilen mit `state = 'discarded'`) |
 | NachoScansFailing | Logs von `nacho-clamd` und `worker`; neue Dateien bleiben bis dahin gesperrt |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<letzter Job des CronJob>`; den Lauf mit `kubectl create job --from=cronjob/<name> <name>-manual` wiederholen |
-| NachoRestoreCheckOverdue | Ebenso für `nacho-restore-check`. Bleibt die Kopie `nacho-restore-copy` liegen, scheitert auch der nächste Lauf: dann `kubectl delete cluster nacho-restore-copy` |
+| NachoRestoreCheckOverdue | Ebenso für `nacho-restore-check`. Eine Kopie `nacho-restore-copy`, die ein abgebrochener Lauf liegen ließ, entfernt der nächste Lauf zu Beginn selbst; bis dahin belegt sie ein Volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` und der Status des jüngsten; Logs des Plugins in `cnpg-system`. Nach der ersten Installation und nach einem Neuaufbau schlägt Overdue an, bis die erste Vollsicherung da ist: Sie gleich anstoßen (Erste Installation, Schritt 5) |
 | NachoWALArchivingFailing | Erreicht PostgreSQL den Speicher der Sicherung (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Ist dort Platz? Das WAL füllt sonst das Volume der Datenbank |
 | NachoSignInErrors | Die Ereignisse des Realms (30 Tage): wer, von wo, welcher Fehler (5.3). Die Admin-Konsole ist in Produktion nicht erreichbar (`keycloak.exposeAdmin: false`); `kcadm.sh` im Pod liest sie mit dem Admin-Zugang aus dessen Umgebung, ohne ihn auszugeben (Befehl unter der Tabelle) |
@@ -309,11 +309,13 @@ an; der Aufbau aus der Sicherung wirkt dann nicht mehr, denn er gilt nur beim An
    backup:
      serverName: nacho-postgres-2
    ```
-4. Ausrollen und warten, bis der Cluster bereit ist (`kubectl get cluster nacho-postgres`). Keycloak und die
-   Anwendung wieder auf ihre Zahl von Pods bringen, `worker` zuerst. Was nach dem Zeitpunkt geschah, gilt nicht mehr:
+4. Ausrollen und warten, bis der Cluster bereit ist (`kubectl get cluster nacho-postgres`). Das Ausrollen bringt
+   Keycloak und die Anwendung mit der Zahl von Pods aus den Values zurück, alle zugleich; mit Autoskalierung die
+   Werte aus Schritt 1 zurücknehmen und noch einmal ausrollen. Was nach dem Zeitpunkt geschah, gilt nicht mehr:
    Nachrichten, Registrierungen, Anmeldungen, auch gelöschte Spaces. Gelöschte Accounts bleiben gelöscht: Eine
    Markierung im Speicher der Dateien hält jede Löschung fest, und `worker` beginnt beim Start jede neu, die die
-   Datenbank vergessen hat, auch bei Keycloak (Spezifikation 7.4). Steht danach im Log von `worker`
+   Datenbank vergessen hat, auch bei Keycloak (Spezifikation 7.4). In den Sekunden bis dahin kann sich ein solcher
+   Account noch anmelden; die neu begonnene Löschung beendet auch diese Sitzung. Steht danach im Log von `worker`
    `a deletion done again leaves a space without an active owner`, hat der genannte Space keinen aktiven Owner mehr;
    dort einem Mitglied die Rolle `owner` geben (`memberships.role`).
 

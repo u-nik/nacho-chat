@@ -254,7 +254,7 @@ tasks:
         {{.HELM}} dependency build .infra
 
   test:integration:
-    desc: "Integrationstests des Servers gegen echtes PostgreSQL und NATS (Docker); Auswahl: -- -run Name ./internal/auth/"
+    desc: "Integrationstests des Servers gegen echtes PostgreSQL, NATS, RustFS und clamd (Docker); Auswahl: -- -run Name ./internal/auth/"
     cmds:
       - dev/scripts/integration.sh {{.CLI_ARGS}}
 
@@ -264,7 +264,7 @@ tasks:
       - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
   test:load:
-    desc: "Lasttest gegen den laufenden lokalen Cluster; Optionen nach --, etwa -- -members 5000 (siehe nacho-load -h)"
+    desc: "Lasttest gegen den laufenden lokalen Cluster, mit Docker Desktop; Optionen nach --, etwa -- -members 5000 (siehe nacho-load -h)"
     cmds:
       - dev/scripts/load.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.ORIGIN}} {{.LOCAL}}/certs/ca.pem {{.CLI_ARGS}}
 
