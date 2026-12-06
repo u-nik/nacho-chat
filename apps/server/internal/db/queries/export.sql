@@ -18,10 +18,11 @@ where account_id = @account_id
 order by created_at, session_id;
 
 -- name: ListSpacesForExport :many
--- Die Spaces, in denen der Account der Transaktion aktives Mitglied ist und die es noch gibt, nach Namen.
-select s.id, s.slug, s.name
+-- Die Spaces, in denen der Account der Transaktion aktives Mitglied ist, nach Namen; auch gelöschte, die
+-- sich noch wiederherstellen lassen. Endgültig entfernte gibt es nicht mehr.
+select s.id, s.slug, s.name, s.deleted_at
 from memberships m
-join spaces s on s.id = m.space_id and s.deleted_at is null
+join spaces s on s.id = m.space_id
 where m.account_id = nacho_account()
   and m.status = 'active'
 order by lower(s.name collate name_order), s.id;

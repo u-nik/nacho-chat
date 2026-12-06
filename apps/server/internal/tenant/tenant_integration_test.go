@@ -633,6 +633,9 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 		if _, err := enter(attempt.account, attempt.space, tenant.IncludingDeleted); !notFound(err) {
 			t.Errorf("%s, including deleted spaces: error = %v, want not_found", name, err)
 		}
+		if _, err := enter(attempt.account, attempt.space, tenant.OwnPart); !notFound(err) {
+			t.Errorf("%s, for what is their own: error = %v, want not_found", name, err)
+		}
 	}
 
 	// A deleted space is gone for everybody, except for its owners where they manage the deletion.
@@ -647,6 +650,13 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 	}
 	if _, err := enter(w.bob, w.acme, tenant.IncludingDeleted); !notFound(err) {
 		t.Errorf("member of a deleted space: error = %v, want not_found", err)
+	}
+	// And for every active member, where they ask for what is their own (the account export).
+	if _, err := enter(w.bob, w.acme, tenant.OwnPart); err != nil {
+		t.Errorf("member of a deleted space, for what is their own: %v", err)
+	}
+	if _, err := enter(w.cy, w.acme, tenant.OwnPart); !notFound(err) {
+		t.Errorf("deactivated member of a deleted space, for what is their own: error = %v, want not_found", err)
 	}
 }
 

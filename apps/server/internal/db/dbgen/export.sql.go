@@ -529,21 +529,23 @@ func (q *Queries) ListSessionsForExport(ctx context.Context, accountID uuid.UUID
 }
 
 const listSpacesForExport = `-- name: ListSpacesForExport :many
-select s.id, s.slug, s.name
+select s.id, s.slug, s.name, s.deleted_at
 from memberships m
-join spaces s on s.id = m.space_id and s.deleted_at is null
+join spaces s on s.id = m.space_id
 where m.account_id = nacho_account()
   and m.status = 'active'
 order by lower(s.name collate name_order), s.id
 `
 
 type ListSpacesForExportRow struct {
-	ID   uuid.UUID
-	Slug string
-	Name string
+	ID        uuid.UUID
+	Slug      string
+	Name      string
+	DeletedAt *time.Time
 }
 
-// Die Spaces, in denen der Account der Transaktion aktives Mitglied ist und die es noch gibt, nach Namen.
+// Die Spaces, in denen der Account der Transaktion aktives Mitglied ist, nach Namen; auch gelöschte, die
+// sich noch wiederherstellen lassen. Endgültig entfernte gibt es nicht mehr.
 func (q *Queries) ListSpacesForExport(ctx context.Context) ([]ListSpacesForExportRow, error) {
 	rows, err := q.db.Query(ctx, listSpacesForExport)
 	if err != nil {
@@ -553,7 +555,12 @@ func (q *Queries) ListSpacesForExport(ctx context.Context) ([]ListSpacesForExpor
 	var items []ListSpacesForExportRow
 	for rows.Next() {
 		var i ListSpacesForExportRow
-		if err := rows.Scan(&i.ID, &i.Slug, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.DeletedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

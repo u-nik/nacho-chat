@@ -64,6 +64,15 @@ var doors = map[string][]string{
 	},
 }
 
+// openings are the kinds of access that let a member into a deleted space without the role of owner. They
+// are read-only by agreement only: each caller is listed here as well.
+var openings = map[string][]string{
+	// What Nacho holds about the account, for the information it is owed (Auskunft).
+	"OwnPart": {
+		"internal/spaces/export.go: exportOwnPart",
+	},
+}
+
 // receiver names the type a method belongs to, without pointer and type parameters.
 func receiver(decl *ast.FuncDecl) string {
 	if decl.Recv == nil || len(decl.Recv.List) == 0 {
@@ -118,6 +127,14 @@ func TestTheDoorsWithoutAMembershipCheckHaveKnownCallers(t *testing.T) {
 				name = on + "." + name
 			}
 			ast.Inspect(function.Body, func(node ast.Node) bool {
+				if used, ok := node.(*ast.SelectorExpr); ok {
+					if _, opening := openings[used.Sel.Name]; opening {
+						caller := relative + ": " + name
+						if !slices.Contains(found[used.Sel.Name], caller) {
+							found[used.Sel.Name] = append(found[used.Sel.Name], caller)
+						}
+					}
+				}
 				call, ok := node.(*ast.CallExpr)
 				if !ok {
 					return true
@@ -146,6 +163,14 @@ func TestTheDoorsWithoutAMembershipCheckHaveKnownCallers(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s is called from\n  %s\nwant\n  %s\nA new caller reaches tenant data without a membership check: make sure that is meant, then list it here.",
 				door, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	}
+	for opening, want := range openings {
+		got := found[opening]
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is used in\n  %s\nwant\n  %s\nA new caller lets members into deleted spaces: make sure it only reads what is theirs, then list it here.",
+				opening, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 		}
 	}
 }
