@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
@@ -45,8 +46,12 @@ const (
 	fileCleanupLimit  = 10 * time.Minute
 	spacePurgeTimeout = 30 * time.Minute
 
-	// FileCleanupInterval is how often worker looks for files to take back or to remove.
+	// FileCleanupInterval is how often worker looks for files to take back or to remove, and for files whose
+	// scan the queue gave up.
 	FileCleanupInterval = time.Hour
+	// waitingScanAge is how long a file waits for its scan before the cleanup looks whether it still has one:
+	// as long as an upload may take, so that a scan queued with the upload is no surprise.
+	waitingScanAge = time.Hour
 	// unsentFileRetention is how long a file may wait for the message it is meant for.
 	unsentFileRetention = 24 * time.Hour
 	// DeletedFileRetention is how long the object of a deleted file stays: a database set back to any
@@ -101,9 +106,19 @@ func (FileScanArgs) Kind() string { return "file_scan" }
 
 // InsertOpts puts every scan into a queue of its own: what waits for clamd does not hold up the rest. While
 // clamd cannot be reached, the job tries again at growing intervals, for about four hours in all; then the
-// queue gives it up, which raises an alarm, and the file stays locked.
+// queue gives it up, which raises an alarm, and the file stays locked until the next cleanup queues it
+// again. A file has at most one scan that has not ended, so the cleanup may queue every waiting file.
 func (FileScanArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueScans, MaxAttempts: fileScanAttempts}
+	return river.InsertOpts{
+		Queue: QueueScans, MaxAttempts: fileScanAttempts,
+		UniqueOpts: river.UniqueOpts{
+			ByArgs: true,
+			ByState: []rivertype.JobState{
+				rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+				rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+			},
+		},
+	}
 }
 
 // Scanner checks a file for known malware (clamav.Client).
@@ -142,12 +157,13 @@ func (w *FileScanWorker) Work(ctx context.Context, job *river.Job[FileScanArgs])
 		return fmt.Errorf("load file: %w", err)
 	}
 	if file.Status != fileScanning {
-		// Judged by an earlier run.
-		return nil
+		// Judged by an earlier run, which may have failed to say so after its transaction: say it again. An
+		// extra revision of the message costs less than a file that shows "being checked" until a reload.
+		return w.service.fileChanged(ctx, file.SpaceID, file.ID)
 	}
 	result := clamav.Result{Verdict: clamav.Unscannable}
 	if w.scanner != nil {
-		if result, err = w.scan(ctx, file.ObjectKey); err != nil {
+		if result, err = w.scan(ctx, file); err != nil {
 			return err
 		}
 	}
@@ -160,19 +176,36 @@ func (w *FileScanWorker) Work(ctx context.Context, job *river.Job[FileScanArgs])
 	return w.release(ctx, file, result.Verdict == clamav.Unscannable)
 }
 
-// scan reads the object from the object store and hands it to the scanner as it comes.
-func (w *FileScanWorker) scan(ctx context.Context, key string) (clamav.Result, error) {
-	object, err := w.service.store.Open(ctx, key)
+// scan reads the object from the object store and hands it to the scanner as it comes. Only a verdict on
+// the whole file counts: one on fewer bytes than the upload confirmed is no verdict, unless it is a find.
+func (w *FileScanWorker) scan(ctx context.Context, file dbgen.File) (clamav.Result, error) {
+	object, err := w.service.store.Open(ctx, file.ObjectKey)
 	if err != nil {
 		// Also a confirmed upload whose object is missing: It stays locked, and the alarm says so.
 		return clamav.Result{}, fmt.Errorf("open object: %w", err)
 	}
 	defer func() { _ = object.Close() }()
-	result, err := w.scanner.Scan(ctx, object)
+	read := &countingReader{r: object}
+	result, err := w.scanner.Scan(ctx, read)
 	if err != nil {
 		return clamav.Result{}, fmt.Errorf("scan file: %w", err)
 	}
+	if result.Verdict != clamav.Infected && read.n != file.Size {
+		return clamav.Result{}, fmt.Errorf("scan file: the scanner read %d of %d bytes", read.n, file.Size)
+	}
 	return result, nil
+}
+
+// countingReader counts what passes through it.
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // release makes the file available. Only now is an image read for its preview: decoders are an attack
@@ -227,7 +260,7 @@ func (w *FileScanWorker) block(ctx context.Context, file dbgen.File, found strin
 		}
 		scope.Emit(events.ToMember(file.SpaceID, blocked.UploaderID), openapi.FileBlockedEvent{
 			Type: openapi.FileBlocked, SpaceId: file.SpaceID, ConversationId: blocked.ConversationID,
-			FileId: blocked.ID, Name: blocked.Name,
+			FileId: blocked.ID,
 		})
 		return nil
 	})
@@ -352,8 +385,9 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	return w.service.fileChanged(ctx, args.SpaceID, args.FileID)
 }
 
-// FileCleanupArgs takes back files nobody sent and removes for good what was deleted long enough ago:
-// first the objects, then the rows that point to them. The job is periodic and carries nothing.
+// FileCleanupArgs takes back files nobody sent, queues again the scans the queue gave up, and removes for
+// good what was deleted long enough ago: first the objects, then the rows that point to them. The job is
+// periodic and carries nothing.
 type FileCleanupArgs struct{}
 
 func (FileCleanupArgs) Kind() string { return "file_cleanup" }
@@ -394,6 +428,9 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 	if abandoned > 0 {
 		slog.InfoContext(ctx, "unsent files taken back", "count", abandoned)
 	}
+	if err := s.queueWaitingScans(ctx); err != nil {
+		return err
+	}
 
 	deletedBefore := s.now().Add(-DeletedFileRetention)
 	var due []uuid.UUID
@@ -416,6 +453,52 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 	}
 	// What failed is tried again with the next run; it did not hold up the others.
 	return errors.Join(failed...)
+}
+
+// queueWaitingScans queues a scan for every file that has waited for one long enough. Where one has not
+// ended, the queue keeps it and takes none (FileScanArgs.InsertOpts); a new one goes only to a file whose
+// scan the queue gave up. A clamd that stays away gets the files again every few hours, and the alarm about
+// jobs given up rings again: Both last until it is back.
+func (s *Service) queueWaitingScans(ctx context.Context) error {
+	before := s.now().Add(-waitingScanAge)
+	var afterCreated time.Time
+	var afterID uuid.UUID
+	queued := 0
+	for range maxFileCleanupRounds {
+		var page []dbgen.FilesWaitingForScanRow
+		err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			page, err = queries.FilesWaitingForScan(ctx, dbgen.FilesWaitingForScanParams{
+				CreatedBefore: before, AfterCreated: afterCreated, AfterID: afterID, MaxRows: fileCleanupBatch,
+			})
+			if err != nil || len(page) == 0 {
+				return err
+			}
+			params := make([]river.InsertManyParams, len(page))
+			for i, file := range page {
+				params[i] = river.InsertManyParams{Args: FileScanArgs{SpaceID: file.SpaceID, FileID: file.ID}}
+			}
+			results, err := s.jobs.InsertManyTx(ctx, tx, params)
+			for _, result := range results {
+				if !result.UniqueSkippedAsDuplicate {
+					queued++
+				}
+			}
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("queue waiting scans: %w", err)
+		}
+		if len(page) < fileCleanupBatch {
+			break
+		}
+		last := page[len(page)-1]
+		afterCreated, afterID = last.CreatedAt, last.ID
+	}
+	if queued > 0 {
+		slog.WarnContext(ctx, "scans given up queued again", "count", queued)
+	}
+	return nil
 }
 
 // removeDeletedFiles removes the objects of the files of a space that were deleted before the given

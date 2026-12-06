@@ -156,7 +156,8 @@ func checkAttachments(ids []uuid.UUID) error {
 }
 
 // attach hangs files on a message that was just stored. Only files count that the acting member uploaded
-// for this conversation, confirmed, and has not sent yet; one that does not takes the message back.
+// for this conversation, confirmed, and has not sent yet, and none the scan blocked; one that does not
+// takes the message back.
 func attach(ctx context.Context, scope *tenant.Scope, message dbgen.Message, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil

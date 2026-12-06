@@ -50,6 +50,7 @@ var doors = map[string][]string{
 	// before anybody has signed in.
 	"Unbound": {
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
+		"internal/chat/file_jobs.go: queueWaitingScans",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
 		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",

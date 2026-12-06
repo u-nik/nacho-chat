@@ -264,7 +264,7 @@ externalNats:
   url: ""
   replicas: 1
 
-# Virenscan (docs/spezifikation.md 5.10): clamd hinter einem Service, den nur worker erreicht. worker
+# Virenscan (docs/spezifikation.md 5.10): clamd hinter einem Service für worker. worker
 # reicht ihm jede hochgeladene Datei als Datenstrom; was er findet, ist für niemanden abrufbar.
 clamav:
   enabled: true
