@@ -5,7 +5,7 @@ Guide for AI agents that work in this repository.
 Status: milestone M0 (foundation) is implemented. Rules on tenant data, messages, and files take effect with the
 milestone that introduces them (`docs/specification.md`, section 9). The chart meets the rules for existing clusters
 before M1 is complete. Texts outside the documentation (comments, messages, test titles; the full list is in
-specification 9) are still partly German; they are translated before the chart work.
+specification 9) are still partly German; translating them before the chart work is proposed.
 
 ## Goal and architecture
 
@@ -40,9 +40,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   is set. Local development values in `dev/` are not credentials and apply only in the kind cluster.
 - Each role reads its configuration in exactly one place and checks it at startup.
 - One image serves every environment; differences live in values files and runtime configuration, never in the build.
-- The chart serves installations nobody here knows: every component can be switched off and replaced by an external
-  service, every value is described in `values.yaml`, and nothing in the chart assumes the hosted service. Further
-  rules for the chart are proposed in specification 7.6.
+- The chart serves installations nobody here knows: every data store and Keycloak can be switched off and replaced by
+  an external service, every value is described in `values.yaml`, and nothing in the chart assumes the hosted
+  service. Further rules for the chart are proposed in specification 7.6.
 
 ## Development and verification
 

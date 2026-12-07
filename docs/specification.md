@@ -90,7 +90,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 | 23 | License | Apache License 2.0; the entire source is open. Private additions of the hosted service connect through interfaces in the core, added when needed (1) | confirmed |
 | 24 | Distribution | Self-hosting with the Helm chart; OpenShift not supported for now (7.6) | confirmed; how releases are published proposed (7.6) |
 | 25 | Kubernetes operator | None; reconsidered when the hosted service offers dedicated instances per customer (7.6) | proposed |
-| 26 | Upgrades | Releases may be skipped, with the risks in 7.6; seamless and lossless only between consecutive releases | confirmed |
+| 26 | Upgrades | Releases may be skipped, with the risks in 7.6 and no guard against it; seamless and lossless only between consecutive releases | confirmed |
 | 27 | Language | English for all documentation; code comments as well; code, identifiers and commit types were English already | confirmed for documentation; comments proposed |
 | 28 | Settings of an installation | Registration, sign-in through Google and Microsoft, creating Spaces and plan limits configurable per installation (3.17) | proposed |
 
@@ -144,7 +144,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 ### 3.1 Account and sign-in
 
 - Registration with email and password or through Google or Microsoft (where the installation has set them up, 3.17). The email address must be confirmed before a Space can be created or an invitation accepted.
-- Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing. With an existing Keycloak, captcha and rate limit depend on how it is set up (5.3).
+- Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing. With an existing Keycloak, captcha and rate limit depend on how it is set up (5.3); the rate limit also depends on the Ingress controller (7.6).
 - Password reset, email address change and two-factor sign-in (TOTP, passkeys) run through Keycloak.
 - One sign-in applies to all Spaces. Signing out ends the session in all Spaces and all tabs.
 - The account has a global profile (name, avatar, language). The application asks for the name at the first sign-in. Display name and avatar can be overridden per Space.
@@ -530,7 +530,7 @@ If an account is deleted, its membership remains as an anonymized entry without 
 
 - Rare actions (invitations, new Spaces, uploads against the quota) are counted exactly by `api` in PostgreSQL, from the rows that are created anyway.
 - Frequent actions (sending, commands, searching) are limited by each pod with a counter in its own memory. This is deliberately imprecise: with n pods, n times the limit is possible in the worst case. That is enough as a brake against abuse; if a pricing plan later requires exact limits, a shared counter is added.
-- Unauthenticated calls (sign-in, registration) are limited by the Ingress per IP address.
+- Unauthenticated calls (sign-in, registration) are limited by the Ingress per IP address. The chart sets this for Traefik; with other controllers or an existing Keycloak it is up to whoever runs the installation (5.3, 7.6).
 
 ### 5.8 Real time
 
@@ -817,7 +817,7 @@ Running PostgreSQL as a plain StatefulSet with backups by dump is not enough her
 
 ### 7.6 Self-hosting, hosted service and distribution
 
-Confirmed: one chart for every installation, every data store replaceable by an external service, an existing Keycloak instead of the bundled one (5.3), releases may be skipped, no OpenShift for now. Everything else in this section is proposed.
+Confirmed: one chart for every installation, every data store replaceable by an external service, an existing Keycloak instead of the bundled one (5.3), releases may be skipped with the risks described under Upgrades and without a guard, no OpenShift for now. Everything else in this section is proposed.
 
 **One chart for every installation.** Local development, the hosted service and self-hosted installations use the same chart from `.infra/`. The hosted service is an ordinary installation of the published chart; its values, its ArgoCD application and the paths of its secrets live in a private repository of the maintainer. This repository contains no values of the hosted service.
 
@@ -882,10 +882,10 @@ Deliberately not in M0, although described elsewhere:
 | Bucket and hostname for files (5.10, 7.1) | M4; the object storage is already running |
 | NetworkPolicies, Pod Security "restricted" on the namespace of the hosted service, rate limits at the Ingress, traces, backup with `task test:restore`, secrets through External Secrets (4.2, 7.1, 7.4) | M5 |
 | Tilt (7.2) | Open; `task deploy` covers the need so far |
-| Chart for existing clusters (7.6; details proposed): names from the release, every data store replaceable, an existing Keycloak, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` (7.6) | Before M1 is complete |
+| Chart for existing clusters (7.6; details proposed): names from the release, every data store replaceable, an existing Keycloak, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` | Before M1 is complete |
 | Settings of an installation (3.17) | M1 for registration, Google and Microsoft and creating Spaces; storage quota with M4; plan limits with billing |
-| Releases (7.5, 7.6; details proposed): published images, chart and theme JAR, signing, tests with several sets of values and Kubernetes versions, documentation for self-hosting (7.5, 7.6) | With the first public release (10) |
-| Everything outside the documentation that is still German: code comments, texts of the API description, Taskfile, CI, scripts and check scripts with their messages, chart description and error messages, titles of the browser tests, error texts in the web client | Before the chart for existing clusters |
+| Releases (7.5, 7.6; details proposed): published images, chart and theme JAR, signing, tests with several sets of values and Kubernetes versions, documentation for self-hosting | With the first public release (10) |
+| Proposed (decision 27): translating everything outside the documentation that is still German: code comments, texts of the API description, Taskfile, CI, scripts and check scripts with their messages, chart description and error messages, titles of the browser and unit tests, error texts in the web client | Before the chart for existing clusters |
 
 ## 10. Open decisions
 
