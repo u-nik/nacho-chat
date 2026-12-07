@@ -1,0 +1,1212 @@
+//go:build integration
+
+package tenant_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
+)
+
+// world is two spaces side by side, put in place by the owner of the tables, past every rule:
+//
+//	acme:   ada (owner), bob (member), cy (deactivated), one open link invitation, one audit entry;
+//	        the channel general with all three and two messages of ada that bob has not read, and the
+//	        private channel secret with ada alone and one message
+//	globex: eve (owner), ada (member), one open e-mail invitation to bob, one audit entry;
+//	        the channel general with both and one message of eve that ada has not read, and a direct
+//	        conversation of the two with one message of eve that ada has not read
+type world struct {
+	database *testenv.DB
+	owner    *pgx.Conn
+	tenants  *tenant.Tenants
+
+	acme, globex      uuid.UUID
+	ada, bob, cy, eve uuid.UUID
+	adaInAcme         uuid.UUID
+	bobInAcme         uuid.UUID
+	cyInAcme          uuid.UUID
+	eveInGlobex       uuid.UUID
+	adaInGlobex       uuid.UUID
+	acmeInvitation    uuid.UUID
+	acmeToken         []byte
+	globexInvitation  uuid.UUID
+	globexToken       []byte
+	acmeGeneral       uuid.UUID
+	acmeSecret        uuid.UUID
+	globexGeneral     uuid.UUID
+	globexDirect      uuid.UUID
+}
+
+func id(t *testing.T) uuid.UUID {
+	t.Helper()
+	value, err := uuid.NewV7()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	database := testenv.Database(t)
+	w := &world{database: database, owner: database.Owner(t), tenants: tenant.New(database.Pool, nil)}
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := w.owner.Exec(context.Background(), statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	account := func(name string) uuid.UUID {
+		accountID := id(t)
+		exec("insert into accounts (id, keycloak_id, email, name) values ($1, $2, $3, $4)", accountID, "kc-"+name, name+"@example.com", name)
+		return accountID
+	}
+	space := func(slug string) uuid.UUID {
+		spaceID := id(t)
+		exec("insert into spaces (id, slug, name) values ($1, $2, $2)", spaceID, slug)
+		exec("insert into audit_events (space_id, id, action) values ($1, $2, 'space.created')", spaceID, id(t))
+		// The bytes stand for a picture; the table checks only that there are some.
+		exec("insert into space_icons (space_id, id, media_type, data) values ($1, $2, 'image/png', '\\x89504e47'::bytea)", spaceID, id(t))
+		return spaceID
+	}
+	member := func(spaceID, accountID uuid.UUID, role, status string) uuid.UUID {
+		memberID := id(t)
+		exec("insert into memberships (space_id, id, account_id, role, status) values ($1, $2, $3, $4, $5)", spaceID, memberID, accountID, role, status)
+		return memberID
+	}
+	w.ada, w.bob, w.cy, w.eve = account("ada"), account("bob"), account("cy"), account("eve")
+	w.acme, w.globex = space("acme"), space("globex")
+	w.adaInAcme = member(w.acme, w.ada, "owner", "active")
+	w.bobInAcme = member(w.acme, w.bob, "member", "active")
+	w.cyInAcme = member(w.acme, w.cy, "member", "deactivated")
+	w.eveInGlobex = member(w.globex, w.eve, "owner", "active")
+	w.adaInGlobex = member(w.globex, w.ada, "member", "active")
+
+	w.acmeInvitation, w.acmeToken = id(t), []byte("token-hash-of-the-acme-link-0001")
+	exec(`insert into invitations (space_id, id, kind, token_hash, created_by, expires_at)
+	      values ($1, $2, 'link', $3, $4, now() + interval '1 day')`, w.acme, w.acmeInvitation, w.acmeToken, w.adaInAcme)
+	w.globexInvitation, w.globexToken = id(t), []byte("token-hash-of-the-globex-mail-01")
+	exec(`insert into invitations (space_id, id, kind, email, token_hash, created_by, expires_at, max_uses)
+	      values ($1, $2, 'email', 'Bob@Example.com', $3, $4, now() + interval '1 day', 1)`, w.globex, w.globexInvitation, w.globexToken, w.eveInGlobex)
+
+	// conversation puts one in place with its members, who have read nothing, and messages of its first.
+	conversation := func(spaceID uuid.UUID, kind, name string, messages int, members ...uuid.UUID) uuid.UUID {
+		conversationID := id(t)
+		if kind == "dm" {
+			exec("insert into conversations (space_id, id, kind, dm_key, last_seq, member_count) values ($1, $2, 'dm', $3, $4, $5)",
+				spaceID, conversationID, name, messages, len(members))
+		} else {
+			exec(`insert into conversations (space_id, id, kind, name, is_default, is_main, last_seq, member_count)
+			      values ($1, $2, $3, $4, $5, $5, $6, $7)`, spaceID, conversationID, kind, name, name == "general", messages, len(members))
+		}
+		for _, memberID := range members {
+			exec("insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", spaceID, conversationID, memberID)
+		}
+		for seq := 1; seq <= messages; seq++ {
+			messageID := id(t)
+			exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, $4, $5, $6, 'hello')",
+				spaceID, messageID, conversationID, seq, members[0], id(t))
+			exec("insert into message_search (space_id, message_id, search) values ($1, $2, to_tsvector('simple', 'hello'))", spaceID, messageID)
+			if seq > 1 {
+				continue
+			}
+			// What hangs on a message: its first one carries a reaction, mentions its author, is followed, and
+			// its author was told about it.
+			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
+			exec(`insert into mentions (space_id, message_id, conversation_id, seq, author_id, member_id)
+			      values ($1, $2, $3, $4, $5, $5)`, spaceID, messageID, conversationID, seq, members[0])
+			exec("insert into thread_subscriptions (space_id, root_id, member_id, conversation_id) values ($1, $2, $3, $4)",
+				spaceID, messageID, members[0], conversationID)
+			exec(`insert into notifications (space_id, member_id, message_id, conversation_id, kind, seq)
+			      values ($1, $2, $3, $4, 'mention', $5)`, spaceID, members[0], messageID, conversationID, seq)
+			exec(`insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, status, message_id, position)
+			      values ($1, $2, $3, $4, 'notes.txt', 5, $5, 'released', $6, 1)`,
+				spaceID, id(t), conversationID, members[0], "spaces/"+spaceID.String()+"/"+id(t).String(), messageID)
+		}
+		// Whoever writes has read.
+		exec("update conversation_members set last_read_seq = $4 where space_id = $1 and conversation_id = $2 and member_id = $3",
+			spaceID, conversationID, members[0], messages)
+		return conversationID
+	}
+	w.acmeGeneral = conversation(w.acme, "public", "general", 2, w.adaInAcme, w.bobInAcme, w.cyInAcme)
+	w.acmeSecret = conversation(w.acme, "private", "secret", 1, w.adaInAcme)
+	w.globexGeneral = conversation(w.globex, "public", "general", 1, w.eveInGlobex, w.adaInGlobex)
+	w.globexDirect = conversation(w.globex, "dm", "eve-and-ada", 1, w.eveInGlobex, w.adaInGlobex)
+	return w
+}
+
+// tenantTables are the tables that hold data of spaces: every table with a column space_id, and spaces.
+func tenantTables(t *testing.T, owner *pgx.Conn) []string {
+	t.Helper()
+	rows, err := owner.Query(context.Background(), `
+		select c.relname
+		from pg_class c
+		join pg_namespace n on n.oid = c.relnamespace
+		where n.nspname = 'public' and c.relkind in ('r', 'p')
+		  and (c.relname = 'spaces' or exists (
+		      select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'space_id' and not a.attisdropped))
+		order by c.relname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) < 4 {
+		t.Fatalf("found only the tenant tables %v; the look-up is broken", names)
+	}
+	return names
+}
+
+// The rules of the schema are the second line behind the checks of the application (docs/specification.md
+// 4.2). A new table with space_id that forgets them would be the hole, so the test finds tables itself.
+func TestEveryTenantTableIsGuardedByRowLevelSecurity(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	for _, table := range tenantTables(t, w.owner) {
+		var guarded bool
+		var policies int
+		err := w.owner.QueryRow(ctx, `
+			select c.relrowsecurity, (select count(*) from pg_policy p where p.polrelid = c.oid)
+			from pg_class c join pg_namespace n on n.oid = c.relnamespace
+			where n.nspname = 'public' and c.relname = $1`, table).Scan(&guarded, &policies)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !guarded {
+			t.Errorf("table %s holds tenant data but has no row-level security", table)
+		}
+		if policies == 0 {
+			t.Errorf("table %s has row-level security but no rule: the application could not use it at all", table)
+		}
+
+		// Without a space and an account, the application sees nothing of it.
+		var visible int
+		if err := w.database.Pool.QueryRow(ctx, "select count(*) from "+pgx.Identifier{table}.Sanitize()).Scan(&visible); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if visible != 0 {
+			t.Errorf("a transaction bound to nothing sees %d rows of %s", visible, table)
+		}
+		var total int
+		if err := w.owner.QueryRow(ctx, "select count(*) from "+pgx.Identifier{table}.Sanitize()).Scan(&total); err != nil {
+			t.Fatal(err)
+		}
+		if total == 0 {
+			t.Errorf("table %s is empty in this test, so seeing nothing of it proves nothing; add rows to newWorld", table)
+		}
+	}
+}
+
+// space_id is part of every key, so that a row cannot point into another space and big tables can be
+// partitioned by space later (AGENTS.md, docs/specification.md 5.5).
+func TestTenantTablesCarryTheSpaceInTheirKeys(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	tables := tenantTables(t, w.owner)
+	for _, table := range tables {
+		if table == "spaces" {
+			continue
+		}
+		var inPrimaryKey bool
+		err := w.owner.QueryRow(ctx, `
+			select exists (
+			    select 1 from pg_index i
+			    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey)
+			    where i.indrelid = ('public.' || quote_ident($1))::regclass and i.indisprimary and a.attname = 'space_id')`, table).Scan(&inPrimaryKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !inPrimaryKey {
+			t.Errorf("the primary key of %s does not include space_id", table)
+		}
+	}
+
+	rows, err := w.owner.Query(ctx, `
+		select c.conname, c.conrelid::regclass::text, c.confrelid::regclass::text,
+		       exists (select 1 from pg_attribute a where a.attrelid = c.conrelid and a.attnum = any (c.conkey) and a.attname = 'space_id')
+		from pg_constraint c
+		where c.contype = 'f' and c.connamespace = 'public'::regnamespace`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	isTenant := map[string]bool{}
+	for _, table := range tables {
+		isTenant[table] = true
+	}
+	for rows.Next() {
+		var name, from, to string
+		var withSpace bool
+		if err := rows.Scan(&name, &from, &to, &withSpace); err != nil {
+			t.Fatal(err)
+		}
+		// A reference to the space itself is the space_id; one to a global table such as accounts has none.
+		if !isTenant[from] || !isTenant[to] || to == "spaces" {
+			continue
+		}
+		if !withSpace {
+			t.Errorf("foreign key %s from %s to %s does not include space_id: a row could point into another space", name, from, to)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func count(t *testing.T, queries interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, statement string, args ...any) (n int) {
+	t.Helper()
+	if err := queries.QueryRow(context.Background(), statement, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", statement, err)
+	}
+	return n
+}
+
+func rejectedByPolicy(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "42501"
+}
+
+func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+
+	err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
+		for table, want := range map[string]int{
+			"spaces": 1, "memberships": 3, "invitations": 1, "audit_events": 1,
+			"conversations": 2, "conversation_members": 4, "messages": 3,
+			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2,
+		} {
+			column := "space_id"
+			if table == "spaces" {
+				column = "id"
+			}
+			if got := count(t, scope.Tx, "select count(*) from "+table); got != want {
+				t.Errorf("bound to acme, %d rows of %s are visible, want %d", got, table, want)
+			}
+			if got := count(t, scope.Tx, "select count(*) from "+table+" where "+column+" = $1", w.globex); got != 0 {
+				t.Errorf("bound to acme, %d rows of %s of globex are visible", got, table)
+			}
+		}
+
+		// Changing rows of the other space finds nothing to change.
+		for _, statement := range []string{
+			"update spaces set name = 'taken over' where id = $1",
+			"update memberships set role = 'owner' where space_id = $1",
+			"update invitations set revoked_at = now() where space_id = $1",
+			"update conversations set name = 'taken-over', deleted_at = now() where space_id = $1",
+			"update conversation_members set last_read_seq = 99 where space_id = $1",
+			"update messages set body = 'rewritten' where space_id = $1",
+			"update thread_subscriptions set last_read_seq = 99 where space_id = $1",
+			"delete from thread_subscriptions where space_id = $1",
+			"update notifications set mail_pending = true where space_id = $1",
+			"delete from notifications where space_id = $1",
+			"delete from reactions where space_id = $1",
+			"delete from mentions where space_id = $1",
+			"delete from conversation_members where space_id = $1",
+			"delete from conversations where space_id = $1",
+			"delete from spaces where id = $1",
+		} {
+			tag, err := scope.Tx.Exec(ctx, statement, w.globex)
+			if err != nil {
+				return fmt.Errorf("%s: %w", statement, err)
+			}
+			if tag.RowsAffected() != 0 {
+				t.Errorf("bound to acme, %q changed %d rows of globex", statement, tag.RowsAffected())
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Writing into the other space is refused. Each attempt gets a transaction of its own: the refusal
+	// ends the one it happens in.
+	for name, attempt := range map[string]func(scope *tenant.Scope) error{
+		"membership": func(scope *tenant.Scope) error {
+			return scope.Queries.CreateMembership(ctx, dbgen.CreateMembershipParams{SpaceID: w.globex, ID: id(t), AccountID: &w.bob, Role: "owner"})
+		},
+		"invitation": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateLinkInvitation(ctx, dbgen.CreateLinkInvitationParams{
+				SpaceID: w.globex, ID: id(t), TokenHash: []byte("another-token-hash-for-globex-01"),
+				CreatedBy: w.eveInGlobex, ExpiresAt: time.Now().Add(time.Hour),
+			})
+			return err
+		},
+		"audit entry": func(scope *tenant.Scope) error {
+			return scope.Queries.InsertAuditEvent(ctx, dbgen.InsertAuditEventParams{SpaceID: w.globex, ID: id(t), Action: "forged", Data: []byte("{}")})
+		},
+		"space": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateSpace(ctx, dbgen.CreateSpaceParams{ID: id(t), Slug: "other", Name: "Other"})
+			return err
+		},
+		"conversation": func(scope *tenant.Scope) error {
+			name := "planted"
+			_, err := scope.Queries.CreateConversation(ctx, dbgen.CreateConversationParams{SpaceID: w.globex, ID: id(t), Kind: "public", Name: &name})
+			return err
+		},
+		"member of a conversation": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.AddConversationMember(ctx, dbgen.AddConversationMemberParams{
+				SpaceID: w.globex, ConversationID: w.globexGeneral, MemberID: w.eveInGlobex,
+			})
+			return err
+		},
+		"message": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateMessage(ctx, dbgen.CreateMessageParams{
+				SpaceID: w.globex, ID: id(t), ConversationID: w.globexGeneral, Seq: 2, AuthorID: w.eveInGlobex, ClientID: id(t), Body: "forged",
+			})
+			return err
+		},
+		"reaction": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, `
+				insert into reactions (space_id, message_id, emoji, member_id)
+				select space_id, id, '🎉', author_id from messages where space_id = $1 limit 1`, w.acme)
+			if err != nil {
+				return fmt.Errorf("a reaction in the own space: %w", err)
+			}
+			_, err = scope.Queries.AddReaction(ctx, dbgen.AddReactionParams{SpaceID: w.globex, MessageID: id(t), Emoji: "🎉", MemberID: w.eveInGlobex})
+			return err
+		},
+		"mention": func(scope *tenant.Scope) error {
+			return scope.Queries.AddMentionOfEveryone(ctx, dbgen.AddMentionOfEveryoneParams{
+				SpaceID: w.globex, MessageID: id(t), ConversationID: w.globexGeneral, Seq: 1, AuthorID: w.eveInGlobex,
+			})
+		},
+		"subscription to a thread": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.FollowThread(ctx, dbgen.FollowThreadParams{
+				SpaceID: w.globex, RootID: id(t), MemberID: w.eveInGlobex, ConversationID: w.globexGeneral,
+			})
+			return err
+		},
+		"moving a message over": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, "update messages set space_id = $1 where space_id = $2", w.globex, w.acme)
+			return err
+		},
+		"moving a member over": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, "update memberships set space_id = $1 where space_id = $2 and id = $3", w.globex, w.acme, w.bobInAcme)
+			return err
+		},
+	} {
+		err := w.tenants.InSpaceAsSystem(ctx, w.acme, attempt)
+		if !rejectedByPolicy(err) {
+			t.Errorf("bound to acme, writing a %s into another space: error = %v, want the refusal of the schema", name, err)
+		}
+	}
+	if got := count(t, w.owner, "select count(*) from memberships where space_id = $1", w.globex); got != 2 {
+		t.Errorf("globex has %d memberships after the attempts, want the 2 it had", got)
+	}
+	if got := count(t, w.owner, "select count(*) from audit_events where action = 'forged'"); got != 0 {
+		t.Error("a forged audit entry was written")
+	}
+	if got := count(t, w.owner, "select count(*) from messages where space_id = $1 and body = 'hello'", w.globex); got != 2 {
+		t.Errorf("globex has %d untouched messages after the attempts, want the 2 it had", got)
+	}
+}
+
+// The application may add to the audit log and read it, nothing else: the grants say so, whatever the rules allow.
+func TestAuditEntriesCannotBeChanged(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	for _, statement := range []string{
+		"update audit_events set action = 'rewritten' where space_id = $1",
+		"delete from audit_events where space_id = $1",
+		"delete from memberships where space_id = $1",
+		"delete from invitations where space_id = $1",
+		// What was said stays, as a row without text if need be; only removing its conversation takes it along.
+		"delete from messages where space_id = $1",
+	} {
+		err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, statement, w.acme)
+			return err
+		})
+		if !rejectedByPolicy(err) {
+			t.Errorf("%q: error = %v, want it refused", statement, err)
+		}
+	}
+}
+
+func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+
+	err := w.tenants.AsAccount(ctx, w.ada, func(work *tenant.Account) error {
+		tx, queries := work.Tx, work.Queries
+		if got := count(t, tx, "select count(*) from memberships"); got != 2 {
+			t.Errorf("ada sees %d memberships, want her 2", got)
+		}
+		if got := count(t, tx, "select count(*) from memberships where account_id <> $1", w.ada); got != 0 {
+			t.Errorf("ada sees %d memberships of other people", got)
+		}
+		spaces, err := queries.ListSpacesOfAccount(ctx, dbgen.ListSpacesOfAccountParams{AccountID: &w.ada, MaxRows: 10})
+		if err != nil {
+			return err
+		}
+		if len(spaces) != 2 {
+			t.Errorf("ada's switcher lists %d spaces, want 2", len(spaces))
+		}
+		// Nothing but the spaces themselves: no invitations of theirs, no audit entries, nothing said in them.
+		for _, table := range []string{
+			"invitations", "audit_events", "conversations", "conversation_members", "messages",
+			"reactions", "mentions", "thread_subscriptions", "notifications",
+		} {
+			if got := count(t, tx, "select count(*) from "+table); got != 0 {
+				t.Errorf("ada sees %d rows of %s without being in a space", got, table)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// cy is deactivated in acme: the space is gone from his view, the membership row is his to see.
+	err = w.tenants.AsAccount(ctx, w.cy, func(work *tenant.Account) error {
+		if got := count(t, work.Tx, "select count(*) from spaces"); got != 0 {
+			t.Errorf("a deactivated member sees %d spaces", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An invitation to one's address is visible with its space, across spaces, and only that one.
+	err = w.tenants.AsAccount(ctx, w.bob, func(work *tenant.Account) error {
+		tx, queries := work.Tx, work.Queries
+		invitations, err := queries.ListInvitationsForEmail(ctx, dbgen.ListInvitationsForEmailParams{
+			Email: "bob@example.com", AccountID: &w.bob, MaxRows: 10,
+		})
+		if err != nil {
+			return err
+		}
+		if len(invitations) != 1 || invitations[0].ID != w.globexInvitation || invitations[0].SpaceName != "globex" {
+			t.Errorf("bob's invitations = %+v, want the one to globex", invitations)
+		}
+		if got := count(t, tx, "select count(*) from invitations"); got != 1 {
+			t.Errorf("bob sees %d invitations, want the one to his address", got)
+		}
+		if got := count(t, tx, "select count(*) from memberships where space_id = $1", w.globex); got != 0 {
+			t.Errorf("an invited person sees %d members of the space", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// eve's address is invited nowhere; asking for bob's address does not get her his invitation.
+	err = w.tenants.AsAccount(ctx, w.eve, func(work *tenant.Account) error {
+		invitations, err := work.Queries.ListInvitationsForEmail(ctx, dbgen.ListInvitationsForEmailParams{
+			Email: "bob@example.com", AccountID: &w.eve, MaxRows: 10,
+		})
+		if err != nil {
+			return err
+		}
+		if len(invitations) != 0 {
+			t.Errorf("eve got %d invitations by naming somebody else's address", len(invitations))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+
+	look := func(token []byte) (invitations, spaces, members int) {
+		t.Helper()
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, _ *dbgen.Queries) error {
+			if err := tenant.PresentInvitationToken(ctx, tx, token); err != nil {
+				return err
+			}
+			invitations = count(t, tx, "select count(*) from invitations")
+			spaces = count(t, tx, "select count(*) from spaces")
+			members = count(t, tx, "select count(*) from memberships")
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return invitations, spaces, members
+	}
+	if invitations, spaces, members := look(w.acmeToken); invitations != 1 || spaces != 1 || members != 0 {
+		t.Errorf("with the token: %d invitations, %d spaces, %d members; want 1, 1, 0", invitations, spaces, members)
+	}
+	if invitations, spaces, _ := look([]byte("no-token-hash-anybody-handed-out")); invitations != 0 || spaces != 0 {
+		t.Errorf("with a token nobody handed out: %d invitations, %d spaces", invitations, spaces)
+	}
+
+	// The lock needs the space: a token alone reads the invitation but cannot hold it.
+	err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		if err := tenant.PresentInvitationToken(ctx, tx, w.acmeToken); err != nil {
+			return err
+		}
+		if _, err := queries.LockInvitation(ctx, dbgen.LockInvitationParams{SpaceID: w.acme, ID: w.acmeInvitation}); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("locking with the token alone: error = %v, want no row", err)
+		}
+		tag, err := tx.Exec(ctx, "update invitations set uses = uses + 1 where id = $1", w.acmeInvitation)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 0 {
+			t.Error("a token alone could change its invitation")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, statement := range map[string]string{
+		"revoked": "update invitations set revoked_at = now() where id = $1",
+		"expired": "update invitations set revoked_at = null, expires_at = now() - interval '1 second' where id = $1",
+		"used up": "update invitations set expires_at = now() + interval '1 day', max_uses = 2, uses = 2 where id = $1",
+	} {
+		if _, err := w.owner.Exec(ctx, statement, w.acmeInvitation); err != nil {
+			t.Fatal(err)
+		}
+		if invitations, spaces, _ := look(w.acmeToken); invitations != 1 || spaces != 0 {
+			t.Errorf("%s: %d invitations, %d spaces; want the invitation to stay readable and the space to be hidden", name, invitations, spaces)
+		}
+	}
+}
+
+func notFound(err error) bool {
+	var apiErr *apierror.Error
+	return errors.As(err, &apiErr) && apiErr.Code == apierror.CodeNotFound
+}
+
+func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	enter := func(account, space uuid.UUID, access tenant.Access) (authz.Member, error) {
+		var member authz.Member
+		err := w.tenants.InSpace(ctx, account, space, access, func(scope *tenant.Scope) error {
+			member = scope.Member
+			if scope.Space.ID != space {
+				t.Errorf("scope carries the space %s, want %s", scope.Space.ID, space)
+			}
+			return nil
+		})
+		return member, err
+	}
+
+	member, err := enter(w.ada, w.acme, tenant.Live)
+	if err != nil || member.ID != w.adaInAcme || member.Role != authz.RoleOwner || member.AccountID != w.ada || member.SpaceID != w.acme {
+		t.Fatalf("ada in acme: %+v, %v", member, err)
+	}
+	if member, err := enter(w.ada, w.globex, tenant.Live); err != nil || member.ID != w.adaInGlobex || member.Role != authz.RoleMember {
+		t.Errorf("ada in globex: %+v, %v", member, err)
+	}
+	for name, attempt := range map[string]struct{ account, space uuid.UUID }{
+		"somebody from another space": {w.eve, w.acme},
+		"a deactivated member":        {w.cy, w.acme},
+		"a space that does not exist": {w.ada, id(t)},
+		"an account nobody has":       {id(t), w.acme},
+	} {
+		if _, err := enter(attempt.account, attempt.space, tenant.Live); !notFound(err) {
+			t.Errorf("%s: error = %v, want not_found", name, err)
+		}
+		if _, err := enter(attempt.account, attempt.space, tenant.IncludingDeleted); !notFound(err) {
+			t.Errorf("%s, including deleted spaces: error = %v, want not_found", name, err)
+		}
+		if _, err := enter(attempt.account, attempt.space, tenant.OwnPart); !notFound(err) {
+			t.Errorf("%s, for what is their own: error = %v, want not_found", name, err)
+		}
+	}
+
+	// A deleted space is gone for everybody, except for its owners where they manage the deletion.
+	if _, err := w.owner.Exec(ctx, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1", w.acme); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := enter(w.ada, w.acme, tenant.Live); !notFound(err) {
+		t.Errorf("owner of a deleted space, normal access: error = %v, want not_found", err)
+	}
+	if _, err := enter(w.ada, w.acme, tenant.IncludingDeleted); err != nil {
+		t.Errorf("owner of a deleted space, managing the deletion: %v", err)
+	}
+	if _, err := enter(w.bob, w.acme, tenant.IncludingDeleted); !notFound(err) {
+		t.Errorf("member of a deleted space: error = %v, want not_found", err)
+	}
+	// And for every active member, where they ask for what is their own (the account export).
+	if _, err := enter(w.bob, w.acme, tenant.OwnPart); err != nil {
+		t.Errorf("member of a deleted space, for what is their own: %v", err)
+	}
+	if _, err := enter(w.cy, w.acme, tenant.OwnPart); !notFound(err) {
+		t.Errorf("deactivated member of a deleted space, for what is their own: error = %v, want not_found", err)
+	}
+	// What lets every member in only reads, whoever calls it: a write fails in the database.
+	err = w.tenants.InSpace(ctx, w.bob, w.acme, tenant.OwnPart, func(scope *tenant.Scope) error {
+		_, err := scope.Tx.Exec(ctx, "update memberships set away = true where id = $1", w.bobInAcme)
+		return err
+	})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "25006" {
+		t.Errorf("writing in a deleted space, for what is their own: error = %v, want read_only_sql_transaction", err)
+	}
+}
+
+// What a transaction was bound to ends with it: the next one on the same connection starts with nothing.
+func TestTheBindingDoesNotOutliveItsTransaction(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	cfg, err := pgxpool.ParseConfig(db.DSN(w.database.App, "nacho-test-single"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	tenants := tenant.New(pool, nil)
+
+	bound := func() error {
+		return tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(scope *tenant.Scope) error {
+			return tenant.PresentInvitationToken(ctx, scope.Tx, w.acmeToken)
+		})
+	}
+	failing := errors.New("the work in the space failed")
+	for name, run := range map[string]func() error{
+		"committed": bound,
+		"rolled back": func() error {
+			err := tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(*tenant.Scope) error { return failing })
+			if !errors.Is(err, failing) {
+				return fmt.Errorf("error of the work was not passed on: %w", err)
+			}
+			return nil
+		},
+	} {
+		if err := run(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var settings string
+		err := pool.QueryRow(ctx, `select concat_ws(',', current_setting('nacho.space_id', true),
+			current_setting('nacho.account_id', true), current_setting('nacho.invitation_token', true))`).Scan(&settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Trim(settings, ",") != "" {
+			t.Errorf("%s: the connection still carries %q after the transaction", name, settings)
+		}
+		if got := count(t, pool, "select count(*) from memberships"); got != 0 {
+			t.Errorf("%s: the next statement on the connection sees %d memberships", name, got)
+		}
+	}
+}
+
+// Lock reads again what the transaction knew about the space and about who acts, as of the moment it
+// holds the lock: rights are checked against that, not against what was true before the wait.
+func TestLockReadsAgainWhoActs(t *testing.T) {
+	ctx := context.Background()
+	const deleted = "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1"
+	gone := func(t *testing.T, _ *tenant.Scope, err error) {
+		t.Helper()
+		if !notFound(err) {
+			t.Errorf("error = %v, want not_found", err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		access tenant.Access
+		// meantime is what somebody else commits between the start of ada's transaction and her lock.
+		meantime func(w *world) (statement string, args []any)
+		check    func(*testing.T, *tenant.Scope, error)
+	}{
+		"demoted in the meantime": {
+			meantime: func(w *world) (string, []any) {
+				return "update memberships set role = 'member' where space_id = $1 and id = $2", []any{w.acme, w.adaInAcme}
+			},
+			check: func(t *testing.T, scope *tenant.Scope, err error) {
+				if err != nil || scope.Member.Role != authz.RoleMember {
+					t.Errorf("role after the lock = %q, %v; want member", scope.Member.Role, err)
+				}
+			},
+		},
+		"deactivated in the meantime": {
+			meantime: func(w *world) (string, []any) {
+				return "update memberships set status = 'deactivated' where space_id = $1 and id = $2", []any{w.acme, w.adaInAcme}
+			},
+			check: gone,
+		},
+		"space changed in the meantime": {
+			meantime: func(w *world) (string, []any) {
+				return "update spaces set name = 'Renamed', version = version + 1 where id = $1", []any{w.acme}
+			},
+			check: func(t *testing.T, scope *tenant.Scope, err error) {
+				if err != nil || scope.Space.Name != "Renamed" || scope.Space.Version != 2 {
+					t.Errorf("space after the lock = %q in version %d, %v", scope.Space.Name, scope.Space.Version, err)
+				}
+			},
+		},
+		"space deleted in the meantime": {
+			meantime: func(w *world) (string, []any) { return deleted, []any{w.acme} },
+			check:    gone,
+		},
+		"space deleted in the meantime, owner managing the deletion": {
+			access:   tenant.IncludingDeleted,
+			meantime: func(w *world) (string, []any) { return deleted, []any{w.acme} },
+			check: func(t *testing.T, scope *tenant.Scope, err error) {
+				if err != nil || scope.Space.DeletedAt == nil {
+					t.Errorf("deleted at %v, %v; want the deletion and no error", scope.Space.DeletedAt, err)
+				}
+			},
+		},
+		"space removed for good in the meantime": {
+			meantime: func(w *world) (string, []any) { return "delete from spaces where id = $1", []any{w.acme} },
+			check:    gone,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			err := w.tenants.InSpace(ctx, w.ada, w.acme, tc.access, func(scope *tenant.Scope) error {
+				statement, args := tc.meantime(w)
+				if _, err := w.owner.Exec(ctx, statement, args...); err != nil {
+					t.Fatal(err)
+				}
+				tc.check(t, scope, scope.Lock(ctx))
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Whoever holds the lock of a space keeps everybody else who asks for it waiting, and nobody who only adds
+// something to the space.
+func TestLockMakesChangesToASpaceTakeTurns(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	err := w.tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		waiting, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer cancel()
+		err := w.tenants.InSpace(waiting, w.bob, w.acme, tenant.Live, func(second *tenant.Scope) error {
+			return second.Lock(waiting)
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("a second lock on the space: %v, want it to wait", err)
+		}
+		// A row that points at the space, as a message will: the lock lets it through.
+		_, err = w.owner.Exec(ctx, "insert into audit_events (space_id, id, action) values ($1, $2, 'test')", w.acme, id(t))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A few questions go across spaces; functions answer them with numbers and ids, never with rows.
+func TestQuestionsAcrossSpaces(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	if _, err := w.owner.Exec(ctx, "update spaces set created_by = $1 where id = $2", w.ada, w.acme); err != nil {
+		t.Fatal(err)
+	}
+	// own asks as the account what only the account itself may know.
+	own := func(account uuid.UUID) (created, memberships int32) {
+		t.Helper()
+		err := w.tenants.AsAccount(ctx, account, func(work *tenant.Account) error {
+			var err error
+			if created, err = work.Queries.OwnSpacesCreatedSince(ctx, time.Now().Add(-time.Hour)); err != nil {
+				return err
+			}
+			memberships, err = work.Queries.CountOwnActiveMemberships(ctx)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created, memberships
+	}
+	// cy's deactivated membership does not count, ada's two do. Only ada has created a space.
+	for name, tc := range map[string]struct {
+		account              uuid.UUID
+		created, memberships int32
+	}{"ada": {w.ada, 1, 2}, "bob": {w.bob, 0, 1}, "cy": {w.cy, 0, 0}, "eve": {w.eve, 0, 1}} {
+		if created, memberships := own(tc.account); created != tc.created || memberships != tc.memberships {
+			t.Errorf("%s: %d spaces created and %d memberships, want %d and %d", name, created, memberships, tc.created, tc.memberships)
+		}
+	}
+	// A space that is deleted does not count any more, not even for its owner. That ada created acme stays
+	// true after she has left it and it is deleted: the limit per day cannot be dodged that way.
+	for statement, args := range map[string][]any{
+		"update spaces set deleted_at = now() - interval '31 days', purge_at = now() - interval '1 day' where id = $1": {w.globex},
+		"update memberships set status = 'removed' where space_id = $1 and id = $2":                                    {w.acme, w.adaInAcme},
+		"update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1":                    {w.acme},
+	} {
+		if _, err := w.owner.Exec(ctx, statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if created, memberships := own(w.ada); created != 1 || memberships != 0 {
+		t.Errorf("ada after leaving: %d spaces created and %d memberships, want 1 and 0", created, memberships)
+	}
+	if _, memberships := own(w.eve); memberships != 0 {
+		t.Errorf("eve owns a deleted space and nothing else, but counts %d memberships", memberships)
+	}
+
+	err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		// Without an account there is nobody to count for.
+		if created, err := queries.OwnSpacesCreatedSince(ctx, time.Now().Add(-time.Hour)); err != nil || created != 0 {
+			t.Errorf("spaces created by nobody: %d, %v", created, err)
+		}
+		if memberships, err := queries.CountOwnActiveMemberships(ctx); err != nil || memberships != 0 {
+			t.Errorf("memberships of nobody: %d, %v", memberships, err)
+		}
+		due, err := queries.SpacesDueForPurge(ctx, 10)
+		if err != nil {
+			return err
+		}
+		if len(due) != 1 || due[0] != w.globex {
+			t.Errorf("due for removal: %v, want globex", due)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Removing a space for good works only from inside it and only past its deadline.
+	removed := func(bind, target uuid.UUID) int64 {
+		t.Helper()
+		var n int64
+		err := w.tenants.InSpaceAsSystem(ctx, bind, func(scope *tenant.Scope) error {
+			var err error
+			n, err = scope.Queries.PurgeSpace(ctx, target)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := removed(w.acme, w.globex); n != 0 {
+		t.Error("a transaction bound to acme removed globex")
+	}
+	if n := removed(w.acme, w.acme); n != 0 {
+		t.Error("a deleted space was removed before its deadline")
+	}
+	if n := removed(w.globex, w.globex); n != 1 {
+		t.Errorf("globex past its deadline: %d spaces removed, want 1", n)
+	}
+	for _, table := range []string{
+		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
+		"reactions", "mentions", "thread_subscriptions", "notifications",
+	} {
+		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
+			t.Errorf("%d rows of %s are left of the removed space", got, table)
+		}
+	}
+	if err := w.tenants.InSpaceAsSystem(ctx, w.globex, func(*tenant.Scope) error { return nil }); !errors.Is(err, tenant.ErrSpaceGone) {
+		t.Errorf("entering the removed space: error = %v, want ErrSpaceGone", err)
+	}
+}
+
+// Invitations that ran out or were revoked long ago go, in batches; everything else stays.
+func TestClosedInvitationsAreRemovedAfterTheirTime(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	// revoked is nil for an invitation nobody took back.
+	invitation := func(space, creator uuid.UUID, expires string, revoked any) uuid.UUID {
+		t.Helper()
+		invitationID := id(t)
+		_, err := w.owner.Exec(ctx, `insert into invitations (space_id, id, kind, token_hash, created_by, expires_at, revoked_at)
+			values ($1, $2, 'link', $3, $4, now() + $5::interval, now() + $6::interval)`,
+			space, invitationID, invitationID[:], creator, expires, revoked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return invitationID
+	}
+	stale := []uuid.UUID{
+		invitation(w.acme, w.adaInAcme, "-31 days", nil),
+		invitation(w.acme, w.adaInAcme, "5 days", "-31 days"),
+		invitation(w.globex, w.eveInGlobex, "-45 days", "-50 days"),
+	}
+	kept := []uuid.UUID{
+		w.acmeInvitation, w.globexInvitation,
+		invitation(w.acme, w.adaInAcme, "-29 days", nil),
+		invitation(w.globex, w.eveInGlobex, "5 days", "-1 day"),
+	}
+	remove := func(maxRows int32) (removed int32) {
+		t.Helper()
+		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			removed, err = queries.RemoveClosedInvitations(ctx, dbgen.RemoveClosedInvitationsParams{
+				ClosedBefore: time.Now().Add(-30 * 24 * time.Hour),
+				MaxRows:      maxRows,
+			})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return removed
+	}
+	if got := remove(2); got != 2 {
+		t.Fatalf("first batch removed %d invitations, want 2", got)
+	}
+	if got := remove(2); got != 1 {
+		t.Fatalf("second batch removed %d invitations, want the 1 that was left", got)
+	}
+	if got := remove(2); got != 0 {
+		t.Fatalf("third batch removed %d invitations, want none", got)
+	}
+	for _, invitationID := range stale {
+		if got := count(t, w.owner, "select count(*) from invitations where id = $1", invitationID); got != 0 {
+			t.Errorf("stale invitation %s is still there", invitationID)
+		}
+	}
+	for _, invitationID := range kept {
+		if got := count(t, w.owner, "select count(*) from invitations where id = $1", invitationID); got != 1 {
+			t.Errorf("invitation %s is gone before its time", invitationID)
+		}
+	}
+}
+
+// The cleanup takes no lock on a space, so an invitation by e-mail that ran out long ago can be renewed while
+// it runs. It passes over a row somebody holds instead of waiting for it and then removing an invitation that
+// has just become valid again.
+func TestCleanupPassesOverAnInvitationThatIsBeingRenewed(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	invitationID := id(t)
+	_, err := w.owner.Exec(ctx, `insert into invitations (space_id, id, kind, email, token_hash, created_by, expires_at)
+		values ($1, $2, 'email', 'late@example.com', $3, $4, now() - interval '31 days')`,
+		w.acme, invitationID, invitationID[:], w.adaInAcme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What inviting the address again does to the row, not committed yet.
+	renewal, err := w.owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = renewal.Rollback(ctx) }()
+	if _, err := renewal.Exec(ctx, "update invitations set expires_at = now() + interval '7 days' where space_id = $1 and id = $2", w.acme, invitationID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A cleanup that waited for the row would sit here until the deadline.
+	waiting, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var removed int32
+	err = w.tenants.Unbound(waiting, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		var err error
+		removed, err = queries.RemoveClosedInvitations(waiting, dbgen.RemoveClosedInvitationsParams{
+			ClosedBefore: time.Now().Add(-30 * 24 * time.Hour),
+			MaxRows:      10,
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("cleanup next to a renewal: %v", err)
+	}
+	if removed != 0 {
+		t.Errorf("cleanup removed %d invitations, want none while the only stale one is being renewed", removed)
+	}
+	if err := renewal.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(t, w.owner, "select count(*) from invitations where id = $1 and expires_at > now()", invitationID); got != 1 {
+		t.Errorf("the renewed invitation is there %d times, want once", got)
+	}
+}
+
+// What an account belongs to across spaces: the counters of the switcher come from it, and realtime reads
+// from it which events a connection gets. The view hands out ids and numbers of the asking account alone.
+func TestAnAccountSeesTheConversationsItBelongsTo(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	type row struct {
+		space, member uuid.UUID
+		conversation  *uuid.UUID
+		unread        int64
+	}
+	own := func(account uuid.UUID) map[uuid.UUID]row {
+		t.Helper()
+		found := map[uuid.UUID]row{}
+		err := w.tenants.AsAccount(ctx, account, func(work *tenant.Account) error {
+			rows, err := work.Tx.Query(ctx, "select space_id, member_id, conversation_id, unread from own_conversations")
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var r row
+				if err := rows.Scan(&r.space, &r.member, &r.conversation, &r.unread); err != nil {
+					return err
+				}
+				key := r.space
+				if r.conversation != nil {
+					key = *r.conversation
+				}
+				found[key] = r
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	expect := func(who string, got map[uuid.UUID]row, want map[uuid.UUID]int64) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Errorf("%s belongs to %d conversations, want %d: %+v", who, len(got), len(want), got)
+		}
+		for conversation, unread := range want {
+			if r, ok := got[conversation]; !ok || r.unread != unread {
+				t.Errorf("%s: conversation %s has %d unread (listed: %t), want %d", who, conversation, r.unread, ok, unread)
+			}
+		}
+	}
+
+	ada := own(w.ada)
+	expect("ada", ada, map[uuid.UUID]int64{w.acmeGeneral: 0, w.acmeSecret: 0, w.globexGeneral: 1, w.globexDirect: 1})
+	if ada[w.acmeGeneral].member != w.adaInAcme || ada[w.globexDirect].member != w.adaInGlobex {
+		t.Errorf("ada's rows name the members %s and %s, want hers in each space", ada[w.acmeGeneral].member, ada[w.globexDirect].member)
+	}
+	// bob is not in the private channel; it does not show, and neither does anything of globex.
+	expect("bob", own(w.bob), map[uuid.UUID]int64{w.acmeGeneral: 2})
+	// A deactivated member is locked out; so is whoever has no account at all.
+	expect("cy", own(w.cy), map[uuid.UUID]int64{})
+	if n := count(t, w.database.Pool, "select count(*) from own_conversations"); n != 0 {
+		t.Errorf("a transaction bound to nothing sees %d conversations", n)
+	}
+	// Bound to a space but to no account, as a job is: the view is about an account.
+	err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
+		if n := count(t, scope.Tx, "select count(*) from own_conversations"); n != 0 {
+			t.Errorf("a job in acme sees %d conversations through the view", n)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Naming somebody else in the question gets nothing: the rows are the asking account's.
+	err = w.tenants.AsAccount(ctx, w.bob, func(work *tenant.Account) error {
+		if n := count(t, work.Tx, "select count(*) from own_conversations where member_id = $1 or space_id = $2", w.adaInAcme, w.globex); n != 0 {
+			t.Errorf("bob sees %d rows of ada or of globex", n)
+		}
+		rows, err := work.Queries.ListUnreadBySpace(ctx)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || rows[0].SpaceID != w.acme || rows[0].Unread != 2 {
+			t.Errorf("bob's unread counts = %+v, want 2 in acme", rows)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A channel that is deleted is gone, a space that is deleted as well; a space without a conversation
+	// still shows, so that its member hears what happens to the space.
+	for statement, args := range map[string][]any{
+		"update conversations set is_default = false, is_main = false, deleted_at = now() where space_id = $1 and id = $2": {w.acme, w.acmeGeneral},
+		"update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1":                        {w.globex},
+	} {
+		if _, err := w.owner.Exec(ctx, statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect("ada afterwards", own(w.ada), map[uuid.UUID]int64{w.acmeSecret: 0})
+	bob := own(w.bob)
+	if r, ok := bob[w.acme]; len(bob) != 1 || !ok || r.conversation != nil || r.member != w.bobInAcme {
+		t.Errorf("bob in a space without conversations of his: %+v, want one row for the space", bob)
+	}
+}
+
+// recorder stands in for NATS. It notes what it is given and looks, at that moment, whether the change
+// behind an event is there for others to see.
+type recorder struct {
+	published []events.Event
+	committed func() bool
+	seen      []bool
+}
+
+func (r *recorder) Publish(_ context.Context, batch []events.Event) {
+	r.published = append(r.published, batch...)
+	r.seen = append(r.seen, r.committed())
+}
+
+// Nobody hears of a change that did not happen: events go out after the commit, and not at all without one.
+func TestEventsGoOutAfterTheCommitAndNotWithoutOne(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	out := &recorder{committed: func() bool {
+		return count(t, w.owner, "select count(*) from spaces where id = $1 and name = 'renamed'", w.acme) == 1
+	}}
+	tenants := tenant.New(w.database.Pool, out)
+	rename := func(scope *tenant.Scope) error {
+		if _, err := scope.Tx.Exec(ctx, "update spaces set name = 'renamed' where id = $1", w.acme); err != nil {
+			return err
+		}
+		scope.Emit(events.ToSpace(w.acme), map[string]string{"type": "space.changed"})
+		return nil
+	}
+
+	failed := errors.New("changed my mind")
+	err := tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(scope *tenant.Scope) error {
+		if err := rename(scope); err != nil {
+			return err
+		}
+		return failed
+	})
+	if !errors.Is(err, failed) || len(out.published) != 0 {
+		t.Fatalf("a transaction that was taken back: error = %v, %d events went out", err, len(out.published))
+	}
+
+	if err := tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, rename); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.published) != 1 || out.published[0].Subject != events.ToSpace(w.acme) {
+		t.Fatalf("published = %+v, want the one event to the space", out.published)
+	}
+	if !out.seen[0] {
+		t.Error("the event went out before the change was committed")
+	}
+
+	// The same holds for what an account does outside of a space, and a transaction without events
+	// publishes nothing.
+	err = tenants.AsAccount(ctx, w.ada, func(work *tenant.Account) error {
+		work.Outbox.Emit(events.ToAccount(w.ada), map[string]string{"type": "memberships.changed"})
+		return nil
+	})
+	if err != nil || len(out.published) != 2 || out.published[1].Subject != events.ToAccount(w.ada) {
+		t.Fatalf("as an account: error = %v, published = %+v", err, out.published)
+	}
+	if err := tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(*tenant.Scope) error { return nil }); err != nil || len(out.seen) != 2 {
+		t.Fatalf("a transaction without events: error = %v, the publisher was called %d times, want 2", err, len(out.seen))
+	}
+}

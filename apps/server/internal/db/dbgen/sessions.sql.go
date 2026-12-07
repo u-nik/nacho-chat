@@ -13,17 +13,21 @@ import (
 )
 
 const createSession = `-- name: CreateSession :exec
-insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at)
-values ($1, $2, $3, $4, $5, $6)
+insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
+                      identity_provider, keycloak_session_id)
+values ($1, $2, $3, $4, $5, $6,
+        $7, $8)
 `
 
 type CreateSessionParams struct {
-	ID             uuid.UUID
-	TokenHash      []byte
-	AccountID      uuid.UUID
-	RefreshToken   []byte
-	TokenExpiresAt time.Time
-	ExpiresAt      time.Time
+	ID                uuid.UUID
+	TokenHash         []byte
+	AccountID         uuid.UUID
+	RefreshToken      []byte
+	TokenExpiresAt    time.Time
+	ExpiresAt         time.Time
+	IdentityProvider  string
+	KeycloakSessionID string
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
@@ -34,6 +38,8 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.RefreshToken,
 		arg.TokenExpiresAt,
 		arg.ExpiresAt,
+		arg.IdentityProvider,
+		arg.KeycloakSessionID,
 	)
 	return err
 }
@@ -62,6 +68,90 @@ func (q *Queries) DeleteSession(ctx context.Context, id uuid.UUID) ([]byte, erro
 	var refresh_token []byte
 	err := row.Scan(&refresh_token)
 	return refresh_token, err
+}
+
+const deleteSessionsOfAccount = `-- name: DeleteSessionsOfAccount :many
+delete from sessions
+where account_id = $1
+returning id
+`
+
+// Alle Sessions eines Accounts, dessen Löschung beginnt.
+func (q *Queries) DeleteSessionsOfAccount(ctx context.Context, accountID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfAccount, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteSessionsOfAccountByProviderID = `-- name: DeleteSessionsOfAccountByProviderID :many
+delete from sessions s
+using accounts a
+where a.id = s.account_id
+  and a.keycloak_id = $1
+returning s.id
+`
+
+// Keycloak hat alle Sitzungen einer Person beendet.
+func (q *Queries) DeleteSessionsOfAccountByProviderID(ctx context.Context, keycloakID string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfAccountByProviderID, keycloakID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteSessionsOfProviderSession = `-- name: DeleteSessionsOfProviderSession :many
+delete from sessions
+where keycloak_session_id = $1
+  and keycloak_session_id <> ''
+returning id
+`
+
+// Keycloak hat seine Sitzung beendet; alle Sessions, die daran hängen, enden mit.
+func (q *Queries) DeleteSessionsOfProviderSession(ctx context.Context, keycloakSessionID string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfProviderSession, keycloakSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one

@@ -3,6 +3,7 @@
 hosts:
   app: app.nacho.localhost
   auth: auth.nacho.localhost
+  files: files.nacho.localhost
 # Passend zu dev/kind-config.yaml und dev/traefik-values.yaml.
 publicPort: "8443"
 
@@ -11,11 +12,16 @@ image:
     repository: nacho/server
   keycloak:
     repository: nacho/keycloak
+  # Ohne die Signaturen von ClamAV, die hier nicht gebraucht werden (clamav.signatures).
+  clamav:
+    tag: 1.5.5_base
 
 logLevel: debug
 
 api:
   replicas: 1
+  # Die Browser-Tests füllen lange Verläufe in Sekunden.
+  rateLimitFactor: 20
 realtime:
   replicas: 1
 worker:
@@ -32,14 +38,27 @@ postgres:
 keycloak:
   replicas: 1
   exposeAdmin: true
-  smtp:
-    host: nacho-mailpit
-    port: 1025
-    from: nacho@nacho.localhost
-    starttls: false
-    auth: false
+
+# Das lokale Postfach (Mailpit) nimmt alles ohne TLS und ohne Anmeldung.
+smtp:
+  host: nacho-mailpit
+  port: 1025
+  from: nacho@nacho.localhost
+  security: none
+  auth: false
+
+push:
+  # Für die Browser-Tests: Unter diesem Namen antwortet niemand. So meldet ein Test einen Browser für Web
+  # Push an, ohne dass der Cluster je einen echten Push-Dienst anruft.
+  extraHosts:
+    - push.nacho.localhost
 
 objectStore:
+  # `task web`: Der Vite-Server liefert den Client unter Port 5173 aus, hochgeladen wird in den Cluster.
+  extraUploadOrigins:
+    - https://app.nacho.localhost:5173
+  # Ein Knoten: Ein Verbund (replicas: 4) liefe nur mit allen Pods auf ihm.
+  separateNodes: preferred
   storage:
     size: 2Gi
 
@@ -48,9 +67,36 @@ nats:
     cluster:
       enabled: false
 
+# Alle Browser-Tests kommen von derselben Adresse, vier zugleich.
+ingress:
+  signInRateLimit:
+    average: 100
+    burst: 400
+
+# Nur die Testsignatur EICAR: Die Signaturen von ClamAV brauchten Gigabytes und eine Verbindung nach außen.
+clamav:
+  replicas: 1
+  signatures: test
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 512Mi }
+
 mailpit:
   enabled: true
   host: mail.nacho.localhost
+
+# Ein Knoten: Der Speicher der Sicherungen steht neben Datenbank und Dateien. „Außerhalb“ ist hier ein eigener
+# Bucket in ihm, damit die Verschlüsselung der Kopie mitgeprobt wird (task test:restore).
+backup:
+  store:
+    separateNodes: preferred
+    storage:
+      size: 4Gi
+  offsite:
+    enabled: true
+    endpoint: http://nacho-backup-store:9000
+    region: us-east-1
+    bucket: nacho-offsite
 
 extraCA:
   configMap: nacho-local-ca
@@ -59,6 +105,7 @@ devSecrets:
   enabled: true
   secretKeys: k21eSD38EWIj0C3OvKSnaEdDKi9Fb+zG3pYKtg9oFn4=
   oidcClientSecret: nacho-dev-oidc-client
+  keycloakAdminClientSecret: nacho-dev-keycloak-worker
   dbAppPassword: nacho-dev-app
   dbMigratePassword: nacho-dev-migrate
   dbKeycloakPassword: nacho-dev-keycloak
@@ -68,3 +115,17 @@ devSecrets:
   objectStore:
     accessKey: nacho-dev
     secretKey: nacho-dev-object-store
+  backupStore:
+    accessKey: nacho-dev-backup
+    secretKey: nacho-dev-backup-store
+  backupOffsite:
+    cryptPassword: nacho-dev-offsite-crypt
+    cryptSalt: nacho-dev-offsite-salt
+  captchaHmacKey: nacho-dev-captcha-hmac-key-nacho-dev-captcha
+  pushVapidPrivateKey: jiQlDfkZFTVw3b2rTAUAmGXQGOyeNE8StirgUlWooa0
+  # Platzhalter, damit sich Google und Microsoft lokal einschalten lassen (keycloak.identityProviders): Die
+  # Knöpfe erscheinen und leiten weiter. Echte Werte gehören in eine eigene Values-Datei außerhalb des
+  # Repositorys.
+  identityProviders:
+    googleClientSecret: nacho-dev-placeholder
+    microsoftClientSecret: nacho-dev-placeholder

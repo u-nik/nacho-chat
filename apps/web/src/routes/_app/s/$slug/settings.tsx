@@ -1,0 +1,56 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { Area } from "@/components/layout/area";
+import { ContentPage } from "@/components/layout/content-page";
+import { Notice } from "@/components/layout/notice";
+import { DangerZone } from "@/components/settings/danger-zone";
+import { SpaceExport } from "@/components/settings/space-export";
+import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
+import { useSpace } from "@/components/space/use-active-space";
+import { canDeleteSpace, canEditSpaceSettings, canExportSpace } from "@/lib/permissions";
+import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
+import { useMessages } from "@/messages";
+
+export const Route = createFileRoute("/_app/s/$slug/settings")({
+  loader: async ({ context, params }) => {
+    const space = await loadSpaceBySlug(context.queryClient, params.slug);
+    if (space !== null && space.deletion == null && canEditSpaceSettings(space.membership.role)) {
+      // Das Formular braucht Daten und ETag aus einer Antwort; ein Fehler erscheint in seinem Bereich.
+      await context.queryClient.prefetchQuery(spaceQueries.detail(space.id));
+    }
+  },
+  component: Settings,
+});
+
+function Settings() {
+  const messages = useMessages();
+  const space = useSpace();
+  const role = space.membership.role;
+  return (
+    <ContentPage
+      title={messages.settings.title}
+      description={messages.settings.description}
+      testId="settings"
+      context={space.name}
+    >
+      {canEditSpaceSettings(role) ? (
+        <>
+          <Area
+            pending={
+              <p role="status" className="text-muted">
+                {messages.loading}
+              </p>
+            }
+          >
+            <SpaceSettingsForm spaceId={space.id} slug={space.slug} />
+          </Area>
+          {canExportSpace(role) && <SpaceExport spaceId={space.id} />}
+          {canDeleteSpace(role) && <DangerZone space={space} />}
+        </>
+      ) : (
+        <Notice tone="warning" title={messages.noAccess.title} testId="no-access">
+          {messages.noAccess.settings}
+        </Notice>
+      )}
+    </ContentPage>
+  );
+}

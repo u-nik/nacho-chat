@@ -1,11 +1,17 @@
 # Dieselben Aufgaben wie lokal (README, „Prüfen“). Versionen der Werkzeuge stehen hier, die der Bibliotheken
 # in go.mod und den package-lock.json.
+#
+# Die Browser-Tests laufen auf dem eigenen Runner (macOS auf Apple Silicon, Docker Desktop): Den gehosteten Runnern
+# fehlte CPU für ihren Cluster. Der Runner bleibt zwischen den Läufen bestehen; was ein Lauf anlegt, räumt er deshalb
+# selbst wieder weg. Die Jobs ohne Cluster laufen auf gehosteten Runnern, nebeneinander und ohne den Runner zu belegen.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  # Von Hand für einen beliebigen Branch, etwa für die Browser-Tests vor dem Merge: Actions → CI → Run workflow.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -65,8 +71,12 @@ jobs:
 
   e2e:
     name: Browser-Tests im Cluster
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # Ein Lauf belegt den Runner rund eine halbe Stunde: nur für den Stand von main und von Hand, nicht für jeden PR.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, macOS, ARM64]
+    # Bis zum Ende der Browser-Tests etwa 20 Minuten, die Probe der Sicherung höchstens 15, dazu Diagnose und Aufräumen:
+    # Das Zeitlimit des Jobs greift so erst nach dem der Probe.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -85,29 +95,37 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: kind und mkcert installieren
         run: |
-          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
-          curl -fsSLo mkcert "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-linux-amd64"
-          sudo install -m 0755 kind mkcert /usr/local/bin/
-          rm kind mkcert
-          # Der Browser der Tests liest die lokale Zertifizierungsstelle aus der NSS-Datenbank des Nutzers.
-          # mkcert trägt sie dort nur ein, wenn es die Datenbank schon gibt. Eine vorhandene bleibt, wie sie
-          # ist: certutil fragte sonst ohne Ende nach ihrem Passwort.
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libnss3-tools
-          mkdir -p "$HOME/.pki/nssdb"
-          [ -e "$HOME/.pki/nssdb/cert9.db" ] || certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password
-          mkcert -install
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSLo "$bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-darwin-arm64"
+          curl -fsSLo "$bin/mkcert" "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-darwin-arm64"
+          chmod 0755 "$bin/kind" "$bin/mkcert"
+          echo "$bin" >> "$GITHUB_PATH"
+          # Der Browser der Tests vertraut der lokalen Zertifizierungsstelle nur, wenn sie im Schlüsselbund des
+          # Systems steht. Dort trägt sie unter macOS nur ein Admin-Passwort im Dialog ein, also einmal von Hand
+          # auf dem Runner mit `mkcert -install`, nie im Lauf. Fehlt sie, scheitert der Lauf hier statt erst in
+          # den Tests.
+          if ! security verify-cert -c "$("$bin/mkcert" -CAROOT)/rootCA.pem" >/dev/null 2>&1; then
+            echo "::error::Die Zertifizierungsstelle von mkcert fehlt im Schlüsselbund des Runners. Einmal dort ausführen: mkcert -install"
+            exit 1
+          fi
+      # Ein abgebrochener Lauf kann seinen Cluster hinterlassen haben; `task up` nähme ihn sonst samt seinen Daten.
+      - run: task down
       - run: task up
+      - run: task test:network
       - name: Browser-Abhängigkeiten installieren
         working-directory: tests/e2e
-        run: npm ci && npx playwright install --with-deps chromium
-      - run: task test:e2e
+        run: npm ci && npx playwright install chromium
+      - id: e2e
+        run: task test:e2e
+      # Vor der Probe der Sicherung: Ihre Jobs verdrängten sonst Events und Logs aus der Zeit der Tests.
       - name: Zustand des Clusters bei Fehlschlag
         if: failure()
         run: |
           task status || true
           export KUBECONFIG=dev/.local/kubeconfig
           kubectl --namespace nacho get events --sort-by=.lastTimestamp | tail -n 40 || true
+          kubectl --namespace nacho get backups.postgresql.cnpg.io,clusters.postgresql.cnpg.io,jobs || true
           for component in api realtime worker keycloak; do
             echo "::group::Logs $component"
             kubectl --namespace nacho logs --selector "app.kubernetes.io/component=$component" --all-containers --tail 200 || true
@@ -121,3 +139,23 @@ jobs:
             tests/e2e/test-results/
             tests/e2e/playwright-report/
           retention-days: 7
+      # Nach den Browser-Tests: Dann liegt in Datenbank und Dateien etwas, das die Sicherung tragen muss. Die Probe
+      # läuft auch, wenn einer von ihnen scheiterte; sonst bliebe sie ungeprüft. Ihr eigenes Zeitlimit lässt einen
+      # Hänger als Fehlschlag enden statt als Abbruch des Jobs, nach dem keine Diagnose mehr liefe.
+      - id: restore
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
+        timeout-minutes: 15
+        run: task test:restore
+      - name: Zustand der Sicherung bei Fehlschlag
+        if: ${{ failure() && steps.restore.outcome == 'failure' }}
+        run: |
+          export KUBECONFIG=dev/.local/kubeconfig
+          kubectl --namespace nacho get backups.postgresql.cnpg.io,clusters.postgresql.cnpg.io,jobs || true
+          kubectl --namespace nacho get events --sort-by=.lastTimestamp | tail -n 40 || true
+          # Endet die Probe an ihrem Zeitlimit, kam das Skript nicht mehr dazu, die Logs des hängenden Jobs zu zeigen.
+          kubectl --namespace nacho logs --selector batch.kubernetes.io/job-name --all-containers --prefix --tail 50 \
+            --ignore-errors || true
+      # Auch nach Fehlschlag und Abbruch: Der Cluster belegte sonst bis zum nächsten Lauf CPU und Speicher des Runners.
+      - name: Cluster löschen
+        if: always()
+        run: task down

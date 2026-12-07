@@ -17,11 +17,30 @@ interface ErrorPolicy {
 
 // Ein Code ohne Eintrag lässt `typecheck` scheitern; die Titel stehen unter `errors` in den Textkatalogen.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
+  channel_name_taken: { tone: "warning", retryable: false },
+  conversation_archived: { tone: "warning", retryable: false },
+  default_channel: { tone: "warning", retryable: false },
+  file_not_released: { tone: "warning", retryable: false },
+  forbidden: { tone: "warning", retryable: false },
   internal: { tone: "error", retryable: true },
   invalid_request: { tone: "error", retryable: false },
+  invitation_gone: { tone: "warning", retryable: false },
+  invitation_not_for_you: { tone: "warning", retryable: false },
+  last_owner: { tone: "warning", retryable: false },
+  limit_reached: { tone: "warning", retryable: false },
+  main_channel: { tone: "warning", retryable: false },
+  member_deactivated: { tone: "warning", retryable: false },
+  name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },
+  precondition_failed: { tone: "warning", retryable: false },
+  precondition_required: { tone: "error", retryable: false },
+  // Die Bremse gibt nach Sekunden wieder frei: Ein Abruf darf es nach seiner Pause noch einmal versuchen.
+  rate_limited: { tone: "warning", retryable: true },
+  slug_taken: { tone: "warning", retryable: false },
   unauthenticated: { tone: "info", retryable: false },
+  unknown_command: { tone: "warning", retryable: false },
+  upload_incomplete: { tone: "warning", retryable: false },
   network: { tone: "warning", retryable: true },
   timeout: { tone: "warning", retryable: true },
   unknown: { tone: "error", retryable: false },
@@ -110,6 +129,42 @@ export function hasErrorCode(error: unknown, code: KnownErrorCode): boolean {
   return error instanceof ApiError && error.code === code;
 }
 
+export function errorCode(error: unknown): KnownErrorCode {
+  return asApiError(error).code;
+}
+
+// Die Referenz, unter der der Server den Fehler kennt; leer, wenn er nicht geantwortet hat.
+export function requestIdOf(error: unknown): string {
+  return asApiError(error).requestId;
+}
+
+// Was an einem Feld nicht stimmt (Schema `FieldError`); `invalid_request` nennt die Felder in `fields`.
+export const FIELD_ERROR_CODES = ["required", "too_short", "too_long", "invalid", "reserved", "not_allowed"] as const;
+export type FieldErrorCode = (typeof FIELD_ERROR_CODES)[number];
+
+const KNOWN_FIELD_CODES: ReadonlySet<string> = new Set(FIELD_ERROR_CODES);
+
+function isFieldErrorCode(code: string): code is FieldErrorCode {
+  return KNOWN_FIELD_CODES.has(code);
+}
+
+// Der Fehler des Servers zu einem Feld; einen unbekannten Code behandelt der Client wie `invalid`.
+export function fieldErrorCode(error: unknown, field: string): FieldErrorCode | null {
+  if (!(error instanceof ApiError)) {
+    return null;
+  }
+  const entry = error.fields.find((candidate) => candidate.field === field);
+  if (entry === undefined) {
+    return null;
+  }
+  return isFieldErrorCode(entry.code) ? entry.code : "invalid";
+}
+
+// Wahr, wenn der Server Felder nennt, die das Formular nicht zeigt: Dann gehört der Fehler über das ganze Formular.
+export function hasOtherFieldErrors(error: unknown, shown: readonly string[]): boolean {
+  return error instanceof ApiError && error.fields.some((entry) => !shown.includes(entry.field));
+}
+
 export function isRetryable(error: unknown): boolean {
   return ERROR_POLICIES[asApiError(error).code].retryable;
 }
@@ -123,12 +178,19 @@ export interface ErrorDescription {
   requestId: string;
 }
 
-export function describeError(error: unknown, titles: Record<KnownErrorCode, string>): ErrorDescription {
+// Texte, die an einer Stelle genauer sind als der allgemeine Titel eines Codes.
+export type ErrorTexts = Partial<Record<KnownErrorCode, string>>;
+
+export function describeError(
+  error: unknown,
+  titles: Record<KnownErrorCode, string>,
+  overrides: ErrorTexts = {},
+): ErrorDescription {
   const apiError = asApiError(error);
   const policy = ERROR_POLICIES[apiError.code];
   return {
     code: apiError.code,
-    title: titles[apiError.code],
+    title: overrides[apiError.code] ?? titles[apiError.code],
     tone: policy.tone,
     retryable: policy.retryable,
     requestId: apiError.requestId,

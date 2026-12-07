@@ -28,6 +28,25 @@ func TestPublicAddresses(t *testing.T) {
 	}
 }
 
+// The addresses the server hands out lead to routes of the web client: /s/<slug> and, below it, the
+// conversation with one of its messages.
+func TestAddressesOfASpaceAndOfAMessage(t *testing.T) {
+	p := public(t, "https://app.nacho.localhost:8443")
+	conversation, message := "0193a5b0-7c1e-7000-8000-000000000001", "0193a5b0-7c1e-7000-8000-000000000002"
+
+	if got := p.Space("acme"); got != "https://app.nacho.localhost:8443/s/acme" {
+		t.Errorf("Space = %q", got)
+	}
+	want := "https://app.nacho.localhost:8443/s/acme/c/" + conversation + "/m/" + message
+	if got := p.Message("acme", conversation, message); got != want {
+		t.Errorf("Message = %q, want %q", got, want)
+	}
+	// Whatever stands in for an id stays one segment of the path.
+	if got := p.Message("acme", "a/b", "c?d#e"); got != "https://app.nacho.localhost:8443/s/acme/c/a%2Fb/m/c%3Fd%23e" {
+		t.Errorf("Message with characters of a path = %q", got)
+	}
+}
+
 func TestOriginAllowed(t *testing.T) {
 	p := public(t, "https://app.nacho.example")
 	cases := map[string]bool{

@@ -1,0 +1,126 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { ErrorNote } from "@/components/layout/error-note";
+import { ErrorPanel } from "@/components/layout/error-panel";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
+import { formatRecent } from "@/lib/format";
+import { knownCodeRanges } from "@/lib/markdown-syntax";
+import { memberLabel } from "@/lib/members";
+import { decodeMentions } from "@/lib/mentions";
+import { summarize } from "@/lib/messages";
+import { conversationQueries } from "@/lib/queries/conversations";
+import { threadQueries } from "@/lib/queries/threads";
+import { useLocale, useMessages } from "@/messages";
+import type { Space } from "@/types";
+
+// Die Threads, denen die Person im Space folgt, über die Seiten der API. Jeder führt in seine Konversation, mit dem Thread daneben geöffnet.
+export function ThreadList({ space }: { space: Space }) {
+  const messages = useMessages();
+  const texts = messages.threads;
+  const locale = useLocale();
+  const query = useInfiniteQuery(threadQueries.list(space.id));
+  // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste; hier gibt sie den Threads ihre Namen.
+  const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
+  const nameOf = useConversationName(space);
+
+  if (query.isPending) {
+    return (
+      <p role="status" className="text-muted" data-testid="threads-pending">
+        {messages.loading}
+      </p>
+    );
+  }
+  if (query.data === undefined) {
+    return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
+  }
+  const threads = query.data.pages.flatMap((page) => page.items);
+  if (threads.length === 0) {
+    return (
+      <div className="flex flex-col gap-1" data-testid="threads-empty">
+        <p className="text-heading">{texts.empty.title}</p>
+        <p className="text-muted">{texts.empty.text}</p>
+      </div>
+    );
+  }
+  const channelName = (id: string) => conversations?.items.find((entry) => entry.id === id)?.name ?? null;
+  const now = new Date();
+  return (
+    <div className="flex flex-col gap-4">
+      {query.isError && <ErrorNote error={query.error} testId="threads-error" />}
+      <ul
+        className="flex flex-col divide-y divide-border rounded-surface border border-border"
+        data-testid="thread-list"
+        data-complete={!query.hasNextPage}
+      >
+        {threads.map((thread) => {
+          const { root } = thread;
+          const conversation = conversations?.items.find((entry) => entry.id === root.conversationId);
+          const summary = root.thread;
+          // Eine Ausgangsnachricht ohne Text trägt Dateien.
+          const text =
+            root.deletedAt !== null
+              ? messages.message.deleted
+              : root.body === ""
+                ? messages.files.count(root.attachments.length)
+                : summarize(
+                    decodeMentions(root.body, root.mentions, channelName, knownCodeRanges).text,
+                    THREAD_SUMMARY_LENGTH,
+                  );
+          return (
+            <li key={root.id}>
+              <Link
+                to="/s/$slug/c/$conversationId"
+                params={{ slug: space.slug, conversationId: root.conversationId }}
+                search={{ thread: root.id }}
+                className="flex flex-col gap-1 px-4 py-3 hover:bg-surface-raised"
+                data-testid="thread-link"
+                data-root-id={root.id}
+                data-unread={thread.unreadCount}
+              >
+                <span className="flex min-w-0 items-center gap-2 text-caption text-muted">
+                  {conversation !== undefined && (
+                    <>
+                      <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />
+                      <span className="truncate">{nameOf(conversation)}</span>
+                    </>
+                  )}
+                  {thread.unreadCount > 0 && (
+                    <Badge variant="accent" className="ml-auto" data-testid="thread-unread">
+                      {texts.unread(thread.unreadCount)}
+                    </Badge>
+                  )}
+                </span>
+                <span className="wrap-anywhere">
+                  <span className="text-label">{memberLabel(root.author, messages.members.deletedAccount)}: </span>
+                  {text}
+                </span>
+                {summary !== null && (
+                  <span className="text-caption text-muted">
+                    {messages.thread.replies(summary.replyCount)} ·{" "}
+                    {messages.thread.lastReply(formatRecent(locale, summary.lastReplyAt, now))}
+                  </span>
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {query.hasNextPage && (
+        <div>
+          <Button
+            variant="secondary"
+            disabled={query.isFetchingNextPage}
+            onClick={() => void query.fetchNextPage()}
+            data-testid="threads-more"
+          >
+            {query.isFetchingNextPage ? messages.common.loadingMore : messages.common.loadMore}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,433 @@
+package spaces
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
+)
+
+// States of a membership as the database stores them.
+const (
+	statusActive      = "active"
+	statusDeactivated = "deactivated"
+	statusRemoved     = "removed"
+)
+
+// memberRow is what the queries for one member and for a page of them have in common.
+type memberRow struct {
+	ID           uuid.UUID
+	Role         string
+	Status       string
+	DisplayName  string
+	CreatedAt    time.Time
+	AccountName  string
+	AccountEmail string
+	AvatarID     *uuid.UUID
+}
+
+// memberName is the name a member goes by in the space.
+func memberName(displayName, accountName string) string {
+	if displayName != "" {
+		return displayName
+	}
+	return accountName
+}
+
+// memberView shows a member to viewer. The address is for those who manage the space and for the member
+// itself, and no longer for anybody once the member has been removed.
+func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.Member {
+	view := openapi.Member{
+		Id:          row.ID,
+		Role:        openapi.Role(row.Role),
+		Status:      openapi.MemberStatus(row.Status),
+		Name:        memberName(row.DisplayName, row.AccountName),
+		DisplayName: row.DisplayName,
+		JoinedAt:    row.CreatedAt,
+	}
+	if row.AccountEmail != "" && row.Status != statusRemoved && viewer.SeesEmail(row.ID) {
+		email := row.AccountEmail
+		view.Email = &email
+	}
+	if row.AvatarID != nil {
+		address := urls.MemberAvatar(spaceID.String(), row.ID.String(), row.AvatarID.String())
+		view.AvatarUrl = &address
+	}
+	return view
+}
+
+func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member, spaceID, memberID uuid.UUID) (openapi.Member, error) {
+	row, err := queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: spaceID, ID: memberID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return openapi.Member{}, apierror.NotFound()
+	}
+	if err != nil {
+		return openapi.Member{}, fmt.Errorf("load member: %w", err)
+	}
+	return memberView(viewer, spaceID, memberRow{
+		ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
+		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
+	}), nil
+}
+
+type memberCursor struct {
+	Name string    `json:"n"`
+	ID   uuid.UUID `json:"i"`
+}
+
+// MemberFilter narrows the member list. Query keeps names that contain the text, whatever the case: whoever
+// picks or mentions somebody searches this way instead of loading the whole list. Status keeps the members
+// with that status, Outside those who do not belong to that conversation: whom one may still add.
+type MemberFilter struct {
+	Query   *string
+	Status  *openapi.ListMembersParamsStatus
+	Outside *uuid.UUID
+}
+
+// ListMembers returns a page of the active and deactivated members of a space, by name, as filter narrows
+// it. A conversation in filter that the actor may not see is not_found, as it is everywhere else.
+func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUID, filter MemberFilter, cursor *string, limit *int) (openapi.MemberList, error) {
+	list := openapi.MemberList{Items: []openapi.Member{}}
+	size, err := page.Limit(limit)
+	if err != nil {
+		return list, err
+	}
+	search := ""
+	if query := filter.Query; query != nil {
+		if !utf8.ValidString(*query) || strings.ContainsRune(*query, 0) || utf8.RuneCountInString(*query) > validate.MaxNameLength {
+			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "query", Code: apierror.FieldInvalid}})
+		}
+		// The case is folded where the names are: two ways of folding would not agree on every letter.
+		search = strings.TrimSpace(*query)
+	}
+	status := ""
+	if filter.Status != nil {
+		if !filter.Status.Valid() {
+			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "status", Code: apierror.FieldInvalid}})
+		}
+		status = string(*filter.Status)
+	}
+	var position memberCursor
+	if err := page.Decode(cursor, &position); err != nil {
+		return list, err
+	}
+	// PostgreSQL takes no text with a zero byte; a cursor the server handed out never has one.
+	if strings.ContainsRune(position.Name, 0) {
+		return list, page.InvalidCursor()
+	}
+	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if filter.Outside != nil {
+			if err := chat.CheckVisible(ctx, scope, *filter.Outside); err != nil {
+				return err
+			}
+		}
+		rows, err := scope.Queries.ListMembers(ctx, dbgen.ListMembersParams{
+			SpaceID:   spaceID,
+			Status:    status,
+			Outside:   filter.Outside,
+			Search:    search,
+			AfterName: position.Name,
+			AfterID:   position.ID,
+			MaxRows:   int32(size + 1),
+		})
+		if err != nil {
+			return fmt.Errorf("list members: %w", err)
+		}
+		rows, more := page.Next(rows, size)
+		for _, row := range rows {
+			list.Items = append(list.Items, memberView(scope.Member, spaceID, memberRow{
+				ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
+				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
+			}))
+		}
+		if more {
+			last := rows[len(rows)-1]
+			if list.NextCursor, err = page.Encode(memberCursor{Name: last.SortName, ID: last.ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return list, err
+}
+
+// GetMember returns one member, also one that has been removed: messages keep pointing at it.
+func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (openapi.Member, error) {
+	var view openapi.Member
+	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		var err error
+		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
+		return err
+	})
+	return view, err
+}
+
+// lockMember puts every change to roles and memberships of a space in a row and returns the member to be
+// changed. What scope knows about who acts is as of the lock, so rights are checked after it. A removed
+// member is gone as far as managing members goes.
+func lockMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (dbgen.LockMemberRow, error) {
+	if err := scope.Lock(ctx); err != nil {
+		return dbgen.LockMemberRow{}, err
+	}
+	return lockedMember(ctx, scope, memberID)
+}
+
+// lockedMember is lockMember for a caller that holds the lock of the space already.
+func lockedMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (dbgen.LockMemberRow, error) {
+	target, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: memberID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dbgen.LockMemberRow{}, apierror.NotFound()
+	}
+	if err != nil {
+		return dbgen.LockMemberRow{}, fmt.Errorf("lock member: %w", err)
+	}
+	if target.Status == statusRemoved {
+		return dbgen.LockMemberRow{}, apierror.NotFound()
+	}
+	return target, nil
+}
+
+func holdsOwnerRole(role string) bool {
+	return role == string(authz.RoleOwner)
+}
+
+// activeOwner reports whether the role also applies: a deactivated owner keeps it without its power.
+func activeOwner(role, status string) bool {
+	return holdsOwnerRole(role) && status == statusActive
+}
+
+// keepAnOwner refuses a change that would take the last active owner from the space. The caller holds the
+// lock on the space, so the count cannot change underneath.
+func keepAnOwner(ctx context.Context, scope *tenant.Scope) error {
+	owners, err := scope.Queries.CountActiveOwners(ctx, scope.Space.ID)
+	if err != nil {
+		return fmt.Errorf("count owners: %w", err)
+	}
+	if owners <= 1 {
+		return apierror.LastOwner()
+	}
+	return nil
+}
+
+// UpdateMember changes role, status or display name of a member. Whoever sends a field needs the right to
+// change it, whether or not the value differs from what is stored.
+func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID, body openapi.MemberUpdate) (openapi.Member, error) {
+	fields := &validate.Fields{}
+	var displayName *string
+	if body.DisplayName != nil {
+		value := fields.Line("displayName", *body.DisplayName, 0, validate.MaxNameLength)
+		displayName = &value
+	}
+	if body.Role != nil && !authz.Role(*body.Role).Valid() {
+		fields.Add("role", apierror.FieldInvalid)
+	}
+	if body.Status != nil && !body.Status.Valid() {
+		fields.Add("status", apierror.FieldInvalid)
+	}
+	if err := fields.Err(); err != nil {
+		return openapi.Member{}, err
+	}
+
+	var view openapi.Member
+	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		target, err := lockMember(ctx, scope, memberID)
+		if err != nil {
+			return err
+		}
+		current := authz.Role(target.Role)
+		next := dbgen.UpdateMembershipParams{
+			SpaceID: spaceID, ID: memberID,
+			Role: target.Role, Status: target.Status, DisplayName: target.DisplayName,
+		}
+		if displayName != nil {
+			if !scope.Member.CanRename(target.ID) {
+				return apierror.Forbidden()
+			}
+			next.DisplayName = *displayName
+		}
+		if body.Role != nil {
+			if !scope.Member.CanSetRole(current, authz.Role(*body.Role)) {
+				return apierror.Forbidden()
+			}
+			next.Role = string(*body.Role)
+		}
+		if body.Status != nil {
+			if !scope.Member.CanSetStatus(target.ID, current) {
+				return apierror.Forbidden()
+			}
+			next.Status = string(*body.Status)
+		}
+		if body.Away != nil {
+			// Away is what somebody says about themselves; nobody says it for them.
+			if target.ID != scope.Member.ID {
+				return apierror.Forbidden()
+			}
+			rows, err := scope.Queries.SetMemberAway(ctx, dbgen.SetMemberAwayParams{SpaceID: spaceID, ID: memberID, Away: *body.Away})
+			if err != nil {
+				return fmt.Errorf("set member away: %w", err)
+			}
+			if rows > 0 {
+				// The other members see it in the status of the member, which realtime reads anew for the
+				// connections of the account; its own tabs load their spaces again (docs/specification.md 5.8).
+				membershipsChanged(scope.Outbox, target.AccountID)
+			}
+		}
+		if next.Role == target.Role && next.Status == target.Status && next.DisplayName == target.DisplayName {
+			view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
+			return err
+		}
+
+		wasOwner, isOwner := activeOwner(target.Role, target.Status), activeOwner(next.Role, next.Status)
+		if wasOwner && !isOwner {
+			if err := keepAnOwner(ctx, scope); err != nil {
+				return err
+			}
+		}
+		// The limit of spaces per account does not apply here: it bounds what an account does itself, and
+		// answering with it would tell this space about the other spaces of the member.
+		if err := scope.Queries.UpdateMembership(ctx, next); err != nil {
+			return fmt.Errorf("update member: %w", err)
+		}
+
+		if next.Role != target.Role {
+			err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+				Action:     audit.MemberRoleChanged,
+				Actor:      scope.Member.ID,
+				TargetType: audit.TargetMember,
+				Target:     memberID,
+				Data:       map[string]any{"from": target.Role, "to": next.Role},
+			})
+			if err != nil {
+				return err
+			}
+		}
+		if next.Status != target.Status {
+			action := audit.MemberDeactivated
+			if next.Status == statusActive {
+				action = audit.MemberReactivated
+			}
+			err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+				Action:     action,
+				Actor:      scope.Member.ID,
+				TargetType: audit.TargetMember,
+				Target:     memberID,
+			})
+			if err != nil {
+				return err
+			}
+		}
+		// What owners hear says what happened: a role given or taken, or an owner locked out and let back in.
+		// What triggers a notice goes by the role, not by whether the role applies right now: an owner who
+		// is deactivated was told that the role stays, so losing it is news as well. Who gets it goes by
+		// access: the active owners, and the one it is about (ListOwnerAccounts).
+		hadRole, hasRole := holdsOwnerRole(target.Role), holdsOwnerRole(next.Role)
+		switch {
+		case !hadRole && hasRole:
+			err = s.notifyOwners(ctx, scope, NoticeOwnerAppointed, memberID, target.AccountID, actor)
+		case hadRole && !hasRole:
+			err = s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)
+		case !hasRole || next.Status == target.Status:
+		case next.Status == statusActive:
+			err = s.notifyOwners(ctx, scope, NoticeOwnerReactivated, memberID, target.AccountID, actor)
+		default:
+			err = s.notifyOwners(ctx, scope, NoticeOwnerDeactivated, memberID, target.AccountID, actor)
+		}
+		if err != nil {
+			return err
+		}
+		// Whoever is locked out stops listening to the space before it hears of that; whoever is let back in
+		// listens before their browser asks (docs/specification.md 5.8).
+		moved := next.Role != target.Role || next.Status != target.Status
+		lockedOut := next.Status != target.Status && next.Status != statusActive
+		if moved && lockedOut {
+			membershipsChanged(scope.Outbox, target.AccountID)
+		}
+		membersChanged(scope.Outbox, spaceID)
+		if moved && !lockedOut {
+			membershipsChanged(scope.Outbox, target.AccountID)
+		}
+		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
+		return err
+	})
+	return view, err
+}
+
+// RemoveMember ends a membership: one's own to leave the space, somebody else's to remove them. The row
+// stays, so that what the member wrote keeps its author.
+func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		// The channels the member is taken out of are locked before the member is, as everywhere
+		// (AGENTS.md): a message that is being sent there holds the channel and waits for nobody.
+		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
+		if err := s.channels.MemberLeaving(ctx, change, memberID); err != nil {
+			return err
+		}
+		target, err := lockedMember(ctx, scope, memberID)
+		if err != nil {
+			return err
+		}
+		self := target.ID == scope.Member.ID
+		if !scope.Member.CanRemove(target.ID, authz.Role(target.Role)) {
+			return apierror.Forbidden()
+		}
+		wasOwner := activeOwner(target.Role, target.Status)
+		if wasOwner {
+			if err := keepAnOwner(ctx, scope); err != nil {
+				return err
+			}
+		}
+		// The role goes with the membership: whoever comes back through a new invitation starts as member.
+		err = scope.Queries.UpdateMembership(ctx, dbgen.UpdateMembershipParams{
+			SpaceID: spaceID, ID: memberID,
+			Role: string(authz.RoleMember), Status: statusRemoved, DisplayName: target.DisplayName,
+		})
+		if err != nil {
+			return fmt.Errorf("remove member: %w", err)
+		}
+		action := audit.MemberRemoved
+		if self {
+			action = audit.MemberLeft
+		}
+		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+			Action:     action,
+			Actor:      scope.Member.ID,
+			TargetType: audit.TargetMember,
+			Target:     memberID,
+			Data:       map[string]any{"role": target.Role},
+		})
+		if err != nil {
+			return err
+		}
+		// First what takes the connections of the one who goes off the space: nothing the leaving causes
+		// there is for them any more (docs/specification.md 5.8).
+		membershipsChanged(scope.Outbox, target.AccountID)
+		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
+			return err
+		}
+		membersChanged(scope.Outbox, spaceID)
+		// Also for an owner who was deactivated: the role was still theirs.
+		if holdsOwnerRole(target.Role) {
+			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)
+		}
+		return nil
+	})
+}

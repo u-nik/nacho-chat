@@ -1,5 +1,6 @@
 import { reconnectDelay } from "./backoff.ts";
 import { parseEvent, type RealtimeEvent } from "./events.ts";
+import type { Signal } from "./signals.ts";
 import type { ConnectionStatus } from "./store.ts";
 
 // Close-Code von realtime für eine beendete Session (apps/server/internal/realtime); neu verbinden wäre zwecklos.
@@ -8,6 +9,8 @@ const CLOSE_SESSION_ENDED = 4401;
 export interface RealtimeHandlers {
   onStatus: (status: ConnectionStatus) => void;
   onEvent: (event: RealtimeEvent) => void;
+  // Der Server hat gegrüßt: Über `send` hört er ab jetzt, was der Tab ihm sagt. Mit dem Ende der Verbindung (`onStatus`) gilt `send` nicht mehr.
+  onGreeted: (send: (signal: Signal) => void) => void;
   // Die Verbindung steht nach einem Abriss wieder: Was in der Zwischenzeit geschah, fehlt.
   onReconnected: () => void;
   // Abgelehnt vor dem ersten Frame; den Grund verrät der Browser nicht, der Aufrufer prüft die Session.
@@ -37,6 +40,11 @@ export function connectRealtime(url: string, handlers: RealtimeHandlers): () => 
         greeted = true;
         attempt = 0;
         handlers.onStatus("open");
+        handlers.onGreeted((signal) => {
+          if (current.readyState === WebSocket.OPEN) {
+            current.send(JSON.stringify(signal));
+          }
+        });
         if (wasOpen) {
           handlers.onReconnected();
         }

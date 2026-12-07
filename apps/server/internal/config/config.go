@@ -7,8 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/mail"
 	"net/url"
 	"os"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -28,6 +32,19 @@ type Common struct {
 	LogLevel     slog.Level
 	InternalAddr string
 	Database     Database
+	Traces       Traces
+	// MemoryLimit is the memory limit of the container in bytes, 0 for none. The runtime keeps its memory
+	// below nine tenths of it (cmd/nacho), unless GOMEMLIMIT says otherwise.
+	MemoryLimit int64
+}
+
+// Traces is where a role sends its traces (docs/specification.md 4.4). Without an endpoint it records none.
+type Traces struct {
+	// Endpoint is the OTLP/HTTP address of the collector, scheme and host only, e.g.
+	// http://tempo.monitoring:4318; the traces go to its path /v1/traces.
+	Endpoint *url.URL
+	// SampleRatio is the share of requests and jobs that start a trace, from 0 to 1.
+	SampleRatio float64
 }
 
 // IdentityProvider is the OIDC client of the application at Keycloak.
@@ -37,14 +54,56 @@ type IdentityProvider struct {
 	ClientSecret string
 }
 
+// Directory is the client of worker at the admin API of Keycloak: it may view and delete users of the realm
+// and nothing else (docs/specification.md 5.3). URL is how worker reaches Keycloak inside the cluster; the
+// ingress does not lead to the admin API. Realm is the realm of the application, taken from the issuer.
+type Directory struct {
+	URL          *url.URL
+	Realm        string
+	ClientID     string
+	ClientSecret string
+}
+
+// ObjectStore is the S3 service the files lie in. Endpoint is how the roles reach it, PublicURL how
+// browsers do; both address the bucket by path.
+type ObjectStore struct {
+	Endpoint  *url.URL
+	PublicURL *url.URL
+	Region    string
+	Bucket    string
+	AccessKey string
+	SecretKey string
+	// ManageBucket lets api create the bucket and set who may upload into it from a browser. It is for the
+	// object store of the chart; a bucket somebody else manages is set up there.
+	ManageBucket bool
+	// UploadOrigins are further origins whose pages may upload into a managed bucket, besides the one of
+	// the application: the development server of the web client, which runs under a port of its own.
+	UploadOrigins []string
+}
+
+// Push is Web Push: the key the server shows push services, and which of them it calls.
+type Push struct {
+	// PrivateKey is the VAPID key, the 32 bytes of a private key on P-256; empty where the environment
+	// offers no Web Push.
+	PrivateKey []byte
+	// Hosts are push services taken in addition to the ones the server knows.
+	Hosts []string
+}
+
 type API struct {
 	Common
-	HTTPAddr   string
-	PublicURL  *url.URL
-	NATSURL    string
-	OIDC       IdentityProvider
-	SecretKeys [][]byte
-	WebDir     string
+	HTTPAddr    string
+	PublicURL   *url.URL
+	NATSURL     string
+	OIDC        IdentityProvider
+	SecretKeys  [][]byte
+	WebDir      string
+	ObjectStore ObjectStore
+	// Push tells api which key browsers sign up with and which addresses it takes from them.
+	Push Push
+	// RateLimitFactor multiplies the rate limits of frequent actions (ratelimit.Rules.Scaled); 1 in
+	// production. Locally the browser tests fill long histories in seconds.
+	RateLimitFactor int
 }
 
 type Realtime struct {
@@ -52,13 +111,43 @@ type Realtime struct {
 	HTTPAddr  string
 	PublicURL *url.URL
 	NATSURL   string
+	// NATSReplicas is on how many nodes of NATS the store for presence lies: all of a cluster, 1 without one.
+	NATSReplicas int
+	// MaxConnections is how many WebSocket connections the pod holds at most, 0 for no limit.
+	MaxConnections int
+}
+
+// Mail is the server the application hands its e-mails to, and who they come from.
+type Mail struct {
+	Host string
+	Port uint16
+	// Security is starttls, tls or none.
+	Security string
+	// User and Password are both empty for a server that takes mail without sign-in.
+	User     string
+	Password string
+	From     string
+	FromName string
 }
 
 // Worker ends sessions at Keycloak, so it needs the client and the keys that open stored refresh tokens.
+// It also sends the e-mails of the application; their links start at the public address. It reads
+// uploaded files from the object store and tells browsers over NATS what became of them. It sends Web
+// Push, signed with the same key api hands to browsers. It checks every uploaded file with clamd. It
+// deletes accounts at Keycloak and asks there for the address before it sends an e-mail.
 type Worker struct {
 	Common
-	OIDC       IdentityProvider
-	SecretKeys [][]byte
+	PublicURL   *url.URL
+	NATSURL     string
+	OIDC        IdentityProvider
+	Directory   Directory
+	SecretKeys  [][]byte
+	Mail        Mail
+	ObjectStore ObjectStore
+	Push        Push
+	// ClamdAddress is host:port of clamd. Empty: there is no scanner, and worker releases every file as not
+	// checked.
+	ClamdAddress string
 }
 
 type Migrate struct {
@@ -142,7 +231,24 @@ func (r *reader) common() Common {
 		LogLevel:     r.logLevel(),
 		InternalAddr: r.optional("NACHO_INTERNAL_ADDR", ":9090"),
 		Database:     r.database("NACHO_DB_USER", "NACHO_DB_PASSWORD"),
+		Traces:       r.traces(),
+		MemoryLimit:  r.count("NACHO_MEMORY_LIMIT"),
 	}
+}
+
+func (r *reader) traces() Traces {
+	const endpointName, ratioName = "NACHO_TRACES_ENDPOINT", "NACHO_TRACES_SAMPLE_RATIO"
+	var cfg Traces
+	ratio, err := strconv.ParseFloat(r.optional(ratioName, "0.1"), 64)
+	if err != nil || !(ratio >= 0 && ratio <= 1) {
+		r.fail(ratioName, "expected a number from 0 to 1")
+	} else {
+		cfg.SampleRatio = ratio
+	}
+	if r.optional(endpointName, "") != "" {
+		cfg.Endpoint = r.endpoint(endpointName, "http", "https")
+	}
+	return cfg
 }
 
 // publicURL is the address under which browsers reach the application: scheme and host, nothing else.
@@ -178,6 +284,25 @@ func (r *reader) identityProvider() IdentityProvider {
 	}
 }
 
+// directory reads the client at the admin API of Keycloak. The realm is the last part of the issuer,
+// …/realms/<name>, as Keycloak builds it.
+func (r *reader) directory() Directory {
+	cfg := Directory{
+		URL:          r.endpoint("NACHO_KEYCLOAK_ADMIN_URL", "http", "https"),
+		ClientID:     r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_ID"),
+		ClientSecret: r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET"),
+	}
+	if issuer, err := url.Parse(r.optional("NACHO_OIDC_ISSUER_URL", "")); err == nil {
+		parent, realm := path.Split(strings.TrimSuffix(issuer.EscapedPath(), "/"))
+		if path.Base(parent) == "realms" && realm != "" {
+			cfg.Realm = realm
+			return cfg
+		}
+	}
+	r.fail("NACHO_OIDC_ISSUER_URL", "expected the issuer of a Keycloak realm, …/realms/<name>")
+	return cfg
+}
+
 // secretKeys reads the keys that encrypt refresh tokens and the login cookie. The first key encrypts, all
 // of them decrypt; secret.Box describes how a key is replaced.
 func (r *reader) secretKeys() [][]byte {
@@ -198,17 +323,142 @@ func (r *reader) secretKeys() [][]byte {
 	return keys
 }
 
+// push reads the key and the list of push services of Web Push. Both are optional: without a key the
+// environment offers no Web Push.
+func (r *reader) push() Push {
+	const keyName, hostsName = "NACHO_PUSH_VAPID_PRIVATE_KEY", "NACHO_PUSH_HOSTS"
+	var cfg Push
+	if raw := r.optional(keyName, ""); raw != "" {
+		key, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(raw, "="))
+		if err != nil || len(key) != 32 {
+			r.fail(keyName, "expected a key of 32 bytes in base64url")
+		} else {
+			cfg.PrivateKey = key
+		}
+	}
+	for host := range strings.SplitSeq(r.optional(hostsName, ""), ",") {
+		if host == "" {
+			continue
+		}
+		// A host as it stands in an address: no scheme, no port, no path.
+		if host != strings.ToLower(host) || strings.ContainsAny(host, " /:@*") || !strings.Contains(host, ".") {
+			r.fail(hostsName, "expected host names in lower case, separated by commas")
+			continue
+		}
+		cfg.Hosts = append(cfg.Hosts, host)
+	}
+	return cfg
+}
+
+func (r *reader) mail() Mail {
+	cfg := Mail{
+		Host:     r.required("NACHO_SMTP_HOST"),
+		Security: r.optional("NACHO_SMTP_SECURITY", "starttls"),
+		User:     r.optional("NACHO_SMTP_USER", ""),
+		Password: r.optional("NACHO_SMTP_PASSWORD", ""),
+		From:     r.required("NACHO_MAIL_FROM"),
+		FromName: r.optional("NACHO_MAIL_FROM_NAME", "Nacho"),
+	}
+	port, err := strconv.ParseUint(r.optional("NACHO_SMTP_PORT", "587"), 10, 16)
+	if err != nil || port == 0 {
+		r.fail("NACHO_SMTP_PORT", "expected a port number")
+	}
+	cfg.Port = uint16(port)
+	switch cfg.Security {
+	case "starttls", "tls", "none":
+	default:
+		r.fail("NACHO_SMTP_SECURITY", "expected starttls, tls or none")
+	}
+	if (cfg.User == "") != (cfg.Password == "") {
+		r.fail("NACHO_SMTP_USER", "set together with NACHO_SMTP_PASSWORD or not at all")
+	}
+	if cfg.User != "" && cfg.Security == "none" {
+		r.fail("NACHO_SMTP_SECURITY", "a password is never sent over a connection without TLS")
+	}
+	if cfg.From != "" {
+		if parsed, err := mail.ParseAddress(cfg.From); err != nil || parsed.Address != cfg.From {
+			r.fail("NACHO_MAIL_FROM", "expected a bare e-mail address")
+		}
+	}
+	if strings.ContainsAny(cfg.FromName, "\r\n") {
+		r.fail("NACHO_MAIL_FROM_NAME", "expected a single line")
+	}
+	return cfg
+}
+
+// endpoint reads the address of a service: scheme and host, nothing else.
+func (r *reader) endpoint(name string, schemes ...string) *url.URL {
+	raw := r.required(name)
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		r.fail(name, "expected scheme and host only")
+		return nil
+	}
+	if !slices.Contains(schemes, u.Scheme) {
+		r.fail(name, "expected the scheme "+strings.Join(schemes, " or "))
+		return nil
+	}
+	// A signature covers the host exactly as the request names it.
+	if u.Host != strings.ToLower(u.Host) || strings.HasSuffix(u.Host, ":") ||
+		(u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") {
+		r.fail(name, "expected the host as clients send it: lower-case, no default port")
+		return nil
+	}
+	u.Path = ""
+	return u
+}
+
+func (r *reader) objectStore() ObjectStore {
+	cfg := ObjectStore{
+		Endpoint: r.endpoint("NACHO_S3_ENDPOINT", "http", "https"),
+		// Browsers load from here into pages served over HTTPS.
+		PublicURL: r.endpoint("NACHO_S3_PUBLIC_URL", "https"),
+		Region:    r.optional("NACHO_S3_REGION", "us-east-1"),
+		Bucket:    r.required("NACHO_S3_BUCKET"),
+		AccessKey: r.required("NACHO_S3_ACCESS_KEY"),
+		SecretKey: r.required("NACHO_S3_SECRET_KEY"),
+	}
+	if strings.ContainsAny(cfg.Bucket, "/?#% ") {
+		r.fail("NACHO_S3_BUCKET", "expected the name of a bucket")
+	}
+	for origin := range strings.SplitSeq(r.optional("NACHO_S3_UPLOAD_ORIGINS", ""), ",") {
+		if origin == "" {
+			continue
+		}
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.Scheme+"://"+u.Host != origin || origin != strings.ToLower(origin) {
+			r.fail("NACHO_S3_UPLOAD_ORIGINS", "expected origins as browsers send them, separated by commas")
+			break
+		}
+		cfg.UploadOrigins = append(cfg.UploadOrigins, origin)
+	}
+	switch r.optional("NACHO_S3_MANAGE_BUCKET", "false") {
+	case "true":
+		cfg.ManageBucket = true
+	case "false":
+	default:
+		r.fail("NACHO_S3_MANAGE_BUCKET", "expected true or false")
+	}
+	return cfg
+}
+
 func LoadAPI() (API, error) {
 	r := newReader()
 	cfg := API{
-		Common:     r.common(),
-		HTTPAddr:   r.optional("NACHO_HTTP_ADDR", ":8080"),
-		PublicURL:  r.publicURL(),
-		NATSURL:    r.required("NACHO_NATS_URL"),
-		OIDC:       r.identityProvider(),
-		SecretKeys: r.secretKeys(),
-		WebDir:     r.required("NACHO_WEB_DIR"),
+		Common:      r.common(),
+		HTTPAddr:    r.optional("NACHO_HTTP_ADDR", ":8080"),
+		PublicURL:   r.publicURL(),
+		NATSURL:     r.required("NACHO_NATS_URL"),
+		OIDC:        r.identityProvider(),
+		SecretKeys:  r.secretKeys(),
+		WebDir:      r.required("NACHO_WEB_DIR"),
+		ObjectStore: r.objectStore(),
+		Push:        r.push(),
 	}
+	cfg.RateLimitFactor = r.factor("NACHO_RATE_LIMIT_FACTOR")
 	return cfg, r.err()
 }
 
@@ -220,13 +470,68 @@ func LoadRealtime() (Realtime, error) {
 		PublicURL: r.publicURL(),
 		NATSURL:   r.required("NACHO_NATS_URL"),
 	}
+	cfg.MaxConnections = int(r.count("NACHO_REALTIME_MAX_CONNECTIONS"))
+	// NATS replicates a stream over one, three or five nodes.
+	switch replicas := r.optional("NACHO_NATS_REPLICAS", "1"); replicas {
+	case "1", "3", "5":
+		cfg.NATSReplicas = int(replicas[0] - '0')
+	default:
+		r.fail("NACHO_NATS_REPLICAS", "expected 1, 3 or 5")
+	}
 	return cfg, r.err()
 }
 
 func LoadWorker() (Worker, error) {
 	r := newReader()
-	cfg := Worker{Common: r.common(), OIDC: r.identityProvider(), SecretKeys: r.secretKeys()}
+	cfg := Worker{
+		Common:       r.common(),
+		PublicURL:    r.publicURL(),
+		NATSURL:      r.required("NACHO_NATS_URL"),
+		OIDC:         r.identityProvider(),
+		Directory:    r.directory(),
+		SecretKeys:   r.secretKeys(),
+		Mail:         r.mail(),
+		ObjectStore:  r.objectStore(),
+		Push:         r.push(),
+		ClamdAddress: r.address("NACHO_CLAMD_ADDRESS"),
+	}
 	return cfg, r.err()
+}
+
+// factor reads a whole number from 1 to 1000; without the variable it is 1.
+func (r *reader) factor(name string) int {
+	value := r.optional(name, "1")
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 || n > 1000 {
+		r.fail(name, "expected a whole number from 1 to 1000")
+		return 1
+	}
+	return n
+}
+
+// count reads an optional whole number of zero or more; without a value it is 0.
+func (r *reader) count(name string) int64 {
+	value := r.optional(name, "0")
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || n < 0 {
+		r.fail(name, "expected a whole number of zero or more")
+		return 0
+	}
+	return n
+}
+
+// address reads an optional host:port.
+func (r *reader) address(name string) string {
+	value := r.optional(name, "")
+	if value == "" {
+		return ""
+	}
+	host, port, err := net.SplitHostPort(value)
+	if number, portErr := strconv.ParseUint(port, 10, 16); err != nil || host == "" || portErr != nil || number == 0 {
+		r.fail(name, "expected host:port")
+		return ""
+	}
+	return value
 }
 
 func LoadMigrate() (Migrate, error) {

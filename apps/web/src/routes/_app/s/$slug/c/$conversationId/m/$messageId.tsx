@@ -1,0 +1,25 @@
+import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+import { loadConversation } from "@/lib/queries/conversations";
+import { linkedThreadRoot, preloadHistory } from "@/lib/queries/messages";
+
+// Der Permalink einer Nachricht: dieselbe Ansicht, an dieser Nachricht geöffnet. Gibt es die Nachricht nicht, gibt es die Adresse nicht. Der Permalink einer Antwort führt zur Ausgangsnachricht, mit dem Thread daneben an der Antwort geöffnet.
+export const Route = createFileRoute("/_app/s/$slug/c/$conversationId/m/$messageId")({
+  loader: async ({ context, params }) => {
+    const loaded = await loadConversation(context.queryClient, params.slug, params.conversationId);
+    if (loaded === null || loaded === "missing") {
+      return;
+    }
+    const rootId = await linkedThreadRoot(context.queryClient, loaded.space.id, loaded.conversation, params.messageId);
+    if (rootId !== null) {
+      throw redirect({
+        to: "/s/$slug/c/$conversationId/m/$messageId",
+        params: { slug: params.slug, conversationId: params.conversationId, messageId: rootId },
+        search: { thread: rootId, reply: params.messageId },
+        replace: true,
+      });
+    }
+    if (!(await preloadHistory(context.queryClient, loaded.space.id, loaded.conversation, params.messageId))) {
+      throw notFound();
+    }
+  },
+});

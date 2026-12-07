@@ -1,5 +1,6 @@
 // Package ops serves what the cluster asks of every role on an internal port: liveness, readiness and
-// metrics. The port is not routed through the ingress.
+// metrics. The port is not routed through the ingress. It also keeps the logs of a role readable while
+// something it depends on is down (Seldom).
 package ops
 
 import (
@@ -20,11 +21,21 @@ func NewRegistry() *prometheus.Registry {
 	return registry
 }
 
-// Server answers /healthz, /readyz and /metrics. A role is ready while it reaches its database and has
-// not been told to stop. NATS is deliberately not part of readiness: without it, sending and reading go
-// on and only live delivery pauses.
-func Server(ctx context.Context, addr string, registry *prometheus.Registry, pool *pgxpool.Pool) *http.Server {
+// Route is something else a role serves on the internal port: a call that only comes from inside the
+// cluster and must not be reachable through the ingress.
+type Route struct {
+	Pattern string
+	Handler http.Handler
+}
+
+// Server answers /healthz, /readyz and /metrics, and the routes a role adds. A role is ready while it
+// reaches its database and has not been told to stop. NATS is deliberately not part of readiness: without
+// it, sending and reading go on and only live delivery pauses.
+func Server(ctx context.Context, addr string, registry *prometheus.Registry, pool *pgxpool.Pool, routes ...Route) *http.Server {
 	mux := http.NewServeMux()
+	for _, route := range routes {
+		mux.Handle(route.Pattern, route.Handler)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -43,5 +54,14 @@ func Server(ctx context.Context, addr string, registry *prometheus.Registry, poo
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
-	return &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	// Callers are the kubelet, Prometheus and Keycloak, all inside the cluster. The limits still keep a
+	// connection that hangs from staying open for good.
+	return &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
 }

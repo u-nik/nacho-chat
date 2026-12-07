@@ -24,6 +24,7 @@ func newSite(t *testing.T, index string) (*Site, error) {
 	files := map[string]string{
 		"index.html":             index,
 		"favicon.svg":            "<svg/>",
+		"sw.js":                  "self.skipWaiting()",
 		"assets/index-abc123.js": "console.log(1)",
 	}
 	for name, content := range files {
@@ -39,7 +40,7 @@ func newSite(t *testing.T, index string) (*Site, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewSite(dir, urls.New(origin))
+	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example")
 }
 
 func serve(site *Site, method, target string) *httptest.ResponseRecorder {
@@ -65,7 +66,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev"}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account"}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")
@@ -73,7 +74,12 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if match == nil || !strings.Contains(body, `nonce="`+match[1]+`"`) {
 			t.Errorf("%s: nonce of the policy is not the one in the document; policy %q", target, policy)
 		}
-		for _, directive := range []string{"default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "connect-src 'self' wss://app.nacho.example"} {
+		for _, directive := range []string{
+			"default-src 'self'", "object-src 'none'", "frame-ancestors 'none'",
+			// Uploads go to the object store, and images of messages come from there.
+			"connect-src 'self' wss://app.nacho.example https://files.nacho.example",
+			"img-src 'self' data: blob: https://files.nacho.example",
+		} {
 			if !strings.Contains(policy, directive) {
 				t.Errorf("%s: policy lacks %q", target, directive)
 			}
@@ -109,9 +115,27 @@ func TestStaticFiles(t *testing.T) {
 	if asset.Code != http.StatusOK || asset.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
 		t.Errorf("asset: status %d, cache %q", asset.Code, asset.Header().Get("Cache-Control"))
 	}
+	// A worker started from a script under assets/ may load and call nothing.
+	if policy := asset.Header().Get("Content-Security-Policy"); policy != "default-src 'none'" {
+		t.Errorf("asset: policy %q", policy)
+	}
 	icon := serve(site, http.MethodGet, "/favicon.svg")
 	if icon.Code != http.StatusOK || icon.Header().Get("Cache-Control") != "no-cache" {
 		t.Errorf("favicon: status %d, cache %q", icon.Code, icon.Header().Get("Cache-Control"))
+	}
+	if policy := icon.Header().Get("Content-Security-Policy"); policy != "" {
+		t.Errorf("favicon: policy %q, want none", policy)
+	}
+	// The browser asks for the service worker again on every visit, and the worker may only call its own origin.
+	worker := serve(site, http.MethodGet, "/sw.js")
+	if worker.Code != http.StatusOK || worker.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("service worker: status %d, cache %q", worker.Code, worker.Header().Get("Cache-Control"))
+	}
+	if got := worker.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/javascript") {
+		t.Errorf("service worker: content type %q", got)
+	}
+	if policy := worker.Header().Get("Content-Security-Policy"); policy != "default-src 'none'; connect-src 'self'" {
+		t.Errorf("service worker: policy %q", policy)
 	}
 	// A missing file must not answer with the document: a broken script tag would load HTML.
 	for _, target := range []string{"/assets/gone-000.js", "/missing.png", "/assets/../../etc/passwd.txt"} {

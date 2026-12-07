@@ -1,0 +1,89 @@
+# Beispiel der Values für eine Produktionsumgebung (docs/operations.md). Die echte Datei gehört in das Repository der
+# Umgebung, aus dem ArgoCD ausrollt (docs/specification.md 7.4, 7.5). Hier steht, was jede Umgebung setzen muss
+# oder sollte; alles andere gilt aus .infra/values.yaml. `task chart:check` prüft den Chart auch mit dieser Datei.
+# Was `example` enthält, ist Platzhalter.
+
+hosts:
+  app: app.nacho.example
+  auth: auth.nacho.example
+  files: files.nacho.example
+
+ingress:
+  className: traefik
+  # Je Hostname ein Zertifikat, das ein Certificate von cert-manager im Namespace anlegt (docs/operations.md).
+  tlsSecrets:
+    app: nacho-app-tls
+    auth: nacho-auth-tls
+    files: nacho-files-tls
+  signInRateLimit:
+    # Steht vor Traefik ein Proxy, der die Adresse nur in X-Forwarded-For weitergibt: wie viele (7.1).
+    ipDepth: 0
+
+# Beide Metriken setzen den prometheus-adapter mit den Regeln aus docs/operations.md voraus; ohne ihn 0.
+autoscaling:
+  api:
+    enabled: true
+  realtime:
+    enabled: true
+    targetConnections: 2000
+  worker:
+    enabled: true
+    targetWaitingJobs: 100
+
+postgres:
+  storage:
+    size: 50Gi
+    # Leer: die Vorgabe des Clusters. Sie muss Volumes replizieren (7.3).
+    storageClass: ""
+
+# Der Speicher der Dateien als Verbund aus vier Pods auf vier Knoten: Er übersteht den Ausfall eines Knotens ohne
+# Unterbrechung (docs/specification.md 10, Frage 2). Die Zahl gilt ab der ersten Installation. Nutzbar ist die Hälfte
+# des Platzes aller Volumes.
+objectStore:
+  replicas: 4
+
+smtp:
+  host: smtp.mail.example
+  port: 587
+  from: nacho@nacho.example
+
+backup:
+  # Der Speicher der Sicherung hält die Vollsicherungen und das WAL der Datenbank für retentionDays Tage, eine
+  # Kopie jeder Datei und gelöschte Dateien ebenso lange; er wächst mit beidem (Vorgabe 100Gi). Die Größe gilt ab
+  # der ersten Installation, denn das Volume entsteht aus dem StatefulSet; mehr Platz gibt danach nur die PVC
+  # selbst, wenn die StorageClass das Vergrößern zulässt.
+  store:
+    storage:
+      size: 500Gi
+  # Das Ziel außerhalb des Clusters: ein S3-Dienst bei einem anderen Anbieter oder an einem anderen Standort, mit
+  # Objektsperre (Spezifikation 10, Frage 1).
+  offsite:
+    enabled: true
+    endpoint: https://s3.offsite.example
+    region: eu-central-1
+    bucket: nacho-backup
+
+# Alle Secrets aus OpenBao; welche Einträge mit welchen Feldern, steht in docs/operations.md.
+externalSecrets:
+  enabled: true
+  storeRef:
+    kind: ClusterSecretStore
+    name: openbao
+  prefix: nacho
+
+observability:
+  podMonitors: true
+  alertRules: true
+  dashboard: true
+  # Die Labels, nach denen Prometheus PodMonitor und PrometheusRule auswählt.
+  labels:
+    release: kube-prometheus-stack
+  traces:
+    endpoint: http://tempo.monitoring:4318
+    sampleRatio: "0.1"
+
+# Wo Prometheus läuft; die NetworkPolicies lassen nur von dort Abfragen der Metriken zu.
+networkPolicies:
+  monitoring:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: monitoring }

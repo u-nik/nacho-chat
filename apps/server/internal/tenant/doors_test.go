@@ -1,0 +1,176 @@
+package tenant_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// doors are the ways into tenant data that do not check a membership: InSpace and AsAccount bind a
+// transaction to somebody who acts, these do not. Each caller is listed here, so that a new one is a
+// decision somebody made and a reviewer saw, not a line that slipped in.
+var doors = map[string][]string{
+	// Into a space the account is about to join or has just created; into the spaces it owns, to count
+	// their owners before it is deleted.
+	"Enter": {
+		"internal/spaces/account_deletion.go: lastOwnerOf",
+		"internal/spaces/invitations.go: AcceptAccountInvitation",
+		"internal/spaces/invitations.go: AcceptInvitation",
+		"internal/spaces/spaces.go: Create",
+	},
+	// Jobs, which act for the system.
+	"InSpaceAsSystem": {
+		"internal/chat/file_jobs.go: FileScanWorker.Work",
+		"internal/chat/file_jobs.go: FileScanWorker.block",
+		"internal/chat/file_jobs.go: FileScanWorker.release",
+		"internal/chat/file_jobs.go: FileThumbnailWorker.Work",
+		"internal/chat/file_jobs.go: fileChanged",
+		"internal/chat/file_jobs.go: removeDeletedFiles",
+		"internal/chat/notification_jobs.go: DigestWorker.read",
+		"internal/chat/notification_jobs.go: DigestWorker.settle",
+		"internal/chat/notification_jobs.go: NotifyWorker.candidates",
+		"internal/chat/notification_jobs.go: NotifyWorker.tell",
+		"internal/chat/purge.go: PurgeWorker.Work",
+		"internal/chat/search.go: SearchIndexWorker.Work",
+		"internal/chat/search.go: indexSpace",
+		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
+		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
+		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
+		"internal/spaces/purge.go: PurgeWorker.Work",
+	},
+	// The invitation behind a token, for somebody who is not a member yet.
+	"PresentInvitationToken": {
+		"internal/spaces/invitations.go: AcceptInvitation",
+		"internal/spaces/invitations.go: AddressOf",
+		"internal/spaces/invitations.go: PreviewInvitation",
+	},
+	// Questions across spaces that the schema answers through functions, and the look at an invitation
+	// before anybody has signed in.
+	"Unbound": {
+		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
+		"internal/chat/file_jobs.go: queueWaitingScans",
+		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
+		"internal/chat/search.go: SearchSweepWorker.Work",
+		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
+		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",
+		"internal/spaces/deletion_marks.go: DeletionRedoWorker.redo",
+		"internal/spaces/invitations.go: AddressOf",
+		"internal/spaces/purge.go: PurgeWorker.Work",
+	},
+}
+
+// openings are the kinds of access that let a member into a deleted space without the role of owner. Their
+// transactions are read-only; what a caller reads there is still theirs to check, so each is listed here.
+var openings = map[string][]string{
+	// What Nacho holds about the account, for the information it is owed (Auskunft).
+	"OwnPart": {
+		"internal/spaces/export.go: exportOwnPart",
+	},
+}
+
+// receiver names the type a method belongs to, without pointer and type parameters.
+func receiver(decl *ast.FuncDecl) string {
+	if decl.Recv == nil || len(decl.Recv.List) == 0 {
+		return ""
+	}
+	expr := decl.Recv.List[0].Type
+	for {
+		switch typed := expr.(type) {
+		case *ast.StarExpr:
+			expr = typed.X
+		case *ast.IndexExpr:
+			expr = typed.X
+		case *ast.Ident:
+			return typed.Name
+		default:
+			return ""
+		}
+	}
+}
+
+func TestTheDoorsWithoutAMembershipCheckHaveKnownCallers(t *testing.T) {
+	const root = "../.."
+	found := map[string][]string{}
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		relative = filepath.ToSlash(relative)
+		// The package itself defines the doors and uses them to build one another.
+		if strings.HasPrefix(relative, "internal/tenant/") {
+			return nil
+		}
+		for _, decl := range file.Decls {
+			function, ok := decl.(*ast.FuncDecl)
+			if !ok || function.Body == nil {
+				continue
+			}
+			name := function.Name.Name
+			// Service is where every request starts; naming it adds nothing.
+			if on := receiver(function); on != "" && on != "Service" {
+				name = on + "." + name
+			}
+			ast.Inspect(function.Body, func(node ast.Node) bool {
+				if used, ok := node.(*ast.SelectorExpr); ok {
+					if _, opening := openings[used.Sel.Name]; opening {
+						caller := relative + ": " + name
+						if !slices.Contains(found[used.Sel.Name], caller) {
+							found[used.Sel.Name] = append(found[used.Sel.Name], caller)
+						}
+					}
+				}
+				call, ok := node.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				selector, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if _, door := doors[selector.Sel.Name]; door {
+					caller := relative + ": " + name
+					if !slices.Contains(found[selector.Sel.Name], caller) {
+						found[selector.Sel.Name] = append(found[selector.Sel.Name], caller)
+					}
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for door, want := range doors {
+		got := found[door]
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is called from\n  %s\nwant\n  %s\nA new caller reaches tenant data without a membership check: make sure that is meant, then list it here.",
+				door, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	}
+	for opening, want := range openings {
+		got := found[opening]
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is used in\n  %s\nwant\n  %s\nA new caller lets members into deleted spaces: make sure it only reads what is theirs, then list it here.",
+				opening, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	}
+}

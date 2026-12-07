@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
+import { forgetSession } from "@/lib/queries/session";
 
 interface SignOut {
   signOut: () => void;
@@ -16,8 +17,9 @@ export function useSignOut(): SignOut {
   const navigate = useNavigate();
 
   const leave = () => {
-    queryClient.clear();
-    void navigate({ to: "/signed-out" });
+    forgetSession(queryClient);
+    // Wer sich abmeldet, hat sich gegen ungespeicherte Eingaben schon entschieden.
+    void navigate({ to: "/signed-out", ignoreBlocker: true });
   };
 
   const mutation = $api.useMutation("delete", "/api/v1/session", {

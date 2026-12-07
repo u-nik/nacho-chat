@@ -1,0 +1,230 @@
+import { ArrowDown, LoaderCircle } from "lucide-react";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { useSendMessage } from "@/components/composer/use-send-message";
+import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { ErrorNote } from "@/components/layout/error-note";
+import { Button } from "@/components/ui/button";
+import { authorName } from "@/lib/messages";
+import { canMentionChannel } from "@/lib/permissions";
+import { useMessages } from "@/messages";
+import type { Conversation, Message, Space } from "@/types";
+import { DayDivider } from "./day-divider";
+import { MessageRow } from "./message-row";
+import { OutgoingMessage } from "./outgoing-message";
+import { ReactionsDialog } from "./reactions-dialog";
+import { UnreadDivider } from "./unread-divider";
+import { useAnnouncement } from "./use-announcement";
+import { useHistory } from "./use-history";
+import { useHistoryScroll } from "./use-history-scroll";
+import { useMessageActions } from "./use-message-actions";
+import { useReadState } from "./use-read-state";
+
+const STATUS_PILL =
+  "absolute left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-caption text-muted shadow-raised";
+
+interface HistoryListProps {
+  space: Space;
+  conversation: Conversation;
+  // Die Nachricht, an der ein Permalink den Verlauf öffnet.
+  anchorId: string | null;
+  onOpenThread: (message: Message) => void;
+}
+
+// Die Nachrichten einer Konversation. Im Dokument stehen nur die Zeilen um den sichtbaren Ausschnitt; Datum, Trenner „Neu“ und der Anfang der Unterhaltung gehören zur Zeile der Nachricht, vor der sie stehen, damit das Nachladen nach oben die Leseposition nicht verschiebt.
+export function HistoryList({ space, conversation, anchorId, onOpenThread }: HistoryListProps) {
+  const messages = useMessages();
+  const texts = messages.history;
+  const account = useSignedInAccount();
+  const ownMemberId = space.membership.memberId;
+  const name = useConversationName(space)(conversation);
+  const history = useHistory(space.id, ownMemberId, conversation);
+  const scroll = useHistoryScroll({
+    rows: history.rows,
+    anchorId,
+    hasOlder: history.hasOlder,
+    atEnd: history.atEnd,
+    idle: history.idle,
+    landed: history.landed,
+    loadOlder: history.loadOlder,
+    loadNewer: history.loadNewer,
+    showLatest: history.showLatest,
+    onUserScroll: history.readOn,
+  });
+  const { scrollerRef, virtualizer } = scroll;
+  const { markUnread } = useReadState(space.id, conversation, {
+    positioned: scroll.positioned,
+    atBottom: scroll.atBottom,
+    lastLoadedSeq: history.lastSeq,
+    held: history.held,
+    sending: history.sending,
+    onMarkedUnread: history.holdUnreadAt,
+    onMarkUnreadFailed: history.readOn,
+  });
+  const actions = useMessageActions({
+    spaceId: space.id,
+    conversationId: conversation.id,
+    ownMemberId,
+    threadRootId: null,
+    broadcast: canMentionChannel(space.membership.role, space.settings, conversation.kind),
+    markUnread,
+    openThread: onOpenThread,
+    // Mit der Nachricht ist auch ihr Menü weg: Der Fokus bleibt im Verlauf, statt ins Leere zu fallen.
+    onDeleted: () => scrollerRef.current?.focus({ preventScroll: true }),
+  });
+  const outgoing = useSendMessage(space.id, conversation.id);
+  const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
+
+  // Wer sendet, liest am Ende weiter: Die Ansicht springt dorthin, auch aus älterem Verlauf.
+  const onSent = useEffectEvent(() => {
+    history.readOn();
+    scroll.jumpToEnd();
+  });
+  const { lastQueuedAt } = history;
+  const sentAt = useRef(lastQueuedAt);
+  useEffect(() => {
+    if (lastQueuedAt === null) {
+      return;
+    }
+    if (sentAt.current === null || lastQueuedAt > sentAt.current) {
+      sentAt.current = lastQueuedAt;
+      onSent();
+    }
+  }, [lastQueuedAt]);
+
+  const ownName =
+    authorName(history.messages, ownMemberId) ??
+    conversation.participants.find((participant) => participant.id === ownMemberId)?.name ??
+    account.name;
+  const unread = conversation.membership?.unreadCount ?? 0;
+  const archived = conversation.archivedAt !== null;
+
+  return (
+    <section
+      className="relative flex min-h-0 flex-1 flex-col"
+      aria-label={texts.label(name)}
+      data-testid="message-history"
+      data-ready={scroll.positioned}
+      data-at-bottom={scroll.atBottom}
+      data-at-end={history.atEnd}
+      data-first-seq={history.messages[0]?.seq ?? 0}
+      data-last-seq={history.lastSeq}
+    >
+      <div
+        ref={scrollerRef}
+        tabIndex={-1}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        onScroll={scroll.onScroll}
+        data-testid="history-scroller"
+      >
+        {history.rows.length === 0 ? (
+          <div className="m-auto flex flex-col items-center gap-1 p-6 text-center" data-testid="history-empty">
+            <p className="text-heading">{texts.empty.title}</p>
+            <p className="text-muted">{texts.empty.text}</p>
+          </div>
+        ) : (
+          <ol className="relative mt-auto w-full shrink-0" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const row = history.rows[item.index];
+              if (row === undefined) {
+                return null;
+              }
+              return (
+                <li
+                  key={item.key}
+                  ref={virtualizer.measureElement}
+                  data-index={item.index}
+                  className="absolute top-0 left-0 w-full"
+                  style={{ transform: `translateY(${item.start}px)` }}
+                >
+                  {item.index === 0 && !history.hasOlder && (
+                    <p className="px-6 pt-6 pb-2 text-caption text-muted" data-testid="history-start">
+                      {texts.start}
+                    </p>
+                  )}
+                  {row.startsDay && (
+                    <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />
+                  )}
+                  {row.kind === "message" ? (
+                    <>
+                      {row.startsUnread && <UnreadDivider />}
+                      <MessageRow
+                        row={row}
+                        space={space}
+                        archived={archived}
+                        anchor={row.message.id === anchorId}
+                        highlighted={row.message.id === anchorId && scroll.highlighted}
+                        editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
+                        editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
+                        saving={actions.savingId === row.message.id}
+                        editError={actions.edit?.messageId === row.message.id ? actions.editError : null}
+                        handlers={actions.handlers}
+                      />
+                    </>
+                  ) : (
+                    <OutgoingMessage
+                      row={row}
+                      space={space}
+                      author={ownName}
+                      onRetry={outgoing.retry}
+                      onDiscard={outgoing.discard}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </div>
+      {history.loadingOlder && (
+        <p role="status" className={`${STATUS_PILL} top-2`} data-testid="history-loading-older">
+          <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
+          {texts.loadingOlder}
+        </p>
+      )}
+      {history.loadingNewer && (
+        <p role="status" className={`${STATUS_PILL} bottom-2`} data-testid="history-loading-newer">
+          <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
+          {texts.loadingNewer}
+        </p>
+      )}
+      {scroll.positioned && !scroll.atBottom && unread > 0 && (
+        <Button
+          size="sm"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
+          onClick={() => {
+            history.readOn();
+            scroll.jumpToEnd();
+          }}
+          data-testid="new-messages"
+        >
+          <ArrowDown aria-hidden="true" />
+          {texts.newMessages}
+        </Button>
+      )}
+      {history.error !== null && (
+        <div
+          className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-6 py-2"
+          data-testid="history-error"
+        >
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="text-label">{texts.loadFailed}</p>
+            <ErrorNote error={history.error} />
+          </div>
+          <Button variant="secondary" size="sm" onClick={history.retry} data-testid="history-retry">
+            {messages.errorView.retry}
+          </Button>
+        </div>
+      )}
+      <div aria-live="polite" className="sr-only" data-testid="message-announcer">
+        {announcement !== null && <p key={announcement.id}>{announcement.text}</p>}
+      </div>
+      <ReactionsDialog
+        spaceId={space.id}
+        conversationId={conversation.id}
+        messageId={actions.reactionsOf}
+        onClose={actions.closeReactions}
+      />
+    </section>
+  );
+}

@@ -236,6 +236,9 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
 	return nil
 }
 
+// ErrAccountDeleted means the account of a sign-in is being deleted (docs/specification.md 3.1).
+var ErrAccountDeleted = errors.New("auth: the account is being deleted")
+
 // Start creates the account on first sign-in, opens a session and returns the token for the cookie.
 func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
 	accountID, err := uuid.NewV7()
@@ -254,21 +257,29 @@ func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	queries := m.queries.WithTx(tx)
-	account, err := queries.UpsertAccount(ctx, dbgen.UpsertAccountParams{
+	// UpsertAccount returns the id of the account that existed already, if one did, and none for an
+	// account that is being deleted.
+	accountID, err = queries.UpsertAccount(ctx, dbgen.UpsertAccountParams{
 		ID:         accountID,
 		KeycloakID: tokens.Subject,
 		Email:      tokens.Email,
+		Name:       claimedName(tokens.Name),
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrAccountDeleted
+	}
 	if err != nil {
 		return "", fmt.Errorf("store account: %w", err)
 	}
 	err = queries.CreateSession(ctx, dbgen.CreateSessionParams{
-		ID:             sessionID,
-		TokenHash:      hash,
-		AccountID:      account.ID,
-		RefreshToken:   m.box.Seal(purposeRefreshToken, []byte(tokens.RefreshToken)),
-		TokenExpiresAt: tokens.AccessExpiry,
-		ExpiresAt:      tokens.RefreshExpiry,
+		ID:                sessionID,
+		TokenHash:         hash,
+		AccountID:         accountID,
+		RefreshToken:      m.box.Seal(purposeRefreshToken, []byte(tokens.RefreshToken)),
+		TokenExpiresAt:    tokens.AccessExpiry,
+		ExpiresAt:         tokens.RefreshExpiry,
+		IdentityProvider:  claimedIdentifier(tokens.IdentityProvider),
+		KeycloakSessionID: claimedIdentifier(tokens.SessionID),
 	})
 	if err != nil {
 		return "", fmt.Errorf("store session: %w", err)
@@ -298,6 +309,26 @@ func (m *Manager) remove(ctx context.Context, sessionID uuid.UUID) error {
 		return fmt.Errorf("delete session: %w", err)
 	}
 	m.announceEnd(ctx, sessionID)
+	return nil
+}
+
+// EndByProvider ends the sessions Keycloak has ended on its side: an admin signed the person out or the
+// person did so in the account console. A session that merely runs out there is not reported; it ends
+// here when its token can no longer be renewed. Nothing is sent back to Keycloak.
+func (m *Manager) EndByProvider(ctx context.Context, token LogoutToken) error {
+	var ended []uuid.UUID
+	var err error
+	if sessionID := claimedIdentifier(token.SessionID); sessionID != "" {
+		ended, err = m.queries.DeleteSessionsOfProviderSession(ctx, sessionID)
+	} else {
+		ended, err = m.queries.DeleteSessionsOfAccountByProviderID(ctx, token.Subject)
+	}
+	if err != nil {
+		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
+	}
+	for _, sessionID := range ended {
+		m.announceEnd(ctx, sessionID)
+	}
 	return nil
 }
 

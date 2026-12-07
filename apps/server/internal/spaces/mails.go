@@ -1,0 +1,185 @@
+package spaces
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+)
+
+// The texts of the e-mails this package sends, German in the informal form the product uses throughout.
+
+// date writes a day the way the language does. Deadlines are days away; the hour would only add a time zone
+// to explain.
+func date(language string, t time.Time) string {
+	if language == locale.German {
+		return t.UTC().Format("02.01.2006")
+	}
+	return t.UTC().Format("2 January 2006")
+}
+
+func or(name, fallback string) string {
+	if strings.TrimSpace(name) == "" {
+		return fallback
+	}
+	return name
+}
+
+type invitationMailData struct {
+	Space     string
+	Inviter   string
+	Link      string
+	ExpiresAt time.Time
+}
+
+func invitationMail(language, to string, data invitationMailData) mail.Message {
+	if language == locale.German {
+		return mail.Letter{
+			Language: locale.German,
+			Subject:  fmt.Sprintf("Einladung in den Space „%s“", data.Space),
+			Greeting: "Hallo,",
+			Paragraphs: []string{
+				fmt.Sprintf("%s lädt dich in den Space „%s“ bei Nacho ein.", or(data.Inviter, "Ein Mitglied"), data.Space),
+			},
+			Action: &mail.Action{Label: "Einladung annehmen", URL: data.Link},
+			Notes: []string{
+				fmt.Sprintf("Der Link gilt bis zum %s und nur für diese E-Mail-Adresse. Hast du noch keinen Account, legst du ihn im selben Schritt an.", date(language, data.ExpiresAt)),
+				"Wenn du diese Einladung nicht erwartet hast, kannst du die E-Mail ignorieren.",
+			},
+		}.Message(to)
+	}
+	return mail.Letter{
+		Language: locale.English,
+		Subject:  fmt.Sprintf("Invitation to the space “%s”", data.Space),
+		Greeting: "Hello,",
+		Paragraphs: []string{
+			fmt.Sprintf("%s invites you to the space “%s” on Nacho.", or(data.Inviter, "A member"), data.Space),
+		},
+		Action: &mail.Action{Label: "Accept the invitation", URL: data.Link},
+		Notes: []string{
+			fmt.Sprintf("The link is valid until %s and only for this e-mail address. If you do not have an account yet, you create one in the same step.", date(language, data.ExpiresAt)),
+			"If you did not expect this invitation, you can ignore this e-mail.",
+		},
+	}.Message(to)
+}
+
+type ownerNoticeData struct {
+	Space string
+	// Actor made the change, Subject is who it is about. Either is empty when the name is not known any more.
+	Actor   string
+	Subject string
+	// Self reports that the actor changed their own role.
+	Self bool
+	Link string
+	// PurgeAt is set while the space is deleted.
+	PurgeAt *time.Time
+}
+
+// ownerNoticeMail returns the message for a notice; known is false for a notice this release does not have.
+func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message mail.Message, known bool) {
+	german := language == locale.German
+	var subject, text string
+	switch notice {
+	case NoticeOwnerAppointed:
+		if german {
+			subject = fmt.Sprintf("Neuer Owner im Space „%s“", data.Space)
+			text = fmt.Sprintf("%s hat %s im Space „%s“ zum Owner gemacht.",
+				or(data.Actor, "Ein Owner"), or(data.Subject, "ein Mitglied"), data.Space)
+		} else {
+			subject = fmt.Sprintf("New owner in the space “%s”", data.Space)
+			text = fmt.Sprintf("%s made %s an owner of the space “%s”.",
+				or(data.Actor, "An owner"), or(data.Subject, "a member"), data.Space)
+		}
+	case NoticeOwnerRevoked:
+		switch {
+		case german && data.Self:
+			subject = fmt.Sprintf("Ein Owner weniger im Space „%s“", data.Space)
+			text = fmt.Sprintf("%s hat die Owner-Rolle im Space „%s“ abgegeben.", or(data.Actor, "Ein Owner"), data.Space)
+		case german:
+			subject = fmt.Sprintf("Ein Owner weniger im Space „%s“", data.Space)
+			text = fmt.Sprintf("%s hat %s im Space „%s“ die Owner-Rolle entzogen.",
+				or(data.Actor, "Ein Owner"), or(data.Subject, "einem Mitglied"), data.Space)
+		case data.Self:
+			subject = fmt.Sprintf("One owner fewer in the space “%s”", data.Space)
+			text = fmt.Sprintf("%s gave up the owner role in the space “%s”.", or(data.Actor, "An owner"), data.Space)
+		default:
+			subject = fmt.Sprintf("One owner fewer in the space “%s”", data.Space)
+			text = fmt.Sprintf("%s took the owner role in the space “%s” away from %s.",
+				or(data.Actor, "An owner"), data.Space, or(data.Subject, "a member"))
+		}
+	case NoticeOwnerDeactivated:
+		if german {
+			subject = fmt.Sprintf("Ein Owner im Space „%s“ ist deaktiviert", data.Space)
+			text = fmt.Sprintf("%s hat %s im Space „%s“ deaktiviert. Die Owner-Rolle bleibt bestehen und gilt wieder, sobald jemand die Deaktivierung aufhebt.",
+				or(data.Actor, "Ein Owner"), or(data.Subject, "einen Owner"), data.Space)
+		} else {
+			subject = fmt.Sprintf("An owner of the space “%s” has been deactivated", data.Space)
+			text = fmt.Sprintf("%s deactivated %s in the space “%s”. The owner role stays and applies again as soon as somebody lifts the deactivation.",
+				or(data.Actor, "An owner"), or(data.Subject, "an owner"), data.Space)
+		}
+	case NoticeOwnerReactivated:
+		if german {
+			subject = fmt.Sprintf("Ein Owner im Space „%s“ ist wieder aktiv", data.Space)
+			text = fmt.Sprintf("%s hat die Deaktivierung von %s im Space „%s“ aufgehoben. Die Owner-Rolle gilt wieder.",
+				or(data.Actor, "Ein Owner"), or(data.Subject, "einem Owner"), data.Space)
+		} else {
+			subject = fmt.Sprintf("An owner of the space “%s” is active again", data.Space)
+			text = fmt.Sprintf("%s lifted the deactivation of %s in the space “%s”. The owner role applies again.",
+				or(data.Actor, "An owner"), or(data.Subject, "an owner"), data.Space)
+		}
+	case NoticeSpaceDeleted:
+		// The worker sends this only while the space is deleted, so the deadline is known.
+		deadline := ""
+		if data.PurgeAt != nil {
+			deadline = date(language, *data.PurgeAt)
+		}
+		if german {
+			subject = fmt.Sprintf("Der Space „%s“ wurde gelöscht", data.Space)
+			text = fmt.Sprintf("%s hat den Space „%s“ gelöscht.\n\nBis zum %s kann jeder Owner die Löschung zurücknehmen. Danach wird der Space mit allen Inhalten endgültig entfernt.",
+				or(data.Actor, "Ein Owner"), data.Space, deadline)
+		} else {
+			subject = fmt.Sprintf("The space “%s” was deleted", data.Space)
+			text = fmt.Sprintf("%s deleted the space “%s”.\n\nUntil %s any owner can take the deletion back. After that the space and everything in it is removed for good.",
+				or(data.Actor, "An owner"), data.Space, deadline)
+		}
+	case NoticeSpaceRestored:
+		if german {
+			subject = fmt.Sprintf("Der Space „%s“ ist wiederhergestellt", data.Space)
+			text = fmt.Sprintf("%s hat die Löschung des Space „%s“ zurückgenommen. Der Space ist wieder für alle Mitglieder da.",
+				or(data.Actor, "Ein Owner"), data.Space)
+		} else {
+			subject = fmt.Sprintf("The space “%s” has been restored", data.Space)
+			text = fmt.Sprintf("%s took the deletion of the space “%s” back. The space is there for all its members again.",
+				or(data.Actor, "An owner"), data.Space)
+		}
+	default:
+		return mail.Message{}, false
+	}
+
+	// A notice of several paragraphs separates them by an empty line.
+	paragraphs := strings.Split(text, "\n\n")
+	if german {
+		return mail.Letter{
+			Language:   locale.German,
+			Subject:    subject,
+			Greeting:   "Hallo,",
+			Paragraphs: paragraphs,
+			Action:     &mail.Action{Label: "Zum Space", URL: data.Link},
+			Notes: []string{
+				"Du bekommst diese Nachricht, weil du Owner dieses Space bist oder es bis eben warst. Änderungen an den Ownern und die Löschung eines Space gehen immer an alle Owner.",
+			},
+		}.Message(to), true
+	}
+	return mail.Letter{
+		Language:   locale.English,
+		Subject:    subject,
+		Greeting:   "Hello,",
+		Paragraphs: paragraphs,
+		Action:     &mail.Action{Label: "To the space", URL: data.Link},
+		Notes: []string{
+			"You get this message because you are an owner of this space or were one until just now. Changes to the owners and the deletion of a space always go to all owners.",
+		},
+	}.Message(to), true
+}

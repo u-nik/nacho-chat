@@ -49,6 +49,71 @@ func (p *Public) Absolute(path string) string {
 	return p.Origin() + path
 }
 
+// The routes of the web client that the server links to. They are the only places where a path of the
+// client is spelled out on the server (apps/web/src/routes).
+const (
+	invitationPrefix    = "/invitations/"
+	spacePrefix         = "/s/"
+	conversationSegment = "/c/"
+	messageSegment      = "/m/"
+)
+
+// Invitation is the address behind which somebody accepts the invitation with this token; it goes into
+// e-mails and is what a link invitation hands out.
+func (p *Public) Invitation(token string) string {
+	return p.Absolute(invitationPrefix + url.PathEscape(token))
+}
+
+// Space is the address of a space.
+func (p *Public) Space(slug string) string {
+	return p.Absolute(spacePrefix + url.PathEscape(slug))
+}
+
+// Message is the address of a message: the conversation it stands in, scrolled to it. It is what "copy
+// link" hands out.
+func (p *Public) Message(slug, conversationID, messageID string) string {
+	return p.Space(slug) + conversationSegment + url.PathEscape(conversationID) + messageSegment + url.PathEscape(messageID)
+}
+
+// FileContent is where a browser asks for the content of a file or its preview: a route of the API, given
+// relative to the application, which checks who asks and sends the browser on to the object store.
+func FileContent(spaceID, fileID string, thumbnail bool) string {
+	address := "/api/v1/spaces/" + url.PathEscape(spaceID) + "/files/" + url.PathEscape(fileID) + "/content"
+	if thumbnail {
+		address += "?variant=thumbnail"
+	}
+	return address
+}
+
+// AccountAvatar, MemberAvatar and SpaceIcon are where a browser asks for a picture: routes of the API, given
+// relative to the application, which check who asks. picture names the picture that counts at the moment;
+// with it in the address a browser may keep what it gets, and a new picture has a new address.
+func AccountAvatar(picture string) string {
+	return "/api/v1/account/avatar?v=" + url.QueryEscape(picture)
+}
+
+func MemberAvatar(spaceID, memberID, picture string) string {
+	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/members/" + url.PathEscape(memberID) + "/avatar?v=" + url.QueryEscape(picture)
+}
+
+func SpaceIcon(spaceID, picture string) string {
+	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/icon?v=" + url.QueryEscape(picture)
+}
+
+// InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
+// sign-in uses it to preset the invited address.
+func InvitationToken(target string) (string, bool) {
+	u, err := url.Parse(target)
+	if err != nil || !strings.HasPrefix(u.Path, invitationPrefix) {
+		return "", false
+	}
+	token := strings.TrimPrefix(u.Path, invitationPrefix)
+	if token == "" || strings.Contains(token, "/") {
+		return "", false
+	}
+	return token, true
+}
+
 // notPages are the paths under the public host that do not lead to a page of the web client.
 var notPages = []string{"/auth/", "/api/", "/ws/"}
 

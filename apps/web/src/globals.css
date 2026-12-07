@@ -12,16 +12,37 @@
   --background: light-dark(oklch(0.985 0.006 85), oklch(0.185 0.008 75));
   --surface: light-dark(oklch(1 0 0), oklch(0.225 0.009 75));
   --surface-raised: light-dark(oklch(0.965 0.008 85), oklch(0.27 0.01 75));
+  --sunken: light-dark(oklch(0.95 0.011 85), oklch(0.155 0.008 75));
+  --overlay: light-dark(oklch(0.24 0.02 60 / 0.45), oklch(0.1 0.005 75 / 0.7));
   --foreground: light-dark(oklch(0.24 0.02 60), oklch(0.95 0.008 85));
   --muted: light-dark(oklch(0.48 0.02 65), oklch(0.72 0.012 80));
   --border: light-dark(oklch(0.89 0.012 85), oklch(0.34 0.012 75));
+  --control: light-dark(oklch(0.62 0.015 85), oklch(0.56 0.012 75));
   --accent: light-dark(oklch(0.8 0.155 78), oklch(0.82 0.15 80));
   --accent-hover: light-dark(oklch(0.75 0.16 75), oklch(0.87 0.14 82));
   --accent-foreground: light-dark(oklch(0.25 0.05 65), oklch(0.22 0.04 65));
   --danger: light-dark(oklch(0.52 0.19 27), oklch(0.72 0.16 25));
+  --danger-hover: light-dark(oklch(0.46 0.18 27), oklch(0.78 0.14 25));
+  --danger-foreground: light-dark(oklch(0.985 0.006 85), oklch(0.2 0.04 27));
   --success: light-dark(oklch(0.5 0.13 150), oklch(0.75 0.15 150));
   --warning: light-dark(oklch(0.55 0.13 70), oklch(0.8 0.13 80));
   --focus: light-dark(oklch(0.5 0.17 255), oklch(0.75 0.13 250));
+
+  /* Farben der Syntaxhervorhebung in Codeblöcken (shiki, Theme mit CSS-Variablen). Auf surface-raised gelesen. */
+  --code-foreground: var(--foreground);
+  --code-token-comment: var(--muted);
+  --code-token-punctuation: var(--muted);
+  --code-token-parameter: var(--foreground);
+  --code-token-keyword: light-dark(oklch(0.48 0.19 320), oklch(0.8 0.12 320));
+  --code-token-string: light-dark(oklch(0.46 0.12 150), oklch(0.8 0.13 150));
+  --code-token-string-expression: light-dark(oklch(0.46 0.12 150), oklch(0.8 0.13 150));
+  --code-token-constant: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
+  --code-token-function: light-dark(oklch(0.5 0.15 40), oklch(0.82 0.11 65));
+  --code-token-link: var(--focus);
+  /* Zeilen eines Diffs. Was dazukam und was wegfiel, sagt das Zeichen am Zeilenanfang; die Farbe lässt es nur schneller finden. */
+  --code-token-inserted: light-dark(oklch(0.46 0.12 150), oklch(0.8 0.13 150));
+  --code-token-deleted: light-dark(oklch(0.5 0.19 27), oklch(0.78 0.14 25));
+  --code-token-changed: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
 }
 
 :root[data-theme="light"] {
@@ -37,13 +58,18 @@
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-raised: var(--surface-raised);
+  --color-sunken: var(--sunken);
+  --color-overlay: var(--overlay);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-border: var(--border);
+  --color-control: var(--control);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-foreground: var(--accent-foreground);
   --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-foreground: var(--danger-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-focus: var(--focus);
@@ -62,6 +88,9 @@
   --text-title--line-height: 1.75rem;
   --text-title--font-weight: 650;
   --text-title--letter-spacing: -0.01em;
+  --text-heading: 1rem;
+  --text-heading--line-height: 1.5rem;
+  --text-heading--font-weight: 650;
   --text-body: 0.9375rem;
   --text-body--line-height: 1.5rem;
   --text-body--font-weight: 400;

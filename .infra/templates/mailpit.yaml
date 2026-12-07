@@ -1,7 +1,7 @@
 {{- if .Values.mailpit.enabled }}
 {{- /*
 Lokales Postfach: nimmt jede E-Mail an und zeigt sie im Browser. Nie in Produktion; dort steht in
-keycloak.smtp ein SMTP-Anbieter.
+smtp ein SMTP-Anbieter.
 */}}
 apiVersion: apps/v1
 kind: Deployment
@@ -20,6 +20,10 @@ spec:
         {{- include "nacho.componentLabels" (dict "root" . "component" "mailpit") | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
         runAsUser: 65532

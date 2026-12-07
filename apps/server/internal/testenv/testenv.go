@@ -1,14 +1,15 @@
 //go:build integration
 
-// Package testenv gives integration tests a real PostgreSQL database with the schema of this build and a
-// connection to NATS. dev/scripts/integration.sh starts both and sets the variables read here; run the
-// tests with `task test:integration`.
+// Package testenv gives integration tests a real PostgreSQL database with the schema of this build, a
+// connection to NATS and a bucket in an S3 object store. dev/scripts/integration.sh starts all three and
+// sets the variables read here; run the tests with `task test:integration`.
 package testenv
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"net/url"
 	"os"
 	"strconv"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
+	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 )
 
 const (
@@ -101,7 +103,10 @@ func Database(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	name := pgx.Identifier{"nacho_test_" + hex.EncodeToString(suffix)}
-	exec("create database " + name.Sanitize() + " owner " + migrateRole)
+	// The cluster of the chart sorts and folds case by code point (locale C, what CloudNativePG sets up).
+	// The image of the tests would otherwise bring a locale of its own, and what only fails in production,
+	// such as lower() leaving "Ö" as it is, would pass here.
+	exec("create database " + name.Sanitize() + " owner " + migrateRole + " template template0 locale 'C'")
 	t.Cleanup(func() {
 		if _, err := conn.Exec(context.Background(), "drop database if exists "+name.Sanitize()+" with (force)"); err != nil {
 			t.Errorf("drop test database: %v", err)
@@ -123,13 +128,69 @@ func Database(t *testing.T) *DB {
 	return result
 }
 
+// Owner connects as the role that owns the tables. Row-level security does not apply to it, so a test can
+// put rows of several spaces in place and look at what the application left behind. The application never
+// runs with this login.
+func (d *DB) Owner(t *testing.T) *pgx.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, db.DSN(d.Migrate, "nacho-test-owner"))
+	if err != nil {
+		t.Fatalf("connect as owner: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
+// NATSURL is where the NATS server of the test run listens.
+func NATSURL(t *testing.T) string {
+	t.Helper()
+	return env(t, "NACHO_TEST_NATS_URL")
+}
+
 // NATS connects to the NATS server of the test run.
 func NATS(t *testing.T) *nats.Conn {
 	t.Helper()
-	conn, err := nats.Connect(env(t, "NACHO_TEST_NATS_URL"), nats.Name("nacho-test"))
+	conn, err := nats.Connect(NATSURL(t), nats.Name("nacho-test"))
 	if err != nil {
 		t.Fatalf("connect to NATS: %v", err)
 	}
 	t.Cleanup(conn.Close)
 	return conn
+}
+
+// ClamdAddress is where the clamd of the test run listens: with the settings of the chart and only the
+// signature of the test file EICAR (dev/scripts/integration.sh).
+func ClamdAddress(t *testing.T) string {
+	t.Helper()
+	return env(t, "NACHO_TEST_CLAMD_ADDRESS")
+}
+
+// objectStoreBucket is shared by all tests of a run: every object gets a random key, so they do not meet.
+const objectStoreBucket = "nacho-test"
+
+// ObjectStore returns the bucket of the test run, prepared the way api prepares the one of the chart:
+// it exists, and pages of the given origins may upload into it. Browsers reach the object store of the
+// tests under the same address as the server does.
+func ObjectStore(t *testing.T, origins ...string) *storage.Store {
+	t.Helper()
+	endpoint, err := url.Parse(env(t, "NACHO_TEST_S3_ENDPOINT"))
+	if err != nil {
+		t.Fatalf("NACHO_TEST_S3_ENDPOINT: %v", err)
+	}
+	store := storage.New(storage.Config{
+		Endpoint:  endpoint,
+		PublicURL: endpoint,
+		Region:    "us-east-1",
+		Bucket:    objectStoreBucket,
+		AccessKey: env(t, "NACHO_TEST_S3_ACCESS_KEY"),
+		SecretKey: env(t, "NACHO_TEST_S3_SECRET_KEY"),
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := store.Prepare(ctx, origins); err != nil {
+		t.Fatalf("prepare bucket: %v", err)
+	}
+	return store
 }

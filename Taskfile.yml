@@ -18,9 +18,13 @@ vars:
     helm --kubeconfig {{.KUBECONFIG_FILE}} --kube-context {{.CONTEXT}}
     --repository-config {{.LOCAL}}/helm/repositories.yaml --repository-cache {{.LOCAL}}/helm/cache
   ORIGIN: https://app.nacho.localhost:8443
+  # secrets.keycloakAdmin aus .infra/values.yaml
+  KEYCLOAK_ADMIN_SECRET: nacho-keycloak-admin
   OAPI_CODEGEN: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   SQLC: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
   GOLANGCI_LINT: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+  # Das Image von Prometheus, wegen promtool für die Alarmregeln (chart:rules).
+  PROMETHEUS_IMAGE: prom/prometheus:v3.16.0
 
 
 tasks:
@@ -109,6 +113,10 @@ tasks:
     cmds:
       - dev/scripts/certs.sh {{.LOCAL}}/certs
       - for ns in traefik {{.NAMESPACE}}; do {{.KUBECTL}} create namespace $ns --dry-run=client -o yaml | {{.KUBECTL}} apply -f -; done
+      # Pod Security „restricted“ für den Namespace der Anwendung, wie in Produktion (docs/specification.md 7.1).
+      - >-
+        {{.KUBECTL}} label namespace {{.NAMESPACE}} --overwrite
+        pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted
       - >-
         {{.KUBECTL}} --namespace traefik create secret tls nacho-local-tls
         --cert {{.LOCAL}}/certs/tls.crt --key {{.LOCAL}}/certs/tls.key --dry-run=client -o yaml | {{.KUBECTL}} apply -f -
@@ -121,12 +129,19 @@ tasks:
       - >-
         {{.HELM}} upgrade --install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts --version 0.29.2
         --namespace cnpg-system --create-namespace --wait --timeout 5m
+      # Die Sicherung der Datenbank: das Plugin Barman Cloud, das Zertifikate von cert-manager braucht.
+      - >-
+        {{.HELM}} upgrade --install cert-manager cert-manager --repo https://charts.jetstack.io --version v1.21.3
+        --namespace cert-manager --create-namespace --set crds.enabled=true --wait --timeout 5m
+      - >-
+        {{.HELM}} upgrade --install barman-cloud plugin-barman-cloud --repo https://cloudnative-pg.github.io/charts
+        --version 0.9.0 --namespace cnpg-system --wait --timeout 5m
       - dev/scripts/dns.sh auth.nacho.localhost {{.KUBECONFIG_FILE}} {{.CONTEXT}}
 
   # --- Prüfung ---------------------------------------------------------------------------------------
 
   check:
-    desc: "Alles ohne laufenden Cluster: Formatierung, Linting, Typen, Unit-Tests, generierter Code, Chart"
+    desc: "Alles ohne laufenden Cluster: Formatierung, Linting, Typen, Unit-Tests, generierter Code, Chart, Alarmregeln (Docker)"
     cmds:
       - task: server:check
       - task: web:check
@@ -185,11 +200,47 @@ tasks:
     desc: Helm-Chart prüfen
     deps: [chart:deps]
     cmds:
-      # Einmal mit den Werten der Produktion, einmal mit den lokalen.
+      # Einmal mit den Vorgaben, einmal mit dem Beispiel einer Produktionsumgebung, einmal mit den lokalen Werten,
+      # einmal mit allem, was die Autoskalierung an Vorlagen hat, einmal mit Sicherung außerhalb des Charts und dem
+      # Neuaufbau der Datenbank daraus, einmal mit allem für den Observability-Stack: Ausgeschaltet, wie in der
+      # Vorgabe, sähe die Prüfung sie nie.
       - >-
-        {{.HELM}} lint .infra --strict --set keycloak.smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+      - >-
+        {{.HELM}} lint .infra --strict --values docs/values.production.yaml
       - >-
         {{.HELM}} lint .infra --strict --values dev/values.local.yaml
+      - >-
+        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        --set autoscaling.api.enabled=true
+        --set autoscaling.realtime.enabled=true --set autoscaling.realtime.targetConnections=2000
+        --set autoscaling.worker.enabled=true --set autoscaling.worker.targetWaitingJobs=100
+        --set autoscaling.clamd.enabled=true
+      - >-
+        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        --set backup.store.enabled=false --set backup.store.external.endpoint=https://s3.backup.example
+        --set backup.offsite.enabled=true --set backup.offsite.endpoint=https://s3.offsite.example
+        --set backup.offsite.bucket=nacho
+        --set postgres.recovery.enabled=true --set postgres.recovery.targetTime="2026-12-06 09:55:00+01:00"
+        --set backup.serverName=nacho-postgres-2
+      - >-
+        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        --set observability.podMonitors=true --set observability.alertRules=true --set observability.dashboard=true
+        --set observability.labels.release=kube-prometheus-stack
+      - task: chart:rules
+
+  chart:rules:
+    desc: Alarmregeln und Dashboard mit promtool prüfen und die Fälle der Regeln durchspielen (braucht Docker)
+    dir: .infra/files
+    vars:
+      PROMTOOL: >-
+        docker run --rm -i -v "{{.ROOT_DIR}}/.infra/files:/rules:ro" -w /rules --entrypoint promtool
+        {{.PROMETHEUS_IMAGE}}
+    cmds:
+      - "{{.PROMTOOL}} check rules --lint=all --lint-fatal prometheus-rules.yaml"
+      - "{{.PROMTOOL}} test rules prometheus-rules.test.yaml"
+      # Die Ausdrücke des Dashboards, als Aufzeichnungsregeln.
+      - node {{.ROOT_DIR}}/dev/scripts/dashboard-rules.mjs grafana-dashboard.json | {{.PROMTOOL}} check rules
 
   # Lädt die Subcharts (NATS), sobald sie fehlen oder sich Chart.yaml ändert.
   chart:deps:
@@ -204,9 +255,29 @@ tasks:
         {{.HELM}} dependency build .infra
 
   test:integration:
-    desc: "Integrationstests des Servers gegen echtes PostgreSQL und NATS (Docker); Auswahl: -- -run Name ./internal/auth/"
+    desc: "Integrationstests des Servers gegen echtes PostgreSQL, NATS, RustFS und clamd (Docker); Auswahl: -- -run Name ./internal/auth/"
     cmds:
       - dev/scripts/integration.sh {{.CLI_ARGS}}
+
+  test:network:
+    desc: Prüft die NetworkPolicies im laufenden lokalen Cluster mit kurzlebigen Pods je Rolle
+    cmds:
+      - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
+
+  test:load:
+    desc: "Lasttest gegen den laufenden lokalen Cluster, mit Docker Desktop; Optionen nach --, etwa -- -members 5000 (siehe nacho-load -h)"
+    cmds:
+      - dev/scripts/load.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.ORIGIN}} {{.LOCAL}}/certs/ca.pem {{.CLI_ARGS}}
+
+  test:restore:
+    desc: Probt im laufenden lokalen Cluster Sicherung und Wiederherstellung mit den Jobs des Charts
+    cmds:
+      - dev/scripts/restore.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
+
+  test:object-store-failover:
+    desc: Ausfalltest für RustFS als Verbund aus vier Knoten, in Wegwerf-Containern (braucht Docker, einige Minuten)
+    cmds:
+      - dev/scripts/object-store-failover.sh
 
   test:e2e:
     desc: Browser-Tests gegen den laufenden lokalen Cluster
@@ -216,7 +287,20 @@ tasks:
       NACHO_E2E_ORIGIN: "{{.ORIGIN}}"
       # Node kennt die lokale Zertifizierungsstelle nicht von selbst; der Browser nimmt sie aus dem System.
       NODE_EXTRA_CA_CERTS: "{{.LOCAL}}/certs/ca.pem"
+      # Der Test der Anmeldung über einen fremden Anbieter (tests/e2e/broker.spec.ts) richtet sich diesen über
+      # die Admin-API von Keycloak selbst ein. Den Zugang holt die Aufgabe aus dem Cluster, nicht aus einer Datei.
+      NACHO_E2E_KEYCLOAK_ADMIN_USERNAME:
+        sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.username}' | base64 --decode"
+      NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD:
+        sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.password}' | base64 --decode"
     cmds:
+      # Ohne den Zugang überspränge Playwright die Tests in broker.spec.ts, und der Lauf bliebe grün.
+      - cmd: |
+          if [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; then
+            echo "Das Secret {{.KEYCLOAK_ADMIN_SECRET}} im Namespace {{.NAMESPACE}} liefert keinen Zugang zur Admin-API von Keycloak." >&2
+            exit 1
+          fi
+        silent: true
       - npx playwright install chromium
       - npx playwright test {{.CLI_ARGS}}
 

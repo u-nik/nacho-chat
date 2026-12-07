@@ -1,64 +1,26 @@
 package api
 
 import (
-	"os"
+	"maps"
 	"slices"
 	"sort"
-	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
+	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 )
-
-// description is the part of openapi/openapi.yaml these tests compare with the code.
-type description struct {
-	ErrorCodes []string                        `yaml:"x-error-codes"`
-	Paths      map[string]map[string]operation `yaml:"paths"`
-}
-
-type operation struct {
-	OperationID string                 `yaml:"operationId"`
-	Security    *[]map[string][]string `yaml:"security"`
-	ErrorCodes  []string               `yaml:"x-error-codes"`
-}
-
-func load(t *testing.T) (description, []operation) {
-	t.Helper()
-	raw, err := os.ReadFile("../../openapi/openapi.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc description
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
-	var operations []operation
-	for _, methods := range doc.Paths {
-		for _, op := range methods {
-			operations = append(operations, op)
-		}
-	}
-	if len(operations) == 0 {
-		t.Fatal("the API description has no operations")
-	}
-	return doc, operations
-}
-
-// The generated interface names an operation after its operationId with the first letter in upper case.
-func handlerName(operationID string) string {
-	return strings.ToUpper(operationID[:1]) + operationID[1:]
-}
 
 // An operation is open exactly when the description says `security: []`. A mismatch in either direction
 // is a hole or a broken route.
 func TestPublicOperationsMatchTheDescription(t *testing.T) {
-	_, operations := load(t)
 	described := map[string]bool{}
-	for _, op := range operations {
-		if op.Security != nil && len(*op.Security) == 0 {
-			described[handlerName(op.OperationID)] = true
+	for _, op := range LoadDescription(t).Operations {
+		if op.Public {
+			described[op.HandlerName()] = true
 		}
 	}
 	for name := range publicOperations {
@@ -73,10 +35,43 @@ func TestPublicOperationsMatchTheDescription(t *testing.T) {
 	}
 }
 
+// countedExactly are operations that answer rate_limited from an exact count where they store, not from a
+// bucket of the middleware (docs/specification.md 5.7).
+var countedExactly = map[string]bool{"CreateFile": true}
+
+// An operation is braked exactly when the description lists rate_limited for it: the client needs the
+// text, and a brake the description does not name would surprise it.
+func TestLimitedOperationsMatchTheDescription(t *testing.T) {
+	described := map[string]bool{}
+	for _, op := range LoadDescription(t).Operations {
+		if slices.Contains(op.ErrorCodes, string(apierror.CodeRateLimited)) {
+			described[op.HandlerName()] = true
+		}
+	}
+	for name := range limitedOperations {
+		if !described[name] {
+			t.Errorf("%s is braked in the code, but the description does not list rate_limited", name)
+		}
+	}
+	for name := range countedExactly {
+		if !described[name] {
+			t.Errorf("%s counts exactly, but the description does not list rate_limited", name)
+		}
+		if _, ok := limitedOperations[name]; ok {
+			t.Errorf("%s counts exactly and is braked in a bucket as well", name)
+		}
+	}
+	for name := range described {
+		if _, ok := limitedOperations[name]; !ok && !countedExactly[name] {
+			t.Errorf("%s lists rate_limited in the description, but the code does not brake it", name)
+		}
+	}
+}
+
 // Clients generate their error catalogue from x-error-codes; a code the backend can answer with must be
 // listed there, and every operation may only name known codes.
 func TestErrorCodesMatchTheDescription(t *testing.T) {
-	doc, operations := load(t)
+	doc := LoadDescription(t)
 	known := map[string]bool{}
 	var inCode []string
 	for _, code := range apierror.Codes {
@@ -85,16 +80,16 @@ func TestErrorCodesMatchTheDescription(t *testing.T) {
 	}
 
 	inDescription := append([]string(nil), doc.ErrorCodes...)
-	for _, op := range operations {
+	for _, op := range doc.Operations {
 		if len(op.ErrorCodes) == 0 {
-			t.Errorf("%s lists no x-error-codes", op.OperationID)
+			t.Errorf("%s lists no x-error-codes", op.ID)
 		}
 		if !slices.Contains(op.ErrorCodes, string(apierror.CodeInternal)) {
-			t.Errorf("%s does not list %q, which every operation can answer with", op.OperationID, apierror.CodeInternal)
+			t.Errorf("%s does not list %q, which every operation can answer with", op.ID, apierror.CodeInternal)
 		}
 		for _, code := range op.ErrorCodes {
 			if !known[code] {
-				t.Errorf("%s lists the unknown code %q", op.OperationID, code)
+				t.Errorf("%s lists the unknown code %q", op.ID, code)
 			}
 		}
 		inDescription = append(inDescription, op.ErrorCodes...)
@@ -104,5 +99,63 @@ func TestErrorCodesMatchTheDescription(t *testing.T) {
 	inDescription = slices.Compact(inDescription)
 	if !slices.Equal(inCode, inDescription) {
 		t.Errorf("codes in apierror %v differ from x-error-codes in the description %v", inCode, inDescription)
+	}
+}
+
+// What every operation of a kind can answer with, whatever else it does. The description must say so, or
+// the web client has no text for the case.
+func TestOperationsListTheCodesOfTheirKind(t *testing.T) {
+	for _, op := range LoadDescription(t).Operations {
+		expect := func(code apierror.Code, why string) {
+			t.Helper()
+			if !slices.Contains(op.ErrorCodes, string(code)) {
+				t.Errorf("%s does not list %q: %s", op.ID, code, why)
+			}
+		}
+		if !op.Public {
+			expect(apierror.CodeUnauthenticated, "it needs a session")
+		}
+		if !safeMethod(op.Method) {
+			expect(apierror.CodeOriginRejected, "it writes, so origin and CSRF header are checked")
+		}
+		if op.Path != "/api/v1/spaces" && len(op.Path) > len(spacesRoute) && op.Path[:len(spacesRoute)] == spacesRoute {
+			expect(apierror.CodeNotFound, "it is bound to a space, and whoever is no member gets not_found")
+		}
+	}
+}
+
+// Clients read the limits from x-limits instead of repeating them; the numbers there are the ones enforced.
+func TestLimitsMatchTheDescription(t *testing.T) {
+	enforced := map[string]int{
+		"spacesPerAccount":          spaces.MaxSpacesPerAccount,
+		"spacesCreatedPerDay":       spaces.MaxSpacesCreatedPerDay,
+		"invitationsPerSpaceAndDay": spaces.MaxInvitationsPerSpaceAndDay,
+		"emailInvitationDays":       spaces.EmailInvitationDays,
+		"pageSizeDefault":           page.DefaultLimit,
+		"pageSizeMax":               page.MaxLimit,
+		"channelNameLength":         chat.MaxChannelNameLength,
+		"channelTopicLength":        chat.MaxChannelTopicLength,
+		"channelDescriptionLength":  chat.MaxChannelDescriptionLength,
+		"directConversationMembers": chat.MaxDirectConversationMembers,
+		"messageLength":             chat.MaxMessageLength,
+		"mentionsPerMessage":        chat.MaxMentionsPerMessage,
+		"reactionsPerMessage":       chat.MaxReactionsPerMessage,
+		"presenceWatchMembers":      realtime.MaxWatchedMembers,
+		"fileSize":                  chat.MaxFileSize,
+		"fileNameLength":            chat.MaxFileNameLength,
+		"searchQueryLength":         chat.MaxSearchQueryLength,
+		"attachmentsPerMessage":     chat.MaxAttachmentsPerMessage,
+		"uploadsPerMemberAndHour":   chat.MaxUploadsPerMemberAndHour,
+		"channelsPerSpace":          chat.MaxChannelsPerSpace,
+		"pictureBytes":              pictures.MaxBytes,
+		"pictureSourceSide":         pictures.MaxSourceSide,
+		"pictureSide":               pictures.Side,
+	}
+	description := LoadDescription(t)
+	if described := description.Limits; !maps.Equal(described, enforced) {
+		t.Errorf("x-limits of the description = %v, enforced are %v", described, enforced)
+	}
+	if description.CursorMaxLength != page.MaxCursorLength {
+		t.Errorf("the description takes cursors of up to %d characters, the lists take %d", description.CursorMaxLength, page.MaxCursorLength)
 	}
 }

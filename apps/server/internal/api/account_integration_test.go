@@ -1,0 +1,206 @@
+//go:build integration
+
+package api_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+)
+
+func (a *app) account(t *testing.T, who *person) (openapi.Account, answer) {
+	t.Helper()
+	got := a.call(t, who, http.MethodGet, "/api/v1/account", nil)
+	return into[openapi.Account](t, got, http.StatusOK), got
+}
+
+// Google and Microsoft know the name of a person, Keycloak passes it on, and the profile starts with it.
+// After that the name belongs to the profile: a later sign-in does not overwrite what the person chose.
+func TestFirstSignInTakesTheNameOfTheProviderOnce(t *testing.T) {
+	a := newApp(t)
+	ada := &person{client: a.browser(t)}
+	tokens := authtest.Tokens("kc-ada", "ada@example.com", "refresh-1")
+	tokens.Name = "  Ada Lovelace "
+	a.signInWith(t, ada.client, tokens)
+
+	account, got := a.account(t, ada)
+	if account.Name != "Ada Lovelace" || account.Locale != openapi.LocaleAuto || account.Email != "ada@example.com" {
+		t.Fatalf("account after the first sign-in = %+v", account)
+	}
+	if account.Etag == "" || got.header.Get("ETag") != account.Etag {
+		t.Errorf("ETag header %q and etag of the body %q differ", got.header.Get("ETag"), account.Etag)
+	}
+
+	renamed := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Ada"}, ifMatch(account.Etag))
+	if name := into[openapi.Account](t, renamed, http.StatusOK).Name; name != "Ada" {
+		t.Fatalf("name after the change = %q", name)
+	}
+	again := authtest.Tokens("kc-ada", "ada@example.com", "refresh-2")
+	again.Name = "Augusta Ada King"
+	phone := &person{client: a.browser(t)}
+	a.signInWith(t, phone.client, again)
+	if account, _ := a.account(t, phone); account.Name != "Ada" {
+		t.Errorf("a later sign-in changed the name to %q", account.Name)
+	}
+
+	// Somebody who registered with an address has no name yet; the web client asks for it.
+	grace := &person{client: a.browser(t)}
+	a.signIn(t, grace.client, "kc-grace", "grace@example.com")
+	if account, _ := a.account(t, grace); account.Name != "" {
+		t.Errorf("account without a name at the provider got %q", account.Name)
+	}
+	// A name the profile would not take from a form is not taken from a token either.
+	odd := &person{client: a.browser(t)}
+	tokens = authtest.Tokens("kc-odd", "odd@example.com", "refresh-odd")
+	tokens.Name = "Odd\nName"
+	a.signInWith(t, odd.client, tokens)
+	if account, _ := a.account(t, odd); account.Name != "" {
+		t.Errorf("a name with a line break became %q", account.Name)
+	}
+}
+
+func TestProfileChangesAreBasedOnTheStateThatWasRead(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	account, _ := a.account(t, ada)
+
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Countess"}); !got.failed(t, http.StatusPreconditionRequired, "precondition_required") {
+		t.Errorf("without If-Match: status %d, body %q", got.status, got.body)
+	}
+	for _, stale := range []string{`"999"`, `W/` + account.Etag, "*", "nonsense"} {
+		got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Countess"}, ifMatch(stale))
+		if !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
+			t.Errorf("If-Match %s: status %d, body %q", stale, got.status, got.body)
+		}
+	}
+
+	changed := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Countess", "locale": "de"}, ifMatch(account.Etag))
+	updated := into[openapi.Account](t, changed, http.StatusOK)
+	if updated.Name != "Countess" || updated.Locale != openapi.LocaleDe || updated.Etag == account.Etag {
+		t.Fatalf("after the change: %+v (etag before %s)", updated, account.Etag)
+	}
+	if changed.header.Get("ETag") != updated.Etag {
+		t.Errorf("ETag header %q and etag of the body %q differ", changed.header.Get("ETag"), updated.Etag)
+	}
+	// The second tab still holds the old state and must not overwrite the first.
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Ada"}, ifMatch(account.Etag)); !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
+		t.Errorf("change based on the replaced state: status %d, body %q", got.status, got.body)
+	}
+	// Saving what is there already changes nothing, not even the version.
+	same := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Countess"}, ifMatch(updated.Etag))
+	if etag := into[openapi.Account](t, same, http.StatusOK).Etag; etag != updated.Etag {
+		t.Errorf("a change without effect moved the etag from %s to %s", updated.Etag, etag)
+	}
+
+	for name, attempt := range map[string]struct {
+		body   object
+		fields []string
+	}{
+		"empty name":       {object{"name": "   "}, []string{"name: required"}},
+		"long name":        {object{"name": strings.Repeat("a", 81)}, []string{"name: too_long"}},
+		"name with break":  {object{"name": "A\nB"}, []string{"name: invalid"}},
+		"unknown language": {object{"locale": "fr"}, []string{"locale: invalid"}},
+		"both wrong":       {object{"name": "", "locale": "xx"}, []string{"name: required", "locale: invalid"}},
+	} {
+		got := a.call(t, ada, http.MethodPatch, "/api/v1/account", attempt.body, ifMatch(updated.Etag))
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), attempt.fields) {
+			t.Errorf("%s: status %d, fields %v, want %v", name, got.status, got.fields(t), attempt.fields)
+		}
+	}
+	if account, _ := a.account(t, ada); account.Name != "Countess" || account.Etag != updated.Etag {
+		t.Errorf("rejected changes left the account as %+v", account)
+	}
+}
+
+func (a *app) backchannelLogout(token string) *httptest.ResponseRecorder {
+	form := url.Values{}
+	if token != "" {
+		form.Set("logout_token", token)
+	}
+	request := httptest.NewRequest(http.MethodPost, auth.BackchannelLogoutPath, strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+	a.internal.ServeHTTP(recorder, request)
+	return recorder
+}
+
+// An admin ends a session in Keycloak, or the person signs out in the account console: Keycloak tells the
+// application, and the session here ends with it (docs/specification.md 5.3).
+func TestKeycloakEndsSessionsOverTheBackChannel(t *testing.T) {
+	a := newApp(t)
+	signIn := func(subject, refresh, sid, provider string) *person {
+		t.Helper()
+		who := &person{client: a.browser(t)}
+		tokens := authtest.Tokens(subject, subject+"@example.com", refresh)
+		tokens.SessionID, tokens.IdentityProvider = sid, provider
+		a.signInWith(t, who.client, tokens)
+		return who
+	}
+	laptop := signIn("kc-ada", "refresh-1", "sid-laptop", "google")
+	phone := signIn("kc-ada", "refresh-2", "sid-phone", "")
+	grace := signIn("kc-grace", "refresh-3", "sid-grace", "")
+	signedIn := func(who *person) bool {
+		t.Helper()
+		return a.call(t, who, http.MethodGet, "/api/v1/account", nil).status == http.StatusOK
+	}
+
+	if n := a.count(t, "select count(*) from sessions where identity_provider = 'google' and keycloak_session_id = 'sid-laptop'"); n != 1 {
+		t.Errorf("%d sessions remember that the sign-in went through google, want 1", n)
+	}
+
+	a.idp.LogoutTokens = map[string]auth.LogoutToken{
+		"session-token": {Subject: "kc-ada", SessionID: "sid-laptop"},
+		"person-token":  {Subject: "kc-ada"},
+	}
+	// Anything Keycloak did not sign ends nothing.
+	for name, token := range map[string]string{"no token": "", "a token of somebody else": "forged"} {
+		if response := a.backchannelLogout(token); response.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", name, response.Code)
+		}
+	}
+	if !signedIn(laptop) || !signedIn(phone) || !signedIn(grace) {
+		t.Fatal("a rejected logout token ended a session")
+	}
+
+	if response := a.backchannelLogout("session-token"); response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("logout of one session: status %d, Cache-Control %q", response.Code, response.Header().Get("Cache-Control"))
+	}
+	if signedIn(laptop) {
+		t.Error("the session Keycloak ended is still valid")
+	}
+	if !signedIn(phone) || !signedIn(grace) {
+		t.Error("ending one session at Keycloak ended others")
+	}
+	// Keycloak has ended it itself; nothing goes back there.
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", auth.ProviderLogoutArgs{}.Kind()); n != 0 {
+		t.Errorf("%d sign-outs queued for the provider after it reported the end itself", n)
+	}
+
+	if response := a.backchannelLogout("person-token"); response.Code != http.StatusOK {
+		t.Fatalf("logout of a person: status %d", response.Code)
+	}
+	if signedIn(phone) {
+		t.Error("a session of the person Keycloak signed out everywhere is still valid")
+	}
+	if !signedIn(grace) {
+		t.Error("signing one person out ended the session of another")
+	}
+	// Telling twice is fine.
+	if response := a.backchannelLogout("session-token"); response.Code != http.StatusOK {
+		t.Errorf("repeated logout: status %d", response.Code)
+	}
+
+	// The route exists on the internal port only.
+	public := a.request(t, a.browser(t), http.MethodPost, auth.BackchannelLogoutPath,
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, strings.NewReader("logout_token=person-token"))
+	if public.status == http.StatusOK {
+		t.Error("the back channel answers on the public port")
+	}
+}

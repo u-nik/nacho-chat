@@ -16,12 +16,13 @@ import (
 	"syscall"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 )
 
 const usage = "usage: nacho <api|realtime|worker|migrate|version>"
 
 func setupLogging(level slog.Level, role string) {
-	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
+	handler := tracing.LogHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(slog.New(handler).With("role", role, "build", buildinfo.Build))
 }
 

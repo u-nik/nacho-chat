@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 )
@@ -15,17 +18,49 @@ import (
 type Code string
 
 const (
-	CodeInternal        Code = "internal"
-	CodeInvalidRequest  Code = "invalid_request"
-	CodeNotFound        Code = "not_found"
-	CodeOriginRejected  Code = "origin_rejected"
-	CodeUnauthenticated Code = "unauthenticated"
+	CodeChannelNameTaken     Code = "channel_name_taken"
+	CodeConversationArchived Code = "conversation_archived"
+	CodeDefaultChannel       Code = "default_channel"
+	CodeFileNotReleased      Code = "file_not_released"
+	CodeForbidden            Code = "forbidden"
+	CodeInternal             Code = "internal"
+	CodeInvalidRequest       Code = "invalid_request"
+	CodeInvitationGone       Code = "invitation_gone"
+	CodeInvitationNotForYou  Code = "invitation_not_for_you"
+	CodeLastOwner            Code = "last_owner"
+	CodeLimitReached         Code = "limit_reached"
+	CodeMainChannel          Code = "main_channel"
+	CodeMemberDeactivated    Code = "member_deactivated"
+	CodeNameRequired         Code = "name_required"
+	CodeNotFound             Code = "not_found"
+	CodeOriginRejected       Code = "origin_rejected"
+	CodePreconditionFailed   Code = "precondition_failed"
+	CodePreconditionRequired Code = "precondition_required"
+	CodeRateLimited          Code = "rate_limited"
+	CodeSlugTaken            Code = "slug_taken"
+	CodeUnauthenticated      Code = "unauthenticated"
+	CodeUnknownCommand       Code = "unknown_command"
+	CodeUploadIncomplete     Code = "upload_incomplete"
 )
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeInternal, CodeInvalidRequest, CodeNotFound, CodeOriginRejected, CodeUnauthenticated,
+	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
+	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
+	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
+	CodeUploadIncomplete,
 }
+
+// Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
+const (
+	FieldRequired   = "required"
+	FieldTooShort   = "too_short"
+	FieldTooLong    = "too_long"
+	FieldInvalid    = "invalid"
+	FieldReserved   = "reserved"
+	FieldNotAllowed = "not_allowed"
+)
 
 type FieldError struct {
 	Field string `json:"field"`
@@ -37,6 +72,8 @@ type Error struct {
 	Code    Code
 	Message string
 	Fields  []FieldError
+	// RetryAfter, when set, goes out as the header Retry-After, in whole seconds.
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
@@ -55,6 +92,98 @@ func NotFound() *Error {
 
 func InvalidRequest(message string) *Error {
 	return &Error{Status: http.StatusBadRequest, Code: CodeInvalidRequest, Message: message}
+}
+
+// InvalidFields rejects a request body; fields says what is wrong with which field.
+func InvalidFields(fields []FieldError) *Error {
+	return &Error{Status: http.StatusBadRequest, Code: CodeInvalidRequest, Message: "fields are invalid", Fields: fields}
+}
+
+// Forbidden means the member exists but lacks the right. Somebody who is no member at all gets NotFound.
+func Forbidden() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeForbidden, Message: "not allowed"}
+}
+
+// PreconditionRequired answers a change to a versioned record that came without If-Match.
+func PreconditionRequired() *Error {
+	return &Error{Status: http.StatusPreconditionRequired, Code: CodePreconditionRequired, Message: "If-Match is required"}
+}
+
+// PreconditionFailed answers a change that was based on a state somebody else has replaced since.
+func PreconditionFailed() *Error {
+	return &Error{Status: http.StatusPreconditionFailed, Code: CodePreconditionFailed, Message: "the record has changed"}
+}
+
+func SlugTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeSlugTaken, Message: "slug is taken"}
+}
+
+func ChannelNameTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeChannelNameTaken, Message: "another channel of the space has this name"}
+}
+
+// DefaultChannel answers what a default channel cannot be: archived, deleted or private.
+func DefaultChannel() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeDefaultChannel, Message: "a default channel stays public and in use"}
+}
+
+// MainChannel answers what the main channel does not allow: nobody leaves it, and it stays the main
+// channel until another one takes its place.
+func MainChannel() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeMainChannel, Message: "everybody belongs to the main channel"}
+}
+
+// ConversationArchived answers a change to an archived channel or to what is said in it.
+func ConversationArchived() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeConversationArchived, Message: "the channel is archived"}
+}
+
+// UploadIncomplete answers the confirmation of an upload whose content is not in the object store, or not
+// all of it.
+func UploadIncomplete() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeUploadIncomplete, Message: "the content of the file has not arrived"}
+}
+
+// FileNotReleased answers a request for the content of a file that is still being scanned or is blocked.
+func FileNotReleased() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeFileNotReleased, Message: "the file is not released"}
+}
+
+func LastOwner() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeLastOwner, Message: "a space keeps at least one owner"}
+}
+
+// UnknownCommand answers a slash command that does not exist. It is never stored as a message.
+func UnknownCommand() *Error {
+	return &Error{Status: http.StatusBadRequest, Code: CodeUnknownCommand, Message: "there is no such command"}
+}
+
+func LimitReached(message string) *Error {
+	return &Error{Status: http.StatusTooManyRequests, Code: CodeLimitReached, Message: message}
+}
+
+// RateLimited answers an action that came too often in a short time; wait is how long until the next one
+// would be allowed. Unlike limit_reached, waiting helps.
+func RateLimited(wait time.Duration) *Error {
+	return &Error{Status: http.StatusTooManyRequests, Code: CodeRateLimited, Message: "too many requests, wait a moment", RetryAfter: wait}
+}
+
+func InvitationGone() *Error {
+	return &Error{Status: http.StatusGone, Code: CodeInvitationGone, Message: "invitation is no longer valid"}
+}
+
+func InvitationNotForYou() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeInvitationNotForYou, Message: "invitation is bound to another e-mail address"}
+}
+
+// NameRequired answers somebody who wants into a space before the account has a name: inside a space a
+// person appears under it, and an empty name stands for an account that no longer exists.
+func NameRequired() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeNameRequired, Message: "the account needs a name first"}
+}
+
+func MemberDeactivated() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeMemberDeactivated, Message: "membership in this space is deactivated"}
 }
 
 type body struct {
@@ -86,6 +215,9 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	if apiErr.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(apiErr.RetryAfter.Seconds()))))
+	}
 	w.WriteHeader(apiErr.Status)
 	if _, writeErr := w.Write(payload); writeErr != nil {
 		slog.DebugContext(r.Context(), "write error response", "requestId", requestID, "error", writeErr)

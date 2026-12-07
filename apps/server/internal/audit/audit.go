@@ -1,0 +1,95 @@
+// Package audit records who changed what in a space (docs/specification.md 3.15). An entry is written in
+// the transaction of the change it describes, so there is either both or neither. The application can add
+// and read entries, never alter them.
+package audit
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+)
+
+// Actions as they are stored. An entry names the members and objects involved by id only; names and
+// addresses stay where they live.
+const (
+	SpaceCreated      = "space.created"
+	SpaceUpdated      = "space.updated"
+	SpaceDeleted      = "space.deleted"
+	SpaceRestored     = "space.restored"
+	SpaceExported     = "space.exported"
+	MemberJoined      = "member.joined"
+	MemberRoleChanged = "member.role_changed"
+	MemberDeactivated = "member.deactivated"
+	MemberReactivated = "member.reactivated"
+	MemberRemoved     = "member.removed"
+	MemberLeft        = "member.left"
+	InvitationCreated = "invitation.created"
+	InvitationRenewed = "invitation.renewed"
+	InvitationRevoked = "invitation.revoked"
+	ChannelCreated    = "channel.created"
+	ChannelUpdated    = "channel.updated"
+	ChannelDeleted    = "channel.deleted"
+	// A member was added to a channel or taken out of it by somebody else; joining and leaving on one's own
+	// leaves no entry.
+	ChannelMemberAdded   = "channel.member_added"
+	ChannelMemberRemoved = "channel.member_removed"
+	// A message was deleted by somebody other than its author.
+	MessageDeleted = "message.deleted"
+	// The scan found malware in an uploaded file; the system blocked it. Data names what was found.
+	FileBlocked = "file.blocked"
+)
+
+// Kinds of objects an entry can point at.
+const (
+	TargetSpace        = "space"
+	TargetMember       = "member"
+	TargetInvitation   = "invitation"
+	TargetConversation = "conversation"
+	TargetMessage      = "message"
+	TargetFile         = "file"
+)
+
+type Event struct {
+	Action string
+	// Actor is the member who acted; uuid.Nil when the system did.
+	Actor      uuid.UUID
+	TargetType string
+	Target     uuid.UUID
+	// Data holds what the action changed, without personal data.
+	Data map[string]any
+}
+
+// Record writes event for the space the transaction of queries is bound to.
+func Record(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, event Event) error {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	data := []byte("{}")
+	if len(event.Data) > 0 {
+		if data, err = json.Marshal(event.Data); err != nil {
+			return fmt.Errorf("encode audit event: %w", err)
+		}
+	}
+	params := dbgen.InsertAuditEventParams{
+		SpaceID:    spaceID,
+		ID:         id,
+		Action:     event.Action,
+		TargetType: event.TargetType,
+		Data:       data,
+	}
+	if event.Actor != uuid.Nil {
+		params.ActorID = &event.Actor
+	}
+	if event.Target != uuid.Nil {
+		params.TargetID = &event.Target
+	}
+	if err := queries.InsertAuditEvent(ctx, params); err != nil {
+		return fmt.Errorf("record audit event %s: %w", event.Action, err)
+	}
+	return nil
+}

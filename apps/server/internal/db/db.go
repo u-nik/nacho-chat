@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 )
 
 // AppRole is the database login of the three application roles. Migrations run as another role and grant
@@ -38,6 +39,8 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 		return nil, fmt.Errorf("database configuration for %s is invalid", cfg)
 	}
 	poolCfg.MaxConnIdleTime = 5 * time.Minute
+	// A span for every query of a request or job that is traced (docs/specification.md 4.4).
+	poolCfg.ConnConfig.Tracer = tracing.Queries{}
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", cfg, err)

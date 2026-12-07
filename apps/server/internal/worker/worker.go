@@ -12,11 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
 const (
@@ -53,32 +60,157 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 
 // NewInserter builds a job client that only inserts. api queues with it what follows from a change.
 func NewInserter(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
-	return river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: db.JobSchema, Logger: slog.Default()})
+	return river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Schema:     db.JobSchema,
+		Logger:     slog.Default(),
+		Middleware: []rivertype.Middleware{&traceJobs{}},
+	})
+}
+
+// Dependencies is what the jobs of the worker role work with.
+type Dependencies struct {
+	IdentityProvider auth.IdentityProvider
+	// Directory is the admin API of Keycloak: accounts are deleted there, and e-mails go to the address it
+	// holds.
+	Directory auth.Directory
+	Box       *secret.Box
+	Public    *urls.Public
+	Mail      mail.Sender
+	// Events sends what the jobs change to the browsers that show it: a file that is released, a preview
+	// that is ready.
+	Events tenant.Publisher
+	Store  chat.Store
+	// Marks are the marks of deleted accounts in the object store, which outlive a rebuild of the database.
+	Marks spaces.MarkStore
+	// Presence says who is at a browser: nobody there gets a push or an e-mail about what they see anyway.
+	Presence chat.Presence
+	// Push sends Web Push; switched off where the environment has no key for it.
+	Push *push.Sender
+	// Scanner checks uploaded files for malware; nil where the environment has no scanner.
+	Scanner chat.Scanner
+}
+
+const (
+	// defaultWorkers is how many jobs of the queue for everything else a pod works at once.
+	defaultWorkers = 10
+	// imageWorkers is how many images a pod decodes at once (chat.QueueImages).
+	imageWorkers = 2
+	// scanWorkers is how many files a pod hands to clamd at once (chat.QueueScans): each holds a connection
+	// and one of the threads of clamd for as long as the file takes.
+	scanWorkers = 4
+	// pushWorkers and digestWorkers are how many jobs of a pod wait for a push service or for the mail
+	// server at once (push.Queue, chat.QueueDigests): a service that hangs fills its own queue and no other.
+	pushWorkers   = 10
+	digestWorkers = 4
+)
+
+// queues is every queue a pod of the worker role works, with how many of its jobs run at once.
+func queues() map[string]river.QueueConfig {
+	return map[string]river.QueueConfig{
+		river.QueueDefault: {MaxWorkers: defaultWorkers},
+		chat.QueueImages:   {MaxWorkers: imageWorkers},
+		chat.QueueScans:    {MaxWorkers: scanWorkers},
+		chat.QueueDigests:  {MaxWorkers: digestWorkers},
+		push.Queue:         {MaxWorkers: pushWorkers},
+	}
+}
+
+// periodic queues a job at a fixed interval. Several worker pods and restarts must not queue the same run
+// twice, hence the uniqueness within the interval.
+func periodic(interval time.Duration, args river.JobArgs) *river.PeriodicJob {
+	return river.NewPeriodicJob(
+		river.PeriodicInterval(interval),
+		func() (river.JobArgs, *river.InsertOpts) {
+			return args, &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByPeriod: interval}}
+		},
+		&river.PeriodicJobOpts{RunOnStart: true},
+	)
 }
 
 // NewClient builds the job client of the worker role.
-func NewClient(pool *pgxpool.Pool, idp auth.IdentityProvider, box *secret.Box) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], error) {
+	tenants := tenant.New(pool, deps.Events)
+	// What a job queues in turn goes through a client that only inserts, as in api.
+	jobs, err := NewInserter(pool)
+	if err != nil {
+		return nil, err
+	}
+	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
+	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService)
+	// E-mail to an account goes to the address Keycloak holds now (docs/specification.md 5.3).
+	mailbox := auth.NewMailbox(deps.Directory, dbgen.New(pool))
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(idp, box)); err != nil {
+	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.IdentityProvider, deps.Box)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail, mailbox)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants, jobs)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Directory, deps.Marks)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewDeletionRedoWorker(tenants, spacesService, deps.Marks)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewPurgeWorker(tenants)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewFileScanWorker(chatService, deps.Scanner)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewFileThumbnailWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewFileCleanupWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewSpaceFilesPurgeWorker(deps.Store)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewSearchIndexWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewSearchSweepWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail, mailbox)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewNotificationCleanupWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, push.NewWakeWorker(dbgen.New(pool), deps.Push)); err != nil {
 		return nil, err
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema:  db.JobSchema,
-		Logger:  slog.Default(),
-		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
-		Workers: workers,
+		Schema:     db.JobSchema,
+		Logger:     slog.Default(),
+		Middleware: []rivertype.Middleware{&traceJobs{}},
+		Queues:     queues(),
+		Workers:    workers,
 		PeriodicJobs: []*river.PeriodicJob{
-			river.NewPeriodicJob(
-				river.PeriodicInterval(sessionCleanupInterval),
-				func() (river.JobArgs, *river.InsertOpts) {
-					// Several worker pods and restarts must not queue the same run twice.
-					return SessionCleanupArgs{}, &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByPeriod: sessionCleanupInterval}}
-				},
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
+			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
+			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
+			periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
+			periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
+			periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
+			periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
+			periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
 		},
 	})
 }
