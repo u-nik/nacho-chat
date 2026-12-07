@@ -1,10 +1,12 @@
 # Nacho
 
-Not another chat, obviously: a multi-tenant chat platform. What is built and how is defined in
+Not another chat, obviously: a multi-tenant chat platform. It is open source, can be run in your own Kubernetes
+cluster, and will also be available as a hosted service. What is built and how is defined in
 [docs/specification.md](docs/specification.md); the working rules are in [AGENTS.md](AGENTS.md).
 
 Status: milestone M0. Registration, sign-in, and sign-out work locally end to end; Spaces and messages follow with M1
-and M2.
+and M2. There is no release yet. The published Helm chart and a guide for self-hosting come with the first public
+release (specification 7.6).
 
 ## Structure
 
@@ -13,7 +15,7 @@ and M2.
 | `apps/server/` | Go: one program with the roles `api`, `realtime`, `worker`, and the command `migrate` |
 | `apps/web/` | Web client (React, Vite); served by `api` |
 | `apps/keycloak/` | Keycloak image with the theme for the login pages |
-| `.infra/` | Helm chart for local and production |
+| `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
 | `dev/` | Local only: kind, Traefik, values, scripts |
 | `tests/e2e/` | Browser tests against the running stack |
 
@@ -65,3 +67,7 @@ on port 5173; just open the address there again.
 
 Before every pull request, `task check`, `task test:integration`, `task test:e2e`, and the review skill
 `nacho-review` run (AGENTS.md). CI runs the same tasks.
+
+## License
+
+Nacho is licensed under the [Apache License 2.0](LICENSE).

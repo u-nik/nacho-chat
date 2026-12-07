@@ -1,12 +1,24 @@
 # Specification: Nacho
 
-Nacho ("Not another chat, obviously") is a multi-tenant chat platform.
+Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer also runs it as a hosted service.
 
-Status: v0.6, agreed except for section 10; milestone M0 implemented · As of: 2026-12-04
+Status: v0.7, agreed except for section 10 and the points marked as proposed; milestone M0 implemented · As of: 2026-12-07
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.7** (open source and self-hosting)
+
+- Nacho is open source under the Apache License 2.0 and can be self-hosted; in addition, the maintainer runs a hosted service. The entire source is open (1).
+- Documentation is in English.
+- One Helm chart for local development, the hosted service and self-hosted installations, published with every release (7.6).
+- Keycloak is bundled by default; an existing Keycloak from version 26.8 on can be used instead. Other identity providers are not supported in v1 (5.3).
+- The chart fits into existing clusters: names derive from the release, every data store can be replaced by an external service, routing through Ingress or Gateway API (7.1, 7.6).
+- Upgrades may skip releases; a seamless rolling update is guaranteed only between consecutive releases (7.6).
+- No Kubernetes operator and no OpenShift support for now (1.2, 7.6).
+- Proposed: settings of an installation for registration, creating Spaces and platform admins (3.17).
+- New open decision: when the repository becomes public (10).
 
 **v0.6** (implementation of M0)
 
@@ -53,17 +65,17 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 
 | # | Topic | Decision | Status |
 |---|---|---|---|
-| 1 | Product type | Commercial SaaS for many unrelated tenants | confirmed |
+| 1 | Product type | Open source for self-hosting; in addition, a hosted service run by the maintainer for many unrelated tenants | confirmed |
 | 2 | Clients | Web only at first | confirmed |
-| 3 | Identity provider | Keycloak with its own user store, without SPI | confirmed |
+| 3 | Identity provider | Keycloak with its own user store, without SPI; bundled by default, alternatively an existing Keycloak from 26.8 on; no other identity providers in v1 | confirmed |
 | 4 | Sign-in model | One realm, one account per email address, one sign-in for all Spaces; email and password, Google, Microsoft | confirmed |
 | 5 | Tenant SSO | Not in v1, but prepared | confirmed |
 | 6 | Scope of v1 | Core plus threads/reactions/mentions, files, search, presence/notifications, built-in slash commands | confirmed |
-| 7 | Creating Spaces | Every account with a confirmed email address | confirmed |
+| 7 | Creating Spaces | Every account with a confirmed email address | confirmed; restriction per installation proposed (3.17) |
 | 8 | Deleted accounts | Messages remain in the Space, the author becomes "Deleted user" | confirmed |
 | 9 | Targets | As in 4.1 | confirmed |
 | 10 | URL scheme | Path-based; subdomains and custom domains prepared | confirmed |
-| 11 | Operations | Kubernetes, kind locally, the same Helm charts; all data stores in the cluster at first | confirmed |
+| 11 | Operations | Kubernetes, kind locally; one Helm chart for local development, the hosted service and self-hosting; data stores in the cluster by default, each replaceable by an external service (7.6) | confirmed |
 | 12 | Observability | The existing stack is used, not built along | confirmed |
 | 13 | Design system | Own, built on roles and tokens with a check script; no registry of its own as long as there is only one frontend | confirmed |
 | 14 | Input field | Markdown text field | confirmed |
@@ -75,10 +87,18 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 | 20 | Structure | Modular monolith with three separately scalable roles | proposed; implemented this way in M0 |
 | 21 | Virus scan | ClamAV, added in M5 before the first paying customer (5.10) | confirmed |
 | 22 | Captcha | Alternative from the EU as a third-party extension in the Keycloak image; product choice in M1 | confirmed |
+| 23 | License | Apache License 2.0; the entire source is open. Private additions of the hosted service connect through interfaces in the core, added when needed (1) | confirmed |
+| 24 | Distribution | Images and Helm chart in an OCI registry with every release; OpenShift not supported for now (7.6) | confirmed |
+| 25 | Kubernetes operator | None; reconsidered when the hosted service offers dedicated instances per customer (7.6) | proposed |
+| 26 | Upgrades | Releases may be skipped; seamless only between consecutive releases (7.6) | confirmed |
+| 27 | Documentation language | English | confirmed |
+| 28 | Settings of an installation | Registration, creating Spaces and platform admins configurable per installation (3.17) | proposed |
 
 ## 1. Goal and scope
 
 A team chat platform modeled on Slack. Every tenant gets its own Space with its own members, channels and content. A person signs in once and uses a Space switcher to move between all Spaces in which they are a member.
+
+**Open source and hosted service.** Nacho is open source under the Apache License 2.0. Anyone can run it in their own Kubernetes cluster with the published Helm chart (7.6). In addition, the maintainer runs Nacho as a hosted service for many tenants on their own infrastructure, with the same chart and the same images. The code has no features reserved for the hosted service. Whatever the hosted service connects beyond that, billing for example, attaches through interfaces in the core; they are added when the need arises.
 
 ### 1.1 Included in v1
 
@@ -100,6 +120,8 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 - Shared channels between Spaces
 - Native desktop and mobile clients (the web client and API are built so that such clients can connect later)
 - Tenant-owned identity provider (prepared, see 5.3)
+- Identity providers other than Keycloak; an existing Keycloak can replace the bundled one (5.3)
+- A Kubernetes operator; OpenShift (7.6)
 - Subdomain or custom domain per Space (prepared, see 5.13)
 - Billing (plan field and limits per Space are prepared)
 - End-to-end encryption (conflicts with server-side search and notifications)
@@ -114,13 +136,14 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 | Membership | Link between an account and a Space, with a role and a Space-specific profile. Within a Space, a person always appears as a member, never as an account. |
 | Conversation | Umbrella term for everything that holds messages: public channel, private channel, direct message, group direct message. |
 | Thread | Replies to a message, one level deep. |
-| Platform admin | Role of the operating team across all Spaces. Not a member of any Space. |
+| Installation | One deployment of Nacho with its own database, Keycloak realm and hostnames. The hosted service is one installation; every self-hosted deployment is another. |
+| Platform admin | Role of whoever runs an installation, across all its Spaces. Not a member of any Space. |
 
 ## 3. Functional requirements
 
 ### 3.1 Account and sign-in
 
-- Registration with email and password or through Google or Microsoft. The email address must be confirmed before a Space can be created or an invitation accepted.
+- Registration with email and password or through Google or Microsoft (where the installation has set them up, 3.17). The email address must be confirmed before a Space can be created or an invitation accepted.
 - Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing.
 - Password reset, email address change and two-factor sign-in (TOTP, passkeys) run through Keycloak.
 - One sign-in applies to all Spaces. Signing out ends the session in all Spaces and all tabs.
@@ -130,7 +153,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 
 ### 3.2 Spaces and Space switcher
 
-- Every account with a confirmed email address can create Spaces and becomes their first owner. The number of new Spaces per account and day is limited.
+- Every account with a confirmed email address can create Spaces and becomes their first owner, unless the installation restricts this (3.17). The number of new Spaces per account and day is limited.
 - A Space has a name, an icon and a unique slug for the URL. The slug is a valid DNS name (lowercase letters, digits, hyphen, at most 63 characters) and none of the reserved names (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` and similar), so that it can later serve as a subdomain.
 - The Space switcher shows all Spaces of the account with their icon and a counter for unread messages and mentions. The counters update live, including for Spaces that are not currently open.
 - Switching happens without signing in again and without reloading the page. The last opened Space and the last opened conversation per Space are remembered.
@@ -284,6 +307,20 @@ Extension point, not v1: tenants define their own commands that call an external
 - Fully operable by keyboard, keyboard shortcuts can be viewed and customized; target WCAG 2.1 AA.
 - Supported are the current versions of Chrome, Firefox, Safari and Edge. Usable at tablet width; not optimized for smartphones.
 
+### 3.17 Settings of an installation
+
+Proposed. The hosted service and a self-hosted installation differ mainly in who may register and who may create Spaces. Both are settings of the installation in the chart values; the code has no separate paths for the hosted service.
+
+| Setting | Options | Default |
+|---|---|---|
+| Registration | Open; limited to listed email domains; off (accounts are then created in Keycloak by whoever runs the installation, and invitations reach only existing accounts) | Open |
+| Sign-in through Google and Microsoft | On where the installation provides client credentials for them | Off |
+| Creating Spaces | Every account with a confirmed email address; platform admins only | Every account |
+| Platform admins | Listed in the configuration by email address. The application grants the role at sign-in when the confirmed address matches and removes it as soon as the address is no longer listed | Nobody |
+| Limits per Space (plan field, 1.2) | Only where configured; the rate limits against abuse (4.2) always apply | None |
+
+Each setting arrives with the feature it governs: registration, Google and Microsoft, creating Spaces and platform admins in M1, limits with billing.
+
 ## 4. Non-functional requirements
 
 ### 4.1 Load assumptions and targets
@@ -314,7 +351,7 @@ The values are confirmed and determine what load tests and operations are design
 
 ### 4.3 Data protection
 
-- Hosting in the EU.
+- The hosted service runs in the EU. A self-hosted installation runs wherever its operating team decides.
 - Access requests and export per account and per Space; deletion of account and Space with grace periods (see 3.1, 3.2).
 - Logs and traces contain no message content, credentials or personal data.
 - Encryption of data at rest at the level of database volumes and object storage; backups are encrypted.
@@ -322,7 +359,7 @@ The values are confirmed and determine what load tests and operations are design
 
 ### 4.4 Operations
 
-- The observability stack (Prometheus, Grafana, Loki, Tempo) exists in the target cluster and is not part of this project. Nacho supplies only what the stack collects: metrics under `/metrics` with a PodMonitor, alert rules and dashboards in the chart, traces via OpenTelemetry, logs on stdout.
+- Nacho brings no observability stack. The hosted service uses an existing one (Prometheus, Grafana, Loki, Tempo); a self-hosted installation uses its own or none. Nacho supplies only what such a stack collects: metrics under `/metrics` with a PodMonitor, alert rules and dashboards in the chart, traces via OpenTelemetry, logs on stdout.
 - Health and readiness endpoints; graceful shutdown of all roles.
 - If NATS fails, sending and reading remain possible; live delivery pauses, and clients catch up as soon as they are connected again.
 - Backup and rehearsed restore of all persistent data (7.4).
@@ -406,6 +443,15 @@ Later native clients sign in as public OIDC clients and send bearer tokens; the 
 - The Space has an empty field for the associated organization.
 
 **Configuration as code.** Realm, clients, identity providers and flows live in the repository and are applied with keycloak-config-cli; the sign-in pages get their own theme.
+
+**Bundled or existing Keycloak.** The chart brings its own Keycloak by default. Instead, an installation can use a Keycloak that already exists, from version 26.8 on: registration relies on the behavior of 26.8 described above. Identity providers other than Keycloak are not supported in v1; registration, deleting accounts through the admin API, the theme and the later tenant SSO through organizations depend on Keycloak. With an existing Keycloak:
+
+- Nacho gets a realm of its own there. keycloak-config-cli applies it as with the bundled Keycloak, using an admin account of that Keycloak. Alternatively, whoever runs that Keycloak applies the realm themselves; `helm template` renders the realm file for it.
+- The theme is published with every release as a JAR for Keycloak's `providers` folder. Without it, the sign-in pages use Keycloak's default theme.
+- The captcha extension is installed the same way; without it, registration runs without captcha. The other protections against abuse (3.1) remain.
+- Browsers and pods must reach Keycloak under the same name, as with the bundled one (7.2).
+
+The minimum version rises only in a release whose release notes say so. CI tests against the bundled version and the minimum version; newer versions than the bundled one are not tested.
 
 **Realm settings** (proposed, implemented this way in M0; all are in `.infra/templates/keycloak-realm.yaml`):
 
@@ -630,9 +676,9 @@ What comes later, without v1 standing in the way:
 | Object storage | S3 interface, RustFS in the cluster | The application uses only the S3 interface (7.4); suitability for production is checked in M5 (10) |
 | Virus scan | ClamAV | Widely used free scanner with a network service |
 | Identity provider | Keycloak with theme and keycloak-config-cli | Without SPI; see 5.3 |
-| Routing | Ingress with Traefik | WebSockets without special configuration |
-| Packaging, delivery | Helm chart under `.infra/`, ArgoCD | The desired state lives in Git |
-| Secrets | External Secrets with OpenBao | Secrets stay out of Git and the chart |
+| Routing | Ingress or Gateway API; Traefik locally and in the hosted service | The chart works with any Ingress controller or Gateway API implementation (7.6); Traefik handles WebSockets without special configuration |
+| Packaging, delivery | Helm chart under `.infra/`, published as an OCI artifact; ArgoCD for the hosted service | One chart for every installation (7.6); with ArgoCD the desired state lives in Git |
+| Secrets | External Secrets with OpenBao in the hosted service | Secrets stay out of Git and the chart; the chart only references secrets by name, however they are created |
 | Observability | OpenTelemetry, metrics, alert rules, dashboards | The stack itself exists (4.4) |
 | Tasks | Taskfile (`task up`, `task check`) | One entry point for local and CI tasks |
 
@@ -645,7 +691,8 @@ What comes later, without v1 standing in the way:
 | React, Vite, Tailwind CSS, Biome | 19, 8, 4, 2 |
 | PostgreSQL, CloudNativePG | 18, 1.30 |
 | NATS | 2.15 |
-| Keycloak, keycloak-config-cli | 26.8, 6.6 |
+| Keycloak, keycloak-config-cli | 26.8, also the minimum for an existing Keycloak (5.3); 6.6 |
+| Kubernetes | The minor versions maintained upstream when a release is cut (7.6); kind locally with 1.36 |
 | Traefik | 3.8 |
 | RustFS | 1.0 |
 
@@ -667,7 +714,7 @@ What comes later, without v1 standing in the way:
 | Component classes in the web client | clsx, tailwind-merge, class-variance-authority | Come with the shadcn components: `cn` combines classes and resolves conflicts, `cva` describes the variants of a component |
 | Input validation in the web client | zod | For everything that comes from outside and has no generated type: the URL's search parameters and the configuration in the HTML |
 
-The rule "new dependencies only with a decision in the specification" refers to these two tables and, for the web client, to the table in 5.12: whatever a role or the client includes directly is listed in one of these three places.
+The rule "new dependencies only with a decision in the specification" refers to these two tables and, for the web client, to the table in 5.12: whatever a role or the client includes directly is listed in one of these three places. Every such library has a license compatible with the Apache License 2.0.
 
 **Migrations** run in the init container of every pod under a lock in the database; whoever comes first migrates, the others wait. While a migration is running, no new pod starts, not even one of the previous release. Migrations therefore stay short: anything that can take minutes (an index on a large table, rewriting data) does not run there but as a job of `worker`.
 
@@ -693,17 +740,17 @@ Rust wins where the memory and latency spikes of the connection service determin
 
 ### 7.1 Components in the cluster
 
-Everything runs in the namespace `nacho`.
+An installation runs in one namespace of its choosing; the hosted service uses `nacho`. Resource names derive from the Helm release name, so several installations can share a cluster.
 
 - Application: deployments `api`, `realtime`, `worker`. The web client is included as static files in the same image and is served by `api`.
 - Autoscaling: `api` by CPU, `realtime` by connection count, `worker` by job backlog.
 - PodDisruptionBudgets, NetworkPolicies and spreading across nodes for all roles.
-- Data stores, all in the cluster: PostgreSQL (databases `nacho` and `keycloak`), object storage for files, separate object storage for backups.
+- Data stores, in the cluster by default and each replaceable by an external service (7.6): PostgreSQL (databases `nacho` and `keycloak`), object storage for files, separate object storage for backups.
 - NATS with three nodes, without volumes.
-- Keycloak and ClamAV.
-- Hostnames: `app.nacho.example` (application), `auth.nacho.example` (Keycloak), `files.nacho.example` (object storage for uploads and downloads). The real domain is open (10).
+- Keycloak (or an existing one, 5.3) and ClamAV.
+- Hostnames: `app.nacho.example` (application), `auth.nacho.example` (Keycloak), `files.nacho.example` (object storage for uploads and downloads). The real domain of the hosted service is open (10); every installation sets its own.
 
-Required and not part of the chart: Ingress controller, cert-manager, External Secrets with OpenBao, ArgoCD, observability stack, the operators for PostgreSQL.
+Required and not part of the chart: an Ingress controller or a Gateway API implementation, CloudNativePG when the chart runs PostgreSQL, and the secrets the chart names (7.6). Used by the hosted service and optional for other installations: cert-manager, External Secrets with OpenBao, ArgoCD, an observability stack.
 
 ### 7.2 Locally with kind
 
@@ -722,7 +769,7 @@ Known pitfall: Keycloak must be reachable under the same name for the browser an
 
 ### 7.3 Where local and production necessarily differ
 
-| Topic | Local (kind) | Production |
+| Topic | Local (kind) | Production (hosted service) |
 |---|---|---|
 | Access from outside | Port forwarding to the laptop | The provider's load balancer |
 | Certificates | Local certificate authority | Let's Encrypt |
@@ -733,6 +780,8 @@ Known pitfall: Keycloak must be reachable under the same name for the browser an
 | Observability, virus scan | off | on |
 
 ### 7.4 Data storage in the cluster, backup and restore
+
+This section describes the hosted service. The chart offers the same backups to every installation with the bundled data stores; whoever replaces a data store with an external service backs it up there.
 
 **What lives where.**
 
@@ -761,7 +810,33 @@ Running PostgreSQL as a plain StatefulSet with backups by dump is not enough her
 - Before every PR, the review skill `nacho-review` runs in three passes (logic, context, scope), carried out by a subagent with fresh context.
 - The API description is compared against the last release; a breaking change needs a correspondingly marked commit.
 - End-to-end tests in the browser against a kind cluster in CI, with two signed-in people in separate browser contexts.
-- Production through ArgoCD: the desired state is in the repository.
+- The chart is rendered with several sets of values (everything bundled, every data store external, an existing Keycloak) and the output is validated against the Kubernetes API of the oldest and the newest supported version. One installation in CI runs with external data stores.
+- On every release tag: build the images, the chart and the theme JAR, sign them and publish them (7.6).
+- The hosted service through ArgoCD: its desired state lives in a private repository of the maintainer (7.6).
+
+### 7.6 Self-hosting, hosted service and distribution
+
+**One chart for every installation.** Local development, the hosted service and self-hosted installations use the same chart from `.infra/`. The hosted service is an ordinary installation of the published chart; its values, its ArgoCD application and the paths of its secrets live in a private repository of the maintainer. This repository contains no values of the hosted service.
+
+**Published with every release:** the images `server` and `keycloak` and the chart as an OCI artifact, all under `ghcr.io/u-nik/nacho-chat/`, plus the theme as a JAR for an existing Keycloak (5.3). Images and chart are signed. Chart and application share one version number, following semantic versioning.
+
+**Fits into existing clusters.**
+
+- Resource names derive from the release name; the chart sets no namespace of its own.
+- Every component can be switched off and replaced by an external service: PostgreSQL (CloudNativePG, or any PostgreSQL with the logins from 7.4), object storage (RustFS, or any S3 service), NATS (subchart, or an existing NATS with credentials and TLS), Keycloak (bundled, or an existing one, 5.3). SMTP is always external.
+- Routing through Ingress with any controller, or through Gateway API.
+- Before installing, the chart checks that the APIs it needs exist (CloudNativePG, the Prometheus operator for the PodMonitor) and names what is missing.
+- Secrets must exist before the installation and are referenced by name. The chart generates none: ArgoCD renders the chart without access to the cluster and would generate new values on every sync.
+- The settings existing clusters commonly need: node selection, tolerations, priority class, pod annotations and labels, a registry mirror for images, service accounts. A values schema checks the values before anything is installed.
+- All pods meet Pod Security "restricted".
+
+**Supported environments.** The Kubernetes minor versions maintained upstream when a release is cut; CI tests the oldest and the newest. OpenShift is not supported for now.
+
+**Upgrades.** Releases may be skipped: the migrations bring a database from any earlier release to the current schema. Expand/contract (AGENTS.md) keeps a rolling update seamless only between consecutive releases. Whoever skips a release accepts that pods of the old release may fail against the newer schema until the rollout has finished; the release notes name the contract steps of every release. A guard against skipping releases is deliberately not built. One exception protects data, not availability: a contract step that relies on a job of an earlier release having copied data checks in its migration that the job has finished, and fails otherwise. The installation then keeps running on the old release, and the skipped release is installed first.
+
+**No operator.** Proposed. Helm covers installation and upgrade; CloudNativePG and keycloak-config-cli cover the tasks after installation. An operator is reconsidered when the hosted service offers dedicated instances per customer.
+
+**Documentation for self-hosting** comes with the first public release (9): prerequisites, setting up an external PostgreSQL, an existing Keycloak, sizing, backups, upgrades.
 
 ## 8. Repository layout
 
@@ -777,7 +852,7 @@ tests/           Tests against the running stack; browser tests in tests/e2e/
 docs/            Specification and domain documentation
 .claude/skills/  nacho-review: check before every PR, with the patterns flagged so far
 .github/         CI
-Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
+Taskfile.yml  README.md  LICENSE  AGENTS.md  CLAUDE.md  .dockerignore
 ```
 
 ## 9. Milestones
@@ -789,7 +864,7 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M2 | Channels with default channels, direct messages, messages in real time, read state | Usable chat |
 | M3 | Threads, reactions, mentions, slash commands, presence, typing indicator | |
 | M4 | Files with scan status and lock, search, notifications | Scope of v1 complete |
-| M5 | Hardening: virus scan with ClamAV, backup with a copy outside the cluster and rehearsed restore, rate limits, export and deletion, alert rules and dashboards, load tests, production environment | Ready for the first customers |
+| M5 | Hardening: virus scan with ClamAV, backup with a copy outside the cluster and rehearsed restore, rate limits, export and deletion, alert rules and dashboards, load tests, production environment of the hosted service | Ready for the first customers |
 
 **State of M0.** Implemented and tested: registration with a confirmed email address, sign-in, sign-out in all tabs and at Keycloak, the real-time connection with its first event, cleanup of expired sessions as the first job, CI with checks, integration tests and browser tests in the kind cluster.
 
@@ -804,13 +879,18 @@ Deliberately not in M0, although described elsewhere:
 | Bucket and hostname for files (5.10, 7.1) | M4; the object storage is already running |
 | NetworkPolicies, Pod Security "restricted" on the namespace, rate limits at the Ingress, traces, backup with `task test:restore`, secrets through External Secrets (4.2, 7.1, 7.4) | M5 |
 | Tilt (7.2) | Open; `task deploy` covers the need so far |
+| Chart for existing clusters: names from the release, Gateway API, every data store replaceable, an existing Keycloak, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` (7.6) | Before M1 is complete |
+| Settings of an installation (3.17) | M1 for registration, Google and Microsoft, creating Spaces and platform admins; limits with billing |
+| Releases: published images, chart and theme JAR, signing, tests with several sets of values and Kubernetes versions, documentation for self-hosting (7.5, 7.6) | With the first public release (10) |
+| Code comments and the texts of the API description, still in German | Before the chart for existing clusters |
 
 ## 10. Open decisions
 
-None of these questions holds up M0 to M4; all three must be answered by M5.
+None of these questions holds up M0 to M4. Questions 1 to 3 must be answered by M5, question 4 before the first public release.
 
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Where does the copy of the backups outside the cluster go (7.4)? | An S3 service at another provider or at another location in the EU; by M5 at the latest |
 | 2 | Is RustFS mature enough for object storage in production (operation across several nodes, failure of a node)? | Check in M5 with a failure test; alternatives are Garage, SeaweedFS and Ceph. For the application it is the same S3 interface |
-| 3 | Under which domain does Nacho run? | Until then, the placeholder `nacho.example` |
+| 3 | Under which domain does the hosted service run? | Until then, the placeholder `nacho.example` |
+| 4 | When does the repository become public, and with which release? | With the first usable release, after M2. By then, the chart for existing clusters and the documentation for self-hosting are ready (9) |

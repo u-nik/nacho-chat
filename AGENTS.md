@@ -3,27 +3,30 @@
 Guide for AI agents that work in this repository.
 
 Status: milestone M0 (foundation) is implemented. Rules on tenant data, messages, and files take effect with the
-milestone that introduces them (`docs/specification.md`, section 9).
+milestone that introduces them (`docs/specification.md`, section 9). The chart meets the rules for existing clusters
+before M1 is complete; code comments and the texts of the API description are still partly German until the next
+change.
 
 ## Goal and architecture
 
-Nacho ("Not another chat, obviously") is a multi-tenant chat platform, operated as a commercial SaaS. What is built
-and how is defined in `docs/specification.md`; it is binding. If a change deviates from it, the specification is
-updated in the same commit.
+Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License
+2.0: the maintainer runs it as a hosted service, and anyone can run it in their own cluster. What is built and how is
+defined in `docs/specification.md`; it is binding. If a change deviates from it, the specification is updated in the
+same commit.
 
 In short: one Go program with the roles `api`, `realtime`, and `worker`, a React client, PostgreSQL for everything
 persistent, NATS for distributing events, Keycloak for sign-in, S3 object storage for files. The same Helm chart runs
-on Kubernetes locally and in production.
+on Kubernetes locally, in the hosted service, and in self-hosted installations (specification 7.6).
 
 Rules for the web client are in `apps/web/AGENTS.md` and are binding for every change there.
 
 ## Directories
 
-The root holds only these folders and the files that operate from there (`Taskfile.yml`, README, AGENTS.md,
-CLAUDE.md, `.dockerignore`). New things go into the matching folder, not into the root.
+The root holds only these folders and the files that operate from there (`Taskfile.yml`, README, LICENSE,
+AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, not into the root.
 
 - `apps/`: everything that ships: `server`, `web`, `keycloak`.
-- `.infra/`: Helm chart. ArgoCD expects it at this path.
+- `.infra/`: Helm chart for every installation; releases publish it from this path.
 - `dev/`: only for local development, never in production: kind configuration, values, and scripts for the local
   cluster. `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`.
@@ -37,6 +40,9 @@ CLAUDE.md, `.dockerignore`). New things go into the matching folder, not into th
   is set. Local development values in `dev/` are not credentials and apply only in the kind cluster.
 - Each role reads its configuration in exactly one place and checks it at startup.
 - One image serves every environment; differences live in values files and runtime configuration, never in the build.
+- The chart serves installations nobody here knows. Resource names derive from the release; every component can be
+  switched off and replaced by an external service; every value is described in `values.yaml`. Nothing in the chart
+  assumes the hosted service, and its values do not belong in this repository.
 
 ## Development and verification
 
@@ -81,10 +87,11 @@ findings:
 - Commit messages follow Conventional Commits (`type(scope): description`). A breaking API change needs the footer
   `BREAKING CHANGE: …` or `!` in the header.
 - Always commit with `git commit --no-gpg-sign`. Signing happens only at review by a human.
-- Documentation in German; code, identifiers, and commit types in English.
+- Everything in the repository is in English: documentation, comments, code, identifiers, and commit messages.
+  User-facing texts live in the language catalogs.
 - Keep the existing structure and versions; new dependencies and new building blocks in the cluster only with a
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
-  the web client, in 5.12).
+  the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0.
 - No destructive Git commands without explicit request. The local kind cluster and its data are disposable.
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. The application's
@@ -95,6 +102,7 @@ findings:
 - Keycloak gets no User Storage SPI and no custom Java code. Third-party extensions in the image only with a decision
   in the specification. Realm changes belong in the chart and are applied by keycloak-config-cli. Only Keycloak holds
   email address, password, and second factors; of these, the application stores only the copy of the email address.
+  Whatever Nacho needs from Keycloak also works with an existing Keycloak of the minimum version in specification 5.3.
 - Exactly one function in the server determines a request's Space, exactly one function builds URLs for emails and
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
@@ -107,6 +115,8 @@ findings:
   release that first uses a new shape must not break the old one (no DROP, no NOT NULL without a default, no rename);
   only the next release does the contract step. This also applies to REST contracts, WebSocket events, NATS subjects
   and their messages, job arguments, and the session cookie: every format stays readable one version back.
+- Installations may skip releases (specification 7.6). A contract step that relies on a job of an earlier release
+  having copied data checks in its migration that the job has finished, and fails otherwise.
 - A PR with a visible change to the web client shows before and after screenshots in its description.
 
 ## API conventions
