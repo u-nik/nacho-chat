@@ -83,11 +83,15 @@ test("die Liste der Spaces kommt in Seiten, und die Leiste zeigt alle", async ({
   await expect(page.getByTestId("space-rail-item")).toHaveCount(2);
   await expect(railItem(page, first.slug)).toBeVisible();
   await expect(railItem(page, second.slug)).toBeVisible();
-  expect(asked.slice(0, 2)).toEqual([null, "1"]);
+  // Der erste Gruß der Echtzeit-Verbindung lädt Start und Liste genau einmal nach, wieder über beide Seiten. Erst
+  // danach fragt niemand mehr nach dem Cursor des Tests: Ohne die Handler käme er beim Server an, und der lehnt ihn ab.
+  await expect.poll(() => asked).toEqual([null, "1", null, "1"]);
   // Auch der Space von der zweiten Seite lässt sich öffnen.
   const last = [first, second].sort((a, b) => a.name.localeCompare(b.name))[1] ?? second;
   await railItem(page, last.slug).click();
   await expectInSpace(page, last);
+  // Der Handler der letzten Seite kann noch laufen; endete der Test vor ihm, träfe er auf den geschlossenen Kontext.
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("ein Space bekommt beim Anlegen ein Icon; ein ungültiges steht erst nach dem Absenden als Fehler am Feld", async ({
