@@ -1,9 +1,9 @@
 # Dieselben Aufgaben wie lokal (README, „Prüfen“). Versionen der Werkzeuge stehen hier, die der Bibliotheken
 # in go.mod und den package-lock.json.
 #
-# Alle Jobs laufen auf dem eigenen Runner (macOS auf Apple Silicon, Docker Desktop): Den gehosteten Runnern fehlte
-# CPU für den Cluster der Browser-Tests. Der Runner bleibt zwischen den Läufen bestehen; was ein Lauf anlegt, räumt
-# er deshalb selbst wieder weg.
+# Die Browser-Tests laufen auf dem eigenen Runner (macOS auf Apple Silicon, Docker Desktop): Den gehosteten Runnern
+# fehlte CPU für ihren Cluster. Der Runner bleibt zwischen den Läufen bestehen; was ein Lauf anlegt, räumt er deshalb
+# selbst wieder weg. Die Jobs ohne Cluster laufen auf gehosteten Runnern, nebeneinander und ohne den Runner zu belegen.
 name: CI
 
 on:
@@ -29,7 +29,7 @@ env:
 jobs:
   check:
     name: Prüfung ohne Cluster
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -55,7 +55,7 @@ jobs:
 
   integration:
     name: Integrationstests
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
