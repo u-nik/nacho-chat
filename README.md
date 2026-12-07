@@ -1,81 +1,81 @@
 # Nacho
 
-Not another chat, obviously: eine mandantenfähige Chat-Plattform. Was gebaut wird und wie, steht in
-[docs/specification.md](docs/specification.md); die Arbeitsregeln stehen in [AGENTS.md](AGENTS.md).
+Not another chat, obviously: a multi-tenant chat platform. What is built and how is defined in
+[docs/specification.md](docs/specification.md); the working rules are in [AGENTS.md](AGENTS.md).
 
-Stand: Meilenstein M2. Registrierung und Anmeldung, Spaces mit Mitgliedern, Rollen und Einladungen, Channels,
-Direktnachrichten und Nachrichten in Echtzeit mit Lesestand funktionieren lokal von Anfang bis Ende; Threads,
-Reactions und Mentions folgen mit M3.
+Status: milestone M2. Registration and sign-in, Spaces with members, roles, and invitations, channels, direct
+messages, and messages in real time with read state work locally end to end; threads, reactions, and mentions follow
+with M3.
 
-## Aufbau
+## Structure
 
-| Pfad | Inhalt |
+| Path | Contents |
 |---|---|
-| `apps/server/` | Go: ein Programm mit den Rollen `api`, `realtime`, `worker` und dem Befehl `migrate` |
-| `apps/web/` | Web-Client (React, Vite); wird von `api` ausgeliefert |
-| `apps/keycloak/` | Keycloak-Image mit dem Theme der Login-Seiten und E-Mails und dem Captcha der Registrierung |
-| `.infra/` | Helm-Chart für lokal und Produktion |
-| `dev/` | Nur für lokal: kind, Traefik, Values, Skripte |
-| `tests/e2e/` | Browser-Tests gegen den laufenden Stack |
-| `docs/` | Spezifikation; [Betrieb](docs/operations.md) einer Umgebung mit einem Beispiel ihrer Values |
+| `apps/server/` | Go: one program with the roles `api`, `realtime`, `worker`, and the command `migrate` |
+| `apps/web/` | Web client (React, Vite); served by `api` |
+| `apps/keycloak/` | Keycloak image with the theme for the login pages and emails and the captcha for registration |
+| `.infra/` | Helm chart for local and production |
+| `dev/` | Local only: kind, Traefik, values, scripts |
+| `tests/e2e/` | Browser tests against the running stack |
+| `docs/` | Specification; [Operations](docs/operations.md) of an environment with an example of its values |
 
-## Lokal starten
+## Run locally
 
-Voraussetzungen: Docker, [kind](https://kind.sigs.k8s.io), kubectl, [Helm](https://helm.sh) 4,
-[Task](https://taskfile.dev), [mkcert](https://github.com/FiloSottile/mkcert), Go 1.27 und Node 22 (ab 22.18).
+Prerequisites: Docker, [kind](https://kind.sigs.k8s.io), kubectl, [Helm](https://helm.sh) 4,
+[Task](https://taskfile.dev), [mkcert](https://github.com/FiloSottile/mkcert), Go 1.27, and Node 22 (22.18 or later).
 
 ```sh
-mkcert -install   # einmal: die lokale Zertifizierungsstelle im System eintragen
-task up           # Cluster anlegen, alles bauen und ausrollen
+mkcert -install   # once: register the local certificate authority with the system
+task up           # create the cluster, build and roll out everything
 ```
 
-Danach:
+Then:
 
-| Adresse | Was |
+| Address | What |
 |---|---|
 | https://app.nacho.localhost:8443 | Nacho |
-| https://mail.nacho.localhost:8443 | Postfach für alle E-Mails des Clusters (Mailpit) |
-| https://files.nacho.localhost:8443 | Objektspeicher; Browser laden dort Dateien hoch und herunter, nur mit einer signierten Adresse |
-| https://auth.nacho.localhost:8443/admin/ | Admin-Konsole von Keycloak; Login in `dev/values.local.yaml` unter `devSecrets.keycloakAdmin` |
+| https://mail.nacho.localhost:8443 | Mailbox for all email from the cluster (Mailpit) |
+| https://files.nacho.localhost:8443 | Object storage; browsers upload and download files there, only with a signed address |
+| https://auth.nacho.localhost:8443/admin/ | Keycloak admin console; login in `dev/values.local.yaml` under `devSecrets.keycloakAdmin` |
 
-Registrieren: Adresse angeben, den Link aus der E-Mail im Postfach öffnen, Passwort festlegen. Auch Einladungen
-landen im Postfach.
+To register: enter an address, open the link from the email in the mailbox, set a password. Invitations also land in
+the mailbox.
 
-Google und Microsoft als Anmeldung sind lokal abgeschaltet; sie brauchen bei beiden Anbietern eine registrierte
-Anwendung (`keycloak.identityProviders` in `.infra/values.yaml`).
+Sign-in with Google and Microsoft is turned off locally; it needs a registered application with both providers
+(`keycloak.identityProviders` in `.infra/values.yaml`).
 
-`*.localhost` löst jeder Browser auf den eigenen Rechner auf; es braucht keinen Eintrag in `/etc/hosts`. Der Port
-ist 8443, weil 443 auf Entwicklungsrechnern oft belegt ist.
+Every browser resolves `*.localhost` to the local machine; no entry in `/etc/hosts` is needed. The port is 8443
+because 443 is often taken on development machines.
 
-| Befehl | Wirkung |
+| Command | Effect |
 |---|---|
-| `task deploy` | Nach Änderungen an Server, Web-Client, Theme oder Chart: bauen und ausrollen. Unverändertes bleibt stehen |
-| `task web` | Vite-Server mit Hot Reload unter https://app.nacho.localhost:5173; API, Anmeldung und WebSocket gehen an den Cluster |
-| `task status`, `task logs -- api` | Pods zeigen, Logs einer Rolle verfolgen |
-| `task down` | Cluster samt Daten löschen |
+| `task deploy` | After changes to server, web client, theme, or chart: build and roll out. Unchanged parts stay as they are |
+| `task web` | Vite server with hot reload at https://app.nacho.localhost:5173; API, sign-in, and WebSocket go to the cluster |
+| `task status`, `task logs -- api` | Show pods, follow a role's logs |
+| `task down` | Delete the cluster including its data |
 
-Alle Aufgaben arbeiten mit einem eigenen Kubeconfig unter `dev/.local/` und fassen keinen anderen Cluster an, auch
-wenn in der Shell ein anderes `KUBECONFIG` gesetzt ist. Wer selbst in den Cluster schauen will:
+All tasks work with their own kubeconfig under `dev/.local/` and touch no other cluster, even if a different
+`KUBECONFIG` is set in the shell. To look into the cluster yourself:
 `kubectl --kubeconfig dev/.local/kubeconfig get pods -n nacho`.
 
-Unter `task web` führt die Anmeldung über den Cluster; danach steht der Browser auf Port 8443. Die Session gilt
-auch auf Port 5173, die Adresse dort einfach erneut öffnen. Dateien lädt der Browser auch von dort direkt in den
-Objektspeicher des Clusters; die Origin des Vite-Servers steht dafür in `dev/values.local.yaml`
+Under `task web`, sign-in goes through the cluster; afterwards the browser is on port 8443. The session is also valid
+on port 5173; just open the address there again. From there, too, the browser uploads files directly to the
+cluster's object storage; for this, the origin of the Vite server is listed in `dev/values.local.yaml`
 (`objectStore.extraUploadOrigins`).
 
-## Prüfen
+## Verify
 
-| Befehl | Wirkung |
+| Command | Effect |
 |---|---|
-| `task check` | Formatierung, Linting, Typen, Unit-Tests, erzeugter Code, Chart, Alarmregeln mit `promtool` aus einem Container; ohne Cluster |
-| `task test:integration` | Server gegen echtes PostgreSQL, NATS, einen Objektspeicher und clamd in Wegwerf-Containern |
-| `task test:e2e` | Browser-Tests gegen den Cluster aus `task up` |
-| `task test:network` | NetworkPolicies im Cluster aus `task up`: kurzlebige Pods je Rolle erreichen, was sie sollen, und sonst nichts |
-| `task test:restore` | Sicherung und Wiederherstellung im Cluster aus `task up` mit den Jobs des Charts (Spezifikation 7.4) |
-| `task test:load` | Lasttest gegen den Cluster aus `task up`, etwa `task test:load -- -members 2000`; braucht Docker Desktop, das Container den Rechner als `host.docker.internal` erreichen lässt; nicht Teil der Prüfungen vor einem PR (Spezifikation 4.1) |
-| `task test:object-store-failover` | Ausfalltest für RustFS als Verbund aus vier Knoten in Wegwerf-Containern, ohne Cluster; nicht Teil der Prüfungen vor einem PR (Spezifikation 10, Frage 2) |
-| `task server:generate` | Go-Code aus `openapi.yaml` und den SQL-Abfragen neu erzeugen |
+| `task check` | Formatting, linting, types, unit tests, generated code, chart, alert rules with `promtool` from a container; without a cluster |
+| `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
+| `task test:e2e` | Browser tests against the cluster from `task up` |
+| `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
+| `task test:restore` | Backup and restore in the cluster from `task up` with the chart's jobs (specification 7.4) |
+| `task test:load` | Load test against the cluster from `task up`, for example `task test:load -- -members 2000`; needs Docker Desktop, which lets containers reach the machine as `host.docker.internal`; not part of the checks before a PR (specification 4.1) |
+| `task test:object-store-failover` | Failure test for RustFS as a distributed setup of four nodes in throwaway containers, without a cluster; not part of the checks before a PR (specification 10, question 2) |
+| `task server:generate` | Regenerate Go code from `openapi.yaml` and the SQL queries |
 
-Vor jedem Pull Request laufen `task check`, `task test:integration`, `task test:e2e` und der Review-Skill
-`nacho-review` (AGENTS.md), nach Änderungen an NetworkPolicies oder Sicherung auch `task test:network` und
-`task test:restore`. CI führt alle diese Aufgaben aus.
+Before every pull request, `task check`, `task test:integration`, `task test:e2e`, and the review skill
+`nacho-review` run (AGENTS.md); after changes to NetworkPolicies or the backup, also `task test:network` and
+`task test:restore`. CI runs all of these tasks.

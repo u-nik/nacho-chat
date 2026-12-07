@@ -1,1682 +1,1682 @@
-# Spezifikation: Nacho
+# Specification: Nacho
 
-Nacho („Not another chat, obviously“) ist eine mandantenfähige Chat-Plattform.
+Nacho ("Not another chat, obviously") is a multi-tenant chat platform.
 
-Status: v0.11, abgestimmt bis auf Abschnitt 10 und die als Vorschlag markierten Punkte; Meilensteine M0 bis M5 umgesetzt; die Produktionsumgebung selbst wartet auf ihren Cluster (9, 10) · Stand: 2026-12-06
+Status: v0.11, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented; the production environment itself is waiting for its cluster (9, 10) · As of: 2026-12-06
 
-Dieses Dokument beschreibt, was gebaut wird (Abschnitte 1 bis 4) und wie (Abschnitte 5 bis 9). Abschnitt 10 sammelt, was noch zu entscheiden ist. Arbeitsregeln für die Umsetzung stehen in [`AGENTS.md`](../AGENTS.md) und [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
+This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
-## Änderungen
+## Changes
 
-**v0.11** (Umsetzung von M5). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+**v0.11** (implementation of M5). Everything here is proposed: decided during implementation, without checking back.
 
-- Virenscan mit ClamAV: `worker` reicht jede Datei als Datenstrom an `clamd` weiter, ohne Bibliothek. Was niemand prüfen kann, wird als „nicht geprüft“ freigegeben und bekommt kein Vorschaubild; ohne Scanner gilt das für jede Datei (3.11, 5.10).
-- Bei einem Fund bleibt das Objekt liegen, unerreichbar, bis die Datei gelöscht ist, und geht wie jedes andere 30 Tage danach; bisher stand hier, dass es sofort gelöscht wird. Die blockierte Datei zählt deshalb weiter zum Kontingent (3.11, 5.10).
-- Einen Fund erfährt die hochladende Person über das Event `file.blocked`; am Eingabefeld geht eine blockierte Datei nicht mehr mit hinaus (3.11, 5.8).
-- `file_scan` läuft in einer eigenen Warteschlange (`scans`) mit zehn Versuchen über etwa vier Stunden; `nacho_file_scans_total` zählt die Ergebnisse (5.9). Gibt die Warteschlange einen Scan auf, trägt `file_cleanup` ihn neu ein (Migration `00011`); bisher blieb die Datei dann für immer gesperrt.
-- Ein Scan gilt nur für die ganze Datei, und blockierte Dateien lassen sich nicht mehr senden, auch nicht aus einem Tab, der das Event verpasst hat (5.10).
-- `clamd` im Chart: eigenes Deployment mit `freshclam` im Pod, bereit nur mit Signaturen, die höchstens zwei Tage alt sind; lokal und in den Tests nur mit der Signatur der Testdatei EICAR. Ein Scanner außerhalb des Charts geht auch (7.1, 7.2).
-- Rate Limits im Einzelnen: neun Klassen häufiger Aktionen mit Stoß und Nachschub je Account, eine davon für die Seiten der Mitgliederliste nach der ersten, eine für die Exporte, die Antwort `429 rate_limited` mit `Retry-After` und die Metrik `nacho_rate_limited_total` (5.7). Exakt gezählt werden dazu höchstens 200 angemeldete Dateien je Mitglied und Stunde, darüber `rate_limited` mit der Wartezeit (3.11), und höchstens 1000 Channels je Space (3.5); der Client nennt beide Grenzen. Vor der Anmeldung bremst Traefik je IP-Adresse, ausgenommen was `api` und `worker` selbst bei Keycloak abrufen (5.7, 7.1). Lokal ist der Spielraum der häufigen Aktionen zwanzigmal so groß (7.3).
-- Keycloak zeigt nach außen nur noch den Realm der Anwendung; `master` und andere Realms nur mit der Admin-Konsole. Am Token-Endpunkt meldet sich niemand mehr mit Passwort an, auch nicht über `admin-cli` (5.3, 7.1).
-- NetworkPolicies für jeden Baustein, ausgehend beschränkt nur für `clamd`, geprüft mit `task test:network`; Pod Security „restricted“ am Namespace, auch für NATS, das dazu Ressourcen und eine Verteilung über die Knoten bekommt (7.1).
-- Sicherung im Einzelnen: ein eigener Objektspeicher im Chart auf anderen Knoten als Datenbank und Dateien; PostgreSQL über das Plugin Barman Cloud von CloudNativePG, die Dateien täglich mit rclone, was verschwindet, 30 Tage aufbewahrt; stündlich verschlüsselt nach außerhalb, sobald ein Ziel eingetragen ist; wöchentlich eine geprüfte Wiederherstellung in eine Wegwerf-Kopie. `task test:restore` probt alles lokal und in der CI. Der Cluster braucht dafür cert-manager und das Plugin (6, 7.1, 7.4).
-- Account löschen im Einzelnen: Die Person bestätigt mit ihrer E-Mail-Adresse; ist sie irgendwo einziger aktiver Owner, nennt der Dialog diese Spaces, und das Löschen bleibt gesperrt. `api` markiert den Account, beendet alle seine Sessions und trägt `account_delete` ein; ab da meldet er sich nicht mehr an und zählt nirgends mehr als Owner. Der Job löscht die Person bei Keycloak, nimmt sie aus jedem Space und löscht zuletzt die Zeile des Accounts (3.1, 5.3, 5.6, 5.9).
-- Die Admin-API von Keycloak spricht nur `worker` an, mit einem eigenen Client (`keycloak.adminClientId`, Client Credentials), der Nutzer sehen und verwalten darf und sonst nichts, im Cluster über den Service von Keycloak. Seit Keycloak 26.8.2 braucht sein Token die Scope `kc-admin-api` (5.3, 7.1).
-- Wer einen Space verlässt oder entfernt wird, verliert dort seine Thread-Abos und Benachrichtigungen; bisher blieben sie, bis die Konversation gelöscht war (3.8, 3.14).
-- E-Mails an Accounts gehen an die Adresse, die Keycloak gerade für die Person hält, gefragt über die Admin-API; ohne bekannte, bestätigte Adresse geht keine hinaus (5.3).
-- Auskunft und Export: Im Profil lädt die Person eine JSON-Datei mit allem, was Nacho zu ihr hält; Owner laden in den Einstellungen eine mit allem im Space, was sie lesen können, auch aus einem gelöschten Space, solange er sich wiederherstellen lässt. Die Datei kommt nach und nach, Seite für Seite in kurzen Transaktionen; Dateien stehen darin als Verweis. Jeder Export eines Space steht im Audit-Protokoll (3.1, 3.3, 3.15, 4.3, 5.7).
-- Das Audit-Protokoll bleibt beim Space und geht mit ihm; wer es länger braucht, exportiert den Space vorher (5.6).
-- Alarme und Dashboard im Chart (`observability`, alles einzeln abschaltbar): PodMonitor auch für Keycloak und PostgreSQL, Alarmregeln als PrometheusRule mit Fällen, die `promtool` durchspielt (`task chart:rules`, Teil von `task check`), ein Dashboard für Grafana. `worker` meldet dafür auch die aufgegebenen Jobs als `nacho_jobs_discarded` (4.4, 5.9).
-- Keycloak schreibt seine Ereignisse nicht mehr ins Log seiner Pods, wo gescheiterte Anmeldungen mit E-Mail- und IP-Adresse standen; es speichert sie weiter 30 Tage und zählt sie als Metrik ohne Person (4.3, 5.3).
-- Secrets über External Secrets (`externalSecrets`): je Secret ein ExternalSecret, das alle Felder des Eintrags `<prefix>/<Name des Secrets>` aus OpenBao übernimmt, nur für die Secrets, die die übrigen Schalter brauchen (7.1).
-- Der Cluster der Datenbank lässt sich aus der Sicherung neu aufbauen, auf einen Zeitpunkt (`postgres.recovery`); er schreibt danach in einen neuen Ordner der Sicherung (`backup.serverName`). Einmal lokal als Kopie geprobt (7.4).
-- Eine Anleitung für den Betrieb (`docs/operations.md`) mit dem Beispiel der Values einer Produktionsumgebung (`docs/values.production.yaml`), das `task chart:check` mitprüft (7.1, 8).
-- Lasttests mit `task test:load` und einem eigenen Programm, ohne neue Abhängigkeit; Vorgehen und Ergebnisse in 4.1. Offene Punkte, die auf die Lasttests warteten, nennen, was gemessen ist; was sie nicht messen, wartet auf die erste Umgebung oder auf Bedarf (6, 9).
-- Die Auswahl von Personen für eine Direktnachricht und „Hinzufügen“ im Channel suchen auf dem Server und blättern auf Wunsch; der Filter „Geschrieben von“ bekommt ein Suchfeld. `listMembers` filtert dafür nach `status` und `outside`, und die Mitglieder eines Channels tragen ihre Rolle im Space. Kein Teil des Clients liest die Mitgliederliste mehr bis zum Ende (3.12, 3.15, 5.7).
-- Der Objektspeicher der Dateien läuft auf Wunsch als Verbund aus vier bis 16 Pods auf verschiedenen Knoten (`objectStore.replicas`), der den Ausfall eines Pods ohne Unterbrechung übersteht. Ein Ausfalltest (`task test:object-store-failover`) beantwortet damit Frage 2 aus 10. Zwei Alarme melden, wenn einem Objektspeicher des Charts Pods fehlen (4.4, 7.1, 10).
-- Gelöschte Accounts bleiben nach einem Neuaufbau der Datenbank gelöscht: `account_delete` markiert jede Löschung im Objektspeicher, und `account_deletions_redo` beginnt die neu, die die Datenbank vergessen hat. `backup.retentionDays` ist dafür auf 85 Tage begrenzt (5.3, 5.9, 7.4).
-- Lange Texte (über 1000 Zeichen) liest ein Web Worker mit einer Zeitgrenze von 50 ms; was länger braucht, steht als Text da. Skripte unter `assets/` bekommen dafür die CSP `default-src 'none'` (3.7, 5.12).
-- Verschwindet die Zeile oder Fehleransicht mit dem Fokus (Zurückziehen, Entfernen, „Erneut versuchen“), geht er an dieselbe Stelle der nächsten Zeile oder an das, was nach dem Laden dasteht, statt an den Anfang des Dokuments (5.12).
-- Eine Leiste über dem Inhalt lädt zum Erlauben der Benachrichtigungen ein, solange der Browser nicht gefragt wurde und die Person sie im Profil will; ausblenden lässt sie sich je Browser (3.14). Bisher ging das nur im Profil.
-- Listen nach Namen ordnet der Server mit einer eigenen Sortierfolge aus ICU (`name_order`), wie der Web-Client: Umlaute bei ihrem Grundbuchstaben, Ziffern als Zahl. E-Mail-Adressen vergleicht er ohne Rücksicht auf Groß- und Kleinschreibung auch außerhalb von ASCII (5.6).
-- Ein `realtime`-Pod hält höchstens `realtime.maxConnections` Verbindungen (5000) und weist den Handshake darüber mit `503` ab; `nacho_realtime_refused_total`, Alarm und Dashboard zeigen es. Das Ziel der Autoskalierung muss darunter liegen. Jede Rolle setzt der Laufzeit von Go eine Speichergrenze aus der ihres Containers (4.4, 5.8, 7.1).
-- Traces per OTLP über HTTP (`observability.traces`): eine Spur je Anfrage und je Job, darunter ein Span je Abfrage der Datenbank. Ein Job setzt die Spur der Anfrage fort, die ihn eingetragen hat; was Browser oder Ingress mitschicken, zählt nicht. Spans tragen Route, Status, Name der Abfrage, Art des Jobs und `requestId`, nie Pfade, Parameter, Fehlertexte oder Inhalte; Logs nennen die `traceId` (4.3, 4.4).
+- Virus scan with ClamAV: `worker` passes every file on to `clamd` as a stream, without a library. Whatever nobody can scan is cleared as "not scanned" and gets no thumbnail; without a scanner this applies to every file (3.11, 5.10).
+- On a detection, the object stays in place, unreachable, until the file is deleted, and goes like any other 30 days after that; previously this said that it is deleted immediately. The blocked file therefore still counts toward the quota (3.11, 5.10).
+- The uploading person learns of a detection through the event `file.blocked`; at the composer, a blocked file is no longer sent along (3.11, 5.8).
+- `file_scan` runs in a queue of its own (`scans`) with ten attempts over about four hours; `nacho_file_scans_total` counts the results (5.9). If the queue gives up on a scan, `file_cleanup` enqueues it again (migration `00011`); previously the file then stayed locked forever.
+- A scan applies only to the whole file, and blocked files can no longer be sent, not even from a tab that missed the event (5.10).
+- `clamd` in the chart: a Deployment of its own with `freshclam` in the pod, ready only with signatures that are at most two days old; locally and in the tests only with the signature of the EICAR test file. A scanner outside the chart works as well (7.1, 7.2).
+- Rate limits in detail: nine classes of frequent actions with burst and refill per account, one of them for the pages of the member list after the first, one for the exports, the response `429 rate_limited` with `Retry-After` and the metric `nacho_rate_limited_total` (5.7). Counted exactly in addition: at most 200 announced files per member and hour, beyond that `rate_limited` with the wait time (3.11), and at most 1000 channels per Space (3.5); the client names both limits. Before sign-in, Traefik throttles per IP address, except for what `api` and `worker` themselves fetch from Keycloak (5.7, 7.1). Locally, the headroom for frequent actions is twenty times as large (7.3).
+- Keycloak now exposes only the application's realm to the outside; `master` and other realms only with the admin console. At the token endpoint, nobody signs in with a password anymore, not even through `admin-cli` (5.3, 7.1).
+- NetworkPolicies for every component, egress restricted only for `clamd`, checked with `task test:network`; Pod Security "restricted" on the namespace, also for NATS, which additionally gets resources and spreading across the nodes (7.1).
+- Backup in detail: an object storage of its own in the chart, on other nodes than the database and the files; PostgreSQL through the Barman Cloud plugin of CloudNativePG, the files daily with rclone, keeping whatever disappears for 30 days; hourly and encrypted to outside the cluster as soon as a target is configured; weekly a checked restore into a throwaway copy. `task test:restore` rehearses everything locally and in CI. For this, the cluster needs cert-manager and the plugin (6, 7.1, 7.4).
+- Deleting an account in detail: the person confirms with their email address; if they are the only active owner anywhere, the dialog names these Spaces and deletion stays blocked. `api` marks the account, ends all its sessions and enqueues `account_delete`; from then on it no longer signs in and no longer counts as an owner anywhere. The job deletes the person at Keycloak, removes them from every Space and finally deletes the account's row (3.1, 5.3, 5.6, 5.9).
+- Only `worker` talks to Keycloak's admin API, with a client of its own (`keycloak.adminClientId`, client credentials) that may view and manage users and nothing else, inside the cluster through Keycloak's service. Since Keycloak 26.8.2, its token needs the scope `kc-admin-api` (5.3, 7.1).
+- Whoever leaves a Space or is removed from it loses their thread subscriptions and notifications there; previously they remained until the conversation was deleted (3.8, 3.14).
+- Emails to accounts go to the address that Keycloak currently holds for the person, queried through the admin API; without a known, confirmed address, none goes out (5.3).
+- Access requests and export: in the profile, the person downloads a JSON file with everything Nacho holds about them; owners download one in the settings with everything in the Space that they can read, also from a deleted Space as long as it can still be restored. The file arrives bit by bit, page by page in short transactions; files appear in it as references. Every export of a Space is recorded in the audit log (3.1, 3.3, 3.15, 4.3, 5.7).
+- The audit log stays with the Space and goes with it; whoever needs it for longer exports the Space beforehand (5.6).
+- Alerts and dashboard in the chart (`observability`, each part can be switched off individually): PodMonitor for Keycloak and PostgreSQL as well, alert rules as a PrometheusRule with cases that `promtool` runs through (`task chart:rules`, part of `task check`), a dashboard for Grafana. For this, `worker` also reports the abandoned jobs as `nacho_jobs_discarded` (4.4, 5.9).
+- Keycloak no longer writes its events to the log of its pods, where failed sign-ins appeared with email and IP address; it still stores them for 30 days and counts them as a metric that names no person (4.3, 5.3).
+- Secrets through External Secrets (`externalSecrets`): one ExternalSecret per secret that takes over all fields of the entry `<prefix>/<secret name>` from OpenBao, only for the secrets that the other switches need (7.1).
+- The database cluster can be rebuilt from the backup, to a point in time (`postgres.recovery`); afterwards it writes to a new folder of the backup (`backup.serverName`). Rehearsed once locally as a copy (7.4).
+- An operations guide (`docs/operations.md`) with the example values of a production environment (`docs/values.production.yaml`), which `task chart:check` checks as well (7.1, 8).
+- Load tests with `task test:load` and a program of their own, without a new dependency; method and results in 4.1. Open points that were waiting for the load tests state what has been measured; what the tests do not measure waits for the first environment or for a need (6, 9).
+- The selection of people for a direct message and "Add" in the channel search on the server and load more pages on request; the filter "Written by" gets a search field. For this, `listMembers` filters by `status` and `outside`, and the members of a channel carry their role in the Space. No part of the client reads the member list to the end anymore (3.12, 3.15, 5.7).
+- The object storage for files optionally runs as a distributed setup of four to 16 pods on different nodes (`objectStore.replicas`) that survives the failure of a pod without interruption. A failure test (`task test:object-store-failover`) thereby answers question 2 in 10. Two alerts report when an object storage of the chart is missing pods (4.4, 7.1, 10).
+- Deleted accounts stay deleted after the database is rebuilt: `account_delete` marks every deletion in object storage, and `account_deletions_redo` restarts those the database has forgotten. For this, `backup.retentionDays` is limited to 85 days (5.3, 5.9, 7.4).
+- Long texts (over 1000 characters) are parsed by a web worker with a time limit of 50 ms; whatever takes longer is shown as plain text. For this, scripts under `assets/` get the CSP `default-src 'none'` (3.7, 5.12).
+- If the row or error view that has the focus disappears (withdrawing, removing, "Try again"), the focus moves to the same place in the next row or to whatever is shown after loading, instead of to the start of the document (5.12).
+- A bar above the content invites the person to allow notifications as long as the browser has not been asked and the person wants them in the profile; it can be dismissed per browser (3.14). Previously this was possible only in the profile.
+- The server orders lists by name with a collation of its own from ICU (`name_order`), like the web client: umlauts with their base letter, digits as numbers. It compares email addresses case-insensitively, also outside ASCII (5.6).
+- A `realtime` pod holds at most `realtime.maxConnections` connections (5000) and rejects any handshake beyond that with `503`; `nacho_realtime_refused_total`, an alert and the dashboard show it. The autoscaling target must be below that. Every role sets a memory limit for the Go runtime derived from that of its container (4.4, 5.8, 7.1).
+- Traces via OTLP over HTTP (`observability.traces`): one trace per request and per job, beneath it one span per database query. A job continues the trace of the request that enqueued it; whatever the browser or the Ingress sends along does not count. Spans carry route, status, query name, job kind and `requestId`, never paths, parameters, error texts or content; logs name the `traceId` (4.3, 4.4).
 
-**v0.10** (Umsetzung von M4). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+**v0.10** (implementation of M4). Everything here is proposed: decided during implementation, without checking back.
 
-- Dateien im Einzelnen: Höchstzahl je Nachricht, Nachrichten ohne Text, wem eine Datei vor dem Senden gehört, was mit ihr beim Löschen geschieht, welche Bilder ein Vorschaubild bekommen (3.11).
-- Upload und Download mit Routen, signierten Adressen, Kontingent, Vorschaubildern und Aufräumen. Die Signatur der Adressen rechnet der Server selbst, ohne SDK (5.10, 6).
-- `files` trägt die Zuordnung zur Nachricht selbst; eine Tabelle `message_attachments` gibt es nicht (5.6).
-- Der Stand einer Datei geht als `message.updated` an die Konversation; `worker` meldet dafür über NATS (5.8, 5.9). Neue Jobs für Prüfung, Vorschaubild und Aufräumen (5.9).
-- Bucket, Hostname `files.` und was ein fremder S3-Dienst mitbringen muss (7.1).
-- Suche im Einzelnen: was sie findet, wie eine Anfrage gelesen wird, Reihenfolge, Filter, Hervorhebung, Suchsprache je Space und die Ansicht dazu (3.12). `/search` öffnet sie (3.10), ein Tastenkürzel auch (3.16).
-- Der Suchindex steht in einer eigenen Tabelle `message_search` neben den Nachrichten; `spaces` trägt die Suchsprache (5.6, 5.11). Zwei Jobs schreiben ihn nach: nach einem Wechsel der Suchsprache und für Nachrichten, die noch nicht darin stehen (5.9).
-- Benachrichtigungen im Einzelnen: die Stufe je Konversation und ihre Voreinstellung, wen eine Nachricht etwas angeht, die drei Wege mit ihren Schaltern, was eine Benachrichtigung zeigt und was der Browser damit tut (3.14). `@here` meint, wer verbunden ist (3.9); `/mute` und `/unmute` (3.10); eine stumme Konversation zählt nicht zum Ungelesenen des Space (3.13).
-- Web Push trägt keine Nutzlast und kommt ohne Bibliothek aus; die Adresse eines Browsers gehört zu seiner Session, und der Server ruft nur Push-Dienste, die er kennt (5.9, 6, 7.1). Der Web-Client hat dafür einen Service Worker (5.12).
-- Tabellen `notifications` und `push_subscriptions`, die Stufe an der Mitgliedschaft in der Konversation, die Schalter am Account (5.6); die Routen dazu (5.7); das Event `notification.created` (5.8); vier Jobs, und `worker` liest die Presence (5.9).
-- E-Mails der Anwendung haben neben dem Text eine gestaltete Fassung (5.9).
-- `worker` skaliert im Chart nach CPU und, wo der Cluster die Metrik anbietet, nach dem Rückstand der Jobs; `worker` meldet ihn als `nacho_jobs_waiting` (5.9, 7.1).
-- Der Abgleich der E-Mail-Adresse ohne Zutun der Person kommt mit M5 statt mit M4 (5.3).
-- Avatar und Icon eines Space als Bild: quadratisch, höchstens 256 Pixel, gespeichert in PostgreSQL statt im Objektspeicher, umgerechnet von `api` und ausgeliefert vom Hostnamen der Anwendung (3.1, 3.2, 4.2, 5.6, 5.7, 5.10). Den Avatar je Space zu überschreiben, kommt erst bei Bedarf (3.1).
-- Ein Vorschaubild bekommt nur, wessen Kopf begrenzt, was das Entpacken braucht; WebP deshalb nur verlustbehaftet und ohne komprimierten Alphakanal, kein animiertes (3.11).
-- Die Jobs des Suchindex sperren Nachrichten ohne ihre Konversation, als Ausnahme in der Reihenfolge der Sperren (5.5).
-- Der Client lädt die Zähler neu, sobald in einer Liste eine Konversation stumm oder wieder laut wird, gleich auf welchem Weg der neue Stand kommt (5.12).
-- Stand M4 mit dem, was bewusst fehlt (9).
+- Files in detail: maximum number per message, messages without text, who owns a file before it is sent, what happens to it on deletion, which images get a thumbnail (3.11).
+- Upload and download with routes, signed URLs, quota, thumbnails and cleanup. The server computes the URL signature itself, without an SDK (5.10, 6).
+- `files` itself carries the link to the message; there is no table `message_attachments` (5.6).
+- The state of a file goes to the conversation as `message.updated`; for this, `worker` reports through NATS (5.8, 5.9). New jobs for scanning, thumbnails and cleanup (5.9).
+- Bucket, hostname `files.` and what a third-party S3 service must provide (7.1).
+- Search in detail: what it finds, how a query is read, order, filters, highlighting, search language per Space and the view for it (3.12). `/search` opens it (3.10), and so does a keyboard shortcut (3.16).
+- The search index is in a table of its own, `message_search`, next to the messages; `spaces` carries the search language (5.6, 5.11). Two jobs backfill it: after a change of the search language and for messages that are not yet in it (5.9).
+- Notifications in detail: the level per conversation and its default, whom a message concerns, the three ways with their switches, what a notification shows and what the browser does with it (3.14). `@here` means whoever is connected (3.9); `/mute` and `/unmute` (3.10); a muted conversation does not count toward what is unread in the Space (3.13).
+- Web Push carries no payload and works without a library; a browser's address belongs to its session, and the server calls only push services it knows (5.9, 6, 7.1). The web client has a service worker for this (5.12).
+- Tables `notifications` and `push_subscriptions`, the level on the membership in the conversation, the switches on the account (5.6); the routes for them (5.7); the event `notification.created` (5.8); four jobs, and `worker` reads the presence (5.9).
+- The application's emails have a styled version besides the plain text (5.9).
+- In the chart, `worker` scales by CPU and, where the cluster offers the metric, by the job backlog; `worker` reports it as `nacho_jobs_waiting` (5.9, 7.1).
+- Syncing the email address without the person's involvement comes with M5 instead of M4 (5.3).
+- Avatar and Space icon as an image: square, at most 256 pixels, stored in PostgreSQL instead of object storage, converted by `api` and served from the application's hostname (3.1, 3.2, 4.2, 5.6, 5.7, 5.10). Overriding the avatar per Space comes only when needed (3.1).
+- Only an image whose header bounds what decoding needs gets a thumbnail; WebP therefore only lossy and without a compressed alpha channel, no animated WebP (3.11).
+- The search index jobs lock messages without their conversation, as an exception to the lock order (5.5).
+- The client reloads the counters as soon as a conversation in a list is muted or unmuted, no matter which way the new state arrives (5.12).
+- State of M4 with what is deliberately missing (9).
 
-**v0.9** (Umsetzung von M3). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+**v0.9** (implementation of M3). Everything here is proposed: decided during implementation, without checking back.
 
-- Threads im Einzelnen: Antworten zählen in einer eigenen Folge je Thread, wer wann folgt, der Lesestand je Thread und die Ansicht der gefolgten Threads (3.8).
-- Reactions und Mentions im Einzelnen: Höchstzahlen, Reihenfolge, die Schreibweise der Kennungen im Text, wer `@channel` verwenden darf, was als Mention zählt (3.9, 3.13).
-- Jede Nachricht trägt eine Fassung, die mit jeder Änderung steigt; die Tabellen für Threads, Reactions und Mentions (5.6).
-- Mitglieder lassen sich über einen Teil ihres Namens suchen (3.15).
-- Slash-Commands im Einzelnen: Route, Argumente, Antworten in der Sprache des Accounts; `/mute`, `/unmute` und `/search` folgen mit M4 (3.10). Von Hand abwesend gehört zur Mitgliedschaft (3.13).
-- Echtzeit: `message.updated` auch für Reactions und neue Antworten, das Event `threads.changed` (5.8).
-- Tipp-Anzeige und Presence im Einzelnen: was der Client über die Verbindung meldet und wie viel davon, wer welches Tipp-Signal hört, wie mehrere Pods den Status eines Mitglieds gemeinsam führen, was beim Ausfall eines Pods oder von NATS geschieht (3.13, 5.8). NATS läuft dafür mit JetStream, nur im Arbeitsspeicher (6, 7.1).
-- Web-Client: Spaltenbreiten, der Thread in der Adresse, die Tastenkürzel der Vorgabe und wo eigene liegen, der Schnellwechsler (3.16); wie Namen im Eingabefeld zu Kennungen werden, Auswahllisten, Syntaxhervorhebung und die Emoji-Daten als neue Abhängigkeit (5.12).
-- Von Hand abwesend stellt man an der Statusanzeige im Kopf der Seitenleiste ein, nicht in einem Menü am eigenen Namen (3.13).
-- Stand M3 mit dem, was bewusst fehlt (9).
+- Threads in detail: replies count in a sequence of their own per thread, who follows when, the read state per thread and the view of followed threads (3.8).
+- Reactions and mentions in detail: maximum numbers, order, how identifiers are written in the text, who may use `@channel`, what counts as a mention (3.9, 3.13).
+- Every message carries a version that increases with every change; the tables for threads, reactions and mentions (5.6).
+- Members can be searched by part of their name (3.15).
+- Slash commands in detail: route, arguments, responses in the account's language; `/mute`, `/unmute` and `/search` follow with M4 (3.10). Away set manually belongs to the membership (3.13).
+- Real time: `message.updated` also for reactions and new replies, the event `threads.changed` (5.8).
+- Typing indicator and presence in detail: what the client reports over the connection and how much of it, who hears which typing signal, how several pods jointly keep a member's status, what happens when a pod or NATS fails (3.13, 5.8). For this, NATS runs with JetStream, in memory only (6, 7.1).
+- Web client: column widths, the thread in the URL, the default keyboard shortcuts and where custom ones are kept, the quick switcher (3.16); how names in the composer become identifiers, pickers, syntax highlighting and the emoji data as a new dependency (5.12).
+- Away is set manually at the status indicator in the sidebar header, not in a menu on one's own name (3.13).
+- State of M3 with what is deliberately missing (9).
 
-**v0.8** (Umsetzung von M2). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+**v0.8** (implementation of M2). Everything here is proposed: decided during implementation, without checking back.
 
-- Channels im Einzelnen: Namen, Sichtbarkeit, wer was darf, was Archivieren und Löschen bedeuten, der Haupt-Channel und sein Name, leere private Channels (3.3, 3.5).
-- Direktnachrichten haben einen festen Kreis von Teilnehmern und überdauern den Austritt eines von ihnen (3.6).
-- Nachrichten: was gespeichert wird, Bearbeiten und Löschen, wiederholtes Senden, Seiten des Verlaufs, Permalink (3.7).
-- Lesestand als Sequenznummer; gelöschte Nachrichten zählen weiter mit (3.13).
-- Sperren und Sicht über Spaces hinweg für Konversationen (5.5), Tabellen (5.6), neue Fehlercodes und der Aufruf zum Start (5.7), der Job `conversation_purge` (5.9).
-- Echtzeit: die Events von M2 und wer sie hört, das Subject `acct.<account>`, Reihenfolge, Verlust und `resync`, Clients im Rückstand, gestaffeltes Trennen (5.8).
-- Privat macht einen Channel nur, wer ihm angehört; was daraus folgt, dass auch Owner private Channels nicht sehen, steht als offene Entscheidung in 10 (3.3, 3.5).
-- Wer in einem Channel kommt und geht, erfahren nur dessen Mitglieder; Events, die viele Verbindungen zugleich die Datenbank fragen lassen, verteilt `realtime` über Sekunden; die Anbindung an NATS hat Zeitgrenzen und einen begrenzten Puffer (5.8).
-- Autoskalierung für `api` und `realtime` im Chart, abschaltbar; `worker` folgt mit M4 (7.1).
-- Web-Client: was beim Öffnen einer Konversation zu sehen ist, wann etwas als gelesen gilt, Hilfe beim Tippen von Channel-Namen (3.5, 3.13), der Start in einem Aufruf und das Nachladen nach dem ersten Event (5.12).
-- Stand und Aufgeschobenes von M2 (9).
+- Channels in detail: names, visibility, who may do what, what archiving and deleting mean, the main channel and its name, empty private channels (3.3, 3.5).
+- Direct messages have a fixed set of participants and outlast one of them leaving (3.6).
+- Messages: what is stored, editing and deleting, repeated sending, pages of the history, permalink (3.7).
+- Read state as a sequence number; deleted messages still count (3.13).
+- Locks and a cross-Space view for conversations (5.5), tables (5.6), new error codes and the startup call (5.7), the job `conversation_purge` (5.9).
+- Real time: the events of M2 and who hears them, the subject `acct.<account>`, order, loss and `resync`, clients falling behind, staggered disconnecting (5.8).
+- Only someone who belongs to a channel can make it private; what follows from the fact that owners do not see private channels either is an open decision in 10 (3.3, 3.5).
+- Only a channel's members learn who joins and leaves it; events that make many connections query the database at once are spread over seconds by `realtime`; the connection to NATS has timeouts and a bounded buffer (5.8).
+- Autoscaling for `api` and `realtime` in the chart, can be switched off; `worker` follows with M4 (7.1).
+- Web client: what is visible when a conversation is opened, when something counts as read, help when typing channel names (3.5, 3.13), startup in one call and reloading after the first event (5.12).
+- State of M2 and what was postponed (9).
 
-**v0.7** (Umsetzung von M1). Alles hier ist Vorschlag: entschieden während der Umsetzung, ohne Rückfrage.
+**v0.7** (implementation of M1). Everything here is proposed: decided during implementation, without checking back.
 
-- Captcha: ALTCHA, selbst gehostet, als Erweiterung im Keycloak-Image; mit Prüfsummen, Prüfung und bekannten Schwächen (5.3, 6).
-- Google und Microsoft sind im Chart vorbereitet und abgeschaltet, bis Zugangsdaten eingetragen sind. Der Weg durch Keycloak ist lokal mit einem Stellvertreter-Anbieter geprüft, die Anmeldung mit echten Zugangsdaten noch nicht (5.3, 10).
-- Keycloak meldet beendete Sitzungen über den Rückkanal an einen internen Port von `api`; die Session merkt sich den Identity Provider aus dem Claim `idp` (5.3).
-- Row-Level Security ist umgesetzt; wie die Datenbank Space, Account und Einladung einer Transaktion kennt, steht in 5.5.
-- Wer kein Mitglied ist, bekommt für alles in einem Space dieselbe Antwort wie für einen Space, den es nicht gibt (5.4).
-- Regeln der API: Versionen mit `ETag` und `If-Match`, Reihenfolge der Prüfungen, Grenzen als `x-limits` (5.7).
-- Spaces, Rollen und Einladungen präzisiert: Grenzen, unveränderlicher Slug, Löschfrist, Verhalten beim Deaktivieren, Entfernen und Wiederkommen (3.2 bis 3.4).
-- E-Mails der Anwendung sind reiner Text in der Sprache des Empfängers; Keycloak und `worker` teilen sich eine SMTP-Konfiguration (5.9, 7.1).
-- Texte der Keycloak-Seiten und -E-Mails in Deutsch und Englisch; eine Vorlage des Themes ist überschrieben (5.3).
-- Was M1 enthält und was bewusst später kommt, steht in 9.
-- Aus dem Review von M1: Ohne Namen im Profil legt niemand einen Space an und tritt keinem bei (3.1); die Grenze von 50 Spaces gilt nur für eigenes Anlegen, Beitreten und Wiederherstellen (3.2); Deaktivieren und Reaktivieren eines Owners gehen an alle Owner (3.3); alte Einladungen werden nach 30 Tagen entfernt (3.4); alles, was Mitglieder, Rollen und Einladungen eines Space ändert, läuft hintereinander und prüft Rechte erst danach (5.5); Größe eines Request-Körpers begrenzt (5.7); die Bausteine des Captchas liegen im Repository (5.3); die Liste der eigenen Spaces blättert über einen Cursor (3.2); das Icon eines Space ist genau ein Emoji, Namen zählen in Zeichen, und ein zu langer Name eines Anbieters wird nicht gekürzt, sondern erfragt (5.7); der Stellvertreter-Anbieter ist ein Browser-Test (5.3).
+- Captcha: ALTCHA, self-hosted, as an extension in the Keycloak image; with checksums, verification and known weaknesses (5.3, 6).
+- Google and Microsoft are prepared in the chart and switched off until credentials are configured. The path through Keycloak is tested locally with a stand-in provider, sign-in with real credentials not yet (5.3, 10).
+- Keycloak reports ended sessions through the back channel to an internal port of `api`; the session remembers the identity provider from the claim `idp` (5.3).
+- Row-level security is implemented; how the database knows the Space, account and invitation of a transaction is in 5.5.
+- Anyone who is not a member gets the same response for everything in a Space as for a Space that does not exist (5.4).
+- API rules: versions with `ETag` and `If-Match`, order of checks, limits as `x-limits` (5.7).
+- Spaces, roles and invitations made more precise: limits, immutable slug, deletion grace period, behavior on deactivating, removing and returning (3.2 to 3.4).
+- The application's emails are plain text in the recipient's language; Keycloak and `worker` share one SMTP configuration (5.9, 7.1).
+- Texts of the Keycloak pages and emails in German and English; one template of the theme is overridden (5.3).
+- What M1 contains and what deliberately comes later is in 9.
+- From the review of M1: without a name in the profile, nobody creates a Space or joins one (3.1); the limit of 50 Spaces applies only to one's own creating, joining and restoring (3.2); deactivating and reactivating an owner go to all owners (3.3); old invitations are removed after 30 days (3.4); everything that changes the members, roles and invitations of a Space runs one at a time and checks permissions only after that (5.5); size of a request body limited (5.7); the building blocks of the captcha are in the repository (5.3); the list of one's own Spaces is paged by a cursor (3.2); a Space's icon is exactly one emoji, names count in characters, and a provider's name that is too long is not truncated but asked for (5.7); the stand-in provider is a browser test (5.3).
 
-**v0.6** (Umsetzung von M0)
+**v0.6** (implementation of M0)
 
-- Registrierung: Keycloak fragt nur die E-Mail-Adresse ab; das Passwort wird nach der Bestätigung gesetzt (5.3).
-- Einstellungen des Realms festgelegt: Passwortlänge, Sitzungsdauer, Gültigkeit der Links, Aufbewahrung der Ereignisse (5.3). Vorschlag.
-- Abmelden: Die Abmeldung bei Keycloak ist ein Job in der Transaktion, die die Session löscht (5.3).
-- Der Login der Anwendung in PostgreSQL heißt immer `nacho_app` (7.4).
-- Migrationen sind kurz; lange Umbauten laufen als Job (6).
-- Neues Subject `sess.<session>.ended` (5.8).
-- Versionen und die Werkzeuge, die bei der Umsetzung dazukamen, stehen in 6.
-- Lokal: Hostnamen unter `nacho.localhost` auf Port 8443; `task deploy` statt Tilt (7.2).
-- Abschnitt 8 nennt die Ablageorte, wie sie umgesetzt sind.
-- Was M0 enthält und was bewusst später kommt, steht in 9.
+- Registration: Keycloak asks only for the email address; the password is set after confirmation (5.3).
+- Realm settings defined: password length, session duration, link validity, event retention (5.3). Proposed.
+- Signing out: the sign-out at Keycloak is a job in the transaction that deletes the session (5.3).
+- The application's login in PostgreSQL is always named `nacho_app` (7.4).
+- Migrations are short; long-running changes run as a job (6).
+- New subject `sess.<session>.ended` (5.8).
+- Versions and the tools added during implementation are in 6.
+- Local: hostnames under `nacho.localhost` on port 8443; `task deploy` instead of Tilt (7.2).
+- Section 8 lists the locations as implemented.
+- What M0 contains and what deliberately comes later is in 9.
 
 **v0.5**
 
-- Bestätigt: Go, Vite statt Next.js, Login über das Go-Backend, Virenscan in M5, keine eigene Registry, Captcha aus der EU als fremde Keycloak-Erweiterung.
-- Offen bleibt nur, was in Abschnitt 10 steht.
+- Confirmed: Go, Vite instead of Next.js, sign-in through the Go backend, virus scan in M5, no registry of its own, captcha from the EU as a third-party Keycloak extension.
+- Only what is in section 10 remains open.
 
 **v0.4**
 
-- NATS statt Valkey für die Verteilung von Events und für Presence (5.8); Rate Limits ohne eigenen Speicher (5.7).
-- Review-Skill `nacho-review`, übertragen aus `sl-review` von Storelogix (8).
+- NATS instead of Valkey for distributing events and for presence (5.8); rate limits without a separate store (5.7).
+- Review skill `nacho-review` added (8).
 
 **v0.3**
 
-- Keycloak hält die Nutzer selbst; das SPI auf die Anwendungsdatenbank entfällt (5.3).
-- Alles läuft im Cluster, auch PostgreSQL und Objektspeicher; Sicherung und Wiederherstellung beschrieben (7.4).
-- Der Observability-Stack ist vorhanden und nicht Teil des Projekts (4.4).
-- URLs bleiben pfadbasiert, Subdomains und eigene Domains sind vorbereitet (5.13).
-- Virenscan technisch beschrieben (5.10).
-- Eigenes Design-System statt `@storelogix-v2` (5.12).
-- Bestätigt: Markdown-Eingabefeld, eingebaute Slash-Commands, Spaces für jeden, Google und Microsoft als Login, Verbleib von Nachrichten gelöschter Accounts, Zielwerte.
-- Produktname Nacho.
+- Keycloak holds the users itself; the SPI to the application database is dropped (5.3).
+- Everything runs in the cluster, including PostgreSQL and object storage; backup and restore described (7.4).
+- The observability stack exists and is not part of the project (4.4).
+- URLs stay path-based; subdomains and custom domains are prepared (5.13).
+- Virus scan described technically (5.10).
+- Own design system (5.12).
+- Confirmed: Markdown composer, built-in slash commands, Spaces for everyone, Google and Microsoft for sign-in, what happens to messages of deleted accounts, targets.
+- Product name Nacho.
 
 **v0.2**
 
-- Slash-Commands, mehrere Owner, mehrere Standard-Channels, Tipp-Anzeige.
-- Web-Client und Infrastruktur am Referenzprojekt `storelogix-v2-poc` ausgerichtet.
+- Slash commands, multiple owners, multiple default channels, typing indicator.
+- Web client and infrastructure revised.
 
-## Entscheidungsstand
+## Decision status
 
-„Bestätigt“ heißt: von dir so vorgegeben oder ausgewählt. „Vorschlag“ heißt: meine Empfehlung, die du noch kippen kannst.
+"Confirmed" means: specified or chosen this way by the maintainer. "Proposed" means: a recommendation that can still be overturned.
 
-| # | Thema | Entscheidung | Status |
+| # | Topic | Decision | Status |
 |---|---|---|---|
-| 1 | Produktart | Kommerzielles SaaS für viele fremde Mandanten | bestätigt |
-| 2 | Clients | Zunächst nur Web | bestätigt |
-| 3 | Identity Provider | Keycloak mit eigenem Nutzerspeicher, ohne SPI | bestätigt |
-| 4 | Login-Modell | Ein Realm, ein Account je E-Mail-Adresse, ein Login für alle Spaces; E-Mail und Passwort, Google, Microsoft | bestätigt |
-| 5 | Mandanten-SSO | Nicht in v1, aber vorbereitet | bestätigt |
-| 6 | Umfang v1 | Kern plus Threads/Reactions/Mentions, Dateien, Suche, Presence/Benachrichtigungen, eingebaute Slash-Commands | bestätigt |
-| 7 | Spaces anlegen | Jeder Account mit bestätigter E-Mail-Adresse | bestätigt |
-| 8 | Gelöschte Accounts | Nachrichten bleiben im Space, Verfasser wird „Gelöschter Nutzer“ | bestätigt |
-| 9 | Zielwerte | Wie in 4.1 | bestätigt |
-| 10 | URL-Schema | Pfadbasiert; Subdomains und eigene Domains vorbereitet | bestätigt |
-| 11 | Betrieb | Kubernetes, lokal kind, dieselben Helm-Charts; alle Datenspeicher zunächst im Cluster | bestätigt |
-| 12 | Observability | Vorhandener Stack wird genutzt, nicht mitgebaut | bestätigt |
-| 13 | Design-System | Eigenes, nach der Mechanik von Storelogix; keine eigene Registry, solange es nur ein Frontend gibt | bestätigt |
-| 14 | Eingabefeld | Markdown-Textfeld | bestätigt |
-| 15 | Backend-Sprache | Go (Begründung in 6.1) | bestätigt |
-| 16 | Web-Client | React 19, TypeScript, Vite, TanStack Router/Query/Virtual/Hotkeys; kein Next.js (5.12) | bestätigt |
-| 17 | Datenhaltung | PostgreSQL, gemeinsames Schema, `space_id` plus Row-Level Security | Vorschlag; in M1 so umgesetzt (5.5) |
-| 18 | Echtzeit | WebSocket-Dienst, Fan-out über NATS | bestätigt |
-| 19 | Web-Anmeldung | Go-Backend führt den Login, Browser bekommt nur ein Session-Cookie | bestätigt |
-| 20 | Zuschnitt | Modularer Monolith mit drei getrennt skalierbaren Rollen | Vorschlag; in M0 so umgesetzt |
-| 21 | Virenscan | ClamAV, eingebaut in M5 vor dem ersten zahlenden Kunden (5.10) | bestätigt |
-| 22 | Captcha | Alternative aus der EU als fremde Erweiterung im Keycloak-Image | bestätigt |
-| 23 | Captcha-Produkt | ALTCHA, selbst gehostet, ohne Aufruf bei Dritten (5.3) | Vorschlag; in M1 so umgesetzt |
-| 24 | E-Mail-Angabe externer Anbieter | Google wird vertraut, Microsoft nicht (5.3) | Vorschlag; lokal mit einem Stellvertreter geprüft, mit echten Zugangsdaten nicht (5.3, 10) |
-| 25 | Grenzen je Account und Space | 50 Mitgliedschaften und 5 neue Spaces am Tag je Account, 200 Einladungen am Tag je Space (3.2, 3.4) | Vorschlag; in M1 so umgesetzt |
+| 1 | Product type | Commercial SaaS for many unrelated tenants | confirmed |
+| 2 | Clients | Web only at first | confirmed |
+| 3 | Identity provider | Keycloak with its own user store, without SPI | confirmed |
+| 4 | Sign-in model | One realm, one account per email address, one sign-in for all Spaces; email and password, Google, Microsoft | confirmed |
+| 5 | Tenant SSO | Not in v1, but prepared | confirmed |
+| 6 | Scope of v1 | Core plus threads/reactions/mentions, files, search, presence/notifications, built-in slash commands | confirmed |
+| 7 | Creating Spaces | Every account with a confirmed email address | confirmed |
+| 8 | Deleted accounts | Messages remain in the Space, the author becomes "Deleted user" | confirmed |
+| 9 | Targets | As in 4.1 | confirmed |
+| 10 | URL scheme | Path-based; subdomains and custom domains prepared | confirmed |
+| 11 | Operations | Kubernetes, kind locally, the same Helm charts; all data stores in the cluster at first | confirmed |
+| 12 | Observability | The existing stack is used, not built along | confirmed |
+| 13 | Design system | Own, built on roles and tokens with a check script; no registry of its own as long as there is only one frontend | confirmed |
+| 14 | Composer | Markdown text field | confirmed |
+| 15 | Backend language | Go (reasoning in 6.1) | confirmed |
+| 16 | Web client | React 19, TypeScript, Vite, TanStack Router/Query/Virtual/Hotkeys; no Next.js (5.12) | confirmed |
+| 17 | Data storage | PostgreSQL, shared schema, `space_id` plus row-level security | proposed; implemented this way in M1 (5.5) |
+| 18 | Real time | WebSocket service, fan-out through NATS | confirmed |
+| 19 | Web sign-in | The Go backend runs the sign-in, the browser gets only a session cookie | confirmed |
+| 20 | Structure | Modular monolith with three separately scalable roles | proposed; implemented this way in M0 |
+| 21 | Virus scan | ClamAV, added in M5 before the first paying customer (5.10) | confirmed |
+| 22 | Captcha | Alternative from the EU as a third-party extension in the Keycloak image | confirmed |
+| 23 | Captcha product | ALTCHA, self-hosted, without calls to third parties (5.3) | proposed; implemented this way in M1 |
+| 24 | Email address from external providers | Google is trusted, Microsoft is not (5.3) | proposed; tested locally with a stand-in, not with real credentials (5.3, 10) |
+| 25 | Limits per account and Space | 50 memberships and 5 new Spaces per day per account, 200 invitations per day per Space (3.2, 3.4) | proposed; implemented this way in M1 |
 
-## 1. Ziel und Abgrenzung
+## 1. Goal and scope
 
-Eine Team-Chat-Plattform nach dem Vorbild von Slack. Jeder Mandant bekommt einen eigenen Space mit eigenen Mitgliedern, Channels und Inhalten. Eine Person meldet sich einmal an und wechselt über einen Space-Switcher zwischen allen Spaces, in denen sie Mitglied ist.
+A team chat platform modeled on Slack. Every tenant gets its own Space with its own members, channels and content. A person signs in once and uses a Space switcher to move between all Spaces in which they are a member.
 
-### 1.1 In v1 enthalten
+### 1.1 Included in v1
 
-- Registrierung, Login, Account-Verwaltung
-- Spaces anlegen, Space-Switcher, Einladungen, Rollen
-- Öffentliche und private Channels, Direktnachrichten (1:1 und Gruppen)
-- Nachrichten in Echtzeit, Bearbeiten, Löschen
-- Threads, Reactions, Mentions
-- Slash-Commands (eingebaute)
-- Datei-Uploads mit Vorschaubildern
-- Volltextsuche
-- Presence, Tipp-Anzeige, Lesestand mit Ungelesen-Zählern
-- Benachrichtigungen im Browser, per Web Push und per E-Mail
+- Registration, sign-in, account management
+- Creating Spaces, Space switcher, invitations, roles
+- Public and private channels, direct messages (1:1 and groups)
+- Messages in real time, editing, deleting
+- Threads, reactions, mentions
+- Slash commands (built-in)
+- File uploads with thumbnails
+- Full-text search
+- Presence, typing indicator, read state with unread counters
+- Notifications in the browser, via Web Push and via email
 
-### 1.2 Nicht in v1
+### 1.2 Not in v1
 
-- Audio- und Video-Calls, Screensharing
-- Bots, Webhooks, öffentliche API, eigene Slash-Commands der Mandanten (Erweiterungspunkt in 3.10)
-- Geteilte Channels zwischen Spaces
-- Native Desktop- und Mobil-Clients (Web-Client und API werden so gebaut, dass sie später andocken können)
-- Mandanteneigener Identity Provider (vorbereitet, siehe 5.3)
-- Subdomain oder eigene Domain je Space (vorbereitet, siehe 5.13)
-- Abrechnung (Plan-Feld und Limits je Space werden vorbereitet)
-- Ende-zu-Ende-Verschlüsselung (steht im Konflikt mit serverseitiger Suche und Benachrichtigungen)
-- Gastzugänge, Link-Vorschauen, Custom Emoji, Nutzergruppen, geplante Nachrichten, angepinnte Nachrichten
+- Audio and video calls, screen sharing
+- Bots, webhooks, public API, custom slash commands of tenants (extension point in 3.10)
+- Shared channels between Spaces
+- Native desktop and mobile clients (the web client and API are built so that such clients can connect later)
+- Tenant-owned identity provider (prepared, see 5.3)
+- Subdomain or custom domain per Space (prepared, see 5.13)
+- Billing (plan field and limits per Space are prepared)
+- End-to-end encryption (conflicts with server-side search and notifications)
+- Guest access, link previews, custom emoji, user groups, scheduled messages, pinned messages
 
-## 2. Begriffe
+## 2. Terms
 
-| Begriff | Bedeutung |
+| Term | Meaning |
 |---|---|
-| Account | Globale Identität einer Person, eindeutig über die E-Mail-Adresse. |
-| Space | Ein Mandant. Abgeschlossener Bereich mit eigenen Mitgliedern, Channels, Nachrichten und Dateien. |
-| Mitgliedschaft | Verbindung zwischen einem Account und einem Space, mit Rolle und Space-spezifischem Profil. Innerhalb eines Space tritt eine Person immer als Mitglied auf, nie als Account. |
-| Konversation | Oberbegriff für alles, worin Nachrichten stehen: öffentlicher Channel, privater Channel, Direktnachricht, Gruppen-Direktnachricht. |
-| Thread | Antworten auf eine Nachricht, eine Ebene tief. |
-| Plattform-Admin | Betreiberrolle über allen Spaces. Kein Mitglied eines Space. |
+| Account | Global identity of a person, unique by email address. |
+| Space | A tenant. A self-contained area with its own members, channels, messages and files. |
+| Membership | Link between an account and a Space, with a role and a Space-specific profile. Within a Space, a person always appears as a member, never as an account. |
+| Conversation | Umbrella term for everything that holds messages: public channel, private channel, direct message, group direct message. |
+| Thread | Replies to a message, one level deep. |
+| Platform admin | Role of the operating team across all Spaces. Not a member of any Space. |
 
-## 3. Funktionale Anforderungen
+## 3. Functional requirements
 
-### 3.1 Account und Anmeldung
+### 3.1 Account and sign-in
 
-- Registrierung mit E-Mail und Passwort oder über Google oder Microsoft. Die E-Mail-Adresse muss bestätigt sein, bevor ein Space angelegt oder eine Einladung angenommen werden kann.
-- Die Registrierung ist gegen Missbrauch gesichert: Captcha, Rate Limit je IP-Adresse, Schutz gegen Passwort-Raten.
-- Passwort zurücksetzen, E-Mail-Adresse ändern und Zwei-Faktor-Anmeldung (TOTP, Passkeys) laufen über Keycloak.
-- Ein Login gilt für alle Spaces. Abmelden beendet die Sitzung in allen Spaces und allen Tabs.
-- Der Account hat ein globales Profil (Name, Avatar, Sprache). Den Namen erfragt die Anwendung beim ersten Login; liefert der Anbieter der Anmeldung einen mit, übernimmt sie ihn einmal, und danach gehört er der Person. Ohne Namen legt niemand einen Space an und tritt keinem bei: Im Space tritt jede Person unter ihrem Namen auf. Je Space lassen sich Anzeigename und Avatar überschreiben (Stand M4: noch nicht umgesetzt, 9).
-- Der Avatar ist ein Bild oder, ohne eines, die Initialen des Namens (Vorschlag, M4). Der Browser schneidet das gewählte Bild mittig quadratisch zu und verkleinert es; es gilt sofort, ohne „Speichern“, und lässt sich nach einer Rückfrage wieder entfernen. Andere sehen ein neues Bild, wenn sie das nächste Mal laden: Wie ein neuer Name geht es nicht als Event hinaus (5.8). Die Sprache steht auf „automatisch“, bis die Person eine wählt: Dann gilt die des Browsers, sonst Englisch.
-- Mitglieder eines Space sehen nicht, in welchen anderen Spaces eine Person Mitglied ist.
-- Auskunft: Im Profil lädt die Person eine JSON-Datei mit allem, was Nacho zu ihr speichert: Profil und Bild, die Sessions, die noch gelten, und die Browser mit Web Push, ohne Tokens und ohne die Adresse beim Push-Dienst, und je Space, in dem sie aktives Mitglied ist, die Mitgliedschaft, die Konversationen, denen sie angehört, was sie geschrieben hat, auch in Konversationen, die sie verlassen hat, mit den Reactions daran und den Angaben zu den Dateien, und ihre eigenen Reactions. Was andere schrieben, steht nicht darin, ebenso wenig Spaces, die sie verlassen hat oder in denen sie deaktiviert ist: Was dort steht, gehört dem Space und kommt nur über dessen Export (3.15). Ein gelöschter Space steht mit dem Zeitpunkt seiner Löschung darin, bis er endgültig entfernt ist: So lange hält Nacho, was sie dort geschrieben hat. Dafür und für nichts sonst kommt auch ein Mitglied ohne die Rolle Owner noch in ihn hinein, nur lesend (Vorschlag, M5). Passwort, zweite Faktoren und Anmeldungen über Google oder Microsoft zeigt Keycloak auf seiner Kontoseite (Vorschlag, M5).
-- Account löschen: entfernt alle Mitgliedschaften, das Profil und den Login. Nachrichten bleiben im Space; als Verfasser steht „Gelöschter Nutzer“. Ist die Person letzter Owner eines Space, muss sie vorher einen weiteren Owner ernennen oder den Space löschen.
-- Gelöscht wird im Profil, nach Eingabe der eigenen E-Mail-Adresse (Groß- und Kleinschreibung zählen nicht). Ist die Person in einem Space der einzige aktive Owner, nennt der Dialog diese Spaces mit einem Link zu ihren Mitgliedern, statt nach der Adresse zu fragen; ein deaktivierter Owner zählt dabei nicht. Mit dem Löschen ist die Person auf allen Geräten abgemeldet, und eine Seite sagt, was noch geschieht. Was übrig ist, erledigt ein Job binnen Minuten (5.3). Rückgängig machen lässt es sich nicht; mit derselben Adresse kann sich die Person danach neu registrieren, als neuer Account ohne Spaces (Vorschlag, M5).
-- Eine gelöschte Person verlässt jeden Space, wie wenn sie selbst ginge: Sie tritt aus allen Channels aus, die übrigen Owner hören davon wie beim Austritt eines Owners, und das Audit-Protokoll hält es mit dem Grund fest. Was sie geschrieben und hochgeladen hat, bleibt; Einladungen, die sie verschickt hat, nennen ihren Namen nicht mehr. Avatar und Einstellungen gehen mit dem Account (Vorschlag, M5).
+- Registration with email and password or through Google or Microsoft. The email address must be confirmed before a Space can be created or an invitation accepted.
+- Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing.
+- Password reset, email address change and two-factor sign-in (TOTP, passkeys) run through Keycloak.
+- One sign-in applies to all Spaces. Signing out ends the session in all Spaces and all tabs.
+- The account has a global profile (name, avatar, language). The application asks for the name at the first sign-in; if the sign-in provider supplies one, the application takes it over once, and after that it belongs to the person. Without a name, nobody creates a Space or joins one: in a Space, every person appears under their name. Display name and avatar can be overridden per Space (as of M4: not implemented yet, 9).
+- The avatar is a picture or, without one, the initials of the name (proposed, M4). The browser crops the chosen picture to a centered square and scales it down; it applies immediately, without "Save", and can be removed again after a confirmation prompt. Others see a new picture the next time they load: like a new name, it does not go out as an event (5.8). The language is set to "automatic" until the person picks one: then the browser's language applies, otherwise English.
+- Members of a Space do not see in which other Spaces a person is a member.
+- Access request: in the profile, the person downloads a JSON file with everything Nacho stores about them: profile and picture, the sessions that are still valid, and the browsers with Web Push, without tokens and without the address at the push service, and, per Space in which they are an active member, the membership, the conversations they belong to, what they wrote, including in conversations they have left, with the reactions on it and the details of the files, and their own reactions. What others wrote is not in it, nor are Spaces they have left or in which they are deactivated: what is there belongs to the Space and comes only through its export (3.15). A deleted Space is listed with the time of its deletion until it is permanently removed: Nacho keeps what they wrote there for that long. For this and nothing else, a member without the role Owner can still get into it, read-only (proposed, M5). Keycloak shows password, second factors and sign-ins through Google or Microsoft on its account page (proposed, M5).
+- Deleting an account: removes all memberships, the profile and the login. Messages remain in the Space; the author shows as "Deleted user". If the person is the last owner of a Space, they must first appoint another owner or delete the Space.
+- Deletion happens in the profile, after entering one's own email address (case does not matter). If the person is the only active owner in a Space, the dialog names these Spaces with a link to their members instead of asking for the address; a deactivated owner does not count here. With the deletion, the person is signed out on all devices, and a page says what still happens. A job takes care of the rest within minutes (5.3). It cannot be undone; afterwards the person can register again with the same address, as a new account without Spaces (proposed, M5).
+- A deleted person leaves every Space as if they left on their own: they leave all channels, the remaining owners hear about it as when an owner leaves, and the audit log records it with the reason. What they wrote and uploaded remains; invitations they sent no longer name them. Avatar and settings go with the account (proposed, M5).
 
-### 3.2 Spaces und Space-Switcher
+### 3.2 Spaces and Space switcher
 
-- Jeder Account mit bestätigter E-Mail-Adresse kann Spaces anlegen und wird deren erster Owner. Ein Account legt höchstens 5 Spaces am Tag an (gezählt über die letzten 24 Stunden) und ist in höchstens 50 Spaces zugleich Mitglied (Vorschlag). Beide Grenzen gelten für das, was ein Account selbst tut: anlegen, beitreten und einen gelöschten Space wiederherstellen. Gelöschte Spaces zählen bei den 50 nicht mit; wer einen zurückholt, braucht deshalb wie beim Anlegen einen freien Platz. Wen ein Owner oder Admin reaktiviert, der kommt auch über die Grenze zurück: Eine Ablehnung würde dem Space verraten, in wie vielen anderen die Person ist. Die Grenze ist damit eine gegen Missbrauch, keine feste Zusage. Die Liste der eigenen Spaces hängt deshalb nicht an ihr: Sie blättert wie jede andere Liste über einen Cursor (erst die lebenden Spaces, dann die gelöschten, jeweils nach Namen), und der Web-Client holt alle Seiten, weil Leiste und Navigation die ganze Liste brauchen.
-- Ein Space hat Name, Icon und einen eindeutigen Slug für die URL. Das Icon ist ein Emoji oder ein Bild, das Bild hat Vorrang; ohne beides stehen die Initialen des Namens (Vorschlag, M4). Ein Bild als Icon sehen alle Mitglieder sofort; entfernt wird es erst nach einer Rückfrage. Der Slug ist ein gültiger DNS-Name (Kleinbuchstaben, Ziffern, Bindestrich, höchstens 63 Zeichen) und keiner der reservierten Namen (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` und ähnliche), damit er später als Subdomain dienen kann. Er wird beim Anlegen gewählt und bleibt danach unverändert (Vorschlag): Links bleiben gültig, und niemand übernimmt die Adresse eines umbenannten Space. Umbenennen mit Weiterleitung kommt, wenn es jemand braucht.
-- Der Space-Switcher zeigt alle Spaces des Accounts mit Icon und einem Zähler für Ungelesenes und Mentions. Die Zähler aktualisieren sich live, auch für Spaces, die gerade nicht geöffnet sind.
-- Wechseln geschieht ohne erneute Anmeldung und ohne Neuladen der Seite. Der zuletzt geöffnete Space und die zuletzt geöffnete Konversation je Space werden gemerkt.
-- Aus dem Switcher heraus: neuen Space anlegen, offene Einladungen annehmen.
-- Space löschen: nur Owner, mit Bestätigung durch Eingabe des Slugs. Für alle anderen ist der Space sofort weg, offene Einladungen gelten nicht mehr; nur die Auskunft über den eigenen Account nennt ihn noch (3.1). Owner sehen ihn weiter als gelöscht und können ihn 30 Tage lang wiederherstellen; danach entfernt ihn ein Job endgültig, einschließlich Dateien. Der Slug bleibt bis dahin vergeben.
+- Every account with a confirmed email address can create Spaces and becomes their first owner. An account creates at most 5 Spaces a day (counted over the last 24 hours) and is a member of at most 50 Spaces at the same time (proposed). Both limits apply to what an account does itself: creating, joining and restoring a deleted Space. Deleted Spaces do not count toward the 50; whoever brings one back therefore needs a free slot, as when creating one. Someone reactivated by an owner or admin comes back even beyond the limit: a refusal would reveal to the Space how many others the person is in. The limit is thus one against abuse, not a firm promise. The list of one's own Spaces therefore does not depend on it: like every other list, it pages through a cursor (first the live Spaces, then the deleted ones, each by name), and the web client fetches all pages because the Space rail and the navigation need the whole list.
+- A Space has a name, an icon and a unique slug for the URL. The icon is an emoji or a picture, and the picture takes precedence; without either, the initials of the name are shown (proposed, M4). All members see a picture as icon immediately; it is removed only after a confirmation prompt. The slug is a valid DNS name (lowercase letters, digits, hyphen, at most 63 characters) and none of the reserved names (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` and similar), so that it can later serve as a subdomain. It is chosen at creation and stays unchanged afterwards (proposed): links stay valid, and nobody takes over the address of a renamed Space. Renaming with a redirect comes when someone needs it.
+- The Space switcher shows all Spaces of the account with their icon and a counter for unread messages and mentions. The counters update live, including for Spaces that are not currently open.
+- Switching happens without signing in again and without reloading the page. The last opened Space and the last opened conversation per Space are remembered.
+- From the switcher: create a new Space, accept open invitations.
+- Deleting a Space: owners only, with confirmation by entering the slug. For everyone else the Space is gone immediately, and open invitations are no longer valid; only the access request for one's own account still names it (3.1). Owners still see it as deleted and can restore it for 30 days; after that, a job removes it permanently, including files. Until then the slug stays taken.
 
-### 3.3 Rollen und Rechte
+### 3.3 Roles and permissions
 
-| Aktion | Owner | Admin | Member |
+| Action | Owner | Admin | Member |
 |---|---|---|---|
-| Space löschen | ja | nein | nein |
-| Space exportieren | ja | nein | nein |
-| Owner ernennen und herabstufen | ja | nein | nein |
-| Space-Einstellungen ändern | ja | ja | nein |
-| Rollen Admin und Member vergeben, Mitglieder deaktivieren oder entfernen | ja | ja, außer bei Ownern | nein |
-| Mitglieder einladen | ja | ja | einstellbar je Space |
-| Channels anlegen | ja | ja | einstellbar je Space |
-| Standard-Channels festlegen | ja | ja | nein |
-| Öffentlichen Channels beitreten, Nachrichten schreiben | ja | ja | ja |
-| Channels archivieren oder löschen | ja | ja | nein |
-| Channel umbenennen | ja | ja | wer ihn angelegt hat |
-| Channel privat machen | als Mitglied des Channels | als Mitglied des Channels | wer ihn angelegt hat und ihm angehört |
-| Thema und Beschreibung eines Channels setzen | ja | ja | als Mitglied des Channels |
-| Andere einem Channel hinzufügen | als Mitglied; in öffentliche Channels immer | wie Owner | als Mitglied des Channels |
-| Andere aus einem Channel entfernen | ja | ja | nein |
-| Eigene Nachrichten bearbeiten und löschen | ja | ja | ja |
-| Fremde Nachrichten löschen | ja | ja | nein |
-| `@channel` und `@here` verwenden | ja | ja | einstellbar je Space |
+| Delete the Space | yes | no | no |
+| Export the Space | yes | no | no |
+| Appoint and demote owners | yes | no | no |
+| Change Space settings | yes | yes | no |
+| Assign the roles Admin and Member, deactivate or remove members | yes | yes, except for owners | no |
+| Invite members | yes | yes | configurable per Space |
+| Create channels | yes | yes | configurable per Space |
+| Set default channels | yes | yes | no |
+| Join public channels, write messages | yes | yes | yes |
+| Archive or delete channels | yes | yes | no |
+| Rename a channel | yes | yes | whoever created it |
+| Make a channel private | as a member of the channel | as a member of the channel | whoever created it and belongs to it |
+| Set a channel's topic and description | yes | yes | as a member of the channel |
+| Add others to a channel | as a member; to public channels always | like owners | as a member of the channel |
+| Remove others from a channel | yes | yes | no |
+| Edit and delete own messages | yes | yes | yes |
+| Delete other people's messages | yes | yes | no |
+| Use `@channel` and `@here` | yes | yes | configurable per Space |
 
-Rechte an Channels und Nachrichten gelten in den Konversationen, die jemand sieht (Vorschlag): Ein privater Channel und eine Direktnachricht sind auch für Owner und Admins nicht vorhanden, solange sie nicht dazugehören, und fremde Nachrichten löscht nur, wer die Konversation lesen kann. Fremde Nachrichten bearbeitet niemand.
+Permissions on channels and messages apply in the conversations someone sees (proposed): a private channel and a direct message do not exist even for owners and admins as long as they do not belong to it, and only someone who can read the conversation deletes other people's messages. Nobody edits other people's messages.
 
-**Mehrere Owner.** Ein Space hat einen oder mehrere gleichberechtigte Owner, damit bei Krankheit oder Ausfall jemand handlungsfähig bleibt.
+**Multiple owners.** A Space has one or more owners with equal rights, so that someone can still act in case of illness or absence.
 
-- Jeder Owner kann weitere Owner ernennen und Owner herabstufen, auch andere.
-- Ein Space hat immer mindestens einen Owner: Der letzte kann weder herabgestuft noch entfernt werden und kann den Space nicht verlassen.
-- Schutz vor Missbrauch unter gleichberechtigten Ownern: Ernennung, Herabstufung, Deaktivierung und Reaktivierung eines Owners sowie Löschung und Wiederherstellung des Space gehen als E-Mail an alle aktiven Owner und ins Audit-Protokoll, außerdem an die Person, die es trifft; die Löschung lässt sich 30 Tage lang von jedem Owner rückgängig machen. Was die E-Mail auslöst, richtet sich nach der Rolle, nicht danach, ob sie gerade gilt: Auch wer einem deaktivierten Owner die Rolle nimmt oder ihn entfernt, löst sie aus. Wer sie bekommt, richtet sich nach dem Zugang: Ein deaktivierter Owner erfährt nur, was ihn selbst betrifft, solange er ausgesperrt ist (Vorschlag).
+- Every owner can appoint further owners and demote owners, including others.
+- A Space always has at least one owner: the last one can neither be demoted nor removed and cannot leave the Space.
+- Protection against abuse among owners with equal rights: appointment, demotion, deactivation and reactivation of an owner as well as deletion and restoration of the Space go out as an email to all active owners and into the audit log, and also to the person affected; any owner can undo the deletion for 30 days. What triggers the email depends on the role, not on whether it currently applies: whoever takes the role from a deactivated owner or removes them triggers it as well. Who receives it depends on access: as long as a deactivated owner is locked out, they learn only what concerns them (proposed).
 
-**Deaktivieren, entfernen, verlassen** (Vorschlag, in M1 so umgesetzt).
+**Deactivate, remove, leave** (proposed, implemented this way in M1).
 
-- Deaktivieren sperrt jemanden, ohne die Mitgliedschaft zu beenden: Der Space ist für die Person weg, sie bleibt mit Rolle in der Mitgliederliste und lässt sich wieder aktivieren. Eine Einladung bringt sie nicht zurück. Niemand deaktiviert sich selbst. Ein deaktivierter Owner behält die Rolle, zählt aber nicht als Owner: Der letzte aktive Owner lässt sich nicht deaktivieren.
-- Entfernen und Verlassen beenden die Mitgliedschaft. Der Eintrag bleibt stehen, damit Geschriebenes seinen Verfasser behält; die Rolle verfällt. Wer über eine neue Einladung zurückkommt, ist wieder dasselbe Mitglied, mit der Rolle Member.
-- Jedes Mitglied kann den Space verlassen und seinen Anzeigenamen im Space ändern; den Anzeigenamen ändert niemand für andere.
-- E-Mail-Adressen der Mitglieder sehen nur Owner und Admins; jedes Mitglied sieht die eigene.
+- Deactivating locks someone out without ending the membership: the Space is gone for the person, they stay in the member list with their role and can be reactivated. An invitation does not bring them back. Nobody deactivates themselves. A deactivated owner keeps the role but does not count as an owner: the last active owner cannot be deactivated.
+- Removing and leaving end the membership. The entry stays so that what was written keeps its author; the role lapses. Whoever comes back through a new invitation is the same member again, with the role Member.
+- Every member can leave the Space and change their display name in the Space; nobody changes the display name for others.
+- Only owners and admins see the members' email addresses; every member sees their own.
 
-Die Rolle „Gast“ (Zugriff nur auf ausdrücklich freigegebene Channels) ist im Datenmodell vorgesehen, aber nicht Teil von v1.
+The role "Guest" (access only to explicitly granted channels) is provided for in the data model but is not part of v1.
 
-### 3.4 Einladungen
+### 3.4 Invitations
 
-- Einladung per E-Mail: einmal gültiger Link, 7 Tage gültig, an die eingeladene Adresse gebunden. Angenommen werden kann sie nur von dem Account mit genau dieser bestätigten Adresse.
-- Einladungslink: mehrfach nutzbar, mit Ablaufdatum und optionaler Obergrenze, jederzeit widerrufbar. Je Space abschaltbar.
-- Wer noch keinen Account hat, wird zur Registrierung bei Keycloak geleitet (E-Mail-Adresse vorbelegt) und landet danach wieder bei der Einladung.
-- Admins sehen offene Einladungen und können sie zurückziehen oder erneut senden.
+- Invitation by email: single-use link, valid for 7 days, bound to the invited address. It can be accepted only by the account with exactly this confirmed address.
+- Invitation link: reusable, with an expiry date and an optional limit, revocable at any time. Can be disabled per Space.
+- Anyone who does not have an account yet is sent to registration at Keycloak (email address prefilled) and then returns to the invitation.
+- Admins see open invitations and can withdraw or resend them.
 
-Im Einzelnen (Vorschlag, in M1 so umgesetzt):
+In detail (proposed, implemented this way in M1):
 
-- Je Adresse und Space gibt es höchstens eine offene Einladung. Wer dieselbe Adresse noch einmal einlädt oder die Einladung erneut sendet, erneuert sie: neuer Link, neue Frist, der alte Link gilt nicht mehr.
-- Ein Einladungslink gilt 7 Tage, wenn nichts anderes gewählt wird, höchstens 30; die Obergrenze liegt zwischen 1 und 1000 Nutzungen. Die Adresse des Links zeigt die Anwendung genau einmal, beim Anlegen; gespeichert ist nur ein Hash.
-- Wer angemeldet ist, bekommt offene Einladungen an die eigene Adresse im Space-Switcher angeboten, ohne den Link aus der E-Mail zu brauchen.
-- Wer einem Link folgt und schon Mitglied ist, landet im Space; die Einladung wird dabei nicht verbraucht.
-- Eine Einladung an die Adresse eines Mitglieds geht hinaus wie jede andere. So erfährt über das Einladen niemand, wessen Adresse schon Mitglied ist.
-- Ein Space verschickt höchstens 200 Einladungen am Tag (gezählt über die letzten 24 Stunden), E-Mails und Links zusammen. Das begrenzt, wie viele fremde Adressen sich über Nacho anschreiben lassen.
-- Wer einladen darf, sieht auch die offenen Einladungen und kann sie zurückziehen. Dürfen Member einladen, gilt das auch für sie.
-- Der Link zeigt vor der Annahme nur Name und Icon des Space, und nur angemeldeten Personen. Eine E-Mail-Einladung zeigt auch das nur dem Account mit der eingeladenen Adresse.
-- Schaltet ein Space Einladungslinks ab, gelten seine Links nicht mehr, bleiben aber in der Liste und lassen sich zurückziehen. Schaltet er sie wieder ein, gelten sie wieder, soweit sie nicht abgelaufen sind.
-- Meldet der Mailserver, dass es die eingeladene Adresse nicht gibt, wird die E-Mail nicht noch einmal versucht (5.9). Die Einladung bleibt in der Liste und lässt sich erneut senden oder zurückziehen.
-- Eine Einladung, die abgelaufen oder zurückgezogen ist, wird 30 Tage später gelöscht, und mit ihr die eingeladene Adresse.
+- There is at most one open invitation per address and Space. Inviting the same address again or resending the invitation renews it: new link, new deadline, the old link is no longer valid.
+- An invitation link is valid for 7 days unless something else is chosen, at most 30; the limit is between 1 and 1000 uses. The application shows the link's address exactly once, at creation; only a hash is stored.
+- Whoever is signed in is offered open invitations to their own address in the Space switcher, without needing the link from the email.
+- Whoever follows a link and is already a member lands in the Space; the invitation is not used up.
+- An invitation to the address of a member goes out like any other. That way nobody learns through inviting whose address is already a member.
+- A Space sends at most 200 invitations a day (counted over the last 24 hours), emails and links together. This limits how many unrelated addresses can be written to through Nacho.
+- Whoever may invite also sees the open invitations and can withdraw them. If members may invite, this applies to them as well.
+- Before acceptance, the link shows only the name and icon of the Space, and only to signed-in people. An email invitation shows even that only to the account with the invited address.
+- If a Space disables invitation links, its links are no longer valid but stay in the list and can be withdrawn. If it enables them again, they are valid again unless they have expired.
+- If the mail server reports that the invited address does not exist, the email is not retried (5.9). The invitation stays in the list and can be resent or withdrawn.
+- An invitation that has expired or been withdrawn is deleted 30 days later, and with it the invited address.
 
 ### 3.5 Channels
 
-- Öffentliche Channels sind für alle Mitglieder des Space auffindbar und beitretbar. Private Channels sind nur für ihre Mitglieder sichtbar; Beitritt nur durch Hinzufügen.
-- Channel-Namen sind je Space eindeutig (Kleinbuchstaben, Ziffern, Bindestrich).
-- Anlegen, umbenennen, Thema und Beschreibung setzen, archivieren (bleibt lesbar und durchsuchbar, nimmt keine Nachrichten mehr an), löschen.
-- Channel-Übersicht zum Stöbern, Beitreten und Verlassen.
-- Ein privater Channel lässt sich nicht in einen öffentlichen umwandeln, umgekehrt schon.
+- Public channels can be found and joined by all members of the Space. Private channels are visible only to their members; joining only by being added.
+- Channel names are unique per Space (lowercase letters, digits, hyphen).
+- Create, rename, set topic and description, archive (stays readable and searchable, accepts no more messages), delete.
+- Channel directory for browsing, joining and leaving.
+- A private channel cannot be converted into a public one; the reverse is possible.
 
-**Standard-Channels.** Owner und Admins können beliebig viele öffentliche Channels als Standard-Channel markieren.
+**Default channels.** Owners and admins can mark any number of public channels as default channels.
 
-- Neue Mitglieder treten allen Standard-Channels automatisch bei.
-- Wird ein Channel nachträglich zum Standard-Channel, lässt sich wählen, ob auch die bestehenden Mitglieder hinzugefügt werden.
-- Genau einer der Standard-Channels ist der Haupt-Channel. Ihm gehören immer alle Mitglieder an, niemand kann ihn verlassen. Er wird beim Anlegen des Space erzeugt; Owner und Admins können einen anderen Standard-Channel zum Haupt-Channel machen.
-- Die übrigen Standard-Channels lassen sich verlassen.
-- Solange ein Channel Standard-Channel ist, kann er weder archiviert noch gelöscht noch privat gemacht werden.
+- New members join all default channels automatically.
+- If a channel becomes a default channel later, one can choose whether the existing members are added as well.
+- Exactly one of the default channels is the main channel. All members always belong to it; nobody can leave it. It is created when the Space is created; owners and admins can make another default channel the main channel.
+- The other default channels can be left.
+- As long as a channel is a default channel, it can be neither archived nor deleted nor made private.
 
-Im Einzelnen (Vorschlag, in M2 so umgesetzt):
+In detail (proposed, implemented this way in M2):
 
-- Ein Name hat 1 bis 80 Zeichen: Kleinbuchstaben und Ziffern jeder Schrift, Schriftzeichen ohne Groß- und Kleinschreibung und der Bindestrich, mindestens ein Zeichen davon kein Bindestrich. Der Server schreibt nichts um: Einen Namen mit Großbuchstaben lehnt er ab, statt ihn umzuwandeln, damit gespeichert ist, was gesendet wurde; das Umwandeln beim Tippen ist Sache des Clients. Eindeutig ist der Name unter allen Channels des Space, auch den privaten und archivierten. Dass ein Name vergeben ist, erfährt damit auch, wer den privaten Channel dieses Namens nicht sieht; das ist der Preis eindeutiger Namen.
-- Das Thema ist eine Zeile von höchstens 250 Zeichen, die Beschreibung ein Text von höchstens 1000 Zeichen.
-- Der Haupt-Channel heißt `allgemein`, wenn der Space auf Deutsch angelegt wird, sonst `general`. Er lässt sich umbenennen wie jeder andere.
-- Einen öffentlichen Channel sieht jedes Mitglied des Space mit Name, Thema, Beschreibung und Mitgliedern. Den Verlauf liest und den Lesestand führt nur, wer beigetreten ist; der Beitritt ist ein Klick. Einen privaten Channel gibt es für alle anderen nicht: Die API antwortet wie für einen Channel, den es nicht gibt.
-- Wer einem Channel beitritt oder hinzugefügt wird, beginnt ohne Ungelesenes. Was vorher geschrieben wurde, kann die Person lesen; es zählt nur nicht als neu.
-- Hinzufügen lässt sich nur, wer im Space aktiv ist. Wer den Space verlässt oder entfernt wird, verlässt alle Channels; wer wiederkommt, tritt den Standard-Channels neu bei. Deaktivieren ändert an den Channels nichts.
-- Ein archivierter Channel ist eingefroren: keine neuen Nachrichten, kein Bearbeiten und Löschen von Nachrichten, kein Beitritt, keine Änderung an Name, Thema oder Art. Er lässt sich lesen, verlassen, löschen und zurückholen; das Zurückholen kann in derselben Anfrage weitere Änderungen mitbringen.
-- Löschen ist endgültig und hat keine Frist: Der Channel ist für alle sofort weg und sein Name frei, ein Job entfernt ihn mit allem, was darin geschrieben wurde (5.9). Der Client fragt vorher nach.
-- Verlässt das letzte Mitglied einen privaten Channel, wird er gelöscht: Niemand könnte ihn je wieder betreten. Ein öffentlicher Channel ohne Mitglieder bleibt und lässt sich wieder betreten.
-- Privat macht einen Channel nur, wer ihm angehört, auch als Owner oder Admin. Wer nicht dazugehört, verlöre ihn mit der Änderung selbst aus dem Blick, und einen Channel ohne Mitglieder sähe danach niemand mehr. Ein privater Channel hat so immer mindestens ein Mitglied. Wer ihn privat machen will, tritt vorher bei.
-- Weil auch Owner und Admins einen privaten Channel nicht sehen, dem sie nicht angehören, kann ihn in zwei Fällen niemand verwalten. Ist sein einziges Mitglied deaktiviert, bleibt er bestehen und sein Name belegt, bis die Person wieder aktiv ist oder den Space verlässt. Und wer das letzte Mitglied eines privaten Channels aus dem Space entfernt, löscht damit den Channel und alles darin, ohne von ihm zu wissen; das Audit-Protokoll hält die Löschung fest. Ob Owner private Channels verwalten können sollen, ohne sie zu lesen, ist offen (10).
-- Wird ein anderer Standard-Channel zum Haupt-Channel, gehören ihm von da an alle Mitglieder des Space an; der bisherige bleibt ein Standard-Channel. Ein privater oder archivierter Channel wird weder Standard- noch Haupt-Channel.
-- Ein Space hat höchstens 1000 Channels, archivierte mitgezählt, gelöschte nicht (Vorschlag, M5). Darüber lehnt der Server das Anlegen mit `limit_reached` ab.
-- Im Web-Client hilft das Namensfeld beim Tippen: Es schreibt klein und macht aus Leerraum einen Bindestrich. Mehr ändert es nicht; ein Zeichen, das nicht erlaubt ist, bleibt stehen und wird als Fehler gezeigt. Was jemand an einem Channel nicht darf, ist dort nicht bedienbar und sagt, woran es liegt (Recht, kein Mitglied, archiviert, privat, Standard- oder Haupt-Channel). Vor „privat machen“, „Haupt-Channel“, Verlassen, Entfernen und Löschen fragt er nach; Archivieren lässt sich zurücknehmen und fragt nicht.
+- A name has 1 to 80 characters: lowercase letters and digits of any script, caseless characters and the hyphen, with at least one character that is not a hyphen. The server rewrites nothing: it rejects a name with uppercase letters instead of converting it, so that what is stored is what was sent; converting while typing is the client's job. The name is unique among all channels of the Space, including private and archived ones. So even someone who does not see the private channel of that name learns that the name is taken; that is the price of unique names.
+- The topic is one line of at most 250 characters, the description a text of at most 1000 characters.
+- The main channel is called `allgemein` if the Space is created in German, otherwise `general`. It can be renamed like any other.
+- Every member of the Space sees a public channel with its name, topic, description and members. Only those who have joined read the history and have a read state; joining is one click. For everyone else, a private channel does not exist: the API responds as for a channel that does not exist.
+- Whoever joins a channel or is added to it starts with nothing unread. The person can read what was written before; it just does not count as new.
+- Only someone who is active in the Space can be added. Whoever leaves the Space or is removed leaves all channels; whoever comes back joins the default channels anew. Deactivating changes nothing about the channels.
+- An archived channel is frozen: no new messages, no editing or deleting of messages, no joining, no change to name, topic or type. It can be read, left, deleted and unarchived; unarchiving can bring further changes in the same request.
+- Deleting is final and has no grace period: the channel is gone for everyone immediately and its name is free; a job removes it with everything written in it (5.9). The client asks for confirmation first.
+- If the last member leaves a private channel, it is deleted: nobody could ever enter it again. A public channel without members remains and can be entered again.
+- Only someone who belongs to a channel makes it private, even as owner or admin. Someone who does not belong to it would lose sight of it through the change itself, and nobody would see a channel without members afterwards. A private channel thus always has at least one member. Whoever wants to make it private joins first.
+- Because owners and admins, too, do not see a private channel they do not belong to, nobody can manage it in two cases. If its only member is deactivated, it remains and its name stays taken until the person is active again or leaves the Space. And whoever removes the last member of a private channel from the Space thereby deletes the channel and everything in it without knowing about it; the audit log records the deletion. Whether owners should be able to manage private channels without reading them is open (10).
+- If another default channel becomes the main channel, all members of the Space belong to it from then on; the previous one remains a default channel. A private or archived channel becomes neither a default channel nor the main channel.
+- A Space has at most 1000 channels, archived ones included, deleted ones not (proposed, M5). Beyond that, the server rejects creation with `limit_reached`.
+- In the web client, the name field helps while typing: it lowercases and turns whitespace into a hyphen. It changes nothing else; a character that is not allowed stays and is shown as an error. What someone may not do on a channel cannot be operated there and says why (permission, not a member, archived, private, default or main channel). Before "Make private", "Main channel", leaving, removing and deleting, the web client asks for confirmation; archiving can be undone and does not ask.
 
-### 3.6 Direktnachrichten
+### 3.6 Direct messages
 
-- 1:1 und Gruppen bis 8 Personen, immer innerhalb eines Space. Dieselben zwei Personen haben in zwei Spaces zwei getrennte Unterhaltungen.
-- Zwischen denselben Teilnehmern gibt es je Space genau eine Unterhaltung.
+- 1:1 and groups of up to 8 people, always within one Space. The same two people have two separate conversations in two Spaces.
+- Between the same participants there is exactly one conversation per Space.
 
-Im Einzelnen (Vorschlag, in M2 so umgesetzt):
+In detail (proposed, implemented this way in M2):
 
-- Der Kreis der Teilnehmer steht fest: Niemand kommt dazu, niemand geht. Mit einer Person mehr oder weniger ist es eine andere Unterhaltung. Eine Direktnachricht hat weder Namen noch Thema und lässt sich nicht archivieren oder löschen.
-- Eröffnen lässt sie sich nur mit aktiven Mitgliedern des Space, und nicht mit sich allein. Wer sie ein zweites Mal eröffnet, bekommt die bestehende, auch wenn inzwischen jemand daraus deaktiviert ist.
-- Verlässt jemand den Space oder wird entfernt, bleibt die Unterhaltung für die anderen, wie sie ist; die Person steht weiter als Teilnehmer darin, als entfernt gekennzeichnet. Kommt sie zurück, hat sie die Unterhaltung wieder.
+- The set of participants is fixed: nobody joins, nobody leaves. With one person more or less, it is a different conversation. A direct message has neither a name nor a topic and cannot be archived or deleted.
+- It can be opened only with active members of the Space, and not with oneself alone. Whoever opens it a second time gets the existing one, even if someone in it has been deactivated in the meantime.
+- If someone leaves the Space or is removed, the conversation stays as it is for the others; the person remains in it as a participant, marked as removed. If they come back, they have the conversation again.
 
-### 3.7 Nachrichten
+### 3.7 Messages
 
-- Senden, eigene Nachrichten bearbeiten (mit „bearbeitet“-Markierung) und löschen.
-- Eingabe als Markdown in einem Textfeld. Erlaubte Teilmenge: fett, kursiv, durchgestrichen, Inline-Code, Codeblock mit Syntaxhervorhebung, Zitat, Listen, Links. Kein HTML.
-- Was sich nicht darstellen lässt, steht als Text da (Vorschlag): Reicht der Baum, den der Parser aus einer Nachricht liest, tiefer als 100 Ebenen (ineinander gesteckte Zitate, Listen, Betonungen; eine Liste in einer Liste sind vier), oder scheitert der Parser an ihr, zeigt der Client sie, wie sie getippt wurde: mit ihren Zeilen und Mentions, ohne Formatierung. Der Client liest jede Nachricht dafür selbst, bevor er sie darstellt. Anlass: Eine Nachricht aus Tausenden Listenzeichen in einer Zeile oder Tausenden Sternen um ein Wort brachte die Darstellung an die Grenze ihres Aufrufstapels und nahm jedem, der die Konversation öffnete, den Verlauf. Der Server speichert auch so einen Text, wie er ist. Für einen langen Text gilt außerdem eine Zeitgrenze (Vorschlag, M5): Bis 1000 Zeichen liest ihn die Seite sofort selbst, was auch für einen mit Absicht gebauten nur Millisekunden kostet. Einen längeren liest ein Worker, und braucht er dafür mehr als 50 ms, steht der Text als Text da. Ein gewöhnlicher Text der größten erlaubten Länge braucht gut ein Viertel davon, einer aus Tausenden Sternen und Unterstrichen lokal gemessen knapp eine halbe Sekunde, die er sonst bei jedem Öffnen der Konversation kostete. Bis der Worker antwortet, steht der Text als Text da.
-- Unicode-Emoji mit Auswahl-Dialog.
-- Maximale Länge 10.000 Zeichen.
-- Verlauf wird rückwärts nachgeladen; jede Nachricht hat einen Permalink.
-- Ein Entwurf je Konversation bleibt im Browser erhalten.
-- Doppeltes Senden bei Netzwerkfehlern wird über eine vom Client vergebene ID verhindert.
+- Send, edit own messages (with an "edited" marker) and delete them.
+- Input as Markdown in a text field. Allowed subset: bold, italic, strikethrough, inline code, code block with syntax highlighting, quote, lists, links. No HTML.
+- What cannot be rendered is shown as text (proposed): if the tree the parser reads from a message reaches deeper than 100 levels (nested quotes, lists, emphasis; a list inside a list counts as four), or if the parser fails on it, the client shows the message as it was typed: with its lines and mentions, without formatting. For this, the client parses every message itself before rendering it. Reason: a message made of thousands of list markers in one line or thousands of asterisks around a word pushed rendering to the limit of its call stack and took the history away from everyone who opened the conversation. The server stores even such a text as it is. For a long text, a time limit applies as well (proposed, M5): up to 1000 characters, the page parses it itself right away, which costs only milliseconds even for one crafted on purpose. A longer one is parsed by a worker, and if that takes more than 50 ms, the text is shown as text. An ordinary text of the maximum allowed length needs a good quarter of that; one made of thousands of asterisks and underscores, measured locally, just under half a second, which it would otherwise cost every time the conversation is opened. Until the worker responds, the text is shown as text.
+- Unicode emoji with a picker dialog.
+- Maximum length 10,000 characters.
+- History is loaded backwards on demand; every message has a permalink.
+- One draft per conversation is kept in the browser.
+- Duplicate sending on network errors is prevented by an ID assigned by the client.
 
-Im Einzelnen (Vorschlag, in M2 so umgesetzt):
+In detail (proposed, implemented this way in M2):
 
-- Der Server speichert den Text, wie er ist, und deutet ihn nicht: Markdown stellt der Client dar, HTML darin bleibt Text. Vereinheitlicht werden nur die Zeilenenden; Leerraum am Ende und Leerzeilen am Anfang entfallen, die Einrückung der ersten Zeile bleibt, weil Markdown sie liest. Die Länge zählt in Zeichen (Codepoints), nach diesem Schritt.
-- Steuerzeichen außer Zeilenumbruch und Tabulator lehnt der Server ab. Unsichtbare Zeichen bleiben anders als in Namen erlaubt: Schriften von rechts nach links und Emoji brauchen sie, und eine Nachricht steht in einem eigenen Block, über den sie nicht hinauswirkt.
-- Bearbeiten kann nur, wer die Nachricht geschrieben hat, ohne Frist. Frühere Fassungen werden nicht aufbewahrt. Unverändert gespeichert ist eine Nachricht nicht bearbeitet.
-- Eine gelöschte Nachricht verliert ihren Text sofort, auch in der Datenbank. Ihr Platz im Verlauf bleibt als „Nachricht gelöscht“ stehen, damit die Reihenfolge keine Lücke bekommt. Löscht jemand eine fremde Nachricht, steht das im Audit-Protokoll, ohne den Text.
-- Die ID des Clients gilt je Verfasser und Konversation. Dieselbe Nachricht ein zweites Mal gesendet liefert die gespeicherte zurück, was auch immer inzwischen mit ihr geschah.
-- Der Verlauf wird in Seiten nach der Sequenznummer gelesen, rückwärts von einer Nachricht aus oder vorwärts; gelöschte Nachrichten stehen als Platzhalter darin.
-- Der Permalink ist `/s/<slug>/c/<konversation>/m/<nachricht>` und öffnet die Konversation an dieser Stelle. Wer sie nicht lesen darf, bekommt dasselbe zu sehen wie für eine Adresse, die es nicht gibt.
-- Wer etwas sendet, hat die Konversation bis dahin gelesen.
-- Wer zu oft in kurzer Zeit sendet, bearbeitet oder löscht, wird gebremst (5.7, M5).
+- The server stores the text as it is and does not interpret it: the client renders Markdown, HTML in it stays text. Only line endings are normalized; trailing whitespace and leading blank lines are dropped, the indentation of the first line stays because Markdown reads it. The length counts in characters (code points), after this step.
+- The server rejects control characters other than line break and tab. Unlike in names, invisible characters remain allowed: right-to-left scripts and emoji need them, and a message stands in a block of its own, beyond which they have no effect.
+- Only whoever wrote the message can edit it, without a time limit. Earlier versions are not kept. A message saved unchanged is not edited.
+- A deleted message loses its text immediately, in the database as well. Its place in the history remains as "Message deleted" so that the order gets no gap. If someone deletes another person's message, this goes into the audit log, without the text.
+- The client's ID applies per author and conversation. Sending the same message a second time returns the stored one, whatever has happened to it in the meantime.
+- The history is read in pages by sequence number, backwards from a message or forwards; deleted messages appear in it as placeholders.
+- The permalink is `/s/<slug>/c/<conversation>/m/<message>` and opens the conversation at that point. Whoever may not read it sees the same as for an address that does not exist.
+- Whoever sends something has read the conversation up to that point.
+- Whoever sends, edits or deletes too often in a short time is throttled (5.7, M5).
 
 ### 3.8 Threads
 
-- Antworten auf eine Nachricht bilden einen Thread, eine Ebene tief. Der Thread öffnet sich in einer Seitenleiste.
-- Die Ausgangsnachricht zeigt Anzahl der Antworten, Zeitpunkt der letzten Antwort und die Beteiligten.
-- Wer in einem Thread schreibt oder darin erwähnt wird, folgt ihm automatisch und wird über neue Antworten benachrichtigt. Folgen lässt sich je Thread ab- und anschalten.
-- Antworten in Threads zählen nicht zum Ungelesen-Zähler des Channels.
+- Replies to a message form a thread, one level deep. The thread opens in a side panel.
+- The parent message shows the number of replies, the time of the last reply and the participants.
+- Anyone who writes in a thread or is mentioned in it follows it automatically and is notified about new replies. Following can be switched off and on per thread.
+- Replies in threads do not count toward the channel's unread counter.
 
-Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+In detail (proposed, implemented this way in M3):
 
-- Eine Antwort ist eine Nachricht derselben Konversation, die auf ihre Ausgangsnachricht zeigt. Sie steht im Verlauf des Threads, nicht in dem der Konversation, und zählt in einer eigenen lückenlosen Folge je Thread, beginnend bei 1. Die Sequenz der Konversation kennt Antworten nicht: Ihr Zähler für Ungelesenes bleibt die Differenz zweier Zahlen (3.13).
-- Geantwortet wird auf eine Nachricht des Verlaufs, nicht auf eine Antwort. Eine gelöschte Nachricht beginnt keinen Thread; hat sie schon Antworten, bleibt er offen. Gelöschte Antworten bleiben als Platzhalter stehen und zählen weiter. In einem archivierten Channel antwortet niemand.
-- Die Ausgangsnachricht führt die Zahl der Antworten, Zeitpunkt und Sequenznummer der letzten und die bis zu fünf Mitglieder, die zuletzt geantwortet haben. Der Client zeigt sie als Kreise mit Initialen; ihre Namen stehen im Hinweis und für Screenreader daneben.
-- Es folgt, wer antwortet; wen eine Antwort mit Namen erwähnt, sofern er der Konversation angehört (`@channel` und `@here` lassen niemanden folgen); und mit der ersten Antwort, wer die Ausgangsnachricht schrieb. Wer das Folgen abschaltet, folgt erst wieder, wenn er selbst antwortet, erneut erwähnt wird oder es wieder anschaltet. Folgen kann jeder, der der Konversation angehört, auch ohne zu schreiben.
-- Der Lesestand je Thread ist die Sequenznummer der letzten gelesenen Antwort. Wer antwortet, hat bis dahin gelesen; wer durch eine Erwähnung folgt, beginnt vor dieser Antwort. Wie in der Konversation lässt sich der Stand zurücksetzen.
-- Die Ansicht „Threads“ eines Space zeigt, welchen Threads jemand folgt, die mit der jüngsten Antwort zuerst. Ungelesen ist ein Thread, in dem nach dem eigenen Lesestand etwas steht; die Seitenleiste und der Space-Switcher zählen ungelesene Threads, nicht Antworten. Der Zähler eines Space im Space-Switcher ist die Summe aus ungelesenen Nachrichten und ungelesenen Threads. Ein Thread zählt nur, solange man seiner Konversation angehört und sie nicht stumm gestellt hat (seit M4, 3.14).
-- Am Channel selbst zeigt eine Antwort nichts an: weder im Zähler noch als Markierung der Ausgangsnachricht. Wer einem Thread nicht folgt, sieht neue Antworten an der Zahl unter der Ausgangsnachricht.
-- Benachrichtigungen über neue Antworten kommen mit M4 (3.14).
+- A reply is a message of the same conversation that points to its parent message. It appears in the thread's history, not in the conversation's, and counts in its own gapless sequence per thread, starting at 1. The conversation's sequence does not know replies: its unread counter remains the difference of two numbers (3.13).
+- Replies go to a message of the history, not to a reply. A deleted message does not start a thread; if it already has replies, the thread stays open. Deleted replies remain as placeholders and still count. Nobody replies in an archived channel.
+- The parent message keeps the number of replies, the time and sequence number of the last one and up to five members who replied most recently. The client shows them as circles with initials; their names are in the tooltip and, for screen readers, next to them.
+- Followers are: whoever replies; whoever a reply mentions by name, provided they belong to the conversation (`@channel` and `@here` make nobody follow); and, with the first reply, whoever wrote the parent message. Whoever switches following off follows again only when they reply themselves, are mentioned again or switch it back on. Anyone who belongs to the conversation can follow, even without writing.
+- The read state per thread is the sequence number of the last reply read. Whoever replies has read up to that point; whoever follows through a mention starts before that reply. As in the conversation, the read state can be set back.
+- The "Threads" view of a Space shows which threads someone follows, the one with the most recent reply first. A thread is unread if there is something in it after one's own read state; the sidebar and the Space switcher count unread threads, not replies. A Space's counter in the Space switcher is the sum of unread messages and unread threads. A thread counts only as long as one belongs to its conversation and has not muted it (since M4, 3.14).
+- On the channel itself, a reply shows nothing: neither in the counter nor as a marker on the parent message. Whoever does not follow a thread sees new replies by the number under the parent message.
+- Notifications about new replies come with M4 (3.14).
 
-### 3.9 Reactions und Mentions
+### 3.9 Reactions and mentions
 
-- Reactions: Unicode-Emoji, je Mitglied und Emoji einmal pro Nachricht, mit Zähler und Liste der Reagierenden.
-- Mentions: `@mitglied`, `@channel` (alle Mitglieder der Konversation), `@here` (alle, die gerade online sind). Autovervollständigung im Eingabefeld.
-- Verweise auf Channels mit `#channel`.
-- Mentions und Channel-Verweise werden als IDs gespeichert, damit Umbenennungen alte Nachrichten nicht brechen.
+- Reactions: Unicode emoji, once per member and emoji per message, with a counter and a list of who reacted.
+- Mentions: `@member`, `@channel` (all members of the conversation), `@here` (everyone who is currently online). Autocomplete in the composer.
+- References to channels with `#channel`.
+- Mentions and channel references are stored as IDs so that renames do not break old messages.
 
-Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+In detail (proposed, implemented this way in M3):
 
-- Eine Reaction ist genau ein Emoji; der Server prüft seinen Aufbau wie beim Icon eines Space (5.7). Reagieren kann, wer die Konversation lesen kann und ihr angehört, auf Nachrichten und auf Antworten; nicht auf gelöschte Nachrichten und nicht in einem archivierten Channel. Dieselbe Reaction ein zweites Mal zu setzen oder eine zu entfernen, die es nicht gibt, ist kein Fehler.
-- Eine Nachricht trägt höchstens 20 verschiedene Emoji; das nächste ist `429 limit_reached`. Wie viele Mitglieder dasselbe Emoji setzen, ist nicht begrenzt.
-- Die Nachricht zeigt je Emoji die Zahl und ob man selbst so reagiert hat, in der Reihenfolge der ältesten Reaction, die je Emoji noch besteht. Wer reagiert hat, liefert eine eigene Liste, die blättert.
-- Im Text steht eine Mention als Kennung: `<@Mitglieds-ID>`, `<@channel>`, `<@here>`, ein Verweis auf einen Channel als `<#Konversations-ID>`. Der Client zeigt dafür Namen und wandelt beim Schreiben um; im Eingabefeld sieht niemand eine Kennung. In Code (Codeblock und Code in der Zeile, wie die Darstellung sie zeigt) wandelt er nicht um: Dort geht hinaus und steht da, was getippt wurde.
-- Der Server deutet Markdown nicht (3.7) und liest Kennungen deshalb überall im Text, auch in einem Codeblock. Die Nachricht nennt, wen sie erwähnt, mit dem heutigen Namen; eine Kennung, hinter der kein Mitglied des Space steht, bleibt Text. Ein Verweis auf einen Channel ist für den Server Text: Den Namen holt der Client, und wer den Channel nicht sehen darf, sieht keinen.
-- Eine Nachricht erwähnt höchstens 50 Mitglieder mit Namen.
-- `@channel` und `@here` darf in einem Channel verwenden, wer Owner oder Admin ist oder wem die Einstellung des Space es erlaubt (3.15); sonst lehnt der Server die Nachricht mit `403` ab, statt die Kennung still zu übergehen. Das gilt auch für Antworten, obwohl beide dort nur erreichen, wer dem Thread folgt (3.14). In Direktnachrichten darf es jeder.
-- Als Mention zählt eine ungelesene Nachricht des Verlaufs, die das Mitglied mit Namen nennt oder alle meint; eigene Nachrichten zählen nicht, Antworten in Threads auch nicht (sie lassen stattdessen dem Thread folgen, 3.8). Wer mit Namen erwähnt wird, ohne der Konversation anzugehören, erfährt davon nichts. Für den Zähler gilt `@here` wie `@channel`; der Unterschied zeigt sich bei den Benachrichtigungen: `@here` benachrichtigt nur, wer in diesem Augenblick verbunden ist (3.14).
-- Wird eine Nachricht bearbeitet, gelten die Mentions des neuen Textes. Eine gelöschte Nachricht verliert Mentions und Reactions.
+- A reaction is exactly one emoji; the server checks its structure as for the icon of a Space (5.7). Whoever can read the conversation and belongs to it can react, to messages and to replies; not to deleted messages and not in an archived channel. Adding the same reaction a second time or removing one that does not exist is not an error.
+- A message carries at most 20 different emoji; the next one is `429 limit_reached`. How many members add the same emoji is not limited.
+- Per emoji, the message shows the count and whether one has reacted that way oneself, in the order of the oldest reaction that still exists per emoji. Who reacted comes from a separate list that pages.
+- In the text, a mention is a token: `<@member-id>`, `<@channel>`, `<@here>`, a reference to a channel is `<#conversation-id>`. The client shows names instead and converts while writing; nobody sees a token in the composer. In code (code block and inline code, as the rendering shows them) it does not convert: there, what was typed is what goes out and what is shown.
+- The server does not interpret Markdown (3.7) and therefore reads tokens anywhere in the text, including in a code block. The message names whom it mentions, with their current name; a token with no member of the Space behind it stays text. A reference to a channel is text to the server: the client fetches the name, and whoever may not see the channel sees none.
+- A message mentions at most 50 members by name.
+- In a channel, `@channel` and `@here` may be used by owners and admins or by whoever the Space setting allows (3.15); otherwise the server rejects the message with `403` instead of silently ignoring the token. This also applies to replies, although there both reach only those who follow the thread (3.14). In direct messages, everyone may use them.
+- An unread message of the history counts as a mention if it mentions the member by name or addresses everyone; own messages do not count, nor do replies in threads (they make the member follow the thread instead, 3.8). Whoever is mentioned by name without belonging to the conversation learns nothing of it. For the counter, `@here` counts like `@channel`; the difference shows in notifications: `@here` notifies only whoever is connected at that moment (3.14).
+- When a message is edited, the mentions of the new text apply. A deleted message loses its mentions and reactions.
 
-### 3.10 Slash-Commands
+### 3.10 Slash commands
 
-- Beginnt die Eingabe mit `/`, zeigt das Eingabefeld die verfügbaren Commands mit Beschreibung und erwarteten Argumenten. Auswahl per Pfeiltasten und Enter.
-- Ein Command wird nie als Nachricht gesendet. Ein unbekannter Command meldet einen Fehler am Eingabefeld, statt als Text im Channel zu landen. Ein Text, der mit `/` beginnen soll, wird mit `//` eingeleitet.
-- Das Ergebnis ist eines von dreien: eine Wirkung ohne Ausgabe (etwa Beitritt), eine Antwort, die nur die ausführende Person sieht und die nicht gespeichert wird, oder eine normale Nachricht.
-- Jeder Command prüft dieselben Rechte wie die entsprechende Aktion in der Oberfläche.
+- If the input starts with `/`, the composer shows the available commands with their description and expected arguments. Selection with the arrow keys and Enter.
+- A command is never sent as a message. An unknown command reports an error at the composer instead of ending up as text in the channel. Text that is meant to start with `/` is prefixed with `//`.
+- The result is one of three: an effect without output (such as joining), a reply that only the person who ran the command sees and that is not stored, or a normal message.
+- Every command checks the same permissions as the corresponding action in the UI.
 
-Eingebaute Commands in v1:
+Built-in commands in v1:
 
-| Command | Wirkung |
+| Command | Effect |
 |---|---|
-| `/join #channel` | Öffentlichem Channel beitreten |
-| `/leave` | Aktuelle Konversation verlassen |
-| `/invite @mitglied` | Mitglied zur aktuellen Konversation hinzufügen |
-| `/remove @mitglied` | Mitglied aus der aktuellen Konversation entfernen |
-| `/topic Text` | Thema des Channels setzen |
-| `/rename name` | Channel umbenennen |
-| `/archive` | Channel archivieren |
-| `/dm @mitglied [Text]` | Direktnachricht öffnen, optional gleich senden |
-| `/mute`, `/unmute` | Benachrichtigungen der Konversation stumm oder laut |
-| `/away`, `/active` | Eigenen Status setzen |
-| `/who` | Mitglieder der Konversation anzeigen (nur für mich sichtbar) |
-| `/search Begriff` | Suche mit Begriff öffnen |
-| `/me Text`, `/shrug [Text]` | Nachricht in besonderer Form senden |
-| `/help` | Alle Commands anzeigen (nur für mich sichtbar) |
+| `/join #channel` | Join a public channel |
+| `/leave` | Leave the current conversation |
+| `/invite @member` | Add a member to the current conversation |
+| `/remove @member` | Remove a member from the current conversation |
+| `/topic text` | Set the channel topic |
+| `/rename name` | Rename the channel |
+| `/archive` | Archive the channel |
+| `/dm @member [text]` | Open a direct message, optionally send right away |
+| `/mute`, `/unmute` | Mute or unmute notifications of the conversation |
+| `/away`, `/active` | Set own status |
+| `/who` | Show the members of the conversation (visible only to me) |
+| `/search term` | Open search with a term |
+| `/me text`, `/shrug [text]` | Send a message in a special form |
+| `/help` | Show all commands (visible only to me) |
 
-Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+In detail (proposed, implemented this way in M3):
 
-- Ein Command läuft über eine eigene Route der Konversation, in deren Eingabefeld er stand, und ruft dort dieselbe Fachlogik wie die Route, die dasselbe tut: mit deren Rechten und deren Fehlern. Einen Command, den es nicht gibt, beantwortet der Server mit `unknown_command`; fehlende oder falsche Argumente sind `invalid_request` am Text der Eingabe.
-- Der Name zählt ohne Unterschied zwischen Groß- und Kleinschreibung und endet am ersten Leerraum.
-- Mitglieder und Channels stehen in den Argumenten als Kennungen wie in einer Nachricht (3.9); das Eingabefeld setzt sie aus seiner Autovervollständigung ein. Das gilt für Commands, deren Argumente Mitglieder oder Channels nennen (`mentions`); jedem anderen schickt der Client den Text, wie er im Feld steht, sodass ein Name aus der Auswahlliste im Thema ein Name bleibt. Wird ein Command abgeschickt, bevor die Liste der Commands geladen ist, wartet er auf sie und gilt so lange als unterwegs: Vorher steht nicht fest, welches von beiden gilt. Scheitert ihr erster Abruf, geht er mit Kennungen hinaus, und der Server entscheidet; meldet der Browser, dass das Netz fehlt, ruht der Abruf, und der Command wartet weiter. Wer die Konversation vorher verlässt, findet den Command als Entwurf wieder. Einen Channel nimmt `/join` auch beim Namen, der im Space eindeutig ist. Ein Mitglied lässt sich nicht beim Namen nennen: Namen sind nicht eindeutig.
-- `/invite` und `/remove` nehmen genau ein Mitglied, wie die Routen, die dasselbe tun: Mehrere auf einmal ließen offen, was gilt, wenn es bei einem scheitert. `/dm` nimmt so viele, wie eine Direktnachricht fasst, mit oder ohne Komma dazwischen. `/topic` ohne Text leert das Thema.
-- Ein Command, der keine Argumente kennt (`/leave`, `/archive`, `/who`, `/away`, `/active`, `/help`), lehnt Text dahinter als `invalid_request` ab, statt ihn zu übergehen: `/archive später` archiviert nichts.
-- `/me` sendet eine Nachricht der Art „Aktion“, die der Client mit dem Namen in einer Zeile zeigt; `/shrug` hängt ¯\\\_(ツ)\_/¯ an. Im Eingabefeld eines Threads sind beide eine Antwort dort.
-- Die Antworten von `/who` und `/help` schreibt der Server, in der Sprache des Accounts: Eigene Commands eines Space werden später ebenso von außerhalb des Clients antworten. Niemand speichert sie. `/who` nennt die ersten 50 Mitglieder als Mentions und sagt, wie viele es darüber hinaus sind.
-- Die Liste der Commands gehört zum Space und kommt mit Aufruf und Beschreibung in der Sprache des Accounts. Je Command sagt sie, ob seine Argumente Mitglieder und Channels nennen (`mentions`): Der Text von `/topic` und `/rename` ist kein Ort dafür. Sie blättert nicht; sie ist kurz.
-- `/search` prüft den Begriff wie die Suche selbst (3.12) und gibt ihn zurück; der Client öffnet damit die Ansicht „Suche“. In der Konversation erscheint nichts, und gesucht wird erst dort (Vorschlag, M4). Ohne Begriff ist der Command `invalid_request`.
-- `/mute` stellt die Konversation stumm, `/unmute` gibt ihr die Stufe zurück, die ihre Art von sich aus hat (3.14): Was vor dem Stummstellen gewählt war, merkt sich niemand, und ein Command sagt, was gelten soll (Vorschlag, M4). Beide kennen keine Argumente und antworten nicht; die Glocke in der Kopfzeile zeigt die neue Stufe.
+- A command runs through a route of its own on the conversation in whose composer it was typed, and there calls the same domain logic as the route that does the same thing: with its permissions and its errors. The server answers a command that does not exist with `unknown_command`; missing or wrong arguments are `invalid_request` on the text of the input.
+- The name is case-insensitive and ends at the first whitespace.
+- Members and channels appear in the arguments as tokens, as in a message (3.9); the composer inserts them from its autocomplete. This applies to commands whose arguments name members or channels (`mentions`); for every other command, the client sends the text as it is in the field, so that a name from the suggestion list stays a name in the topic. If a command is submitted before the list of commands has loaded, it waits for the list and counts as in flight until then: before that, it is not settled which of the two applies. If the first fetch of the list fails, the command goes out with tokens, and the server decides; if the browser reports that there is no network, the fetch pauses and the command keeps waiting. Whoever leaves the conversation before that finds the command again as a draft. `/join` also takes a channel by its name, which is unique in the Space. A member cannot be given by name: names are not unique.
+- `/invite` and `/remove` take exactly one member, like the routes that do the same thing: several at once would leave open what applies if it fails for one. `/dm` takes as many as a direct message holds, with or without commas in between. `/topic` without text clears the topic.
+- A command that takes no arguments (`/leave`, `/archive`, `/who`, `/away`, `/active`, `/help`) rejects text after it as `invalid_request` instead of ignoring it: `/archive later` archives nothing.
+- `/me` sends a message of the kind "action", which the client shows in one line with the name; `/shrug` appends ¯\\\_(ツ)\_/¯. In the composer of a thread, both are a reply there.
+- The server writes the replies of `/who` and `/help`, in the language of the account: a Space's custom commands will later reply from outside the client in the same way. Nobody stores them. `/who` names the first 50 members as mentions and says how many more there are.
+- The list of commands belongs to the Space and comes with usage and description in the language of the account. For each command, it says whether its arguments name members and channels (`mentions`): the text of `/topic` and `/rename` is no place for them. It does not page; it is short.
+- `/search` checks the term like the search itself (3.12) and returns it; the client opens the "Search" view with it. Nothing appears in the conversation, and the search runs only there (proposed, M4). Without a term, the command is `invalid_request`.
+- `/mute` mutes the conversation, `/unmute` gives it back the level its type has by default (3.14): nobody remembers what was chosen before muting, and a command says what should apply (proposed, M4). Neither takes arguments, and neither replies; the bell in the header shows the new level.
 
-Erweiterungspunkt, nicht v1: Mandanten definieren eigene Commands, die eine externe URL aufrufen. Das braucht ausgehende Aufrufe mit Signatur, Schutz gegen Aufrufe ins interne Netz und eine Identität für Antworten, also die Grundlage einer Integrationsplattform. Die Command-Liste kommt deshalb schon in v1 vom Server, damit eigene Commands später ohne Änderung am Client erscheinen.
+Extension point, not v1: tenants define their own commands that call an external URL. That needs outgoing calls with a signature, protection against calls into the internal network and an identity for replies, that is, the foundation of an integration platform. The command list therefore already comes from the server in v1, so that custom commands can later appear without a change to the client.
 
-### 3.11 Dateien
+### 3.11 Files
 
-- Eine oder mehrere Dateien je Nachricht, per Auswahl, Drag-and-drop oder Einfügen aus der Zwischenablage.
-- Maximal 100 MB je Datei; Speicherkontingent je Space (später vom Plan abhängig).
-- Bilder werden mit Vorschaubild inline angezeigt, andere Dateien als Karte mit Name, Typ und Größe.
-- Zugriff auf eine Datei hat nur, wer die Konversation lesen darf, in der sie geteilt wurde.
-- Eine Datei ist erst abrufbar, wenn sie freigegeben ist. Bis dahin zeigt die Nachricht „wird geprüft“; eine blockierte Datei zeigt „blockiert“ und ist für niemanden abrufbar. Ablauf in 5.10.
+- One or more files per message, by picker, drag and drop or pasting from the clipboard.
+- At most 100 MB per file; storage quota per Space (later depending on the plan).
+- Images are shown inline with a thumbnail, other files as a card with name, type and size.
+- Only those who may read the conversation in which a file was shared have access to it.
+- A file can be retrieved only once it is cleared. Until then the message shows "scanning"; a blocked file shows "blocked" and cannot be retrieved by anyone. Process in 5.10.
 
-Im Einzelnen (Vorschlag, M4):
+In detail (proposed, M4):
 
-- Höchstens 10 Dateien je Nachricht, jede höchstens 100 MiB groß und nicht leer; der Dateiname hat höchstens 255 Zeichen. Ein Mitglied meldet in einem Space höchstens 200 Dateien je Stunde an, zurückgenommene mitgezählt (Vorschlag, M5). Darüber lehnt der Server mit `rate_limited` ab und nennt in `Retry-After` die Zeit, bis die älteste der 200 eine Stunde alt ist: Anders als beim vollen Kontingent hilft Warten. Eine Nachricht mit Datei darf ohne Text sein, auch nach dem Bearbeiten.
-- Der Dateiname kommt von der Platte der Person und wird deshalb nicht abgelehnt: Was in einem angezeigten Namen nicht stehen darf (5.7: Steuerzeichen, unsichtbare Zeichen, Marken, die die Schreibrichtung drehen), lässt der Server beim Anmelden weg, ebenso Schrägstriche. Aus `Rechnung‮fdp.exe` wird so `Rechnungfdp.exe` statt eines scheinbaren `Rechnungexe.pdf`. Bleibt nichts zu sehen übrig, fehlt der Name (Vorschlag, M4).
-- Das Kontingent eines Space beträgt 5 GiB, solange es keine Pläne gibt. Es zählt jede Datei, die nicht gelöscht ist, auch eine blockierte (Vorschlag, M5); eine angemeldete, deren Inhalt noch aussteht, zählt eine Stunde lang mit. Danach ist die Anmeldung verfallen und lässt sich nicht mehr bestätigen, sonst ginge eine spät bestätigte Datei am Kontingent vorbei (Vorschlag, M4). Ist es erschöpft, lehnt der Server die Anmeldung mit `limit_reached` ab.
-- Eine Datei wird für eine Konversation hochgeladen. Anhängen lässt sie sich nur dort, nur von der Person, die sie hochgeladen hat, und an genau eine Nachricht. Bis dahin sieht sie niemand sonst. Die hochladende Person kann sie vor dem Senden zurücknehmen; was nach 24 Stunden nicht gesendet ist, nimmt der Server zurück.
-- In einem archivierten Channel lässt sich nichts hochladen.
-- Mit der Nachricht gehen ihre Dateien: Wer die Nachricht löscht, löscht sie mit; dasselbe gilt für das Löschen des Channels und des Space. Abrufbar ist eine gelöschte Datei sofort nicht mehr, ihr Objekt wird 30 Tage später entfernt (7.4). Einzelne Dateien aus einer gesendeten Nachricht zu nehmen, ist in v1 nicht vorgesehen.
-- Was eine Datei ist, liest der Server an ihrem Inhalt ab, nicht an ihrem Namen und nicht an dem, was der Browser nennt. Ein Vorschaubild bekommen PNG, JPEG, GIF und WebP bis 25 MB, deren entpacktes Bild höchstens 100 MB Arbeitsspeicher braucht; der Server rechnet das am Kopf des Bildes aus Pixeln und Farbtiefe, bevor er es entpackt (Vorschlag, M4). Das sind 25 Megapixel bei 8 Bit je Kanal mit Alphakanal, halb so viele bei 16 Bit je Kanal; ein JPEG in mehreren Durchgängen (progressiv) hält zusätzlich seine Koeffizienten und darf deshalb nur etwa ein Fünftel so viele Pixel haben wie ein gewöhnliches. Ob es das ist, liest der Server an derselben Stelle wie der Decoder. Bei WebP zählt die Datei selbst zu den 100 MB, weil der Decoder neben den Pixeln eine Kopie der komprimierten Daten hält, und es zählt, wie das Bild gespeichert ist, nicht was sein Kopf nennt: Ein Vorschaubild bekommt es nur verlustbehaftet gespeichert und, wenn es einen Alphakanal hat, mit unkomprimiertem. Der Decoder für verlustfreie Bilder, der auch einen komprimierten Alphakanal entpackt, hält Tabellen, deren Zahl kein Kopf verrät, bis um die 140 MB bei jeder Bildgröße (Vorschlag, M4). Ein animiertes WebP bekommt ebenfalls keines, weil der Decoder nur Einzelbilder liest. Ein WebP ohne Vorschaubild bleibt eine Datei zum Herunterladen, die sich wie jedes Bild im neuen Tab öffnen lässt. Das Vorschaubild passt in 720 × 540 Pixel, folgt der Ausrichtung, die eine Kamera vermerkt hat, und zeigt von einem animierten GIF das erste Bild. Ein Klick darauf öffnet das Original in einem neuen Tab. Alles andere, auch SVG, HTML und PDF, liefert der Objektspeicher nur als Download aus (4.2).
-- Der Client lädt mehrere Dateien nebeneinander hoch und zeigt je Datei den Fortschritt. Senden wartet, bis alle hochgeladen sind; ein gescheiterter Upload lässt sich wiederholen oder entfernen. Was im Eingabefeld hängt, übersteht den Wechsel der Konversation, aber nicht das Neuladen der Seite.
+- At most 10 files per message, each at most 100 MiB and not empty; the file name has at most 255 characters. A member announces at most 200 files per hour in a Space, withdrawn ones included (proposed, M5). Beyond that, the server rejects with `rate_limited` and gives in `Retry-After` the time until the oldest of the 200 is one hour old: unlike with a full quota, waiting helps. A message with a file may be without text, also after editing.
+- The file name comes from the person's disk and is therefore not rejected: what may not appear in a displayed name (5.7: control characters, invisible characters, marks that reverse the writing direction), the server leaves out at announcement, as well as slashes. That way `Rechnung‮fdp.exe` becomes `Rechnungfdp.exe` instead of an apparent `Rechnungexe.pdf`. If nothing visible remains, the name is missing (proposed, M4).
+- A Space's quota is 5 GiB as long as there are no plans. Every file that is not deleted counts, including a blocked one (proposed, M5); an announced one whose content is still pending counts for one hour. After that, the announcement has expired and can no longer be confirmed, otherwise a file confirmed late would bypass the quota (proposed, M4). When the quota is exhausted, the server rejects the announcement with `limit_reached`.
+- A file is uploaded for one conversation. It can be attached only there, only by the person who uploaded it, and to exactly one message. Until then nobody else sees it. The uploading person can withdraw it before sending; whatever is not sent after 24 hours, the server withdraws.
+- Nothing can be uploaded in an archived channel.
+- A message's files go with it: whoever deletes the message deletes them along with it; the same applies to deleting the channel and the Space. A deleted file is immediately no longer retrievable; its object is removed 30 days later (7.4). Removing individual files from a sent message is not provided for in v1.
+- The server determines what a file is from its content, not from its name and not from what the browser states. PNG, JPEG, GIF and WebP up to 25 MB get a thumbnail if their decoded image needs at most 100 MB of memory; the server computes this from the image header, from pixels and color depth, before decoding it (proposed, M4). That is 25 megapixels at 8 bits per channel with an alpha channel, half as many at 16 bits per channel; a JPEG in several passes (progressive) additionally holds its coefficients and may therefore have only about a fifth as many pixels as an ordinary one. The server reads whether it is one at the same place as the decoder. For WebP, the file itself counts toward the 100 MB because the decoder holds a copy of the compressed data next to the pixels, and what counts is how the image is stored, not what its header states: it gets a thumbnail only if stored lossy and, if it has an alpha channel, with an uncompressed one. The decoder for lossless images, which also decodes a compressed alpha channel, holds tables whose number no header reveals, up to around 140 MB at any image size (proposed, M4). An animated WebP gets none either, because the decoder reads only single frames. A WebP without a thumbnail remains a file to download that, like any image, can be opened in a new tab. The thumbnail fits into 720 × 540 pixels, follows the orientation a camera recorded, and shows the first frame of an animated GIF. A click on it opens the original in a new tab. Object storage serves everything else, including SVG, HTML and PDF, only as a download (4.2).
+- The client uploads several files in parallel and shows the progress per file. Sending waits until all are uploaded; a failed upload can be retried or removed. What is attached in the composer survives switching conversations, but not reloading the page.
 
-Zum Virenscan im Einzelnen (Vorschlag, M5):
+The virus scan in detail (proposed, M5):
 
-- Einen Fund erfährt die Person, die die Datei hochgeladen hat, auf allen Geräten: ein Hinweis mit dem Namen der Datei und dem Grund. Alle anderen sehen an der Nachricht nur „blockiert“. Hängt die Datei noch am Eingabefeld, steht sie dort als blockiert und hält das Senden auf, bis die Person sie entfernt; so bekommt sie niemand sonst zu sehen. Wer schneller sendet als der Scan, schickt sie mit, und die Nachricht zeigt sie danach als blockiert.
-- Eine Datei, in die der Scanner nicht hineinsehen kann (ein verschlüsseltes Archiv, eines, das entpackt mehr enthält, als er prüft), wird mit dem Hinweis „nicht geprüft“ freigegeben und bekommt kein Vorschaubild: Ein Bilddekoder läse, was niemand geprüft hat. Dasselbe gilt für jede Datei einer Umgebung ohne Scanner.
+- The person who uploaded the file learns of a detection on all devices: a notice with the name of the file and the reason. Everyone else sees only "blocked" on the message. If the file is still attached in the composer, it is shown there as blocked and holds up sending until the person removes it; that way nobody else gets to see it. Whoever sends faster than the scan sends it along, and the message then shows it as blocked.
+- A file the scanner cannot look into (an encrypted archive, one that contains more when unpacked than it checks) is cleared with the notice "not scanned" and gets no thumbnail: an image decoder would read what nobody has checked. The same applies to every file in an environment without a scanner.
 
-### 3.12 Suche
+### 3.12 Search
 
-- Volltextsuche über Nachrichten und Dateinamen eines Space.
-- Treffer nur aus Konversationen, die das suchende Mitglied lesen darf.
-- Filter: Konversation, Verfasser, Zeitraum, „hat Datei“.
-- Schnellwechsler (Cmd/Strg+K) für Channels, Personen und Spaces.
+- Full-text search across the messages and file names of a Space.
+- Results only from conversations the searching member may read.
+- Filters: conversation, author, time range, "has file".
+- Quick switcher (Cmd/Ctrl+K) for channels, people and Spaces.
 
-Im Einzelnen (Vorschlag, M4):
+In detail (proposed, M4):
 
-- Gefunden werden Nachrichten, die nicht gelöscht sind, über die Wörter ihres Textes und die Namen ihrer Dateien: im Verlauf und in Threads, in Channels (auch archivierten) und Direktnachrichten. Den Inhalt von Dateien durchsucht die Suche nicht.
-- Lesen darf ein Mitglied, was in Konversationen steht, denen es angehört; nur dort sucht die Suche. Ein öffentlicher Channel, dem es nicht beigetreten ist, gehört nicht dazu: Wer dort suchen will, tritt bei. Verlässt jemand eine Konversation, findet er ihre Nachrichten nicht mehr.
-- Eine Anfrage hat höchstens 200 Zeichen. Alle ihre Wörter müssen vorkommen, in beliebiger Reihenfolge und in jeder Form ihres Wortstamms: „Bericht“ findet auch „Berichte“. Ein Text in Anführungszeichen steht als Wortfolge, `or` zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus. Groß- und Kleinschreibung zählen nicht. Füllwörter der Suchsprache („der“, „und“) zählen nicht mit; eine Anfrage nur aus ihnen findet nichts.
-- Die Suche findet ganze Wörter. Wortteile, Tippfehler und die Glieder eines zusammengesetzten Wortes findet sie nicht: „Bericht“ findet „Quartalsbericht“ nicht. Der Name einer Datei zählt als Ganzes und in den Teilen zwischen seinen Trennzeichen: `Quartalsbericht_2026-Q3.final.pdf` findet sich unter „Quartalsbericht“, „2026“, „Q3“, „final“ und „pdf“.
-- Eine Mention steht im Text als Kennung (3.9); nach dem Namen eines erwähnten Mitglieds oder Channels lässt sich deshalb nicht suchen. Wer geschrieben hat, grenzt der Filter „Verfasser“ ein. Er bietet die ersten 20 Mitglieder nach Namen an, auch deaktivierte; ein Suchfeld darüber grenzt sie auf dem Server ein (Vorschlag, M5).
-- Treffer stehen nach ihrer Zeit, der jüngste zuerst, nicht nach einem Maß für die Güte: In einem Chat zählt meist, was zuletzt gesagt wurde, und die Reihenfolge bleibt beim Blättern stabil. Die Liste blättert wie jede andere (5.7).
-- Filter: eine Konversation, der man angehört (ein öffentlicher Channel, dem man nicht angehört, ist `forbidden`, alles andere `not_found`, wie beim Lesen); ein Mitglied als Verfasser; ein Zeitraum; nur Nachrichten mit Datei. Die API nimmt für den Zeitraum zwei Zeitpunkte, „ab“ eingeschlossen und „bis“ ausgeschlossen. Die Oberfläche fragt nach zwei Tagen im Kalender der Person, beide eingeschlossen.
-- Ein Treffer ist die Nachricht, wie der Verlauf sie zeigt, mit ihren Dateien; dazu nennt der Server die Wörter ihres Textes, die zur Anfrage gepasst haben, höchstens 20. Die Oberfläche hebt sie hervor, nicht in Code und nicht in Mentions, und führt vom Treffer zum Permalink der Nachricht; eine Antwort öffnet ihren Thread (3.16).
-- Die Suchsprache eines Space ist Deutsch oder Englisch. Ein neuer Space sucht in der Sprache der Person, die ihn anlegt; wer die Einstellungen des Space ändern darf (3.3), stellt sie um. Danach schreibt ein Job den Index des Space neu (5.9). Bis er fertig ist, finden sich ältere Nachrichten zum Teil noch nicht unter den Wortformen der neuen Sprache; neue und bearbeitete Nachrichten stehen sofort richtig darin.
-- Die Ansicht „Suche“ steht in der Seitenleiste des Space. Gesucht wird mit dem Absenden, ein Filter wirkt sofort. Jedes Absenden sucht neu, auch dieselbe Anfrage noch einmal; ein Datumsfeld übernimmt einen Tag erst, wenn er vollständig ist. In der offenen Suche führt das Tastenkürzel ins Suchfeld, Anfrage und Filter bleiben. Anfrage und Filter stehen in der Adresse (`q`, `in`, `by`, `since`, `until`, `files`): Eine Suche übersteht das Neuladen, lässt sich als Link weitergeben, und „zurück“ führt zur vorigen. Die Treffer bleiben, wie sie beim Suchen waren; neue Nachrichten erscheinen erst mit der nächsten Suche.
-- Wer zu oft in kurzer Zeit sucht, wird gebremst (5.7, M5).
+- Search finds messages that are not deleted, by the words of their text and the names of their files: in the history and in threads, in channels (including archived ones) and direct messages. Search does not look into the content of files.
+- A member may read what is in conversations they belong to; search looks only there. A public channel the member has not joined is not included: whoever wants to search there joins. If someone leaves a conversation, they no longer find its messages.
+- A query has at most 200 characters. All its words must occur, in any order and in any form of their word stem: "board" also finds "boards". A text in quotation marks stands as a phrase, `or` between two words makes either one enough, a minus before a word excludes it. Case does not matter. Stop words of the search language ("the", "and") do not count; a query made only of them finds nothing.
+- Search finds whole words. It does not find parts of words, typos or the parts of a compound word: "board" does not find "dashboard". The name of a file counts as a whole and in the parts between its separators: `Dashboard_2026-Q3.final.pdf` is found under "Dashboard", "2026", "Q3", "final" and "pdf".
+- A mention is a token in the text (3.9); therefore one cannot search for the name of a mentioned member or channel. The "author" filter narrows down who wrote. It offers the first 20 members by name, including deactivated ones; a search field above them narrows them down on the server (proposed, M5).
+- Results are ordered by time, the most recent first, not by a measure of relevance: in a chat, what was said last usually matters most, and the order stays stable while paging. The list pages like any other (5.7).
+- Filters: a conversation one belongs to (a public channel one does not belong to is `forbidden`, everything else `not_found`, as when reading); a member as author; a time range; only messages with a file. For the time range, the API takes two points in time, "from" inclusive and "until" exclusive. The UI asks for two days in the person's calendar, both inclusive.
+- A result is the message as the history shows it, with its files; in addition, the server names the words of its text that matched the query, at most 20. The UI highlights them, not in code and not in mentions, and leads from the result to the message's permalink; a reply opens its thread (3.16).
+- The search language of a Space is German or English. A new Space searches in the language of the person who creates it; whoever may change the Space settings (3.3) switches it. After that, a job rewrites the Space's index (5.9). Until it is done, some older messages cannot yet be found under the word forms of the new language; new and edited messages are in it correctly right away.
+- The "Search" view is in the sidebar of the Space. The search runs on submit; a filter takes effect immediately. Every submit searches anew, even for the same query; a date field takes a day only once it is complete. In an open search, the keyboard shortcut leads into the search field; query and filters stay. Query and filters are in the URL (`q`, `in`, `by`, `since`, `until`, `files`): a search survives reloading, can be shared as a link, and "back" leads to the previous one. The results stay as they were at the time of the search; new messages appear only with the next search.
+- Whoever searches too often in a short time is throttled (5.7, M5).
 
-### 3.13 Presence, Tipp-Anzeige, Lesestand
+### 3.13 Presence, typing indicator, read state
 
-- Status je Mitglied: online, abwesend (nach 10 Minuten ohne Aktivität oder von Hand), offline.
-- Tipp-Anzeige je Konversation und Thread: „Anna tippt …“, bei mehr als drei Personen „Mehrere Personen tippen …“. Technik in 5.8.
-- Lesestand je Mitglied und Konversation, synchron über alle Geräte und Tabs. Daraus ergeben sich Ungelesen-Markierung, Mention-Zähler und die Trennlinie „Neu“ im Verlauf.
-- Konversation als ungelesen markieren.
+- Status per member: online, away (after 10 minutes without activity or set manually), offline.
+- Typing indicator per conversation and thread: "Anna is typing …", with more than three people "Several people are typing …". Technical details in 5.8.
+- Read state per member and conversation, in sync across all devices and tabs. It yields the unread marker, the mention counter and the "New" divider in the history.
+- Mark a conversation as unread.
 
-Status im Einzelnen (Vorschlag, in M3 so umgesetzt): Online ist, wer mit mindestens einem Tab verbunden ist und dort in den letzten zehn Minuten etwas getan hat (Maus, Tastatur, Berührung, bei sichtbarem Fenster). Abwesend ist, wer verbunden ist, aber so lange nichts getan hat oder sich von Hand abwesend gemeldet hat. Offline ist, wer nicht verbunden ist; das zeigt sich wenige Sekunden nach dem Schließen des letzten Tabs, damit ein Neuladen der Seite niemanden kurz verschwinden lässt. Der Status gilt je Space und ist für alle Mitglieder des Space sichtbar, für niemanden sonst. Er wird nirgends gespeichert, es gibt also kein „zuletzt online“.
+Status in detail (proposed, implemented this way in M3): online is whoever is connected with at least one tab and has done something there in the last ten minutes (mouse, keyboard, touch, with the window visible). Away is whoever is connected but has done nothing for that long or has set themselves away manually. Offline is whoever is not connected; this shows a few seconds after the last tab is closed, so that reloading the page does not make anyone disappear briefly. The status applies per Space and is visible to all members of the Space, to nobody else. It is not stored anywhere, so there is no "last seen".
 
-Von Hand abwesend (Vorschlag, in M3 so umgesetzt): Die Angabe gehört zur Mitgliedschaft, gilt also je Space, und bleibt, bis das Mitglied sie zurücknimmt, auch über eine Abmeldung hinweg. Sie macht aus „online“ „abwesend“; wer nicht verbunden ist, ist offline. Setzen kann sie nur das Mitglied selbst, über die Statusanzeige im Kopf der Seitenleiste oder `/away` und `/active`.
+Manually away (proposed, implemented this way in M3): the setting belongs to the membership, so it applies per Space, and stays until the member takes it back, even across a sign-out. It turns "online" into "away"; whoever is not connected is offline. Only the member can set it, through the status indicator at the top of the sidebar or with `/away` and `/active`.
 
-Im Einzelnen (Vorschlag, in M2 so umgesetzt): Der Lesestand ist die Sequenznummer der letzten gelesenen Nachricht; ungelesen ist, was danach kommt. Als ungelesen markieren heißt, ihn zurückzusetzen. Eine gelöschte Nachricht zählt weiter mit: Was als neu gezählt wurde, verschwindet nicht nachträglich aus dem Zähler. Der Zähler im Space-Switcher ist die Summe über die Konversationen des Space, denen jemand angehört; seit M4 ohne die, die das Mitglied stumm gestellt hat (3.14). Seit M3 nennt er daneben, in wie vielen ungelesenen Nachrichten das Mitglied erwähnt ist (3.9) und wie viele gefolgte Threads Ungelesenes haben (3.8); beides liefert auch jede Konversation beziehungsweise die Ansicht „Threads“ selbst.
+In detail (proposed, implemented this way in M2): the read state is the sequence number of the last message read; whatever comes after it is unread. Marking as unread means setting it back. A deleted message still counts: what was counted as new does not disappear from the counter afterwards. The counter in the Space switcher is the sum over the conversations of the Space someone belongs to; since M4 without those the member has muted (3.14). Since M3 it also states in how many unread messages the member is mentioned (3.9) and how many followed threads have something unread (3.8); each conversation and the "Threads" view, respectively, also supply these themselves.
 
-Im Web-Client (Vorschlag, in M2 so umgesetzt):
+In the web client (proposed, implemented this way in M2):
 
-- Eine Konversation öffnet sich an der ersten ungelesenen Nachricht, über einen Permalink an dessen Nachricht, sonst am Ende. Die Trennlinie „Neu“ steht, wo der Lesestand beim Öffnen war, und wandert beim Lesen nicht mit.
-- Gelesen ist, was am unteren Ende sichtbar war, während das Fenster sichtbar und im Vordergrund ist. Ein Tab im Hintergrund liest nichts. Der Client meldet den Stand kurz verzögert und nie rückwärts.
-- „Als ungelesen markieren“ setzt den Stand vor die gewählte Nachricht. Er bleibt dort, bis die Person in der Konversation weiterblättert, sendet oder sie neu öffnet.
-- Aufeinanderfolgende Nachrichten derselben Person innerhalb von fünf Minuten stehen als Gruppe unter einem Namen.
+- A conversation opens at the first unread message, at the linked message when opened through a permalink, otherwise at the end. The "New" divider stands where the read state was at opening and does not move along while reading.
+- Read is what was visible at the bottom end while the window is visible and in the foreground. A tab in the background reads nothing. The client reports the read state with a short delay and never backwards.
+- "Mark as unread" sets the read state before the chosen message. It stays there until the person scrolls on in the conversation, sends, or opens it again.
+- Consecutive messages of the same person within five minutes appear as a group under one name.
 
-### 3.14 Benachrichtigungen
+### 3.14 Notifications
 
-- Auslöser in der Voreinstellung: Direktnachrichten, Mentions, Antworten in Threads, denen man folgt. Sonstige Channel-Nachrichten erzeugen nur die Ungelesen-Markierung.
-- Je Konversation einstellbar: alles, nur Mentions, stumm.
-- Kanäle: Browser-Benachrichtigung bei offenem, aber nicht fokussiertem Tab; Web Push bei geschlossenem Tab; E-Mail, wenn etwas nach 15 Minuten noch ungelesen ist und kein Client aktiv war (gebündelt, nicht eine Mail je Nachricht).
-- Jeder Kanal lässt sich je Account abschalten.
+- Default triggers: direct messages, mentions, replies in threads one follows. Other channel messages only produce the unread marker.
+- Configurable per conversation: everything, mentions only, muted.
+- Delivery channels: browser notification when the tab is open but not focused; Web Push when the tab is closed; email when something is still unread after 15 minutes and no client was active (batched, not one email per message).
+- Each delivery channel can be switched off per account.
 
-Im Einzelnen (Vorschlag, in M4 so umgesetzt):
+In detail (proposed, implemented this way in M4):
 
-- Die Stufe gehört zur Mitgliedschaft in der Konversation und gilt auf allen Geräten. Von sich aus meldet eine Direktnachricht alles und ein Channel nur Mentions. Gespeichert wird nur eine Wahl, die davon abweicht: Wer nichts gewählt hat, folgt der Voreinstellung, auch wenn sie sich einmal ändert. Wählen lässt sich die Stufe an der Glocke in der Kopfzeile der Konversation und mit `/mute` und `/unmute` (3.10).
-- Wen eine neue Nachricht etwas angeht, bestimmt ein Job nach dem Senden (5.9). Es gilt der erste Grund, der zutrifft: Die Nachricht nennt das Mitglied mit Namen; sie ist eine Antwort in einem Thread, dem es folgt; sie spricht mit `@channel` alle an oder mit `@here` alle, die in diesem Augenblick verbunden sind (online oder abwesend); das Mitglied will in der Konversation alles hören. Die eigene Nachricht geht ihre Verfasserin nichts an.
-- Eine Antwort in einem Thread geht nur an, wer dem Thread folgt; wen sie mit Namen nennt, der folgt ihm damit schon (3.8). `@channel` und `@here` erweitern das in einer Antwort nicht auf den Channel, und die Stufe „alles“ gilt für Antworten nicht (Vorschlag, M4): Antworten zählen nicht am Channel (3.8), und einen Lesestand im Thread hat nur, wer ihm folgt. Verwenden darf `@channel` und `@here` in einer Antwort trotzdem nur, wer es auch im Channel darf (3.9). Eine bearbeitete Nachricht benachrichtigt niemanden neu, auch wenn sie jetzt jemanden nennt; wird eine Nachricht gelöscht, verschwinden ihre Benachrichtigungen.
-- Stumm heißt: keine Benachrichtigung auf irgendeinem Weg, auch nicht, wenn die Nachricht das Mitglied nennt oder in einem Thread steht, dem es folgt. Das gilt auch rückwirkend: Wer eine Konversation stumm stellt, bekommt zu dem, wovon er dort schon benachrichtigt wurde, weder einen Push noch eine E-Mail. Die Konversation zeigt in der Seitenleiste keinen Zähler für Ungelesenes und zählt nicht zum Ungelesenen des Space, auch nicht mit den Threads, denen das Mitglied dort folgt: Sie fehlen in der Zahl der ungelesenen Threads des Space, an der Space-Leiste wie am Eintrag „Threads“ der Seitenleiste (Vorschlag, M4). Erwähnungen zählen weiter (3.9), und wer die Konversation öffnet, findet die Trennlinie „Neu“, wo er aufgehört hat. Danach richten sich auch der Schnellwechsler und das Kürzel zur nächsten ungelesenen Konversation: Eine stumme zählt dort nur mit einer Erwähnung.
-- Je Mitglied und Nachricht gibt es höchstens eine Benachrichtigung. Sie gilt, solange die Nachricht ungelesen ist, und wird nach 30 Tagen entfernt. Benachrichtigt werden nur aktive Mitglieder, die der Konversation angehören; wer mit Namen erwähnt wird, ohne ihr anzugehören, erfährt nichts (3.9).
-- Die drei Wege, bei einem neuen Account alle eingeschaltet:
-  - **Im Browser:** Jede offene Seite des Mitglieds hört von der Benachrichtigung (5.8) und zeigt sie, wenn der Browser es erlaubt, der Schalter an ist und ihr Fenster nicht den Fokus hat.
-  - **Web Push:** Ist das Mitglied nicht verbunden und hat sich einer seiner Browser dafür angemeldet, weckt der Server diese Browser. Ein Push trägt keine Nutzlast: Er weckt nur den Service Worker des Clients, der mit der Session des Browsers bei der API fragt, was neu ist. So läuft nichts aus einer Nachricht über einen Push-Dienst, und der Server hält keine Schlüssel von Browsern.
-  - **E-Mail:** Ist das Mitglied nicht online (abwesend oder nicht verbunden), merkt der Job die Benachrichtigung für eine E-Mail vor. 15 Minuten später fasst eine E-Mail je Mitglied und Space zusammen, was davon noch ungelesen ist: je Konversation, wie viele Erwähnungen, Antworten oder Nachrichten warten, höchstens 20 Zeilen, mit einem Link in den Space. Was geschrieben wurde, steht nicht darin; es bleibt hinter der Anmeldung. Ist das Mitglied in dem Augenblick online, entfällt die E-Mail: Es sieht die Zähler. „Kein Client aktiv“ ist damit eine Näherung aus zwei Augenblicken, dem der Nachricht und dem der E-Mail; was dazwischen war, prüft niemand.
-- Was eine Benachrichtigung zeigt, schreibt der Server, in der Sprache des Accounts und ersatzweise des Browsers: als Titel, wer wo schrieb („Anna in #allgemein (Space)“, bei einer Antwort „im Thread in“, bei einer Direktnachricht ohne Ort), als Text den Anfang der Nachricht auf einer Zeile, höchstens 200 Zeichen, mit Namen statt Kennungen und so, wie er getippt wurde. Eine Nachricht ohne Text nennt ihre Dateien. Die API gibt das nur dem Mitglied, das benachrichtigt wurde, und nur, solange es die Nachricht gibt und es der Konversation angehört.
-- Antwortet der Speicher der Presence nicht, gilt ein Mitglied als nicht verbunden: `@here` erreicht es dann nicht, Push und E-Mail schon. Lieber erfährt jemand doppelt von einer Nachricht als gar nicht.
-- Grenzen: Eine Nachricht benachrichtigt jeden, den sie mit Namen nennt, und von den übrigen höchstens 10 000 Mitglieder, die ersten nach ihrer Kennung; für Web Push merkt sich der Server je Account die 20 zuletzt angemeldeten Browser.
+- The level belongs to the membership in the conversation and applies on all devices. By default, a direct message notifies about everything and a channel only about mentions. Only a choice that differs from this is stored: whoever has chosen nothing follows the default, even if it changes at some point. The level can be chosen at the bell in the conversation header and with `/mute` and `/unmute` (3.10).
+- A job after sending determines whom a new message concerns (5.9). The first reason that applies counts: the message mentions the member by name; it is a reply in a thread the member follows; it addresses everyone with `@channel` or, with `@here`, everyone who is connected at that moment (online or away); the member wants to hear everything in the conversation. Its own message does not concern its author.
+- A reply in a thread concerns only those who follow the thread; whoever it mentions by name already follows it through that (3.8). In a reply, `@channel` and `@here` do not extend this to the channel, and the level "everything" does not apply to replies (proposed, M4): replies do not count on the channel (3.8), and only those who follow a thread have a read state in it. Still, only whoever may use `@channel` and `@here` in the channel may use them in a reply (3.9). An edited message notifies nobody anew, even if it now mentions someone; if a message is deleted, its notifications disappear.
+- Muted means: no notification through any delivery channel, not even when the message mentions the member or is in a thread the member follows. This also applies retroactively: whoever mutes a conversation gets neither a push nor an email about what they were already notified of there. The conversation shows no unread counter in the sidebar and does not count toward the Space's unread items, not even through the threads the member follows there: they are missing from the Space's number of unread threads, on the Space rail as well as on the "Threads" entry of the sidebar (proposed, M4). Mentions still count (3.9), and whoever opens the conversation finds the "New" divider where they left off. The quick switcher and the shortcut to the next unread conversation follow this as well: a muted conversation counts there only with a mention.
+- There is at most one notification per member and message. It applies as long as the message is unread and is removed after 30 days. Only active members who belong to the conversation are notified; whoever is mentioned by name without belonging to it learns nothing (3.9).
+- The three delivery channels, all switched on for a new account:
+  - **In the browser:** every open page of the member hears of the notification (5.8) and shows it if the browser allows it, the switch is on and its window does not have focus.
+  - **Web Push:** if the member is not connected and one of their browsers has subscribed to it, the server wakes these browsers. A push carries no payload: it only wakes the client's service worker, which asks the API with the browser's session what is new. That way nothing from a message passes through a push service, and the server holds no keys of browsers.
+  - **Email:** if the member is not online (away or not connected), the job marks the notification for an email. 15 minutes later, one email per member and Space summarizes what of it is still unread: per conversation, how many mentions, replies or messages are waiting, at most 20 lines, with a link into the Space. What was written is not in it; it stays behind the sign-in. If the member is online at that moment, the email is skipped: they see the counters. "No client was active" is thus an approximation from two moments, that of the message and that of the email; nobody checks what happened in between.
+- The server writes what a notification shows, in the language of the account, or else of the browser: as title, who wrote where ("Anna in #general (Space)", for a reply "in a thread in", for a direct message without a place), as text the beginning of the message on one line, at most 200 characters, with names instead of tokens and as it was typed. A message without text names its files. The API gives this only to the member who was notified, and only as long as the message exists and the member belongs to the conversation.
+- If the presence store does not respond, a member counts as not connected: `@here` then does not reach them, but push and email do. Better that someone learns of a message twice than not at all.
+- Limits: a message notifies everyone it mentions by name and, of the rest, at most 10,000 members, the first by their ID; for Web Push, the server remembers the 20 most recently subscribed browsers per account.
 
-Im Web-Client (Vorschlag, in M4 so umgesetzt):
+In the web client (proposed, implemented this way in M4):
 
-- Benachrichtigungen zeigt der Client nur über seinen Service Worker (5.12): Ohne ihn zeigt ein Telefon keine, und nur er öffnet die Anwendung beim Klick. Ein Browser ohne Service Worker (privates Fenster, Richtlinie) bekommt keine; alles andere läuft. Das Profil nennt ihn dann einen Browser, der keine zeigen kann, was immer die Person ihm erlaubt hat. Lag es nur am Laden, versucht die Seite es nach einer Minute wieder.
-- Der Browser fragt nach der Erlaubnis erst auf einen Klick, nie von selbst: im Profil unter „Dieser Browser“ oder in der Leiste über dem Inhalt. Im Profil steht auch, ob er sie verweigert und ob Web Push für ihn eingerichtet ist.
-- Die Leiste lädt zum Erlauben ein (Vorschlag, M5). Sie steht da, solange dieser Browser noch nicht gefragt wurde und die Person im Profil Benachrichtigungen im Browser oder per Web Push will, mit „Erlauben“ und „Ausblenden“. Ausgeblendet bleibt sie in diesem Browser weg, bis sich die Person abmeldet; erlauben lässt es sich weiter im Profil. Mit der Antwort des Browsers verschwindet sie; hat die Person verboten, sagt ein Hinweis, wo sie es ändert. Hatte die Leiste den Fokus, geht er an das nächste bedienbare Element, wie mit Tab.
-- Die drei Schalter stehen im Profil und werden mit ihm gespeichert. Sie gelten für den Account; die Erlaubnis und die Anmeldung für Web Push gelten für den Browser.
-- Eine offene Seite zeigt höchstens eine Benachrichtigung je anderthalb Sekunden, die neueste; was dazwischen kam, zeigen die Zähler. Ob die Person eine will, prüft die Seite in dem Augenblick, in dem sie sie zeigt, nicht nur beim Eintreffen: Wer inzwischen hinsieht oder den Schalter umgelegt hat, bekommt keine mehr. Dazu fragt sie neben dem Text jedes Mal den Account neu: Den Schalter kann ein anderer Tab umgelegt haben, und davon hört sie sonst nichts. Abschalten wirkt so mit der nächsten Benachrichtigung in jedem Tab; wieder einschalten wirkt in einem anderen Tab erst, wenn er den Account neu lädt, also beim nächsten Besuch. Den Text holt die Seite mit einem einzigen Versuch: In einem Tab im Hintergrund ruhte jede Wiederholung, bis er wieder vorn ist. Lässt er sich nicht holen, sagt die Benachrichtigung nur, dass es Neues gibt, es sei denn, zur Nachricht steht schon eine da. Mehrere Tabs ohne Fokus zeigen sie je für sich, und der Browser ersetzt Benachrichtigungen zur selben Nachricht durcheinander, sodass eine stehen bleibt. Abgestimmt wird zwischen den Tabs nicht: Sitzt die Person vor einem Fenster der Anwendung, zeigt ein anderer Tab ohne Fokus die Benachrichtigung trotzdem.
-- Jede offene Seite meldet dem Service Worker, wovon sie gehört hat und wer angemeldet ist. Er merkt sich im Speicher des Browsers, welche Benachrichtigungen das Gerät kennt (die letzten 100, nur Kennungen und Zeitpunkte), und eine Zeitgrenze, vor der alles als alt gilt. Ein einzelner Stand („bis zu dieser Nachricht“) reichte nicht: Benachrichtigungen entstehen nicht in der Reihenfolge ihrer Nachrichten, weil der Job zu einer älteren Nachricht später an die Reihe kommen kann, und die zu ihr würde nie gezeigt.
-- Ein Push liest die 20 neuesten ungelesenen Benachrichtigungen des Accounts und zeigt, was das Gerät davon nicht kennt: höchstens fünf, die neuesten, in der Reihenfolge ihres Entstehens. Der erste Push eines Geräts zeigt nur die neueste, nicht alles, was sich angesammelt hat; was er sonst vorfand, gilt als bekannt, und was darüber hinaus ungelesen ist, als alt. Findet ein Push nichts Neues, weil er einem folgt, der es schon gezeigt hat (5.9), stellt er die neueste Benachrichtigung noch einmal hin, an ihre alte Stelle und ohne neues Signal: Browser verlangen zu jedem Push eine. Ist inzwischen alles gelesen, zeigt er nichts (9). Erfährt der Worker nicht, was neu ist (kein Netz, Session abgelaufen), sagt er nur, dass es Neues gibt; fehlt nur der Text zu einer Nachricht, sagt er es zu ihr, sodass der Klick sie findet, und sie gilt als gezeigt. Jeder Abruf des Workers hat eine Frist von fünf Sekunden. Was der Worker tut, tut er nacheinander: Zwei Pushes kurz hintereinander zeigen nichts doppelt, und eine Abmeldung überholt keinen Push, der noch zeigt.
-- Der Klick auf eine Benachrichtigung fragt alle offenen Fenster der Anwendung zugleich, ob sie die Nachricht öffnen können. Jede Seite antwortet sofort mit ja oder nein; ein Fenster, das binnen einer halben Sekunde nicht antwortet (ohne Anmeldung, noch am Laden), gilt als nein. Der Worker bittet das erste, das kann, das Fenster mit Fokus zuerst, und holt es nach vorn; kann keines, öffnet er ein neues am Permalink der Nachricht. Die Frist bleibt unter der Sekunde, die Browser dem Worker nach einem Klick dafür lassen.
-- Mit der Abmeldung vergisst der Browser, was er zu dem Account wusste: Der Worker löscht, was er sich gemerkt hat, und schließt, was er noch zeigt, und der Browser meldet sich bei seinem Push-Dienst ab. Meldet sich an dem Browser jemand anderes an, ohne dass der frühere Account sich abgemeldet hat (seine Session lief ab), tut der Worker dasselbe, sobald die Seite ihm den neuen Account nennt.
-- Mit Erlaubnis und Schalter meldet sich der Browser bei seinem Push-Dienst an und nennt dem Server die Adresse; fällt eines von beiden weg, meldet er sich ab. Die Adresse gehört zur Session: Sie endet mit der Abmeldung, und nach jeder Anmeldung nennt der Browser sie neu. Wechselt der Schlüssel des Servers, meldet sich der Browser beim nächsten Öffnen neu an. Scheitert die Anmeldung, sagt das Profil, woran es lag: am Push-Dienst des Browsers, der ablehnt oder binnen 15 Sekunden nicht antwortet, oder am Server, dann mit der Referenz seiner Antwort. Die Person kann es dort noch einmal versuchen; antwortet der Server nur gerade nicht, versucht der Browser es zweimal von selbst. Abgemeldet ist der Browser, sobald sein Push-Dienst es weiß: Erfährt der Server nichts davon, vergisst er die Adresse mit dem nächsten Push.
-- Eine stumme Konversation trägt in der Seitenleiste ein Zeichen und hebt sich nie als ungelesen hervor; ihr Name bleibt lesbar wie jeder andere. Im Schnellwechsler trägt ihre Zahl das Zeichen der Erwähnungen: Nur die meldet sie.
+- The client shows notifications only through its service worker (5.12): without it, a phone shows none, and only the service worker opens the application on a click. A browser without a service worker (private window, policy) gets none; everything else works. The profile then calls it a browser that cannot show any, whatever the person has allowed it. If it was only a loading problem, the page tries again after a minute.
+- The browser asks for permission only on a click, never on its own: in the profile under "This browser" or in the bar above the content. The profile also says whether the browser has denied it and whether Web Push is set up for it.
+- The bar invites the person to allow notifications (proposed, M5). It is shown as long as this browser has not been asked yet and the person wants notifications in the browser or by Web Push in the profile, with "Allow" and "Hide". Once hidden, it stays away in this browser until the person signs out; allowing remains possible in the profile. It disappears with the browser's answer; if the person has denied, a notice says where to change it. If the bar had focus, focus moves to the next operable element, as with Tab.
+- The three switches are in the profile and are saved with it. They apply to the account; the permission and the Web Push subscription apply to the browser.
+- An open page shows at most one notification per one and a half seconds, the newest; the counters show what came in between. The page checks whether the person wants one at the moment it shows it, not only on arrival: whoever is looking by now or has flipped the switch gets none anymore. For this, it fetches the account anew each time, along with the text: another tab may have flipped the switch, and the page hears nothing of it otherwise. Switching off thus takes effect with the next notification in every tab; switching back on takes effect in another tab only when it reloads the account, that is, at the next visit. The page fetches the text with a single attempt: in a background tab, every retry would pause until the tab is in front again. If the text cannot be fetched, the notification only says that there is something new, unless one is already shown for the message. Several tabs without focus each show it on their own, and the browser lets notifications for the same message replace one another, so that one remains. There is no coordination between tabs: if the person is sitting in front of a window of the application, another tab without focus shows the notification anyway.
+- Every open page reports to the service worker what it has heard of and who is signed in. The service worker remembers in the browser's storage which notifications the device knows (the last 100, only IDs and points in time) and a time limit before which everything counts as old. A single position ("up to this message") would not suffice: notifications do not arise in the order of their messages, because the job for an older message can come up later, and the notification for it would never be shown.
+- A push reads the 20 newest unread notifications of the account and shows what the device does not know of them: at most five, the newest, in the order they arose. The first push on a device shows only the newest, not everything that has accumulated; whatever else it found counts as known, and whatever is unread beyond that as old. If a push finds nothing new because it follows one that has already shown it (5.9), it puts the newest notification up once more, in its old place and without a new signal: browsers require one for every push. If everything has been read in the meantime, it shows nothing (9). If the worker cannot learn what is new (no network, session expired), it only says that there is something new; if only the text of a message is missing, it says so for that message, so that the click finds it, and it counts as shown. Every fetch by the worker has a timeout of five seconds. What the worker does, it does one after the other: two pushes in quick succession show nothing twice, and a sign-out does not overtake a push that is still showing.
+- A click on a notification asks all open windows of the application at once whether they can open the message. Every page answers immediately with yes or no; a window that does not answer within half a second (not signed in, still loading) counts as no. The worker asks the first one that can, the focused window first, and brings it to the front; if none can, it opens a new one at the message's permalink. The timeout stays below the second that browsers give the worker for this after a click.
+- With the sign-out, the browser forgets what it knew about the account: the worker deletes what it has remembered and closes what it is still showing, and the browser unsubscribes from its push service. If someone else signs in on the browser without the previous account having signed out (its session expired), the worker does the same as soon as the page tells it the new account.
+- With permission and switch, the browser subscribes with its push service and gives the server the address; if either goes away, it unsubscribes. The address belongs to the session: it ends with the sign-out, and after every sign-in the browser gives it anew. If the server's key changes, the browser subscribes anew at the next opening. If the subscription fails, the profile says why: the browser's push service, which refuses or does not answer within 15 seconds, or the server, then with the reference of its response. The person can try again there; if the server just does not answer at the moment, the browser tries twice on its own. The browser is unsubscribed as soon as its push service knows: if the server learns nothing of it, it forgets the address with the next push.
+- A muted conversation carries a mark in the sidebar and never stands out as unread; its name stays as legible as any other. In the quick switcher, its number carries the mention mark: mentions are all it reports.
 
-### 3.15 Space-Verwaltung
+### 3.15 Space administration
 
-- Mitgliederliste mit Rolle und Status, Rollen ändern, deaktivieren, entfernen. Die Liste zeigt aktive und deaktivierte Mitglieder; entfernte bleiben einzeln abrufbar, weil Geschriebenes auf sie verweist. Sie lässt sich über einen Teil des Namens durchsuchen, ohne Unterschied zwischen Groß- und Kleinschreibung (Vorschlag, M3): Auswahllisten und die Autovervollständigung für Mentions fragen so den Server, statt die ganze Liste zu laden. Seit M5 (Vorschlag) filtert sie dazu nach Status (`status`) und auf die, die einer Konversation nicht angehören (`outside`, nur für eine Konversation, die man sehen darf): So bieten die Auswahl für eine Direktnachricht und „Hinzufügen“ im Channel genau die an, die sich wählen lassen, Seite für Seite. Die Mitglieder eines Channels tragen ihre Rolle im Space, damit ihre Liste nicht die des Space braucht.
-- Einstellungen: Name, Icon (Emoji und Bild), Standard-Channels, wer einladen darf, wer Channels anlegen darf, wer `@channel` verwenden darf.
-- Audit-Ereignisse (Rollenwechsel, Einladungen, Löschungen, Einstellungsänderungen, blockierte Dateien, Exporte) werden ab v1 aufgezeichnet. Eine Oberfläche dafür kommt später.
-- Export (Vorschlag, M5): Owner laden in den Einstellungen eine JSON-Datei mit Einstellungen und Icon, allen Mitgliedern samt E-Mail-Adresse, auch den deaktivierten und früheren, den öffentlichen Channels und den Konversationen, denen sie angehören, je mit Mitgliedern, Nachrichten, Antworten, Reactions und den Angaben zu den Dateien, dazu dem Audit-Protokoll. Private Channels und Direktnachrichten anderer fehlen, denn auch für Owner sind sie nicht vorhanden (3.3). Gelöschte Nachrichten und Channels fehlen ebenso. Die Dateien selbst stehen als Verweis auf die API darin: Abrufen kann sie, wer die Konversation lesen kann, solange der Space nicht gelöscht ist. Ein gelöschter Space lässt sich exportieren, bis er endgültig entfernt ist, seine Dateien dann ohne Verweis; ebenso in der Auskunft (3.1). Jeder Export steht im Audit-Protokoll, und wer während des Exports die Rolle Owner verliert, bekommt keine weitere Seite.
+- Member list with role and status; change roles, deactivate, remove. The list shows active and deactivated members; removed ones remain retrievable individually because what was written refers to them. It can be searched by part of the name, case-insensitively (proposed, M3): selection lists and the autocomplete for mentions thus ask the server instead of loading the whole list. Since M5 (proposed), it can also be filtered by status (`status`) and to those who do not belong to a conversation (`outside`, only for a conversation one may see): that way the picker for a direct message and "Add" in the channel offer exactly those who can be chosen, page by page. The members of a channel carry their role in the Space so that their list does not need the Space's list.
+- Settings: name, icon (emoji and picture), default channels, who may invite, who may create channels, who may use `@channel`.
+- Audit events (role changes, invitations, deletions, settings changes, blocked files, exports) are recorded from v1 on. A UI for them comes later.
+- Export (proposed, M5): in the settings, owners download a JSON file with settings and icon, all members including their email address, also the deactivated and former ones, the public channels and the conversations the owners belong to, each with members, messages, replies, reactions and the details of the files, plus the audit log. Other people's private channels and direct messages are missing, because they do not exist for owners either (3.3). Deleted messages and channels are missing as well. The files themselves are included as a reference to the API: whoever can read the conversation can retrieve them, as long as the Space is not deleted. A deleted Space can be exported until it is permanently removed, its files then without a reference; the same applies in the access request (3.1). Every export goes into the audit log, and whoever loses the role Owner during the export gets no further page.
 
-### 3.16 Oberfläche
+### 3.16 User interface
 
-- Aufbau: Space-Leiste links außen, daneben Seitenleiste mit Channels und Direktnachrichten, in der Mitte der Verlauf mit Eingabefeld, rechts bei Bedarf Thread oder Details. Die Breiten der Spalten sind verstellbar.
-- Deutsch und Englisch von Beginn an, Texte ausgelagert.
-- Helles und dunkles Farbschema.
-- Vollständig per Tastatur bedienbar, Tastenkürzel einsehbar und anpassbar; Ziel WCAG 2.1 AA.
-- Unterstützt werden die aktuellen Versionen von Chrome, Firefox, Safari und Edge. Nutzbar auf Tablet-Breite; für Smartphones nicht optimiert.
+- Layout: Space rail on the far left, next to it the sidebar with channels and direct messages, in the middle the history with the composer, on the right a thread or details when needed. The column widths are adjustable.
+- German and English from the start, texts kept in separate catalogs.
+- Light and dark color scheme.
+- Fully operable by keyboard, keyboard shortcuts can be viewed and customized; target WCAG 2.1 AA.
+- Supported are the current versions of Chrome, Firefox, Safari and Edge. Usable at tablet width; not optimized for smartphones.
 
-Im Web-Client (Vorschlag, in M3 so umgesetzt):
+In the web client (proposed, implemented this way in M3):
 
-- Die Seitenleiste ist 256 px breit und lässt sich zwischen 208 und 416 px ziehen. Die Thread-Spalte beginnt mit 400 px und reicht von 320 px bis 60 % der Fläche neben der Seitenleiste. Die Breiten merkt sich der Browser je Account, als Anteil an der Fläche: In einem anders breiten Fenster stehen die Spalten im selben Verhältnis, innerhalb ihrer Grenzen. Unter 768 px Fensterbreite steht die Seitenleiste über dem Inhalt, und ein offener Thread ersetzt die Konversation, statt neben ihr zu stehen.
-- Der offene Thread steht in der Adresse (`?thread=<Nachricht>`): Er übersteht das Neuladen und lässt sich als Link weitergeben. Der Permalink einer Antwort führt in ihren Thread und hebt sie dort hervor. Geht auf dem Permalink einer Nachricht ein Thread auf oder zu, bleibt die Nachricht in der Adresse, und der Verlauf steht, wo er stand.
-- Tastenkürzel der Vorgabe: Schnellwechsler `Mod+K`; vorige und nächste Konversation der Seitenleiste `Alt+↑` und `Alt+↓`, mit Umschalt nur zu denen mit Ungelesenem; Ansicht „Threads“ `Mod+Umschalt+Y`; Ansicht „Suche“ `Mod+Umschalt+F` (seit M4); Kürzel-Dialog `Mod+/`. `Mod` ist Strg, auf dem Mac die Befehlstaste. Sie wirken auch aus dem Eingabefeld heraus. Im Kürzel-Dialog lässt sich jedes neu belegen oder entfernen; eine Kombination, die schon vergeben ist, nimmt er nicht an, ebenso wenig eine Taste ohne Strg oder Befehlstaste (die Funktionstasten ausgenommen): Sie löste beim Schreiben aus. Alt genügt nur mit einer Taste, die nichts schreibt (Pfeile, Enter, Tab): Mit einem Buchstaben schreibt Alt auf dem Mac ein Zeichen oder beginnt einen Akzent, AltGr unter Windows ebenso. Auch die Vorgabe kommt beim Zurücksetzen nur zurück, solange kein anderes Kürzel sie belegt. Eine eigene Belegung ist eine einzelne Kombination, keine Folge, und liegt im Browser je Account statt in der Datenbank: Sie hängt an der Tastatur des Geräts.
-- Der Schnellwechsler zeigt die eigenen Konversationen des Space, zu einer Eingabe auch Mitglieder (die Direktnachricht mit ihnen öffnet oder entsteht), öffentliche Channels, denen man nicht angehört, und die anderen Spaces. Solange die Suche beim Server läuft, sagt er das, statt „keine Treffer“ zu melden; scheitert sie, steht der Fehler über dem, was er ohne sie zeigt. Wer per Tastatur zu einer Konversation wechselt, schreibt dort weiter: Ihr Eingabefeld hat danach den Fokus.
-- Die Statusanzeige im Kopf der Seitenleiste zeigt die eigene Angabe (aktiv oder abwesend), nicht den Status, den der Server nach zehn Minuten ohne Aktivität daraus macht.
+- The sidebar is 256 px wide and can be dragged between 208 and 416 px. The thread column starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The browser remembers the widths per account, as a share of the area: in a window of a different width, the columns keep the same proportion, within their limits. Below a window width of 768 px, the sidebar lies over the content, and an open thread replaces the conversation instead of standing next to it.
+- The open thread is in the URL (`?thread=<message>`): it survives reloading and can be shared as a link. The permalink of a reply leads into its thread and highlights the reply there. If a thread opens or closes on the permalink of a message, the message stays in the URL, and the history stays where it was.
+- Default keyboard shortcuts: quick switcher `Mod+K`; previous and next conversation in the sidebar `Alt+↑` and `Alt+↓`, with Shift only to those with something unread; "Threads" view `Mod+Shift+Y`; "Search" view `Mod+Shift+F` (since M4); keyboard shortcuts dialog `Mod+/`. `Mod` is Ctrl, on the Mac the Command key. They also work from within the composer. In the keyboard shortcuts dialog, each one can be reassigned or removed; the dialog does not accept a combination that is already taken, nor a key without Ctrl or Command (function keys excepted): it would trigger while writing. Alt is enough only with a key that writes nothing (arrows, Enter, Tab): with a letter, Alt on the Mac writes a character or starts an accent, and so does AltGr on Windows. Even the default comes back on reset only as long as no other shortcut takes it. A custom binding is a single combination, not a sequence, and is kept in the browser per account instead of in the database: it depends on the device's keyboard.
+- The quick switcher shows one's own conversations in the Space and, for a query, also members (the direct message with them opens or is created), public channels one does not belong to, and the other Spaces. While the search on the server is running, it says so instead of reporting "no results"; if the search fails, the error appears above what the switcher shows without it. Whoever switches to a conversation by keyboard keeps writing there: its composer has focus afterwards.
+- The status indicator at the top of the sidebar shows one's own setting (active or away), not the status the server makes of it after ten minutes without activity.
 
-## 4. Nichtfunktionale Anforderungen
+## 4. Non-functional requirements
 
-### 4.1 Lastannahmen und Zielwerte
+### 4.1 Load assumptions and targets
 
-Die Werte sind bestätigt und bestimmen, worauf Lasttests und Betrieb ausgelegt werden.
+The values are confirmed and determine what load tests and operations are designed for.
 
-| Kenngröße | Zielwert v1 |
+| Metric | Target v1 |
 |---|---|
-| Gleichzeitig verbundene Clients | 10.000; mehr durch zusätzliche Pods, ohne Umbau |
-| Mitglieder je Space | bis 10.000 |
-| Mitglieder je Channel | bis 10.000 |
-| Zustellzeit vom Senden bis zur Anzeige bei Empfängern (p95) | unter 300 ms |
-| Antwortzeit lesender API-Aufrufe (p95) | unter 200 ms |
-| Verfügbarkeit | 99,9 % im Monat |
-| Maximaler Datenverlust / Wiederanlaufzeit | 5 Minuten / 1 Stunde |
-| Rolling Update | ohne sichtbare Unterbrechung; Clients verbinden sich selbstständig neu |
+| Concurrently connected clients | 10,000; more through additional pods, without restructuring |
+| Members per Space | up to 10,000 |
+| Members per channel | up to 10,000 |
+| Delivery time from sending to display for recipients (p95) | under 300 ms |
+| Response time of read API calls (p95) | under 200 ms |
+| Availability | 99.9% per month |
+| Maximum data loss / recovery time | 5 minutes / 1 hour |
+| Rolling update | without visible interruption; clients reconnect on their own |
 
-**Lasttests** (Vorschlag, M5). `task test:load` misst gegen den lokalen Cluster, mit einem eigenen Programm (`apps/server/cmd/nacho-load`, `apps/server/internal/loadtest`):
+**Load tests** (proposed, M5). `task test:load` measures against the local cluster, with a program of its own (`apps/server/cmd/nacho-load`, `apps/server/internal/loadtest`):
 
-- Ein neuer Space, dessen Mitglieder alle im Standard-Channel sind, jedes mit einer offenen Verbindung über den Ingress, wie ein Browser sie hält: Cookie und Origin, danach `activity` und `focus` auf den Channel (5.8). Angemeldet werden die Mitglieder ohne Keycloak: Das Programm schreibt Accounts und Sessions in die Datenbank, mit den Abfragen, die `api` nach einer Anmeldung nutzt. Die Accounts bleiben für den nächsten Lauf; die Sessions enden, der Space wird gelöscht.
-- Einige Mitglieder schreiben in den Channel, andere lesen: den Verlauf, die Liste der Konversationen, eine Seite der Mitglieder, eine Suche. Auf Wunsch schreibt der Owner zwischendurch an `@channel` (`-mention-every`).
-- Gemessen wird vom Senden, bis die Nachricht auf jeder Verbindung ist, die Dauer jedes lesenden Aufrufs und, bei `@channel`, vom Senden, bis jedes andere Mitglied von der Benachrichtigung hört. Bestanden heißt: jede Verbindung offen und keine verloren, alles zugestellt, kein Fehler; mit `-strict` zusätzlich die Zielwerte der Tabelle.
-- Das Programm läuft in einem Container im Docker-Netz von kind und spricht den Knoten direkt an: Docker Desktop leitet nur etwa 1000 Verbindungen zum Laptop weiter (`VpnKitMaxConnections`). Die Datenbank erreicht es über eine Port-Weiterleitung.
+- A new Space whose members are all in the default channel, each with an open connection through the Ingress as a browser holds it: cookie and Origin, then `activity` and `focus` on the channel (5.8). The members are signed in without Keycloak: the program writes accounts and sessions into the database, with the queries `api` uses after a sign-in. The accounts stay for the next run; the sessions end, the Space is deleted.
+- Some members write in the channel, others read: the history, the list of conversations, a page of members, a search. On request, the owner writes to `@channel` in between (`-mention-every`).
+- Measured are: the time from sending until the message is on every connection, the duration of every read call and, for `@channel`, the time from sending until every other member hears of the notification. Passed means: every connection open and none lost, everything delivered, no error; with `-strict`, also the targets of the table.
+- The program runs in a container in kind's Docker network and addresses the node directly: Docker Desktop forwards only about 1000 connections to the laptop (`VpnKitMaxConnections`). It reaches the database through a port forward.
 
-Gemessen am 6. Dezember 2026, lokal: ein Knoten kind unter Docker Desktop, Last und Cluster auf demselben Laptop, je eine Minute. Die Werte zeigen die Größenordnung, nicht, was eine Produktionsumgebung leistet.
+Measured on December 6, 2026, locally: one kind node under Docker Desktop, load and cluster on the same laptop, one minute each. The values show the order of magnitude, not what a production environment achieves.
 
-| Verbindungen | Pods `realtime` | Last je Sekunde | Zustellung p95 | Lesen p95 | Ergebnis |
+| Connections | `realtime` pods | Load per second | Delivery p95 | Read p95 | Result |
 |---|---|---|---|---|---|
-| 2000 | 1 | 10 Nachrichten, 40 lesende Aufrufe | 24 ms | höchstens 6 ms | bestanden |
-| 10 000 | 1, ohne Grenze | 5 Nachrichten, 20 lesende Aufrufe | 418 ms | höchstens 64 ms | Der Pod stieß an seine Grenze von 1 GiB und wurde beendet, alle Verbindungen brachen ab: Anlass für die Grenze je Pod (5.8) |
-| 6000 | 1, Grenze 5000 | 5 Nachrichten, 10 lesende Aufrufe | 62 ms | höchstens 32 ms | 5000 offen, 1000 mit `503` abgewiesen, wie gewollt |
-| 10 000 | 5 | 5 Nachrichten, 20 lesende Aufrufe | 124 ms | höchstens 101 ms | bestanden |
-| 10 000 | 5 | dazu alle zehn Sekunden `@channel` | 170 ms | höchstens 143 ms | bestanden; jede der sechs Nachrichten benachrichtigte 9999 Mitglieder, p50 0,9 s, p95 2,0 s bis zum letzten |
+| 2000 | 1 | 10 messages, 40 read calls | 24 ms | at most 6 ms | passed |
+| 10,000 | 1, no limit | 5 messages, 20 read calls | 418 ms | at most 64 ms | The pod hit its limit of 1 GiB and was terminated, all connections dropped: the reason for the limit per pod (5.8) |
+| 6000 | 1, limit 5000 | 5 messages, 10 read calls | 62 ms | at most 32 ms | 5000 open, 1000 rejected with `503`, as intended |
+| 10,000 | 5 | 5 messages, 20 read calls | 124 ms | at most 101 ms | passed |
+| 10,000 | 5 | plus `@channel` every ten seconds | 170 ms | at most 143 ms | passed; each of the six messages notified 9999 members, p50 0.9 s, p95 2.0 s until the last one |
 
-- Eine Verbindung kostet `realtime` rund 120 KB Arbeitsspeicher (bei 4000 Verbindungen 485 MB belegt, gut 8000 Goroutinen). Lebendig sind davon nur etwa 30 KB und zwei Stacks, wie ein Heap-Profil im Test zeigt; der größte Posten ist der Puffer für 256 wartende Events. Den Rest hält die Speicherbereinigung als Spielraum, solange keine Grenze sie drängt. Daraus die Grenze von 5000 je Pod, mit Luft für Stöße, und das Ziel der Autoskalierung von 2000 im Beispiel für Produktion (5.8, 7.1).
-- `message_notify` braucht für eine gewöhnliche Nachricht im Mittel 32 ms; für `@channel` an 10 000 Mitglieder 1,2 bis 2,2 s, in 20 Transaktionen zu 500 (5.9). Der Speicher der Anwesenheit scheiterte bei 10 000 Verbindungen nie, und kein Browser wurde als zu langsam getrennt.
-- Nicht gemessen: große Datenmengen (die Suche lief über wenige hundert Nachrichten), Threads mit vielen Folgenden, Beitritte und Austritte unter Last, Dateien, mehrere Knoten und echte Netze. Die Zielwerte der Tabelle gelten erst als belegt, wenn eine Produktionsumgebung sie zeigt (9).
+- A connection costs `realtime` around 120 KB of memory (485 MB in use at 4000 connections, a good 8000 goroutines). Of this, only about 30 KB and two stacks are live, as a heap profile in the test shows; the largest item is the buffer for 256 pending events. The garbage collector keeps the rest as headroom as long as no limit pushes it. Hence the limit of 5000 per pod, with room for bursts, and the autoscaling target of 2000 in the production example (5.8, 7.1).
+- `message_notify` takes 32 ms on average for an ordinary message; for `@channel` to 10,000 members, 1.2 to 2.2 s, in 20 transactions of 500 (5.9). The presence store never failed at 10,000 connections, and no browser was disconnected as too slow.
+- Not measured: large data volumes (the search ran over a few hundred messages), threads with many followers, joins and leaves under load, files, multiple nodes and real networks. The targets of the table count as proven only once a production environment shows them (9).
 
-### 4.2 Sicherheit und Mandantentrennung
+### 4.2 Security and tenant isolation
 
-- Kein Aufruf darf Daten eines Space liefern, in dem der Aufrufer nicht Mitglied ist. Das wird doppelt erzwungen: in der Anwendung und durch Row-Level Security in der Datenbank.
-- Für jeden Endpunkt gibt es automatisierte Tests, die den Zugriff über Mandantengrenzen hinweg versuchen.
-- Keine Tokens im Browser; Session-Cookie mit `HttpOnly`, `Secure`, `SameSite`, gebunden an genau einen Hostnamen.
-- Markdown wird ohne HTML gerendert; strikte Content Security Policy mit Nonce je Dokument.
-- Objektspeicher ist nie öffentlich; Zugriff nur über kurzlebige signierte URLs nach Rechteprüfung. Hochgeladene Dateien werden von einem anderen Hostnamen als die Anwendung ausgeliefert und außer bei unbedenklichen Bildformaten immer als Download, damit eine hochgeladene HTML- oder SVG-Datei nie im Kontext der Anwendung läuft. Ausnahme sind Avatar und Icon eines Space: Sie stehen nicht im Objektspeicher, sondern sind Bilder, die der Server selbst neu geschrieben hat, und kommen nur als PNG oder JPEG von der Anwendung (5.10).
-- Rate Limits je Account und Mitglied für Senden, Einladen, Suchen, Commands, Uploads und das Anlegen von Spaces, vor der Anmeldung je IP-Adresse (5.7).
-- TLS für jede Verbindung von außen; im Cluster NetworkPolicies und Pod Security Standard „restricted“.
-- Der Datenbanknutzer der Anwendung darf Row-Level Security nicht umgehen. Migrationen laufen unter einem eigenen Nutzer, Keycloak hat eine eigene Datenbank.
+- No call may return data of a Space in which the caller is not a member. This is enforced twice: in the application and by row-level security in the database.
+- For every endpoint there are automated tests that attempt access across tenant boundaries.
+- No tokens in the browser; session cookie with `HttpOnly`, `Secure`, `SameSite`, bound to exactly one hostname.
+- Markdown is rendered without HTML; strict Content Security Policy with a nonce per document.
+- Object storage is never public; access only through short-lived signed URLs after a permission check. Uploaded files are served from a different hostname than the application and, except for harmless image formats, always as a download, so that an uploaded HTML or SVG file never runs in the context of the application. Exceptions are the avatar and the icon of a Space: they are not in object storage but are images the server has rewritten itself, and they come only as PNG or JPEG from the application (5.10).
+- Rate limits per account and member for sending, inviting, searching, commands, uploads and creating Spaces, before sign-in per IP address (5.7).
+- TLS for every connection from outside; in the cluster, NetworkPolicies and the Pod Security Standard "restricted".
+- The application's database user may not bypass row-level security. Migrations run under a separate user, Keycloak has its own database.
 
-### 4.3 Datenschutz
+### 4.3 Data protection
 
-- Hosting in der EU.
-- Auskunft und Export je Account und je Space (3.1, 3.15); Löschung von Account und Space mit Fristen (siehe 3.1, 3.2).
-- Logs und Traces enthalten keine Nachrichteninhalte, Zugangsdaten oder personenbezogenen Daten.
-- Verschlüsselung der Daten im Ruhezustand auf Ebene von Datenbank-Volumes und Objektspeicher; Sicherungen sind verschlüsselt.
-- Für den Verkauf nötig, aber außerhalb dieses Dokuments: Auftragsverarbeitungsvertrag, Verzeichnis der Unterauftragnehmer, technische und organisatorische Maßnahmen.
+- Hosting in the EU.
+- Access requests and export per account and per Space (3.1, 3.15); deletion of account and Space with grace periods (see 3.1, 3.2).
+- Logs and traces contain no message content, credentials or personal data.
+- Encryption of data at rest at the level of database volumes and object storage; backups are encrypted.
+- Required for sales, but outside this document: data processing agreement, list of subprocessors, technical and organizational measures.
 
-### 4.4 Betrieb
+### 4.4 Operations
 
-- Der Observability-Stack (Prometheus, Grafana, Loki, Tempo) ist im Zielcluster vorhanden und nicht Teil dieses Projekts. Nacho liefert nur, was er einsammelt: Metriken unter `/metrics` mit PodMonitor, Alarmregeln und Dashboards im Chart, Traces per OpenTelemetry, Logs auf stdout.
-- Health- und Readiness-Endpunkte; geordnetes Herunterfahren aller Rollen.
-- Fällt NATS aus, bleiben Senden und Lesen möglich; die Live-Zustellung setzt aus, und Clients laden nach, sobald sie wieder verbunden sind.
-- Sicherung und geprobte Wiederherstellung aller dauerhaften Daten (7.4).
-- Schema- und Formatänderungen nach Expand/Contract, damit alte und neue Pods während eines Rollouts nebeneinander laufen.
+- The observability stack (Prometheus, Grafana, Loki, Tempo) exists in the target cluster and is not part of this project. Nacho supplies only what the stack collects: metrics under `/metrics` with a PodMonitor, alert rules and dashboards in the chart, traces via OpenTelemetry, logs on stdout.
+- Health and readiness endpoints; graceful shutdown of all roles.
+- If NATS fails, sending and reading remain possible; live delivery pauses, and clients catch up as soon as they are connected again.
+- Backup and rehearsed restore of all persistent data (7.4).
+- Schema and format changes follow expand/contract, so that old and new pods run side by side during a rollout.
 
-**Alarme und Dashboard** (Vorschlag, M5; `observability` in `.infra/values.yaml`, Regeln in `.infra/files/prometheus-rules.yaml`). Der Chart bringt PodMonitor für die drei Rollen, Keycloak und PostgreSQL, die Alarmregeln als PrometheusRule und ein Dashboard als ConfigMap für den Sidecar von Grafana. Jeder Teil hat seinen Schalter; lokal sind alle aus, denn dort läuft kein Observability-Stack. Die Regeln brauchen außerdem kube-state-metrics, rechnen je Namespace und setzen nur `severity`: `critical` weckt jemanden, `warning` gehört in den nächsten Arbeitstag, `info` nur aufs Dashboard. Wohin ein Alarm geht, entscheidet der Betrieb im Alertmanager.
+**Alerts and dashboard** (proposed, M5; `observability` in `.infra/values.yaml`, rules in `.infra/files/prometheus-rules.yaml`). The chart brings PodMonitors for the three roles, Keycloak and PostgreSQL, the alert rules as a PrometheusRule and a dashboard as a ConfigMap for Grafana's sidecar. Each part has its own switch; locally all are off, because no observability stack runs there. The rules also need kube-state-metrics, compute per namespace and set only `severity`: `critical` wakes someone up, `warning` belongs to the next working day, `info` only goes on the dashboard. Operations decides in Alertmanager where an alert goes.
 
-| Alarm | Wann | Stufe |
+| Alert | When | Severity |
 |---|---|---|
-| Deployment ohne bereiten Pod | `api`, `realtime`, `worker`, Keycloak oder `clamd`, fünf Minuten lang | critical |
-| Objektspeicher fällt aus | höchstens die Hälfte der Pods des Speichers für Dateien oder für Sicherungen ist fünf Minuten lang bereit; ein Verbund nimmt dann nichts mehr an | critical |
-| Objektspeicher geschwächt | einem Verbund fehlt eine Viertelstunde lang ein Pod; er arbeitet weiter, übersteht aber keinen weiteren Ausfall | warning |
-| Metriken fehlen | Prometheus erreicht einen Pod zehn Minuten lang nicht | warning |
-| Fehler des Servers | mehr als 5 % der Anfragen an `api` enden zehn Minuten lang mit 5xx; erst ab einer Anfrage alle zehn Sekunden | critical |
-| Langsame API | p95 über einer Sekunde, eine Viertelstunde lang; die Exporte zählen nicht, sie dauern so lange, wie sie groß sind | warning |
-| Gebremste Aktionen | mehr als eine je Sekunde in einer Klasse, eine Viertelstunde lang (5.7) | info |
-| Ohne NATS | ein Pod ist fünf Minuten ohne Verbindung | warning |
-| Events verloren | zehn Minuten lang erreichen Events NATS nicht (5.8) | warning |
-| Langsame Browser, Anwesenheit | mehr als 50 getrennte Verbindungen in einer Viertelstunde; der Speicher der Anwesenheit scheitert eine Viertelstunde lang (5.8) | info |
-| `realtime` voll | zehn Minuten lang weisen Pods Verbindungen ab, weil sie `realtime.maxConnections` halten (5.8) | warning |
-| Rückstand | eine Warteschlange ist eine halbe Stunde lang bei keiner Auswertung leer (5.9) | warning |
-| Rückstand ungezählt | `worker` läuft, `nacho_jobs_waiting` fehlt zehn Minuten lang; ohne die Zahl skaliert `worker` nicht (7.1) | warning |
-| Aufgegebene Jobs | die Warteschlange hat in den letzten 24 Stunden einen Job nach dem letzten Versuch aufgegeben (5.9) | warning |
-| Virenscan | eine Viertelstunde lang endet jeder Scan ohne Ergebnis (5.10) | warning |
-| Sicherung gescheitert | der letzte Lauf des Abgleichs der Dateien, der Kopie nach außen oder der Probe ist gescheitert, bis zum nächsten gelungenen; nach der letzten gelungenen Vollsicherung der Datenbank ist eine gescheitert (7.4) | warning |
-| Sicherung überfällig | die Datenbank seit mehr als 26 Stunden nicht gesichert; die Dateien oder die Kopie nach außen länger nicht, als ihr Zeitplan und zwei Stunden zulassen, mit der Vorgabe 26 und drei Stunden (7.4) | critical |
-| Probe überfällig | keine gelungene Probe der Wiederherstellung, solange ihr Zeitplan und ein Tag zulassen, mit der Vorgabe acht Tage (7.4) | warning |
-| WAL | eine Instanz von PostgreSQL scheitert eine Viertelstunde lang am Archivieren (7.4) | critical |
-| Anmeldungen | mehr als 30 gescheiterte je Minute, eine Viertelstunde lang (5.3) | warning |
+| Deployment without a ready pod | `api`, `realtime`, `worker`, Keycloak or `clamd`, for five minutes | critical |
+| Object storage down | at most half of the pods of the storage for files or for backups are ready for five minutes; a distributed setup then accepts nothing more | critical |
+| Object storage degraded | a distributed setup is missing a pod for a quarter of an hour; it keeps working but does not survive another failure | warning |
+| Metrics missing | Prometheus cannot reach a pod for ten minutes | warning |
+| Server errors | more than 5% of requests to `api` end with 5xx for ten minutes; only at one request every ten seconds or more | critical |
+| Slow API | p95 above one second for a quarter of an hour; exports do not count, they take as long as they are large | warning |
+| Throttled actions | more than one per second in a class, for a quarter of an hour (5.7) | info |
+| Without NATS | a pod is without a connection for five minutes | warning |
+| Events lost | for ten minutes, events do not reach NATS (5.8) | warning |
+| Slow browsers, presence | more than 50 disconnected connections in a quarter of an hour; the presence store fails for a quarter of an hour (5.8) | info |
+| `realtime` full | for ten minutes, pods reject connections because they hold `realtime.maxConnections` (5.8) | warning |
+| Backlog | a queue is not empty at any evaluation for half an hour (5.9) | warning |
+| Backlog uncounted | `worker` is running, `nacho_jobs_waiting` is missing for ten minutes; without the number, `worker` does not scale (7.1) | warning |
+| Abandoned jobs | in the last 24 hours, the queue has given up a job after its last attempt (5.9) | warning |
+| Virus scan | for a quarter of an hour, every scan ends without a result (5.10) | warning |
+| Backup failed | the last run of the file sync, the copy outside the cluster or the rehearsal has failed, until the next successful one; a full backup of the database has failed after the last successful one (7.4) | warning |
+| Backup overdue | the database not backed up for more than 26 hours; the files or the copy outside the cluster not for longer than their schedule plus two hours allows, with the defaults of 26 and three hours (7.4) | critical |
+| Rehearsal overdue | no successful restore rehearsal for as long as its schedule plus one day allows, with the default of eight days (7.4) | warning |
+| WAL | a PostgreSQL instance fails to archive for a quarter of an hour (7.4) | critical |
+| Sign-ins | more than 30 failed per minute, for a quarter of an hour (5.3) | warning |
 
-- Jede Regel hat Fälle in `.infra/files/prometheus-rules.test.yaml`, auch die, in denen sie schweigen muss. `task chart:rules` prüft die Regeln mit `promtool`, spielt die Fälle durch und prüft die Ausdrücke des Dashboards; es ist Teil von `task check` und braucht Docker.
-- Die Fristen der CronJobs folgen ihrem Zeitplan: kube-state-metrics nennt den letzten und den nächsten geplanten Lauf, ihr Abstand ist das Intervall (Vorschlag, M5). Nennt es keinen, weil der CronJob angehalten ist oder noch nie geplant lief, gelten 26 Stunden und für die Probe acht Tage: Ein vergessenes Anhalten schweigt nicht. Ein ScheduledBackup nennt seinen Zeitplan nicht; deshalb nimmt der Chart für die Vollsicherung der Datenbank nur Zeitpläne an, die mindestens täglich laufen. Das Dashboard färbt das Alter der Sicherungen nach den Fristen der Vorgabe.
-- Keycloak zählt Ereignisse als `keycloak_user_events_total` je Realm, Art und Fehler, ohne Person; daran hängt der Alarm für Anmeldungen (5.3).
-- Das Dashboard zeigt je Namespace Pods, Anfragen, Fehler und Dauer der API, Verbindungen und Störungen von `realtime` samt abgewiesenen Verbindungen, Rückstand, aufgegebene Jobs und Virenscan, Anmeldungen und gebremste Aktionen und das Alter der Sicherungen.
+- Every rule has cases in `.infra/files/prometheus-rules.test.yaml`, including those in which it must stay silent. `task chart:rules` checks the rules with `promtool`, runs through the cases and checks the dashboard's expressions; it is part of `task check` and needs Docker.
+- The deadlines of the CronJobs follow their schedule: kube-state-metrics states the last and the next scheduled run, and the gap between them is the interval (proposed, M5). If it states none, because the CronJob is suspended or has never run on schedule, 26 hours apply, and eight days for the rehearsal: a forgotten suspension does not go silent. A ScheduledBackup does not state its schedule; the chart therefore accepts only schedules that run at least daily for the full backup of the database. The dashboard colors the age of the backups by the default deadlines.
+- Keycloak counts events as `keycloak_user_events_total` per realm, type and error, without the person; the sign-in alert depends on it (5.3).
+- Per namespace, the dashboard shows pods, the API's requests, errors and duration, `realtime`'s connections and disruptions including rejected connections, backlog, abandoned jobs and virus scan, sign-ins and throttled actions, and the age of the backups.
 
-**Traces** (Vorschlag, M5; `observability.traces`, `apps/server/internal/tracing`). Die drei Rollen schicken ihre Spans per OTLP über HTTP an einen Empfänger des Stacks, etwa Tempo oder einen OpenTelemetry Collector. Ohne Empfänger zeichnen sie nichts auf; lokal ist keiner eingetragen.
+**Traces** (proposed, M5; `observability.traces`, `apps/server/internal/tracing`). The three roles send their spans via OTLP over HTTP to a receiver of the stack, for example Tempo or an OpenTelemetry Collector. Without a receiver they record nothing; locally, none is configured.
 
-- Eine Spur beginnt mit einer Anfrage an `api` oder `realtime` (bei einer WebSocket-Verbindung endet sie mit dem Upgrade) oder mit einem Job. Was ein Browser oder der Ingress als `traceparent` mitschickt, zählt nicht: Sonst entschiede jeder Client, was aufgezeichnet wird.
-- Darunter bekommt jede Abfrage der Datenbank einen Span, benannt nach der Abfrage, wie sqlc sie nennt. Abfragen außerhalb einer Spur, etwa der Warteschlange, bekommen keinen.
-- Ein Job setzt die Spur der Anfrage fort, die ihn eingetragen hat: Die Metadaten des Jobs tragen ihren `traceparent`. Jeder Versuch ist ein eigener Span; ein periodischer Job beginnt eine eigene Spur.
-- Spans tragen Methode und Route, Status, `requestId`, Name der Abfrage und SQLSTATE, Art, Warteschlange und Versuch eines Jobs. Pfad, Query, SQL mit Parametern und Fehlertexte bleiben draußen: Sie können Kennungen, Einmal-Codes und Werte einer Zeile enthalten (4.3).
-- Aufgezeichnet wird ein Anteil der Spuren (`sampleRatio`, Vorgabe 10 %); ein Job folgt der Entscheidung seiner Anfrage. Jede Logzeile innerhalb einer aufgezeichneten Spur nennt deren `traceId`.
-- Ohne Span bleiben Events über NATS, Nachrichten über die WebSocket-Verbindung und Aufrufe nach außen (Keycloak, Objektspeicher, Push-Dienste, SMTP).
+- A trace begins with a request to `api` or `realtime` (for a WebSocket connection it ends with the upgrade) or with a job. What a browser or the Ingress sends along as `traceparent` does not count: otherwise every client would decide what is recorded.
+- Below it, every database query gets a span, named after the query as sqlc names it. Queries outside a trace, for example those of the queue, get none.
+- A job continues the trace of the request that enqueued it: the job's metadata carry its `traceparent`. Every attempt is a span of its own; a periodic job starts a trace of its own.
+- Spans carry method and route, status, `requestId`, query name and SQLSTATE, and a job's kind, queue and attempt. Path, query string, SQL with parameters and error texts stay out: they can contain IDs, one-time codes and the values of a row (4.3).
+- A share of the traces is recorded (`sampleRatio`, default 10%); a job follows the decision of its request. Every log line within a recorded trace states its `traceId`.
+- Events over NATS, messages over the WebSocket connection and outbound calls (Keycloak, object storage, push services, SMTP) get no span.
 
-## 5. Architektur
+## 5. Architecture
 
-### 5.1 Überblick
+### 5.1 Overview
 
 ```mermaid
 flowchart LR
-  B[Browser<br/>React-SPA] -->|HTTPS| IN[Ingress]
-  IN -->|app: /, /api, /auth| API[api<br/>REST, Login, index.html]
+  B[Browser<br/>React SPA] -->|HTTPS| IN[Ingress]
+  IN -->|app: /, /api, /auth| API[api<br/>REST, sign-in, index.html]
   IN -->|app: /ws| RT[realtime<br/>WebSocket]
   IN -->|auth| KC[Keycloak]
-  API --> PG[(PostgreSQL<br/>Datenbanken nacho, keycloak)]
+  API --> PG[(PostgreSQL<br/>databases nacho, keycloak)]
   API -->|Events| NA[[NATS]]
   NA --> RT
   RT --> PG
   W[worker] -->|Jobs| PG
-  W --> S3[(Objektspeicher)]
+  W --> S3[(Object storage)]
   W --> AV[ClamAV]
   W --> OUT[SMTP, Web Push]
   API -->|OIDC| KC
-  W -->|Abmelden| KC
+  W -->|Sign-out| KC
   KC --> PG
-  PG -.->|WAL, Vollsicherung| BK[(Backup-Objektspeicher)]
-  S3 -.->|Abgleich| BK
-  B -.->|signierte URLs| S3
+  PG -.->|WAL, full backup| BK[(Backup object storage)]
+  S3 -.->|Sync| BK
+  B -.->|signed URLs| S3
 ```
 
-### 5.2 Komponenten
+### 5.2 Components
 
-Ein Go-Programm (`nacho`), ein Container-Image, drei Rollen, die als eigene Deployments laufen und unabhängig skalieren:
+One Go program (`nacho`), one container image, three roles that run as separate deployments and scale independently:
 
-| Rolle | Aufgabe | Skaliert nach |
+| Role | Task | Scales by |
 |---|---|---|
-| `api` | REST-API, Login-Fluss, Rechteprüfung, alle Schreibvorgänge, Avatar und Icon eines Space als Bild, Auslieferung des Web-Clients | CPU, Anfragen pro Sekunde |
-| `realtime` | Hält WebSocket-Verbindungen, verteilt Events an Clients, verwaltet Presence und Tipp-Anzeige | Anzahl offener Verbindungen |
-| `worker` | Benachrichtigungen, E-Mails, Vorschaubilder, Dateiprüfung, Abmelden bei Keycloak, Aufräumarbeiten | Rückstand der Job-Warteschlange |
+| `api` | REST API, sign-in flow, permission checks, all writes, avatars and Space icons as images, serving the web client | CPU, requests per second |
+| `realtime` | Holds WebSocket connections, distributes events to clients, manages presence and the typing indicator | Number of open connections |
+| `worker` | Notifications, emails, thumbnails, file scanning, sign-out at Keycloak, cleanup | Backlog of the job queue |
 
-Keine Rolle hält Zustand, der einen Pod-Neustart überleben muss. Microservices mit eigenen Datenbanken sind bewusst nicht vorgesehen: Sie würden Mandantentrennung, Transaktionen und lokale Entwicklung erschweren, ohne dass bei dieser Größe ein Team- oder Lastproblem dadurch gelöst würde.
+No role holds state that has to survive a pod restart. Microservices with their own databases are deliberately not planned: they would make tenant isolation, transactions and local development harder, without solving a team or load problem at this size.
 
-### 5.3 Identität und Anmeldung
+### 5.3 Identity and sign-in
 
-**Ein Realm für alle.** Ein Keycloak-Realm bedient alle Accounts. Keycloak beantwortet nur die Frage, wer jemand ist. Spaces, Mitgliedschaften und Rollen stehen nicht im Token, damit Einladungen, Rollenwechsel und Entfernungen sofort wirken.
+**One realm for all.** One Keycloak realm serves all accounts. Keycloak answers only the question of who someone is. Spaces, memberships and roles are not in the token, so that invitations, role changes and removals take effect immediately.
 
-**Wer hält was.** Jedes Attribut hat genau einen Besitzer:
+**Who holds what.** Every attribute has exactly one owner:
 
-| System | Hält |
+| System | Holds |
 |---|---|
-| Keycloak | E-Mail-Adresse, Passwort, zweite Faktoren, Verknüpfungen zu Google und Microsoft, Sitzungen |
-| Anwendung | Alles andere: Name, Avatar, Sprache, Einstellungen, Mitgliedschaften. Je Account die Keycloak-ID und eine Kopie der E-Mail-Adresse |
+| Keycloak | Email address, password, second factors, links to Google and Microsoft, sessions |
+| Application | Everything else: name, avatar, language, settings, memberships. Per account, the Keycloak ID and a copy of the email address |
 
-- Keycloak fragt bei der Registrierung nur die E-Mail-Adresse ab. Das Passwort setzt die Person, nachdem sie die Adresse über den Link in der E-Mail bestätigt hat. So verhält sich Keycloak ab 26.8, sobald die Bestätigung Pflicht ist: Niemand kann für eine fremde Adresse ein Passwort hinterlegen. Den Namen erfragt die Anwendung beim ersten Login; bei Google und Microsoft ist er vorbelegt.
-- Der Account in der Anwendung entsteht beim ersten Login aus den Angaben des ID-Tokens.
-- Die Kopie der E-Mail-Adresse gleicht `api` bei jeder Token-Erneuerung ab: wenige Minuten nach einer Änderung, solange die Person die Anwendung nutzt, sonst mit ihrer nächsten Anfrage. Gebraucht wird sie für Einladungen und Benachrichtigungen; wer seine Adresse bei Keycloak ändert und Nacho danach nicht öffnet, bekommt beides bis dahin an die alte. Der Abgleich ohne Zutun der Person kommt mit Export und Löschung (M5): Er braucht die Admin-API von Keycloak, die auch das Löschen eines Accounts braucht. Bis dahin geht auch die E-Mail über Ungelesenes (3.14) an die Adresse, die die Anwendung zuletzt gesehen hat (Vorschlag, M4).
-- Seit M5 fragt `worker` vor jeder E-Mail an einen Account (Hinweis an Owner, E-Mail über Ungelesenes) über die Admin-API, welche Adresse Keycloak für die Person hält, und schreibt an diese; weicht sie von der Kopie ab, folgt die Kopie. Kennt Keycloak die Person nicht mehr oder ihre Adresse nur unbestätigt, geht keine E-Mail hinaus, auch nicht an die alte Adresse; ein Account, der gelöscht wird, bekommt ebenfalls keine. Antwortet Keycloak nicht, scheitert der Job und versucht es später, wie bei einem Mailserver, der nicht antwortet. Einladungen gehen an die eingetippte Adresse und fragen Keycloak nicht (Vorschlag, M5).
-- E-Mail-Adresse, Passwort und zweite Faktoren ändert die Person auf Keycloaks Seiten, verlinkt aus den Einstellungen.
-- Account löschen ist ein wiederholbarer Job: erst den Nutzer in Keycloak über dessen Admin-API entfernen, dann den Account in der Anwendung anonymisieren. Bricht er ab, läuft er erneut.
-- Im Einzelnen (Vorschlag, M5): `api` sperrt den Account, prüft die Adresse und dann, unter der Sperre jedes Space, in dem die Person Owner ist (in der Reihenfolge ihrer IDs), dass dort ein weiterer aktiver Owner bleibt. Zwei Owner, die zugleich ihre Accounts löschen, können so nicht beide gehen. In derselben Transaktion bekommt der Account `deleted_at`, seine Sessions enden (mit dem Event an ihre Tabs, 5.8), und `account_delete` steht in der Warteschlange. Ein markierter Account meldet sich nicht mehr an (`/login-failed?reason=deleted`), zählt bei der Frage nach dem letzten Owner nicht mehr mit und bekommt keine Hinweise an Owner.
-- `account_delete` löscht zuerst den Nutzer bei Keycloak, mit Passwort, zweiten Faktoren und Sitzungen; so lange könnte die Person sich dort noch anmelden, wenn auch nicht in Nacho. Dann nimmt der Job die Mitgliedschaften einzeln heraus, je Space in einer kurzen Transaktion unter der Sperre des Space, und löscht zuletzt die Zeile des Accounts. Das Löschen der Zeile übernimmt eine Funktion mit den Rechten ihres Eigentümers, die nur einen markierten Account ohne Mitgliedschaften löscht. Kennt Keycloak die Person schon nicht mehr, ist das kein Fehler; gibt es inzwischen wieder eine Mitgliedschaft, läuft der Job noch einmal.
-- Die Admin-API erreicht nur `worker`, im Cluster über den Service von Keycloak (`http://nacho-keycloak:8080`): Der Ingress führt nicht zu ihr. Dafür gibt es im Realm einen eigenen vertraulichen Client (`nacho-worker`) nur mit Client Credentials. Sein Service-Account hat aus `realm-management` die Rollen `view-users` und `manage-users`, dieselben als Scope am Client, und sonst nichts; eine engere Rolle kennt Keycloak nicht. Seit Keycloak 26.8.2 nimmt die Admin-API nur Tokens an, die die Scope `kc-admin-api` tragen und damit ihre Adresse als Audience; sie ist Standard-Scope des Clients. Das Token behält `worker` bis kurz vor seinem Ablauf und holt nach einer `401` einmal ein neues. Sein Secret steht im App-Secret und erreicht nur `worker` und keycloak-config-cli.
-- Was danach noch von der Person bleibt: die Ereignisse in Keycloak (wer sich wann angemeldet hat) und die Sicherungen, beide 30 Tage (7.4), und 90 Tage die ID des Accounts als Markierung der Löschung im Objektspeicher, ohne Namen und Adresse (7.4). Nachrichten, Dateien und das Audit-Protokoll bleiben beim Space, ohne Bezug zur Person.
+- At registration, Keycloak asks only for the email address. The person sets the password after confirming the address through the link in the email. Keycloak behaves this way from 26.8 on, as soon as confirmation is required: nobody can set a password for someone else's address. The application asks for the name at the first sign-in; with Google and Microsoft it is prefilled.
+- The account in the application is created at the first sign-in from the claims of the ID token.
+- `api` syncs the copy of the email address on every token refresh: a few minutes after a change while the person is using the application, otherwise with their next request. It is needed for invitations and notifications; whoever changes their address at Keycloak and does not open Nacho afterwards receives both at the old address until then. Syncing without any action by the person comes with export and deletion (M5): it needs Keycloak's admin API, which deleting an account also needs. Until then, the email about unread messages (3.14) also goes to the address the application saw last (proposed, M4).
+- Since M5, before every email to an account (notice to owners, email about unread messages), `worker` asks through the admin API which address Keycloak holds for the person, and writes to that one; if it differs from the copy, the copy follows. If Keycloak no longer knows the person or knows their address only as unconfirmed, no email goes out, not even to the old address; an account that is being deleted gets none either. If Keycloak does not answer, the job fails and tries again later, as with a mail server that does not answer. Invitations go to the typed-in address and do not ask Keycloak (proposed, M5).
+- The person changes their email address, password and second factors on Keycloak's pages, linked from the settings.
+- Deleting an account is a retryable job: first remove the user in Keycloak through its admin API, then anonymize the account in the application. If the job aborts, it runs again.
+- In detail (proposed, M5): `api` locks the account, checks the address and then, under the lock of each Space in which the person is an owner (in the order of their IDs), that another active owner remains there. Two owners who delete their accounts at the same time thus cannot both leave. In the same transaction the account gets `deleted_at`, its sessions end (with the event to their tabs, 5.8), and `account_delete` is in the queue. A marked account can no longer sign in (`/login-failed?reason=deleted`), no longer counts when determining the last owner and gets no notices to owners.
+- `account_delete` first deletes the user at Keycloak, with password, second factors and sessions; until then the person could still sign in there, though not in Nacho. Then the job removes the memberships one by one, per Space in a short transaction under the lock of the Space, and finally deletes the account's row. Deleting the row is done by a function that runs with the privileges of its owner and deletes only a marked account without memberships. If Keycloak already no longer knows the person, that is not an error; if there is a membership again in the meantime, the job runs once more.
+- Only `worker` reaches the admin API, inside the cluster through Keycloak's Service (`http://nacho-keycloak:8080`): the Ingress does not lead to it. For this, the realm has a separate confidential client (`nacho-worker`) with client credentials only. Its service account has the roles `view-users` and `manage-users` from `realm-management`, the same as scope on the client, and nothing else; Keycloak has no narrower role. Since Keycloak 26.8.2 the admin API accepts only tokens that carry the scope `kc-admin-api` and with it the API's address as audience; it is a default scope of the client. `worker` keeps the token until shortly before it expires and fetches a new one once after a `401`. The client's secret is in the app Secret and reaches only `worker` and keycloak-config-cli.
+- What remains of the person afterwards: the events in Keycloak (who signed in when) and the backups, both for 30 days (7.4), and for 90 days the account's ID as a deletion marker in the object storage, without name or address (7.4). Messages, files and the audit log stay with the Space, without a reference to the person.
 
-Ein User-Storage-SPI auf die Anwendungsdatenbank, wie in Storelogix, ist verworfen: Ohne Altbestand an Nutzern brächte es nur zusätzlichen sicherheitskritischen Java-Code für Registrierung und Passwortwechsel, und Keycloak bräuchte für zweite Faktoren und Sitzungen trotzdem seine eigene Datenbank.
+A user storage SPI on the application database is rejected: without an existing user base it would only add security-critical Java code for registration and password changes, and Keycloak would still need its own database for second factors and sessions.
 
-**Google und Microsoft.** Beide sind als Identity Provider im Realm beschrieben und abgeschaltet, bis im Chart Client-ID und Secret eingetragen sind (`keycloak.identityProviders`, 7.1). Meldet sich jemand darüber an und es gibt bereits einen Account mit derselben E-Mail-Adresse, verknüpft Keycloak beide erst, nachdem die Person einen Link an diese Adresse geöffnet oder sich mit dem bisherigen Login angemeldet hat. Keycloak speichert die Tokens der Anbieter nicht und übernimmt Name und Adresse nur beim ersten Login.
+**Google and Microsoft.** Both are described as identity providers in the realm and disabled until a client ID and secret are entered in the chart (`keycloak.identityProviders`, 7.1). If someone signs in through one of them and an account with the same email address already exists, Keycloak links the two only after the person has opened a link sent to that address or has signed in with their existing login. Keycloak does not store the providers' tokens and takes over name and address only at the first sign-in.
 
-Der E-Mail-Angabe eines externen Anbieters wird nicht ungeprüft vertraut (Vorschlag):
+The email claim of an external provider is not trusted unchecked (proposed):
 
-| Anbieter | Adresse gilt als bestätigt | Begründung |
+| Provider | Address counts as confirmed | Reason |
 |---|---|---|
-| Google | ja | Google meldet eine Adresse erst als bestätigt, wenn es sie selbst geprüft hat |
-| Microsoft | nein; Keycloak verschickt beim ersten Login den Bestätigungslink | Keycloak nimmt das Feld `mail` des Kontos, ersatzweise dessen Anmeldenamen. Beides trägt der Administrator eines Mandanten in Entra ID ein, auch mit fremden Adressen, und niemand prüft es. Wer der Angabe traut, lässt ihn fremde Accounts übernehmen |
+| Google | yes | Google reports an address as confirmed only once it has checked the address itself |
+| Microsoft | no; Keycloak sends the confirmation link at the first sign-in | Keycloak takes the account's `mail` field, or failing that its sign-in name. Both are entered by the administrator of a tenant in Entra ID, including other people's addresses, and nobody checks them. Trusting the claim lets that administrator take over other people's accounts |
 
-Ohne Zugangsdaten bei beiden Anbietern lässt sich die Anmeldung über Google und Microsoft selbst nicht prüfen. Geprüft ist, was lokal geht:
+Without credentials at both providers, sign-in through Google and Microsoft itself cannot be tested. What can be done locally is tested:
 
-- Mit Platzhaltern: Der Realm lässt sich mit beiden Anbietern einspielen, die Login-Seite bietet sie an und leitet mit Client-ID, Mandant und Rücksprungadresse zu ihnen weiter, und ein abgeschalteter Anbieter verschwindet wieder.
-- Mit einem Stellvertreter: Ein zweiter Realm desselben Keycloak steht als OpenID-Connect-Anbieter vor dem Realm von Nacho, einmal mit Vertrauen in die Adresse (wie Google) und einmal ohne (wie Microsoft). Das prüft den Weg durch Keycloak und die Anwendung, nicht die Eigenheiten der beiden Anbieter. Ein Browser-Test (`tests/e2e/broker.spec.ts`) richtet sich den Stellvertreter über die Admin-API von Keycloak selbst ein, wiederholt die vier Fälle bei jedem Lauf (den vierten mit beiden Stufen) und räumt ihn wieder ab; was ein abgebrochener Lauf stehen lässt, entfernt ein späterer, bevor er beginnt, sobald es älter als eine Stunde ist. Den Zugang zur Admin-API reicht `task test:e2e` aus dem Cluster durch und bricht ab, wenn er fehlt.
+- With placeholders: the realm can be applied with both providers, the sign-in page offers them and redirects to them with client ID, tenant and redirect URI, and a disabled provider disappears again.
+- With a stand-in: a second realm of the same Keycloak sits as an OpenID Connect provider in front of Nacho's realm, once with trust in the address (like Google) and once without (like Microsoft). This tests the path through Keycloak and the application, not the peculiarities of the two providers. A browser test (`tests/e2e/broker.spec.ts`) sets up the stand-in itself through Keycloak's admin API, repeats the four cases on every run (the fourth with both levels) and removes it again; whatever an aborted run leaves behind is removed by a later run before it starts, once it is older than one hour. `task test:e2e` passes the access to the admin API through from the cluster and aborts if it is missing.
 
-| Fall | Ergebnis mit dem Stellvertreter |
+| Case | Result with the stand-in |
 |---|---|
-| Neue Adresse, Anbieter vertraut | Die Person landet ohne weiteren Schritt in der Anwendung. Der Name des Anbieters ist vorbelegt; dass die Session den Anbieter trägt, ist von Hand geprüft, nicht im Browser-Test |
-| Neue Adresse, Anbieter nicht vertraut | Keycloak verschickt den Bestätigungslink; erst danach geht es in die Anwendung |
-| Anbieter vertraut, meldet die Adresse aber als unbestätigt | Keycloak lässt sie trotzdem bestätigen |
-| Zur Adresse gibt es schon einen Account (beide Stufen) | Keycloak fragt nach und verknüpft erst, nachdem die Person den Link an diese Adresse geöffnet hat. Der Name des bestehenden Accounts bleibt |
+| New address, provider trusted | The person lands in the application without any further step. The name from the provider is prefilled; that the session carries the provider was checked by hand, not in the browser test |
+| New address, provider not trusted | Keycloak sends the confirmation link; only after that does the person get into the application |
+| Provider trusted, but reports the address as unconfirmed | Keycloak still has the address confirmed |
+| An account already exists for the address (both levels) | Keycloak asks and links only after the person has opened the link sent to that address. The name of the existing account stays |
 
-Was nur mit echten Zugangsdaten zu klären ist, steht in 10.
+What can only be clarified with real credentials is in 10.
 
-**Captcha.** Keycloak bringt nur reCAPTCHA von Google mit. Nacho nutzt stattdessen eine in der EU betriebene oder selbst gehostete Alternative, eingebunden als fremde Erweiterung im Keycloak-Image: auf eine Version festgeschrieben und vor der Übernahme geprüft. Das Verbot eigener Erweiterungen gilt nur dem User-Storage-SPI.
+**Captcha.** Keycloak ships only Google's reCAPTCHA. Nacho instead uses an alternative that is operated in the EU or self-hosted, included as a third-party extension in the Keycloak image: pinned to a version and reviewed before it is adopted. The ban on custom extensions applies only to the user storage SPI.
 
-Gewählt ist ALTCHA (Vorschlag, in M1 so umgesetzt). Der Browser löst eine Rechenaufgabe, die Keycloak selbst stellt und selbst prüft: kein Aufruf bei einem Dritten, kein Cookie, kein Konto bei einem Anbieter und kein Dienst, der ausfallen kann. Die Aufgabe kostet einen Browser rund eine halbe Sekunde und läuft, während die Person das Formular ausfüllt. Erwogen und nicht gewählt: Friendly Captcha (aus Deutschland, aber ein Dienst des Anbieters, den jede Registrierung aufruft, und kostenpflichtig), hCaptcha und Cloudflare Turnstile (keine Anbieter aus der EU).
+ALTCHA is chosen (proposed, implemented this way in M1). The browser solves a computational challenge that Keycloak itself issues and itself verifies: no call to a third party, no cookie, no account with a vendor and no service that can fail. The challenge costs a browser about half a second and runs while the person fills in the form. Considered and not chosen: Friendly Captcha (from Germany, but a service of the vendor that every registration calls, and paid), hCaptcha and Cloudflare Turnstile (not vendors from the EU).
 
-| Baustein | Version, Lizenz | Quelle | SHA-256 |
+| Component | Version, license | Source | SHA-256 |
 |---|---|---|---|
-| Erweiterung `keycloak-altcha` | 2.0.0, MIT | Release-JAR von `git.lacontrevoie.fr/lacontrevoie/keycloak-altcha` | `78ccf6b9927b8100c5dcd1f1defd35eb86adf59a518652db5e11ca30fc70d559` |
+| Extension `keycloak-altcha` | 2.0.0, MIT | Release JAR from `git.lacontrevoie.fr/lacontrevoie/keycloak-altcha` | `78ccf6b9927b8100c5dcd1f1defd35eb86adf59a518652db5e11ca30fc70d559` |
 | Widget `altcha` | 3.0.11, MIT | npm, `dist/main/altcha.min.js` | `8c9f48071aed102577302e6c079bbdd59567a03175603e877ff5a53091b0c761` |
 
-Beide Dateien liegen mit ihren Lizenzen im Repository (`apps/keycloak/vendor/`): Der Build des Images hängt an keinem fremden Server, und im Review steht, was ins Image kommt. Version und Prüfsumme stehen im Dockerfile; der Build prüft sie und bricht ab, wenn eine Datei nicht die veröffentlichte ist.
+Both files are in the repository with their licenses (`apps/keycloak/vendor/`): the image build depends on no third-party server, and the review shows what goes into the image. Version and checksum are in the Dockerfile; the build checks them and aborts if a file is not the published one.
 
-Geprüft vor der Übernahme: Die Erweiterung besteht aus einer einzigen eigenen Klasse, einem Schritt im Registrierungs-Flow. Ihr Quelltext ist gelesen (Commit `5735b02`), und ihr Bytecode im JAR enthält keine Zugriffe auf Netz, Dateien, Prozesse oder Reflection. Der Rest des JAR sind die Bibliotheken `org.altcha:altcha` 2.0.1 und `org.json:json`, Klasse für Klasse gleich mit den Fassungen auf Maven Central. Gebaut ist sie gegen Keycloak 26.6; unter 26.8 startet sie, und die Registrierung läuft im Browser-Test durch. Bei jedem Update von Keycloak oder der Erweiterung wiederholt sich diese Prüfung.
+Reviewed before adoption: the extension consists of a single class of its own, a step in the registration flow. Its source code has been read (commit `5735b02`), and its bytecode in the JAR contains no access to network, files, processes or reflection. The rest of the JAR is the libraries `org.altcha:altcha` 2.0.1 and `org.json:json`, identical class by class to the versions on Maven Central. It is built against Keycloak 26.6; under 26.8 it starts, and registration passes in the browser test. This review is repeated with every update of Keycloak or the extension.
 
-Bekannte Schwächen, in Kauf genommen:
+Known weaknesses, accepted:
 
-- Eine Rechenaufgabe bremst Skripte, sie hält niemanden auf, der Rechenzeit bezahlt. Zusammen mit der Bestätigung der Adresse und dem Rate Limit je IP-Adresse (5.7) reicht das gegen Massenregistrierung.
-- Welche Lösungen schon eingereicht wurden, merkt sich jeder Keycloak-Pod für sich im Arbeitsspeicher. Eine Lösung lässt sich deshalb je Pod einmal und nach dessen Neustart erneut einreichen, bis sie abläuft. Aufgaben gelten darum nur 15 Minuten.
-- Diese Liste leert sich nur mit dem Neustart des Pods. Sie wächst um wenige hundert Byte je Registrierung; bei der erwarteten Menge und einem Neustart mit jedem Release ist das unkritisch. Sollte es anders kommen, ist das ein Fehlerbericht an die Erweiterung, kein eigener Java-Code.
-- Die Erweiterung liest ihre Einstellungen ungeprüft; fehlt eine, scheitert jede Registrierung. Der Chart setzt deshalb alle, und der Browser-Test der Registrierung läuft in CI.
-- Die Erweiterung pflegt ein kleines Projekt, und sie greift auf interne Klassen von Keycloak zu. Ein Update von Keycloak kann sie brechen, bevor es eine passende Fassung gibt. Der Ausweg steht bereit: `keycloak.captcha.enabled=false` nimmt den Schritt aus dem Flow, und die Registrierung läuft ohne Captcha weiter, geschützt durch die Bestätigung der Adresse und das Rate Limit.
-- Widget und Erweiterung müssen zueinander passen: Das Format von Aufgabe und Lösung ist auf beiden Seiten dasselbe. Beide Versionen werden deshalb gemeinsam angehoben.
-- Der Registrierungs-Flow des Realms ist eine Kopie des eingebauten mit einem zusätzlichen Schritt. Ändert Keycloak seinen eingebauten Flow, zieht die Kopie nicht von selbst nach; sie wird bei jedem Update verglichen, wie die Vorlage `register.ftl`.
+- A computational challenge slows scripts down; it does not stop anyone who pays for compute time. Together with the confirmation of the address and the rate limit per IP address (5.7), that is enough against mass registration.
+- Each Keycloak pod remembers on its own, in memory, which solutions have already been submitted. A solution can therefore be submitted once per pod, and again after that pod restarts, until it expires. That is why challenges are valid for only 15 minutes.
+- This list is emptied only when the pod restarts. It grows by a few hundred bytes per registration; at the expected volume and with a restart on every release, that is not critical. Should it turn out otherwise, that is a bug report to the extension, not custom Java code.
+- The extension reads its settings without validation; if one is missing, every registration fails. The chart therefore sets all of them, and the browser test of registration runs in CI.
+- The extension is maintained by a small project, and it accesses internal classes of Keycloak. A Keycloak update can break it before a matching version exists. The way out is ready: `keycloak.captcha.enabled=false` takes the step out of the flow, and registration continues without a captcha, protected by the confirmation of the address and the rate limit.
+- Widget and extension must match each other: the format of challenge and solution is the same on both sides. Both versions are therefore raised together.
+- The realm's registration flow is a copy of the built-in one with an additional step. If Keycloak changes its built-in flow, the copy does not follow on its own; it is compared on every update, like the template `register.ftl`.
 
-Der Schritt hängt in einem eigenen Registrierungs-Flow des Realms und lässt sich im Chart abschalten (`keycloak.captcha.enabled`). Den Schlüssel, mit dem Keycloak die Aufgaben signiert, liefert ein Secret (7.1). Das Captcha steht nur vor der Registrierung mit E-Mail-Adresse: Vor dem Login schützt die Sperre nach Fehlversuchen, und wer über Google oder Microsoft kommt, ist dort geprüft.
+The step sits in a separate registration flow of the realm and can be disabled in the chart (`keycloak.captcha.enabled`). The key with which Keycloak signs the challenges comes from a Secret (7.1). The captcha guards only registration with an email address: sign-in is protected by the lockout after failed attempts, and whoever comes through Google or Microsoft has been checked there.
 
-**Anmeldung im Web.** Die Rolle `api` ist bei Keycloak als vertraulicher Client registriert und führt den OIDC-Fluss (Authorization Code mit PKCE) selbst durch. Der Browser erhält nur ein Session-Cookie. In Storelogix übernimmt das der Next.js-Server, und der Browser bekommt das Access-Token; hier entfällt beides:
+**Sign-in on the web.** The role `api` is registered with Keycloak as a confidential client and runs the OIDC flow (authorization code with PKCE) itself. The browser receives only a session cookie. The benefits:
 
-- Tokens sind für Skripte im Browser nicht erreichbar.
-- Die WebSocket-Verbindung authentifiziert sich über dasselbe Cookie.
-- Bilder und Dateien lassen sich über normale URLs einbinden; `<img>` kann keinen Authorization-Header senden.
+- Tokens cannot be reached by scripts in the browser.
+- The WebSocket connection authenticates with the same cookie.
+- Images and files can be embedded through normal URLs; `<img>` cannot send an Authorization header.
 
-Folgen: Schreibende Aufrufe brauchen einen CSRF-Schutz (Origin-Prüfung und Pflicht-Header), der WebSocket-Handshake prüft die Origin. Die Session liegt serverseitig in PostgreSQL. Meldet Keycloak eine Abmeldung oder scheitert die Token-Erneuerung, endet die Session und die WebSocket-Verbindung wird geschlossen.
+Consequences: write calls need CSRF protection (origin check and a mandatory header), and the WebSocket handshake checks the origin. The session is stored server-side in PostgreSQL. If Keycloak reports a sign-out or the token refresh fails, the session ends and the WebSocket connection is closed.
 
-Spätere native Clients melden sich als öffentliche OIDC-Clients an und senden Bearer-Tokens; die API akzeptiert dann beide Wege.
+Later native clients sign in as public OIDC clients and send bearer tokens; the API then accepts both ways.
 
-**Vorbereitung für Mandanten-SSO.** Später bekommt ein Space mit SSO eine Keycloak-Organisation mit E-Mail-Domain und eigenem Identity Provider. Damit das ohne Umbau geht, gilt ab v1:
+**Preparation for tenant SSO.** Later, a Space with SSO gets a Keycloak organization with an email domain and its own identity provider. So that this works without restructuring, the following applies from v1 on:
 
-- Die Session merkt sich, über welchen Identity Provider die Anmeldung lief. Keycloak schreibt ihn als Claim `idp` ins ID-Token; bei E-Mail und Passwort bleibt er leer.
-- Der Zugriff auf einen Space läuft über eine zentrale Prüffunktion. Dort lässt sich später die Regel ergänzen „dieser Space verlangt Anmeldung über seinen IdP“, einschließlich erneuter Anmeldung beim Wechsel in einen solchen Space.
-- Der Space hat ein leeres Feld für die zugehörige Organisation.
+- The session records through which identity provider the sign-in ran. Keycloak writes it into the ID token as the claim `idp`; with email and password it stays empty.
+- Access to a Space goes through a central check function. The rule "this Space requires sign-in through its IdP" can be added there later, including signing in again when switching into such a Space.
+- The Space has an empty field for the associated organization.
 
-**Konfiguration als Code.** Realm, Clients, Identity Provider und Flows liegen im Repository und werden mit keycloak-config-cli eingespielt; die Login-Seiten bekommen ein eigenes Theme. Beides wie in Storelogix.
+**Configuration as code.** Realm, clients, identity providers and flows live in the repository and are applied with keycloak-config-cli; the sign-in pages get their own theme.
 
-Das Theme setzt Farben, Schrift und Texte und lässt Keycloaks Vorlagen sonst unberührt, damit Updates sie mitbringen. Eine Vorlage ist kopiert: `register.ftl`, weil das Captcha einen Platz im Formular braucht. Sie wird bei jedem Update von Keycloak mit dem Original verglichen. Vergessen lässt sich das nicht: Der Build des Images prüft die Prüfsumme des JAR, aus dem die Vorlage stammt, und bricht mit einer neuen Keycloak-Version ab, bis jemand verglichen und die Prüfsumme nachgezogen hat (`apps/keycloak/vendor/README.md`). Die Texte der Seiten und der E-Mails, die Keycloak verschickt, gibt es in Deutsch und Englisch; Deutsch duzt, wie die Anwendung.
+The theme sets colors, font and texts and otherwise leaves Keycloak's templates untouched, so that updates bring them along. One template is copied: `register.ftl`, because the captcha needs a place in the form. It is compared with the original on every Keycloak update. This cannot be forgotten: the image build checks the checksum of the JAR the template comes from and aborts with a new Keycloak version until someone has compared and updated the checksum (`apps/keycloak/vendor/README.md`). The texts of the pages and of the emails Keycloak sends exist in German and English; the German uses the informal "du", like the application.
 
-**Einstellungen des Realms** (Vorschlag, in M0 so umgesetzt; alle stehen in `.infra/templates/keycloak-realm.yaml`):
+**Realm settings** (proposed, implemented this way in M0; all are in `.infra/templates/keycloak-realm.yaml`):
 
-| Einstellung | Wert |
+| Setting | Value |
 |---|---|
-| Passwort | Mindestens 10 Zeichen, nicht die E-Mail-Adresse |
-| Fehlversuche | Nach 10 in Folge eine Minute Sperre, dann steigend bis höchstens 15 Minuten |
-| Links in E-Mails (Adresse bestätigen, Passwort zurücksetzen) | 30 Minuten gültig. Eine begonnene Anmeldung bleibt in `api` eine Stunde offen, damit eine Registrierung samt E-Mail und Passwort hineinpasst |
-| Ereignisse | Keycloak hält 30 Tage fest, wer sich wann von welcher IP-Adresse angemeldet hat und was über die Admin-Konsole geändert wurde. Beides gehört zu Auskunft und Löschung (4.3). Ins Log der Pods kommen sie nicht (Vorschlag, M5): Der Realm hat keinen Listener. Gezählt werden sie als Metrik je Realm, Art und Fehler, ohne Person (4.4) |
-| Tokens | Enthalten nur, wer jemand ist; Rollen des Realms stehen in keinem Token |
-| Sitzung | Endet nach 30 Tagen ohne Aktivität, spätestens nach 90 Tagen. Solange gilt auch die Session in Nacho |
-| Access-Token | 5 Minuten; bei der Erneuerung gleicht `api` die E-Mail-Adresse ab |
-| Refresh-Token | Mehrfach verwendbar: Mehrere Pods von `api` erneuern dieselbe Session |
-| Anmelden mit Passwort am Token-Endpunkt | Kein Client des Realms darf es, auch nicht `admin-cli`, den Keycloak in jedem Realm anlegt. Passwörter gehen nur über die Anmeldeseite, hinter Captcha und Grenze je IP-Adresse (Vorschlag, M5) |
+| Password | At least 10 characters, not the email address |
+| Failed attempts | After 10 in a row, a one-minute lockout, then increasing up to at most 15 minutes |
+| Links in emails (confirm address, reset password) | Valid for 30 minutes. A sign-in that has been started stays open in `api` for one hour, so that a registration including email and password fits into it |
+| Events | Keycloak records for 30 days who signed in when and from which IP address, and what was changed through the admin console. Both fall under access requests and deletion (4.3). They do not go into the pods' logs (proposed, M5): the realm has no listener. They are counted as a metric per realm, type and error, not per person (4.4) |
+| Tokens | Contain only who someone is; realm roles are in no token |
+| Session | Ends after 30 days without activity, at the latest after 90 days. The session in Nacho is valid for as long |
+| Access token | 5 minutes; on refresh, `api` syncs the email address |
+| Refresh token | Reusable: several `api` pods refresh the same session |
+| Signing in with a password at the token endpoint | No client of the realm may do this, not even `admin-cli`, which Keycloak creates in every realm. Passwords go only through the sign-in page, behind the captcha and the limit per IP address (proposed, M5) |
 
-**Session in der Anwendung.** Das Cookie trägt ein Zufallstoken; in PostgreSQL steht davon nur der Hash, das Refresh-Token liegt verschlüsselt daneben. Die Schlüssel dafür lassen sich im laufenden Betrieb tauschen, in drei Releases, weil während eines Rollouts Pods zweier Releases nebeneinander laufen: Der neue Schlüssel kommt erst ans Ende der Liste, damit jeder Pod ihn lesen kann, rückt dann nach vorn und verschlüsselt, und zuletzt entfällt der alte. Der letzte Schritt wartet so lange, wie eine Sitzung ohne Aktivität lebt (30 Tage): Ein Refresh-Token wird erst bei seiner nächsten Erneuerung neu verschlüsselt. Wer den alten Schlüssel früher entfernt, meldet alle ab, deren Token noch mit ihm verschlüsselt ist, und ihre Sitzung bei Keycloak läuft erst dort aus.
+**Session in the application.** The cookie carries a random token; PostgreSQL stores only its hash, with the encrypted refresh token next to it. The keys for this can be rotated while the system is running, over three releases, because pods of two releases run side by side during a rollout: the new key is first added at the end of the list so that every pod can read it, then moves to the front and encrypts, and finally the old one is removed. The last step waits as long as a session lives without activity (30 days): a refresh token is re-encrypted only at its next refresh. Removing the old key earlier signs out everyone whose token is still encrypted with it, and their session at Keycloak only expires there later.
 
-**Abmelden.** `api` löscht die Session und trägt in derselben Transaktion einen Job ein, der sie über den Rückkanal bei Keycloak beendet. `worker` führt ihn sofort aus und wiederholt ihn, bis Keycloak geantwortet hat. In Nacho ist die Person damit sofort abgemeldet, auch wenn Keycloak gerade nicht antwortet, und die Sitzung dort bleibt trotzdem nicht stehen.
+**Signing out.** `api` deletes the session and, in the same transaction, enqueues a job that ends the session at Keycloak through the back channel. `worker` runs it immediately and retries until Keycloak has answered. In Nacho the person is thus signed out immediately, even if Keycloak is not answering at that moment, and the session there still does not stay open.
 
-**Abmeldung durch Keycloak.** Beendet Keycloak eine Sitzung von sich aus, weil ein Admin jemanden abmeldet oder die Person es in Keycloaks Kontoverwaltung tut, ruft es `api` über den Rückkanal auf (OpenID Connect Back-Channel Logout). `api` prüft Signatur, Aussteller, Empfänger, Ablauf und Art des Tokens und beendet die Sessions, die zu dieser Sitzung bei Keycloak gehören; nennt das Token keine Sitzung, alle des Accounts. Die offenen WebSocket-Verbindungen schließen sich wie bei einer Abmeldung in Nacho. Die Route liegt auf dem internen Port von `api`, den nur der Cluster erreicht, nicht auf dem öffentlichen; geschützt ist sie durch die Signatur des Tokens. Kommt der Aufruf nicht an, endet die Session trotzdem: mit der nächsten Token-Erneuerung, also nach höchstens fünf Minuten Nutzung.
+**Sign-out by Keycloak.** If Keycloak ends a session on its own, because an admin signs someone out or the person does so in Keycloak's account management, it calls `api` through the back channel (OpenID Connect Back-Channel Logout). `api` checks the token's signature, issuer, audience, expiry and type and ends the sessions that belong to this session at Keycloak; if the token names no session, all sessions of the account. The open WebSocket connections close as with a sign-out in Nacho. The route is on the internal port of `api`, which only the cluster reaches, not on the public one; it is protected by the token's signature. If the call does not arrive, the session still ends: with the next token refresh, that is, after at most five minutes of use.
 
-**Keycloak nicht erreichbar.** Kann `api` ein Token nicht erneuern, bleibt die Session gültig und der nächste Versuch folgt kurz darauf: Ein Ausfall von Keycloak meldet niemanden ab. Neue Anmeldungen gehen in dieser Zeit nicht.
+**Keycloak unreachable.** If `api` cannot refresh a token, the session stays valid and the next attempt follows shortly after: an outage of Keycloak signs nobody out. New sign-ins do not work during this time.
 
-**Alternativen zu Keycloak**, geprüft und nicht gewählt:
+**Alternatives to Keycloak**, evaluated and not chosen:
 
-| Produkt | Einordnung |
+| Product | Assessment |
 |---|---|
-| Zitadel | In Go geschrieben, leichter zu betreiben, Organisationen mit eigenem IdP sind Kernfunktion. Lizenz laut aktuellen Quellen AGPL-3.0. Wäre die Wahl, wenn Keycloak neu zu lernen wäre. |
-| Ory Kratos und Hydra | Bausteine ohne Oberfläche; Organisationen und SSO je Mandant nur mit Enterprise-Lizenz. |
-| Login selbst gebaut | Ein Speicher und kein zusätzliches System, aber die gesamte Verantwortung für Kontosicherheit läge bei uns. |
+| Zitadel | Written in Go, easier to operate, organizations with their own IdP are a core feature. License according to current sources AGPL-3.0. Would be the choice if Keycloak had to be learned from scratch. |
+| Ory Kratos and Hydra | Building blocks without a UI; organizations and SSO per tenant only with an enterprise license. |
+| Self-built sign-in | One store and no additional system, but the entire responsibility for account security would rest with us. |
 
-Für Keycloak sprechen Realm als Code, Theme, Betrieb im Cluster und Rollout ohne Abmeldung, die aus Storelogix vorhanden sind.
+Arguments for Keycloak: realm as code, theme, operation in the cluster and rollouts without signing anyone out, all of which are already proven in earlier work.
 
-### 5.4 Autorisierung
+### 5.4 Authorization
 
-Alle Rechteprüfungen laufen durch eine Schicht in der Anwendung: Darf dieses Mitglied diese Aktion an diesem Objekt ausführen? Eingaben sind die Rolle im Space, die Mitgliedschaft in der Konversation und die Einstellungen des Space. Keycloak Authorization Services werden nicht verwendet. Plattform-Admins erkennt die Anwendung an einer Realm-Rolle.
+All permission checks run through one layer in the application: may this member perform this action on this object? The inputs are the role in the Space, the membership in the conversation and the settings of the Space. Keycloak Authorization Services are not used. The application recognizes platform admins by a realm role.
 
-Wer kein aktives Mitglied eines Space ist, bekommt für alles darin `404 not_found`: dieselbe Antwort wie für einen Space, den es nicht gibt. Das gilt für alle, die nie Mitglied waren, entfernt oder deaktiviert sind oder nur eine Einladung haben; die API verrät so nicht, welche Spaces es gibt. Fehlt einem Mitglied das Recht, ist die Antwort `403 forbidden`. Ein Test geht dafür alle Operationen der API-Beschreibung durch, deren Pfad einen Space nennt, und vergleicht Antwort und Datenbank; eine neue Route ist damit abgedeckt, sobald sie beschrieben ist.
+Whoever is not an active member of a Space gets `404 not_found` for everything in it: the same response as for a Space that does not exist. This applies to everyone who was never a member, has been removed or deactivated, or only has an invitation; this way the API does not reveal which Spaces exist. If a member lacks the permission, the response is `403 forbidden`. To verify this, a test goes through all operations of the API description whose path names a Space and compares response and database; a new route is thus covered as soon as it is described.
 
-### 5.5 Mandantentrennung in der Datenbank
+### 5.5 Tenant isolation in the database
 
-- Jede mandantenbezogene Tabelle hat eine Spalte `space_id`, die Teil der Schlüssel ist. Fremdschlüssel schließen `space_id` ein, sodass ein Datensatz nicht auf Daten eines anderen Space zeigen kann.
-- Jede Transaktion setzt zu Beginn den aktuellen Space und Account. Row-Level-Security-Regeln vergleichen dagegen. Vergisst eine Abfrage den Filter, liefert sie nichts statt fremder Daten.
-- Das Setzen geschieht je Transaktion und verträgt sich daher mit Connection-Pooling.
-- Mit `space_id` in allen Schlüsseln bleibt der Weg offen, große Tabellen später zu partitionieren oder einzelne Mandanten auf eine eigene Datenbank zu legen.
+- Every tenant-scoped table has a column `space_id` that is part of its keys. Foreign keys include `space_id`, so that a record cannot point to data of another Space.
+- Every transaction sets the current Space and account at its start. Row-level security policies compare against them. If a query forgets the filter, it returns nothing instead of other tenants' data.
+- This is set per transaction and therefore works with connection pooling.
+- With `space_id` in all keys, the option remains open to partition large tables later or to move individual tenants to a database of their own.
 
-So ist es umgesetzt (M1):
+This is how it is implemented (M1):
 
-- Genau ein Paket im Server öffnet Transaktionen auf Mandantendaten. Es prüft die Mitgliedschaft, setzt `nacho.space_id` und `nacho.account_id` für die Dauer der Transaktion und reicht die Rolle des Mitglieds an die Rechteprüfung weiter. Die Regeln lesen die Werte über die Funktionen `nacho_space()` und `nacho_account()`; ohne Wert zeigt eine Tabelle nichts.
-- Über den Space der Transaktion hinaus sieht ein Account nur Eigenes: seine Mitgliedschaften und deren Spaces für den Space-Switcher, Einladungen an seine Adresse und die Einladung, deren Token er vorlegt, mit ihrem Space, solange sie offen ist.
-- Drei Aufgaben reichen über alle Spaces und sind Funktionen, die mit den Rechten ihres Eigentümers laufen: wie viele Spaces der Account der Transaktion am Tag angelegt hat (auch gelöschte und verlassene), welche gelöschten Spaces fällig sind, und das Entfernen alter Einladungen. Sie geben nur Zahlen und IDs heraus, und nach einem fremden Account lässt sich über sie nicht fragen. In wie vielen Spaces ein Account Mitglied ist, zählt er aus den Zeilen, die er ohnehin sieht.
-- Jobs handeln ohne Mitglied, aber nie ohne Space: Sie binden ihre Transaktion an den Space, für den sie eingetragen wurden.
-- Die Wege zu Mandantendaten ohne Prüfung der Mitgliedschaft (Eintritt über eine Einladung, Jobs, die Fragen über alle Spaces) sind Funktionen desselben Pakets. Ein Test hält die Liste ihrer Aufrufer fest; ein neuer Aufrufer fällt damit im Review auf.
-- Alles, was Mitglieder, Rollen und Einladungen eines Space ändert oder den Space löscht, sperrt zuerst die Zeile des Space und läuft damit hintereinander. Erst mit der Sperre liest die Transaktion Space und Rolle der handelnden Person neu und prüft dann das Recht: Wer in der Wartezeit Rolle oder Mitgliedschaft verloren hat, handelt mit dem, was übrig ist. Die Reihenfolge der Sperren ist überall dieselbe, Account, dann Space, dann Mitglied oder Einladung, sodass zwei Änderungen nie aufeinander warten. Die Sperre hält niemanden auf, der im Space nur etwas anlegt (Nachrichten, später). Einzige Ausnahme ist der Job, der alte Einladungen entfernt: Er läuft über alle Spaces, sperrt keinen und übergeht stattdessen jede Einladung, die gerade jemand ändert, etwa weil dieselbe Adresse erneut eingeladen wird.
-- Die Regeln der Datenbank sind die zweite Linie, nicht die Fachlogik: Ob eine Einladung noch gilt, entscheidet die Anwendung, und die Regel dazu ist bewusst gröber. Endgültig löschen lässt die Datenbank einen Space nur, wenn seine Frist abgelaufen ist.
-- Der Login der Anwendung besitzt keine Tabelle und kann die Regeln nicht umgehen; sonst startet keine Rolle (7.4).
+- Exactly one package in the server opens transactions on tenant data. It checks the membership, sets `nacho.space_id` and `nacho.account_id` for the duration of the transaction and passes the member's role on to the permission check. The policies read the values through the functions `nacho_space()` and `nacho_account()`; without a value, a table shows nothing.
+- Beyond the Space of the transaction, an account sees only its own data: its memberships and their Spaces for the Space switcher, invitations to its address, and the invitation whose token it presents, with that invitation's Space, while the invitation is open.
+- Three tasks span all Spaces and are functions that run with the privileges of their owner: how many Spaces the account of the transaction has created per day (including deleted ones and ones it has left), which deleted Spaces are due, and the removal of old invitations. They return only numbers and IDs, and they cannot be used to ask about another account. How many Spaces an account is a member of is counted from the rows it sees anyway.
+- Jobs act without a member, but never without a Space: they bind their transaction to the Space they were enqueued for.
+- The paths to tenant data without a membership check (joining through an invitation, jobs, the queries across all Spaces) are functions of the same package. A test pins the list of their callers; a new caller thus stands out in review.
+- Everything that changes the members, roles and invitations of a Space or deletes the Space first locks the Space's row and thus runs one after another. Only once it holds the lock does the transaction re-read the Space and the acting person's role and then check the permission: whoever lost their role or membership while waiting acts with what is left. The order of locks is the same everywhere, account, then Space, then member or invitation, so that two changes never wait for each other. The lock does not hold up anyone who only creates something in the Space (messages, later). The only exception is the job that removes old invitations: it runs across all Spaces, locks none and instead skips every invitation that someone is currently changing, for example because the same address is being invited again.
+- The database policies are the second line, not the business logic: whether an invitation is still valid is decided by the application, and the policy for it is deliberately coarser. The database lets a Space be deleted permanently only once its grace period has expired.
+- The application's login owns no table and cannot bypass the policies; otherwise no role starts (7.4).
 
-Dazu mit M2:
+Added with M2:
 
-- Konversationen, ihre Mitglieder und Nachrichten sehen die Regeln der Datenbank nur im Space der Transaktion. Ob ein Mitglied eine Konversation lesen darf, prüft die Anwendung: Das hängt an Art und Mitgliedschaft der Konversation und wäre als Regel in jeder Abfrage teuer.
-- Über Spaces hinweg zeigt eine Sicht dem Account der Transaktion, welchen Konversationen er angehört und wie viel dort ungelesen ist, als IDs und Zahlen. Daraus entstehen die Zähler im Space-Switcher und die Liste dessen, was eine Echtzeit-Verbindung hört (5.8). Gelöschte Spaces und beendete oder deaktivierte Mitgliedschaften zeigt sie nicht.
-- Was ändert, wer einer Konversation angehört oder was für ein Channel sie ist, sperrt wie jede Änderung an Mitgliedern zuerst den Space. Senden, Bearbeiten und Löschen einer Nachricht sperren nur die Konversation: Unter dieser Sperre entsteht die Sequenznummer, und ein belebter Channel hält den Rest des Space nicht auf. Die Reihenfolge ist Account, Space, Konversation, dann Mitglied, Einladung oder Nachricht.
-- Die Reihenfolge gilt auch dort, wo ein Mitglied mehrere Channels zugleich betritt oder verlässt: Wer dem Space beitritt, sperrt die Standard-Channels, bevor Einladung und Mitglied gesperrt sind; wer ihn verlässt oder entfernt wird, sperrt zuerst alle seine Channels, in fester Reihenfolge. Die Sperre auf einem Mitglied lässt Zeilen zu, die auf es verweisen. Eine Nachricht, die gerade geschrieben wird, hält ihren Channel und wartet auf niemanden; ohne das warteten Senden und Entfernen aufeinander, bis die Datenbank eines von beiden abbricht. Ausnahme (M4): Die Jobs des Suchindex (5.9) sperren die Nachrichten, die sie schreiben, ohne deren Konversation, mehrere zugleich in der Reihenfolge ihrer ID. Bearbeiten und Löschen sperren je nur eine Nachricht, sodass keiner der beiden im Kreis auf den anderen wartet.
-- Mitglieder und Nachrichten einer Konversation verweisen neben der Konversation auch direkt auf den Space. Beim endgültigen Entfernen eines Space löscht die Datenbank sie so in einem Schritt, statt an den Verweisen auf die Mitglieder des Space zu scheitern, die im selben Zug verschwinden.
+- The database policies show conversations, their members and messages only in the Space of the transaction. Whether a member may read a conversation is checked by the application: that depends on the type of the conversation and on membership in it, and would be expensive as a policy in every query.
+- Across Spaces, a view shows the account of the transaction which conversations it belongs to and how much is unread there, as IDs and numbers. The counters in the Space switcher and the list of what a real-time connection listens to (5.8) are built from it. It does not show deleted Spaces or ended or deactivated memberships.
+- Whatever changes who belongs to a conversation or what kind of channel it is first locks the Space, like every change to members. Sending, editing and deleting a message lock only the conversation: the sequence number is assigned under this lock, and a busy channel does not hold up the rest of the Space. The order is account, Space, conversation, then member, invitation or message.
+- The order also applies where a member enters or leaves several channels at once: whoever joins the Space locks the default channels before the invitation and the member are locked; whoever leaves it or is removed first locks all of their channels, in a fixed order. The lock on a member still allows rows that refer to it. A message that is being written holds its channel and waits for no one; without that, sending and removing would wait for each other until the database aborts one of the two. Exception (M4): the search index jobs (5.9) lock the messages they write without their conversation, several at once in the order of their IDs. Editing and deleting each lock only one message, so that neither side waits for the other in a cycle.
+- Members and messages of a conversation refer directly to the Space as well as to the conversation. When a Space is removed permanently, the database thus deletes them in one step, instead of failing on the references to the Space's members, which disappear in the same pass.
 
-### 5.6 Datenmodell (Kern)
+### 5.6 Data model (core)
 
-| Tabelle | Inhalt |
+| Table | Content |
 |---|---|
-| `accounts` | Globale Identität: Keycloak-ID, Kopie der E-Mail-Adresse, Name, die Kennung des Avatars, Sprache, je Weg der Benachrichtigung ein Schalter (M4), Version |
-| `account_avatars` | Je Account höchstens ein Bild: Kennung, Typ und die Bytes. Die Kennung steht auch am Account und wechselt mit jedem neuen Bild (Vorschlag, M4) |
-| `sessions` | Web-Sessions mit verschlüsseltem Refresh-Token, verwendetem IdP und der zugehörigen Sitzung bei Keycloak |
-| `spaces` | Slug, Name, Icon als Emoji und die Kennung des Bildes, Einstellungen, Suchsprache, Plan, Kontingent für Dateien, Feld für SSO-Organisation, Version, Zeitpunkt und Frist einer Löschung |
-| `space_icons` | Je Space höchstens ein Bild als Icon, wie `account_avatars` (Vorschlag, M4) |
-| `memberships` | Account in Space: Rolle, Anzeigename, Status. Die ID ist die Mitglieds-ID, auf die alles andere im Space verweist |
-| `invitations` | E-Mail oder Link, Token-Hash, Ablauf, Nutzungen, Widerruf |
-| `conversations` | Typ (öffentlich, privat, DM, Gruppen-DM), Name, Thema, Beschreibung, Archivstatus, Standard-Channel ja/nein, Haupt-Channel ja/nein, wer sie angelegt hat, Zahl der Mitglieder, letzte Sequenznummer, bei Direktnachrichten ein Schlüssel aus den Teilnehmern, Version, Zeitpunkt der Löschung |
-| `conversation_members` | Mitglied in Konversation: Lesestand; die Benachrichtigungsstufe, wenn sie von der Voreinstellung abweicht (3.14) |
-| `messages` | Text, Verfasser, ID des Clients, Sequenznummer, Bearbeitungs- und Löschzeitpunkt, Art (Text oder Aktion wie `/me`), Fassung; bei einer Antwort die Ausgangsnachricht, an der Ausgangsnachricht Zahl, letzte Sequenznummer, Zeitpunkt und letzte Verfasser der Antworten; ob sie im Suchindex steht |
-| `message_search` | Der Suchindex: je Nachricht, die nicht gelöscht ist, die Wortstämme ihres Textes und der Namen ihrer Dateien in der Suchsprache des Space (5.11). Er steht neben den Nachrichten statt in ihrer Zeile und lässt sich jederzeit aus ihnen neu schreiben (Vorschlag, M4) |
-| `reactions` | Je Nachricht, Emoji und Mitglied eine Zeile |
-| `mentions` | Abgeleitet aus dem Text: je erwähntem Mitglied eine Zeile, eine ohne Mitglied für `@channel` und `@here`; dient dem Zählen |
-| `thread_subscriptions` | Wer welchem Thread folgt, mit Lesestand |
-| `files` | Je Datei: Konversation, hochladendes Mitglied, Name, Größe, erkannter Typ, Schlüssel im Objektspeicher, Prüfstatus, bei Bildern Maße und Vorschaubild, die Nachricht, an der sie hängt, mit ihrer Position, Zeitpunkt der Löschung. Eine eigene Tabelle `message_attachments` gibt es nicht: Eine Datei hängt an höchstens einer Nachricht (Vorschlag, M4) |
-| `notifications` | Je Mitglied und Nachricht, die es etwas angeht, eine Zeile: Konversation, Grund, bei einer Antwort der Thread, die Sequenznummer, ob eine E-Mail dafür aussteht und welcher Job sie dafür seit wann vorgemerkt hat. Abgeleitet wie `mentions`; ob sie noch gilt, sagt der Lesestand. Nach 30 Tagen entfernt (Vorschlag, M4) |
-| `push_subscriptions` | Je Session die Adresse, unter der der Push-Dienst ihren Browser weckt. Sie gehört zum Account, nicht zu einem Space, und endet mit der Session. Eine Tabelle `notification_settings` gibt es nicht: Die Stufe steht an der Mitgliedschaft in der Konversation, die Schalter stehen am Account (Vorschlag, M4) |
-| `audit_events` | Wer hat wann was geändert |
+| `accounts` | Global identity: Keycloak ID, copy of the email address, name, the avatar's identifier, language, one switch per notification delivery channel (M4), version |
+| `account_avatars` | At most one image per account: identifier, type and the bytes. The identifier is also stored on the account and changes with every new image (proposed, M4) |
+| `sessions` | Web sessions with an encrypted refresh token, the IdP used and the associated session at Keycloak |
+| `spaces` | Slug, name, icon as an emoji and the image's identifier, settings, search language, plan, file quota, field for the SSO organization, version, time and grace period of a deletion |
+| `space_icons` | At most one image per Space as its icon, like `account_avatars` (proposed, M4) |
+| `memberships` | Account in a Space: role, display name, status. The ID is the member ID that everything else in the Space refers to |
+| `invitations` | Email or link, token hash, expiry, uses, revocation |
+| `conversations` | Type (public, private, DM, group DM), name, topic, description, archive status, default channel yes/no, main channel yes/no, who created it, number of members, last sequence number, for direct messages a key made from the participants, version, deletion time |
+| `conversation_members` | Member in a conversation: read state; the notification level if it differs from the default (3.14) |
+| `messages` | Text, author, client ID, sequence number, edit and deletion time, kind (text or an action like `/me`), revision; for a reply, the parent message; on the parent message, the number, last sequence number, time and latest authors of the replies; whether it is in the search index |
+| `message_search` | The search index: for each message that is not deleted, the word stems of its text and of the names of its files in the search language of the Space (5.11). It is stored next to the messages instead of in their row and can be rewritten from them at any time (proposed, M4) |
+| `reactions` | One row per message, emoji and member |
+| `mentions` | Derived from the text: one row per mentioned member, one without a member for `@channel` and `@here`; used for counting |
+| `thread_subscriptions` | Who follows which thread, with read state |
+| `files` | Per file: conversation, uploading member, name, size, detected type, key in the object storage, scan status, for images dimensions and thumbnail, the message it is attached to with its position, deletion time. There is no separate table `message_attachments`: a file is attached to at most one message (proposed, M4) |
+| `notifications` | One row per member and message that concerns them: conversation, reason, for a reply the thread, the sequence number, whether an email is pending for it and which job has claimed it for that since when. Derived like `mentions`; the read state tells whether it still applies. Removed after 30 days (proposed, M4) |
+| `push_subscriptions` | Per session, the address at which the push service wakes its browser. It belongs to the account, not to a Space, and ends with the session. There is no table `notification_settings`: the level is stored on the membership in the conversation, the switches on the account (proposed, M4) |
+| `audit_events` | Who changed what and when |
 
-Die Tabellen der Job-Warteschlange (5.9) kommen dazu.
+The tables of the job queue (5.9) come on top.
 
-**Sortierfolgen** (Vorschlag, M5). Die Datenbank behält die Sortierfolge, mit der sie angelegt ist (bei CloudNativePG „C“). Was nach Namen ordnet (Mitglieder, Spaces, Channels, auch beim Blättern), nennt die Sortierfolge `name_order`: ICU mit den Regeln für alle Sprachen und Ziffern als Zahl, wie der Web-Client sortiert. Ein Umlaut steht bei seinem Grundbuchstaben, „kanal-2“ vor „kanal-10“. Kein Index hängt an ihr: Eine neue Version von ICU im Image verschiebt höchstens die Reihenfolge, und PostgreSQL warnt, bis der Betrieb die Version nachträgt (`docs/operations.md`). E-Mail-Adressen tragen `pg_c_utf8`: `lower()` faltet damit jeden Buchstaben, nicht nur ASCII, und die Indizes darauf hängen an keiner Bibliothek; die Mitgliedersuche faltet ebenso. Beides bieten auch die verwalteten Dienste, `pg_c_utf8` ab PostgreSQL 17.
+**Collations** (proposed, M5). The database keeps the collation it was created with ("C" with CloudNativePG). Whatever orders by name (members, Spaces, channels, including when paging) names the collation `name_order`: ICU with the rules for all languages and digits as numbers, the way the web client sorts. An umlaut sorts with its base letter, "channel-2" before "channel-10". No index depends on it: a new version of ICU in the image at most shifts the order, and PostgreSQL warns until the operating team records the new version (`docs/operations.md`). Email addresses use `pg_c_utf8`: with it, `lower()` folds every letter, not just ASCII, and the indexes on them depend on no library; the member search folds the same way. The managed services offer both as well, `pg_c_utf8` from PostgreSQL 17 on.
 
-Das Audit-Protokoll gehört zum Space und wird mit ihm endgültig gelöscht. Länger als der Space bleibt es nicht: Wer es braucht, exportiert den Space, bevor er endgültig entfernt ist, und hat es dann ganz (3.15). Ein Protokoll ohne Space hätte niemanden, der es lesen darf (Vorschlag, M5).
+The audit log belongs to the Space and is deleted permanently with it. It does not outlive the Space: whoever needs it exports the Space before it is removed permanently and then has all of it (3.15). A log without a Space would have no one who may read it (proposed, M5).
 
-Jede Nachricht bekommt eine global eindeutige, zeitlich sortierbare ID (UUIDv7) und eine je Konversation lückenlose Sequenznummer. Die Sequenznummer legt die Reihenfolge fest, dient als Cursor beim Nachladen und als Lesestand, und der Client erkennt an ihr, ob ihm Nachrichten fehlen. Antworten zählen je Thread in einer eigenen Folge (3.8); eindeutig ist die Nummer deshalb je Konversation unter den Nachrichten des Verlaufs und je Thread unter dessen Antworten.
+Every message gets a globally unique, time-sortable ID (UUIDv7) and a sequence number that is gapless per conversation. The sequence number defines the order and serves as the cursor when loading more and as the read state, and the client uses it to detect whether it is missing messages. Replies are numbered per thread in a sequence of their own (3.8); the number is therefore unique per conversation among the messages of the history and per thread among its replies.
 
-Jede Nachricht trägt außerdem eine Fassung (`revision`), die mit jeder Änderung an ihr steigt: Bearbeitung, Löschung, Reaction, neue Antwort (Vorschlag, M3). Antwort und Event derselben Änderung treffen beim Client in beliebiger Reihenfolge ein; von zwei Fassungen behält er die höhere.
+Every message also carries a revision (`revision`) that increases with every change to it: edit, deletion, reaction, new reply (proposed, M3). The response and the event of the same change reach the client in any order; of two revisions it keeps the higher one.
 
-Wird ein Account gelöscht, bleibt seine Mitgliedschaft als anonymisierter Eintrag ohne Bezug zum Account stehen, damit Nachrichten weiter einen Verfasser haben. Im Einzelnen (Vorschlag, M5): `memberships.account_id` ist leer, die Rolle `member`, der Status `removed`, ohne Anzeigenamen und Abwesenheit; die API nennt den Namen eines solchen Mitglieds leer, und der Client zeigt „Gelöschter Nutzer“. Einladungen vergessen den Namen, unter dem die Person eingeladen hat. Bis der Job fertig ist, trägt der Account `deleted_at`.
+If an account is deleted, its membership remains as an anonymized entry without a reference to the account, so that messages still have an author. In detail (proposed, M5): `memberships.account_id` is empty, the role is `member`, the status `removed`, without display name or away status; the API returns the name of such a member as empty, and the client shows "Deleted user". Invitations forget the name under which the person invited others. Until the job is done, the account carries `deleted_at`.
 
 ### 5.7 API
 
-- REST mit JSON unter `/api/v1`. Mandantenbezogene Pfade beginnen mit `/api/v1/spaces/{spaceId}/…`; die API kennt Spaces nur über ihre ID, nie über Slug oder Hostname.
-- Die OpenAPI-Beschreibung liegt im Repository und ist die Quelle: Daraus entstehen die Go-Schnittstellen des Servers und, wie in Storelogix mit `openapi-typescript`, die TypeScript-Typen des Clients. Die Typen der WebSocket-Events stehen in derselben Datei.
-- Fehler haben ein einheitliches Format (`code`, `error`, `requestId`, `fields`); die möglichen Codes je Operation stehen als `x-error-codes` in der Beschreibung. Ebenfalls wie in Storelogix.
-- Alle Schreibvorgänge laufen über REST, auch das Senden von Nachrichten und das Ausführen von Slash-Commands. So gibt es genau einen Weg für Validierung, Rechteprüfung, Rate Limits und Idempotenz.
-- Listen blättern über Cursor, nicht über Seitenzahlen. Eine Seite hat 50 Einträge, auf Wunsch bis zu 100. Ein Cursor ist für den Client eine undurchsichtige Zeichenkette von höchstens 1000 Zeichen; einen längeren oder einen, den keine Liste ausgegeben hat, weist der Server als ungültige Anfrage ab.
-- Was mehrere zugleich bearbeiten können (Profil, Space), trägt eine Version: als `ETag` im Header und als Feld im Körper. Eine Änderung nennt mit `If-Match` die Version, auf der sie beruht. Fehlt die Angabe, antwortet die API mit `428`; ist sie überholt, mit `412`, und der Client zeigt den neuen Stand, statt ihn zu überschreiben. Eine Änderung, die nichts ändert, erhöht die Version nicht und hinterlässt keinen Eintrag im Audit-Protokoll.
-- Die Prüfungen laufen in fester Reihenfolge, damit eine Antwort nichts verrät, was der Aufrufer nicht wissen darf: Format der Anfrage (`400`, `428`), Mitgliedschaft (`404`), Recht (`403`), zuletzt der Vergleich der Version (`412`).
-- Grenzen, die der Client kennen muss (Höchstzahlen, Fristen, Seitengrößen), stehen als `x-limits` in der Beschreibung. Ein Test hält sie mit dem Code gleich, wie die Fehlercodes.
-- Exporte (`getAccountExport`, `getSpaceExport`) antworten mit einer JSON-Datei als Anhang, die nach und nach kommt (Vorschlag, M5). Rechte und den Kopf der Datei liest `api` vor dem ersten Byte, sodass eine Ablehnung ein gewöhnlicher Fehler bleibt; den Rest liest er Seite für Seite zu 500 Zeilen, jede in einer kurzen Transaktion, sodass keine offen bleibt, solange der Download dauert. Was sich währenddessen ändert, steht schon darin oder noch nicht. Jede Seite eines Space-Exports prüft erneut, ob der Owner noch Owner ist. Statt einer Minute für die ganze Antwort hat jedes Stück eine Minute, um hinauszugehen. Bricht etwas ab, nachdem der Status hinaus ist, bricht `api` die Verbindung ab, und der Client hat keine vollständige Datei. Der Web-Client hält die Datei im Speicher, bis er sie dem Browser zum Speichern gibt; die Frist dieser Aufrufe gilt bis zu den Headern, nicht für den Körper; bei allen anderen schließt sie den Körper ein.
-- Der Körper einer Anfrage ist höchstens 64 KiB groß. Die Grenze greift vor der Prüfung der Session, damit auch Unangemeldete den Server nicht beliebig viel lesen lassen; was darüber liegt, ist `400 invalid_request`. Dateien laufen nicht über die API, sondern direkt zum Objektspeicher (5.10). Einzige Ausnahme sind die Bilder für Avatar und Icon eines Space mit höchstens 512 KiB (5.10).
-- Text, der angezeigt wird (Namen), enthält keine Steuerzeichen und keine der gängigen unsichtbaren Zeichen wie den breitenlosen Leerraum, die Zeilen- und Absatztrenner von Unicode oder die Marken, die die Schreibrichtung drehen: Ein Name soll den Text um sich herum weder umbrechen noch umdrehen, und er zeigt etwas. Verbinder und Variantenselektoren bleiben erlaubt, weil Emoji und mehrere Schriften sie brauchen, die unsichtbaren Tag-Zeichen nur dort, wo sie die Region einer Flagge buchstabieren. Eindeutig macht das Namen nicht; sie sind Anzeige, kein Schlüssel. Als unsichtbar gilt auch, was Unicode Darstellern auszulassen aufgibt (`Default_Ignorable_Code_Point`, etwa die Hangul-Füllzeichen). Dieselbe Prüfung gilt dem Namen, den Google oder Microsoft bei der ersten Anmeldung mitbringen: Besteht er sie nicht oder ist er länger als erlaubt, fragt die Anwendung selbst nach dem Namen. Gekürzt wird er nicht, weil ein Schnitt mitten in ein Zeichen aus mehreren Teilen fallen kann. In E-Mail-Adressen sind auch die Verbinder und Variantenselektoren nicht erlaubt.
-- Längen von Namen zählen in Zeichen (Codepoints), im Server wie im Client; die Länge einer E-Mail-Adresse zählt in Bytes.
-- Das Icon eines Space ist genau ein Emoji: eine Flagge, eine Taste oder Bildzeichen, die der Verbinder zu einem Bild fügt, je mit höchstens einem Hautton und einem Variantenselektor. Ohne Tabelle aller Emoji prüft der Server den Aufbau, nicht, ob eine Schrift die Folge als ein Bild zeichnet; die Oberfläche gibt dem Icon deshalb den Platz eines Zeichens und schneidet ab, was darüber hinausgeht.
-- Prüfungen im Client spiegeln die des Servers und sind nie strenger. Zeichen, die der Browser noch nicht kennt, lässt der Client durch; der Server entscheidet.
-- Was eine Voraussetzung im eigenen Profil verletzt, ist `409` mit eigenem Code: `name_required`, wenn der Account noch keinen Namen hat.
-- Mehrzeiliger Text (Nachricht, Beschreibung eines Channels) wird geprüft und gespeichert wie in 3.7 beschrieben.
-- Ein Slash-Command, den es nicht gibt, ist `400 unknown_command` (3.10).
-- Was am Zustand einer Konversation scheitert, ist ebenfalls `409` mit eigenem Code: `channel_name_taken`, `default_channel` (ein Standard-Channel wird nicht archiviert, gelöscht oder privat), `main_channel` (den Haupt-Channel verlässt niemand, und er bleibt Standard-Channel), `conversation_archived`.
-- Ein Aufruf, der etwas anlegt, was es schon geben kann, antwortet beim ersten Mal mit `201` und danach mit `200` und dem Bestehenden: eine Direktnachricht eröffnen, einem Channel beitreten, eine Nachricht mit derselben ID des Clients senden. So lässt sich jeder dieser Aufrufe gefahrlos wiederholen. Ein `PUT`, das einen Zustand herstellt (einem Thread folgen, mit einem Emoji reagieren), legt nichts mit eigener Adresse an und antwortet immer mit `200` und dem Stand danach.
-- Benachrichtigungen (Vorschlag, M4): `GET /api/v1/notifications` nennt über alle Spaces des Accounts, worüber er benachrichtigt wurde und was er davon nicht gelesen hat, die jüngste Benachrichtigung zuerst und nur mit Kennungen. Geordnet ist nach dem Augenblick, in dem die Benachrichtigung entstand, nicht nach der Nachricht: Zu einer älteren Nachricht kann sie später entstehen als zu einer jüngeren. Was eine Benachrichtigung zeigt, liefert `GET /api/v1/spaces/{spaceId}/notifications/{messageId}`, im Space der Nachricht und mit dessen Rechteprüfung. Die Stufe einer Konversation ist eine eigene Unterressource (`PUT …/conversations/{conversationId}/notification-level`), die Adresse für Web Push eine der Session (`PUT` und `DELETE /api/v1/session/push-subscription`). `GET /api/v1/push-configuration` nennt den öffentlichen Schlüssel des Servers oder keinen, wo die Umgebung kein Web Push anbietet. Die Schalter der drei Wege gehören zum Profil und werden mit ihm geändert. Der Zähler eines Space nennt mit `mutedCount`, wie viele Konversationen das Mitglied dort stumm gestellt hat (5.12).
-- Zum Start lädt der Client mit `GET /api/v1/bootstrap` Account, Spaces, Zähler und, für den geöffneten Space, die erste Seite der Konversationen in einem Aufruf (5.12). Jeder Teil ist die Antwort der Route, die ihn auch einzeln liefert.
+- REST with JSON under `/api/v1`. Tenant-scoped paths start with `/api/v1/spaces/{spaceId}/…`; the API knows Spaces only by their ID, never by slug or hostname.
+- The OpenAPI description lives in the repository and is the source: the server's Go interfaces are generated from it and, with `openapi-typescript`, the client's TypeScript types. The types of the WebSocket events are in the same file.
+- Errors have a uniform format (`code`, `error`, `requestId`, `fields`); the possible codes per operation are listed as `x-error-codes` in the description.
+- All writes go through REST, including sending messages and running slash commands. That way there is exactly one path for validation, permission checks, rate limits and idempotency.
+- Lists are paged by cursor, not by page number. A page has 50 entries, on request up to 100. To the client, a cursor is an opaque string of at most 1000 characters; the server rejects a longer one, or one that no list has issued, as an invalid request.
+- Whatever several people can edit at the same time (profile, Space) carries a version: as `ETag` in the header and as a field in the body. A change names the version it is based on with `If-Match`. If that is missing, the API answers with `428`; if it is outdated, with `412`, and the client shows the new state instead of overwriting it. A change that changes nothing does not increase the version and leaves no entry in the audit log.
+- The checks run in a fixed order, so that a response reveals nothing the caller may not know: format of the request (`400`, `428`), membership (`404`), permission (`403`), finally the version comparison (`412`).
+- Limits the client must know (maximum counts, time limits, page sizes) are listed as `x-limits` in the description. A test keeps them in sync with the code, like the error codes.
+- Exports (`getAccountExport`, `getSpaceExport`) respond with a JSON file as an attachment that arrives bit by bit (proposed, M5). `api` reads the permissions and the head of the file before the first byte, so that a rejection remains an ordinary error; it reads the rest page by page, 500 rows at a time, each in a short transaction, so that none stays open while the download lasts. Whatever changes in the meantime is either already in it or not yet. Each page of a Space export checks again whether the owner is still an owner. Instead of one minute for the whole response, each chunk has one minute to go out. If something aborts after the status has gone out, `api` aborts the connection, and the client does not have a complete file. The web client keeps the file in memory until it hands it to the browser to save; the timeout of these calls applies up to the headers, not to the body; for all other calls it includes the body.
+- A request body is at most 64 KiB. The limit applies before the session check, so that unauthenticated callers cannot make the server read arbitrary amounts either; anything above it is `400 invalid_request`. Files do not go through the API but directly to the object storage (5.10). The only exception is the images for avatar and Space icon, at most 512 KiB (5.10).
+- Text that is displayed (names) contains no control characters and none of the common invisible characters such as the zero-width space, Unicode's line and paragraph separators or the marks that reverse the writing direction: a name should neither break nor reverse the text around it, and it shows something. Joiners and variation selectors remain allowed because emoji and several scripts need them, the invisible tag characters only where they spell out the region of a flag. This does not make names unique; they are for display, not a key. Whatever Unicode tells renderers to omit (`Default_Ignorable_Code_Point`, for example the Hangul fillers) also counts as invisible. The same check applies to the name that Google or Microsoft bring along at the first sign-in: if it fails the check or is longer than allowed, the application asks for the name itself. It is not truncated, because a cut can fall in the middle of a character made of several parts. In email addresses, joiners and variation selectors are not allowed either.
+- Name lengths are counted in characters (code points), in the server as in the client; the length of an email address is counted in bytes.
+- The icon of a Space is exactly one emoji: a flag, a keycap or pictographs that the joiner combines into one image, each with at most one skin tone and one variation selector. Without a table of all emoji, the server checks the structure, not whether a font draws the sequence as one image; the UI therefore gives the icon the space of one character and clips whatever goes beyond it.
+- Checks in the client mirror those of the server and are never stricter. The client lets through characters the browser does not know yet; the server decides.
+- Whatever violates a precondition in one's own profile is `409` with its own code: `name_required` if the account does not have a name yet.
+- Multi-line text (message, channel description) is validated and stored as described in 3.7.
+- A slash command that does not exist is `400 unknown_command` (3.10).
+- Whatever fails because of the state of a conversation is also `409` with its own code: `channel_name_taken`, `default_channel` (a default channel is not archived, deleted or made private), `main_channel` (nobody leaves the main channel, and it remains a default channel), `conversation_archived`.
+- A call that creates something that may already exist answers with `201` the first time and afterwards with `200` and the existing item: opening a direct message, joining a channel, sending a message with the same client ID. This way each of these calls can be repeated safely. A `PUT` that establishes a state (following a thread, reacting with an emoji) creates nothing with its own address and always answers with `200` and the resulting state.
+- Notifications (proposed, M4): `GET /api/v1/notifications` lists, across all Spaces of the account, what the account was notified about and which of it has not been read, newest notification first and with identifiers only. It is ordered by the moment the notification was created, not by the message: for an older message it can be created later than for a newer one. What a notification shows is delivered by `GET /api/v1/spaces/{spaceId}/notifications/{messageId}`, in the message's Space and with that Space's permission check. The level of a conversation is a separate subresource (`PUT …/conversations/{conversationId}/notification-level`), the Web Push address a subresource of the session (`PUT` and `DELETE /api/v1/session/push-subscription`). `GET /api/v1/push-configuration` names the server's public key, or none where the environment offers no Web Push. The switches for the three delivery channels belong to the profile and are changed with it. With `mutedCount`, the counter of a Space states how many conversations the member has muted there (5.12).
+- At startup, the client loads the account, Spaces, counters and, for the open Space, the first page of conversations in one call with `GET /api/v1/bootstrap` (5.12). Each part is the response of the route that also delivers it on its own.
 
-**Rate Limits** kommen ohne eigenen Speicher aus:
+**Rate limits** work without a separate store:
 
-- Seltene Aktionen (Einladungen, neue Spaces, Uploads gegen das Kontingent) zählt `api` exakt in PostgreSQL, aus den Zeilen, die dabei ohnehin entstehen. Einladungen zählt sie im Audit-Protokoll, weil eine erneuerte Einladung keine neue Zeile ist. Wer die Grenze erreicht, bekommt `429 limit_reached`.
-- Häufige Aktionen (Senden, Commands, Suchen) begrenzt jeder Pod mit einem Zähler im eigenen Arbeitsspeicher. Das ist bewusst ungenau: Bei n Pods ist im ungünstigsten Fall das n-Fache möglich. Als Bremse gegen Missbrauch reicht das; verlangt ein Tarif später exakte Limits, kommt ein gemeinsamer Zähler dazu.
-- Unangemeldete Aufrufe (Login, Registrierung) begrenzt der Ingress je IP-Adresse.
+- Rare actions (invitations, new Spaces, uploads against the quota) are counted exactly by `api` in PostgreSQL, from the rows that are created anyway. Invitations are counted in the audit log, because a renewed invitation is not a new row. Whoever reaches the limit gets `429 limit_reached`.
+- Frequent actions (sending, commands, searching) are limited by each pod with a counter in its own memory. This is deliberately imprecise: with n pods, n times the limit is possible in the worst case. That is enough as a brake against abuse; if a pricing plan later requires exact limits, a shared counter is added.
+- Unauthenticated calls (sign-in, registration) are limited by the Ingress per IP address.
 
-Im Einzelnen (Vorschlag, M5):
+In detail (proposed, M5):
 
-- *Häufige Aktionen.* Jede Klasse ist ein Eimer je Account: Ein Stoß geht auf einmal durch, danach kommt je Abstand eine Aktion dazu, bis der Eimer wieder voll ist. Eine abgelehnte Aktion kostet nichts. Die Werte sind großzügig für eine Person und eng für ein Skript:
+- *Frequent actions.* Each class is a bucket per account: a burst goes through at once, after that one action is added per interval until the bucket is full again. A rejected action costs nothing. The values are generous for a person and tight for a script:
 
-  | Klasse | Routen | Stoß | danach eine je |
+  | Class | Routes | Burst | then one per |
   |---|---|---|---|
-  | `messages` | Nachricht und Antwort senden, bearbeiten, löschen | 30 | Sekunde |
-  | `commands` | Slash-Command ausführen | 10 | 3 Sekunden |
-  | `search` | Suche über die Nachrichten | 20 | 3 Sekunden |
-  | `reactions` | Reaction setzen und entfernen | 30 | halbe Sekunde |
-  | `members` | Mitgliederliste (ihre erste Seite) und die Suche darin | 60 | halbe Sekunde |
-  | `member_pages` | die weiteren Seiten der Mitgliederliste, mit `cursor` | 300 | Zehntelsekunde |
-  | `pictures` | Avatar und Icon setzen und entfernen | 10 | 30 Sekunden |
-  | `notifications` | Stufe, Push-Anmeldung, Liste und Text der Benachrichtigungen | 60 | halbe Sekunde |
-  | `exports` | Auskunft über den Account und Export eines Space (Vorschlag, M5) | 5 | 5 Minuten |
+  | `messages` | Send, edit and delete messages and replies | 30 | second |
+  | `commands` | Run a slash command | 10 | 3 seconds |
+  | `search` | Search across messages | 20 | 3 seconds |
+  | `reactions` | Add and remove reactions | 30 | half second |
+  | `members` | Member list (its first page) and the search in it | 60 | half second |
+  | `member_pages` | the further pages of the member list, with `cursor` | 300 | tenth of a second |
+  | `pictures` | Set and remove avatar and icon | 10 | 30 seconds |
+  | `notifications` | Level, push subscription, list and text of notifications | 60 | half second |
+  | `exports` | Access request for the account and export of a Space (proposed, M5) | 5 | 5 minutes |
 
-- *Die ganze Mitgliederliste.* Seit M5 liest der Client die Liste nie mehr bis zum Ende: Auswahlen und der Filter „Geschrieben von“ suchen auf dem Server (3.15), die Ansicht „Mitglieder“ blättert auf Wunsch. Wer blättert, liest trotzdem eine Liste, keine hundert Aktionen: Die Seiten nach der ersten zählen deshalb in einem eigenen, größeren Eimer. Was von vorn liest, mit leerem Cursor oder mit einer Suche, zählt weiter in `members`. Ein Skript, das sich Cursor selbst baut, statt sie aus der Antwort zu nehmen, bremst nur `member_pages`, zehn Seiten in der Sekunde; zu sehen bekommt es nichts als die Liste, die es ohnehin lesen darf.
-- *Antwort.* Wer gebremst wird, bekommt `429 rate_limited` mit `Retry-After` in Sekunden; geprüft wird nach der Session, gezählt je Account. Anders als bei `limit_reached` hilft Warten: Der Client behandelt den Code wie jeden Fehler, nach dem ein neuer Versuch hilft. Abrufe wiederholt er nach seiner üblichen Pause, und was er sonst von selbst wiederholt (Lesestand, Anmeldung für Web Push), wiederholt er auch hier; eine Aktion der Person wiederholt nur sie selbst.
-- *Speicher.* Ein Pod vergisst einen Account, sobald dessen Eimer wieder voll ist; was er hält, folgt den Accounts, die gerade handeln. Was er ablehnt, zählt er als `nacho_rate_limited_total` je Klasse.
-- *Seltene Aktionen*, exakt in PostgreSQL: höchstens 5 neue Spaces je Account und Tag, 200 Einladungen je Space und Tag (beides seit M1), 200 angemeldete Dateien je Mitglied, Space und Stunde, auch zurückgenommene (3.11), und 1000 Channels je Space (3.5). Die angemeldeten Dateien zählt ein Index über Space, Person und Zeitpunkt (Migration `00010`): Liegt die 200.-neueste Anmeldung in der letzten Stunde, ist die Grenze erreicht, bis sie eine Stunde alt ist. Diese Grenze antwortet deshalb mit `rate_limited` und `Retry-After`, die übrigen mit `limit_reached`.
-- *Vor der Anmeldung* bremst Traefik je IP-Adresse alles, was ohne Session erreichbar ist: Keycloak und `/auth/` der Anwendung, im Mittel 20 Anfragen je Sekunde mit einem Stoß von 100 (`ingress.signInRateLimit`). Eine Seite von Keycloak lädt ein gutes Dutzend Dateien, und hinter einer Adresse können viele Personen stehen. Gegen das Raten von Passwörtern hilft zusätzlich der Schutz von Keycloak je Account (5.3).
-- *Ausgenommen* ist, was `api` und `worker` selbst bei Keycloak abrufen: Token-Endpunkt, Schlüssel, Beschreibung des Realms und die Abmeldung, mit der `worker` eine hier beendete Session auch dort beendet. Alle Pods kommen von wenigen Adressen, und jede Session erneuert ihr Token alle fünf Minuten; mit der Grenze wären bei einigen tausend Sessions die Anmeldungen aller gebremst. Raten lässt sich dort nichts: Code und Refresh-Token gelten nur mit dem Secret des Clients, und mit Passwort anmelden kann sich am Token-Endpunkt niemand (5.3).
-- *Lokal* ist der Spielraum der häufigen Aktionen zwanzigmal so groß (`api.rateLimitFactor`): Die Browser-Tests füllen lange Verläufe in Sekunden. Die Integrationstests prüfen die Bremse mit eigenen, kleinen Werten; die Werte der Produktion gibt es nur hier und in `ratelimit.Defaults`.
+- *The whole member list.* Since M5 the client never reads the list to the end anymore: pickers and the "Written by" filter search on the server (3.15), the "Members" view pages on request. Whoever pages through it still reads one list, not a hundred actions: the pages after the first therefore count in a separate, larger bucket. Whatever reads from the start, with an empty cursor or with a search, still counts in `members`. A script that builds cursors itself instead of taking them from the response is limited only by `member_pages`, ten pages per second; it gets to see nothing but the list it may read anyway.
+- *Response.* Whoever is throttled gets `429 rate_limited` with `Retry-After` in seconds; the check runs after the session check, counting per account. Unlike with `limit_reached`, waiting helps: the client treats the code like any error after which a new attempt helps. It repeats fetches after its usual pause, and what it otherwise retries on its own (read state, Web Push subscription) it retries here too; an action of the person is repeated only by the person.
+- *Memory.* A pod forgets an account as soon as its bucket is full again; what it holds follows the accounts that are currently acting. It counts what it rejects as `nacho_rate_limited_total` per class.
+- *Rare actions*, exact in PostgreSQL: at most 5 new Spaces per account and day, 200 invitations per Space and day (both since M1), 200 announced files per member, Space and hour, including withdrawn ones (3.11), and 1000 channels per Space (3.5). The announced files are counted by an index over Space, person and time (migration `00010`): if the 200th-newest announcement lies within the last hour, the limit is reached until it is one hour old. This limit therefore answers with `rate_limited` and `Retry-After`, the others with `limit_reached`.
+- *Before sign-in*, Traefik throttles, per IP address, everything that is reachable without a session: Keycloak and the application's `/auth/`, on average 20 requests per second with a burst of 100 (`ingress.signInRateLimit`). A Keycloak page loads a good dozen files, and many people can be behind one address. Against password guessing, Keycloak's per-account protection (5.3) helps in addition.
+- *Exempt* is what `api` and `worker` themselves fetch from Keycloak: the token endpoint, keys, the realm description and the sign-out with which `worker` also ends there a session that was ended here. All pods come from a few addresses, and every session refreshes its token every five minutes; with the limit, at a few thousand sessions everyone's sign-ins would be throttled. Nothing can be guessed there: code and refresh token are valid only with the client's secret, and nobody can sign in with a password at the token endpoint (5.3).
+- *Locally*, the allowance for frequent actions is twenty times as large (`api.rateLimitFactor`): the browser tests fill long histories in seconds. The integration tests check the throttle with their own small values; the production values exist only here and in `ratelimit.Defaults`.
 
-### 5.8 Echtzeit
+### 5.8 Real time
 
-**Verbindung.** Jeder Tab öffnet eine WebSocket-Verbindung zu `realtime`. Sie gilt für alle Spaces des Accounts; dadurch aktualisieren sich die Zähler im Space-Switcher live. Über die Verbindung sendet der Server Events. Der Client sendet nur Flüchtiges: welche Konversation im Vordergrund ist, Tipp-Signal, Aktivität und wessen Status er gerade zeigt.
+**Connection.** Every tab opens one WebSocket connection to `realtime`. It applies to all Spaces of the account; this is how the counters in the Space switcher update live. The server sends events over the connection. The client sends only ephemeral data: which conversation is in the foreground, typing signal, activity and whose status it is currently showing.
 
-Was der Client sendet (Vorschlag, in M3 so umgesetzt), steht mit dem Suffix `Signal` in der API-Beschreibung:
+What the client sends (proposed, implemented this way in M3) is in the API description with the suffix `Signal`:
 
-| Signal | Bedeutung |
+| Signal | Meaning |
 |---|---|
-| `activity` | Jemand ist an diesem Tab. Der Client sendet es nach dem Verbinden, wenn dort in den letzten zehn Minuten etwas getan wurde (das Laden der Seite in einem sichtbaren Fenster zählt), und danach höchstens einmal je Minute, solange etwas getan wird. Die Meldung nach dem Verbinden nennt, wie lange das her ist (`idleSeconds`); in jeder späteren zählt die Angabe nicht. Nannte sie ein Alter, meldet der Client die nächste Handlung sofort statt erst nach einer Minute: Bis dahin zählt der Server vom alten Zeitpunkt |
-| `focus` | Welche Konversation der Tab im Vordergrund hat, oder keine. Nur für sie hört die Verbindung Tipp-Signale |
-| `typing` | Jemand tippt in einer Konversation, gegebenenfalls in einem Thread; mit `stopped`, wenn das Eingabefeld geleert wurde |
-| `presence.watch` | Die Mitglieder eines Space, deren Status der Tab gerade zeigt (höchstens 200). Ersetzt die vorige Meldung und wird mit dem Status derer beantwortet, über die der Pod etwas weiß |
+| `activity` | Someone is at this tab. The client sends it after connecting if something was done there in the last ten minutes (loading the page in a visible window counts), and after that at most once per minute while something is being done. The report after connecting states how long ago that was (`idleSeconds`); in every later one the value does not count. If it stated an age, the client reports the next action immediately instead of only after a minute: until then the server counts from the old point in time |
+| `focus` | Which conversation the tab has in the foreground, or none. Only for that one does the connection listen to typing signals |
+| `typing` | Someone is typing in a conversation, if applicable in a thread; with `stopped` when the composer was cleared |
+| `presence.watch` | The members of a Space whose status the tab is currently showing (at most 200). Replaces the previous report and is answered with the status of those the pod knows something about |
 
-Nichts davon ändert etwas in der Datenbank, und nichts wird mit einem Fehler beantwortet: Was der Pod nicht versteht oder nicht erlaubt, übergeht er, damit ein älterer Pod einen neueren Client übersteht. Eine Meldung ist höchstens 16 KiB groß. Eine Verbindung darf 30 Meldungen auf einmal und auf Dauer 10 je Sekunde senden; wer mehr sendet, ist kein Client von uns und wird mit dem Code 1008 getrennt. Ein Lebenszeichen sendet der Client nicht: Der Server prüft die Verbindung mit Pings.
+None of this changes anything in the database, and nothing is answered with an error: whatever the pod does not understand or does not allow, it skips, so that an older pod survives a newer client. A report is at most 16 KiB. A connection may send 30 reports at once and 10 per second sustained; whoever sends more is not a client of ours and is disconnected with code 1008. The client does not send heartbeats: the server checks the connection with pings.
 
-**Verteilung.** `api` speichert eine Änderung in PostgreSQL und veröffentlicht danach ein Event auf NATS. Jeder `realtime`-Pod abonniert genau die Subjects, für die er verbundene Empfänger hat:
+**Distribution.** `api` stores a change in PostgreSQL and then publishes an event on NATS. Every `realtime` pod subscribes to exactly the subjects for which it has connected recipients:
 
-| Subject | Inhalt |
+| Subject | Content |
 |---|---|
-| `evt.<space>.conv.<konversation>` | Nachrichten, Reactions, Änderungen an der Konversation |
-| `evt.<space>.member.<mitglied>` | Persönliches: zu Konversation hinzugefügt, Lesestand von anderem Gerät, Benachrichtigung |
-| `evt.<space>.space` | Space-weites: neue Mitglieder, neue öffentliche Channels, Einstellungen |
-| `acct.<account>` | Was den Account über alle Spaces betrifft: Er gehört einem Space neu an oder nicht mehr (Vorschlag, M2) |
-| `typ.<space>.conv.<konversation>` | Tipp-Signale |
-| `pres.<space>` | Statuswechsel von Mitgliedern |
-| `sess.<session>.ended` | Die Session ist beendet. Jeder `realtime`-Pod schließt ihre Verbindungen mit dem Code 4401; der Client meldet sich dann nicht neu an, sondern zeigt die Abmeldung |
+| `evt.<space>.conv.<conversation>` | Messages, reactions, changes to the conversation |
+| `evt.<space>.member.<member>` | Personal: added to a conversation, read state from another device, notification |
+| `evt.<space>.space` | Space-wide: new members, new public channels, settings |
+| `acct.<account>` | What concerns the account across all Spaces: it newly belongs to a Space or no longer does (proposed, M2) |
+| `typ.<space>.conv.<conversation>` | Typing signals |
+| `pres.<space>` | Status changes of members |
+| `sess.<session>.ended` | The session has ended. Every `realtime` pod closes its connections with code 4401; the client then does not sign in again but shows the sign-out |
 
-Das ist einfaches Publish/Subscribe ohne Speicherung: Was niemand abonniert hat, verwirft NATS sofort. Dauerhaftes läuft nie über NATS, sondern über PostgreSQL und die Job-Warteschlange (5.9). Die beiden letzten Subjects vor `sess.` beschreibt `realtime` selbst, alle anderen `api` nach dem Commit einer Änderung und seit M4 ebenso `worker`, wenn ein Job ändert, was Clients sehen (5.9).
+This is plain publish/subscribe without storage: whatever nobody has subscribed to, NATS discards immediately. Persistent data never goes through NATS but through PostgreSQL and the job queue (5.9). `realtime` itself writes to the last two subjects before `sess.`; all others are written by `api` after a change is committed and, since M4, also by `worker` when a job changes what clients see (5.9).
 
-Welche Konversationen ein Mitglied lesen darf, lädt `realtime` beim Verbindungsaufbau aus der Datenbank und hält es über die persönlichen Events aktuell. Wird ein Mitglied entfernt, kündigt der Pod dessen Abonnements sofort.
+When a connection is established, `realtime` loads from the database which conversations a member may read and keeps this current through the personal events. If a member is removed, the pod cancels their subscriptions immediately.
 
-**Events in M2** (Vorschlag). Außer einer Nachricht und dem eigenen Lesestand trägt kein Event Daten: Es sagt, was sich geändert hat, und der Client lädt es über REST neu, mit der Rechteprüfung dieser Routen. So kann ein Event niemandem etwas zeigen, was er nicht sehen darf, und es gibt für jede Darstellung genau eine Quelle. Eine Nachricht kommt ganz, weil sie häufig ist und nur an die geht, die die Konversation lesen dürfen; der Lesestand kommt ganz, weil er nur an die Geräte des Mitglieds geht, dem er gehört. Seit M3 gibt es daneben das Flüchtige, zu dem es nichts zu laden gibt, weil es nirgends gespeichert ist: `typing` nennt Mitglied und Namen, `presence` den Status. Beides entsteht in `realtime`, nicht in `api`, und geht nur an Verbindungen, die danach gefragt haben und es sehen dürfen.
+**Events in M2** (proposed). Apart from a message and one's own read state, no event carries data: it says what has changed, and the client reloads it through REST, with the permission check of those routes. That way an event cannot show anybody anything they may not see, and there is exactly one source for every view. A message comes in full because it is frequent and goes only to those who may read the conversation; the read state comes in full because it goes only to the devices of the member it belongs to. Since M3 there is also the ephemeral data, for which there is nothing to load because it is stored nowhere: `typing` names the member and their name, `presence` the status. Both originate in `realtime`, not in `api`, and go only to connections that asked for them and may see them.
 
-| Event | Wer es hört | Was der Client tut |
+| Event | Who hears it | What the client does |
 |---|---|---|
-| `hello` | die Verbindung, als Erstes | Die Verbindung steht. Nach einer Unterbrechung lädt er, was er zeigt, neu |
-| `resync` | alle Verbindungen eines Pods, oder eine einzelne, die erst nachträglich etwas Neues hört | Events können verloren sein: neu laden wie nach einer Unterbrechung |
-| `message.created`, `message.updated` | Mitglieder der Konversation | Die Nachricht in den Verlauf setzen; bearbeitete und gelöschte ersetzen die bisherige. Seit M3: Eine Antwort gehört in ihren Thread; `message.updated` kommt auch, wenn jemand reagiert oder antwortet, und nennt bei einer Reaction, wer welches Emoji gesetzt oder entfernt hat. Seit M4: Die Nachricht trägt ihre Dateien, und `message.updated` kommt auch, wenn eine davon freigegeben oder blockiert wird oder ihr Vorschaubild bekommt |
-| `threads.changed` (M3) | ein Mitglied auf allen Geräten: bei einer neuen Antwort jeder, der dem Thread folgt; wer folgt, entfolgt oder dort liest, nur selbst | Die Ansicht „Threads“, ihren Zähler und den Thread neu laden |
-| `conversation.changed` | Ändert sich der Channel selbst (neu, Name, Thema, Art, archiviert, gelöscht): bei einem öffentlichen Channel alle im Space, sonst die Mitglieder. Kommt oder geht jemand: nur die Mitglieder der Konversation. Ändert jemand seine Benachrichtigungsstufe (M4): nur dieses Mitglied, auf allen Geräten | Die Konversation und ihre Mitglieder neu laden. Gibt es sie für ihn nicht mehr, verschwindet sie |
-| `notification.created` (M4) | ein Mitglied auf allen Geräten, wenn eine Nachricht es etwas angeht (3.14) | Dem Service Worker sagen, dass die Seite davon weiß; eine Benachrichtigung zeigen, wenn die Person es will und nicht hinsieht. Das Event nennt Space, Konversation, Nachricht und Grund, nichts aus der Nachricht: Den Text holt die Seite über die API |
-| `file.blocked` (M5) | die Person, die eine Datei hochgeladen hat, auf allen Geräten, wenn der Virenscan darin etwas findet (3.11) | Einen Hinweis mit dem Namen der Datei zeigen und sie am Eingabefeld als blockiert markieren, wenn sie dort hängt. Das Event nennt Space, Konversation und Datei, wie jedes Event nicht ihren Inhalt: Den Namen lädt der Client mit der Datei (`GET …/files/{fileId}`), die die Person auch vor dem Senden lesen darf; die Signatur bekommt niemand. Hängt sie an einer Nachricht, kommt deren neuer Stand als `message.updated` |
-| `conversations.changed` | ein Mitglied auf allen Geräten; der ganze Space, wenn alle einem Channel beitreten | Die Liste der eigenen Konversationen neu laden, dazu den Verlauf, den er in diesem Space zeigt |
-| `read.updated` | ein Mitglied auf allen Geräten | Den Lesestand der Konversation übernehmen |
-| `space.changed`, `members.changed` | alle im Space | Einstellungen beziehungsweise Mitglieder neu laden; bei `members.changed` auch die Liste der eigenen Konversationen, über eine Sekunde verteilt |
-| `memberships.changed` | der Account, in allen Tabs: wenn er einem Space neu oder nicht mehr angehört, dort eine andere Rolle hat oder sich abwesend meldet (M3) | Die Liste der eigenen Spaces neu laden |
-| `typing` (M3) | Verbindungen von Mitgliedern der Konversation, die sie als im Vordergrund gemeldet haben, auch die der tippenden Person | Die Person fünf Sekunden lang als tippend zeigen, sich selbst nie |
-| `presence` (M3) | Verbindungen von Mitgliedern des Space, die das Mitglied als gezeigt gemeldet haben | Den Status der genannten Mitglieder übernehmen |
+| `hello` | the connection, first of all | The connection is up. After an interruption, the client reloads what it shows |
+| `resync` | all connections of a pod, or a single one that only belatedly starts listening to something new | Events may have been lost: reload as after an interruption |
+| `message.created`, `message.updated` | members of the conversation | Put the message into the history; edited and deleted ones replace the previous version. Since M3: a reply belongs in its thread; `message.updated` also comes when someone reacts or replies, and for a reaction it names who added or removed which emoji. Since M4: the message carries its files, and `message.updated` also comes when one of them is cleared or blocked or gets its thumbnail |
+| `threads.changed` (M3) | one member on all devices: for a new reply, everyone who follows the thread; whoever follows, unfollows or reads there, only themselves | Reload the "Threads" view, its counter and the thread |
+| `conversation.changed` | If the channel itself changes (new, name, topic, kind, archived, deleted): for a public channel everyone in the Space, otherwise the members. If someone joins or leaves: only the members of the conversation. If someone changes their notification level (M4): only that member, on all devices | Reload the conversation and its members. If it no longer exists for them, it disappears |
+| `notification.created` (M4) | one member on all devices when a message concerns them (3.14) | Tell the service worker that the page knows about it; show a notification if the person wants that and is not looking. The event names the Space, conversation, message and reason, nothing from the message: the page fetches the text through the API |
+| `file.blocked` (M5) | the person who uploaded a file, on all devices, when the virus scan finds something in it (3.11) | Show a notice with the name of the file and mark it as blocked at the composer if it is attached there. The event names the Space, conversation and file and, like every event, not its content: the client loads the name with the file (`GET …/files/{fileId}`), which the person may read even before sending; nobody gets the signature. If it is attached to a message, the message's new state comes as `message.updated` |
+| `conversations.changed` | one member on all devices; the whole Space when everyone joins a channel | Reload the list of one's own conversations, plus the history the client shows in this Space |
+| `read.updated` | one member on all devices | Apply the read state of the conversation |
+| `space.changed`, `members.changed` | everyone in the Space | Reload the settings or the members respectively; for `members.changed` also the list of one's own conversations, spread over one second |
+| `memberships.changed` | the account, in all tabs: when it newly belongs or no longer belongs to a Space, has a different role there or sets itself away (M3) | Reload the list of one's own Spaces |
+| `typing` (M3) | connections of members of the conversation that have reported it as in the foreground, including those of the typing person | Show the person as typing for five seconds, never oneself |
+| `presence` (M3) | connections of members of the Space that have reported the member as shown | Apply the status of the named members |
 
-Eine Nachricht in einem Event zeigt die Zähler je Emoji, aber nicht, ob der Empfänger selbst reagiert hat: Das Event geht an alle gleich. Der Client behält, was er dazu weiß, und liest aus der genannten Reaction, wenn ein anderes eigenes Gerät sie gesetzt hat. Bei einer neuen Antwort kommen drei Events in dieser Reihenfolge: die Antwort (`message.created`), die Ausgangsnachricht mit einer Antwort mehr (`message.updated`) und `threads.changed` an jeden, der folgt. Das letzte ist ein Event je Folgendem; ob das bei Threads mit sehr vielen Folgenden trägt, messen die Lasttests (4.1) noch nicht.
+A message in an event shows the counters per emoji, but not whether the recipient has reacted themselves: the event goes to everyone alike. The client keeps what it knows about that and reads it from the named reaction when another of the person's own devices added it. For a new reply, three events come in this order: the reply (`message.created`), the parent message with one more reply (`message.updated`) and `threads.changed` to everyone who follows. The last one is one event per follower; whether that holds up for threads with very many followers is not yet measured by the load tests (4.1).
 
-Wird ein öffentlicher Channel privat, geht `conversation.changed` noch einmal an den ganzen Space: Wer nicht dazugehört, erfährt so, dass es den Channel für ihn nicht mehr gibt.
+If a public channel becomes private, `conversation.changed` goes to the whole Space once more: whoever does not belong to it learns this way that the channel no longer exists for them.
 
-Wer in einem Channel kommt und geht, erfahren nur dessen Mitglieder, auch wenn er öffentlich ist: Sonst lüde bei jedem Beitritt jeder Browser des Space den Channel neu. Die Mitgliederzahl eines öffentlichen Channels, dem jemand nicht angehört, stimmt deshalb erst beim nächsten Laden. Tritt jemand dem Space bei, verlässt ihn oder wird entfernt, gibt es kein Event je Channel: Der Space hört `members.changed`, und ein Channel, in dem alle sind, sagte ihm dasselbe noch einmal. Der Client lädt darauf die Liste seiner Konversationen einmal neu, denn mit den Mitgliedern ändern sich die Mitgliederzahlen der Channels und Namen und Status in Direktnachrichten. Weil alle Browser des Space das Event im selben Augenblick hören, wartet jeder vorher eine zufällige Frist von bis zu einer Sekunde. Ob das bei großen Spaces genügt, ist nicht gemessen: Die Lasttests (4.1) verbinden erst, wenn alle beigetreten sind. Events für Einladungen und für den geänderten Namen eines Accounts gibt es noch nicht; diese Listen laden beim Öffnen.
+Only its members learn who joins and leaves a channel, even if it is public: otherwise every browser of the Space would reload the channel on every join. The member count of a public channel someone does not belong to is therefore correct only at the next load. If someone joins the Space, leaves it or is removed, there is no event per channel: the Space hears `members.changed`, and a channel everyone is in would tell it the same thing again. The client then reloads the list of its conversations once, because with the members the member counts of the channels and the names and status in direct messages change. Because all browsers of the Space hear the event at the same moment, each one first waits a random delay of up to one second. Whether that is enough for large Spaces has not been measured: the load tests (4.1) connect only once everyone has joined. Events for invitations and for the changed name of an account do not exist yet; these lists load when opened.
 
-**Was eine Verbindung hört.** `realtime` fragt die Datenbank, welchen Spaces und Konversationen der Account angehört (5.5), und hört für die Verbindung genau diese Subjects. Der Abgleich läuft beim Verbindungsaufbau, bei jedem `conversations.changed` und `memberships.changed` für diesen Account, bei `resync` und zur Sicherheit etwa alle fünf Minuten zusammen mit der Prüfung der Session. Ein Pod hält je Subject ein Abonnement für alle seine Verbindungen.
+**What a connection listens to.** `realtime` asks the database which Spaces and conversations the account belongs to (5.5) and listens to exactly these subjects for the connection. The reconciliation runs when the connection is established, on every `conversations.changed` and `memberships.changed` for this account, on `resync` and, as a safeguard, about every five minutes together with the session check. A pod holds one subscription per subject for all its connections.
 
-- Was zwischen der Antwort der Datenbank und dem Moment committet wird, in dem NATS die neuen Subjects kennt, hat sein Event veröffentlicht, bevor die Verbindung es hören konnte. Nennt eine Antwort ein neues Subject, auf dem ein solches Event ankommt (Account, Space, Mitglied), fragt `realtime` deshalb sofort noch einmal, bis eine Antwort keines mehr nennt, mit höchstens drei Abfragen je Abgleich: Diese letzte Antwort kam, als die Verbindung schon alles hörte, was sie nennt, und jede spätere Änderung erreicht sie als Event. Findet nach einem Event erst eine spätere Abfrage etwas Neues, kann dessen eigenes Event verloren sein: Die Verbindung bekommt dann `resync`. Nennt auch die dritte Antwort noch Neues, fragt die Verbindung wie nach einer Datenbank, die nicht antwortete, bald erneut. Eine neue Konversation allein lässt nicht noch einmal fragen: Dort kommt kein solches Event an, und was dort gesagt wurde, lädt der Browser nach dem Event, das ihm die Konversation meldet. Beim Verbindungsaufbau sind es damit zwei Abfragen statt einer; scheitert erst die zweite, behält die Verbindung, was die erste ergab, und fragt wie beim Abgleich erneut.
-- Antwortet die Datenbank beim Abgleich nicht, behält die Verbindung, was sie hat, und fragt nach zwei Sekunden erneut, danach in wachsenden Abständen bis zu einer Minute. Ein Event, das in der Zwischenzeit ohnehin fragen lässt, verschiebt diese Abstände nicht und verlängert sie nicht.
-- Hört eine Verbindung nach einem Abgleich etwas Neues, für das kein Event kam, hat der Browser seitdem nicht neu geladen. Diese eine Verbindung bekommt dann `resync`, und zwar sobald sie alles hört, was sie soll: Gelingt der Abgleich nur zum Teil, bleibt das `resync` geschuldet, bis der Rest folgt oder entfällt. Dasselbe gilt, wenn bei einem Event die Datenbank nicht antwortete: Der Browser lud, bevor die Verbindung dem Event folgen konnte, und bekommt `resync`, sobald sie es kann.
-- Bekannte Lücke: Geht das Event zu einem Beitritt verloren und holt ein anderes Event desselben Accounts den Abgleich nach, bevor die regelmäßige Prüfung es tut, hört die Verbindung die Konversation, ohne dass der Browser je `resync` bekommt; der Server weiß nicht, ob das Event den Beitritt schon gemeldet hat. Die Konversation erscheint dann mit ihrer nächsten Nachricht oder beim nächsten Laden.
-- Hört eine Verbindung nach einem Abgleich nur weniger als vorher, bekommt der Browser nichts. Meist gibt es den Channel oder den Space nicht mehr, und davon hat er gehört; ein `resync` ließe sonst nach jeder Löschung alle Beteiligten Minuten später alles neu laden. Ging stattdessen das Event zum eigenen Abgang verloren, zeigt der Browser die Konversation, bis er das nächste Mal lädt; der Server lehnt dort alles ab, und wer sie öffnet, erfährt, dass es sie für ihn nicht mehr gibt.
-- `resync` prüft für jede Verbindung auch die Session: Das Event, das eine Session beendet, kann in derselben Lücke verloren gegangen sein. Antwortet die Datenbank dabei oder schon beim Verbindungsaufbau nicht, fragt die Verbindung in denselben Abständen erneut wie beim Abgleich und zusätzlich mit jedem Event, das sie ohnehin die Datenbank fragen lässt.
-- Was viele Verbindungen im selben Augenblick die Datenbank fragen ließe, gibt der Pod verteilt weiter: ein `conversations.changed` an einen ganzen Space über etwa zwei Sekunden, `resync` an alle über etwa zehn.
+- Whatever is committed between the database's answer and the moment NATS knows the new subjects has published its event before the connection could hear it. If an answer names a new subject on which such an event arrives (account, Space, member), `realtime` therefore asks again immediately, until an answer names none any more, with at most three queries per reconciliation: this last answer came when the connection was already listening to everything it names, and every later change reaches it as an event. If, after an event, only a later query finds something new, that item's own event may have been lost: the connection then gets `resync`. If the third answer still names something new, the connection asks again soon, as after a database that did not answer. A new conversation alone does not cause another query: no such event arrives there, and the browser loads what was said there after the event that reports the conversation to it. When the connection is established, this means two queries instead of one; if only the second fails, the connection keeps what the first one returned and asks again as in the reconciliation.
+- If the database does not answer during the reconciliation, the connection keeps what it has and asks again after two seconds, then at growing intervals of up to one minute. An event that causes a query in the meantime anyway neither shifts nor lengthens these intervals.
+- If, after a reconciliation, a connection listens to something new for which no event came, the browser has not reloaded since. This one connection then gets `resync`, as soon as it listens to everything it should: if the reconciliation succeeds only in part, the `resync` remains owed until the rest follows or falls away. The same applies when the database did not answer on an event: the browser loaded before the connection could follow the event, and gets `resync` as soon as the connection can.
+- Known gap: if the event for a join is lost and another event of the same account catches up on the reconciliation before the periodic check does, the connection listens to the conversation without the browser ever getting `resync`; the server does not know whether the event has already reported the join. The conversation then appears with its next message or at the next load.
+- If, after a reconciliation, a connection only listens to less than before, the browser gets nothing. Usually the channel or the Space no longer exists, and the browser has heard about that; otherwise a `resync` would make everyone involved reload everything minutes after every deletion. If instead the event about one's own departure was lost, the browser shows the conversation until it next loads; the server rejects everything there, and whoever opens it learns that it no longer exists for them.
+- `resync` also checks the session for every connection: the event that ends a session may have been lost in the same gap. If the database does not answer then, or already when the connection is established, the connection asks again at the same intervals as in the reconciliation and additionally with every event that makes it query the database anyway.
+- Whatever would make many connections query the database at the same moment, the pod passes on spread out: a `conversations.changed` to a whole Space over about two seconds, `resync` to everyone over about ten.
 
-- Kommt jemand dazu, ist das Event, das seine Verbindung an neue Subjects hängt, das letzte seiner Änderung, und `realtime` gibt es dem Browser erst weiter, wenn die Verbindung die neuen Subjects hört und NATS das bestätigt hat. Was der Browser daraufhin lädt, ist damit nie älter als das, was er von da an hört.
-- Geht jemand (Space verlassen, entfernt, deaktiviert, Channel verlassen), ist dieses Event das erste seiner Änderung, und `realtime` verwirft für die Verbindung, was danach auf einem Subject ankam, dem sie nicht mehr folgt. Wer geht, hört also, dass er gegangen ist, und nichts von dem, was sein Abgang dort auslöst. Sein Browser müsste sonst nachladen, was es für ihn nicht mehr gibt.
-- Alle Events eines Pods laufen durch eine Warteschlange und kommen in der Reihenfolge an, in der `api` sie veröffentlicht hat, auch über Subjects hinweg.
-- Wird ein Mitglied entfernt oder verlässt es einen Channel, hört seine Verbindung nach dem nächsten Abgleich nichts mehr davon. Bis dahin, für Millisekunden, kann sie noch eine Nachricht erhalten, die in diesem Augenblick geschrieben wird. Das ist hingenommen: Bis zu diesem Augenblick durfte die Person alles dort lesen.
+- If someone joins, the event that attaches their connection to new subjects is the last one of their change, and `realtime` passes it on to the browser only once the connection listens to the new subjects and NATS has confirmed this. What the browser loads in response is therefore never older than what it hears from then on.
+- If someone leaves (left the Space, removed, deactivated, left a channel), this event is the first one of their change, and `realtime` discards for the connection whatever arrived afterwards on a subject it no longer follows. So whoever leaves hears that they left, and nothing of what their departure triggers there. Otherwise their browser would have to load what no longer exists for them.
+- All events of a pod go through one queue and arrive in the order in which `api` published them, across subjects as well.
+- If a member is removed or leaves a channel, their connection hears nothing more from it after the next reconciliation. Until then, for milliseconds, it can still receive a message that is written at that moment. This is accepted: up to that moment the person was allowed to read everything there.
 
-**Zustellgarantie.** Events sind eine Beschleunigung, nicht die Quelle der Wahrheit. Geht eines verloren oder war der Client getrennt, erkennt er die Lücke an der Sequenznummer oder am Neuaufbau der Verbindung und lädt über REST nach: Konversationsliste mit Lesestand und den sichtbaren Ausschnitt des Verlaufs.
+**Delivery guarantee.** Events are an acceleration, not the source of truth. If one gets lost or the client was disconnected, the client detects the gap by the sequence number or by the reconnect and reloads through REST: the conversation list with read state and the visible part of the history.
 
-Was dabei schiefgehen kann, und was dann geschieht (Vorschlag, M2):
+What can go wrong here, and what happens then (proposed, M2):
 
-- `api` erreicht NATS nicht: Die Änderung ist gespeichert. Die Events der ersten Augenblicke hält der Pod zurück (bis 1 MiB) und sendet sie, sobald NATS wieder da ist; ein kurzer Aussetzer kostet so nur Zeit. Was darüber hinausgeht, entfällt und wird gezählt (`nacho_events_failed_total`). Niemand wiederholt es, und ein langer Ausfall endet nicht mit einem Schwall alter Events.
-- Eine Verbindung zu NATS, die ohne Abschied abreißt, bemerkt jede Rolle nach etwa einer halben Minute (Ping alle 10 Sekunden, zwei ohne Antwort). Kann ein Pod nicht an NATS schreiben, hält das eine Anfrage höchstens 2 Sekunden auf.
-- Ein `realtime`-Pod verliert die Verbindung zu NATS, startet, bevor NATS erreichbar ist, oder bekommt mehr, als er verarbeiten kann: Er weiß nicht, was fehlt, und schickt deshalb allen seinen Clients `resync`. Sie laden neu wie nach einer eigenen Unterbrechung.
-- Ein Browser nimmt Events langsamer ab, als sie kommen: Der Pod wartet nie auf ihn. Sind 256 Events für eine Verbindung aufgelaufen, schließt er sie mit dem Code 1013 („später wieder“); der Client verbindet sich neu und lädt nach.
-- Unbekannte Typen von Events übergeht der Client, damit ein neuerer Server ihn nicht stört (4.4).
+- `api` cannot reach NATS: the change is stored. The pod holds back the events of the first moments (up to 1 MiB) and sends them as soon as NATS is back; a short outage thus costs only time. Whatever goes beyond that is dropped and counted (`nacho_events_failed_total`). Nobody repeats it, and a long outage does not end with a flood of old events.
+- Every role notices a connection to NATS that breaks off without a goodbye after about half a minute (ping every 10 seconds, two without an answer). If a pod cannot write to NATS, this holds up a request for at most 2 seconds.
+- A `realtime` pod loses its connection to NATS, starts before NATS is reachable or gets more than it can process: it does not know what is missing and therefore sends `resync` to all its clients. They reload as after an interruption of their own.
+- A browser takes events more slowly than they come: the pod never waits for it. Once 256 events have piled up for a connection, it closes the connection with code 1013 ("try again later"); the client reconnects and reloads.
+- The client skips unknown event types so that a newer server does not disturb it (4.4).
 
-**Tipp-Anzeige.** Rein flüchtig, ohne Datenbank und ohne REST-Aufruf:
+**Typing indicator.** Purely ephemeral, without a database and without a REST call:
 
-1. Solange jemand tippt, sendet der Client über die WebSocket-Verbindung höchstens alle 3 Sekunden ein Tipp-Signal mit Konversation und gegebenenfalls Thread.
-2. Der `realtime`-Pod prüft, ob die Verbindung die Konversation hört (das weiß er aus dem Abgleich mit der Datenbank, siehe „Was eine Verbindung hört“), begrenzt die Rate und veröffentlicht das Signal auf `typ.<space>.conv.<konversation>`.
-3. Jeder Pod abonniert dieses Subject nur für Konversationen, die einer seiner Clients gerade im Vordergrund hat. Sieht niemand die Konversation, verwirft NATS das Signal ohne weitere Kosten.
-4. Der empfangende Client zeigt die Person als tippend und startet für sie einen Timer von 5 Sekunden. Jedes weitere Signal setzt ihn zurück. Läuft er ab oder trifft eine Nachricht der Person ein, verschwindet die Anzeige.
-5. Ein Stopp-Signal gibt es nur als Beschleunigung, wenn das Eingabefeld geleert wird. Verlassen kann sich darauf niemand, deshalb der Timer.
+1. While someone is typing, the client sends a typing signal with the conversation and, if applicable, the thread over the WebSocket connection at most every 3 seconds.
+2. The `realtime` pod checks whether the connection listens to the conversation (it knows this from the reconciliation with the database, see "What a connection listens to"), limits the rate and publishes the signal on `typ.<space>.conv.<conversation>`.
+3. Every pod subscribes to this subject only for conversations that one of its clients currently has in the foreground. If nobody is viewing the conversation, NATS discards the signal at no further cost.
+4. The receiving client shows the person as typing and starts a 5-second timer for them. Every further signal resets it. When it runs out or a message from the person arrives, the indicator disappears.
+5. A stop signal exists only as an acceleration, when the composer is cleared. Nobody can rely on it, hence the timer.
 
-Der Zustand liegt im Client in einem kleinen Store neben dem Daten-Cache, nicht in React Query, und überlebt keinen Seitenwechsel.
+The state lives in the client in a small store next to the data cache, not in React Query, and does not survive a page change.
 
-Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+In detail (proposed, implemented this way in M3):
 
-- Das Signal auf NATS ist schon das Event für die Browser: Der Pod der tippenden Person setzt Mitglied und Namen ein, die empfangenden Pods reichen es ungelesen weiter. Der Name ist der, den die Verbindung beim letzten Abgleich gelesen hat; nach einer Umbenennung kann er bis zu fünf Minuten alt sein.
-- Tippen darf, wer die Konversation hört, also ihr angehört. Ob jemand dort schreiben darf (archivierter Channel), prüft der Pod nicht: Das Eingabefeld gibt es dort nicht, und ein Signal ohne Nachricht schadet nicht.
-- Eine Verbindung hat höchstens eine Konversation im Vordergrund und hört Tipp-Signale nur von einer, die sie auch sonst hört. Verlässt das Mitglied die Konversation oder wird entfernt, endet das mit dem nächsten Abgleich.
-- Von den Tipp-Signalen einer Verbindung gibt der Pod fünf auf einmal und auf Dauer eines je Sekunde weiter; der Rest entfällt.
-- Auch die tippende Person bekommt ihr Signal, wenn sie die Konversation im Vordergrund hat; der Client zeigt sich selbst nicht. Ein zweites Gerät derselben Person zeigt sie ebenfalls nicht.
+- The signal on NATS is already the event for the browsers: the pod of the typing person fills in the member and the name, and the receiving pods pass it on unread. The name is the one the connection read at the last reconciliation; after a rename it can be up to five minutes old.
+- Whoever listens to the conversation, that is, belongs to it, may type. The pod does not check whether someone may write there (archived channel): the composer does not exist there, and a signal without a message does no harm.
+- A connection has at most one conversation in the foreground and listens to typing signals only from one it also listens to otherwise. If the member leaves the conversation or is removed, this ends with the next reconciliation.
+- Of a connection's typing signals, the pod passes on five at once and one per second sustained; the rest is dropped.
+- The typing person also gets their own signal if they have the conversation in the foreground; the client does not show itself. A second device of the same person does not show them either.
 
-**Presence.** Solange ein Account mindestens eine Verbindung hat, hält der `realtime`-Pod dessen Status in einem Schlüssel-Wert-Speicher von NATS frisch. Der Speicher liegt nur im Arbeitsspeicher und verwirft Einträge, die 60 Sekunden lang nicht aufgefrischt wurden. Wechsel zwischen online, abwesend und offline werden auf `pres.<space>` veröffentlicht. Clients melden, welche Mitglieder sie gerade sehen, bekommen nur deren Wechsel und fragen den Status dieser Mitglieder einmal je Minute ab; fällt ein Pod aus, verfällt der Status von selbst und fällt bei der nächsten Abfrage auf.
+**Presence.** As long as an account has at least one connection, the `realtime` pod keeps its status fresh in a NATS key-value store. The store lives only in memory and discards entries that have not been refreshed for 60 seconds. Changes between online, away and offline are published on `pres.<space>`. Clients report which members they currently see, receive only those members' changes and query their status once per minute; if a pod fails, the status expires on its own and this shows at the next query.
 
-Im Einzelnen (Vorschlag, in M3 so umgesetzt):
+In detail (proposed, implemented this way in M3):
 
-- Ein Mitglied kann über mehrere Tabs mit mehreren Pods verbunden sein. Sein Eintrag im Speicher (Schlüssel `<space>.<mitglied>`) hält deshalb je Pod einen Teil: dessen Sicht (online oder abwesend) und wann er sie zuletzt geschrieben hat. Jeder Pod ändert nur seinen Teil, und zwar nur, wenn der Eintrag seit dem Lesen unverändert ist; sonst liest er neu und versucht es wieder. Der Status des Mitglieds ist, was die Teile zusammen sagen: online, wenn ein Pod es sagt, sonst abwesend, wenn es einen Teil gibt, sonst offline. Teile, die älter als eine Minute sind, zählen nicht; wer als Nächster schreibt, nimmt sie heraus. Das Alter misst jeder Pod an seiner eigenen Uhr: Gehen die Uhren zweier Pods um mehr als etwa 40 Sekunden auseinander, zählt der Teil des einen für den anderen nicht.
-- Ein Pod sagt „online“ für ein Mitglied, wenn es sich nicht von Hand abwesend gemeldet hat und an einer seiner Verbindungen in den letzten zehn Minuten etwas getan wurde. Das sagt `activity`; mit `idleSeconds` nennt die erste Meldung einer Verbindung, wie lange es her ist, damit eine neue Verbindung die zehn Minuten nicht von vorn zählt. In jeder späteren Meldung zählt die Angabe nicht, und mehr als zehn Minuten zählen wie zehn: Eine Verbindung, die jedes Mal „vor einer Weile“ sagte, schaltete ihr Mitglied mit jeder Meldung zwischen online und abwesend um, jedes Mal ein Schreibvorgang und ein Wort an alle, die es beobachten. Der Pod schreibt seinen Teil bei jedem Wechsel einmal und sonst alle 20 Sekunden neu.
-- Zwei Fristen halten die Anzeige ruhig: Nach dem Ende der letzten Verbindung eines Mitglieds wartet der Pod fünf Sekunden, bevor er seinen Teil herausnimmt, und über eine neue Verbindung schreibt er erst nach einer Sekunde, in der ihr Browser sagt, ob jemand da ist. Wer die Seite neu lädt oder beim Rollout den Pod wechselt, ist dazwischen weder offline noch abwesend. Ein Pod, der herunterfährt, nimmt aus demselben Grund nichts heraus; seine Teile verfallen.
-- Ändert ein Pod seinen Teil, veröffentlicht er den neuen Status des Mitglieds mit der Revision des Eintrags auf `pres.<space>`. Ein Pod hört dieses Subject, solange eine seiner Verbindungen Mitglieder des Space beobachtet, behält je Mitglied das Wort mit der höchsten Revision und reicht einen Wechsel an die Verbindungen weiter, die das Mitglied beobachten.
-- Eine Verbindung beobachtet höchstens 200 Mitglieder eines Space, dem ihr Account angehört. Von ihren Listen nimmt der Pod fünf auf einmal und auf Dauer eine je Sekunde an; der Rest entfällt, denn jede Liste kann 200 Abfragen im Speicher auslösen. Was der Pod in den letzten 30 Sekunden gelesen oder gehört hat, fragt er nicht erneut ab. Die Antwort nennt den Status derer, über die er etwas weiß; wen sie auslässt, über den sagt sie nichts, auch nicht, dass er offline sei. Der Client behält, was er zuletzt hörte, höchstens zweieinhalb Minuten (zwei ausgebliebene Antworten und etwas Luft) und zeigt danach keinen Status, statt einen alten für den aktuellen auszugeben. Liest der Pod für eine Verbindung einen anderen Status, als er kannte, erfahren es auch die anderen, die das Mitglied beobachten. Die Abfrage läuft neben der Verbindung, die inzwischen weiter Events zustellt.
-- Fällt ein Pod aus, sagt niemand, dass seine Mitglieder offline sind: Ihre Teile verfallen nach einer Minute, und die Clients merken es mit ihrer nächsten Abfrage. Deshalb wiederholt der Client `presence.watch` einmal je Minute.
-- Antwortet der Speicher nicht, läuft alles andere weiter. Der Pod lässt ihn fünf Sekunden in Ruhe und sagt in dieser Zeit nichts über Mitglieder, die er nicht kennt. Jede solche Pause zählt `nacho_presence_store_failures_total` und steht einmal im Log. Keine Pause ist, was am Speicher nicht liegt: Endet eine Verbindung, während für sie gefragt wird, geschieht nichts weiter; verliert der Pod beim Schreiben wiederholt gegen andere, versucht er es für dieses Mitglied nach einer Sekunde erneut. Verliert NATS den Speicher ganz (Neustart aller Knoten), legt der nächste Zugriff ihn neu an, und binnen einer halben Minute haben die Pods ihn wieder gefüllt; bis zu einer Minute lang kann ein Wechsel untergehen, weil die Revisionen von vorn zählen.
-- Last: ein Schreibvorgang je verbundenem Mitglied und Space alle 20 Sekunden, ein Lesevorgang je beobachtetem Mitglied und Pod höchstens alle 30 Sekunden. Bei 10 000 Verbindungen scheiterte lokal kein Schreib- und kein Lesevorgang (4.1); 100 000 sind nicht gemessen. Ein Eintrag belegt etwa 200 Byte.
-- Seit M4 liest auch `worker` den Speicher, bevor er einen Push oder eine E-Mail vormerkt (3.14, 5.9). Er liest wie ein Pod, was die Teile zusammen sagen, und schreibt nie: Wer verbunden ist, weiß nur `realtime`.
-- Geprüft mit drei Knoten ohne Volumes (NATS 2.15.3 in Containern): Der Neustart eines Knotens, auch dessen, mit dem der Pod verbunden ist, unterbricht den Speicher nicht; nach dem Neustart aller drei war er nach etwa fünf Sekunden wieder benutzbar. Im lokalen Cluster läuft nur ein Knoten.
+- A member can be connected to several pods through several tabs. Their entry in the store (key `<space>.<member>`) therefore holds one part per pod: that pod's view (online or away) and when it last wrote it. Every pod changes only its own part, and only if the entry is unchanged since it was read; otherwise it reads again and retries. The member's status is what the parts say together: online if one pod says so, otherwise away if there is a part, otherwise offline. Parts older than one minute do not count; whoever writes next takes them out. Every pod measures the age by its own clock: if the clocks of two pods differ by more than about 40 seconds, the part of one does not count for the other.
+- A pod says "online" for a member if the member has not set themselves away by hand and something was done at one of their connections in the last ten minutes. `activity` says this; with `idleSeconds` the first report of a connection states how long ago that was, so that a new connection does not count the ten minutes from the start. In every later report the value does not count, and more than ten minutes count as ten: a connection that said "a while ago" every time would switch its member between online and away with every report, each time a write and a word to everyone watching the member. The pod writes its part once on every change and otherwise again every 20 seconds.
+- Two delays keep the display calm: after a member's last connection ends, the pod waits five seconds before it takes out its part, and for a new connection it writes only after one second, in which the connection's browser says whether someone is there. Whoever reloads the page or changes pods during a rollout is neither offline nor away in between. For the same reason, a pod that shuts down takes nothing out; its parts expire.
+- When a pod changes its part, it publishes the member's new status with the revision of the entry on `pres.<space>`. A pod listens to this subject as long as one of its connections watches members of the Space, keeps per member the word with the highest revision and passes a change on to the connections that watch the member.
+- A connection watches at most 200 members of a Space its account belongs to. Of its lists, the pod accepts five at once and one per second sustained; the rest is dropped, because every list can trigger 200 queries in the store. The pod does not query again what it has read or heard in the last 30 seconds. The answer names the status of those it knows something about; about whoever it leaves out it says nothing, not even that they are offline. The client keeps what it last heard for at most two and a half minutes (two missed answers and some slack) and after that shows no status instead of passing off an old one as current. If the pod reads a different status for a connection than it knew, the others watching the member learn of it too. The query runs alongside the connection, which meanwhile keeps delivering events.
+- If a pod fails, nobody says that its members are offline: their parts expire after one minute, and the clients notice with their next query. This is why the client repeats `presence.watch` once per minute.
+- If the store does not answer, everything else keeps running. The pod leaves it alone for five seconds and during that time says nothing about members it does not know. `nacho_presence_store_failures_total` counts every such pause, and each appears once in the log. What is not the store's fault causes no pause: if a connection ends while a query is running for it, nothing further happens; if the pod repeatedly loses against others when writing, it retries for this member after one second. If NATS loses the store entirely (restart of all nodes), the next access creates it anew, and within half a minute the pods have filled it again; for up to one minute a change can get lost because the revisions count from the start.
+- Load: one write per connected member and Space every 20 seconds, one read per watched member and pod at most every 30 seconds. With 10,000 connections, no write and no read failed locally (4.1); 100,000 have not been measured. An entry takes up about 200 bytes.
+- Since M4, `worker` also reads the store before it schedules a push or an email (3.14, 5.9). Like a pod, it reads what the parts say together, and it never writes: only `realtime` knows who is connected.
+- Tested with three nodes without volumes (NATS 2.15.3 in containers): restarting one node, including the one the pod is connected to, does not interrupt the store; after a restart of all three it was usable again after about five seconds. The local cluster runs only one node.
 
-**Rollouts.** Ein Pod, der beendet wird, nimmt keine neuen Verbindungen an und fordert seine Clients gestaffelt zum Neuverbinden auf. Clients verbinden sich mit zufälliger Verzögerung neu, damit nicht alle gleichzeitig auf die verbleibenden Pods treffen. Der Pod verteilt die Aufforderungen gleichmäßig über 60 % der Zeit, die ihm bleibt (Vorschlag, M2); der Rest gehört dem Abbau der Verbindungen.
+**Rollouts.** A pod that is being shut down accepts no new connections and asks its clients to reconnect in staggered batches. Clients reconnect with a random delay so that they do not all hit the remaining pods at the same time. The pod spreads the requests evenly over 60% of the time it has left (proposed, M2); the rest is for tearing down the connections.
 
-**Grenze je Pod** (Vorschlag, M5). Eine Verbindung kostet einen `realtime`-Pod rund 120 KB Arbeitsspeicher, gemessen mit dem Lasttest (4.1). Ein Pod nimmt deshalb höchstens `realtime.maxConnections` Verbindungen an, im Chart 5000 bei einer Grenze von 1 GiB. Den Handshake darüber beantwortet er mit `503` und `Retry-After` und zählt ihn in `nacho_realtime_refused_total`; der Client versucht es nach seiner gestreuten Wartezeit wieder, meist bei einem anderen Pod. Ohne die Grenze beendete Kubernetes einen vollen Pod wegen Speichers, und alle seine Verbindungen bauten sich zugleich neu auf; das ist im Lasttest mit 10 000 Verbindungen an einem Pod geschehen. Die Autoskalierung nach Verbindungen muss unter der Grenze zielen, sonst lehnt der Chart ab (7.1). Jede Rolle gibt außerdem der Laufzeit von Go 90 % der Speichergrenze ihres Containers als weiche Grenze (`GOMEMLIMIT`), damit die Speicherbereinigung aufräumt, bevor der Container an seine Grenze stößt; ein gesetztes `GOMEMLIMIT` geht vor.
+**Limit per pod** (proposed, M5). A connection costs a `realtime` pod about 120 KB of memory, measured with the load test (4.1). A pod therefore accepts at most `realtime.maxConnections` connections, 5000 in the chart with a limit of 1 GiB. It answers a handshake beyond that with `503` and `Retry-After` and counts it in `nacho_realtime_refused_total`; the client tries again after its jittered wait, usually at a different pod. Without the limit, Kubernetes would terminate a full pod for lack of memory, and all its connections would be re-established at once; this happened in the load test with 10,000 connections on one pod. Autoscaling by connections must target below the limit, otherwise the chart refuses (7.1). In addition, every role gives the Go runtime 90% of its container's memory limit as a soft limit (`GOMEMLIMIT`), so that garbage collection cleans up before the container hits its limit; a `GOMEMLIMIT` that is already set takes precedence.
 
-### 5.9 Hintergrundverarbeitung
+### 5.9 Background processing
 
-Folgeaktionen einer Änderung (Benachrichtigungen berechnen, E-Mail senden, Datei prüfen, Vorschaubild erzeugen) sind Jobs in einer Warteschlange, die in PostgreSQL liegt (River). Der Job wird in derselben Transaktion wie die Änderung eingetragen: Entweder gibt es beides oder keines, ohne eigene Outbox-Tabelle und ohne zweites System für Warteschlangen. Worker verarbeiten Jobs mindestens einmal; jeder Job ist so gebaut, dass eine Wiederholung nichts doppelt auslöst.
+Follow-up actions of a change (computing notifications, sending email, scanning a file, generating a thumbnail) are jobs in a queue that lives in PostgreSQL (River). The job is enqueued in the same transaction as the change: either both exist or neither, without a separate outbox table and without a second system for queues. Workers process jobs at least once; every job is built so that a repetition does not trigger anything twice.
 
-Jobs bis M2:
+Jobs up to M2:
 
-| Job | Wann | Aufgabe |
+| Job | When | Task |
 |---|---|---|
-| `session_cleanup` | stündlich | Abgelaufene Sessions entfernen |
-| `identity_provider_logout` | bei jeder Abmeldung | Die Sitzung bei Keycloak beenden (5.3) |
-| `invitation_email` | Einladung per E-Mail, auch erneuert | Die E-Mail mit dem Link senden. Der Link steht verschlüsselt im Job, die Einladung selbst kennt nur seinen Hash. Ist die Einladung inzwischen angenommen, zurückgezogen oder erneuert, sendet der Job nichts |
-| `owner_notice` | Owner ernannt, herabgestuft, deaktiviert oder reaktiviert, Space gelöscht oder wiederhergestellt | Je Owner eine E-Mail (3.3); auch an die Person, die gerade herabgestuft oder deaktiviert wurde. Ist der Space wiederhergestellt, bevor der Hinweis auf die Löschung hinausging, entfällt dieser |
-| `space_purge` | stündlich | Gelöschte Spaces nach Ablauf der Frist endgültig entfernen. Scheitert einer, kommen die übrigen trotzdem dran, und der Job meldet den Fehler |
-| `invitation_cleanup` | täglich | Einladungen löschen, die seit 30 Tagen abgelaufen oder zurückgezogen sind (3.4) |
-| `conversation_purge` | ein Channel wird gelöscht | Den Channel mit Mitgliedschaften und Nachrichten entfernen (3.5). Sichtbar ist er schon seit der Löschung nicht mehr; der Job räumt nur auf, damit das Entfernen vieler Nachrichten keine Anfrage aufhält. Ist der Space inzwischen endgültig entfernt, ist nichts mehr zu tun. Gibt die Warteschlange den Job nach allen Versuchen auf, bleibt der Channel unsichtbar, aber gespeichert, bis jemand den Job neu anstößt; dafür gibt es einen Alarm (4.4) |
+| `session_cleanup` | hourly | Remove expired sessions |
+| `identity_provider_logout` | on every sign-out | End the session at Keycloak (5.3) |
+| `invitation_email` | invitation by email, including a renewed one | Send the email with the link. The link is stored encrypted in the job; the invitation itself knows only its hash. If the invitation has meanwhile been accepted, revoked or renewed, the job sends nothing |
+| `owner_notice` | owner appointed, demoted, deactivated or reactivated, Space deleted or restored | One email per owner (3.3); also to the person who was just demoted or deactivated. If the Space is restored before the notice of the deletion went out, that notice is dropped |
+| `space_purge` | hourly | Permanently remove deleted Spaces after the grace period has expired. If one fails, the others are still processed, and the job reports the error |
+| `invitation_cleanup` | daily | Delete invitations that have been expired or revoked for 30 days (3.4) |
+| `conversation_purge` | a channel is deleted | Remove the channel with its memberships and messages (3.5). It has not been visible since the deletion; the job only cleans up so that removing many messages does not hold up a request. If the Space has meanwhile been permanently removed, there is nothing left to do. If the queue gives up the job after all attempts, the channel stays invisible but stored until someone restarts the job; there is an alert for this (4.4) |
 
-Jobs seit M4 (Vorschlag):
+Jobs since M4 (proposed):
 
-| Job | Wann | Aufgabe |
+| Job | When | Task |
 |---|---|---|
-| `file_scan` | ein Upload ist bestätigt | Die Datei prüfen und freigeben oder blockieren (5.10). Seit M5 mit ClamAV; ohne Scanner gibt der Job jede Datei als „nicht geprüft“ frei. Für ein geprüftes Bild trägt er in derselben Transaktion `file_thumbnail` ein. Eigene Warteschlange (`scans`, vier Jobs je Pod, Vorschlag M5): Ein Scanner, der nicht antwortet, hält keine anderen Jobs auf. Zehn Versuche mit wachsendem Abstand, zusammen etwa vier Stunden; so lange bleibt die Datei gesperrt, danach gibt die Warteschlange den Job auf, und `file_cleanup` trägt ihn neu ein. Je Datei gibt es höchstens einen Job, der nicht beendet ist (Vorschlag, M5). Findet ein Lauf die Datei schon beurteilt, meldet er ihren Stand noch einmal an die Konversation: Der Lauf davor kann nach seiner Transaktion gescheitert sein |
-| `file_thumbnail` | ein Bild ist freigegeben | Das Bild lesen, seine Maße und das Vorschaubild speichern. Der Job läuft in einer eigenen Warteschlange (`images`) mit zwei Jobs je Pod, weil jeder ein ganzes Bild im Arbeitsspeicher hält. Ein Bild, das sich nicht lesen lässt oder die Grenzen überschreitet (3.11), bleibt ohne Vorschaubild; das ist kein Fehler und wird nicht wiederholt |
-| `file_cleanup` | stündlich | Dateien zurücknehmen, die seit 24 Stunden hochgeladen und nicht gesendet sind; für Dateien, die seit über einer Stunde auf ihre Prüfung warten, `file_scan` eintragen, wo die Warteschlange ihn aufgegeben hat (Vorschlag, M5); Objekte und Zeilen der Dateien entfernen, die seit 30 Tagen gelöscht sind, erst das Objekt, dann die Zeile. Zu einem Bild ohne vermerktes Vorschaubild löscht der Job beide möglichen Vorschaubilder mit: Ein Lauf von `file_thumbnail`, der nach dem Speichern scheiterte, hat es nicht vermerkt, und der nächste findet die gelöschte Datei nicht mehr |
-| `account_delete` | ein Account wird gelöscht (Vorschlag, M5) | Die Löschung im Objektspeicher markieren (7.4), die Person bei Keycloak löschen, sie aus jedem Space nehmen und die Zeile des Accounts löschen (5.3). Jeder Schritt lässt sich wiederholen; ein Lauf dauert höchstens fünf Minuten |
-| `account_deletions_redo` | alle 15 Minuten und beim Start von `worker` (Vorschlag, M5) | Jede Löschung neu beginnen, die der Objektspeicher kennt und die Datenbank nach einem Neuaufbau nicht mehr; Markierungen nach 90 Tagen entfernen (7.4) |
-| `space_files_purge` | 30 Tage, nachdem ein Space endgültig entfernt wurde | Alles unter dem Präfix des Space im Objektspeicher entfernen. Die Zeilen der Dateien sind mit dem Space schon weg; ihre Objekte bleiben wie alle gelöschten 30 Tage (7.4) |
-| `search_index` | die Suchsprache eines Space ändert sich | Den Suchindex des Space neu schreiben (5.11): in der Reihenfolge der Nachrichten, 500 je Transaktion, jede mit der Sprache, die der Space dann hat. Ein Lauf schreibt höchstens 50.000 Nachrichten und trägt für den Rest einen Job ein, der dort weitermacht; so hält kein Lauf einen Platz der Warteschlange über Minuten |
-| `search_sweep` | alle 15 Minuten und beim Start | In den Suchindex schreiben, was noch nicht darin steht: die Nachrichten aus der Zeit vor der Suche und was ein Pod des vorigen Release während eines Rollouts speichert. Die Migration, die den Index anlegt, füllt ihn deshalb nicht selbst (Migrationen bleiben kurz). Der Job fragt über alle Spaces, wo etwas aussteht, höchstens 100 je Lauf, und schreibt dann je Space; scheitert einer, kommen die übrigen trotzdem dran |
-| `message_notify` | eine Nachricht ist gesendet | Bestimmen, wen sie etwas angeht (3.14), je Mitglied die Benachrichtigung speichern, `notification.created` melden und in derselben Transaktion vormerken, was auf anderen Wegen folgt: `push_wake` für wen nicht verbunden ist, `notification_digest` für wen nicht online ist. `api` trägt den Job mit der Nachricht ein, damit das Senden in einem großen Channel nicht für seine Benachrichtigungen zahlt. Er nimmt zuerst, wen die Nachricht mit Namen nennt, und geht dann die übrigen Mitglieder in Seiten von 500 durch, höchstens 20 Seiten; eine Wiederholung benachrichtigt niemanden doppelt. Jede Seite ist eine kurze Transaktion: Sie hält Konversation und Nachricht in der Reihenfolge fest, in der jede Transaktion sie sperrt, prüft dabei neu, ob es die Nachricht noch gibt und wer der Konversation noch angehört und sie nicht stumm gestellt hat, und trägt alle Folgejobs der Seite mit höchstens drei Anweisungen in fester Reihenfolge ein. Zwei Läufe dieses Jobs und wer in der Konversation sendet, warten so höchstens der eine auf den anderen, nie gegenseitig, und nur so lange, wie eine Seite braucht |
-| `push_wake` | ein Mitglied, das nicht verbunden ist, wird benachrichtigt | Die angemeldeten Browser des Accounts wecken (unten), alle nebeneinander. Wartet schon ein Job für den Account, kommt innerhalb von fünf Sekunden kein zweiter dazu: Ein Push sagt nur, dass es Neues gibt. Läuft der Job schon, hat er die Browser vielleicht geweckt, bevor sie das Neue lesen konnten; dann folgt ein weiterer Job, frühestens fünf Sekunden später und mit dem Takt der Warteschlange nach bis zu zehn. Ein solcher Nachzügler weckt meist Browser, die schon alles gezeigt haben; der Service Worker stellt dann die neueste Benachrichtigung noch einmal hin (3.14). Ein Job, der nie endet, weil sein Pod starb, hält die Pushes seines Accounts so höchstens diese Zeit auf. Höchstens drei Versuche, und wiederholt wird nur, wenn kein Browser erreicht wurde; ein Push, der Stunden später käme, ist wenig wert, und die E-Mail folgt ohnehin. Eigene Warteschlange (`push`, zehn Jobs je Pod): Ein Push-Dienst, der nicht antwortet, hält keine anderen Jobs auf |
-| `notification_digest` | 15 Minuten nach einer Benachrichtigung an ein Mitglied, das nicht online war | Die E-Mail über Ungelesenes senden (3.14) und vermerken, was sie abdeckt. Innerhalb der Frist steht ein Job je Mitglied und Space für alle Benachrichtigungen; ist die älteste beim Lauf jünger als 15 Minuten, weil die früheren gelesen sind, wartet der Job den Rest ab. Der Job merkt zuerst vor, was er ansieht, und nur das gilt nach der E-Mail als gesagt: Was eine andere Transaktion speichert, während die E-Mail hinausgeht, wartet auf die nächste. Die Vormerkung gehört dem Job: Ein zweiter Job desselben Mitglieds, der der nächsten Viertelstunde, findet neben ihm nichts Eigenes und schreibt keine zweite E-Mail über dasselbe. Was ein Job vorgemerkt und zehn Minuten nicht mehr angefasst hat, weil er aufgegeben hat, übernimmt der nächste. Die E-Mail geht hinaus, bevor sie vermerkt wird: Ein Abbruch dazwischen sendet sie lieber zweimal als nie. Eigene Warteschlange (`digests`, vier Jobs je Pod): Ein Mailserver, der nicht antwortet, hält keine anderen Jobs auf |
-| `notification_cleanup` | täglich | Benachrichtigungen entfernen, die älter als 30 Tage sind: Bis dahin sind sie gelesen oder werden es nicht mehr. In Schüben über alle Spaces, ohne einen Space zu sperren. Bleibt nach einer Million Zeilen noch etwas übrig, macht der Job eine Minute später weiter und sagt das im Log |
+| `file_scan` | an upload is confirmed | Scan the file and clear or block it (5.10). Since M5 with ClamAV; without a scanner the job clears every file as "not scanned". For a scanned image it enqueues `file_thumbnail` in the same transaction. Own queue (`scans`, four jobs per pod, proposed M5): a scanner that does not answer holds up no other jobs. Ten attempts at growing intervals, about four hours in total; the file stays locked that long, after that the queue gives up the job, and `file_cleanup` enqueues it again. There is at most one unfinished job per file (proposed, M5). If a run finds the file already has a verdict, it reports its state to the conversation once more: the run before may have failed after its transaction |
+| `file_thumbnail` | an image is cleared | Read the image, store its dimensions and the thumbnail. The job runs in its own queue (`images`) with two jobs per pod, because each holds an entire image in memory. An image that cannot be read or exceeds the limits (3.11) stays without a thumbnail; that is not an error and is not retried |
+| `file_cleanup` | hourly | Withdraw files that have been uploaded for 24 hours and not sent; for files that have been waiting for their scan for over an hour, enqueue `file_scan` where the queue has given it up (proposed, M5); remove the objects and rows of files that have been deleted for 30 days, first the object, then the row. For an image without a recorded thumbnail, the job also deletes both possible thumbnails: a run of `file_thumbnail` that failed after storing did not record it, and the next one no longer finds the deleted file |
+| `account_delete` | an account is deleted (proposed, M5) | Mark the deletion in object storage (7.4), delete the person at Keycloak, take them out of every Space and delete the account's row (5.3). Every step can be repeated; a run takes at most five minutes |
+| `account_deletions_redo` | every 15 minutes and when `worker` starts (proposed, M5) | Restart every deletion that object storage knows and the database, after a rebuild, no longer knows; remove markers after 90 days (7.4) |
+| `space_files_purge` | 30 days after a Space was permanently removed | Remove everything under the Space's prefix in object storage. The rows of the files are already gone with the Space; their objects stay for 30 days like all deleted ones (7.4) |
+| `search_index` | the search language of a Space changes | Rewrite the Space's search index (5.11): in the order of the messages, 500 per transaction, each with the language the Space has at that time. A run writes at most 50,000 messages and enqueues a job for the rest that continues there; that way no run holds a slot in the queue for minutes |
+| `search_sweep` | every 15 minutes and at startup | Write into the search index what is not yet in it: the messages from the time before search existed and what a pod of the previous release stores during a rollout. The migration that creates the index therefore does not fill it itself (migrations stay short). The job asks across all Spaces where something is pending, at most 100 per run, and then writes per Space; if one fails, the others are still processed |
+| `message_notify` | a message has been sent | Determine whom it concerns (3.14), store the notification per member, report `notification.created` and, in the same transaction, schedule what follows through other channels: `push_wake` for whoever is not connected, `notification_digest` for whoever is not online. `api` enqueues the job with the message so that sending in a large channel does not pay for its notifications. The job first takes whoever the message names by name and then goes through the remaining members in pages of 500, at most 20 pages; a repetition notifies nobody twice. Every page is a short transaction: it locks the conversation and the message in the order in which every transaction locks them, checks again whether the message still exists and who still belongs to the conversation and has not muted it, and enqueues all follow-up jobs of the page with at most three statements in a fixed order. Two runs of this job and whoever sends in the conversation thus wait at most one for the other, never for each other, and only as long as one page takes |
+| `push_wake` | a member who is not connected is notified | Wake the subscribed browsers of the account (below), all in parallel. If a job for the account is already waiting, no second one is added within five seconds: a push only says that there is something new. If the job is already running, it may have woken the browsers before they could read the new item; then a further job follows, five seconds later at the earliest and, given the queue's cycle, after up to ten. Such a straggler usually wakes browsers that have already shown everything; the service worker then puts up the newest notification once more (3.14). A job that never ends because its pod died thus holds up the pushes of its account for at most this time. At most three attempts, and a retry happens only if no browser was reached; a push that would arrive hours later is worth little, and the email follows anyway. Own queue (`push`, ten jobs per pod): a push service that does not answer holds up no other jobs |
+| `notification_digest` | 15 minutes after a notification to a member who was not online | Send the email about unread items (3.14) and record what it covers. Within the period there is one job per member and Space for all notifications; if at run time the oldest one is younger than 15 minutes because the earlier ones have been read, the job waits out the rest. The job first claims what it looks at, and only that counts as told after the email: whatever another transaction stores while the email goes out waits for the next one. The claim belongs to the job: a second job of the same member, the one for the next quarter hour, finds nothing of its own next to it and writes no second email about the same thing. Whatever a job has claimed and not touched for ten minutes because it gave up is taken over by the next one. The email goes out before it is recorded: an abort in between would rather send it twice than never. Own queue (`digests`, four jobs per pod): a mail server that does not answer holds up no other jobs |
+| `notification_cleanup` | daily | Remove notifications older than 30 days: by then they have been read or will not be any more. In batches across all Spaces, without locking a Space. If something is still left after one million rows, the job continues one minute later and says so in the log |
 
-**Rückstand** (Vorschlag, M4). Jeder Pod von `worker` meldet als `nacho_jobs_waiting`, wie viele Jobs bereitstehen und auf einen Worker warten, je Warteschlange (`default`, `images`, `digests`, `push`, seit M5 `scans`). Was läuft, was auf seinen Zeitpunkt oder seinen nächsten Versuch wartet, zählt nicht. Danach skaliert die Rolle (7.1).
+**Backlog** (proposed, M4). Every `worker` pod reports as `nacho_jobs_waiting` how many jobs are ready and waiting for a worker, per queue (`default`, `images`, `digests`, `push`, since M5 `scans`). What is running and what is waiting for its scheduled time or its next attempt does not count. The role scales by this (7.1).
 
-- Der Pod zählt, wenn seine Metriken abgefragt werden, mit einer Frist von zwei Sekunden und je Warteschlange bis höchstens 10 000: Ab da heißt die Zahl „mindestens“, und das Zählen bleibt billig, wie weit eine Warteschlange auch zurückliegt.
-- Jeder Pod zählt die ganze Warteschlange, alle melden also dasselbe. Wer die Metrik liest, nimmt je Warteschlange den höchsten Wert der Pods, nie ihre Summe.
-- Antwortet die Datenbank nicht, fehlt die Metrik, statt eine Zahl zu nennen, die nicht stimmt; die übrigen Metriken des Pods kommen weiter.
-- Ein Alarm meldet eine Warteschlange, die eine halbe Stunde lang nicht leer wird, und einen `worker`, dem die Metrik fehlt (4.4).
+- The pod counts when its metrics are scraped, with a timeout of two seconds and up to at most 10,000 per queue: from there on the number means "at least", and counting stays cheap no matter how far behind a queue is.
+- Every pod counts the whole queue, so all of them report the same. Whoever reads the metric takes the highest value of the pods per queue, never their sum.
+- If the database does not answer, the metric is missing instead of stating a number that is not right; the pod's other metrics keep coming.
+- An alert reports a queue that does not become empty for half an hour, and a `worker` that is missing the metric (4.4).
 
-**Aufgegebene Jobs** (Vorschlag, M5). `nacho_jobs_discarded` nennt je Art, wie viele Jobs die Warteschlange in den letzten 24 Stunden nach dem letzten Versuch aufgegeben hat. Gezählt wird wie beim Rückstand: beim Abfragen, die ganze Warteschlange, ohne Antwort der Datenbank gar nicht. Ein solcher Job tut von selbst nichts mehr; der Alarm daran (4.4) endet einen Tag nach dem letzten aufgegebenen Job oder sobald jemand ihn neu anstößt.
+**Discarded jobs** (proposed, M5). `nacho_jobs_discarded` states per kind how many jobs the queue has given up after the last attempt in the last 24 hours. Counting works as for the backlog: on scrape, the whole queue, and not at all without an answer from the database. Such a job does nothing more on its own; the alert on it (4.4) ends one day after the last discarded job or as soon as someone restarts it.
 
-Ändert ein Job, was Clients sehen (den Stand einer Datei, eine neue Benachrichtigung), meldet `worker` das wie `api` nach dem Commit über NATS. Seit M4 hat `worker` dafür eine Verbindung zu NATS und den Zugang zum Objektspeicher. Der Job ändert zuerst die Datei und zählt danach, in einer eigenen Transaktion, die Fassung der Nachricht hoch: Beide Zeilen zugleich zu sperren, kreuzte die Reihenfolge, in der das Löschen einer Nachricht sie nimmt.
+If a job changes what clients see (the state of a file, a new notification), `worker` reports this through NATS after the commit, like `api`. Since M4, `worker` has a connection to NATS for this and access to object storage. The job first changes the file and then, in a separate transaction, increments the version of the message: locking both rows at once would cross the order in which deleting a message takes them.
 
-**Web Push** (Vorschlag, M4). `worker` weckt Browser nach RFC 8030 mit einer leeren Anfrage an die Adresse, die der Browser bei seinem Push-Dienst bekommen hat. Wer sendet, sagt ein Token nach VAPID (RFC 8292), signiert mit dem privaten Schlüssel der Umgebung (P-256); den öffentlichen bekommt der Browser, bevor er sich anmeldet. Weil kein Push eine Nutzlast trägt, entfällt deren Verschlüsselung und mit ihr die einzige Stelle, für die es eine Bibliothek bräuchte (6). Im Einzelnen:
+**Web Push** (proposed, M4). `worker` wakes browsers according to RFC 8030 with an empty request to the address the browser received from its push service. Who is sending is stated by a VAPID token (RFC 8292), signed with the environment's private key (P-256); the browser gets the public key before it subscribes. Because no push carries a payload, its encryption is not needed, and with it the only place that would need a library (6). In detail:
 
-- Die Adresse kommt vom Browser, also von außen. Der Server nimmt sie nur an und ruft sie nur auf, wenn sie zu einem Push-Dienst gehört, den er kennt: `fcm.googleapis.com` (Chrome, Edge und Verwandte), `push.services.mozilla.com` (Firefox), `push.apple.com` (Safari), `notify.windows.com` (Edge unter Windows), jeweils der Name selbst oder einer darunter, nur über HTTPS am Port 443, ohne Benutzerangabe und höchstens 1000 Zeichen lang. Weitere Dienste lässt der Betrieb zu (7.1). Weiterleitungen folgt der Server nicht. So kann niemand `worker` einen Host oder Port im Cluster aufrufen lassen.
-- Die Adresse ist ein Geheimnis des Browsers: Sie steht weder im Log noch in einer Fehlermeldung der Warteschlange, nur der Status der Antwort.
-- Antwortet der Push-Dienst mit `404` oder `410`, hat der Browser die Adresse zurückgezogen; der Server vergisst sie. Ein Push bleibt beim Push-Dienst höchstens 24 Stunden liegen und ersetzt dort einen früheren, der noch wartet: Ein Gerät, das einen Tag aus war, wird einmal geweckt.
-- Ohne Schlüssel (`push.enabled=false`) bietet die Umgebung kein Web Push an: Die API nennt keinen öffentlichen Schlüssel, kein Browser meldet sich an, und nichts wird gesendet. Alles andere läuft.
-- Antwortet der Speicher der Presence einem Job nicht, zählt `nacho_presence_read_failures_total` jede Frage, und im Log steht es höchstens einmal je Minute, Pod und Art des Jobs.
+- The address comes from the browser, that is, from outside. The server accepts it and calls it only if it belongs to a push service it knows: `fcm.googleapis.com` (Chrome, Edge and relatives), `push.services.mozilla.com` (Firefox), `push.apple.com` (Safari), `notify.windows.com` (Edge on Windows), in each case the name itself or one below it, only over HTTPS on port 443, without user info and at most 1000 characters long. The operating team allows further services (7.1). The server does not follow redirects. That way nobody can make `worker` call a host or port in the cluster.
+- The address is a secret of the browser: it appears neither in the log nor in an error message of the queue; only the status of the response does.
+- If the push service answers with `404` or `410`, the browser has withdrawn the address; the server forgets it. A push stays with the push service for at most 24 hours and replaces an earlier one still waiting there: a device that was off for a day is woken once.
+- Without a key (`push.enabled=false`), the environment does not offer Web Push: the API names no public key, no browser subscribes, and nothing is sent. Everything else runs.
+- If the presence store does not answer a job, `nacho_presence_read_failures_total` counts every query, and it appears in the log at most once per minute, pod and kind of job.
 
-**E-Mails der Anwendung** (Vorschlag). Einladungen und Hinweise an Owner verschickt `worker` über SMTP, mit der Standardbibliothek von Go. Jede hat seit M4 zwei Fassungen desselben Briefs, reinen Text und eine gestaltete in HTML mit den Farben des Clients; keine sagt mehr als die andere. Nichts wird nachgeladen: keine Bilder, keine Schriften, kein Zählpixel, und der Link steht in beiden ausgeschrieben da. Die Sprache ist die des Empfängers, wenn sein Account eine gewählt hat; sonst die der Person, die die E-Mail ausgelöst hat (ihre gewählte Sprache, ersatzweise die ihres Browsers); sonst Englisch. Meldet der Mailserver, dass es an der Adresse liegt (erweiterter Statuscode für ein unbekanntes, geschlossenes oder umgezogenes Postfach oder eine Domain ohne Postfächer), gibt der Job auf, statt es tagelang zu wiederholen. Alles andere wird wiederholt, auch ein nicht erreichbarer Server und jede Ablehnung ohne diesen Grund: Mailserver lehnen den Empfänger auch dann endgültig ab, wenn sie Absender, Relay oder Kontingent meinen, und ein solcher Fehler in der eigenen Einrichtung darf die E-Mails dieser Zeit nicht kosten. Was der Mailserver antwortet, steht weder im Log noch in der Warteschlange, nur Antwortcode und Statuscode: Die Antwort nennt oft die Adresse. Seit M4 kommt die E-Mail über Ungelesenes dazu (3.14); ihre Sprache ist die des Empfängers, sonst Englisch. Die E-Mails zu Registrierung, Passwort und Adresse verschickt weiterhin Keycloak.
+**Application emails** (proposed). `worker` sends invitations and notices to owners over SMTP, with Go's standard library. Since M4, each has two versions of the same letter, plain text and a designed one in HTML with the client's colors; neither says more than the other. Nothing is loaded remotely: no images, no fonts, no tracking pixel, and the link is written out in full in both. The language is the recipient's if their account has chosen one; otherwise that of the person who triggered the email (their chosen language, or failing that their browser's); otherwise English. If the mail server reports that the address is the problem (enhanced status code for an unknown, closed or moved mailbox or a domain without mailboxes), the job gives up instead of retrying for days. Everything else is retried, including an unreachable server and every rejection without this reason: mail servers also reject the recipient permanently when they mean the sender, relay or quota, and such an error in one's own setup must not cost the emails of that period. What the mail server answers appears neither in the log nor in the queue, only the reply code and status code: the reply often names the address. Since M4, the email about unread items has been added (3.14); its language is the recipient's, otherwise English. Keycloak still sends the emails about registration, password and address.
 
-### 5.10 Dateien und Virenscan
+### 5.10 Files and virus scan
 
-**Ablauf eines Uploads.**
+**Upload flow.**
 
-1. Der Client meldet Name und Größe an. `api` prüft Limits und Kontingent, legt die Datei mit Status „hochladen“ an und antwortet mit einer signierten URL, die nur das Hochladen genau dieses Objekts erlaubt.
-2. Der Client lädt direkt in den Objektspeicher und bestätigt. `api` prüft, dass das Objekt da und so groß ist wie angemeldet, liest den tatsächlichen Dateityp an seinem Anfang ab, setzt den Status auf „wird geprüft“ und trägt in derselben Transaktion den Prüf-Job ein.
-3. Ein Worker liest das Objekt als Datenstrom aus dem Objektspeicher und reicht ihn an ClamAV weiter (Dienst `clamd` im Cluster, Übergabe über dessen Netzwerkprotokoll). Die Datei liegt dabei nie auf der Platte des Workers.
-4. Ergebnis:
-   - *Unauffällig:* Status „freigegeben“. Bei Bildern erzeugt ein weiterer Job das Vorschaubild; erst jetzt, weil auch Bilddekoder eine Angriffsfläche sind. Avatar und Icon eines Space gehen diesen Weg nicht; sie liest `api` selbst, mit engeren Grenzen (unten).
-   - *Fund:* Der Status wird „blockiert“. Die hochladende Person bekommt einen Hinweis, das Audit-Protokoll einen Eintrag. Das Objekt bleibt, für niemanden erreichbar, bis die Datei gelöscht ist (Vorschlag, M5; unten).
-   - *Prüfung nicht möglich* (Scanner nicht erreichbar, Zeitüberschreitung): Der Job wiederholt sich mit wachsendem Abstand. Solange bleibt die Datei gesperrt; nach der letzten Wiederholung gibt es einen Alarm.
-   - *Nicht prüfbar* (verschlüsseltes Archiv): freigegeben mit dem sichtbaren Hinweis „nicht geprüft“ und ohne Vorschaubild.
-5. Jeder Statuswechsel geht als Event an die Clients der Konversation; die Anzeige wechselt ohne Neuladen.
+1. The client announces name and size. `api` checks limits and quota, creates the file with the status "uploading" and replies with a signed URL that allows only the upload of exactly this object.
+2. The client uploads directly to object storage and confirms. `api` checks that the object is there and as large as announced, reads the actual file type from its beginning, sets the status to "scanning" and, in the same transaction, enqueues the scan job.
+3. A worker reads the object as a stream from object storage and passes it on to ClamAV (the service `clamd` in the cluster, handed over through its network protocol). The file never lands on the worker's disk.
+4. Result:
+   - *Clean:* status "cleared". For images, a further job generates the thumbnail; only now, because image decoders are an attack surface too. Avatars and Space icons do not take this path; `api` reads them itself, with tighter limits (below).
+   - *Detection:* the status becomes "blocked". The uploading person gets a notice, the audit log an entry. The object stays, reachable by nobody, until the file is deleted (proposed, M5; below).
+   - *Scan not possible* (scanner unreachable, timeout): the job retries with growing intervals. Meanwhile the file stays locked; after the last retry there is an alert.
+   - *Not scannable* (encrypted archive): cleared with the visible notice "not scanned" and without a thumbnail.
+5. Every status change goes as an event to the clients of the conversation; the display changes without reloading.
 
-**Die Sperre.** Der Objektspeicher ist nie öffentlich. Eine Download-URL stellt ausschließlich `api` aus, und zwar nur für Dateien mit Status „freigegeben“ und nur nach Rechteprüfung. Eine ungeprüfte Datei ist deshalb für niemanden erreichbar, auch nicht für die hochladende Person. Die Nachricht selbst lässt sich sofort senden; der Anhang erscheint bei allen als „wird geprüft“, bei kleinen Dateien für ein bis zwei Sekunden.
+**The lock.** Object storage is never public. Only `api` issues a download URL, and only for files with the status "cleared" and only after a permission check. An unscanned file is therefore not reachable for anyone, not even for the uploading person. The message itself can be sent immediately; the attachment appears to everyone as "scanning", for small files for one to two seconds.
 
-**Betrieb des Scanners.**
+**Running the scanner.**
 
-- `clamd` läuft als eigenes Deployment mit mehreren Replikaten hinter einem Service und skaliert nach CPU. Er lädt alle Signaturen in den Arbeitsspeicher und braucht je Instanz 2 bis 4 GB.
-- Signaturen aktualisiert `freshclam` im selben Pod mehrmals täglich; eine Instanz mit Signaturen älter als zwei Tage meldet sich nicht mehr bereit.
-- Die Größengrenzen von `clamd` sind auf die maximale Dateigröße von 100 MB abgestimmt.
-- Nur `worker` darf `clamd` erreichen (NetworkPolicy); `clamd` selbst erreicht nur die Signatur-Server.
+- `clamd` runs as a separate deployment with several replicas behind a Service and scales by CPU. It loads all signatures into memory and needs 2 to 4 GB per instance.
+- `freshclam` in the same pod updates the signatures several times a day; an instance with signatures older than two days no longer reports ready.
+- The size limits of `clamd` are matched to the maximum file size of 100 MB.
+- Only `worker` may reach `clamd` (NetworkPolicy); `clamd` itself reaches only the signature servers.
 
-Im Einzelnen (Vorschlag, M5):
+In detail (proposed, M5):
 
-- *Verfügbarkeit.* Die Pods verteilen sich über die Knoten, und ein PodDisruptionBudget lässt bei mehr als einem Pod nur einen zugleich gehen: Jeder neue lädt erst Signaturen.
-- *Zugleich.* Eine Instanz prüft vier Dateien zugleich (`MaxThreads`), so viele, wie ein Pod von `worker` reicht. Weitere Datenströme nimmt `clamd` an und legt sie in ein flüchtiges Verzeichnis, bis ein Thread frei ist; dorthin entpackt jeder Thread auch Archive. Weil der Service jeden Scan zu jeder Instanz schicken kann, fasst das Verzeichnis die Datenströme aller Scans der höchsten Zahl von `worker`-Pods (6 × 4 × 101 MiB) und was vier Threads entpacken (4 × 400 MiB): 5 GiB (`clamav.tmpSize`). Läuft es über, beendet Kubernetes den Pod, und `worker` versucht dessen Scans erneut.
+- *Availability.* The pods are spread across the nodes, and with more than one pod a PodDisruptionBudget lets only one go at a time: every new one first loads signatures.
+- *Concurrency.* An instance scans four files at once (`MaxThreads`), as many as one `worker` pod hands over. `clamd` accepts further streams and puts them in an ephemeral directory until a thread is free; every thread also unpacks archives there. Because the Service can send any scan to any instance, the directory holds the streams of all scans of the highest number of `worker` pods (6 × 4 × 101 MiB) plus what four threads unpack (4 × 400 MiB): 5 GiB (`clamav.tmpSize`). If it overflows, Kubernetes terminates the pod, and `worker` retries its scans.
 
-- *Image.* Das offizielle Image von ClamAV auf Debian (`clamav/clamav-debian`, 1.5) für `clamd` und `freshclam`, ohne eigenen Bau; das auf Alpine gibt es nur für amd64. Es bringt Signaturen vom Tag seines Baus mit; ein Init-Container legt sie als Anfang ins gemeinsame Verzeichnis, `freshclam` holt danach alle zwei Stunden neue (`Checks 12`), und `clamd` lädt sie, ohne Anfragen warten zu lassen (`ConcurrentDatabaseReload`). Die Signaturen liegen in einem flüchtigen Verzeichnis des Pods: Ein neuer Pod beginnt mit denen des Image und ist bereit, sobald sie jünger als zwei Tage sind.
-- *Bereit.* `clamd` gilt als bereit, wenn es auf `PING` antwortet und die tägliche Signaturdatei (`daily.cvd` oder `daily.cld`) höchstens zwei Tage alt ist. Alle Signaturen zu laden dauert eine halbe Minute und belegt etwa 1 GB; während neue geladen werden, hält `clamd` kurz beide Stände. Der Pod hat für den Start bis zu fünf Minuten.
-- *Grenzen.* `clamd` nimmt bis 101 MiB je Datenstrom an (`StreamMaxLength`, eine Datei hat höchstens 100 MiB) und prüft aus einem Archiv bis 400 MiB (`MaxScanSize`). Was darüber hinausgeht oder verschlüsselt ist, meldet es (`AlertExceedsMax`, `AlertEncrypted`), statt es unauffällig zu nennen.
-- *Signaturen der Tests.* Lokal und in den Tests kennt `clamd` nur die Signatur der Testdatei EICAR (`clamav.signatures=test`): Es braucht dann einige Dutzend Megabyte statt mehrerer Gigabyte und ist in Sekunden bereit. Die Signaturen von ClamAV (`official`) sind die Vorgabe.
-- *Außerhalb des Charts.* Mit `clamav.enabled=false` nennt `clamav.external.address` einen `clamd`, den der Betrieb selbst bereitstellt; ist auch diese leer, läuft `worker` ohne Scanner (oben).
+- *Image.* The official ClamAV image on Debian (`clamav/clamav-debian`, 1.5) for `clamd` and `freshclam`, without a build of our own; the Alpine one exists only for amd64. It ships signatures from the day it was built; an init container puts them into the shared directory as a starting point, `freshclam` then fetches new ones every two hours (`Checks 12`), and `clamd` loads them without making requests wait (`ConcurrentDatabaseReload`). The signatures live in an ephemeral directory of the pod: a new pod starts with those of the image and is ready as soon as they are younger than two days.
+- *Ready.* `clamd` counts as ready when it answers `PING` and the daily signature file (`daily.cvd` or `daily.cld`) is at most two days old. Loading all signatures takes half a minute and takes up about 1 GB; while new ones are loaded, `clamd` briefly holds both sets. The pod has up to five minutes to start.
+- *Limits.* `clamd` accepts up to 101 MiB per stream (`StreamMaxLength`; a file has at most 100 MiB) and scans up to 400 MiB from an archive (`MaxScanSize`). Whatever goes beyond that or is encrypted, it reports (`AlertExceedsMax`, `AlertEncrypted`) instead of calling it clean.
+- *Test signatures.* Locally and in the tests, `clamd` knows only the signature of the EICAR test file (`clamav.signatures=test`): it then needs a few dozen megabytes instead of several gigabytes and is ready in seconds. The ClamAV signatures (`official`) are the default.
+- *Outside the chart.* With `clamav.enabled=false`, `clamav.external.address` names a `clamd` that the operating team provides itself; if that is empty too, `worker` runs without a scanner (above).
 
-**Was der Scan leistet und was nicht.** ClamAV erkennt bekannte Schadsoftware. Das ist Grundhygiene gegenüber den Empfängern, kein Schutz vor gezielten oder neuen Angriffen. Die Anwendung selbst schützt nicht der Scan, sondern die Auslieferung: Dateien kommen von einem anderen Hostnamen, außer bei unbedenklichen Bildformaten immer als Download und mit festem Inhaltstyp (4.2).
+**What the scan does and does not do.** ClamAV detects known malware. That is basic hygiene toward the recipients, not protection against targeted or new attacks. The application itself is protected not by the scan but by the way files are served: files come from a different hostname, always as a download except for harmless image formats, and with a fixed content type (4.2).
 
-**Zeitpunkt.** Status, Sperre und Job gehören von Anfang an zum Upload (M4); bis ClamAV angeschlossen war, gab der Prüf-Job jede Datei frei. Der Scanner kam mit M5, vor dem ersten zahlenden Kunden, ohne das Datenmodell zu ändern.
+**Timing.** Status, lock and job are part of the upload from the start (M4); until ClamAV was connected, the scan job cleared every file. The scanner came with M5, before the first paying customer, without changing the data model.
 
-**Der Scan im Einzelnen** (Vorschlag, M5).
+**The scan in detail** (proposed, M5).
 
-- *Protokoll.* `worker` spricht `clamd` über TCP an (`zINSTREAM`): Die Datei geht in Stücken von 64 KiB vom Objektspeicher durch den Pod zu `clamd`, ohne Platte und ohne je ganz im Arbeitsspeicher zu liegen. Das Protokoll sind eine Handvoll Zeilen mit der Standardbibliothek; eine Bibliothek dafür gibt es nicht (6). Die Adresse nennt `NACHO_CLAMD_ADDRESS`.
-- *Urteil.* `clamd` antwortet mit „OK“ oder dem Namen dessen, was es gefunden hat. Zwei Arten von Namen sind keine Schadsoftware, sondern sagen, dass `clamd` nicht hineinsehen konnte: `Heuristics.Encrypted.*` (ein verschlüsseltes Archiv) und `Heuristics.Limits.Exceeded.*` (ein Archiv, das entpackt mehr enthält, als `clamd` prüft). Beides meldet es nur, weil es so eingestellt ist; sonst nennte es solche Dateien unauffällig. Sie gelten als nicht prüfbar, alles andere als Fund. Links in E-Mails und HTML, deren Text ein anderes Ziel nennt als der Link, prüft `clamd` nicht (`PhishingScanURLs no`): Das trifft harmlose Newsletter, und Phishing ist kein Schadcode in der Datei; die Signaturen für Phishing bleiben. Was keines davon ist, eine Fehlermeldung oder ein abgebrochener Datenstrom, ist kein Urteil: Der Job versucht es erneut. Abgebrochen ist der Datenstrom auch, wenn `clamd` weniger Bytes bekam, als die Datei beim Bestätigen hatte, ohne dass der Objektspeicher einen Fehler meldete. Hat `clamd` in einem abgebrochenen Datenstrom schon etwas gefunden, gilt der Fund.
-- *Fund.* In einer Transaktion: der Status, der Eintrag im Audit-Protokoll (`file.blocked`, mit dem Namen der Signatur, ohne handelnde Person) und das Event an die hochladende Person (5.8). Das Objekt bleibt, wie es ist: Download-Adressen gibt es nur für freigegebene Dateien, also für dieses nie mehr. Es geht wie jedes andere 30 Tage, nachdem die Datei gelöscht ist: mit ihrer Nachricht, ihrem Channel oder ihrem Space, oder weil die Person sie vom Eingabefeld nimmt oder der Server sie nach einem Tag zurücknimmt (3.11). So gilt auch hier, dass ein Objekt nie sofort endgültig verschwindet: Eine wiederhergestellte Datenbank findet es (7.4), und einen Fehlalarm kann der Betrieb beheben. Bis dahin zählt die Datei zum Kontingent. An eine Nachricht hängen lässt sie sich nicht mehr, auch nicht aus einem Tab, der das Event verpasst hat (`invalid_request` an `attachments`).
-- *Ohne Scanner.* Ist keine Adresse eingetragen, gibt `worker` jede Datei als „nicht geprüft“ frei und sagt das beim Start im Log. Das ist für Umgebungen ohne ClamAV gedacht; der Chart bringt ihn in der Vorgabe mit (7.1).
-- *Metrik.* `nacho_file_scans_total` zählt je Pod die Antworten von `clamd` nach Ergebnis: `clean`, `infected`, `unscannable` und `error`, wenn es kein Urteil gab.
+- *Protocol.* `worker` talks to `clamd` over TCP (`zINSTREAM`): the file goes in chunks of 64 KiB from object storage through the pod to `clamd`, without a disk and without ever being entirely in memory. The protocol is a handful of lines with the standard library; there is no library for it (6). `NACHO_CLAMD_ADDRESS` names the address.
+- *Verdict.* `clamd` answers with "OK" or the name of what it found. Two kinds of names are not malware but say that `clamd` could not look inside: `Heuristics.Encrypted.*` (an encrypted archive) and `Heuristics.Limits.Exceeded.*` (an archive that, unpacked, contains more than `clamd` scans). It reports both only because it is configured to; otherwise it would call such files clean. They count as not scannable, everything else as a detection. `clamd` does not check links in emails and HTML whose text names a different target than the link (`PhishingScanURLs no`): that hits harmless newsletters, and phishing is not malicious code in the file; the phishing signatures remain. Whatever is none of these, an error message or an aborted stream, is not a verdict: the job tries again. The stream also counts as aborted if `clamd` received fewer bytes than the file had at confirmation, without object storage reporting an error. If `clamd` has already found something in an aborted stream, the detection stands.
+- *Detection.* In one transaction: the status, the audit log entry (`file.blocked`, with the name of the signature, without an acting person) and the event to the uploading person (5.8). The object stays as it is: download addresses exist only for cleared files, so never again for this one. Like every other object, it goes 30 days after the file is deleted: with its message, its channel or its Space, or because the person removes it from the composer or the server withdraws it after one day (3.11). So here too an object never disappears permanently right away: a restored database finds it (7.4), and the operating team can correct a false positive. Until then the file counts toward the quota. It can no longer be attached to a message, not even from a tab that missed the event (`invalid_request` on `attachments`).
+- *Without a scanner.* If no address is configured, `worker` clears every file as "not scanned" and says so in the log at startup. This is meant for environments without ClamAV; the chart includes it by default (7.1).
+- *Metric.* `nacho_file_scans_total` counts the answers of `clamd` per pod by result: `clean`, `infected`, `unscannable` and `error` if there was no verdict.
 
-**Ablage.** Objekte liegen unter einem Präfix je Space, jedes unter einem zufälligen Namen. Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt (7.4).
+**Storage layout.** Objects are stored under a prefix per Space, each under a random name. An object is never overwritten and is permanently removed only 30 days after deletion (7.4).
 
-**Im Einzelnen** (Vorschlag, M4).
+**In detail** (proposed, M4).
 
-| Schritt | Route |
+| Step | Route |
 |---|---|
-| Anmelden | `POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files` mit Name und Größe; `201` mit der Datei und dem Ziel des Uploads (Adresse, Header, Ablauf) |
-| Hochladen | `PUT` an die signierte Adresse im Objektspeicher, mit genau den genannten Headern |
-| Bestätigen | `PUT /api/v1/spaces/{spaceId}/files/{fileId}/completion`; `409 upload_incomplete`, wenn das Objekt fehlt oder eine andere Größe hat oder die Anmeldung älter als eine Stunde und damit verfallen ist. Wiederholt ändert es nichts |
-| Senden | `attachments` (Liste von Datei-IDs) an der Nachricht oder Antwort |
-| Zurücknehmen | `DELETE /api/v1/spaces/{spaceId}/files/{fileId}`, nur vor dem Senden und nur durch die hochladende Person |
-| Stand | `GET /api/v1/spaces/{spaceId}/files/{fileId}`; an einer gesendeten Datei steht er auch in der Nachricht |
-| Abrufen | `GET /api/v1/spaces/{spaceId}/files/{fileId}/content`, mit `variant=thumbnail` das Vorschaubild; `303` auf eine signierte Adresse im Objektspeicher, `409 file_not_released` vor der Freigabe |
+| Announce | `POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files` with name and size; `201` with the file and the upload target (address, headers, expiry) |
+| Upload | `PUT` to the signed address in object storage, with exactly the headers given |
+| Confirm | `PUT /api/v1/spaces/{spaceId}/files/{fileId}/completion`; `409 upload_incomplete` if the object is missing or has a different size, or if the announcement is older than one hour and has therefore expired. Repeating it changes nothing |
+| Send | `attachments` (list of file IDs) on the message or reply |
+| Withdraw | `DELETE /api/v1/spaces/{spaceId}/files/{fileId}`, only before sending and only by the uploading person |
+| State | `GET /api/v1/spaces/{spaceId}/files/{fileId}`; for a sent file it is also in the message |
+| Retrieve | `GET /api/v1/spaces/{spaceId}/files/{fileId}/content`, with `variant=thumbnail` the thumbnail; `303` to a signed address in object storage, `409 file_not_released` before clearance |
 
-- *Signierte Adressen.* Der Server rechnet die Signatur von S3 (Version 4, in der Abfrage der Adresse) selbst: ein gutes Hundert Zeilen mit der Standardbibliothek, geprüft gegen das Beispiel aus der Dokumentation von S3 und gegen RustFS. Ein SDK brächte für diese eine Rechnung und eine Handvoll Aufrufe (Objekt lesen, schreiben, löschen, auflisten) dutzende Pakete mit. Auch die eigenen Aufrufe von `api` und `worker` gehen über signierte Adressen. Den Bucket adressiert der Server über den Pfad (`https://host/bucket/objekt`).
-- *Upload.* Die Adresse gilt 15 Minuten und für genau ein `PUT`. Die angemeldete Größe und ein fester Inhaltstyp (`application/octet-stream`) sind Teil der Signatur: Der Objektspeicher lehnt einen Körper anderer Größe ab, und niemand lädt unter dieser Adresse etwas hoch, das ein Browser als Seite läse. Was der Browser über den Typ der Datei weiß, erfährt der Server nicht und braucht es nicht. Ebenfalls Teil der Signatur ist die Bedingung `If-None-Match: *` (Vorschlag, M4): Der Objektspeicher nimmt das `PUT` nur an, solange unter dem Schlüssel nichts liegt, und antwortet sonst mit `412`; ohne den Header passt die Signatur nicht. So überschreibt niemand eine bestätigte und freigegebene Datei mit anderen Bytes derselben Größe, auch nicht mit derselben Adresse innerhalb ihrer 15 Minuten. Der Client schickt den Header mit, weil er unter den genannten steht.
-- *Download.* Die Route prüft Session, Mitgliedschaft, Lesbarkeit der Konversation und den Status und antwortet erst dann mit der Weiterleitung. So bleibt die Adresse einer Datei in Nachrichten stabil, `<img>` kommt ohne eigenes Skript aus, und eine signierte Adresse steht nie in einer gespeicherten Nachricht. Die Signatur rundet ihren Beginn auf Viertelstunden und gilt 30 Minuten: Wer dieselbe Datei kurz darauf wieder braucht, bekommt dieselbe Adresse, und der Browser nimmt sie aus seinem Speicher. Die Weiterleitung selbst darf er fünf Minuten behalten. Wer aus einer Konversation entfernt wird, kommt also noch höchstens eine halbe Stunde an eine Datei, deren Adresse er schon hat.
-- *Auslieferung.* Die Signatur legt fest, wie der Objektspeicher antwortet: PNG, JPEG, GIF und WebP mit ihrem Typ und zur Anzeige, alles andere als `application/octet-stream` mit `Content-Disposition: attachment` und dem Namen der Datei. Vorschaubilder hat der Server selbst erzeugt; sie sind JPEG oder, mit durchsichtigen Stellen, PNG.
-- *Kontingent.* Anmeldungen eines Space laufen nacheinander (eine Sperre der Transaktion je Space), damit zwei zugleich nicht jede für sich noch Platz sehen.
-- *CORS.* Der Browser lädt von der Origin der Anwendung in den Objektspeicher. Für den Speicher des Charts trägt `api` beim Start die erlaubten Origins am Bucket ein (`PUT`, Header `content-type` und `if-none-match`), aus derselben Funktion wie für CSRF und WebSocket (5.13), und legt den Bucket an, wenn er fehlt. `api` startet und bedient auch ohne Objektspeicher; bis die Einrichtung einmal gelungen ist, scheitern nur Uploads. Bei einem fremden S3-Dienst richtet der Betrieb beides ein (7.1). Lokal steht eine zweite Origin am Bucket (`objectStore.extraUploadOrigins`): die des Vite-Servers aus `task web`, der den Client unter einem eigenen Port ausliefert. An der CSRF-Prüfung ändert sie nichts.
-- *Content Security Policy.* Die Origin des Objektspeichers steht in `img-src` und `connect-src` des Dokuments, sonst nirgends.
-- *Grenzen des Stands.* Ein mehrteiliger Upload ist nicht vorgesehen: 100 MiB gehen in einem `PUT`.
+- *Signed addresses.* The server computes the S3 signature (version 4, in the query string of the address) itself: a good hundred lines with the standard library, tested against the example from the S3 documentation and against RustFS. An SDK would bring dozens of packages for this one computation and a handful of calls (read, write, delete, list objects). The own calls of `api` and `worker` also go through signed addresses. The server addresses the bucket by path (`https://host/bucket/object`).
+- *Upload.* The address is valid for 15 minutes and for exactly one `PUT`. The announced size and a fixed content type (`application/octet-stream`) are part of the signature: object storage rejects a body of a different size, and nobody uploads anything under this address that a browser would read as a page. What the browser knows about the file's type, the server does not learn and does not need. Also part of the signature is the condition `If-None-Match: *` (proposed, M4): object storage accepts the `PUT` only as long as nothing is stored under the key, and otherwise answers with `412`; without the header the signature does not match. That way nobody overwrites a confirmed and cleared file with different bytes of the same size, not even with the same address within its 15 minutes. The client sends the header because it is among the headers given.
+- *Download.* The route checks the session, membership, readability of the conversation and the status, and only then answers with the redirect. That way the address of a file in messages stays stable, `<img>` needs no script of its own, and a signed address never appears in a stored message. The signature rounds its start to quarter hours and is valid for 30 minutes: whoever needs the same file again shortly afterwards gets the same address, and the browser takes it from its cache. The browser may keep the redirect itself for five minutes. So whoever is removed from a conversation can still reach a file whose address they already have for at most half an hour.
+- *Serving.* The signature determines how object storage answers: PNG, JPEG, GIF and WebP with their type and for display, everything else as `application/octet-stream` with `Content-Disposition: attachment` and the name of the file. The server generated the thumbnails itself; they are JPEG or, with transparent areas, PNG.
+- *Quota.* Announcements in a Space run one after the other (one transaction lock per Space), so that two at the same time do not each see room left.
+- *CORS.* The browser uploads from the application's origin to object storage. For the chart's storage, `api` registers the allowed origins on the bucket at startup (`PUT`, headers `content-type` and `if-none-match`), from the same function as for CSRF and WebSocket (5.13), and creates the bucket if it is missing. `api` starts and serves even without object storage; until the setup has succeeded once, only uploads fail. With a third-party S3 service, the operating team sets up both (7.1). Locally, a second origin is registered on the bucket (`objectStore.extraUploadOrigins`): that of the Vite server from `task web`, which serves the client on a port of its own. It changes nothing about the CSRF check.
+- *Content Security Policy.* The origin of object storage is in `img-src` and `connect-src` of the document, nowhere else.
+- *Limits of the current state.* A multipart upload is not planned: 100 MiB go in one `PUT`.
 
-**Bilder von Accounts und Spaces** (Vorschlag, M4). Avatar und Icon eines Space sind keine Dateien im Sinne dieses Abschnitts: Sie gehören zu keiner Nachricht, zählen nicht zum Kontingent und liegen nicht im Objektspeicher.
+**Images of accounts and Spaces** (proposed, M4). Avatars and Space icons are not files in the sense of this section: they belong to no message, do not count toward the quota and are not stored in object storage.
 
-| Schritt | Route |
+| Step | Route |
 |---|---|
-| Setzen | `PUT /api/v1/account/avatar` beziehungsweise `PUT /api/v1/spaces/{spaceId}/icon` mit den Bytes des Bildes (`application/octet-stream`); `200` mit Profil beziehungsweise Space |
-| Entfernen | `DELETE` an dieselbe Adresse; `200` mit Profil beziehungsweise Space. Ohne Bild ändert es nichts |
-| Abrufen | `GET` an dieselbe Adresse, für andere Mitglieder `GET /api/v1/spaces/{spaceId}/members/{memberId}/avatar`. Die Adressen, mit denen der Client sie abruft, stehen als `avatarUrl` und `iconUrl` an Profil, Mitglied und Space |
+| Set | `PUT /api/v1/account/avatar` or `PUT /api/v1/spaces/{spaceId}/icon` respectively, with the bytes of the image (`application/octet-stream`); `200` with the profile or Space respectively |
+| Remove | `DELETE` to the same address; `200` with the profile or Space respectively. Without an image it changes nothing |
+| Retrieve | `GET` to the same address, for other members `GET /api/v1/spaces/{spaceId}/members/{memberId}/avatar`. The addresses the client retrieves them from are given as `avatarUrl` and `iconUrl` on the profile, member and Space |
 
-- *Im Browser.* Der Client schneidet das gewählte Bild mittig quadratisch zu, verkleinert es auf höchstens 256 Pixel und schickt es als JPEG oder, mit durchsichtigen Stellen, als PNG. Was der Browser als Bild lesen kann, wird so zu einem, das der Server annimmt; ein Werkzeug zum Zuschneiden gibt es nicht.
-- *Auf dem Server.* `api` nimmt höchstens 512 KiB an, nur PNG und JPEG (am Inhalt erkannt) und je Seite höchstens 1024 Pixel, und schreibt das Bild neu: mittig quadratisch, höchstens 256 Pixel, in der Ausrichtung, die eine Kamera vermerkt hat, als JPEG oder PNG. Gespeichert wird nur das Ergebnis, nie die geschickten Bytes. Das geschieht in der Anfrage statt in einem Job: Bei dieser Größe dauert es Millisekunden, und das Bild steht sofort fest. Die Grenze von 1024 Pixeln prüft der Server am Kopf des Bildes, bevor er es entpackt; ein Bild hält so höchstens um die 20 Megabyte im Arbeitsspeicher (bei 16 Bit je Kanal oder als progressives JPEG, sonst weniger).
-- *In der Datenbank.* Ein Bild hat nach dem Umrechnen wenige bis einige Dutzend Kilobyte. Es liegt in PostgreSQL (`account_avatars`, `space_icons`): Es ändert sich in derselben Transaktion wie Profil oder Space, steht in jeder Sicherung der Datenbank und braucht weder Aufbewahrung noch Aufräumen im Objektspeicher. Ein neues Bild ersetzt das alte, das danach nur noch in der Sicherung der Datenbank steht (7.4). Das Icon eines Space ist durch Row-Level Security geschützt wie alles im Space.
-- *Auslieferung.* `api` liefert das Bild nach der Rechteprüfung selbst aus: den eigenen Avatar jedem angemeldeten Account, den eines Mitglieds und das Icon nur Mitgliedern des Space, das Icon auch für einen gelöschten Space seinen Ownern. Jede Antwort der API trägt `X-Content-Type-Options: nosniff` und eine eigene Content Security Policy (`default-src 'none'`, `sandbox`); das Bild hat seinen festen Typ. Die Adresse nennt mit `v` die Kennung des Bildes: Passt sie, darf der Browser es ein Jahr behalten (`private, immutable`); sonst fragt er jedes Mal nach. Ein neues Bild bekommt eine neue Kennung und damit eine neue Adresse.
-- *Version und Events.* Ein neues Bild ändert die Version von Profil oder Space nicht: Ein offenes Formular gerät dadurch nicht in Konflikt. Ein neues Icon meldet `space.changed` und steht im Audit-Protokoll als Änderung des Space; ein neuer Avatar meldet wie ein neuer Name nichts (5.8).
+- *In the browser.* The client crops the chosen image to a centered square, scales it down to at most 256 pixels and sends it as JPEG or, with transparent areas, as PNG. Whatever the browser can read as an image thus becomes one the server accepts; there is no cropping tool.
+- *On the server.* `api` accepts at most 512 KiB, only PNG and JPEG (detected by content) and at most 1024 pixels per side, and rewrites the image: centered square, at most 256 pixels, in the orientation a camera recorded, as JPEG or PNG. Only the result is stored, never the bytes sent. This happens in the request instead of in a job: at this size it takes milliseconds, and the image is settled immediately. The server checks the limit of 1024 pixels on the image header before decoding it; an image thus holds at most around 20 megabytes in memory (at 16 bits per channel or as a progressive JPEG, less otherwise).
+- *In the database.* After conversion, an image has a few to a few dozen kilobytes. It is stored in PostgreSQL (`account_avatars`, `space_icons`): it changes in the same transaction as the profile or Space, is in every backup of the database and needs neither retention nor cleanup in object storage. A new image replaces the old one, which afterwards exists only in the database backup (7.4). A Space's icon is protected by row-level security like everything in the Space.
+- *Serving.* `api` serves the image itself after the permission check: one's own avatar to every signed-in account, a member's avatar and the icon only to members of the Space, and the icon of a deleted Space also to its owners. Every API response carries `X-Content-Type-Options: nosniff` and a Content Security Policy of its own (`default-src 'none'`, `sandbox`); the image has its fixed type. The address names the image's identifier with `v`: if it matches, the browser may keep the image for a year (`private, immutable`); otherwise it asks every time. A new image gets a new identifier and thus a new address.
+- *Version and events.* A new image does not change the version of the profile or Space: an open form therefore does not run into a conflict. A new icon reports `space.changed` and appears in the audit log as a change to the Space; a new avatar, like a new name, reports nothing (5.8).
 
-### 5.11 Suche
+### 5.11 Search
 
-In v1 PostgreSQL-Volltextsuche mit einem Index auf den Nachrichten. Die Suchsprache (Wortstämme für Deutsch oder Englisch) ist je Space einstellbar. OpenSearch, in Storelogix im Einsatz, kommt erst dazu, wenn Trefferqualität oder Datenmenge es verlangen.
+In v1, PostgreSQL full-text search with an index on the messages. The search language (stemming for German or English) is configurable per Space. OpenSearch is added only when result quality or data volume require it.
 
-Im Einzelnen (Vorschlag, M4):
+In detail (proposed, M4):
 
-- **Index.** `message_search` hält je Nachricht einen `tsvector` mit einem GIN-Index darüber. Er steht in einer eigenen Tabelle, nicht als Spalte in `messages`: Der Verlauf liest die Zeilen der Nachrichten ganz, und der Vektor ginge bei jedem Lesen mit. Die Tabelle ist zugleich die Naht für später: Was sie füllt und was sie fragt, sind zwei Abfragen, die ein anderer Suchdienst ersetzen kann.
-- **Schreiben.** `api` schreibt den Eintrag in der Transaktion, die eine Nachricht speichert oder ihren Text ändert, und entfernt ihn, wenn sie gelöscht wird. Suchbar ist eine Nachricht damit, sobald sie gesendet ist, ohne Job dazwischen. Indexiert wird der Text ohne die Kennungen von Mentions (sie wären Wörter aus Ziffern und Buchstaben, die niemand sucht), dazu die Namen der Dateien, als Ganzes und an ihren Trennzeichen zerlegt.
-- **Sprache.** Eine Funktion des Schemas (`nacho_search_config`) übersetzt die Suchsprache in die Konfiguration von PostgreSQL (`german`, `english`); Index und Anfrage nehmen beide sie. Beide Konfigurationen bringt PostgreSQL mit, eine Erweiterung braucht es nicht. Der deutsche Stemmer behandelt Umlaute wie ihre Grundvokale und ß wie ss: „Bücher“ findet sich unter „Buch“, und „Maße“ und „Masse“ sind für ihn dasselbe Wort.
-- **Anfrage.** Den Text der Anfrage liest `websearch_to_tsquery`: Die Funktion nimmt jede Eingabe an und meldet nie einen Syntaxfehler. Der Text ist immer ein Parameter der Abfrage (4.2).
-- **Rechte.** Die Abfrage verbindet den Index mit den Konversationen des suchenden Mitglieds; Row-Level Security begrenzt sie zusätzlich auf den Space (5.5). Ein Filter auf eine Konversation prüft vorher, was auch das Lesen prüft.
-- **Reihenfolge.** Treffer stehen nach der ID der Nachricht absteigend; sie ist zeitlich sortierbar (5.6) und zugleich der Cursor. Eine Rangfolge nach Güte gibt es nicht (3.12).
-- **Hervorhebung.** Welche Wörter gepasst haben, sagt `ts_headline` über den ganzen Text; der Server gibt nur diese Wörter weiter, nicht den markierten Text: Der Client stellt die Nachricht dar wie im Verlauf und hebt die Wörter in seiner Darstellung hervor. Gerechnet wird das nur für die Treffer einer Seite.
-- **Bestand und Rollout.** `messages.search_indexed` sagt, ob eine Nachricht im Index steht; ein Teilindex hält, was aussteht, und ist danach leer. `search_sweep` trägt nach, was fehlt (5.9).
-- **Grenzen, bewusst.** Der GIN-Index liegt über allen Spaces; die Abfrage engt erst danach auf den Space ein. Ein Wort, das in sehr vielen Spaces häufig ist, kostet deshalb mehr als nötig. Den Space in den Index zu nehmen, verlangte die Erweiterung `btree_gin`; ob das, eine Partitionierung nach Space oder OpenSearch nötig wird, zeigt erst eine Datenmenge, wie sie die Lasttests (4.1) nicht haben. Präfixsuche, Toleranz für Tippfehler und das Zerlegen zusammengesetzter Wörter leistet die Volltextsuche von PostgreSQL nicht ohne Weiteres; sie sind Gründe für den späteren Wechsel, nicht für v1.
+- **Index.** `message_search` holds one `tsvector` per message with a GIN index over it. It is in a separate table, not a column in `messages`: the history reads the message rows in full, and the vector would come along with every read. The table is also the seam for later: what fills it and what queries it are two queries that a different search service can replace.
+- **Writing.** `api` writes the entry in the transaction that stores a message or changes its text, and removes it when the message is deleted. A message is thus searchable as soon as it is sent, without a job in between. What is indexed is the text without the identifiers of mentions (they would be words of digits and letters that nobody searches for), plus the names of the files, as a whole and split at their separators.
+- **Language.** A schema function (`nacho_search_config`) translates the search language into the PostgreSQL configuration (`german`, `english`); the index and the request both use it. PostgreSQL ships both configurations; no extension is needed. The German stemmer treats umlauts like their base vowels and ß like ss: "Bücher" is found under "Buch", and "Maße" and "Masse" are the same word to it.
+- **Request.** `websearch_to_tsquery` reads the text of the request: the function accepts any input and never reports a syntax error. The text is always a parameter of the query (4.2).
+- **Permissions.** The query joins the index with the conversations of the searching member; row-level security additionally restricts it to the Space (5.5). A filter on a conversation first checks what reading checks as well.
+- **Order.** Results are sorted by message ID in descending order; it is sortable by time (5.6) and at the same time the cursor. There is no ranking by relevance (3.12).
+- **Highlighting.** `ts_headline` over the whole text says which words matched; the server passes on only these words, not the marked-up text: the client renders the message as in the history and highlights the words in its rendering. This is computed only for the results of one page.
+- **Existing data and rollout.** `messages.search_indexed` says whether a message is in the index; a partial index holds what is pending and is empty afterwards. `search_sweep` adds what is missing (5.9).
+- **Limits, deliberately.** The GIN index spans all Spaces; the query narrows to the Space only afterwards. A word that is frequent in very many Spaces therefore costs more than necessary. Including the Space in the index would require the `btree_gin` extension; whether that, partitioning by Space or OpenSearch becomes necessary will only be shown by a data volume that the load tests (4.1) do not have. PostgreSQL full-text search does not readily provide prefix search, typo tolerance and splitting compound words; they are reasons for the later switch, not for v1.
 
-### 5.12 Web-Client
+### 5.12 Web client
 
-Vorbild ist `apps/frontend` aus `storelogix-v2-poc`. Die vollständigen Regeln stehen in [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
+The complete rules are in [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
-**Übernommen:**
+**Building blocks:**
 
-| Baustein | Einsatz im Chat |
+| Building block | Use in the chat |
 |---|---|
-| React 19, TypeScript strict, Tailwind 4, shadcn-Bausteine, lucide, sonner, motion | unverändert |
-| TanStack Query | Alle Serverdaten; Events der WebSocket-Verbindung schreiben an einer einzigen Stelle in denselben Cache |
-| `openapi-typescript`, `openapi-fetch`, `openapi-react-query` | Ein API-Client, generierte Typen, `api:check` in der CI |
-| Fehlerkatalog `ERROR_POLICIES` mit Codes aus der API-Beschreibung | unverändert |
-| TanStack Hotkeys mit zentraler Liste und anpassbaren Kürzeln | unverändert; ein Chat lebt von Tastenkürzeln |
-| zustand | Flüchtiger Zustand: Tipp-Anzeige, Presence, Verbindungsstatus, Nachrichten auf dem Weg zum Server. Entwürfe liegen im Speicher des Browsers, nicht hier |
-| cmdk | Schnellwechsler und Auswahl der Slash-Commands |
-| react-markdown mit remark-gfm, shiki bei Bedarf nachgeladen | Darstellung der Nachrichten. `unified` und `remark-parse`, der Parser darunter, sind seit M3 auch direkt eingebunden (Vorschlag), in der Version, die react-markdown mitbringt: Wo in einem Text Code steht, fragt der Client denselben Parser (Eingabefeld, unten). Im Bundle kommt dadurch nichts dazu |
-| react-resizable-panels | Seitenleiste und Thread-Spalte |
-| Biome, Playwright, Unit-Tests mit `node --test` | unverändert |
-| Laufzeitkonfiguration im HTML statt Build-Variablen; ein Image für jede Umgebung | unverändert, `api` rendert sie in `index.html` |
-| CSP mit Nonce je Dokument | unverändert, die Nonce setzt `api`. Zwei Bibliotheken fügen von sich aus `<style>` ohne Nonce ein, was die CSP ablehnt: Bei `sonner` streicht ein Schritt im Build den Aufruf, und das CSS kommt als Datei; die Bausteine von `radix-ui` bekommen die Nonce des Dokuments über `__webpack_nonce__`, das sie dafür vorsehen. Ein Browser-Test schlägt bei jedem Verstoß gegen die CSP fehl |
-| Automatisches Neuladen bei neuer Version, nur im Leerlauf | unverändert; zusätzlich meldet die WebSocket-Verbindung den Build. Dateien am Eingabefeld halten es nur auf, solange es das Eingabefeld noch gibt: Ist die Konversation archiviert oder gelöscht oder gehört die Person ihr nicht mehr an, verwirft der Client sie (Vorschlag, M4) |
-| Design-System über Rollen und Tokens mit Prüfskript | Mechanik übernommen, eigenes Erscheinungsbild |
+| React 19, TypeScript strict, Tailwind 4, shadcn components, lucide, sonner, motion | Standard use |
+| TanStack Query | All server data; events from the WebSocket connection write into the same cache in one single place |
+| `openapi-typescript`, `openapi-fetch`, `openapi-react-query` | One API client, generated types, `api:check` in CI |
+| Error catalog `ERROR_POLICIES` with codes from the API description | Standard use |
+| TanStack Hotkeys with a central list and customizable shortcuts | Standard use; a chat depends on keyboard shortcuts |
+| zustand | Ephemeral state: typing indicator, presence, connection status, messages on their way to the server. Drafts are kept in the browser's storage, not here |
+| cmdk | Quick switcher and selection of slash commands |
+| react-markdown with remark-gfm, shiki loaded on demand | Rendering of messages. `unified` and `remark-parse`, the parser underneath, have also been included directly since M3 (proposed), in the version react-markdown brings along: where there is code in a text, the client asks the same parser (composer, below). Nothing is added to the bundle as a result |
+| react-resizable-panels | Sidebar and thread column |
+| Biome, Playwright, unit tests with `node --test` | Standard use |
+| Runtime configuration in the HTML instead of build variables; one image for every environment | `api` renders it into `index.html` |
+| CSP with a nonce per document | `api` sets the nonce. Two libraries insert `<style>` without a nonce on their own, which the CSP rejects: for `sonner`, a build step removes the call, and the CSS comes as a file; the components of `radix-ui` get the document's nonce through `__webpack_nonce__`, which they provide for this. A browser test fails on every CSP violation |
+| Automatic reload on a new version, only when idle | In addition, the WebSocket connection reports the build. Files at the composer hold the reload up only as long as the composer still exists: if the conversation is archived or deleted or the person no longer belongs to it, the client discards them (proposed, M4) |
+| Design system based on roles and tokens with a check script | Own look |
 
-**Neu dazu:** TanStack Router für Routen und typisierte Suchparameter; TanStack Virtual für den Verlauf, der Tausende Nachrichten halten muss; `emojibase-data` (Vorschlag, M3) für die Emoji-Auswahl und das Stichwort hinter `:`. Es liefert Namen und Suchbegriffe je Sprache als reine Daten, ohne eigene Oberfläche und ohne Bilder; die Auswahl selbst ist aus den vorhandenen Bausteinen gebaut. Eine fertige Emoji-Auswahl brächte eigenes Styling an der CSP und am Design-System vorbei.
+**In addition:** TanStack Router for routes and typed search parameters; TanStack Virtual for the history, which has to hold thousands of messages; `emojibase-data` (proposed, M3) for the emoji picker and the keyword after `:`. It provides names and search terms per language as pure data, without a UI of its own and without images; the picker itself is built from the existing components. A ready-made emoji picker would bring its own styling past the CSP and the design system.
 
-**Abweichung: Vite statt Next.js.** In Storelogix ist der Next.js-Server ein eigenes Backend: Er meldet an, hält Sessions, speichert Einstellungen und rendert jede Seite mit ihren Daten. Für den Chat übernehme ich das nicht:
+**Vite, not Next.js.** A Next.js server would be a backend of its own: it would sign users in, hold sessions, store settings and render every page with its data. Nacho does not take this approach:
 
-- Diese Aufgaben hat hier bereits die Go-Rolle `api`. Ein Next.js-Server davor wäre eine zweite Stelle für Sessions und eine weitere Schicht, die betrieben und skaliert werden muss.
-- Ein Chat ist eine einzige langlebige Seite. Der Server würde sie einmal je Sitzung rendern; danach kommt alles über die WebSocket-Verbindung. Schon in Storelogix sind knapp zwei Drittel der Komponenten Client-Komponenten, im Chat wären es fast alle.
-- Ein statisch gebauter Client lässt sich später in eine Desktop-Hülle packen. Ein Client, der seinen Server braucht, nicht.
+- The Go role `api` already has these tasks. A Next.js server in front of it would be a second place for sessions and another layer that has to be operated and scaled.
+- A chat is a single long-lived page. The server would render it once per session; after that, everything comes over the WebSocket connection. In the chat, almost all components would be client components.
+- A statically built client can later be packaged into a desktop shell. A client that needs its server cannot.
 
-Der Preis: Der erste Bildaufbau kommt nicht fertig vom Server. Stattdessen lädt der Client beim Start in einem Aufruf alles, was die Oberfläche zuerst braucht (Account, Spaces mit Zählern, Konversationen des aktiven Space).
+The price: the first render does not come ready-made from the server. Instead, the client loads everything the UI needs first in a single call at startup (account, Spaces with counters, conversations of the active Space).
 
-**Entfällt mit Next.js:** `proxy.ts`, `lib/server/`, eigene API-Routen, Drizzle, `server-only`, das Access-Token im Browser. Einstellungen der Benutzer:in liegen weiterhin in PostgreSQL, laufen aber über die normale API.
+**Dropped along with Next.js:** `proxy.ts`, `lib/server/`, own API routes, Drizzle, `server-only`, the access token in the browser. User settings still live in PostgreSQL but go through the normal API.
 
-**Abweichung: zwei Sprachen.** Storelogix ist einsprachig mit festen deutschen Texten. Hier stehen Texte in typisierten Katalogen je Sprache; Zahlen, Datum und Mehrzahl formatiert `Intl` des Browsers, ohne zusätzliche Bibliothek.
+**Two languages.** Texts live in typed catalogs per language; numbers, dates and plurals are formatted by the browser's `Intl`, without an additional library.
 
-**Design-System.** Nacho bekommt ein eigenes Erscheinungsbild mit derselben Mechanik wie Storelogix: semantische Farb-Tokens, feste Schriftrollen und Abstandsskala in `DESIGN.md`, ein Prüfskript im Lint. Abweichung: keine eigene Registry. In Storelogix hält die Registry zwei Frontends gleich; Nacho hat eines. Die Bausteine kommen aus shadcn und gehören danach dem Repository. Mit einem zweiten Frontend (Admin-Konsole, Desktop-Client) ziehen Theme und Bausteine in eine Registry um.
+**Design system.** Nacho gets its own look with semantic color tokens, fixed type roles and a spacing scale in `DESIGN.md`, and a check script in lint. No registry of its own: a registry keeps several frontends consistent; Nacho has one. The components come from shadcn and then belong to the repository. With a second frontend (admin console, desktop client), the theme and components move into a registry.
 
-**Eingabefeld.** Ein Textfeld mit Markdown und Auswahllisten für `@`, `#`, `/` und Emoji. Ein Editor mit formatierter Eingabe lässt sich später an derselben Stelle einsetzen.
+**Composer.** A text field with Markdown and pickers for `@`, `#`, `/` and emoji. A rich-text editor can later be put in the same place.
 
-**Interaktion** (Vorschlag, M3).
+**Interaction** (proposed, M3).
 
-- Im Eingabefeld stehen Namen, im gespeicherten Text Kennungen (3.9). Zu jedem Namen, den jemand aus einer Auswahlliste einsetzt, merkt sich der Client die Kennung dahinter und ersetzt beim Senden jeden dieser Namen, der noch im Text steht. Ein Name, der nur getippt wurde, erwähnt niemanden. Unter einem Namen gilt, wer zuletzt gewählt wurde: Wer einen Namen löscht und eine andere Person gleichen Namens wählt, meint die zweite. Die Auswahl bleibt gemerkt, bis der Text hinausgeht oder das Feld leer ist: Wer einen Namen ausschneidet und an anderer Stelle einfügt, erwähnt weiter. In Code wandelt der Client nicht um (3.9). Was Code ist, entscheidet derselbe Parser, der die Nachricht darstellt, mit derselben Syntax: Codeblöcke zwischen Zäunen, Code zwischen Backticks in der Zeile und was nur seine Einrückung zu Code macht, je so, wie es in Zitaten und Listenpunkten gilt. Eine eigene Deutung von Zäunen und Backticks gibt es im Client nicht; die erste Fassung hatte eine und urteilte in Listenpunkten anders als die Darstellung. In einem Text, der sich nicht darstellen lässt (3.7) oder mehr als doppelt so lang ist, wie eine Nachricht sein darf, ist nichts Code. Gelesen wird ein Text erst, wenn darin etwas steht, das zur Kennung würde: Das Feld fragt bei jedem Tastendruck. `@channel` und `@here` werden zur Kennung, wenn die Person sie hier verwenden darf, und bleiben sonst Text, statt den Server die Nachricht ablehnen zu lassen. Beim Bearbeiten stehen wieder die Namen im Feld.
-- Die Auswahllisten für Mitglieder und für weitere Channels fragen den Server je Eingabe (3.15); Commands liefert er einmal je Space, Emoji kommen aus den Daten der Sprache. Solange die Antwort zu einer Eingabe aussteht, zeigt die Liste von den vorigen Treffern nur, was noch passt: Sonst setzte Enter einen Namen ein, der mit dem Getippten nichts zu tun hat. Enter und Tab setzen den gewählten Eintrag ein; ein Command, der schon ganz dasteht, läuft mit Enter. Solange eine Eingabemethode (IME) ein Zeichen zusammensetzt, gehören ihr alle Tasten: Das Feld sendet nicht, und die Liste wählt nicht. Scheitert die Abfrage einer Auswahlliste, zeigt sie, was sie hat, und meldet nichts: Sie ist eine Hilfe beim Schreiben, und der Text geht auch ohne sie hinaus.
-- Ein Text, der mit `/` beginnt, geht als Command an den Server, einer mit `//` als Nachricht mit einem `/` am Anfang (3.10). Lehnt der Server einen Command ab, bleibt der Text im Feld; geht er danach unverändert noch einmal hinaus, trägt er dieselbe ID, sodass eine Nachricht, die doch angekommen war, nicht doppelt entsteht. Wer den Text dazwischen ändert, meint einen neuen Command, auch wenn er am Ende wieder so lautet: Sonst verschluckte der Server einen späteren Command als Wiederholung des alten. Einem Command, der keine Mentions kennt, schickt der Client den Text des Feldes unverändert (3.10). Antworten, die nur die Person selbst sieht (`/help`, `/who`), stehen über dem Feld und nirgends sonst.
-- Tipp-Anzeige und Presence sind flüchtig und stehen nicht bei den Serverdaten. Der Client meldet über die Verbindung, welche Konversation er zeigt, dass jemand tippt (alle drei Sekunden, und sofort, wenn das Feld leer wird) und welche Mitglieder gerade zu sehen sind; nur zu ihnen bekommt er den Status. Dabei bleibt er weit unter der Grenze der Verbindung (5.8): Die gezeigte Konversation meldet er gebündelt, höchstens viermal je Sekunde und nur, wenn der Server einen anderen Stand kennt (wer mit gehaltenem Kürzel durch die Seitenleiste läuft, meldet die Konversation, bei der er ankommt); die Liste der gezeigten Mitglieder geht höchstens einmal je Sekunde hinaus. Nach dem Verbinden sendet er Aktivität, Konversation und Liste sofort. Nach `conversations.changed`, `memberships.changed` und `resync` meldet er die gezeigte Konversation erneut: Vor dem Beitritt konnte der Server sie nicht annehmen.
-- Syntaxhervorhebung: `shiki` mit seiner Regex-Engine in JavaScript, weil WebAssembly eine Ausnahme in der CSP bräuchte, und mit einem Theme aus CSS-Variablen, sodass die Farben dem hellen und dem dunklen Schema folgen. Geladen wird mit dem ersten sichtbaren Codeblock, der eine Sprache nennt; jede der 40 unterstützten Sprachen ist eine eigene Datei. Die Farben setzt der Client als Stil am Element über das CSSOM, was die CSP ohne `unsafe-inline` erlaubt. Fett und kursiv setzt die Hervorhebung nicht.
-- Die Emoji-Daten einer Sprache (rund 800 kB) lädt erst, wer die Auswahl öffnet oder ein Stichwort tippt. Varianten in Hauttönen bietet die Auswahl nicht an.
-- Verschwindet das Element mit dem Fokus, fällt er nicht an den Anfang des Dokuments (Vorschlag, M5). In den Listen der Mitglieder, Einladungen und Threads und in der Trefferliste der Suche geht er an dieselbe Schaltfläche der Zeile, die jetzt dort steht, nach der letzten Zeile an die Liste selbst. Weicht eine Fehleransicht beim neuen Versuch der Ladeanzeige, hält der Bereich den Fokus und gibt ihn an „Erneut versuchen“ zurück oder an das erste bedienbare Element dessen, was geladen ist. Wer den Fokus inzwischen woanders hat, behält ihn.
-- Ein Dialog, ein Menü (Konto, eigener Status, Aktionen einer Nachricht) und ein Popover, das den Fokus nimmt (Emoji-Auswahl), öffnen je einen eigenen Geltungsbereich für Tastenkürzel: Solange sie offen sind, ruhen die der Seite. Die Auswahlliste am Eingabefeld läuft nur mit und hält nichts auf. Das Kürzel, das einen Dialog geöffnet hat, schließt ihn. Die Listen von `cmdk` hören nur auf Pfeiltasten und Enter: Seine zweite Belegung (Strg mit J, K, N, P) ist abgeschaltet, weil sie die Kürzel der Anwendung abfinge.
+- The composer contains names, the stored text contains identifiers (3.9). For every name someone inserts from a picker, the client remembers the identifier behind it and, when sending, replaces each of these names that is still in the text. A name that was only typed mentions nobody. Under a name, whoever was chosen last applies: whoever deletes a name and chooses another person of the same name means the second one. The choice stays remembered until the text goes out or the field is empty: whoever cuts a name and pastes it elsewhere still mentions. The client does not convert inside code (3.9). What is code is decided by the same parser that renders the message, with the same syntax: code blocks between fences, inline code between backticks and what only its indentation makes code, each as it applies in quotes and list items. The client has no interpretation of fences and backticks of its own; the first version had one and judged list items differently from the rendering. In a text that cannot be rendered (3.7) or is more than twice as long as a message may be, nothing is code. A text is parsed only once it contains something that would become an identifier: the field asks on every keystroke. `@channel` and `@here` become identifiers if the person may use them here, and otherwise stay text, instead of letting the server reject the message. When editing, the field shows the names again.
+- The pickers for members and for further channels ask the server on every input (3.15); the server delivers commands once per Space, and emoji come from the language data. While the answer to an input is pending, the list shows of the previous results only what still matches: otherwise Enter would insert a name that has nothing to do with what was typed. Enter and Tab insert the selected entry; a command that is already complete runs with Enter. While an input method (IME) is composing a character, all keys belong to it: the field does not send, and the list does not select. If a picker's query fails, it shows what it has and reports nothing: it is an aid when writing, and the text goes out without it as well.
+- A text that starts with `/` goes to the server as a command, one with `//` as a message with a `/` at the start (3.10). If the server rejects a command, the text stays in the field; if it then goes out again unchanged, it carries the same ID, so that a message that had arrived after all is not created twice. Whoever changes the text in between means a new command, even if it ends up reading the same again: otherwise the server would swallow a later command as a repetition of the old one. To a command that knows no mentions, the client sends the field's text unchanged (3.10). Replies that only the person themselves sees (`/help`, `/who`) appear above the field and nowhere else.
+- Typing indicator and presence are ephemeral and are not kept with the server data. Over the connection, the client reports which conversation it shows, that someone is typing (every three seconds, and immediately when the field becomes empty) and which members are currently visible; only for them does it get the status. In doing so it stays far below the connection's limit (5.8): it reports the shown conversation batched, at most four times per second and only if the server knows a different state (whoever moves through the sidebar while holding a shortcut reports the conversation they arrive at); the list of shown members goes out at most once per second. After connecting, it sends activity, conversation and list immediately. After `conversations.changed`, `memberships.changed` and `resync` it reports the shown conversation again: before the join, the server could not accept it.
+- Syntax highlighting: `shiki` with its JavaScript regex engine, because WebAssembly would need an exception in the CSP, and with a theme of CSS variables, so that the colors follow the light and the dark scheme. It is loaded with the first visible code block that names a language; each of the 40 supported languages is a separate file. The client sets the colors as style on the element through the CSSOM, which the CSP allows without `unsafe-inline`. The highlighting does not apply bold or italic.
+- The emoji data of a language (around 800 kB) is loaded only by whoever opens the picker or types a keyword. The picker does not offer skin tone variants.
+- If the element with focus disappears, focus does not fall to the start of the document (proposed, M5). In the lists of members, invitations and threads and in the search result list, it goes to the same button of the row that is now there, and after the last row to the list itself. If an error view gives way to the loading indicator on a new attempt, the area holds focus and returns it to "Try again" or to the first operable element of what has loaded. Whoever has moved focus elsewhere in the meantime keeps it there.
+- A dialog, a menu (account, own status, actions of a message) and a popover that takes focus (emoji picker) each open a separate scope for keyboard shortcuts: while they are open, those of the page are inactive. The picker at the composer only runs alongside and holds nothing up. The shortcut that opened a dialog closes it. The lists of `cmdk` listen only to arrow keys and Enter: its second binding (Ctrl with J, K, N, P) is switched off because it would intercept the application's shortcuts.
 
-**Start und Echtzeit** (Vorschlag, M2).
+**Startup and real time** (proposed, M2).
 
-- Der Client lädt mit einem Aufruf (`GET /api/v1/bootstrap`) Account, Spaces, Zähler und die Konversationen des gezeigten Space und legt sie unter den Schlüsseln in den Cache, unter denen die Ansichten sie lesen.
-- Die Echtzeit-Verbindung steht erst danach. Was zwischen der Antwort und dem ersten Event `hello` geschah, hätte der Client verpasst; deshalb lädt er nach dem ersten `hello` denselben Aufruf einmal im Hintergrund nach. Das kostet je Seitenstart einen zweiten Aufruf und verzögert den ersten Bildaufbau nicht. Die Verbindung zuerst aufzubauen und dann zu laden, wäre ein Aufruf weniger, ließe die Oberfläche aber auf den Verbindungsaufbau warten.
-- Events schreibt eine einzige Stelle in den Cache; die Antworten eigener Aufrufe laufen durch denselben Code, weil Antwort und Event in beliebiger Reihenfolge eintreffen. Eine Nachricht kommt nur in den Verlauf, wenn sie lückenlos an das Geladene anschließt; sonst lädt der Verlauf neu.
-- Nach jeder Unterbrechung der Verbindung und bei `resync` verwirft der Client, was gerade niemand zeigt, und lädt alles Sichtbare neu. Ausgenommen ist, was der Browser selbst errechnet oder aus dem Build lädt (Syntaxhervorhebung, Emoji-Daten).
-- Der Stand eines Threads (Lesestand, ob man folgt), den gerade niemand zeigt, fällt mit `threads.changed` weg, statt beim nächsten Öffnen kurz als der aktuelle zu gelten: Aus ihm entstünde der Trenner „Neu“ an der falschen Stelle oder gar nicht (Vorschlag, M3).
-- Bei `conversations.changed` lädt die Liste des Space neu und danach jeder gezeigte Verlauf einer Konversation, die sie führt: Er kann geladen haben, bevor die Verbindung der Konversation folgte. Zeigt die Liste gerade niemand, fällt sie weg und lädt frisch, wenn der Space wieder erscheint; die Verläufe des Space gelten als veraltet und laden beim nächsten Zeigen. Das gilt auch für einen Abruf, der in diesem Augenblick noch unterwegs ist: Nach ihm gilt die Abfrage als veraltet.
-- Eine Antwort, die älter ist als das, was der Cache seit ihrem Abruf erfahren hat, überschreibt es nicht: Der Client merkt sich den Stand vor dem Abruf, und was während eines Abrufs eintrifft, lässt die Abfrage danach als veraltet gelten. Trifft etwas ein, wo noch nichts liegt (eine Bearbeitung zu einem Verlauf, der gerade zum ersten Mal lädt), vermerkt der Cache das neben der Abfrage; das ist die einzige Stelle, an der der Client neben den Serverdaten etwas mitzählt (Vorschlag). Die Liste eines Space, den gerade niemand zeigt, schreibt er nicht fort, sondern verwirft sie; der Zähler dieses Space zählt neue Nachrichten selbst mit und wird neu geholt, wenn dort etwas geschieht, das sich nicht nachrechnen lässt (die eigene Antwort von einem anderen Gerät, ein geänderter oder gelöschter Channel). Seit M4 gilt das auch für jede Nachricht in einem Space, in dem das Mitglied Konversationen stumm gestellt hat (`mutedCount`, 5.7): Ohne die Liste weiß der Browser nicht, ob die Nachricht zählt, und fragt deshalb, gebündelt und höchstens einmal je Sekunde.
-- Wird in der Liste eines Space eine Konversation stumm oder wieder laut, laden die Zähler neu, gleich ob die eigene Wahl, ein Event oder ein Abruf der Liste den neuen Stand bringt, und in jeder Reihenfolge: Gefolgte Threads einer stummen Konversation zählen am Space nicht, und das rechnet nur der Server. Der Client merkt sich dazu je Liste, welche Konversationen sie zuletzt stumm zeigte; das ist der vorige Stand, kein Zähler (Vorschlag, M4).
-- Gesendet wird optimistisch: Die Nachricht steht sofort mit der ID des Clients im Verlauf, Nachrichten einer Konversation gehen nacheinander hinaus, und ein Fehlschlag bleibt mit „Erneut versuchen“ stehen. Der erneute Versuch trägt dieselbe ID, sodass keine zweite Nachricht entsteht, wenn der erste doch ankam.
-- Entwürfe und die zuletzt geöffnete Konversation je Space liegen im Browser, je Account, und werden beim Abmelden gelöscht.
+- The client loads account, Spaces, counters and the conversations of the shown Space with one call (`GET /api/v1/bootstrap`) and puts them into the cache under the keys from which the views read them.
+- The real-time connection is up only after that. The client would have missed whatever happened between the response and the first `hello` event; therefore, after the first `hello`, it repeats the same call once in the background. That costs a second call per page start and does not delay the first render. Establishing the connection first and then loading would be one call fewer but would make the UI wait for the connection to be established.
+- A single place writes events into the cache; the responses to the client's own calls go through the same code, because response and event arrive in any order. A message goes into the history only if it connects to what is loaded without a gap; otherwise the history reloads.
+- After every interruption of the connection and on `resync`, the client discards whatever nobody is currently showing and reloads everything visible. Excepted is what the browser computes itself or loads from the build (syntax highlighting, emoji data).
+- The state of a thread (read state, whether one follows it) that nobody is currently showing is dropped on `threads.changed` instead of briefly counting as current the next time it is opened: from it the "New" divider would appear in the wrong place or not at all (proposed, M3).
+- On `conversations.changed`, the Space's list reloads, and after it every shown history of a conversation the list contains: the history may have loaded before the connection followed the conversation. If nobody is currently showing the list, it is dropped and loads fresh when the Space appears again; the Space's histories count as stale and load the next time they are shown. This also applies to a fetch still in flight at that moment: after it, the query counts as stale.
+- A response that is older than what the cache has learned since it was fetched does not overwrite it: the client remembers the state before the fetch, and whatever arrives during a fetch makes the query count as stale afterwards. If something arrives where nothing is stored yet (an edit to a history that is loading for the first time), the cache notes this next to the query; this is the only place where the client keeps track of something besides the server data (proposed). The client does not update the list of a Space that nobody is currently showing but discards it; that Space's counter counts new messages itself and is fetched again when something happens there that cannot be recomputed (one's own reply from another device, a changed or deleted channel). Since M4 this also applies to every message in a Space in which the member has muted conversations (`mutedCount`, 5.7): without the list, the browser does not know whether the message counts and therefore asks, batched and at most once per second.
+- If a conversation in a Space's list becomes muted or unmuted, the counters reload, whether one's own choice, an event or a fetch of the list brings the new state, and in any order: followed threads of a muted conversation do not count on the Space, and only the server computes that. For this, the client remembers per list which conversations it last showed as muted; that is the previous state, not a counter (proposed, M4).
+- Sending is optimistic: the message appears in the history immediately with the client's ID, messages of a conversation go out one after the other, and a failure stays in place with "Try again". The retry carries the same ID, so that no second message is created if the first one arrived after all.
+- Drafts and the last opened conversation per Space are kept in the browser, per account, and are deleted on sign-out.
 
-### 5.13 Vorbereitung für Subdomains und eigene Domains
+### 5.13 Preparation for subdomains and custom domains
 
-v1 hat genau einen Hostnamen für die Anwendung und Pfade der Form `/s/<slug>/…`. Später soll ein Space unter `<slug>.nacho.example` oder einer eigenen Domain wie `chat.kunde.de` erreichbar sein können. Damit das ein Ausbau wird und kein Umbau, gilt ab v1:
+v1 has exactly one hostname for the application and paths of the form `/s/<slug>/…`. Later, a Space should be reachable under `<slug>.nacho.example` or a custom domain such as `chat.customer.example`. So that this becomes an extension and not a rebuild, the following applies from v1 on:
 
-1. **Der Slug ist ein DNS-Name** mit Liste reservierter Namen (3.2).
-2. **Eine Stelle bestimmt den Space einer Anfrage.** Im Server und im Client gibt es je genau eine Funktion dafür. Heute liest sie den Pfad, später zusätzlich den Hostnamen.
-3. **Niemand setzt URLs von Hand zusammen.** Der Server baut Links für E-Mails und Benachrichtigungen über eine einzige Funktion; der Client verlinkt nur über den Router. Wechselt ein Space seine Adresse, ändert sich eine Stelle.
-4. **Die API kennt nur Space-IDs** (5.7) und bleibt von der Adresse unberührt.
-5. **Das Session-Cookie gilt für genau einen Hostnamen**, nie für eine ganze Domain. Ein Cookie für `*.nacho.example` würde jedem Space das Cookie aller anderen ausliefern.
-6. **Erlaubte Origins kommen aus einer Funktion**, nicht aus einer Konstante: für CSRF-Prüfung, WebSocket-Handshake und CORS des Objektspeichers (seit M4 trägt `api` sie am Bucket ein, 5.10). Heute liefert sie einen Wert.
+1. **The slug is a DNS name** with a list of reserved names (3.2).
+2. **One place determines the Space of a request.** The server and the client each have exactly one function for this. Today it reads the path, later also the hostname.
+3. **Nobody assembles URLs by hand.** The server builds links for emails and notifications through a single function; the client links only through the router. If a Space changes its address, one place changes.
+4. **The API knows only Space IDs** (5.7) and is not affected by the address.
+5. **The session cookie applies to exactly one hostname**, never to a whole domain. A cookie for `*.nacho.example` would hand every Space the cookie of all the others.
+6. **Allowed origins come from a function**, not from a constant: for the CSRF check, the WebSocket handshake and the CORS configuration of object storage (since M4 `api` registers them on the bucket, 5.10). Today it returns one value.
 
-Was später dazukommt, ohne dass v1 es behindert:
+What comes later, without v1 standing in the way:
 
-- Eine Tabelle, die Hostnamen Spaces zuordnet, mit Nachweis des Domain-Besitzes über einen DNS-Eintrag.
-- Zertifikate: ein Wildcard-Zertifikat für Subdomains; für eigene Domains je Domain ein Zertifikat über cert-manager.
-- Anmeldung auf fremden Hostnamen: Keycloak kennt weiterhin nur den Haupt-Hostnamen. Ein Space unter eigener Domain schickt den Browser zur Anmeldung dorthin und bekommt einen einmal gültigen, kurzlebigen Code zurück, den er gegen ein eigenes Session-Cookie tauscht. Die Tabelle `sessions` trägt das bereits: mehrere Cookies je Account sind schon heute der Normalfall (mehrere Geräte).
-- Space-Wechsel zwischen Hostnamen ist dann ein Seitenwechsel statt eines Wechsels im Client. Die Zähler der anderen Spaces kommen weiter über die eine WebSocket-Verbindung.
+- A table that maps hostnames to Spaces, with proof of domain ownership through a DNS record.
+- Certificates: a wildcard certificate for subdomains; for custom domains, one certificate per domain through cert-manager.
+- Sign-in on other hostnames: Keycloak continues to know only the main hostname. A Space under a custom domain sends the browser there to sign in and gets back a single-use, short-lived code that it exchanges for a session cookie of its own. The `sessions` table already supports this: several cookies per account are already the normal case today (several devices).
+- Switching between Spaces on different hostnames is then a page change instead of a switch within the client. The counters of the other Spaces still come over the one WebSocket connection.
 
-**Worker für lange Texte** (Vorschlag, M5). Wie lange der Parser für einen Text braucht, lässt sich auf der Seite nicht begrenzen: Er läuft, bis er fertig ist. Texte über 1000 Zeichen liest deshalb ein Web Worker (`src/lib/markdown-worker.ts`), einer nach dem anderen; er misst die Zeit und meldet sie mit dem Ergebnis, und `src/lib/markdown-reader.ts` lässt nur gelten, was in 50 ms gelesen war (3.7). Antwortet er nach 250 ms nicht, beendet die Seite ihn, der Text steht als Text da, und ein neuer Worker liest den Rest. Lässt sich keiner starten, stehen alle langen Texte als Text da. Er ist Teil des Bundles und bekommt wie jedes Skript unter `assets/` die CSP `default-src 'none'`: Was er liest, kann nichts laden und nichts aufrufen. Benannte Zeichen (`&amp;`) löst micromark im Browser sonst über `document` auf, das es im Worker nicht gibt; der Build nimmt deshalb überall die Fassung von `decode-named-character-reference` mit eigener Tabelle (`vite.config.ts`), gut 10 KB mehr nach Kompression. Zusammenfassungen von Texten anderer (Liste der Threads) lesen einen langen Text nicht selbst und nehmen, was der Worker schon weiß.
+**Worker for long texts** (proposed, M5). How long the parser takes for a text cannot be limited on the page: it runs until it is done. Texts over 1000 characters are therefore parsed by a web worker (`src/lib/markdown-worker.ts`), one after the other; it measures the time and reports it with the result, and `src/lib/markdown-reader.ts` accepts only what was parsed within 50 ms (3.7). If the worker does not answer after 250 ms, the page terminates it, the text is shown as plain text, and a new worker parses the rest. If none can be started, all long texts are shown as plain text. The worker is part of the bundle and, like every script under `assets/`, gets the CSP `default-src 'none'`: what it parses can load nothing and call nothing. Otherwise micromark resolves named character references (`&amp;`) in the browser through `document`, which does not exist in the worker; the build therefore uses the version of `decode-named-character-reference` with its own table everywhere (`vite.config.ts`), a good 10 KB more after compression. Summaries of other people's texts (list of threads) do not parse a long text themselves and take what the worker already knows.
 
-**Service Worker** (Vorschlag, M4). Der Client hat einen Service Worker (`public/sw.js`), allein für Benachrichtigungen (3.14): Er zeigt sie nach einem Push und öffnet die Anwendung beim Klick. Er puffert nichts, beantwortet keinen Abruf der Seite und hält keine Anwendungsdaten; sein einziger Zustand ist, welche Benachrichtigungen dieses Gerät kennt und welchem Account das gehört: Kennungen und Zeitpunkte, nichts aus einer Nachricht (3.14). Er ist reines JavaScript ohne Build-Schritt und ohne Bibliothek, damit er sich unabhängig vom Bundle ändert und eine neue Fassung die alte sofort ablöst. `api` liefert ihn ohne Zwischenspeicherung und mit einer eigenen CSP aus, die ihm nur Aufrufe an die eigene Origin erlaubt. Die Seite spricht an einer Stelle mit ihm und mit den Benachrichtigungen des Browsers (`src/lib/browser-notifications.ts`).
+**Service worker** (proposed, M4). The client has a service worker (`public/sw.js`), solely for notifications (3.14): it shows them after a push and opens the application on click. It caches nothing, answers no fetch of the page and holds no application data; its only state is which notifications this device knows and which account they belong to: identifiers and timestamps, nothing from a message (3.14). It is plain JavaScript without a build step and without a library, so that it changes independently of the bundle and a new version replaces the old one immediately. `api` serves it without caching and with a CSP of its own that allows it only calls to its own origin. The page talks to it and to the browser's notifications in one place (`src/lib/browser-notifications.ts`).
 
-## 6. Technologieauswahl
+## 6. Technology choices
 
-| Bereich | Wahl | Begründung |
+| Area | Choice | Reasoning |
 |---|---|---|
-| Backend | Go | Siehe 6.1 |
-| Datenbankzugriff | SQL mit generiertem, typisiertem Go-Code (sqlc auf pgx) | Ausgeschriebene Abfragen passen zu Row-Level Security; kein ORM, das Filter versteckt |
-| Web-Client | React, TypeScript, Vite, TanStack | Siehe 5.12 |
-| Datenbank | PostgreSQL, betrieben mit CloudNativePG | Row-Level Security, Volltextsuche, Job-Warteschlange: ein System für alles Dauerhafte. Der Operator liefert Replikat, laufende Sicherung und Wiederherstellung auf einen Zeitpunkt (7.4) |
-| Verteilung von Events, Presence | NATS | Für genau diese Aufgabe gebaut: Subjects mit Platzhaltern passen auf das Mandantenschema, und ein Cluster aus drei gleichberechtigten Knoten hat keinen Primärknoten als Engpass. Presence liegt im Schlüssel-Wert-Speicher von NATS (JetStream), nur im Arbeitsspeicher und auf allen Knoten; NATS braucht deshalb keine Volumes. JetStream dient allein dazu: Events bleiben einfaches Publish/Subscribe |
-| Rate Limits | PostgreSQL, Arbeitsspeicher der Pods, Middleware von Traefik am Ingress | Kein eigener Speicher; siehe 5.7 |
-| Jobs | River in PostgreSQL | Job und fachliche Änderung in einer Transaktion |
-| Objektspeicher | S3-Schnittstelle, im Cluster RustFS | Wie lokal in Storelogix; für Produktion in M5 mit einem Ausfalltest geprüft, als Verbund aus vier Pods (10, Frage 2). Die Anwendung spricht ihn ohne SDK an (5.10) |
-| Virenscan | ClamAV | Verbreiteter freier Scanner mit Netzwerkdienst |
-| Identity Provider | Keycloak mit Theme und keycloak-config-cli | Wie in Storelogix, ohne SPI; siehe 5.3 |
-| Routing | Ingress mit Traefik | Storelogix nutzt Ingress mit ingress-nginx, ein Branch dort stellt auf Traefik um; WebSockets ohne Sonderkonfiguration |
-| Paketierung, Auslieferung | Helm-Chart unter `.infra/`, ArgoCD | Wie in Storelogix |
-| Secrets | External Secrets mit OpenBao | Wie in Storelogix |
-| Beobachtbarkeit | OpenTelemetry, Metriken, Alarmregeln, Dashboards | Der Stack selbst ist vorhanden (4.4) |
-| Aufgaben | Taskfile (`task up`, `task check`) | Wie in Storelogix |
+| Backend | Go | See 6.1 |
+| Database access | SQL with generated, typed Go code (sqlc on pgx) | Written-out queries fit row-level security; no ORM that hides filters |
+| Web client | React, TypeScript, Vite, TanStack | See 5.12 |
+| Database | PostgreSQL, run with CloudNativePG | Row-level security, full-text search, job queue: one system for everything persistent. The operator provides a replica, continuous backup and point-in-time restore (7.4) |
+| Event distribution, presence | NATS | Built for exactly this task: subjects with wildcards fit the tenant scheme, and a cluster of three equal nodes has no primary node as a bottleneck. Presence lives in the NATS key-value store (JetStream), in memory only and on all nodes; NATS therefore needs no volumes. JetStream serves this purpose alone: events remain plain publish/subscribe |
+| Rate limits | PostgreSQL, pod memory, Traefik middleware at the Ingress | No separate store; see 5.7 |
+| Jobs | River in PostgreSQL | Job and domain change in one transaction |
+| Object storage | S3 interface, RustFS in the cluster | The application uses only the S3 interface (7.4); checked for production in M5 with a failure test, as a distributed setup of four pods (10, question 2). The application talks to it without an SDK (5.10) |
+| Virus scan | ClamAV | Widely used free scanner with a network service |
+| Identity provider | Keycloak with theme and keycloak-config-cli | Without SPI; see 5.3 |
+| Routing | Ingress with Traefik | WebSockets without special configuration |
+| Packaging, delivery | Helm chart under `.infra/`, ArgoCD | The desired state lives in Git |
+| Secrets | External Secrets with OpenBao | Secrets stay out of Git and the chart |
+| Observability | OpenTelemetry, metrics, alert rules, dashboards | The stack itself exists (4.4) |
+| Tasks | Taskfile (`task up`, `task check`) | One entry point for local and CI tasks |
 
-**Versionen**, festgelegt mit M0. Die exakten Stände stehen in `apps/server/go.mod`, den `package-lock.json`, `.infra/Chart.yaml`, `.infra/values.yaml` und `Taskfile.yml`.
+**Versions**, set with M0. The exact versions are in `apps/server/go.mod`, the `package-lock.json` files, `.infra/Chart.yaml`, `.infra/values.yaml` and `Taskfile.yml`.
 
-| Baustein | Version |
+| Component | Version |
 |---|---|
 | Go | 1.27 |
-| Node, TypeScript | 22 ab 22.18 (die Unit-Tests laden TypeScript direkt), 5.9 (TypeScript 7 verträgt sich noch nicht mit `openapi-typescript`) |
+| Node, TypeScript | 22 from 22.18 on (the unit tests load TypeScript directly), 5.9 (TypeScript 7 is not yet compatible with `openapi-typescript`) |
 | React, Vite, Tailwind CSS, Biome | 19, 8, 4, 2 |
 | PostgreSQL, CloudNativePG | 18, 1.30 |
 | NATS | 2.15 |
 | Keycloak, keycloak-config-cli | 26.8, 6.6 |
 | Traefik | 3.8 |
 | RustFS | 1.0 |
-| ClamAV | 1.5 (seit M5) |
-| Plugin Barman Cloud, cert-manager, rclone | 0.16, 1.21, 1.71 (seit M5) |
-| Prometheus, nur `promtool` | 3.16 (seit M5) |
+| ClamAV | 1.5 (since M5) |
+| Barman Cloud plugin, cert-manager, rclone | 0.16, 1.21, 1.71 (since M5) |
+| Prometheus, only `promtool` | 3.16 (since M5) |
 
-**Bei der Umsetzung dazugekommen** und oben noch nicht genannt:
+**Added during implementation** and not yet named above:
 
-| Aufgabe | Werkzeug | Begründung |
+| Task | Tool | Reasoning |
 |---|---|---|
-| Go-Schnittstellen aus der API-Beschreibung | oapi-codegen | Erzeugt Server-Schnittstelle und Typen für `net/http` der Standardbibliothek; kein Web-Framework |
-| Migrationen des Schemas | goose | SQL-Dateien, im Programm eingebettet; läuft als Befehl `migrate` vor jeder Rolle |
-| OIDC | go-oidc mit `x/oauth2` | Prüft ID-Tokens und Schlüssel; der Ablauf selbst bleibt eigener Code |
-| WebSocket | coder/websocket | Kontextbasiert, ohne weitere Abhängigkeiten |
-| Linting des Servers | golangci-lint | Sammelt die üblichen Prüfungen für Go |
-| Traces | OpenTelemetry für Go: `otel`, `otel/sdk` und der Exporter für OTLP über HTTP | Der Standard, den Tempo und jeder Collector annehmen. Die Spans für Anfragen, Abfragen und Jobs sind eigener Code statt der Instrumentierungen aus `contrib`, die Pfad, Query und SQL aufnähmen; gRPC und protobuf kommen mit dem Exporter trotzdem als indirekte Abhängigkeiten (4.4, M5) |
-| Lasttests | Eigenes Programm `nacho-load` in Go, aus den Bausteinen des Servers (`coder/websocket`, `pgx`, die erzeugten Typen der API) | Misst genau, was 4.1 verlangt: Zustellung bis auf jede Verbindung und die Benachrichtigungen; Werkzeuge wie k6 messen Antworten, nicht, wann ein Event bei allen Empfängern ist. Keine neue Abhängigkeit (4.1, M5) |
-| Prüfung der Alarmregeln | promtool aus dem Image von Prometheus, nur in `task check` und der CI | Prüft Regeln und spielt Fälle so durch, wie Prometheus sie auswertet; die Ausdrücke des Dashboards bekommt es als Regeln (4.4, M5) |
-| Browser-Tests | Playwright | Wie in Storelogix |
-| Lokales Postfach | Mailpit | Nimmt jede E-Mail an und hat eine API für die Tests |
-| Metriken | prometheus/client_golang | Die Bibliothek zu dem Format, das der Observability-Stack einsammelt (4.4) |
-| IDs | google/uuid | UUIDv7, nach Zeit sortierbar, für Primärschlüssel |
-| Gleichzeitigkeit | `x/sync` | `errgroup` für die Server einer Rolle, `singleflight` für die Erneuerung eines Tokens |
-| YAML lesen, nur in Tests und Skripten | `go.yaml.in/yaml`, im Web-Client `yaml` | Prüfen, dass Code und API-Beschreibung dieselben Fehlercodes und offenen Operationen nennen |
-| Klassen der Bausteine im Web-Client | clsx, tailwind-merge, class-variance-authority | Kommen mit den shadcn-Bausteinen: `cn` setzt Klassen zusammen und löst Widersprüche auf, `cva` beschreibt die Varianten eines Bausteins |
-| Eingaben prüfen im Web-Client | zod | Für alles, was von außen kommt und keinen erzeugten Typ hat: Suchparameter der Adresse und die Konfiguration im HTML |
-| Verhalten der Bausteine im Web-Client | radix-ui | Kommt mit den shadcn-Bausteinen: Dialog, Menü und Schalter mit Tastaturbedienung und ARIA |
-| Captcha | ALTCHA: Erweiterung `keycloak-altcha` und Widget `altcha` im Keycloak-Image | Selbst gehostet, ohne Aufruf bei Dritten; Auswahl, Versionen und Prüfung in 5.3 |
-| Web Push | Standardbibliothek (`crypto/ecdsa`, `net/http`) | Ein Push ohne Nutzlast braucht nur ein signiertes Token; verschlüsselt wird nichts, und dafür allein gäbe es Bibliotheken (5.9, M4). Keine neue Abhängigkeit |
-| Sicherung der Datenbank | Plugin Barman Cloud von CloudNativePG, dafür cert-manager | Der Weg, den CloudNativePG für Sicherungen in S3 vorsieht; die eingebaute Anbindung an Barman ist dort abgekündigt. cert-manager stellt die Zertifikate zwischen Operator und Plugin aus. Beide gehören zum Cluster, nicht zum Chart (7.1, 7.4, M5) |
-| Sicherung der Dateien, Kopie nach außerhalb | rclone, als Image | Gleicht S3-Speicher ab, prüft danach und verschlüsselt das Ziel außerhalb (`crypt`); kein eigener Code (7.4, M5) |
-| `kubectl` für die Probe der Wiederherstellung | Image `alpine/kubectl`, nur das Programm daraus | Die Probe läuft im Image von PostgreSQL für `psql`; `kubectl` fehlt darin (7.4, M5) |
-| Virenscan | Standardbibliothek (`net`) | Das Protokoll von `clamd` sind ein Befehl und Stücke mit ihrer Länge davor; dafür braucht es keine Bibliothek (5.10, M5) |
-| Vorschaubilder | `x/image` | Skalieren in guter Qualität (`draw`) und WebP lesen; beides fehlt der Standardbibliothek. PNG, JPEG und GIF liest und schreibt sie selbst. Kein cgo, keine Bibliothek in C im Image (M4). Auch Avatar und Icon eines Space rechnet der Server damit um |
+| Go interfaces from the API description | oapi-codegen | Generates the server interface and types for `net/http` from the standard library; no web framework |
+| Schema migrations | goose | SQL files embedded in the program; runs as the `migrate` command before every role |
+| OIDC | go-oidc with `x/oauth2` | Verifies ID tokens and keys; the flow itself remains our own code |
+| WebSocket | coder/websocket | Context-based, without further dependencies |
+| Server linting | golangci-lint | Bundles the usual checks for Go |
+| Traces | OpenTelemetry for Go: `otel`, `otel/sdk` and the exporter for OTLP over HTTP | The standard that Tempo and every collector accept. The spans for requests, queries and jobs are our own code instead of the instrumentations from `contrib`, which would record path, query and SQL; gRPC and protobuf still come with the exporter as indirect dependencies (4.4, M5) |
+| Load tests | A dedicated program `nacho-load` in Go, built from the server's building blocks (`coder/websocket`, `pgx`, the generated API types) | Measures exactly what 4.1 requires: delivery down to every connection and the notifications; tools like k6 measure responses, not when an event has reached all recipients. No new dependency (4.1, M5) |
+| Checking alert rules | promtool from the Prometheus image, only in `task check` and CI | Checks rules and plays through cases the way Prometheus evaluates them; it gets the dashboard's expressions as rules (4.4, M5) |
+| Browser tests | Playwright | Isolated browser contexts per person |
+| Local mailbox | Mailpit | Accepts every email and has an API for the tests |
+| Metrics | prometheus/client_golang | The library for the format that the observability stack collects (4.4) |
+| IDs | google/uuid | UUIDv7, sortable by time, for primary keys |
+| Concurrency | `x/sync` | `errgroup` for the servers of a role, `singleflight` for refreshing a token |
+| Reading YAML, only in tests and scripts | `go.yaml.in/yaml`, `yaml` in the web client | Checking that the code and the API description name the same error codes and open operations |
+| Component classes in the web client | clsx, tailwind-merge, class-variance-authority | Come with the shadcn components: `cn` combines classes and resolves conflicts, `cva` describes the variants of a component |
+| Input validation in the web client | zod | For everything that comes from outside and has no generated type: the URL's search parameters and the configuration in the HTML |
+| Component behavior in the web client | radix-ui | Comes with the shadcn components: dialog, menu and switch with keyboard operation and ARIA |
+| Captcha | ALTCHA: extension `keycloak-altcha` and widget `altcha` in the Keycloak image | Self-hosted, without calls to third parties; choice, versions and review in 5.3 |
+| Web Push | Standard library (`crypto/ecdsa`, `net/http`) | A push without payload needs only a signed token; nothing is encrypted, and encryption alone would be the reason for a library (5.9, M4). No new dependency |
+| Database backup | Barman Cloud plugin of CloudNativePG, with cert-manager for it | The way CloudNativePG intends for backups to S3; the built-in Barman integration is deprecated there. cert-manager issues the certificates between operator and plugin. Both belong to the cluster, not to the chart (7.1, 7.4, M5) |
+| File backup, copy to outside the cluster | rclone, as an image | Syncs S3 storage, checks afterwards and encrypts the target outside the cluster (`crypt`); no code of our own (7.4, M5) |
+| `kubectl` for the restore rehearsal | Image `alpine/kubectl`, only the binary from it | The rehearsal runs in the PostgreSQL image for `psql`; `kubectl` is missing there (7.4, M5) |
+| Virus scan | Standard library (`net`) | The `clamd` protocol is a command and chunks prefixed with their length; that needs no library (5.10, M5) |
+| Thumbnails | `x/image` | High-quality scaling (`draw`) and reading WebP; the standard library lacks both. It reads and writes PNG, JPEG and GIF itself. No cgo, no C library in the image (M4). The server also uses it to convert avatars and Space icons |
 
-Die Regel „neue Abhängigkeiten nur mit Entscheidung in der Spezifikation“ meint diese beiden Tabellen und für den Web-Client die Tabelle in 5.12: Was eine Rolle oder der Client direkt einbindet, steht an einer der drei Stellen.
+The rule "new dependencies only with a decision in the specification" refers to these two tables and, for the web client, to the table in 5.12: whatever a role or the client includes directly is listed in one of these three places.
 
-**Migrationen** laufen im Init-Container jedes Pods unter einer Sperre in der Datenbank; wer zuerst kommt, migriert, die anderen warten. Solange eine Migration läuft, startet deshalb kein neuer Pod, auch keiner des vorigen Release. Migrationen bleiben darum kurz: Was Minuten dauern kann (Index auf einer großen Tabelle, Daten umschreiben), läuft nicht dort, sondern als Job von `worker`.
+**Migrations** run in the init container of every pod under a lock in the database; whoever comes first migrates, the others wait. While a migration is running, no new pod starts, not even one of the previous release. Migrations therefore stay short: anything that can take minutes (an index on a large table, rewriting data) does not run there but as a job of `worker`.
 
-### 6.1 Go oder Rust
+### 6.1 Go or Rust
 
-Entschieden: Go.
+Decided: Go.
 
-Die Last dieses Systems besteht aus Warten: Verbindungen halten, Events weiterreichen, auf Datenbank und NATS warten. In diesem Profil bestimmen Datenbank und Fan-out-Entwurf den Durchsatz, nicht die Sprache.
+The load of this system consists of waiting: holding connections, passing on events, waiting for the database and NATS. In this profile, the database and the fan-out design determine throughput, not the language.
 
 | | Go | Rust |
 |---|---|---|
-| Modell für viele Verbindungen | Eine Goroutine je Verbindung, einfach zu schreiben und zu lesen | async mit Tokio, leistungsfähig, aber mit mehr Fallstricken |
-| Speicher je Verbindung | Größenordnung einige zehn Kilobyte; im Pod gemessen rund 120 KB samt dem Spielraum der Speicherbereinigung (4.1) | Deutlich weniger |
-| Latenzspitzen | Kurze GC-Pausen, für Chat unkritisch | Keine GC-Pausen |
-| Build-Zeit | Sekunden; wichtig für die Schleife ändern, bauen, in kind ausrollen | Spürbar länger |
-| Umfeld | NATS und die Kubernetes-Werkzeuge sind in Go geschrieben; ausgereifte Bibliotheken für PostgreSQL, OIDC und Jobs | Gute Bibliotheken (axum, sqlx), kleineres Angebot |
-| Typsystem | Schlicht | Stärker, Events lassen sich als Enums exakt modellieren |
-| Tempo bei Geschäftslogik | Hoch | Niedriger; und Geschäftslogik ist der Großteil des Codes |
+| Model for many connections | One goroutine per connection, simple to write and to read | async with Tokio, powerful, but with more pitfalls |
+| Memory per connection | On the order of a few tens of kilobytes; measured in the pod at about 120 KB including the garbage collector's headroom (4.1) | Significantly less |
+| Latency spikes | Short GC pauses, not critical for chat | No GC pauses |
+| Build time | Seconds; important for the loop of change, build, roll out to kind | Noticeably longer |
+| Ecosystem | NATS and the Kubernetes tools are written in Go; mature libraries for PostgreSQL, OIDC and jobs | Good libraries (axum, sqlx), smaller selection |
+| Type system | Simple | Stronger, events can be modeled exactly as enums |
+| Speed for business logic | High | Lower; and business logic is the bulk of the code |
 
-Rust gewinnt dort, wo Speicher und Latenzspitzen des Verbindungsdienstes die Kosten bestimmen, also bei Hunderttausenden bis Millionen gleichzeitiger Verbindungen. Die Entscheidung ist umkehrbar: `realtime` hat nur zwei Schnittstellen, das WebSocket-Protokoll und die NATS-Subjects. Diese eine Rolle lässt sich später in Rust neu schreiben, ohne den Rest anzufassen.
+Rust wins where the memory and latency spikes of the connection service determine the costs, that is, at hundreds of thousands to millions of concurrent connections. The decision is reversible: `realtime` has only two interfaces, the WebSocket protocol and the NATS subjects. This one role can later be rewritten in Rust without touching the rest.
 
 ## 7. Deployment
 
-### 7.1 Bausteine im Cluster
+### 7.1 Components in the cluster
 
-Alles läuft im Namespace `nacho`.
+Everything runs in the namespace `nacho`.
 
-- Anwendung: Deployments `api`, `realtime`, `worker`. Der Web-Client steckt als statische Dateien im selben Image und wird von `api` ausgeliefert.
-- Autoskalierung: `api` nach CPU, `realtime` nach Verbindungszahl, `worker` nach Rückstand der Jobs. Im Chart seit M2 für `api` und `realtime`, seit M4 für `worker`, je Rolle einzuschalten (`autoscaling`) und lokal aus (Vorschlag):
-  - `api` skaliert nach der Auslastung der angeforderten CPU.
-  - `realtime` skaliert nach CPU und, wenn der Cluster die Metrik `nacho_realtime_connections` je Pod anbietet, nach der Zahl offener Verbindungen je Pod. Dafür braucht es einen Adapter für eigene Metriken (etwa prometheus-adapter); er gehört zum Observability-Stack des Clusters, nicht zum Chart. Ohne ihn bleibt es bei CPU, und die kleinste Zahl der Pods muss mit `realtime.maxConnections` je Pod für alle Verbindungen reichen (5.8). Das Ziel je Pod liegt unter dieser Grenze; im Beispiel für Produktion 2000 bei 5000 (Vorschlag, M5).
-  - `realtime` wird langsam kleiner: frühestens nach zehn ruhigen Minuten und einen Pod je zwei Minuten, weil jeder Pod, der geht, seine Clients umziehen lässt (5.8).
-  - Mit Autoskalierung steht im Deployment keine Zahl von Pods mehr, damit ein Rollout sie nicht zurücksetzt.
-  - `worker` skaliert nach CPU und, wenn der Cluster `nacho_jobs_waiting` (5.9) als externe Metrik anbietet, nach dem Rückstand: der Zahl der wartenden Jobs, geteilt durch die Zahl der Pods (`autoscaling.worker.targetWaitingJobs`; 0 lässt die Metrik weg). CPU zeigt die Jobs, die rechnen (Vorschaubilder, Suchindex); Jobs, die auf einen Push-Dienst oder den Mailserver warten, zeigt nur der Rückstand.
-  - Der Rückstand gilt der ganzen Warteschlange, nicht einem Pod; deshalb ist er für den Autoscaler eine externe Metrik (`external.metrics.k8s.io`) und keine je Pod. Der Adapter dafür (etwa prometheus-adapter) gehört wie der für `realtime` zum Observability-Stack. Seine Regel liefert eine Zahl für den Namespace: je Warteschlange den höchsten Wert der Pods, über die Warteschlangen addiert, etwa `sum(max by (queue) (nacho_jobs_waiting))`. Addierte sie die Pods, wüchse der Wert mit jedem neuen Pod, und die Rolle liefe bis zur Obergrenze hoch.
-  - Fehlt die Metrik, weil der Adapter fehlt oder die Datenbank nicht antwortet, baut der Autoscaler keine Pods ab und skaliert sonst nach CPU.
-- PodDisruptionBudgets, NetworkPolicies und Verteilung über Knoten für alle Rollen.
-- NetworkPolicies im Einzelnen (Vorschlag, M5; `networkPolicies`):
-  - In den Namespace kommt nur, was eine Regel zulässt. `api` und `realtime` nehmen HTTP nur vom Ingress-Controller an; den internen Port von `api` erreichen Keycloak (Rückkanal, 5.3) und Prometheus, den der anderen Rollen nur Prometheus. Den Solver, den cert-manager für HTTP-01 im Namespace anlegt, erreicht der Ingress-Controller.
-  - PostgreSQL erreichen die drei Rollen, deren Migrationen im selben Pod laufen, und Keycloak; die Instanzen erreichen sich für die Replikation, der Operator jede Instanz für ihren Stand. NATS erreichen die drei Rollen, die Knoten sich untereinander. Den Objektspeicher erreichen `api`, `worker` und über den Ingress die Browser, `clamd` nur `worker`, Keycloak der Ingress-Controller, keycloak-config-cli und `worker` für die Admin-API (5.3).
-  - Den Speicher der Sicherung erreichen nur die Instanzen von PostgreSQL, die der Kopie aus der Probe, der Job, der die Buckets anlegt, und die beiden Abgleiche; die Anwendung nicht. Den Objektspeicher der Dateien liest dazu der Abgleich der Dateien, PostgreSQL die Probe für ihr Zeichen; ihre Kopie erreichen nur sie und der Operator (7.4).
-  - Ausgehend ist nur `clamd` beschränkt: auf DNS und HTTPS ins Internet für die Signaturen, nie in private Netze; mit der Testsignatur auf nichts. Die Rollen und Keycloak sprechen Dienste an, deren Adressen wechseln und die eine NetworkPolicy nur als Adressbereich kennt: Push-Dienste, Mailserver, Google und Microsoft, Keycloak über seinen öffentlichen Namen. Eine Grenze nach Namen braucht ein Netzwerk-Plugin, das sie kennt; das ist kein Standard.
-  - Wo Ingress-Controller, Prometheus und der Operator von CloudNativePG laufen, sagen je ein Selektor für ihren Namespace; die Vorgabe sind `traefik`, `monitoring` und `cnpg-system`. Die Prüfungen des Kubelet gehen an den Regeln vorbei.
-  - Geprüft wird das im lokalen Cluster, dessen Netzwerk-Plugin NetworkPolicies durchsetzt: `task test:network` startet kurzlebige Pods mit den Labels je einer Rolle und erwartet für jeden Baustein offen oder zu; die CI läuft es nach `task up`.
-- Pod Security „restricted“ (Vorschlag, M5): Der Namespace trägt `pod-security.kubernetes.io/enforce=restricted`. Das Label setzt, wer den Namespace anlegt, lokal `task up`; der Chart legt seinen Namespace nicht an. Alle Pods des Charts erfüllen es, auch NATS: ohne Root, ohne Rechte, mit schreibgeschütztem Dateisystem und einem kleinen flüchtigen `/tmp`, das JetStream verlangt, auch wenn es nichts darin speichert.
-- Datenspeicher, alle im Cluster: PostgreSQL (Datenbanken `nacho` und `keycloak`), Objektspeicher für Dateien, getrennter Objektspeicher für Sicherungen.
-- Objektspeicher für Dateien (Vorschlag, M4): ein Bucket (`objectStore.bucket`, Vorgabe `nacho`), den `api` anlegt und für Uploads aus dem Browser einrichtet (5.10). `api` und `worker` erreichen ihn im Cluster, Browser unter `files.nacho.example`; der Ingress dort leitet nur den Pfad des Buckets weiter, alles andere am Speicher bleibt im Cluster. Der Ingress-Controller muss Anfragen bis 100 MiB durchlassen und ihnen Zeit geben: Traefik bricht das Lesen einer Anfrage in der Vorgabe nach 60 Sekunden ab (`readTimeout` des Entrypoints), lokal steht die Grenze deshalb auf 15 Minuten, so lange wie die Adresse eines Uploads gilt. Mit `objectStore.enabled=false` nutzt die Anwendung einen S3-Dienst außerhalb des Charts (`objectStore.external`): Er muss Buckets über den Pfad adressieren und bedingtes Schreiben beherrschen (`PUT` mit `If-None-Match: *` lehnt er mit `412` ab, wenn das Objekt schon besteht; das bieten AWS S3, Cloudflare R2, MinIO, Ceph und RustFS), und der Betrieb legt dort den Bucket an und erlaubt der Origin der Anwendung in dessen CORS-Regeln `PUT` mit den Headern `content-type` und `if-none-match`.
-- Verbund (Vorschlag, M5): In der Vorgabe ist der Speicher ein Pod mit einem Volume. Mit `objectStore.replicas` von 4 bis 16 verteilt RustFS jedes Objekt mit Erasure Coding über alle Pods. Fällt einer aus, liest und schreibt der Verbund weiter; fehlen zwei von vier, liest er nur noch (10, Frage 2). Die Pods stehen auf verschiedenen Knoten (`objectStore.separateNodes`, lokal nur versucht) und finden sich über einen Headless Service. Ein PodDisruptionBudget lässt nur einen zugleich gehen. Die Zahl gilt ab der ersten Installation: Aus einem Pod wird kein Verbund und aus einem Verbund kein größerer, ohne die Dateien umzuziehen. Die Redundanz trägt im Verbund RustFS selbst; seine Volumes muss der Cluster nicht noch einmal replizieren.
-- NATS mit drei Knoten, ohne Volumes. Seit M3 mit JetStream, nur im Arbeitsspeicher (höchstens 256 MiB je Knoten) und nur für Presence (5.8); `realtime` erfährt die Zahl der Knoten (`NACHO_NATS_REPLICAS`) und verteilt den Speicher auf alle. Ein NATS außerhalb des Charts braucht dasselbe. Je Knoten 384 MiB angefordert und 768 MiB als Grenze, mit `GOMEMLIMIT` darunter, verteilt über die Knoten des Clusters (Vorschlag, M5).
-- Web Push (Vorschlag, M4): Mit `push.enabled` (Vorgabe: an) bekommen `api` und `worker` den privaten Schlüssel aus einem eigenen Secret; `api` nennt Browsern daraus den öffentlichen, `worker` signiert damit (5.9). Der Schlüssel bleibt, solange die Umgebung besteht: Mit einem neuen müssen sich alle Browser neu anmelden, was sie beim nächsten Öffnen tun. `worker` ruft die Push-Dienste der Browser im Internet über HTTPS; `push.extraHosts` lässt weitere zu, lokal einen Namen für die Browser-Tests, unter dem niemand antwortet. Ohne `push.enabled` gibt es kein Web Push und kein Secret dafür.
+- Application: deployments `api`, `realtime`, `worker`. The web client is included as static files in the same image and is served by `api`.
+- Autoscaling: `api` by CPU, `realtime` by connection count, `worker` by job backlog. In the chart since M2 for `api` and `realtime`, since M4 for `worker`, to be switched on per role (`autoscaling`) and off locally (proposed):
+  - `api` scales by the utilization of the requested CPU.
+  - `realtime` scales by CPU and, if the cluster offers the metric `nacho_realtime_connections` per pod, by the number of open connections per pod. This needs an adapter for custom metrics (such as prometheus-adapter); it belongs to the cluster's observability stack, not to the chart. Without it, scaling stays with CPU, and the minimum number of pods must suffice for all connections with `realtime.maxConnections` per pod (5.8). The target per pod is below this limit; in the production example 2000 at 5000 (proposed, M5).
+  - `realtime` scales down slowly: after ten quiet minutes at the earliest and one pod every two minutes, because every pod that goes away makes its clients move (5.8).
+  - With autoscaling, the deployment no longer contains a number of pods, so that a rollout does not reset it.
+  - `worker` scales by CPU and, if the cluster offers `nacho_jobs_waiting` (5.9) as an external metric, by the backlog: the number of waiting jobs divided by the number of pods (`autoscaling.worker.targetWaitingJobs`; 0 leaves out the metric). CPU shows the jobs that compute (thumbnails, search index); jobs that wait for a push service or the mail server show up only in the backlog.
+  - The backlog applies to the whole queue, not to one pod; that is why it is an external metric (`external.metrics.k8s.io`) for the autoscaler and not a per-pod one. The adapter for it (such as prometheus-adapter) belongs, like the one for `realtime`, to the observability stack. Its rule returns one number for the namespace: per queue the highest value among the pods, summed over the queues, for example `sum(max by (queue) (nacho_jobs_waiting))`. If it summed the pods, the value would grow with every new pod, and the role would scale up to its maximum.
+  - If the metric is missing, because the adapter is missing or the database does not respond, the autoscaler removes no pods and otherwise scales by CPU.
+- PodDisruptionBudgets, NetworkPolicies and spreading across nodes for all roles.
+- NetworkPolicies in detail (proposed, M5; `networkPolicies`):
+  - Only what a rule allows gets into the namespace. `api` and `realtime` accept HTTP only from the Ingress controller; the internal port of `api` is reached by Keycloak (back channel, 5.3) and Prometheus, that of the other roles only by Prometheus. The solver that cert-manager creates in the namespace for HTTP-01 is reached by the Ingress controller.
+  - PostgreSQL is reached by the three roles, whose migrations run in the same pod, and by Keycloak; the instances reach each other for replication, the operator reaches each instance for its status. NATS is reached by the three roles, the nodes reach each other. The object storage is reached by `api`, `worker` and, through the Ingress, the browsers; `clamd` only by `worker`; Keycloak by the Ingress controller, keycloak-config-cli and `worker` for the Admin API (5.3).
+  - The backup storage is reached only by the PostgreSQL instances, those of the copy from the rehearsal, the job that creates the buckets and the two syncs; not by the application. In addition, the file sync reads the file object storage, and the rehearsal reaches PostgreSQL for its mark; its copy is reached only by the rehearsal and the operator (7.4).
+  - Outgoing traffic is restricted only for `clamd`: to DNS and HTTPS to the internet for the signatures, never into private networks; with the test signature, to nothing. The roles and Keycloak talk to services whose addresses change and which a NetworkPolicy knows only as an address range: push services, mail servers, Google and Microsoft, Keycloak via its public name. A limit by name needs a network plugin that supports it; that is not standard.
+  - Where the Ingress controller, Prometheus and the CloudNativePG operator run is set by one selector each for their namespace; the defaults are `traefik`, `monitoring` and `cnpg-system`. The kubelet's probes bypass the rules.
+  - This is checked in the local cluster, whose network plugin enforces NetworkPolicies: `task test:network` starts short-lived pods with the labels of one role each and expects open or closed for every component; CI runs it after `task up`.
+- Pod Security "restricted" (proposed, M5): the namespace carries `pod-security.kubernetes.io/enforce=restricted`. The label is set by whoever creates the namespace, locally `task up`; the chart does not create its namespace. All pods of the chart meet it, including NATS: without root, without privileges, with a read-only file system and a small ephemeral `/tmp` that JetStream requires even though it stores nothing in it.
+- Data stores, all in the cluster: PostgreSQL (databases `nacho` and `keycloak`), object storage for files, separate object storage for backups.
+- Object storage for files (proposed, M4): one bucket (`objectStore.bucket`, default `nacho`) that `api` creates and sets up for uploads from the browser (5.10). `api` and `worker` reach it in the cluster, browsers under `files.nacho.example`; the Ingress there forwards only the bucket's path, everything else on the storage stays in the cluster. The Ingress controller must let requests of up to 100 MiB through and give them time: by default, Traefik aborts reading a request after 60 seconds (`readTimeout` of the entrypoint), so locally the limit is set to 15 minutes, as long as an upload URL is valid. With `objectStore.enabled=false`, the application uses an S3 service outside the chart (`objectStore.external`): it must address buckets by path and support conditional writes (it rejects `PUT` with `If-None-Match: *` with `412` if the object already exists; AWS S3, Cloudflare R2, MinIO, Ceph and RustFS offer this), and the operating team creates the bucket there and allows the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules.
+- Distributed setup (proposed, M5): by default, the storage is one pod with one volume. With `objectStore.replicas` from 4 to 16, RustFS spreads every object across all pods with erasure coding. If one fails, the distributed setup keeps reading and writing; if two of four are missing, it only reads (10, question 2). The pods run on different nodes (`objectStore.separateNodes`, only attempted locally) and find each other through a headless service. A PodDisruptionBudget lets only one go at a time. The number applies from the first installation: one pod does not become a distributed setup, nor a distributed setup a larger one, without moving the files. In a distributed setup, RustFS itself provides the redundancy; the cluster does not need to replicate its volumes again.
+- NATS with three nodes, without volumes. Since M3 with JetStream, in memory only (at most 256 MiB per node) and only for presence (5.8); `realtime` learns the number of nodes (`NACHO_NATS_REPLICAS`) and spreads the storage across all of them. A NATS outside the chart needs the same. Per node, 384 MiB requested and 768 MiB as the limit, with `GOMEMLIMIT` below it, spread across the cluster's nodes (proposed, M5).
+- Web Push (proposed, M4): with `push.enabled` (default: on), `api` and `worker` get the private key from a dedicated secret; `api` gives browsers the public key derived from it, `worker` signs with it (5.9). The key stays for as long as the environment exists: with a new one, all browsers must subscribe again, which they do the next time the application is opened. `worker` calls the browsers' push services on the internet over HTTPS; `push.extraHosts` allows further ones, locally a name for the browser tests under which nobody answers. Without `push.enabled`, there is no Web Push and no secret for it.
 - Keycloak.
-- ClamAV (seit M5, Vorschlag): `clamd` mit `freshclam` im selben Pod als eigenes Deployment hinter dem Service `nacho-clamd` (Port 3310), in der Vorgabe mit zwei Replikaten, 2 GiB angefordert und 4 GiB als Grenze. Eine Autoskalierung nach CPU ist vorbereitet (`autoscaling.clamd`) und aus: Jeder neue Pod lädt erst eine Minute lang Signaturen. `worker` bekommt die Adresse als `NACHO_CLAMD_ADDRESS` (5.10).
-- E-Mail: Keycloak und `worker` verschicken über denselben SMTP-Server. Er steht einmal im Chart (`smtp`), mit Absender, Art der Verschlüsselung und einem Secret für die Anmeldung.
-- Der interne Port von `api` (9090) ist als zweiter Port des Service im Cluster erreichbar, damit Keycloak beendete Sitzungen melden kann (5.3). Der Ingress leitet nur den öffentlichen Port weiter.
-- Hostnamen: `app.nacho.example` (Anwendung), `auth.nacho.example` (Keycloak), `files.nacho.example` (Objektspeicher für Uploads und Downloads). Die echte Domain ist offen (10).
-- Keycloak zeigt nach außen nur den Realm der Anwendung und die Dateien seiner Seiten. Die Admin-Konsole und die anderen Realms, `master` und was ein Admin anlegt, leitet der Ingress nur mit `keycloak.exposeAdmin` weiter, lokal (Vorschlag, M5). Die Browser-Tests legen dort einen Realm als Stellvertreter für Google und Microsoft an.
-- Grenze je IP-Adresse vor der Anmeldung (seit M5, Vorschlag): Mit `ingress.signInRateLimit.enabled` (Vorgabe: an) legt der Chart eine Middleware von Traefik an und hängt sie an die Ingresse von Keycloak und von `/auth/` der Anwendung (5.7). Sie setzt Traefik voraus; mit einem anderen Ingress-Controller wird sie abgeschaltet und dort eingerichtet. Steht vor Traefik ein Proxy, der die Adresse nur in `X-Forwarded-For` weitergibt, sagt `ipDepth`, wie viele es sind; sonst zählen alle Anfragen für die Adresse des Proxys. Ein Load-Balancer auf Ebene 4 schreibt keinen Header: Durch ihn sieht Traefik die Adresse des Absenders nur mit `externalTrafficPolicy: Local` an seinem Service oder mit dem PROXY-Protokoll, sonst die eines Knotens, und alle teilen sich wenige Grenzen. Nennt `ingress.annotations` schon Middlewares, hängt der Chart die Grenze dahinter an. `api.rateLimitFactor` vervielfacht die Grenzen der häufigen Aktionen, in Produktion bleibt er 1.
+- ClamAV (since M5, proposed): `clamd` with `freshclam` in the same pod as a separate deployment behind the service `nacho-clamd` (port 3310), by default with two replicas, 2 GiB requested and 4 GiB as the limit. Autoscaling by CPU is prepared (`autoscaling.clamd`) and off: every new pod first spends a minute loading signatures. `worker` gets the address as `NACHO_CLAMD_ADDRESS` (5.10).
+- Email: Keycloak and `worker` send through the same SMTP server. It is configured once in the chart (`smtp`), with sender, type of encryption and a secret for authentication.
+- The internal port of `api` (9090) is reachable in the cluster as the second port of the service, so that Keycloak can report ended sessions (5.3). The Ingress forwards only the public port.
+- Hostnames: `app.nacho.example` (application), `auth.nacho.example` (Keycloak), `files.nacho.example` (object storage for uploads and downloads). The real domain is open (10).
+- Keycloak exposes only the application's realm and the files of its pages. The admin console and the other realms, `master` and whatever an admin creates, are forwarded by the Ingress only with `keycloak.exposeAdmin`, which is set locally (proposed, M5). The browser tests create a realm there as a stand-in for Google and Microsoft.
+- Limit per IP address before sign-in (since M5, proposed): with `ingress.signInRateLimit.enabled` (default: on), the chart creates a Traefik middleware and attaches it to the Ingresses of Keycloak and of the application's `/auth/` (5.7). It requires Traefik; with another Ingress controller it is switched off and set up there. If a proxy in front of Traefik passes the address only in `X-Forwarded-For`, `ipDepth` says how many there are; otherwise all requests count for the proxy's address. A layer 4 load balancer writes no header: through it, Traefik sees the sender's address only with `externalTrafficPolicy: Local` on its service or with the PROXY protocol, otherwise that of a node, and everyone shares a few limits. If `ingress.annotations` already names middlewares, the chart appends the limit after them. `api.rateLimitFactor` multiplies the limits of the frequent actions; in production it stays 1.
 
-Vorausgesetzt und nicht Teil des Charts: Ingress-Controller, cert-manager, External Secrets mit OpenBao, ArgoCD, Observability-Stack, die Operatoren für PostgreSQL mit dem Plugin Barman Cloud (seit M5), für die Autoskalierung der metrics-server.
+Required and not part of the chart: Ingress controller, cert-manager, External Secrets with OpenBao, ArgoCD, observability stack, the operators for PostgreSQL with the Barman Cloud plugin (since M5), for autoscaling the metrics-server.
 
-Secrets, die der Chart erwartet und nicht selbst anlegt, außer lokal mit festen Entwicklungswerten: die Zugänge zu PostgreSQL, der Client und der Admin von Keycloak, die Schlüssel für Sessions, der Zugang zum SMTP-Server, der Zugang zum Objektspeicher, seit M1 der Schlüssel des Captchas, seit M4 der Schlüssel für Web Push (wenn eingeschaltet), seit M5 der Zugang zum Speicher der Sicherung und, wenn eingeschaltet, Zugang und Schlüssel für die Kopie außerhalb, und, wenn eingeschaltet, die Client-Secrets von Google und Microsoft. Die Namen stehen unter `secrets` in `.infra/values.yaml`.
+Secrets that the chart expects and does not create itself, except locally with fixed development values: the credentials for PostgreSQL, the Keycloak client and admin, the keys for sessions, the credentials for the SMTP server, the credentials for the object storage, since M1 the captcha key, since M4 the key for Web Push (if switched on), since M5 the credentials for the backup storage and, if switched on, credentials and keys for the copy outside the cluster, and, if switched on, the client secrets of Google and Microsoft. The names are under `secrets` in `.infra/values.yaml`.
 
-Mit `externalSecrets.enabled` legt der Chart sie über External Secrets an (Vorschlag, M5): je Secret ein ExternalSecret, das alle Felder des Eintrags `<prefix>/<Name des Secrets>` aus dem Store `externalSecrets.storeRef` übernimmt, in der Vorgabe `nacho/nacho-app` und so weiter aus dem ClusterSecretStore `openbao`. Angelegt werden nur die Secrets, die die übrigen Schalter brauchen, etwa das für SMTP nur mit `smtp.auth`. Der Store, der OpenBao anspricht, gehört zum Cluster; mit `devSecrets` zusammen verweigert der Chart die Installation. Ein neuer Wert in OpenBao erreicht das Secret nach `refreshInterval` (eine Stunde) und die Pods erst bei ihrem nächsten Start. Welche Einträge mit welchen Feldern, wie sie entstehen und was beim Wechsel eines Schlüssels zu beachten ist, steht in `docs/operations.md`; dort auch ein Beispiel der Values einer Produktionsumgebung (`docs/values.production.yaml`), das `task chart:check` mitprüft.
+With `externalSecrets.enabled`, the chart creates them through External Secrets (proposed, M5): per secret one ExternalSecret that takes over all fields of the entry `<prefix>/<secret name>` from the store `externalSecrets.storeRef`, by default `nacho/nacho-app` and so on from the ClusterSecretStore `openbao`. Only the secrets that the other switches need are created, for example the one for SMTP only with `smtp.auth`. The store that talks to OpenBao belongs to the cluster; together with `devSecrets`, the chart refuses to install. A new value in OpenBao reaches the secret after `refreshInterval` (one hour) and the pods only at their next start. Which entries with which fields, how they are created and what to watch for when rotating a key is in `docs/operations.md`; also there, an example of the values of a production environment (`docs/values.production.yaml`), which `task chart:check` checks as well.
 
-### 7.2 Lokal mit kind
+### 7.2 Locally with kind
 
-Gegen kind spricht nichts. Es startet schnell, läuft in CI genauso wie auf dem Laptop und kann mehrere Knoten simulieren, was für Tests von Rollouts und Pod-Ausfällen nützt. Storelogix läuft lokal mit Docker Compose; für Nacho ist kind die bessere Wahl, weil Verbindungsabbau beim Rollout, Skalierung von `realtime` und NetworkPolicies zum Kern des Produkts gehören und sich nur in einem Cluster prüfen lassen.
+Nothing speaks against kind. It starts quickly, runs in CI just as on the laptop and can simulate several nodes, which is useful for testing rollouts and pod failures. For Nacho, kind is a better choice than Docker Compose, because closing connections during a rollout, scaling `realtime` and NetworkPolicies are core to the product and can be checked only in a cluster.
 
-- Dasselbe Helm-Chart wie in Produktion mit eigener Values-Datei.
-- `task up` legt den Cluster an, installiert die vorausgesetzten Bausteine in schlanker Form und rollt alles aus; `task web` startet den Vite-Server auf dem Host mit Hot Reload gegen den laufenden Cluster, wie `task frontend` in Storelogix.
-- `task deploy` baut die Images, lädt sie in den Cluster und rollt aus. Jedes Image trägt eine Kennung aus dem Inhalt seiner Quellen; was sich nicht geändert hat, wird weder neu gebaut noch neu gestartet. Tilt, das bei jeder Änderung von selbst neu baut, ist noch nicht eingerichtet (9).
-- Alle Datenspeicher laufen im Cluster, wie in Produktion, nur mit je einer Instanz. Sicherung und Wiederherstellung lassen sich deshalb lokal und in CI proben (`task test:restore`). Den Verbund des Objektspeichers prüft `task test:object-store-failover` ohne Cluster, mit vier Containern im Docker (10, Frage 2).
-- E-Mails landen in einem lokalen Postfach (Mailpit).
-- Lokale Hostnamen mit TLS aus einer lokalen Zertifizierungsstelle (mkcert), damit Cookies und OIDC sich wie in Produktion verhalten: `app.nacho.localhost`, `auth.nacho.localhost`, `files.nacho.localhost` und `mail.nacho.localhost`, alle auf Port 8443. Namen unter `localhost` löst jeder Browser ohne Eintrag in `/etc/hosts` auf den eigenen Rechner auf; Port 443 ist auf Entwicklungsrechnern oft belegt.
-- Alle Aufgaben arbeiten mit einem eigenen Kubeconfig unter `dev/.local/` und erreichen keinen anderen Cluster: `kubectl` und `helm` bekommen Datei und Kontext bei jedem Aufruf als Argument, unabhängig davon, worauf die Shell gerade zeigt.
-- Kein Observability-Stack im Standard; er lässt sich bei Bedarf zuschalten. ClamAV läuft seit M5 mit, aber nur mit der Signatur der Testdatei EICAR (5.10): Die echten Signaturen bräuchten mehrere Gigabyte und eine Minute bei jedem Start (Vorschlag).
+- The same Helm chart as in production with its own values file.
+- `task up` creates the cluster, installs the required components in a slim form and rolls everything out; `task web` starts the Vite server on the host with hot reload against the running cluster.
+- `task deploy` builds the images, loads them into the cluster and rolls out. Every image carries a tag derived from the content of its sources; what has not changed is neither rebuilt nor restarted. Tilt, which rebuilds on every change by itself, is not set up yet (9).
+- All data stores run in the cluster, as in production, only with one instance each. Backup and restore can therefore be rehearsed locally and in CI (`task test:restore`). The distributed setup of the object storage is checked by `task test:object-store-failover` without a cluster, with four containers in Docker (10, question 2).
+- Emails land in a local mailbox (Mailpit).
+- Local hostnames with TLS from a local certificate authority (mkcert), so that cookies and OIDC behave as in production: `app.nacho.localhost`, `auth.nacho.localhost`, `files.nacho.localhost` and `mail.nacho.localhost`, all on port 8443. Every browser resolves names under `localhost` to the local machine without an entry in `/etc/hosts`; port 443 is often taken on development machines.
+- All tasks work with a dedicated kubeconfig under `dev/.local/` and reach no other cluster: `kubectl` and `helm` get the file and the context as arguments on every call, regardless of what the shell currently points to.
+- No observability stack by default; it can be switched on when needed. ClamAV has been running along since M5, but only with the signature of the EICAR test file (5.10): the real signatures would need several gigabytes and a minute on every start (proposed).
 
-Bekannter Stolperstein: Keycloak muss für den Browser und für die Pods unter demselben Namen erreichbar sein, sonst stimmt der Aussteller im Token nicht. Das wird über einen DNS-Eintrag im Cluster gelöst und gehört zur Grundeinrichtung: CoreDNS beantwortet `auth.nacho.localhost` mit der Adresse des Ingress-Controllers, der im Cluster auf demselben Port hört wie auf dem Laptop, und die Pods vertrauen der lokalen Zertifizierungsstelle.
+Known pitfall: Keycloak must be reachable under the same name for the browser and for the pods, otherwise the issuer in the token does not match. This is solved with a DNS entry in the cluster and is part of the base setup: CoreDNS answers `auth.nacho.localhost` with the address of the Ingress controller, which listens in the cluster on the same port as on the laptop, and the pods trust the local certificate authority.
 
-### 7.3 Wo lokal und Produktion zwangsläufig abweichen
+### 7.3 Where local and production necessarily differ
 
-| Thema | Lokal (kind) | Produktion |
+| Topic | Local (kind) | Production |
 |---|---|---|
-| Zugang von außen | Port-Weiterleitung auf den Laptop | Load Balancer des Anbieters |
-| Zertifikate | Lokale Zertifizierungsstelle | Let's Encrypt |
-| Speicher | Lokale Volumes, flüchtig | Replizierte Volumes |
-| Replikate | Je eins | Mindestens zwei je Rolle; PostgreSQL mit Replikat |
-| Secrets | Feste Entwicklungswerte | OpenBao über External Secrets |
-| E-Mail | Mailpit | SMTP-Anbieter |
-| Observability | aus | an |
-| Virenscan | nur die Signatur der Testdatei EICAR | Signaturen von ClamAV, alle zwei Stunden aktualisiert |
-| Rate Limits | häufige Aktionen mit zwanzigfachem Spielraum, je IP-Adresse 100 Anfragen je Sekunde mit einem Stoß von 400: Die Browser-Tests kommen alle von einer Adresse | wie in 5.7 |
+| Access from outside | Port forwarding to the laptop | The provider's load balancer |
+| Certificates | Local certificate authority | Let's Encrypt |
+| Storage | Local volumes, ephemeral | Replicated volumes |
+| Replicas | One each | At least two per role; PostgreSQL with a replica |
+| Secrets | Fixed development values | OpenBao through External Secrets |
+| Email | Mailpit | SMTP provider |
+| Observability | off | on |
+| Virus scan | only the signature of the EICAR test file | ClamAV signatures, updated every two hours |
+| Rate limits | frequent actions with twentyfold headroom, per IP address 100 requests per second with a burst of 400: the browser tests all come from one address | as in 5.7 |
 
-### 7.4 Datenhaltung im Cluster, Sicherung und Wiederherstellung
+### 7.4 Data storage in the cluster, backup and restore
 
-**Was wo liegt.**
+**What lives where.**
 
-| Daten | System | Sicherung |
+| Data | System | Backup |
 |---|---|---|
-| Daten der Anwendung; Logins, Passwörter und zweite Faktoren in Keycloak | PostgreSQL mit CloudNativePG: ein Primärknoten, ein Replikat, zwei Datenbanken | Write-Ahead-Log laufend, Vollsicherung täglich, beides in den Backup-Objektspeicher. Wiederherstellung auf jeden Zeitpunkt der letzten 30 Tage |
-| Hochgeladene Dateien | Objektspeicher | Täglicher Abgleich in den Backup-Objektspeicher; gelöschte Objekte bleiben 30 Tage erhalten |
-| Events, Presence | NATS, nur im Arbeitsspeicher | Keine. Ein Neustart leert es folgenlos |
-| Konfiguration und Secrets | Git und OpenBao | Außerhalb dieses Projekts |
+| Application data; logins, passwords and second factors in Keycloak | PostgreSQL with CloudNativePG: one primary, one replica, two databases | Write-ahead log continuously, full backup daily, both to the backup object storage. Restore to any point in time within the last 30 days |
+| Uploaded files | Object storage | Daily sync to the backup object storage; deleted objects are kept for 30 days |
+| Events, presence | NATS, in memory only | None. A restart clears it without consequences |
+| Configuration and secrets | Git and OpenBao | Outside this project |
 
-Storelogix betreibt PostgreSQL als einfaches StatefulSet und sichert per Dump. Das reicht hier nicht: Ein Dump verliert alles seit dem letzten Lauf, das Ziel sind höchstens 5 Minuten. Die laufende Sicherung des Write-Ahead-Logs erreicht das; alle 5 Minuten wird ein Abschnitt spätestens geschlossen und weggeschrieben.
+Running PostgreSQL as a plain StatefulSet with backups by dump is not enough here: a dump loses everything since the last run, and the target is at most 5 minutes. Continuous backup of the write-ahead log achieves that; a segment is closed and written out at least every 5 minutes.
 
-**Der Backup-Objektspeicher ist eine eigene Instanz** mit eigenen Volumes auf anderen Knoten als der Objektspeicher der Dateien und die Datenbank. So übersteht die Sicherung den Verlust der Datenbank-Volumes und den Verlust des Datei-Speichers. Ein Verbund für die Dateien übersteht den Verlust eines Knotens selbst; neben einem seiner Pods darf die Sicherung stehen, sonst bräuchte der Cluster einen fünften Knoten (Vorschlag, M5).
+**The backup object storage is a separate instance** with its own volumes on different nodes than the file object storage and the database. That way the backup survives the loss of the database volumes and the loss of the file storage. A distributed setup for the files survives the loss of a node on its own; the backup may run next to one of its pods, otherwise the cluster would need a fifth node (proposed, M5).
 
-**Die Grenze dieses Aufbaus.** Daten und Sicherung liegen im selben Cluster. Ein Bedienfehler, eine defekte Datenbank oder ein verlorenes Volume sind abgedeckt; der Verlust des Clusters oder seines Speichersystems ist es nicht. Vor dem ersten zahlenden Kunden braucht es deshalb eine Kopie außerhalb. Sie ist derselbe Abgleich mit einem zweiten Ziel: ein beliebiger S3-Endpunkt, eingetragen im Chart. Was den Cluster verlässt, wird vorher verschlüsselt, wie in Storelogix. Der Weg dorthin ist seit M5 im Chart; wohin, ist offen (10).
+**The limit of this setup.** Data and backup are in the same cluster. An operating error, a broken database or a lost volume are covered; the loss of the cluster or its storage system is not. Before the first paying customer, a copy outside the cluster is therefore needed. It is the same sync with a second target: any S3 endpoint, configured in the chart. Whatever leaves the cluster is encrypted beforehand. The path there has been in the chart since M5; where it goes is open (10).
 
-**Datenbank und Dateien passen nach einer Wiederherstellung zusammen.** Ein Objekt wird nie überschrieben und erst 30 Tage nach dem Löschen endgültig entfernt. Eine Datenbank, die auf einen Zeitpunkt der letzten 30 Tage zurückgesetzt wird, findet deshalb jede Datei, auf die sie verweist. Hält die Sicherung länger (`backup.retentionDays` über 30), liegen die Objekte, die der Speicher der Dateien seit dem Zeitpunkt schon entfernt hat, in der Sicherung bei den verschwundenen; die Anleitung holt sie zurück (Vorschlag, M5).
+**Database and files match after a restore.** An object is never overwritten and is permanently removed only 30 days after deletion. A database that is reset to a point in time within the last 30 days therefore finds every file it references. If the backup is kept longer (`backup.retentionDays` above 30), the objects that the file storage has already removed since that point in time are in the backup among the vanished ones; the operations guide brings them back (proposed, M5).
 
-**Die Wiederherstellung wird geprobt.** Ein wöchentlicher Job stellt die jüngste Sicherung in eine Wegwerf-Datenbank wieder her, prüft sie und misst die Dauer gegen das Ziel von einer Stunde. Schlägt er fehl oder bleibt eine Sicherung aus, gibt es einen Alarm (4.4).
+**Restore is rehearsed.** A weekly job restores the latest backup into a throwaway database, checks it and measures the duration against the target of one hour. If it fails or a backup is missing, there is an alert (4.4).
 
-**Im Einzelnen** (Vorschlag, M5; `backup` in `.infra/values.yaml`, `templates/backup.yaml`):
+**In detail** (proposed, M5; `backup` in `.infra/values.yaml`, `templates/backup.yaml`):
 
-- *Speicher.* Der Chart bringt einen eigenen RustFS mit (`nacho-backup-store`), mit eigenem Volume und eigenem Zugang. Er läuft nicht auf dem Knoten der Datenbank oder des Datei-Speichers: In Produktion verlangt der Chart das (`backup.store.separateNodes: required`), lokal mit einem Knoten versucht er es nur. Im Cluster liegt die Sicherung auf Volumes wie die Daten selbst und ist so verschlüsselt wie sie (4.3). Die Buckets `nacho-db` und `nacho-files` legt ein Job nach jeder Installation und jedem Upgrade an: Weder PostgreSQL noch rclone schreiben in einen, der fehlt. Mit `backup.store.enabled=false` geht die Sicherung an einen S3-Dienst außerhalb des Charts; dort legt der Betrieb die Buckets an.
-- *Datenbank.* CloudNativePG sichert über das Plugin Barman Cloud nach `nacho-db`: das WAL laufend, spätestens alle fünf Minuten einen Abschnitt (`archive_timeout`), jede Nacht um 2 Uhr eine Vollsicherung, beides komprimiert. Was keinen Zeitpunkt der letzten 30 Tage mehr herstellen kann, löscht das Plugin. Die erste Vollsicherung entsteht in der ersten Nacht und nicht schon beim Anlegen, weil bei einer frischen Installation der Bucket dann womöglich noch fehlt. Bis dahin ist das WAL allein keine Sicherung.
-- *Dateien.* Jede Nacht um 2:30 Uhr gleicht rclone den Bucket der Dateien nach `nacho-files/current` ab und prüft danach, ob alles angekommen ist. Was im Original nicht mehr liegt, verschiebt der Abgleich nach `deleted/<Tag>`, und dort bleibt es 30 Tage. Weil Objekte nie überschrieben werden (5.10), genügt der Vergleich nach Größe.
-- *Außerhalb.* Mit `backup.offsite.enabled` spiegelt ein Job stündlich beide Buckets an ein S3-Ziel außerhalb, verschlüsselt mit rclone `crypt`: Inhalte und Namen sind dort ohne die beiden Schlüssel aus dem Secret `backupOffsite` nicht lesbar, und die Schlüssel gehören deshalb auch an einen Ort außerhalb des Clusters. Geht der Cluster verloren, fehlt dort höchstens die letzte Stunde. Das Ziel ist ein Spiegel: Was in der Sicherung geht, geht auch dort. Schutz gegen Löschen am Ziel, etwa eine Objektsperre, richtet der Betrieb dort ein. Lokal ist das Ziel ein dritter Bucket im selben Speicher, nur um den Weg zu proben.
-- *Probe.* Sonntags um 4 Uhr setzt ein Job ein Zeichen in die Datenbank, in ein eigenes Schema `nacho_restore_check`, das die Anwendung nicht kennt. Er wartet, bis das WAL mit dem Zeichen archiviert ist, und legt aus der Sicherung eine Kopie mit einer Instanz an (`nacho-restore-copy`). Die Kopie muss das Zeichen tragen, das Schema in derselben Version haben wie das Original und den Realm von Keycloak enthalten, und das alles binnen einer Stunde (`backup.restoreCheck.maxSeconds`). Danach wird die Kopie entfernt, auch wenn etwas scheitert; bleibt sie liegen, scheitert der Job ebenfalls. Am gescheiterten Job hängt der Alarm. In die Datenbanken kommt die Probe über das Netz mit den Logins der Migrationen und von Keycloak. Im Cluster darf sie nur ihre Kopie lesen, ändern und löschen. Anlegen darf sie jeden Cluster des Namespace, denn beim Anlegen prüft RBAC keinen Namen. Die Kopie heißt anders als die Probe: CloudNativePG legt für jeden Cluster ServiceAccount, Role und RoleBinding unter dessen Namen an und überschriebe sonst die der Probe.
-- *Neuaufbau.* Ist die Datenbank verloren oder falsch, entsteht der Cluster `nacho-postgres` mit `postgres.recovery` aus der Sicherung statt leer, auf einen Zeitpunkt (`targetTime`) oder bis zum Ende des WAL. Datenbanken, Rollen und Keycloak kommen mit; die Passwörter setzt CloudNativePG aus den Secrets. Danach schreibt er in einen neuen Ordner des Buckets (`backup.serverName`, etwa `nacho-postgres-2`), denn in einen Ordner schreibt nur ein Cluster; der Chart verweigert denselben Namen. Die Schritte, auch für den Verlust der Dateien oder des ganzen Clusters, stehen in `docs/operations.md`. Geprobt ist der Aufbau einmal lokal als Kopie neben dem laufenden Cluster: Stand bis zum Zeitpunkt und nicht danach, Anmeldung aller drei Logins, WAL und Vollsicherung im neuen Ordner.
-- *Löschungen überdauern den Neuaufbau* (Vorschlag, M5). Auf einen Zeitpunkt gesetzt, hat die Datenbank jede Löschung eines Accounts danach vergessen, und die Person wäre mit allem zurück, auch bei Keycloak. `account_delete` legt deshalb als ersten Schritt eine leere Markierung `deleted-accounts/<Tag des Löschens>/<ID des Accounts>` in den Speicher der Dateien, den der Neuaufbau nicht zurücksetzt. `account_deletions_redo` liest die Markierungen beim Start von `worker` und alle 15 Minuten. Jede Löschung, deren Account wieder da ist, beginnt er neu, ohne Adresse oder letzten Owner noch einmal zu prüfen: Die Person hat sie verlangt. Ist der Account im neu aufgebauten Stand letzter aktiver Owner eines Space, bleibt der Space ohne Owner, und das Log von `worker` nennt ihn. Eine Markierung geht nach 90 Tagen; deshalb lässt der Chart für `backup.retentionDays` höchstens 85 Tage zu. Wird auch der Speicher der Dateien aus der Sicherung zurückgeholt, fehlen die Markierungen seit dem letzten Abgleich.
-- *Proben lokal und in der CI.* `task test:restore` macht eine Vollsicherung und startet je einen Job aus den CronJobs für die Dateien, für die Kopie nach außerhalb und für die Probe. Es scheitert, wenn einer davon scheitert oder die Kopie liegen bleibt. Die meiste Zeit wartet die Probe darauf, dass PostgreSQL den Abschnitt mit dem Zeichen abgibt, bis zu fünf Minuten; die Wiederherstellung selbst dauert lokal etwa eine Minute.
+- *Storage.* The chart brings its own RustFS (`nacho-backup-store`), with its own volume and its own credentials. It does not run on the node of the database or of the file storage: in production the chart requires this (`backup.store.separateNodes: required`), locally with one node it only tries. In the cluster, the backup lives on volumes like the data itself and is encrypted the same way (4.3). The buckets `nacho-db` and `nacho-files` are created by a job after every installation and every upgrade: neither PostgreSQL nor rclone writes into one that is missing. With `backup.store.enabled=false`, the backup goes to an S3 service outside the chart; the operating team creates the buckets there.
+- *Database.* CloudNativePG backs up to `nacho-db` through the Barman Cloud plugin: the WAL continuously, a segment at least every five minutes (`archive_timeout`), a full backup every night at 2 a.m., both compressed. Whatever can no longer restore a point in time within the last 30 days is deleted by the plugin. The first full backup is made in the first night and not already at creation, because on a fresh installation the bucket might not exist yet at that point. Until then, the WAL alone is not a backup.
+- *Files.* Every night at 2:30 a.m., rclone syncs the files bucket to `nacho-files/current` and then checks whether everything has arrived. Whatever is no longer in the original is moved by the sync to `deleted/<day>`, and it stays there for 30 days. Because objects are never overwritten (5.10), comparing by size is enough.
+- *Outside the cluster.* With `backup.offsite.enabled`, a job mirrors both buckets hourly to an S3 target outside the cluster, encrypted with rclone `crypt`: contents and names cannot be read there without the two keys from the secret `backupOffsite`, and the keys therefore also belong in a place outside the cluster. If the cluster is lost, at most the last hour is missing there. The target is a mirror: whatever goes away in the backup also goes away there. Protection against deletion at the target, such as an object lock, is set up there by the operating team. Locally, the target is a third bucket in the same storage, only to rehearse the path.
+- *Rehearsal.* On Sundays at 4 a.m., a job sets a mark in the database, in a dedicated schema `nacho_restore_check` that the application does not know. It waits until the WAL with the mark is archived and creates a copy with one instance from the backup (`nacho-restore-copy`). The copy must carry the mark, have the schema at the same version as the original and contain the Keycloak realm, all within one hour (`backup.restoreCheck.maxSeconds`). Afterwards the copy is removed, even if something fails; if it is left behind, the job fails as well. The alert is attached to the failed job. The rehearsal gets into the databases over the network with the logins of the migrations and of Keycloak. In the cluster, it may only read, change and delete its copy. It may create any cluster in the namespace, because RBAC checks no name on creation. The copy has a different name than the rehearsal: CloudNativePG creates a ServiceAccount, Role and RoleBinding under the name of each cluster and would otherwise overwrite those of the rehearsal.
+- *Rebuild.* If the database is lost or wrong, the cluster `nacho-postgres` is created with `postgres.recovery` from the backup instead of empty, to a point in time (`targetTime`) or up to the end of the WAL. Databases, roles and Keycloak come along; CloudNativePG sets the passwords from the secrets. Afterwards it writes into a new folder of the bucket (`backup.serverName`, for example `nacho-postgres-2`), because only one cluster writes into a folder; the chart refuses the same name. The steps, also for the loss of the files or of the whole cluster, are in `docs/operations.md`. The rebuild has been rehearsed once locally as a copy next to the running cluster: state up to the point in time and not after, sign-in with all three logins, WAL and full backup in the new folder.
+- *Deletions outlast the rebuild* (proposed, M5). Set to a point in time, the database has forgotten every account deletion after it, and the person would be back with everything, including at Keycloak. `account_delete` therefore first places an empty marker `deleted-accounts/<day of deletion>/<account ID>` in the file storage, which the rebuild does not reset. `account_deletions_redo` reads the markers when `worker` starts and every 15 minutes. It restarts every deletion whose account is back, without checking the address or the last owner again: the person asked for it. If, in the rebuilt state, the account is the last active owner of a Space, the Space remains without an owner, and the `worker` log names it. A marker goes after 90 days; that is why the chart allows at most 85 days for `backup.retentionDays`. If the file storage is also brought back from the backup, the markers since the last sync are missing.
+- *Rehearsals locally and in CI.* `task test:restore` makes a full backup and starts one job each from the CronJobs for the files, for the copy outside the cluster and for the rehearsal. It fails if one of them fails or the copy is left behind. Most of the time, the rehearsal waits for PostgreSQL to hand over the segment with the mark, up to five minutes; the restore itself takes about one minute locally.
 
-**Wechsel auf Managed Services bleibt offen.** Die Anwendung kennt nur eine PostgreSQL-Verbindung und einen S3-Endpunkt und nutzt nichts, was ein verwaltetes PostgreSQL oder ein S3-Dienst nicht bietet. Im Chart ist jeder Datenspeicher einzeln abschaltbar und durch eine externe Adresse ersetzbar. Ein Wechsel ist dann ein Datenumzug und eine Änderung der Values, keine Änderung am Code. Fest ist dabei der Name des Logins der Anwendung, `nacho_app`: Die Migrationen vergeben ihre Rechte an ihn, und die Rollen starten mit keinem anderen. Sie starten auch nicht, wenn `nacho_app` Superuser ist, Row-Level Security umgehen darf, Tabellen besitzt oder einer Rolle angehört, für die eines davon gilt, etwa nach `grant nacho_migrate to nacho_app`: Für den Eigentümer einer Tabelle und alle, die ihm angehören, gilt Row-Level Security nicht.
+**Switching to managed services remains possible.** The application knows only one PostgreSQL connection and one S3 endpoint and uses nothing that a managed PostgreSQL or an S3 service does not offer. In the chart, every data store can be disabled individually and replaced by an external address. A switch is then a data migration and a change of values, not a change to the code. What is fixed is the name of the application's login, `nacho_app`: the migrations grant their privileges to it, and the roles start with no other. They also do not start if `nacho_app` is a superuser, may bypass row-level security, owns tables or is a member of a role for which one of these applies, for example after `grant nacho_migrate to nacho_app`: row-level security does not apply to the owner of a table and everyone who is a member of it.
 
 ### 7.5 CI/CD
 
-- Bei jedem Pull Request: `task check` (Formatierung, Linting, Typen, Unit-Tests, Abgleich der generierten API-Typen), Integrationstests gegen echtes PostgreSQL und NATS, Tests der Mandantentrennung.
-- Vor jedem PR läuft der Review-Skill `nacho-review` in drei Durchgängen (Logik, Kontext, Zuschnitt), ausgeführt von einem Subagenten mit frischem Kontext.
-- Die API-Beschreibung wird gegen das letzte Release verglichen; ein Breaking Change braucht einen entsprechend markierten Commit. Wie in Storelogix.
-- End-to-End-Tests im Browser gegen einen kind-Cluster in CI, mit zwei angemeldeten Personen in getrennten Browser-Kontexten: bei jedem Build von `main` und von Hand für einen beliebigen Branch, nicht bei jedem Pull Request. Ein Lauf belegt den eigenen Runner rund eine halbe Stunde.
-- Produktion über ArgoCD: Der gewünschte Zustand steht im Repository.
+- On every pull request: `task check` (formatting, linting, types, unit tests, comparison of the generated API types), integration tests against real PostgreSQL and NATS, tenant isolation tests.
+- Before every PR, the review skill `nacho-review` runs in three passes (logic, context, scope), carried out by a subagent with fresh context.
+- The API description is compared against the last release; a breaking change needs a correspondingly marked commit.
+- End-to-end tests in the browser against a kind cluster in CI, with two signed-in people in separate browser contexts: on every build of `main` and manually for any branch, not on every pull request. One run occupies the self-hosted runner for about half an hour.
+- Production through ArgoCD: the desired state is in the repository.
 
-## 8. Aufbau des Repositorys
+## 8. Repository layout
 
-Wie in Storelogix: Im Root liegen nur diese Ordner und die Dateien, die von dort aus starten.
+The root holds only these folders and the files that are started from there.
 
 ```
-apps/server/     Go: Rollen api, realtime, worker; Migrationen; openapi/openapi.yaml
-apps/web/        React-Client
-apps/keycloak/   Image mit Theme (Login-Seiten, E-Mails) und der Captcha-Erweiterung
-.infra/          Helm-Chart, darin der Realm von Keycloak
-dev/             nur für lokal: kind-Konfiguration, Values und Skripte für den lokalen Cluster
-tests/           Tests gegen den laufenden Stack; Browser-Tests in tests/e2e/
-docs/            Spezifikation, Fachdoku und Betrieb mit einem Beispiel der Values
-.claude/skills/  nacho-review: Prüfung vor jedem PR, mit den bisher bemängelten Mustern
+apps/server/     Go: roles api, realtime, worker; migrations; openapi/openapi.yaml
+apps/web/        React client
+apps/keycloak/   Image with theme (login pages, emails) and the captcha extension
+.infra/          Helm chart, including the Keycloak realm
+dev/             local only: kind configuration, values and scripts for the local cluster
+tests/           Tests against the running stack; browser tests in tests/e2e/
+docs/            Specification, domain documentation and operations guide with an example of the values
+.claude/skills/  nacho-review: check before every PR, with the patterns flagged so far
 .github/         CI
 Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 ```
 
-## 9. Meilensteine
+## 9. Milestones
 
-| # | Inhalt | Ergebnis |
+| # | Content | Result |
 |---|---|---|
-| M0 | Fundament: Repository, kind, Taskfile, Ingress, PostgreSQL mit CloudNativePG, NATS, Objektspeicher, Keycloak mit Realm und Theme, CI | Registrierung und Login funktionieren lokal von Anfang bis Ende |
-| M1 | Accounts, Google und Microsoft, Auswahl und Einbau des Captchas, Spaces, Space-Switcher, Einladungen, Rollen mit mehreren Ownern, Mandantentrennung mit Tests | Zwei Personen in zwei Spaces, sauber getrennt |
-| M2 | Channels mit Standard-Channels, Direktnachrichten, Nachrichten in Echtzeit, Lesestand | Benutzbarer Chat |
-| M3 | Threads, Reactions, Mentions, Slash-Commands, Presence, Tipp-Anzeige | Chat, der Zusammenarbeit im Alltag trägt |
-| M4 | Dateien mit Prüfstatus und Sperre, Suche, Benachrichtigungen | Umfang v1 vollständig |
-| M5 | Härtung: Virenscan mit ClamAV, Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, Rate Limits, Export und Löschung, Alarmregeln und Dashboards, Lasttests, Produktionsumgebung | Bereit für erste Kunden |
+| M0 | Foundation: repository, kind, Taskfile, Ingress, PostgreSQL with CloudNativePG, NATS, object storage, Keycloak with realm and theme, CI | Registration and sign-in work locally end to end |
+| M1 | Accounts, Google and Microsoft, choosing and integrating the captcha, Spaces, Space switcher, invitations, roles with multiple owners, tenant isolation with tests | Two people in two Spaces, cleanly separated |
+| M2 | Channels with default channels, direct messages, messages in real time, read state | Usable chat |
+| M3 | Threads, reactions, mentions, slash commands, presence, typing indicator | Chat that supports everyday collaboration |
+| M4 | Files with scan status and lock, search, notifications | Scope of v1 complete |
+| M5 | Hardening: virus scan with ClamAV, backup with a copy outside the cluster and rehearsed restore, rate limits, export and deletion, alert rules and dashboards, load tests, production environment | Ready for the first customers |
 
-**Stand M5.** Umgesetzt und getestet: der Virenscan mit ClamAV, die Rate Limits je Account, Mitglied, Space und IP-Adresse, NetworkPolicies und Pod Security „restricted“, die Sicherung mit Kopie außerhalb und geprobter Wiederherstellung, das Löschen eines Accounts, E-Mails an die Adresse, die Keycloak gerade hält, Auskunft über den Account und Export eines Space, Alarmregeln, Dashboard und Traces für den Observability-Stack, Secrets über External Secrets, der Neuaufbau der Datenbank aus der Sicherung, eine Anleitung für den Betrieb mit dem Beispiel der Values einer Produktionsumgebung, Lasttests bis 10 000 Verbindungen, die Grenze der Verbindungen je `realtime`-Pod, die Suche auf dem Server in der Auswahl von Mitgliedern und im Filter „Geschrieben von“, Sortierfolgen aus ICU, die Leiste für Benachrichtigungen, der Fokus nach dem Verschwinden seiner Zeile, ein Worker mit Zeitgrenze für lange Texte, der Objektspeicher als Verbund mit Ausfalltest und Löschungen von Accounts, die einen Neuaufbau der Datenbank überdauern.
+**State of M5.** Implemented and tested: the virus scan with ClamAV, the rate limits per account, member, Space and IP address, NetworkPolicies and Pod Security "restricted", the backup with a copy outside the cluster and rehearsed restore, deleting an account, emails to the address that Keycloak currently holds, access requests for the account and export of a Space, alert rules, dashboard and traces for the observability stack, secrets through External Secrets, rebuilding the database from the backup, an operations guide with the example of the values of a production environment, load tests up to 10,000 connections, the connection limit per `realtime` pod, server-side search in the member selection and in the "Written by" filter, collations from ICU, the bar for notifications, focus after its row disappears, a worker with a time limit for long texts, the object storage as a distributed setup with a failure test and account deletions that outlast a rebuild of the database.
 
-Offen oder bewusst nicht in M5:
+Open or deliberately not in M5:
 
-| Thema | Kommt mit |
+| Topic | Comes with |
 |---|---|
-| `clamd` mit den Signaturen von ClamAV (`clamav.signatures=official`) ist in keinem Cluster gelaufen: Lokal, in der CI und in den Integrationstests kennt es nur die Testdatei EICAR. Geprüft ist das Image in einem Container wie im Pod, unter uid 1000 und mit schreibgeschütztem Dateisystem: Der Init-Container legt die Signaturen ab, `freshclam` holt neuere, und die Prüfung auf Bereitschaft besteht. Gestartet ist `clamd` mit allen Signaturen nur außerhalb des Charts | Erste Umgebung |
-| Ein Export, der die Dateien selbst enthält, und einer als Job, der eine Datei im Objektspeicher ablegt und per E-Mail Bescheid gibt: Der Web-Client hält den Export bis zum Speichern im Speicher, was bei sehr großen Spaces an Grenzen stößt (3.15, 5.7) | Wenn ein Kunde es braucht |
-| Alarmregeln und Dashboard sind in keinem Prometheus und keinem Grafana gelaufen, denn lokal gibt es keinen Observability-Stack. Geprüft sind die Regeln mit `promtool` samt Fällen, die Ausdrücke des Dashboards auf ihre Form, die Namen und Labels der Metriken im lokalen Cluster und die Vorlagen mit `helm lint`. Ob die Schwellen passen, zeigt erst der Betrieb (4.4) | Erste Umgebung mit Observability-Stack; die Schwellen im Betrieb, denn die Lasttests liefen ohne Prometheus (4.1) |
-| Traces sind an keinen Tempo gegangen: Geprüft ist, dass die Spans bei einem Empfänger im Test unter `/v1/traces` ankommen und was sie tragen. Events über NATS, WebSocket-Nachrichten und Aufrufe nach außen haben keine Spans (4.4) | Erste Umgebung mit Observability-Stack; weitere Spans bei Bedarf |
-| Eine Produktionsumgebung gibt es nicht: Domain, Cluster, OpenBao und das Ziel der Kopie außerhalb sind offen (10). Die ExternalSecrets sind nur gegen das Schema von External Secrets geprüft, nicht gegen OpenBao; die Regeln für prometheus-adapter in `docs/operations.md` sind ungeprüft | Erste Umgebung |
-| Nach einem Neuaufbau der Datenbank auf einen Zeitpunkt sind auch die Löschungen danach rückgängig, und nichts außerhalb der Datenbank hält fest, welche Accounts das waren (7.4) | Vor dem ersten Kunden, also M5; erledigt: Eine Markierung im Objektspeicher hält jede Löschung fest, und `account_deletions_redo` beginnt sie nach einem Neuaufbau neu (7.4) |
+| `clamd` with the ClamAV signatures (`clamav.signatures=official`) has not run in any cluster: locally, in CI and in the integration tests it knows only the EICAR test file. The image has been checked in a container as in the pod, under uid 1000 and with a read-only file system: the init container places the signatures, `freshclam` fetches newer ones, and the readiness check passes. `clamd` with all signatures has been started only outside the chart | First environment |
+| An export that contains the files themselves, and one as a job that places a file in object storage and notifies by email: the web client holds the export in memory until it is saved, which reaches its limits for very large Spaces (3.15, 5.7) | When a customer needs it |
+| Alert rules and dashboard have not run in any Prometheus or any Grafana, because there is no observability stack locally. Checked are the rules with `promtool` including cases, the dashboard's expressions for their form, the names and labels of the metrics in the local cluster and the templates with `helm lint`. Only operation will show whether the thresholds fit (4.4) | First environment with an observability stack; the thresholds in operation, because the load tests ran without Prometheus (4.1) |
+| Traces have not gone to any Tempo: checked is that the spans arrive at a receiver in the test under `/v1/traces` and what they carry. Events through NATS, WebSocket messages and outgoing calls have no spans (4.4) | First environment with an observability stack; more spans when needed |
+| There is no production environment: domain, cluster, OpenBao and the target of the copy outside the cluster are open (10). The ExternalSecrets are checked only against the External Secrets schema, not against OpenBao; the rules for prometheus-adapter in `docs/operations.md` are unchecked | First environment |
+| After a rebuild of the database to a point in time, the deletions after it are undone as well, and nothing outside the database records which accounts they were (7.4) | Before the first customer, that is M5; done: a marker in object storage records every deletion, and `account_deletions_redo` restarts it after a rebuild (7.4) |
 
-**Stand M4.** Umgesetzt und getestet: Dateien an Nachrichten mit Upload direkt in den Objektspeicher, Prüfstatus und Sperre, Vorschaubildern, Kontingent und Aufräumen; die Suche über Nachrichten und Dateinamen eines Space mit Filtern, Hervorhebung, Suchsprache je Space und eigener Ansicht; Benachrichtigungen mit der Stufe je Konversation, `/mute` und `/unmute`, im Browser, über Web Push und per E-Mail, mit den Schaltern im Profil; E-Mails der Anwendung in Text und HTML; die Autoskalierung von `worker` im Chart mit der Metrik für den Rückstand der Jobs; Avatar des Accounts und Icon eines Space als Bild.
+**State of M4.** Implemented and tested: files on messages with upload directly to object storage, scan status and lock, thumbnails, quota and cleanup; search across messages and file names of a Space with filters, highlighting, search language per Space and its own view; notifications with the level per conversation, `/mute` and `/unmute`, in the browser, through Web Push and by email, with the switches in the profile; the application's emails in text and HTML; autoscaling of `worker` in the chart with the metric for the job backlog; account avatar and Space icon as images.
 
-Bewusst nicht in M4, obwohl an anderer Stelle beschrieben:
+Deliberately not in M4, although described elsewhere:
 
-| Thema | Kommt mit |
+| Topic | Comes with |
 |---|---|
-| Der Virenscan: Der Prüf-Job gibt jede Datei frei, und bei einem Fund erfährt die hochladende Person nichts (5.10) | M5, mit ClamAV; erledigt |
-| Uploads, Suche, Avatar und Icon als Bild und die Routen für Stufe, Push-Anmeldung und Benachrichtigungen haben noch keine Bremse (3.12, 5.7, 5.10) | M5, mit den Rate Limits; erledigt |
-| Anzeigename und Avatar je Space zu überschreiben (3.1): Bisher gelten Name und Bild des Profils in allen Spaces | Bei Bedarf |
-| Der Filter „Verfasser“ der Suche lädt die ganze Mitgliederliste des Space, wie die Auswahl von Mitgliedern für Channels und Direktnachrichten (3.12) | M5, mit den Lasttests; erledigt: Beide suchen auf dem Server |
-| Die Vorschau einer Einladung zeigt das Icon eines Space nur als Emoji, nicht als Bild: Wer noch nicht Mitglied ist, bekommt das Bild nicht (3.4) | Bei Bedarf |
-| Ein neuer Avatar erreicht andere erst, wenn sie das nächste Mal laden; Nachrichten, die schon im Browser stehen, zeigen bis dahin das alte Bild (3.1) | Bei Bedarf |
-| Ein Vorschaubild für WebP, das verlustfrei oder mit komprimiertem Alphakanal gespeichert ist: Was sein Decoder braucht, lässt sich vorher nicht begrenzen (3.11). Dafür müsste ein eigener Prozess mit fester Grenze für den Arbeitsspeicher entpacken. Für ein animiertes WebP hilft das nicht: Es braucht einen anderen Decoder, denn der jetzige liest keine Animation | Bei Bedarf (Vorschlag, M5): Sicher ist es schon, denn der Server entpackt solche Bilder nicht; sie stehen als Datei ohne Vorschaubild da. Ein eigener Prozess lohnt erst, wenn viele solche Bilder geteilt werden |
-| Nach dem bestätigten Widerrufen einer Einladung oder Entfernen eines Mitglieds steht der Fokus am Anfang des Dokuments: Die Zeile, von der die Rückfrage ausging, ist weg. Ebenso nach „Erneut versuchen“ in einer Fehleransicht, die während des neuen Versuchs der Ladeanzeige weicht (Trefferliste der Suche, Mitglieder, Threads, Einladungen). Das besteht seit M1; Bildfeld, Filter der Suche und Channel-Mitglieder führen ihn in M4 an ein Element, das bleibt | M5, mit der Härtung; erledigt (5.12) |
-| Ein Hinweis in der Anwendung, der zum Einschalten der Benachrichtigungen auffordert: Wer sie will, erlaubt sie im Profil (3.14) | M5, mit der Härtung; erledigt: eine Leiste über dem Inhalt |
-| Der Abgleich der E-Mail-Adresse ohne Zutun der Person: Die E-Mail über Ungelesenes geht an die Adresse, die die Anwendung zuletzt gesehen hat (5.3) | M5, mit Export und Löschung; erledigt |
-| Web Push ist gegen keinen echten Push-Dienst geprüft. Die Tests des Servers rufen einen Stellvertreter; der Browser der Tests zeigt keine Benachrichtigungen und kennt keinen Push-Dienst, sodass sie Erlaubnis, Fokus und Anmeldung nachstellen und den Service Worker von Hand wecken (3.14, 5.9) | Erste Umgebung mit öffentlicher Adresse; M5 hat keine (Stand M5) |
-| Ein Push, der nichts Neues findet, weil inzwischen alles gelesen ist, zeigt nichts. Browser dulden das nur begrenzt: Chrome zeigt dann selbst einen Hinweis, Safari kann die Anmeldung zurückziehen; der Browser meldet sich beim nächsten Öffnen der Anwendung neu an (3.14) | Mit der ersten Umgebung beobachten |
-| Eine Nachricht benachrichtigt neben denen, die sie nennt, höchstens 10 000 Mitglieder. `message_notify` läuft in der allgemeinen Warteschlange, ein Job je Nachricht. Lokal gemessen: `@channel` an 10 000 Mitglieder braucht gut 2 s, eine gewöhnliche Nachricht etwa 30 ms (3.14, 4.1, 5.9) | M5, mit den Lasttests; gemessen. Mit der ersten Umgebung beobachten |
-| Für einen anderen Space als den gezeigten kennt der Client nur die Zahl der stummen Konversationen, nicht welche. Trifft dort eine Nachricht ein, fragt er die Zähler deshalb neu, statt sie fortzuschreiben, höchstens einmal je Sekunde (5.7, 5.12). Die Lasttests (4.1) kennen nur einen Space und messen das nicht | Mit der ersten Umgebung beobachten: Kennungen statt der Zahl, wenn es sich als zu viel erweist |
-| Hinter einem `push_wake`, der noch läuft, folgt ein zweiter Push, der meist nichts Neues findet; der Service Worker stellt dann die neueste Benachrichtigung noch einmal hin. Ob jeder Browser das still tut (gleiches `tag`, kein neues Signal), ist an keinem echten Gerät geprüft (3.14, 5.9) | Mit der ersten Umgebung beobachten |
-| Die Liste der Push-Dienste nennt die Namen, unter denen die Browser heute Adressen vergeben. Vergibt einer Adressen unter einem weiteren Namen, scheitert die Anmeldung dieses Browsers sichtbar im Profil, bis der Betrieb den Namen zulässt (5.9, 7.1) | Mit der ersten Umgebung beobachten |
-| `worker` erreicht die Push-Dienste nur, wenn der Cluster Verbindungen nach außen zulässt; die NetworkPolicies dazu fehlen wie alle anderen (7.1) | M5; erledigt: Ausgehend beschränken die NetworkPolicies nur `clamd` |
-| Die Autoskalierung ist in keinem Cluster gelaufen: Lokal gibt es weder metrics-server noch einen Adapter für eigene Metriken. Geprüft ist, dass der Chart die Autoscaler rendert und ein Cluster sie annimmt, und für `worker` die Metrik selbst. Für `realtime` folgt das Ziel aus dem gemessenen Speicher je Verbindung (4.1, 5.8); welcher Rückstand je Pod für `worker` der richtige ist, ist nicht gemessen (7.1) | Erste Umgebung mit Observability-Stack |
-| Ein Alarm, wenn der Rückstand der Jobs nicht abnimmt oder `nacho_jobs_waiting` fehlt (5.9) | M5, mit den Alarmregeln; erledigt (4.4) |
-| „Kein Client aktiv“ ist für die E-Mail eine Näherung aus zwei Augenblicken; eine bearbeitete Nachricht benachrichtigt niemanden neu, auch wenn sie jetzt jemanden nennt (3.14) | Bei Bedarf |
-| Mehrere Tabs stimmen sich nicht ab: Jeder ohne Fokus holt den Text und zeigt die Benachrichtigung, und der Browser lässt eine stehen (3.14) | Bei Bedarf |
-| Benachrichtigungen ohne eigenes Bild und ohne Aktionen (antworten, als gelesen markieren); ein Ton | Nach v1 |
-| Der Web-Client ruft die Routen von M4 im selben Release auf, in dem der Server sie bekommt, und die Migrationen ändern die Sicht auf die eigenen Konversationen in einem Schritt (5.1). Solange es kein Release gibt, läuft nie ein alter Stand neben dem neuen | Vor dem ersten Release; ab dann gilt die Regel für jede Änderung |
+| The virus scan: the scan job clears every file, and on a finding the uploading person learns nothing (5.10) | M5, with ClamAV; done |
+| Uploads, search, avatar and icon as images and the routes for level, push subscription and notifications have no brake yet (3.12, 5.7, 5.10) | M5, with the rate limits; done |
+| Overriding display name and avatar per Space (3.1): so far the profile's name and picture apply in all Spaces | When needed |
+| The search's "Author" filter loads the Space's whole member list, like the member selection for channels and direct messages (3.12) | M5, with the load tests; done: both search on the server |
+| The preview of an invitation shows a Space's icon only as an emoji, not as an image: whoever is not yet a member does not get the image (3.4) | When needed |
+| A new avatar reaches others only the next time they load; messages already shown in the browser show the old picture until then (3.1) | When needed |
+| A thumbnail for WebP stored losslessly or with a compressed alpha channel: what its decoder needs cannot be limited in advance (3.11). For that, a separate process with a fixed memory limit would have to decode. That does not help for an animated WebP: it needs a different decoder, because the current one does not read animation | When needed (proposed, M5): it is already safe, because the server does not decode such images; they appear as a file without a thumbnail. A separate process pays off only when many such images are shared |
+| After a confirmed revocation of an invitation or removal of a member, focus is at the start of the document: the row from which the confirmation prompt started is gone. Likewise after "Try again" in an error view that gives way to the loading indicator during the new attempt (search results, members, threads, invitations). This has existed since M1; in M4, the image field, the search filters and the channel members move it to an element that stays | M5, with the hardening; done (5.12) |
+| A notice in the application asking to switch on notifications: whoever wants them allows them in the profile (3.14) | M5, with the hardening; done: a bar above the content |
+| Syncing the email address without any action by the person: the email about unread items goes to the address the application last saw (5.3) | M5, with export and deletion; done |
+| Web Push has not been checked against any real push service. The server tests call a stand-in; the browser of the tests shows no notifications and knows no push service, so the tests simulate permission, focus and subscription and wake the service worker by hand (3.14, 5.9) | First environment with a public address; M5 has none (state of M5) |
+| A push that finds nothing new, because everything has been read in the meantime, shows nothing. Browsers tolerate this only to a limited extent: Chrome then shows a notice itself, Safari may revoke the subscription; the browser subscribes again the next time the application is opened (3.14) | Observe with the first environment |
+| A message notifies at most 10,000 members besides those it names. `message_notify` runs in the general queue, one job per message. Measured locally: `@channel` to 10,000 members takes a little over 2 s, an ordinary message about 30 ms (3.14, 4.1, 5.9) | M5, with the load tests; measured. Observe with the first environment |
+| For a Space other than the one shown, the client knows only the number of muted conversations, not which ones. When a message arrives there, it therefore fetches the counters again instead of updating them, at most once per second (5.7, 5.12). The load tests (4.1) know only one Space and do not measure this | Observe with the first environment: IDs instead of the number if it proves to be too much |
+| A `push_wake` that is still running is followed by a second push that usually finds nothing new; the service worker then puts up the newest notification again. Whether every browser does this silently (same `tag`, no new signal) has not been checked on any real device (3.14, 5.9) | Observe with the first environment |
+| The list of push services names the hosts under which browsers assign addresses today. If one assigns addresses under a further name, that browser's subscription fails visibly in the profile until the operating team allows the name (5.9, 7.1) | Observe with the first environment |
+| `worker` reaches the push services only if the cluster allows outgoing connections; the NetworkPolicies for this are missing like all the others (7.1) | M5; done: for outgoing traffic, the NetworkPolicies restrict only `clamd` |
+| Autoscaling has not run in any cluster: locally there is neither metrics-server nor an adapter for custom metrics. Checked is that the chart renders the autoscalers and a cluster accepts them, and for `worker` the metric itself. For `realtime`, the target follows from the measured memory per connection (4.1, 5.8); which backlog per pod is right for `worker` has not been measured (7.1) | First environment with an observability stack |
+| An alert when the job backlog does not decrease or `nacho_jobs_waiting` is missing (5.9) | M5, with the alert rules; done (4.4) |
+| "No client active" is an approximation from two moments for the email; an edited message notifies nobody again, even if it now mentions someone (3.14) | When needed |
+| Several tabs do not coordinate: each one without focus fetches the text and shows the notification, and the browser keeps one (3.14) | When needed |
+| Notifications without their own image and without actions (reply, mark as read); a sound | After v1 |
+| The web client calls the M4 routes in the same release in which the server gets them, and the migrations change the view of one's own conversations in one step (5.1). As long as there is no release, an old version never runs next to the new one | Before the first release; from then on the rule applies to every change |
 
-**Stand M3.** Umgesetzt und getestet: Threads mit eigener Spalte, Zusammenfassung an der Ausgangsnachricht, Folgen, Lesestand und der Ansicht „Threads“; Reactions mit Emoji-Auswahl und der Liste, wer reagiert hat; Mentions und Verweise auf Channels mit Auswahllisten, Hervorhebung und eigenem Zähler an Channel und Space; `@channel` und `@here` mit dem Schalter in den Einstellungen; Slash-Commands (`/me`, `/shrug`, `/dm`, `/join`, `/leave`, `/invite`, `/remove`, `/topic`, `/rename`, `/archive`, `/who`, `/away`, `/active`, `/help`); Tipp-Anzeige; Presence mit „abwesend“ von Hand; Suche nach Mitgliedern auf dem Server; Tastenkürzel mit eigener Belegung, Kürzel-Dialog und Schnellwechsler; verstellbare Spalten; Syntaxhervorhebung in Codeblöcken.
+**State of M3.** Implemented and tested: threads with their own column, a summary on the parent message, following, read state and the "Threads" view; reactions with an emoji picker and the list of who reacted; mentions and references to channels with selection lists, highlighting and a separate counter on channel and Space; `@channel` and `@here` with the switch in the settings; slash commands (`/me`, `/shrug`, `/dm`, `/join`, `/leave`, `/invite`, `/remove`, `/topic`, `/rename`, `/archive`, `/who`, `/away`, `/active`, `/help`); typing indicator; presence with manual "away"; server-side member search; keyboard shortcuts with custom bindings, shortcuts dialog and quick switcher; adjustable columns; syntax highlighting in code blocks.
 
-Bewusst nicht in M3, obwohl an anderer Stelle beschrieben:
+Deliberately not in M3, although described elsewhere:
 
-| Thema | Kommt mit |
+| Topic | Comes with |
 |---|---|
-| `/mute`, `/unmute` und `/search` (3.10) | M4, mit Benachrichtigungen und Suche; erledigt |
-| Benachrichtigungen über Mentions und neue Antworten in gefolgten Threads; bis dahin unterscheidet sich `@here` von `@channel` nicht (3.9, 3.14) | M4; erledigt |
-| Der Zähler für Mentions folgt einer nachträglich bearbeiteten Nachricht erst beim nächsten Laden; eine Kennung, die jemand von Hand in einen Codeblock schreibt, zählt als Mention, weil der Server Markdown nicht deutet. Der Client setzt in Code keine ein; was Code ist, liest er mit dem Parser der Darstellung (5.12). Gelesen wird dabei der Text des Eingabefelds, mit Namen statt Kennungen: Trägt ein Name selbst einen Backtick, kann der gespeicherte Text anders zerfallen (3.9) | Bei Bedarf |
-| Nennt eine Nachricht zwei Personen gleichen Namens, stehen beim Bearbeiten beide unter demselben Namen im Feld, und gespeichert wird für beide Stellen die erste (5.12) | Bei Bedarf |
-| Ungelesene Antworten sind am Channel nicht markiert: Wer einem Thread nicht folgt, sieht sie nur an der Zahl unter der Ausgangsnachricht (3.8) | Bei Bedarf |
-| Der Permalink einer Antwort hebt sie nur hervor, wenn sie unter den zuletzt geladenen des Threads steht; in sehr langen Threads öffnet er den Thread an seinem Ende | Bei Bedarf |
-| Im Feld zum Bearbeiten einer Nachricht gibt es keine Auswahllisten: Neue Erwähnungen entstehen nur im Eingabefeld (5.12) | Bei Bedarf |
-| Wer Mitglieder für einen Channel oder eine Direktnachricht auswählt, lädt weiter die Liste des Space; die Suche auf dem Server nutzen Eingabefeld und Schnellwechsler, und sie fragen je Tastendruck | M5, mit den Lasttests; erledigt: Auch die Auswahl sucht auf dem Server. Alle Suchen fragen weiter je Tastendruck, im Eimer `members` (5.7) |
-| Eigene Tastenkürzel als Folge mehrerer Tasten; eigene Kürzel über Geräte hinweg (3.16) | Bei Bedarf |
-| Unter 768 px ersetzt der Thread die Konversation: Wer ihn öffnet, verliert dort die Leseposition und eine angefangene Bearbeitung, und der Wechsel über 768 px baut die Ansicht neu auf. Die Konversation nur zu verstecken, meldete Ungesehenes als gelesen (3.16) | Bei Bedarf; für Smartphones ist v1 nicht optimiert |
-| Gemerkte Spaltenbreiten gelten als Anteil der Fläche, nicht in Pixeln: In einem deutlich breiteren Fenster ist die Seitenleiste breiter als eingestellt (3.16) | Bei Bedarf |
-| Scheitert der Abruf der Liste der Commands, trägt ein Command Kennungen statt Namen, auch wenn er keine kennt (`/topic`, 3.10); solange die Liste lädt, wartet er auf sie | Bei Bedarf |
-| Der Parser der Darstellung hat keine Zeitgrenze: Für einzelne, mit Absicht gebaute Texte (Tausende Listenzeichen, Sterne oder Klammern in einer Zeile) braucht er bei 10 000 Zeichen 0,3 bis 1 Sekunde je Gerät, bevor die Nachricht dasteht, dargestellt oder als Text (3.7). Gemerkt wird nur, ob sie sich darstellen lässt. Eine Zeitgrenze braucht den Parser in einem Worker | M5, mit der Härtung; erledigt: ein Worker mit Zeitgrenze (3.7, 5.12) |
-| Die Datenbank des Charts läuft mit der Sortierfolge C (die Vorgabe von CloudNativePG; der Chart setzt keine andere). Listen nach Namen (Mitglieder, Spaces, Channels) ordnet der Server deshalb nach Codepunkten: Namen, die mit einem Umlaut beginnen, stehen hinter z. `lower()` faltet dort nur ASCII: Die Mitgliedersuche gibt die Sortierfolge deshalb eigens an (`pg_c_utf8`), der Vergleich von E-Mail-Adressen nicht, sodass sich zwei Adressen nur in einem Großbuchstaben außerhalb von ASCII unterscheiden können. Die Integrationstests laufen seit M3 mit derselben Sortierfolge wie der Chart | M5, mit einer ICU-Sortierfolge für Namen; erledigt (5.6) |
-| Sich von Hand abwesend zu melden nimmt die Sperre des Space und lässt alle Tabs des Accounts Spaces und Zähler neu laden, wie eine Änderung der Mitgliedschaft (3.13). Die Lasttests (4.1) messen das nicht | Bei Bedarf |
-| Emoji in Hauttönen; eigene Emoji eines Space (1.2) | Nach v1 |
-| Ein Verweis auf einen privaten Channel, dem man nicht angehört, steht als „unbekannter Channel“ da; der Client fragt dafür einmal vergeblich den Server | Bei Bedarf |
-| Der Name im Tipp-Signal kann bis zu fünf Minuten alt sein; `threads.changed` geht an jedes Mitglied, das dem Thread folgt, einzeln (5.8). Die Lasttests (4.1) messen beides nicht | Bei Bedarf |
-| NATS begrenzt den Speicher der Presence auf 256 MiB je Knoten, seine Container haben im Chart aber weder Anforderung noch Grenze für Arbeitsspeicher und CPU (7.1) | M5, mit der Härtung; erledigt |
-| Reactions, Slash-Commands und die Mitgliedersuche haben wie das Senden noch keine Bremse (5.7) | M5, mit den Rate Limits; erledigt |
-| Wer eine Konversation verlässt, behält seine Zeilen in `thread_subscriptions`: Sie zählen und benachrichtigen nicht, werden aber erst mit der Konversation gelöscht (3.8) | M5, mit Export und Löschung; erledigt für den, der den Space verlässt. Wer nur einen Channel verlässt, behält sie |
-| JetStream mit drei Knoten ist nur in Containern geprüft, nirgends ausgerollt; bei 10 000 Verbindungen scheiterte lokal mit einem Knoten kein Schreib- und kein Lesevorgang der Presence (4.1, 5.8) | Erste Umgebung |
-| Dieselbe Reaction mit und ohne Variantenselektor (❤ und ❤️) zählt als zwei: Der Server vergleicht die Zeichenfolge, wie sie ankommt (3.9) | Bei Bedarf |
-| Die Migration für M3 ändert `messages` in einem Schritt statt nach Expand/Contract (5.1): Ein Pod mit dem Stand von M2 zeigte daneben Antworten im Verlauf der Konversation. Solange es kein Release gibt, läuft nie ein alter Stand neben dem neuen | Vor dem ersten Release; ab dann gilt die Regel für jede Migration |
+| `/mute`, `/unmute` and `/search` (3.10) | M4, with notifications and search; done |
+| Notifications about mentions and new replies in followed threads; until then `@here` does not differ from `@channel` (3.9, 3.14) | M4; done |
+| The mention counter follows a message edited afterwards only at the next load; an ID that someone writes into a code block by hand counts as a mention, because the server does not interpret Markdown. The client inserts none in code; it reads what is code with the rendering parser (5.12). What it reads is the text of the composer, with names instead of IDs: if a name itself contains a backtick, the stored text can split up differently (3.9) | When needed |
+| If a message names two people with the same name, both appear under the same name in the field when editing, and the first one is stored for both places (5.12) | When needed |
+| Unread replies are not marked on the channel: whoever does not follow a thread sees them only from the number under the parent message (3.8) | When needed |
+| The permalink of a reply highlights it only if it is among the most recently loaded replies of the thread; in very long threads, it opens the thread at its end | When needed |
+| The field for editing a message has no selection lists: new mentions are created only in the composer (5.12) | When needed |
+| Whoever selects members for a channel or a direct message still loads the Space's list; the composer and the quick switcher use the server-side search, and they query on every keystroke | M5, with the load tests; done: the selection also searches on the server. All searches still query on every keystroke, in the `members` bucket (5.7) |
+| Custom keyboard shortcuts as a sequence of several keys; custom shortcuts across devices (3.16) | When needed |
+| Below 768 px, the thread replaces the conversation: whoever opens it loses the reading position there and an edit in progress, and crossing 768 px rebuilds the view. Merely hiding the conversation would report unseen content as read (3.16) | When needed; v1 is not optimized for smartphones |
+| Remembered column widths apply as a share of the area, not in pixels: in a much wider window, the sidebar is wider than set (3.16) | When needed |
+| If fetching the list of commands fails, a command carries IDs instead of names, even if it knows none (`/topic`, 3.10); while the list is loading, it waits for it | When needed |
+| The rendering parser has no time limit: for individual, deliberately crafted texts (thousands of list markers, asterisks or brackets in one line), it needs 0.3 to 1 second per device at 10,000 characters before the message appears, rendered or as text (3.7). Only whether it can be rendered is remembered. A time limit needs the parser in a worker | M5, with the hardening; done: a worker with a time limit (3.7, 5.12) |
+| The chart's database runs with the C collation (the CloudNativePG default; the chart sets no other). The server therefore orders lists by name (members, Spaces, channels) by code point: names that start with an umlaut come after z. `lower()` folds only ASCII there: the member search therefore specifies the collation explicitly (`pg_c_utf8`), the comparison of email addresses does not, so two addresses can differ only in an uppercase letter outside ASCII. Since M3, the integration tests run with the same collation as the chart | M5, with an ICU collation for names; done (5.6) |
+| Setting oneself away manually takes the Space's lock and makes all tabs of the account reload Spaces and counters, like a change of membership (3.13). The load tests (4.1) do not measure this | When needed |
+| Emoji in skin tones; custom emoji of a Space (1.2) | After v1 |
+| A reference to a private channel that one does not belong to appears as "unknown channel"; for it, the client asks the server once in vain | When needed |
+| The name in the typing signal can be up to five minutes old; `threads.changed` goes to every member who follows the thread, individually (5.8). The load tests (4.1) measure neither | When needed |
+| NATS limits the presence storage to 256 MiB per node, but its containers in the chart have neither a request nor a limit for memory and CPU (7.1) | M5, with the hardening; done |
+| Reactions, slash commands and the member search, like sending, have no brake yet (5.7) | M5, with the rate limits; done |
+| Whoever leaves a conversation keeps their rows in `thread_subscriptions`: they do not count or notify, but are deleted only with the conversation (3.8) | M5, with export and deletion; done for whoever leaves the Space. Whoever leaves only a channel keeps them |
+| JetStream with three nodes has been checked only in containers, not rolled out anywhere; at 10,000 connections, locally with one node, no write and no read of presence failed (4.1, 5.8) | First environment |
+| The same reaction with and without a variation selector (❤ and ❤️) counts as two: the server compares the character sequence as it arrives (3.9) | When needed |
+| The migration for M3 changes `messages` in one step instead of by expand/contract (5.1): a pod with the M2 version would show replies in the conversation's history next to it. As long as there is no release, an old version never runs next to the new one | Before the first release; from then on the rule applies to every migration |
 
-**Stand M2.** Umgesetzt und getestet: Channels (öffentlich, privat, Standard- und Haupt-Channel; anlegen, stöbern, beitreten, umbenennen, Thema und Beschreibung, archivieren, löschen, Mitglieder hinzufügen und entfernen, verlassen); Direktnachrichten mit bis zu acht Personen; Nachrichten mit Markdown, Bearbeiten, Löschen, Permalink, Entwurf und Senden ohne Doppel; Verlauf mit Nachladen in beide Richtungen; Lesestand über Geräte, Trennlinie „Neu“, als ungelesen markieren, Zähler in Seitenleiste und Space-Switcher; Events für Nachrichten, Konversationen, Lesestand, Mitglieder, Einstellungen und Mitgliedschaften; der Aufruf zum Start; die zuletzt geöffnete Konversation je Space; Autoskalierung für `api` und `realtime` im Chart; gestaffeltes Trennen, wenn ein `realtime`-Pod endet.
+**State of M2.** Implemented and tested: channels (public, private, default and main channel; create, browse, join, rename, topic and description, archive, delete, add and remove members, leave); direct messages with up to eight people; messages with Markdown, editing, deleting, permalink, draft and sending without duplicates; history with loading more in both directions; read state across devices, "New" divider, mark as unread, counters in the sidebar and Space switcher; events for messages, conversations, read state, members, settings and memberships; the startup call; the last opened conversation per Space; autoscaling for `api` and `realtime` in the chart; staggered disconnecting when a `realtime` pod ends.
 
-Bewusst nicht in M2, obwohl an anderer Stelle beschrieben:
+Deliberately not in M2, although described elsewhere:
 
-| Thema | Kommt mit |
+| Topic | Comes with |
 |---|---|
-| Emoji-Auswahl und Syntaxhervorhebung in Codeblöcken (3.7) | M3; erledigt |
-| Tastenkürzel, Kürzel-Dialog und Schnellwechsler; verstellbare Spaltenbreiten (3.16) | M3; erledigt |
-| Zähler für Mentions im Space-Switcher; der Schalter „wer `@channel` verwenden darf“ (3.2, 3.15) | M3; erledigt |
-| Suche nach Mitgliedern auf dem Server: Wer Mitglieder auswählt (Channel, Direktnachricht), lädt bisher die ganze Liste des Space | M3 für Eingabefeld und Schnellwechsler, M5 für die Auswahl von Mitgliedern; erledigt |
-| Der Name eines Mitglieds an schon geladenen Nachrichten folgt einer Umbenennung erst beim nächsten Laden; Events für Einladungen gibt es nicht, ihre Listen laden beim Öffnen (5.8) | Bei Bedarf |
-| Wird ein gelöschter Space wiederhergestellt, erfahren es nur die Tabs der Person, die ihn zurückholt; alle anderen beim nächsten Laden (5.8) | Bei Bedarf |
-| Bremse gegen zu häufiges Senden; Obergrenze für Channels je Space (3.5, 3.7, 5.7) | M5, mit den Rate Limits; erledigt |
-| Der Verlauf einer Konversation bleibt im Browser, soweit er geladen wurde; bei sehr langem Zurückblättern wächst der Speicher. Die Lasttests (4.1) messen den Server, nicht den Browser | Bei Bedarf |
-| `worker` skaliert nicht von selbst (7.1) | M4, mit den Jobs, die Last machen; erledigt |
-| Alarm, wenn die Warteschlange einen Job aufgibt, etwa `conversation_purge` (5.9) | M5, mit den Alarmregeln; erledigt (4.4) |
-| Ob Owner private Channels verwalten können, ohne sie zu lesen (3.5, 10) | Offene Entscheidung |
-| Antworten in Threads und der Zähler für Ungelesenes: Bisher ist ungelesen, was nach dem Lesestand in der Konversation steht (3.13) | M3; erledigt: Antworten zählen nicht am Channel, gefolgte Threads zählen eigens (3.8) |
+| Emoji picker and syntax highlighting in code blocks (3.7) | M3; done |
+| Keyboard shortcuts, shortcuts dialog and quick switcher; adjustable column widths (3.16) | M3; done |
+| Mention counters in the Space switcher; the switch "who may use `@channel`" (3.2, 3.15) | M3; done |
+| Server-side member search: whoever selects members (channel, direct message) loads the Space's whole list so far | M3 for the composer and quick switcher, M5 for the member selection; done |
+| A member's name on already loaded messages follows a rename only at the next load; there are no events for invitations, their lists load on opening (5.8) | When needed |
+| If a deleted Space is restored, only the tabs of the person who restores it learn about it; everyone else at the next load (5.8) | When needed |
+| Brake against sending too often; upper limit for channels per Space (3.5, 3.7, 5.7) | M5, with the rate limits; done |
+| A conversation's history stays in the browser as far as it was loaded; with very long scrolling back, memory grows. The load tests (4.1) measure the server, not the browser | When needed |
+| `worker` does not scale by itself (7.1) | M4, with the jobs that create load; done |
+| Alert when the queue gives up on a job, such as `conversation_purge` (5.9) | M5, with the alert rules; done (4.4) |
+| Whether owners can manage private channels without reading them (3.5, 10) | Open decision |
+| Replies in threads and the unread counter: so far, whatever comes after the read state in the conversation is unread (3.13) | M3; done: replies do not count on the channel, followed threads count separately (3.8) |
 
-**Stand M1.** Umgesetzt und getestet: Profil mit Name und Sprache, der Name beim ersten Login; Spaces anlegen, ändern, löschen und wiederherstellen; Space-Switcher; Mitglieder mit Rollen, mehrere Owner, deaktivieren, entfernen, verlassen; Einladungen per E-Mail und per Link; Hinweise an Owner; Row-Level Security mit Tests, die jede Operation an einem Space aus Sicht von Außenstehenden prüfen; Captcha vor der Registrierung; Abmeldung durch Keycloak über den Rückkanal; Texte der Keycloak-Seiten und -E-Mails in beiden Sprachen.
+**State of M1.** Implemented and tested: profile with name and language, the name at the first sign-in; creating, changing, deleting and restoring Spaces; Space switcher; members with roles, multiple owners, deactivating, removing, leaving; invitations by email and by link; notices to owners; row-level security with tests that check every operation on a Space from an outsider's point of view; captcha before registration; sign-out by Keycloak through the back channel; texts of the Keycloak pages and emails in both languages.
 
-Bewusst nicht in M1, obwohl an anderer Stelle beschrieben:
+Deliberately not in M1, although described elsewhere:
 
-| Thema | Kommt mit |
+| Topic | Comes with |
 |---|---|
-| Google und Microsoft mit echten Zugangsdaten: im Chart vorbereitet und abgeschaltet; geprüft ist nur der Weg durch Keycloak mit einem Stellvertreter (5.3, 10) | Erste Umgebung mit öffentlicher Adresse; M5 hat keine (Stand M5) |
-| Avatar des Accounts und Icon des Space als Bild; bis dahin Initialen und ein Emoji oder Kürzel (3.1, 3.2) | M4, mit den Dateien; erledigt, ohne die Überschreibung je Space (Stand M4) |
-| Zähler für Ungelesenes und Mentions im Space-Switcher (3.2) | M2 und M3; erledigt |
-| Zuletzt geöffnete Konversation je Space (3.2) | M2; erledigt |
-| Standard-Channels und die Einstellungen dazu; die Schalter „wer Channels anlegen darf“ und „wer `@channel` verwenden darf“ kennt die API schon, die Oberfläche zeigt sie erst, wenn sie etwas bewirken (3.3, 3.15) | M2 und M3; erledigt |
-| Der eine Aufruf, mit dem der Client beim Start alles Nötige lädt (5.12): Bisher sind es Account und Spaces in zwei Aufrufen | M2; erledigt |
-| Aufbewahrung des Audit-Protokolls über die endgültige Löschung eines Space hinaus (5.6) | M5, mit Export und Löschung; entschieden: Es geht mit dem Space, der Export nimmt es mit |
-| Events an verbundene Clients, wenn sich Mitglieder, Rollen oder Einstellungen ändern (5.8): Bis dahin sieht ein zweiter Tab die Änderung beim nächsten Laden | M2; erledigt |
-| Account löschen (3.1, 5.3) | M5, mit Export und Löschung; erledigt |
-| Rate Limit je IP-Adresse vor Login und Registrierung (5.7) | M5; erledigt |
-| Oberfläche für das Audit-Protokoll (3.15) | Nach v1 |
+| Google and Microsoft with real credentials: prepared in the chart and switched off; only the path through Keycloak with a stand-in has been checked (5.3, 10) | First environment with a public address; M5 has none (state of M5) |
+| Account avatar and Space icon as images; until then initials and an emoji or abbreviation (3.1, 3.2) | M4, with the files; done, without the per-Space override (state of M4) |
+| Counters for unread messages and mentions in the Space switcher (3.2) | M2 and M3; done |
+| Last opened conversation per Space (3.2) | M2; done |
+| Default channels and their settings; the API already knows the switches "who may create channels" and "who may use `@channel`", the UI shows them only once they have an effect (3.3, 3.15) | M2 and M3; done |
+| The single call with which the client loads everything it needs at startup (5.12): so far these are account and Spaces in two calls | M2; done |
+| Keeping the audit log beyond the final deletion of a Space (5.6) | M5, with export and deletion; decided: it goes with the Space, the export takes it along |
+| Events to connected clients when members, roles or settings change (5.8): until then, a second tab sees the change at the next load | M2; done |
+| Deleting an account (3.1, 5.3) | M5, with export and deletion; done |
+| Rate limit per IP address before sign-in and registration (5.7) | M5; done |
+| UI for the audit log (3.15) | After v1 |
 
-**Stand M0.** Umgesetzt und getestet: Registrierung mit bestätigter E-Mail-Adresse, Anmeldung, Abmeldung in allen Tabs und bei Keycloak, die Echtzeit-Verbindung mit ihrem ersten Event, die Bereinigung abgelaufener Sessions als erster Job, CI mit Prüfung, Integrationstests und Browser-Tests im kind-Cluster.
+**State of M0.** Implemented and tested: registration with a confirmed email address, sign-in, sign-out in all tabs and at Keycloak, the real-time connection with its first event, cleanup of expired sessions as the first job, CI with checks, integration tests and browser tests in the kind cluster.
 
-Bewusst nicht in M0, obwohl an anderer Stelle beschrieben:
+Deliberately not in M0, although described elsewhere:
 
-| Thema | Kommt mit |
+| Topic | Comes with |
 |---|---|
-| Google und Microsoft, Captcha, Name beim ersten Login, Texte der übrigen Keycloak-Seiten und E-Mails, Abmeldung durch Keycloak über den Rückkanal, Identity Provider an der Session (5.3) | M1; erledigt bis auf die Prüfung von Google und Microsoft mit echten Zugangsdaten |
-| Row-Level Security und Tests der Mandantentrennung (5.5) | M1; erledigt |
-| Autoskalierung (7.1); gestaffeltes Trennen der Verbindungen, wenn ein `realtime`-Pod endet (5.8): Bisher fordert er alle zugleich zum Neuverbinden auf, und nur die Clients streuen | M2 und M4; erledigt |
-| Dateien des Clients über ein Release hinweg: Im Rollout liefert jeder `api`-Pod nur die seines eigenen Builds; eine Anfrage, die beim anderen landet, geht ins Leere (4.1) | Vor dem zweiten Release |
-| Bucket und Hostname für Dateien (5.10, 7.1) | M4; erledigt |
-| NetworkPolicies, Pod Security „restricted“ am Namespace, Rate Limits am Ingress, Traces, Sicherung mit `task test:restore`, Secrets über External Secrets (4.2, 7.1, 7.4) | M5; erledigt |
-| Keycloak schreibt gescheiterte Anmeldungen und Registrierungen mit E-Mail- und IP-Adresse ins Log seiner Pods. Dorthin gehören sie nicht; sie stehen ohnehin 30 Tage in seiner Datenbank (5.3) | M5, mit den Alarmregeln, die diese Ereignisse dann als Zahlen brauchen; erledigt |
-| Tilt (7.2) | Offen; `task deploy` deckt den Bedarf bisher |
+| Google and Microsoft, captcha, name at the first sign-in, texts of the remaining Keycloak pages and emails, sign-out by Keycloak through the back channel, identity provider on the session (5.3) | M1; done except for checking Google and Microsoft with real credentials |
+| Row-level security and tenant isolation tests (5.5) | M1; done |
+| Autoscaling (7.1); staggered disconnecting when a `realtime` pod ends (5.8): so far it asks all clients to reconnect at once, and only the clients spread out their reconnects | M2 and M4; done |
+| Client files across a release: during a rollout, every `api` pod serves only those of its own build; a request that lands on the other one fails (4.1) | Before the second release |
+| Bucket and hostname for files (5.10, 7.1) | M4; done |
+| NetworkPolicies, Pod Security "restricted" on the namespace, rate limits at the Ingress, traces, backup with `task test:restore`, secrets through External Secrets (4.2, 7.1, 7.4) | M5; done |
+| Keycloak writes failed sign-ins and registrations with email and IP address to the log of its pods. They do not belong there; they are in its database for 30 days anyway (5.3) | M5, with the alert rules, which then need these events as numbers; done |
+| Tilt (7.2) | Open; `task deploy` covers the need so far |
 
-## 10. Offene Entscheidungen
+## 10. Open decisions
 
-Keine dieser Fragen hält M0 bis M4 auf; alle müssen bis M5 beantwortet sein.
+None of these questions holds up M0 to M4; all must be answered by M5.
 
-| # | Frage | Meine Empfehlung |
+| # | Question | Recommendation |
 |---|---|---|
-| 1 | Wohin geht die Kopie der Sicherungen außerhalb des Clusters (7.4)? | Ein S3-Dienst bei einem anderen Anbieter oder an einem anderen Standort in der EU, mit Objektsperre; spätestens zu M5. Der Weg dorthin steht im Chart (`backup.offsite`) und ist lokal geprobt; es fehlt nur das Ziel |
-| 2 | Ist RustFS für den Objektspeicher in Produktion reif genug (Betrieb über mehrere Knoten, Ausfall eines Knotens)? | Ja, als Verbund aus mindestens vier Pods (Vorschlag, M5; `objectStore.replicas: 4`, 7.1). Geprüft mit RustFS 1.0.7 und vier Knoten mit je einem Laufwerk (`task test:object-store-failover`): Ist ein Knoten abgeschossen oder eingefroren, gehen Lesen, Schreiben mit `If-None-Match`, Auflisten und Löschen ohne Verzögerung weiter. Was er verpasst hat, auch ein Löschen, holt er nach seiner Rückkehr in Sekunden von selbst nach; ein Knoten mit leerem Laufwerk war nach 5 Sekunden wieder vollständig. Fehlen zwei von vier, liest der Verbund weiter und lehnt Schreiben mit `503` ab, ohne Reste. Im lokalen Cluster ebenso: Die Tests der Dateien laufen mit drei von vier Pods, und der vierte holt nach seiner Rückkehr in 10 Sekunden nach. Ein einzelner Pod übersteht den Ausfall seines Knotens dagegen nicht: Den Pod eines StatefulSet auf einem ausgefallenen Knoten ersetzt Kubernetes erst, wenn jemand den Knoten als außer Betrieb markiert oder entfernt; bis dahin fehlt der Speicher. Nicht geprüft sind große Datenmengen beim Nachholen, eine defekte echte Platte und ein Upgrade von RustFS im laufenden Verbund. Alternativen bleiben Garage, SeaweedFS und Ceph oder ein S3-Dienst außerhalb des Charts |
-| 3 | Unter welcher Domain läuft Nacho? | Bis dahin der Platzhalter `nacho.example` |
-| 4 | Anmeldung über Google und Microsoft: Wer legt die Anwendungen bei beiden Anbietern an, und unter welchem Konto? | Sobald es eine Umgebung mit öffentlicher Adresse gibt. Der Weg durch Keycloak ist lokal mit einem Stellvertreter geprüft (5.3). Dort bleibt zu prüfen, was an den Anbietern selbst hängt: ob Google und Microsoft den Namen und die Adresse so liefern, wie Keycloak sie erwartet, ob Google je eine Adresse als unbestätigt meldet, welche Konten bei Microsoft zugelassen sind (nur Organisationen oder auch private) und ob die Rücksprungadressen bei beiden angenommen werden |
-| 5 | Sollen Owner private Channels verwalten können, denen sie nicht angehören? Bisher gibt es einen privaten Channel für sie nicht (3.3). Die Folgen stehen in 3.5: Ein privater Channel, dessen einziges Mitglied deaktiviert ist, bleibt samt Name bestehen; wer das letzte Mitglied aus dem Space entfernt, löscht den Channel, ohne von ihm zu wissen | Bei der Unsichtbarkeit bleiben: Sie ist das Versprechen eines privaten Channels. Für die Verwaltung genügt eine Liste für Owner mit Name und Mitgliederzahl, ohne Inhalt, aus der sich ein verwaister Channel löschen lässt; als Teil der Space-Verwaltung nach v1 |
+| 1 | Where does the copy of the backups outside the cluster go (7.4)? | An S3 service at another provider or at another location in the EU, with object lock; by M5 at the latest. The path there is in the chart (`backup.offsite`) and has been rehearsed locally; only the target is missing |
+| 2 | Is RustFS mature enough for object storage in production (operation across several nodes, failure of a node)? | Yes, as a distributed setup of at least four pods (proposed, M5; `objectStore.replicas: 4`, 7.1). Checked with RustFS 1.0.7 and four nodes with one drive each (`task test:object-store-failover`): if a node is killed or frozen, reading, writing with `If-None-Match`, listing and deleting continue without delay. Whatever it missed, including a deletion, it catches up on by itself within seconds after its return; a node with an empty drive was complete again after 5 seconds. If two of four are missing, the distributed setup keeps reading and rejects writes with `503`, without leftovers. The same in the local cluster: the file tests run with three of four pods, and the fourth catches up within 10 seconds after its return. A single pod, by contrast, does not survive the failure of its node: Kubernetes replaces the pod of a StatefulSet on a failed node only when someone marks the node as out of service or removes it; until then, the storage is missing. Not checked are large amounts of data when catching up, a real broken disk and an upgrade of RustFS in the running distributed setup. Alternatives remain Garage, SeaweedFS and Ceph or an S3 service outside the chart |
+| 3 | Under which domain does Nacho run? | Until then, the placeholder `nacho.example` |
+| 4 | Sign-in with Google and Microsoft: who creates the applications at both providers, and under which account? | As soon as there is an environment with a public address. The path through Keycloak has been checked locally with a stand-in (5.3). What remains to be checked there is what depends on the providers themselves: whether Google and Microsoft deliver the name and the address the way Keycloak expects them, whether Google ever reports an address as unverified, which accounts are allowed at Microsoft (only organizations or also personal ones) and whether both accept the redirect URIs |
+| 5 | Should owners be able to manage private channels they do not belong to? So far, a private channel does not exist for them (3.3). The consequences are in 3.5: a private channel whose only member is deactivated remains, including its name; whoever removes the last member from the Space deletes the channel without knowing about it | Stay with the invisibility: it is the promise of a private channel. For administration, a list for owners with name and member count, without content, from which an orphaned channel can be deleted, is enough; as part of Space administration after v1 |

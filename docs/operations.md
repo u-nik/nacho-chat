@@ -1,39 +1,39 @@
-# Betrieb
+# Operations
 
-Wie eine Umgebung von Nacho entsteht, läuft und nach einem Verlust wieder aufgebaut wird. Was gebaut wird und
-warum, steht in der [Spezifikation](specification.md); sie gilt bei jedem Widerspruch. Diese Anleitung ist ein
-Vorschlag aus M5: Geprobt ist alles hier nur im lokalen Cluster, eine Produktionsumgebung gibt es noch nicht.
+How an environment of Nacho is set up, runs and is rebuilt after a loss. What is built and why is in the
+[specification](specification.md); it prevails in any contradiction. This guide is a proposal from M5: everything here
+has been rehearsed only in the local cluster; there is no production environment yet.
 
-In den Befehlen steht `kubectl` für den Kontext der Umgebung und den Namespace `nacho`, etwa
+In the commands, `kubectl` stands for the context of the environment and the namespace `nacho`, for example
 `kubectl --context prod --namespace nacho`.
 
-## Was der Cluster mitbringen muss
+## What the cluster must provide
 
-Der Chart legt nur die Anwendung und ihre Datenspeicher an (Spezifikation 7.1). Vorher muss es geben:
+The chart creates only the application and its data stores (specification 7.1). The following must exist beforehand:
 
-| Baustein | Wofür | Lokal mit |
+| Component | What for | Locally with |
 |---|---|---|
-| Mindestens vier Knoten | Die zwei Instanzen von PostgreSQL liegen auf verschiedenen Knoten. Der Speicher der Sicherung liegt auf keinem davon und nicht neben dem einen Pod der Dateien (`backup.store.separateNodes: required`); neben einem Pod eines Verbunds darf er stehen. Die Pods eines Verbunds liegen auf verschiedenen Knoten (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). Mit weniger Knoten bleibt ein Pod `Pending`, im ungünstigen Fall der Speicher der Sicherung, und mit ihm das Archiv des WAL | einem Knoten, `preferred` |
-| StorageClass mit replizierten Volumes | Datenbank, Dateien, Sicherung (7.3). Ein Verbund für die Dateien trägt seine Redundanz selbst und kommt mit Volumes aus, die nur auf ihrem Knoten liegen (`objectStore.storage.storageClass`) | local-path |
-| Netzwerk-Plugin, das NetworkPolicies durchsetzt | `networkPolicies` (7.1); ohne bleiben sie wirkungslos | kindnet |
-| Traefik als Ingress-Controller | Middleware für die Grenze je IP-Adresse; `readTimeout` des Entrypoints von mindestens 15 Minuten für Uploads (5.10) | Chart 43.0.1 |
-| cert-manager | Zertifikate der drei Hostnamen; das Plugin Barman Cloud braucht ihn ebenso | v1.21.3 |
-| CloudNativePG mit dem Plugin Barman Cloud im Namespace `cnpg-system` | Datenbank und ihre Sicherung | Chart 0.29.2, Plugin 0.9.0 |
-| External Secrets mit einem ClusterSecretStore für OpenBao | alle Secrets (unten) | feste Entwicklungswerte |
-| Prometheus Operator, kube-state-metrics, Alertmanager, Grafana mit dem Sidecar für Dashboards | `observability` (4.4), etwa kube-prometheus-stack im Namespace `monitoring` | nichts |
-| metrics-server und prometheus-adapter | Autoskalierung nach CPU, Verbindungen und Rückstand (7.1) | nichts |
-| Tempo oder ein OpenTelemetry Collector mit OTLP über HTTP | `observability.traces` (4.4) | nichts |
+| At least four nodes | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
+| StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
+| Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1); without it they have no effect | kindnet |
+| Traefik as Ingress controller | Middleware for the limit per IP address; an entrypoint `readTimeout` of at least 15 minutes for uploads (5.10) | chart 43.0.1 |
+| cert-manager | Certificates for the three hostnames; the Barman Cloud plugin needs it as well | v1.21.3 |
+| CloudNativePG with the Barman Cloud plugin in the namespace `cnpg-system` | Database and its backup | chart 0.29.2, plugin 0.9.0 |
+| External Secrets with a ClusterSecretStore for OpenBao | All Secrets (below) | fixed development values |
+| Prometheus Operator, kube-state-metrics, Alertmanager, Grafana with the sidecar for dashboards | `observability` (4.4), for example kube-prometheus-stack in the namespace `monitoring` | nothing |
+| metrics-server and prometheus-adapter | Autoscaling by CPU, connections and backlog (7.1) | nothing |
+| Tempo or an OpenTelemetry Collector with OTLP over HTTP | `observability.traces` (4.4) | nothing |
 
-Der Namespace trägt Pod Security „restricted“; ihn legt an, wer den Cluster einrichtet, nicht der Chart:
+The namespace carries Pod Security "restricted"; it is created by whoever sets up the cluster, not by the chart:
 
 ```sh
 kubectl create namespace nacho
 kubectl label namespace nacho pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted
 ```
 
-Die Zertifikate stellt cert-manager aus, je Hostname ein Certificate im Namespace. Die Ingresse nennen nur den Namen
-des Secrets (`ingress.tlsSecrets`); eine Annotation für cert-manager am Ingress passt nicht, weil sich mehrere
-Ingresse einen Hostnamen teilen:
+The certificates are issued by cert-manager, one Certificate per hostname in the namespace. The Ingresses give only the
+name of the Secret (`ingress.tlsSecrets`); a cert-manager annotation on the Ingress does not fit, because several
+Ingresses share one hostname:
 
 ```yaml
 apiVersion: cert-manager.io/v1
@@ -47,13 +47,13 @@ spec:
   issuerRef: { kind: ClusterIssuer, name: letsencrypt }
 ```
 
-Ebenso `nacho-auth-tls` und `nacho-files-tls`. Prüft der Issuer über HTTP-01, legt cert-manager dafür einen Solver im
-Namespace an; die NetworkPolicy `nacho-acme-http01-solver` lässt den Ingress-Controller zu ihm, alles andere hält die
-Grundsperre fern.
+Likewise `nacho-auth-tls` and `nacho-files-tls`. If the issuer validates via HTTP-01, cert-manager creates a solver for
+it in the namespace; the NetworkPolicy `nacho-acme-http01-solver` lets the Ingress controller reach it, and the default
+deny keeps everything else away.
 
-Für die Autoskalierung nach Verbindungen und Rückstand braucht prometheus-adapter zwei Regeln (in den Values seines
-Charts). Der Rückstand ist eine Zahl je Namespace, nicht je Pod: Jeder Pod von `worker` zählt die ganze
-Warteschlange, deshalb je Warteschlange der höchste Wert und dann die Summe (7.1).
+For autoscaling by connections and backlog, prometheus-adapter needs two rules (in the values of its chart). The backlog
+is a number per namespace, not per pod: every `worker` pod counts the whole queue, hence the highest value per queue and
+then the sum (7.1).
 
 ```yaml
 rules:
@@ -72,52 +72,52 @@ rules:
       metricsQuery: 'sum by (namespace) (max by (namespace, queue) (<<.Series>>{<<.LabelMatchers>>}))'
 ```
 
-Ohne den Adapter bleiben `autoscaling.realtime.targetConnections` und `autoscaling.worker.targetWaitingJobs` auf 0;
-dann skalieren die Rollen nur nach CPU. Ein `realtime`-Pod hält höchstens `realtime.maxConnections` Verbindungen
-(5000) und weist weitere ab; ohne die Metrik der Verbindungen muss `autoscaling.realtime.minReplicas` deshalb für
-alle Browser reichen, die zugleich offen sind.
+Without the adapter, `autoscaling.realtime.targetConnections` and `autoscaling.worker.targetWaitingJobs` stay at 0; the
+roles then scale only by CPU. A `realtime` pod holds at most `realtime.maxConnections` connections (5000) and rejects
+further ones; without the connection metric, `autoscaling.realtime.minReplicas` must therefore suffice for all browsers
+that are open at the same time.
 
 ## Values
 
-[`values.production.yaml`](values.production.yaml) ist der Ausgangspunkt: Hostnamen, Zertifikate, Autoskalierung,
-SMTP, das Ziel der Kopie außerhalb, External Secrets und der Observability-Stack. Die echte Datei liegt im Repository
-der Umgebung, aus dem ArgoCD ausrollt (7.5), nicht hier. `task chart:check` prüft den Chart mit dem Beispiel, damit es
-zum Chart passt.
+[`values.production.yaml`](values.production.yaml) is the starting point: hostnames, certificates, autoscaling, SMTP,
+the target of the copy outside the cluster, External Secrets and the observability stack. The real file lives in the
+repository of the environment from which ArgoCD rolls out (7.5), not here. `task chart:check` checks the chart with the
+example, so that the example matches the chart.
 
-Die Vorgaben in [`.infra/values.yaml`](../.infra/values.yaml) sind die der Produktion; jeder Schalter ist dort
-beschrieben. Vor der ersten Installation festzulegen:
+The defaults in [`.infra/values.yaml`](../.infra/values.yaml) are those of production; every switch is described there.
+To be decided before the first installation:
 
-- `hosts`: Die Domain ist offen (Spezifikation 10, Frage 3).
-- `backup.offsite`: Das Ziel ist offen (10, Frage 1). Ohne Ziel bleibt `enabled: false`, und die Sicherung liegt nur
-  im Cluster (7.4).
-- `keycloak.identityProviders`: Google und Microsoft erst, wenn die Anwendungen dort angelegt sind (10, Frage 4).
-- `smtp`: Host, Port und Absender des Anbieters.
+- `hosts`: the domain is open (specification 10, question 3).
+- `backup.offsite`: the target is open (10, question 1). Without a target, it stays at `enabled: false`, and the backup
+  exists only in the cluster (7.4).
+- `keycloak.identityProviders`: Google and Microsoft only once the applications have been created there
+  (10, question 4).
+- `smtp`: host, port and sender of the provider.
 
 ## Secrets in OpenBao
 
-Mit `externalSecrets.enabled` legt der Chart je Secret ein ExternalSecret an. Es übernimmt alle Felder des Eintrags
-`<externalSecrets.prefix>/<Name des Secrets>` aus dem Store `externalSecrets.storeRef`, in der Vorgabe
-`nacho/nacho-app` und so weiter aus dem ClusterSecretStore `openbao`. Wie der Store OpenBao erreicht und sich dort
-anmeldet, legt der Cluster fest; der Chart kennt nur seinen Namen. Angelegt werden nur die Secrets, die die übrigen
-Schalter brauchen.
+With `externalSecrets.enabled`, the chart creates one ExternalSecret per Secret. It takes all fields of the entry
+`<externalSecrets.prefix>/<secret name>` from the store `externalSecrets.storeRef`, by default `nacho/nacho-app` and so
+on from the ClusterSecretStore `openbao`. How the store reaches OpenBao and authenticates there is up to the cluster;
+the chart knows only its name. Only the Secrets that the other switches need are created.
 
-| Eintrag | Felder | Woher |
+| Entry | Fields | Source |
 |---|---|---|
-| `nacho/nacho-app` | `NACHO_SECRET_KEYS`, `NACHO_OIDC_CLIENT_SECRET`, `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET` | Die Schlüssel der Sessions: 32 Byte in Base64, mehrere durch Komma getrennt (5.3). Die beiden Client-Secrets frei gewählt; keycloak-config-cli trägt sie im Realm ein |
-| `nacho/nacho-db-app` | `username` = `nacho_app`, `password` | frei gewählt |
-| `nacho/nacho-db-migrate` | `username` = `nacho_migrate`, `password` | frei gewählt |
-| `nacho/nacho-db-keycloak` | `username` = `keycloak`, `password` | frei gewählt |
-| `nacho/nacho-keycloak-admin` | `username`, `password` | der erste Admin von Keycloak im Realm `master`; mit ihm richtet keycloak-config-cli den Realm ein |
-| `nacho/nacho-object-store` | `accessKey`, `secretKey` | für den Speicher des Charts frei gewählt, sonst vom S3-Dienst |
-| `nacho/nacho-backup-store` | `accessKey`, `secretKey` | ebenso, für den Speicher der Sicherung |
-| `nacho/nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | Zugang vom Ziel außerhalb; die beiden Schlüssel von rclone crypt frei gewählt (nur mit `backup.offsite.enabled`) |
-| `nacho/nacho-smtp` | `username`, `password` | vom SMTP-Anbieter (nur mit `smtp.auth`) |
-| `nacho/nacho-push` | `vapidPrivateKey` | der private Schlüssel für Web Push (nur mit `push.enabled`) |
-| `nacho/nacho-captcha` | `hmacKey` | frei gewählt (nur mit `keycloak.captcha.enabled`) |
-| `nacho/nacho-identity-providers` | `googleClientSecret`, `microsoftClientSecret` | aus den Konsolen von Google und Microsoft (nur, wenn einer eingeschaltet ist) |
+| `nacho/nacho-app` | `NACHO_SECRET_KEYS`, `NACHO_OIDC_CLIENT_SECRET`, `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET` | The session keys: 32 bytes in Base64, several separated by commas (5.3). The two client secrets freely chosen; keycloak-config-cli enters them in the realm |
+| `nacho/nacho-db-app` | `username` = `nacho_app`, `password` | freely chosen |
+| `nacho/nacho-db-migrate` | `username` = `nacho_migrate`, `password` | freely chosen |
+| `nacho/nacho-db-keycloak` | `username` = `keycloak`, `password` | freely chosen |
+| `nacho/nacho-keycloak-admin` | `username`, `password` | the first Keycloak admin in the realm `master`; keycloak-config-cli sets up the realm with it |
+| `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service |
+| `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage |
+| `nacho/nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | credentials from the target outside the cluster; the two rclone crypt keys freely chosen (only with `backup.offsite.enabled`) |
+| `nacho/nacho-smtp` | `username`, `password` | from the SMTP provider (only with `smtp.auth`) |
+| `nacho/nacho-push` | `vapidPrivateKey` | the private key for Web Push (only with `push.enabled`) |
+| `nacho/nacho-captcha` | `hmacKey` | freely chosen (only with `keycloak.captcha.enabled`) |
+| `nacho/nacho-identity-providers` | `googleClientSecret`, `microsoftClientSecret` | from the Google and Microsoft consoles (only if one of them is enabled) |
 
-Die Werte entstehen am besten dort, wo sie hingehören, ohne Umweg über eine Datei. Mit der CLI von OpenBao und einem
-KV-Speicher der Version 2 unter `secret` (der Pfad hängt vom Store ab):
+The values are best generated where they belong, without a detour through a file. With the OpenBao CLI and a KV store
+of version 2 at `secret` (the path depends on the store):
 
 ```sh
 bao kv put -mount=secret nacho/nacho-app \
@@ -126,40 +126,40 @@ bao kv put -mount=secret nacho/nacho-app \
   NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-db-app username=nacho_app password="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-captcha hmacKey="$(openssl rand -hex 32)"
-# Web Push: die 32 Byte eines privaten Schlüssels auf P-256 in base64url.
+# Web Push: the 32 bytes of a private key on P-256 in base64url.
 bao kv put -mount=secret nacho/nacho-push vapidPrivateKey="$(openssl ecparam -name prime256v1 -genkey -noout \
   | openssl ec -outform DER 2>/dev/null | dd bs=1 skip=7 count=32 2>/dev/null | base64 | tr '+/' '-_' | tr -d '=')"
 ```
 
-Die Schlüssel von rclone crypt (`cryptPassword`, `cryptSalt`) gehören zusätzlich an einen Ort außerhalb des Clusters
-und außerhalb von OpenBao, etwa versiegelt in einen Passwort-Tresor: Ohne sie ist die Kopie außerhalb nicht lesbar,
-und gerade wenn der Cluster verloren ist, braucht man sie (7.4).
+The rclone crypt keys (`cryptPassword`, `cryptSalt`) additionally belong in a place outside the cluster and outside
+OpenBao, for example sealed in a password vault: without them the copy outside the cluster cannot be read, and it is
+precisely when the cluster is lost that they are needed (7.4).
 
-Ob ein Secret angekommen ist, sagt der Status seines ExternalSecret, ohne einen Wert zu zeigen:
+Whether a Secret has arrived is shown by the status of its ExternalSecret, without revealing a value:
 
 ```sh
 kubectl get externalsecrets
 ```
 
-`SecretSynced` in jeder Zeile heißt, alle Secrets stehen.
+`SecretSynced` in every row means all Secrets are in place.
 
-## Erste Installation
+## First installation
 
-1. Cluster und Namespace wie oben; die Einträge in OpenBao anlegen.
-2. Die Values der Umgebung in deren Repository legen und die Application in ArgoCD anlegen. Ohne ArgoCD geht auch
-   `helm upgrade --install nacho .infra --namespace nacho --values <Datei>`.
-3. Warten, bis alles bereit ist. Pods, die ein Secret brauchen, warten, bis External Secrets es angelegt hat;
-   CloudNativePG legt die Datenbank an, die drei Rollen migrieren sie in ihrem Init-Container, und keycloak-config-cli
-   richtet den Realm nach dem Ausrollen ein (Hook `PostSync` in ArgoCD, `post-install` in Helm).
+1. Cluster and namespace as above; create the entries in OpenBao.
+2. Put the values of the environment in its repository and create the Application in ArgoCD. Without ArgoCD,
+   `helm upgrade --install nacho .infra --namespace nacho --values <file>` also works.
+3. Wait until everything is ready. Pods that need a Secret wait until External Secrets has created it; CloudNativePG
+   creates the database, the three roles migrate it in their init container, and keycloak-config-cli sets up the realm
+   after the rollout (hook `PostSync` in ArgoCD, `post-install` in Helm).
 
    ```sh
    kubectl get externalsecrets,clusters.postgresql.cnpg.io,pods
    ```
-4. Einmal registrieren, einen Space anlegen, eine Nachricht senden und eine Datei hochladen. Die Datei muss nach
-   wenigen Sekunden geprüft sein; bleibt sie bei „Wird geprüft …“, hat `clamd` noch keine Signaturen
+4. Register once, create a Space, send a message and upload a file. The file must have been checked after a few
+   seconds; if it stays at "Being checked …", `clamd` has no signatures yet
    (`kubectl logs deploy/nacho-clamd -c freshclam`).
-5. Die Sicherung gleich prüfen, statt auf die erste Nacht zu warten: eine Vollsicherung, ein Abgleich der Dateien
-   und die Probe der Wiederherstellung.
+5. Check the backup right away instead of waiting for the first night: a full backup, a sync of the files and the
+   restore check.
 
    ```sh
    kubectl apply -f - <<'EOF'
@@ -178,87 +178,86 @@ kubectl get externalsecrets
    kubectl wait job/nacho-restore-check-first --for=condition=complete --timeout=1h
    ```
 
-   Mit `backup.offsite.enabled` ebenso `cronjob/nacho-backup-offsite`.
-6. In Grafana das Dashboard „Nacho“ öffnen; in Prometheus unter Alerts stehen die Regeln der Gruppe `nacho.*`.
+   With `backup.offsite.enabled`, likewise `cronjob/nacho-backup-offsite`.
+6. Open the dashboard "Nacho" in Grafana; in Prometheus, the rules of the group `nacho.*` are listed under Alerts.
 
 ## Upgrades
 
-Ein Upgrade ist ein neuer Stand der Values (oder des Charts) im Repository der Umgebung; ArgoCD rollt ihn aus. Die
-Rollen wechseln Pod für Pod. Der erste neue Pod jeder Rolle migriert die Datenbank, die anderen warten darauf
-(`apps/server/internal/migrate`). Schemaänderungen folgen Expand/Contract (4.4), damit der vorige Build mit dem neuen
-Schema weiterläuft. Verbindungen zu `realtime` ziehen gestaffelt um (5.8), Sitzungen bleiben.
+An upgrade is a new state of the values (or of the chart) in the repository of the environment; ArgoCD rolls it out.
+The roles switch pod by pod. The first new pod of each role migrates the database, the others wait for it
+(`apps/server/internal/migrate`). Schema changes follow expand/contract (4.4), so that the previous build keeps running
+with the new schema. Connections to `realtime` move over in a staggered way (5.8), sessions remain.
 
-Ein neues Image von PostgreSQL kann eine neue Version von ICU mitbringen. PostgreSQL schreibt dann bei jeder Liste nach
-Namen eine Warnung ins Log: `collation "name_order" has version mismatch`. Kein Index hängt an dieser Sortierfolge
-(Spezifikation 5.6); es genügt, als Owner der Datenbank die Version nachzutragen:
-`ALTER COLLATION name_order REFRESH VERSION;`. Bis dahin ordnen die Listen nach den Regeln der neuen Version.
+A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
+by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is
+enough to update the version as the owner of the database: `ALTER COLLATION name_order REFRESH VERSION;`. Until then,
+the lists sort by the rules of the new version.
 
-`objectStore.replicas` gilt ab der ersten Installation (Spezifikation 7.1). Der Umstieg von einem Pod auf einen
-Verbund ist ein Umzug der Dateien, am besten in einem Wartungsfenster ohne Uploads: den Abgleich in die Sicherung
-laufen lassen (`kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual`), den automatischen Sync
-von ArgoCD aussetzen (wie unter „Die Datenbank ist falsch oder verloren“), StatefulSet und Volume von
-`nacho-object-store` löschen, mit `replicas: 4` ausrollen und den Sync wieder einschalten, `api` neu starten, damit sie den Bucket anlegt, und die
-Dateien zurückkopieren wie unter „Der Speicher der Dateien ist verloren“. Beim Start warnt jeder Pod eines Verbunds
-mit `Detected multi-drive local set host failure risk`; RustFS meldet das für jeden Verbund, es sagt nichts über
-dessen Aufbau.
+`objectStore.replicas` applies from the first installation on (specification 7.1). Switching from one pod to a
+distributed setup means moving the files, preferably in a maintenance window without uploads: run the sync into the
+backup (`kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual`), suspend the automatic sync of
+ArgoCD (as under "The database is wrong or lost"), delete the StatefulSet and volume of `nacho-object-store`, roll out
+with `replicas: 4` and re-enable the sync, restart `api` so that it creates the bucket, and copy the files back as under
+"The file storage is lost". On start, every pod of a distributed setup warns with
+`Detected multi-drive local set host failure risk`; RustFS reports this for every distributed setup, it says nothing
+about its layout.
 
-Offen ist noch, dass im Rollout jeder Pod von `api` nur die Dateien des Web-Clients seines eigenen Builds ausliefert
-(Spezifikation 9, „Dateien des Clients über ein Release hinweg“). Das muss vor dem zweiten Release gelöst sein.
+Still open: during a rollout, every `api` pod serves only the web client files of its own build (specification 9,
+"Client files across a release"). This must be solved before the second release.
 
-## Schlüssel wechseln
+## Rotating keys
 
-Ein neuer Wert in OpenBao erreicht das Secret beim nächsten Abgleich (`externalSecrets.refreshInterval`, eine Stunde)
-oder sofort mit
+A new value in OpenBao reaches the Secret at the next sync (`externalSecrets.refreshInterval`, one hour) or immediately
+with
 
 ```sh
 kubectl annotate externalsecret nacho-app force-sync="$(date +%s)" --overwrite
 ```
 
-und die Pods erst bei ihrem nächsten Start (`kubectl rollout restart deployment/<name>`). Je Secret gilt:
+and reaches the pods only at their next start (`kubectl rollout restart deployment/<name>`). For each secret:
 
-- `NACHO_SECRET_KEYS`: in drei Releases, weil während eines Rollouts Pods beider Stände nebeneinander laufen
-  (5.3). Erst den neuen Schlüssel ans Ende der Liste, dann nach vorn, und den alten erst nach 30 Tagen entfernen;
-  wer ihn früher entfernt, meldet alle ab, deren Token noch mit ihm verschlüsselt ist.
-- `NACHO_OIDC_CLIENT_SECRET` und `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli trägt den neuen Wert beim
-  nächsten Sync im Realm ein; bis die Rollen neu gestartet sind, scheitern ihre Anfragen an Keycloak.
-- `vapidPrivateKey`: Mit einem neuen Schlüssel verliert jeder Browser sein Abo und meldet sich beim nächsten Öffnen
-  der Anwendung neu an (7.1). Nur wechseln, wenn der alte bekannt geworden ist.
-- `cryptPassword` und `cryptSalt`: nie wechseln. Die Kopie außerhalb ist mit ihnen verschlüsselt, ein neuer Wert
-  machte sie unlesbar. Wenn es sein muss, ein neues Ziel mit neuen Schlüsseln anlegen und das alte erst löschen, wenn
-  das neue 30 Tage umfasst.
-- Passwörter der Datenbank: CloudNativePG setzt die von `nacho_app` und `keycloak` aus ihren Secrets, sobald diese
-  sich ändern; danach die Rollen und Keycloak neu starten. Geprobt ist das noch nicht.
+- `NACHO_SECRET_KEYS`: in three releases, because during a rollout pods of both versions run side by side (5.3). First
+  add the new key at the end of the list, then move it to the front, and remove the old one only after 30 days; removing
+  it earlier signs out everyone whose token is still encrypted with it.
+- `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
+  realm at the next sync; until the roles have been restarted, their requests to Keycloak fail.
+- `vapidPrivateKey`: with a new key, every browser loses its subscription and subscribes again the next time the
+  application is opened (7.1). Rotate only if the old one has become known.
+- `cryptPassword` and `cryptSalt`: never rotate. The copy outside the cluster is encrypted with them; a new value would
+  make it unreadable. If it must be done, create a new target with new keys and delete the old one only once the new one
+  covers 30 days.
+- Database passwords: CloudNativePG sets those of `nacho_app` and `keycloak` from their Secrets as soon as these change;
+  afterwards restart the roles and Keycloak. This has not been rehearsed yet.
 
-## Alarme
+## Alerts
 
-Jeder Alarm sagt in seiner Beschreibung, was er bedeutet; hier steht, wo man zuerst nachsieht. `critical` weckt
-jemanden, `warning` gehört in den nächsten Arbeitstag, `info` nur aufs Dashboard (4.4). Logs von Nacho sind JSON,
-mit `requestId` je Anfrage und `traceId`, wenn die Anfrage eine Spur hat; mit der `traceId` findet Grafana die Spur in
-Tempo.
+Every alert says in its description what it means; this section says where to look first. `critical` wakes someone up,
+`warning` belongs to the next working day, `info` only goes on the dashboard (4.4). Nacho's logs are JSON, with
+`requestId` per request and `traceId` if the request has a trace; with the `traceId`, Grafana finds the trace in Tempo.
 
-| Alarm | Zuerst |
+| Alert | First |
 |---|---|
-| NachoDeploymentUnavailable | `kubectl describe deployment/<name>` und die Ereignisse der Pods. Bei `nacho-clamd` die Logs von `freshclam`: Ohne Signaturen, die höchstens zwei Tage alt sind, meldet sich `clamd` nicht bereit |
-| NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (oder `backup-store`) und die Ereignisse der Pods. Einen Pod auf einem ausgefallenen Knoten ersetzt Kubernetes erst, wenn der Knoten den Taint `node.kubernetes.io/out-of-service` trägt oder entfernt ist. Was ein Pod eines Verbunds verpasst hat, holt er nach seiner Rückkehr selbst nach. Liegt sein Volume nur auf dem verlorenen Knoten (knotenlokale StorageClass), bleibt der neue Pod `Pending`, bis PVC und PV gelöscht sind (`kubectl delete pvc data-nacho-object-store-<n>`); dann startet er mit leerem Laufwerk, und der Verbund füllt es wieder |
-| NachoMetricsMissing | Läuft der Pod? Lässt die NetworkPolicy Prometheus herein (`networkPolicies.monitoring`)? |
-| NachoServerErrors | Logs von `api` mit dem Level `ERROR`; die `requestId` aus einer Fehlermeldung im Client führt zur Anfrage |
-| NachoSlowResponses | Die Spuren der langsamen Route in Tempo zeigen, welche Abfrage dauert; dazu Last und Verbindungen von PostgreSQL |
-| NachoRateLimited | Welche Accounts gebremst werden, steht im Log von `api`. Ein Skript, ein Fehler im Client oder zu enge Grenzen (5.7) |
-| NachoNATSDisconnected, NachoEventsLost | Pods und Logs von `nacho-nats`; die Rollen verbinden sich von selbst neu |
-| NachoSlowClients | Meist Last auf `realtime` oder schlechte Netze; zusammen mit der Zahl der Verbindungen ansehen |
-| NachoRealtimeFull | Die Pods halten `realtime.maxConnections` Verbindungen und die Autoskalierung keine weiteren: `kubectl get hpa nacho-realtime`. `autoscaling.realtime.maxReplicas` erhöhen; eine höhere Grenze braucht mehr Speicher (rund 120 KB je Verbindung) |
-| NachoPresenceFailing | Logs von `realtime`, `worker` und `nacho-nats`: Der Speicher liegt in JetStream von NATS (5.8) |
-| NachoJobsBehind | Rückstand je Warteschlange auf dem Dashboard; mehr Pods von `worker` helfen, solange PostgreSQL nicht der Engpass ist |
-| NachoJobsNotCounted | Logs von `worker`; meist erreicht er die Datenbank nicht |
-| NachoJobsDiscarded | Was der Job tun sollte, steht in 5.9. Den Fehler des letzten Versuchs zeigt die Tabelle `river.river_job` (`errors` der Zeilen mit `state = 'discarded'`). Scheitert `file_scan` an `object does not exist`, fehlt das Objekt einer Datei, die auf ihre Prüfung wartet: Es aus der Sicherung zurückholen (Der Speicher der Dateien ist verloren), der Schlüssel steht in `files.object_key`. Bis dahin bleibt die Datei gesperrt, `file_cleanup` trägt den Scan nach jedem Aufgeben neu ein, und der Alarm schweigt erst, wenn das Objekt wieder da ist oder die Nachricht gelöscht |
-| NachoScansFailing | Logs von `nacho-clamd` und `worker`; neue Dateien bleiben bis dahin gesperrt |
-| NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<letzter Job des CronJob>`; den Lauf mit `kubectl create job --from=cronjob/<name> <name>-manual` wiederholen. Zeigt `kubectl get cronjobs` ihn als angehalten (`SUSPEND True`), ist kein Lauf gescheitert: ihn mit `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` wieder einschalten |
-| NachoRestoreCheckOverdue | Ebenso für `nacho-restore-check`. Eine Kopie `nacho-restore-copy`, die ein abgebrochener Lauf liegen ließ, entfernt der nächste Lauf zu Beginn selbst; bis dahin belegt sie ein Volume |
-| NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` und der Status des jüngsten; Logs des Plugins in `cnpg-system`. Nach der ersten Installation und nach einem Neuaufbau schlägt Overdue an, bis die erste Vollsicherung da ist: Sie gleich anstoßen (Erste Installation, Schritt 5) |
-| NachoWALArchivingFailing | Erreicht PostgreSQL den Speicher der Sicherung (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Ist dort Platz? Das WAL füllt sonst das Volume der Datenbank |
-| NachoSignInErrors | Die Ereignisse des Realms (30 Tage): wer, von wo, welcher Fehler (5.3). Die Admin-Konsole ist in Produktion nicht erreichbar (`keycloak.exposeAdmin: false`); `kcadm.sh` im Pod liest sie mit dem Admin-Zugang aus dessen Umgebung, ohne ihn auszugeben (Befehl unter der Tabelle) |
+| NachoDeploymentUnavailable | `kubectl describe deployment/<name>` and the events of the pods. For `nacho-clamd`, the logs of `freshclam`: without signatures that are at most two days old, `clamd` does not report ready |
+| NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (or `backup-store`) and the events of the pods. Kubernetes replaces a pod on a failed node only once the node carries the taint `node.kubernetes.io/out-of-service` or has been removed. Whatever a pod of a distributed setup missed, it catches up on by itself after it returns. If its volume lives only on the lost node (node-local StorageClass), the new pod stays `Pending` until the PVC and PV have been deleted (`kubectl delete pvc data-nacho-object-store-<n>`); it then starts with an empty drive, and the distributed setup fills it again |
+| NachoMetricsMissing | Is the pod running? Does the NetworkPolicy let Prometheus in (`networkPolicies.monitoring`)? |
+| NachoServerErrors | Logs of `api` with the level `ERROR`; the `requestId` from an error message in the client leads to the request |
+| NachoSlowResponses | The traces of the slow route in Tempo show which query takes long; in addition, load and connections of PostgreSQL |
+| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7) |
+| NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own |
+| NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |
+| NachoRealtimeFull | The pods hold `realtime.maxConnections` connections and autoscaling adds no more: `kubectl get hpa nacho-realtime`. Raise `autoscaling.realtime.maxReplicas`; a higher limit needs more memory (around 120 KB per connection) |
+| NachoPresenceFailing | Logs of `realtime`, `worker` and `nacho-nats`: the store is in NATS JetStream (5.8) |
+| NachoJobsBehind | Backlog per queue on the dashboard; more `worker` pods help as long as PostgreSQL is not the bottleneck |
+| NachoJobsNotCounted | Logs of `worker`; usually it cannot reach the database |
+| NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
+| NachoScansFailing | Logs of `nacho-clamd` and `worker`; new files stay blocked until then |
+| NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |
+| NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
+| NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
+| NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there? Otherwise the WAL fills the volume of the database |
+| NachoSignInErrors | The events of the realm (30 days): who, from where, which error (5.3). The admin console is not reachable in production (`keycloak.exposeAdmin: false`); `kcadm.sh` in the pod reads them with the admin credentials from the pod's environment, without printing them (command below the table) |
 
-Die Fehler bei der Anmeldung seit heute früh (UTC), im Pod von Keycloak gelesen:
+The sign-in errors since early today (UTC), read in the Keycloak pod:
 
 ```sh
 kubectl exec deploy/nacho-keycloak -c keycloak -- sh -c '
@@ -270,106 +269,103 @@ kubectl exec deploy/nacho-keycloak -c keycloak -- sh -c '
   rm -f $conf'
 ```
 
-## Wiederherstellung
+## Restore
 
-Was die Sicherung enthält und wie oft, steht in 7.4. Drei Fälle:
+What the backup contains and how often is in 7.4. Three cases:
 
-### Die Datenbank ist falsch oder verloren
+### The database is wrong or lost
 
-Ein Bedienfehler, eine kaputte Migration oder ein verlorenes Volume: Der Cluster `nacho-postgres` wird aus der
-Sicherung neu aufgebaut, auf einen Zeitpunkt der letzten `backup.retentionDays` Tage (Vorgabe 30). Dateien müssen
-für einen Zeitpunkt der letzten 30 Tage nicht zurück: Ein Objekt wird nie überschrieben und erst 30 Tage nach dem
-Löschen entfernt, die Datenbank findet also jede Datei, auf die sie verweist (7.4). Liegt der Zeitpunkt weiter
-zurück, siehe Schritt 4.
+An operating error, a broken migration or a lost volume: the cluster `nacho-postgres` is rebuilt from the backup, to a
+point in time within the last `backup.retentionDays` days (default 30). For a point in time within the last 30 days,
+files do not need to be restored: an object is never overwritten and is removed only 30 days after deletion, so the
+database finds every file it references (7.4). If the point in time is further back, see step 4.
 
-Läuft die Umgebung über ArgoCD mit automatischem Sync, diesen zuerst aussetzen (`spec.syncPolicy.automated` der
-Application entfernen oder `argocd app set nacho --sync-policy none`) und erst nach Schritt 3 wieder einschalten.
-Sonst stellt ArgoCD die Zahl der Pods zurück und legt den gelöschten Cluster aus den alten Values sofort leer neu
-an; der Aufbau aus der Sicherung wirkt dann nicht mehr, denn er gilt nur beim Anlegen.
+If the environment runs through ArgoCD with automatic sync, suspend it first (remove `spec.syncPolicy.automated` from
+the Application or `argocd app set nacho --sync-policy none`) and re-enable it only after step 3. Otherwise ArgoCD
+resets the number of pods and immediately recreates the deleted cluster, empty, from the old values; the recovery from
+the backup then no longer takes effect, because it applies only at creation.
 
-1. Den Zeitpunkt festlegen, kurz vor dem Fehler. Die Anwendung und Keycloak stilllegen, damit niemand mehr schreibt;
-   Keycloak geht mit zurück, denn seine Datenbank liegt im selben Cluster:
+1. Decide on the point in time, shortly before the error. Shut down the application and Keycloak so that nobody writes
+   anymore; Keycloak goes back too, because its database is in the same cluster:
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker nacho-keycloak --replicas=0
    ```
-   Mit Autoskalierung zuerst `autoscaling.<rolle>.enabled: false` und `replicas: 0` in den Values der Umgebung
-   und ausrollen, sonst startet der Autoscaler die Pods wieder.
-2. Den alten Cluster entfernen. Die Sicherung bleibt im eigenen Speicher; die Volumes der Datenbank gehen mit.
+   With autoscaling, first set `autoscaling.<role>.enabled: false` and `replicas: 0` in the values of the environment
+   and roll out; otherwise the autoscaler starts the pods again.
+2. Remove the old cluster. The backup stays in its own storage; the volumes of the database go with the cluster.
    ```sh
    kubectl delete cluster nacho-postgres
    ```
-3. In den Values den Aufbau aus der Sicherung einschalten. Der neue Cluster schreibt in einen neuen Ordner der
-   Sicherung; der alte bleibt, wie er ist:
+3. Enable the recovery from the backup in the values. The new cluster writes to a new folder of the backup; the old one
+   stays as it is:
    ```yaml
    postgres:
      recovery:
        enabled: true
-       serverName: nacho-postgres      # wohin der alte Cluster schrieb: sein backup.serverName
+       serverName: nacho-postgres      # where the old cluster wrote: its backup.serverName
        targetTime: "2026-12-06 09:55:00+01:00"
    backup:
      serverName: nacho-postgres-2
    ```
-4. Ausrollen und warten, bis der Cluster bereit ist (`kubectl get cluster nacho-postgres`). Das Ausrollen bringt
-   Keycloak und die Anwendung mit der Zahl von Pods aus den Values zurück, alle zugleich; mit Autoskalierung die
-   Werte aus Schritt 1 zurücknehmen und noch einmal ausrollen. Was nach dem Zeitpunkt geschah, gilt nicht mehr:
-   Nachrichten, Registrierungen, Anmeldungen, auch gelöschte Spaces. Gelöschte Accounts bleiben gelöscht: Eine
-   Markierung im Speicher der Dateien hält jede Löschung fest, und `worker` beginnt beim Start jede neu, die die
-   Datenbank vergessen hat, auch bei Keycloak (Spezifikation 7.4). In den Sekunden bis dahin kann sich ein solcher
-   Account noch anmelden; die neu begonnene Löschung beendet auch diese Sitzung. Steht danach im Log von `worker`
-   `a deletion done again leaves a space without an active owner`, hat der genannte Space keinen aktiven Owner mehr;
-   dort einem Mitglied die Rolle `owner` geben (`memberships.role`).
+4. Roll out and wait until the cluster is ready (`kubectl get cluster nacho-postgres`). The rollout brings back Keycloak
+   and the application with the number of pods from the values, all at once; with autoscaling, revert the values from
+   step 1 and roll out once more. Whatever happened after the point in time no longer applies: messages,
+   registrations, sign-ins, including deleted Spaces. Deleted accounts stay deleted: a marker in the file storage
+   records every deletion, and on start `worker` restarts every deletion that the database has forgotten, at Keycloak
+   as well (specification 7.4). In the seconds until then, such an account can still sign in; the restarted deletion
+   ends this session too. If the log of `worker` then shows
+   `a deletion done again leaves a space without an active owner`, the named Space no longer has an active owner; give
+   a member the role `owner` there (`memberships.role`).
 
-   Liegt der Zeitpunkt mehr als 30 Tage zurück, hat der Speicher der Dateien Objekte schon entfernt, auf die die
-   Datenbank wieder verweist; ihre Nachrichten zeigen sie als nicht verfügbar. Sie liegen in der Sicherung unter
-   `nacho-files/deleted/<Tag>`: die Tage ab dem Zeitpunkt zurückkopieren wie unter „Der Speicher der Dateien ist
-   verloren“, nur die mit `deleted/`.
-5. Sofort eine Vollsicherung wie bei der ersten Installation: Im neuen Ordner liegt sonst bis zur Nacht keine, und
-   `NachoDatabaseBackupOverdue` schlägt an. Danach die Probe der Wiederherstellung.
-6. Die Werte unter `postgres.recovery` bleiben stehen; sie wirken nur beim Anlegen. Den alten Ordner der Sicherung
-   (`s3://nacho-db/nacho-postgres/`) erst löschen, wenn der neue 30 Tage umfasst.
+   If the point in time is more than 30 days back, the file storage has already removed objects that the database
+   references again; their messages show them as unavailable. They are in the backup under `nacho-files/deleted/<day>`:
+   copy back the days from the point in time onward as under "The file storage is lost", only those with `deleted/`.
+5. Run a full backup right away, as during the first installation: otherwise the new folder has none until the night,
+   and `NachoDatabaseBackupOverdue` fires. Then the restore check.
+6. The values under `postgres.recovery` stay in place; they take effect only at creation. Delete the old folder of the
+   backup (`s3://nacho-db/nacho-postgres/`) only once the new one covers 30 days.
 
-### Der Speicher der Dateien ist verloren
+### The file storage is lost
 
-Der Abgleich hat jede Datei in `nacho-files/current` und was seither verschwand in `nacho-files/deleted/<Tag>`. Mit
-rclone aus einem Pod, der beide Speicher erreicht, alles zurück in den Bucket der Dateien kopieren, zuerst das
-Gelöschte, dann den letzten Stand; vorhandene Objekte bleiben, wie sie sind:
+The sync has every file in `nacho-files/current` and whatever disappeared since then in `nacho-files/deleted/<day>`.
+With rclone, from a pod that reaches both storages, copy everything back into the bucket of the files, first the deleted
+objects, then the latest state; existing objects stay as they are:
 
 ```sh
-rclone copy backup:nacho-files/deleted/<Tag> files:nacho --ignore-existing   # je Tag
+rclone copy backup:nacho-files/deleted/<day> files:nacho --ignore-existing   # per day
 rclone copy backup:nacho-files/current files:nacho --ignore-existing
 ```
 
-Die Remotes `backup:` und `files:` sind wie im CronJob `nacho-backup-files` eingerichtet; ihn als Vorlage nehmen
-(`kubectl get cronjob nacho-backup-files -o yaml`). Dateien, die nach dem letzten Abgleich hochgeladen wurden, sind
-verloren; ihre Nachrichten zeigen sie als nicht verfügbar. Wartete eine davon noch auf ihre Prüfung, versucht
-`file_scan` es weiter, und NachoJobsDiscarded schlägt an, bis die Nachricht gelöscht ist. Objekte, auf die keine Zeile
-mehr zeigt, schaden nicht.
+The remotes `backup:` and `files:` are set up as in the CronJob `nacho-backup-files`; use it as a template
+(`kubectl get cronjob nacho-backup-files -o yaml`). Files that were uploaded after the last sync are lost; their
+messages show them as unavailable. If one of them was still waiting for its scan, `file_scan` keeps trying, and
+NachoJobsDiscarded fires until the message has been deleted. Objects that no row points to anymore do no harm.
 
-### Der Cluster ist verloren
+### The cluster is lost
 
-Nur die Kopie außerhalb hilft (`backup.offsite`). Sie ist mit rclone crypt verschlüsselt; CloudNativePG liest sie
-so nicht. Der Weg, Vorschlag und nicht geprobt:
+Only the copy outside the cluster helps (`backup.offsite`). It is encrypted with rclone crypt; CloudNativePG cannot read
+it like that. The procedure, proposed and not rehearsed:
 
-1. Von einem Rechner des Betriebs die Kopie entschlüsselt in einen S3-Speicher holen, den der neue Cluster
-   erreicht. Das Remote `offsite:` ist eingerichtet wie im CronJob `nacho-backup-offsite` (crypt über dem Ziel, mit
-   `cryptPassword` und `cryptSalt` aus dem Tresor), `restore:` ist der neue Speicher:
+1. From an operations machine, fetch the copy, decrypted, into an S3 storage that the new cluster reaches. The remote
+   `offsite:` is set up as in the CronJob `nacho-backup-offsite` (crypt on top of the target, with `cryptPassword` and
+   `cryptSalt` from the vault), `restore:` is the new storage:
    ```sh
    rclone copy offsite:nacho-db restore:nacho-db
    rclone copy offsite:nacho-files restore:nacho-files
    ```
 
-   Die Kopie ist ein Spiegel: Wurde die Sicherung im Cluster vor dem Verlust geleert oder beschädigt, hat der
-   nächste Lauf das übernommen, und die alten Stände hält nur noch die Objektsperre als frühere Versionen. Dann mit
-   `--s3-version-at "<Zeitpunkt vor dem Schaden>"` kopieren; rclone liest damit die Versionen, die zu diesem
-   Zeitpunkt galten.
-2. Einen neuen Cluster einrichten wie bei der ersten Installation, mit denselben Einträgen in OpenBao. Die Sicherung
-   zeigt zunächst auf den Speicher aus Schritt 1 (`backup.store.enabled: false`, `backup.store.external.endpoint`,
-   sein Zugang in `nacho/nacho-backup-store`), und der Cluster der Datenbank entsteht daraus wie oben ab Schritt 3,
-   ohne `targetTime`: CloudNativePG spielt alles WAL ein, das die Kopie hat. Es fehlt höchstens die letzte Stunde.
-3. Die Dateien wie oben aus `nacho-files` in den neuen Speicher der Dateien holen.
+   The copy is a mirror: if the backup in the cluster was emptied or damaged before the loss, the next run has carried
+   that over, and only the object lock still keeps the old states, as earlier versions. In that case copy with
+   `--s3-version-at "<point in time before the damage>"`; rclone then reads the versions that were current at that
+   point in time.
+2. Set up a new cluster as during the first installation, with the same entries in OpenBao. The backup initially points
+   to the storage from step 1 (`backup.store.enabled: false`, `backup.store.external.endpoint`, its credentials in
+   `nacho/nacho-backup-store`), and the database cluster is created from it as above from step 3 on, without
+   `targetTime`: CloudNativePG replays all the WAL that the copy has. At most the last hour is missing.
+3. Fetch the files from `nacho-files` into the new file storage as above.
 
-Geprobt ist lokal: die Wiederherstellung in eine Kopie jede Woche (`nacho-restore-check`, `task test:restore`) und
-einmal von Hand der Cluster, den der Chart mit `postgres.recovery` anlegt, als Kopie neben dem laufenden. Er trug den
-Stand bis zum Zeitpunkt und nicht danach, die drei Logins meldeten sich mit den Passwörtern aus ihren Secrets an,
-der Realm von Keycloak war da, und WAL und Vollsicherung gingen in den neuen Ordner. Nicht geprobt sind das Entfernen
-und Neuanlegen von `nacho-postgres` selbst und der Weg aus der Kopie außerhalb.
+Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `task test:restore`) and, once by hand,
+the cluster that the chart creates with `postgres.recovery`, as a copy next to the running one. It held the state up to
+the point in time and nothing after it, the three logins logged in with the passwords from their Secrets, the Keycloak
+realm was there, and WAL and full backup went to the new folder. Not rehearsed are removing and recreating
+`nacho-postgres` itself and the path from the copy outside the cluster.
