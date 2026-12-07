@@ -1136,7 +1136,7 @@ Storelogix betreibt PostgreSQL als einfaches StatefulSet und sichert per Dump. D
 - Bei jedem Pull Request: `task check` (Formatierung, Linting, Typen, Unit-Tests, Abgleich der generierten API-Typen), Integrationstests gegen echtes PostgreSQL und NATS, Tests der Mandantentrennung.
 - Vor jedem PR läuft der Review-Skill `nacho-review` in drei Durchgängen (Logik, Kontext, Zuschnitt), ausgeführt von einem Subagenten mit frischem Kontext.
 - Die API-Beschreibung wird gegen das letzte Release verglichen; ein Breaking Change braucht einen entsprechend markierten Commit. Wie in Storelogix.
-- End-to-End-Tests im Browser gegen einen kind-Cluster in CI, mit zwei angemeldeten Personen in getrennten Browser-Kontexten.
+- End-to-End-Tests im Browser gegen einen kind-Cluster in CI, mit zwei angemeldeten Personen in getrennten Browser-Kontexten: bei jedem Build von `main` und von Hand für einen beliebigen Branch, nicht bei jedem Pull Request. Ein Lauf belegt den eigenen Runner rund eine halbe Stunde.
 - Produktion über ArgoCD: Der gewünschte Zustand steht im Repository.
 
 ## 8. Aufbau des Repositorys
