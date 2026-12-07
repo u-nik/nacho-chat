@@ -1,13 +1,13 @@
 ---
 name: nacho-review
-description: Prüft eine Änderung vor dem PR in drei Durchgängen (Logik, Kontext, Zuschnitt) gegen die Fehlermuster, die Reviewer in diesem Repository bisher bemängelt haben. Nutzen vor jedem PR und nach dem Beheben von Review-Findings. Aufruf /nacho-review [Basis-Branch | PR-Nummer | Pfad]
+description: Reviews a change before the PR in three passes (logic, context, scope) against the error patterns that reviewers in this repository have flagged so far. Use before every PR and after fixing review findings. Invoke with /nacho-review [base branch | PR number | path]
 ---
 
 # nacho-review
 
-Wer den Code geschrieben hat, prüft ihn nicht selbst: Ein Subagent mit frischem Kontext bekommt diesen
-Skill und die Basis, nicht die eigene Einschätzung. Die drei Durchgänge nacheinander, in dieser
-Reihenfolge; bei großen Änderungen je Durchgang ein Subagent.
+Whoever wrote the code does not review it themselves: a subagent with fresh context gets this skill and
+the base, not the author's own assessment. The three passes one after another, in this order; for large
+changes, one subagent per pass.
 
 ```sh
 git fetch -q origin
@@ -15,69 +15,69 @@ BASE=$(git merge-base origin/main HEAD)
 git diff --stat "$BASE"
 ```
 
-## 1. Logik
+## 1. Logic
 
-Ohne Prüfliste. Den Diff ganz lesen und jede neue oder geänderte Funktion durchspielen:
+No checklist. Read the whole diff and walk through every new or changed function:
 
-- Jede Variante der Eingabe durch jeden Zweig. Welcher läuft über null Zeilen und meldet Erfolg, welcher
-  kehrt still zurück?
-- Jeder gesetzte Zustand bis zu der Stelle, die ihn zurücksetzt. Fehlt sie bei Fehler, Abbruch, zweitem
-  Aufruf, Tastenkürzel während einer laufenden Aktion, Wechsel von Space oder Konversation?
-- Jeder Wert, der vor einer Sperre oder einem `await` gelesen wird: Gilt er danach noch?
-- Jedes Event doppelt, verspätet, in anderer Reihenfolge oder gar nicht: Stimmt der Zustand danach, und
-  holt die Neuverbindung ihn ein?
-- Was sieht der Nutzer im Fehlerfall, und kann er weiterarbeiten?
+- Every variant of the input through every branch. Which one runs over zero rows and reports success,
+  which one returns silently?
+- Every piece of state that is set, up to the place that resets it. Is that place missing on error,
+  cancellation, a second call, a keyboard shortcut during a running action, a switch of Space or
+  conversation?
+- Every value read before a lock or an `await`: is it still valid afterwards?
+- Every event duplicated, delayed, out of order, or not at all: is the state correct afterwards, and does
+  the reconnect catch it up?
+- What does the user see on error, and can they keep working?
 
-## 2. Kontext
+## 2. Context
 
-Je geänderter Einheit (Route, Service-Methode, Abfrage, Job, Event, Hook, Komponente):
+For each changed unit (route, service method, query, job, event, hook, component):
 
-- **Nachbar.** Den Code öffnen, der dasselbe für eine andere Ressource, einen anderen Einstieg (Route,
-  Slash-Command, Job) oder denselben Datensatz macht. Auflisten, was er tut: Space-Transaktion, Sperre und
-  Reihenfolge, Rechte, Validierung, Fehlercodes, `If-Match`, Rate Limit, Event nach dem Commit,
-  Audit-Eintrag, Rückfrage, Invalidierung, Test mit fremdem Space. Was im neuen Code fehlt, ist ein
-  Kandidat.
-- **Vorhandenes.** Gibt es die neue Funktion, Konstante, den Parser schon? Nach dem Konzept suchen.
-- **Verwender.** Wer nutzt das geänderte Symbol oder Format noch: Tests, Doku, Web-Client, Pods des
-  vorigen Release, offene Tabs mit altem Client?
-- **Spezifikation.** `docs/spezifikation.md` und die `AGENTS.md` lesen, nicht aus dem Namen schließen.
-  Weicht die Änderung ab, ohne die Spezifikation im selben Commit zu ändern?
+- **Neighbor.** Open the code that does the same for another resource, another entry point (route, slash
+  command, job), or the same record. List what it does: Space transaction, lock and ordering, permissions,
+  validation, error codes, `If-Match`, rate limit, event after the commit, audit entry, confirmation
+  prompt, invalidation, test from another Space. Whatever is missing in the new code is a candidate.
+- **Existing code.** Do the new function, constant, or parser already exist? Search for the concept.
+- **Consumers.** Who else uses the changed symbol or format: tests, docs, web client, pods of the previous
+  release, open tabs with an old client?
+- **Specification.** Read `docs/specification.md` and the `AGENTS.md`; do not infer from the name. Does
+  the change deviate without changing the specification in the same commit?
 
-Danach `muster.md` gegen den Diff halten.
+Then check the diff against `patterns.md`.
 
-## 3. Zuschnitt
+## 3. Scope
 
-Zuerst auflisten, was der PR dauerhaft neu einführt (Tabelle, Job, Route, Event, Subject, Recht,
-Abhängigkeit, Zustand, Kopplung, Konvention). Zu jedem Eintrag: Wer hält das heute schon, was kostet es im
-Betrieb, wie klein wäre die Lösung ohne ihn? Dann:
+First list what the PR permanently introduces (table, job, route, event, subject, permission, dependency,
+state, coupling, convention). For each entry: who already holds this today, what does it cost in
+operation, how small would the solution be without it? Then:
 
-- Gehört es in `api`, `realtime` oder `worker`? In die Anwendung, nach Keycloak oder in den Chart? In den
-  Server oder in den Client?
-- Ursache behoben oder Logik um einen Fehler herum gebaut?
-- Löst ein vorhandener Baustein dasselbe (Job-Warteschlange, Rechteschicht, Space-Transaktion,
-  `lib/realtime/`, Fehlerkatalog)?
-- Größer als die Aufgabe? Neue Sprache, neues Binary, neue Abhängigkeit, neuer Datenspeicher ohne
-  Entscheidung?
-- Wird nebenbei etwas Grundsätzliches entschieden (Rechte, Mandantentrennung, Datenhaltung, neue
-  Konvention)?
-- Geteilte Datei (gemeinsame Go-Pakete, `lib/api/`, `lib/realtime/`, `components/ui/`): Was weiß sie jetzt
-  über einen einzelnen Fachbereich? Passt jedes neue Feld zum Namen seines Typs? Hat ein Wert (`null`,
-  leer) eine zweite Bedeutung bekommen?
-- Mischt der PR Fix, Umbau und neue Funktion? Heißen die Dinge wie in Datenbank, API und Spezifikation?
+- Does it belong in `api`, `realtime`, or `worker`? In the application, in Keycloak, or in the chart? In
+  the server or in the client?
+- Root cause fixed, or logic built around a bug?
+- Does an existing building block solve the same thing (job queue, permission layer, Space transaction,
+  `lib/realtime/`, error catalog)?
+- Bigger than the task? New language, new binary, new dependency, new data store without a decision?
+- Is something fundamental decided in passing (permissions, tenant isolation, data storage, new
+  convention)?
+- Shared file (common Go packages, `lib/api/`, `lib/realtime/`, `components/ui/`): what does it now know
+  about a single domain? Does every new field fit the name of its type? Has a value (`null`, empty)
+  acquired a second meaning?
+- Does the PR mix fix, refactoring, and new feature? Are things named as in the database, API, and
+  specification?
 
-## Ausgabe
+## Output
 
-Ein Finding bleibt nur mit Ort (`datei:zeile`), Szenario (konkrete Eingabe, falsches Ergebnis) und Beleg
-(Zeilen, Nachbarstelle, Regel oder Gegenprobe). Zuschnitt zuerst, dann nach Schwere:
+A finding stays only with location (`file:line`), scenario (concrete input, wrong result), and evidence
+(lines, neighboring code, rule, or counter-check). Scope first, then by severity:
 
 ```
-[blockiert | sollte | Hinweis] datei:zeile — Kurzfassung
-Szenario: …
-Beleg: …
+[blocking | should | note] file:line — summary
+Scenario: …
+Evidence: …
 ```
 
-Kein Finding: Tests für nur verschobenen Code, Expand/Contract für etwas, das noch in keinem Release stand,
-Laufzeitbehauptung ohne Messung, Stil ohne Folge. Am Ende „Nicht geprüft: …“.
+Not a finding: tests for code that was only moved, expand/contract for something that has not been in any
+release yet, performance claims without measurement, style without consequence. At the end, "Not checked: …".
 
-Nach dem Beheben den Diff der Korrektur erneut durch 1 und 2 schicken und dasselbe Muster an den
-Schwesterstellen suchen. Verwerfen nur mit Gegenprobe.
+After fixing, run the diff of the fix through 1 and 2 again and look for the same pattern at the sibling
+sites. Dismiss only with a counter-check.

@@ -4,7 +4,7 @@ PostgreSQL für alles Dauerhafte (CloudNativePG). Drei Logins, getrennt nach Auf
   nacho_migrate  Eigentümer der Datenbank nacho; ändert das Schema, nur im Init-Container
   nacho_app      Login der drei Rollen; kann Row-Level Security nicht umgehen
   keycloak       Eigentümer der Datenbank keycloak
-Laufende Sicherung und Wiederherstellung kommen mit M5 (docs/spezifikation.md 7.4).
+Laufende Sicherung und Wiederherstellung kommen mit M5 (docs/specification.md 7.4).
 */}}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster

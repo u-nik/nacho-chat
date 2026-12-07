@@ -1,5 +1,5 @@
 // Package auth signs people in through Keycloak and keeps their web sessions. The browser only ever
-// holds a cookie; tokens stay on the server (docs/spezifikation.md 5.3).
+// holds a cookie; tokens stay on the server (docs/specification.md 5.3).
 package auth
 
 import (
@@ -24,7 +24,7 @@ import (
 
 const (
 	// SessionCookie carries the __Host- prefix: browsers accept it only as Secure, for Path=/ and without
-	// Domain, so it is bound to exactly one host name (docs/spezifikation.md 5.13).
+	// Domain, so it is bound to exactly one host name (docs/specification.md 5.13).
 	SessionCookie = "__Host-nacho-session"
 
 	// The cookie outlives every session at Keycloak; whether it is still valid is decided on the server.

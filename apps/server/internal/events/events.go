@@ -1,6 +1,6 @@
 // Package events connects a role to NATS and is the one place that knows the subjects. Everything on NATS
 // is an accelerator: nothing here is stored, and every receiver has another way to learn the same thing
-// (docs/spezifikation.md 5.8).
+// (docs/specification.md 5.8).
 package events
 
 import (

@@ -102,7 +102,7 @@ tasks:
       # Auch wenn der Cluster schon stand und dev/.local fehlt.
       - kind export kubeconfig --name {{.CLUSTER}} --kubeconfig {{.KUBECONFIG_FILE}}
 
-  # Was der Chart voraussetzt (docs/spezifikation.md 7.1), in schlanker Form: Ingress-Controller, Operator
+  # Was der Chart voraussetzt (docs/specification.md 7.1), in schlanker Form: Ingress-Controller, Operator
   # für PostgreSQL, Zertifikat, Name von Keycloak im Cluster.
   platform:
     internal: true

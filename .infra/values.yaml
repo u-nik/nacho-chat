@@ -1,5 +1,5 @@
 # Values des Nacho-Charts. Vorausgesetzt und nicht Teil des Charts: Ingress-Controller (Traefik), der
-# Operator CloudNativePG und die Secrets unter `secrets` (docs/spezifikation.md 7.1). Lokal richtet
+# Operator CloudNativePG und die Secrets unter `secrets` (docs/specification.md 7.1). Lokal richtet
 # `task up` das alles ein und legt dev/values.local.yaml darüber.
 
 # Öffentliche Hostnamen. `nacho.example` ist Platzhalter, bis die Domain feststeht (Spezifikation 10).

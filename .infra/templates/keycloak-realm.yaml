@@ -1,5 +1,5 @@
 {{- /*
-Der eine Realm für alle Accounts (docs/spezifikation.md 5.3), als Datei für keycloak-config-cli
+Der eine Realm für alle Accounts (docs/specification.md 5.3), als Datei für keycloak-config-cli
 (templates/keycloak-config.yaml). `$(env:…)` setzt keycloak-config-cli beim Einspielen aus seiner Umgebung
 ein, damit kein Secret in dieser ConfigMap steht; `${…}` sind Keycloaks eigene Platzhalter für Texte.
 */}}
@@ -57,7 +57,7 @@ data:
     revokeRefreshToken: false
 
     # Keycloak hält 30 Tage fest, wer sich wann von welcher Adresse angemeldet hat und was über die
-    # Admin-Konsole geändert wurde (docs/spezifikation.md 5.3).
+    # Admin-Konsole geändert wurde (docs/specification.md 5.3).
     eventsEnabled: true
     eventsExpiration: 2592000
     eventsListeners: [jboss-logging]

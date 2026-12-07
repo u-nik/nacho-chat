@@ -1,4 +1,4 @@
-# Traefik im lokalen Cluster, in Produktion vorausgesetzt (docs/spezifikation.md 7.1).
+# Traefik im lokalen Cluster, in Produktion vorausgesetzt (docs/specification.md 7.1).
 deployment:
   replicas: 1
 service:

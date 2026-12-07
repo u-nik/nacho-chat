@@ -1,7 +1,7 @@
 {{- if .Values.objectStore.enabled }}
 {{- /*
 Objektspeicher für Dateien (RustFS, S3-Schnittstelle), eine Instanz mit einem Volume. Die Anwendung nutzt
-ihn ab M4; ob RustFS für Produktion taugt, klärt M5 (docs/spezifikation.md 10).
+ihn ab M4; ob RustFS für Produktion taugt, klärt M5 (docs/specification.md 10).
 */}}
 apiVersion: apps/v1
 kind: StatefulSet
