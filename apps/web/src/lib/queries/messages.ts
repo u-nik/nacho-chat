@@ -113,9 +113,13 @@ export async function showHistoryAt(
   }
   // Was während des Abrufs zum Verlauf eintraf (eine Bearbeitung aus einem Event, auch außerhalb des alten Ausschnitts), kennt die Seite womöglich nicht: einmal neu laden.
   const heard = cacheStamp(queryClient, historyKey) !== before;
+  // Eine Marke „veraltet“ (etwa von conversations.changed) nähme die Seite von Hand weg; sie bleibt, geladen wird beim Erscheinen oder nach der Liste.
+  const stale = queryClient.getQueryState(historyKey)?.isInvalidated ?? false;
   queryClient.setQueryData(historyKey, { pages: [page], pageParams: [param] });
   if (heard || refetching) {
     void queryClient.invalidateQueries(history);
+  } else if (stale) {
+    void queryClient.invalidateQueries({ ...history, refetchType: "none" });
   }
 }
 
