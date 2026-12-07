@@ -1,5 +1,9 @@
 # Dieselben Aufgaben wie lokal (README, „Prüfen“). Versionen der Werkzeuge stehen hier, die der Bibliotheken
 # in go.mod und den package-lock.json.
+#
+# Alle Jobs laufen auf dem eigenen Runner (macOS auf Apple Silicon, Docker Desktop): Den gehosteten Runnern fehlte
+# CPU für den Cluster der Browser-Tests. Der Runner bleibt zwischen den Läufen bestehen; was ein Lauf anlegt, räumt
+# er deshalb selbst wieder weg.
 name: CI
 
 on:
@@ -23,7 +27,7 @@ env:
 jobs:
   check:
     name: Prüfung ohne Cluster
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -49,7 +53,7 @@ jobs:
 
   integration:
     name: Integrationstests
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -65,7 +69,7 @@ jobs:
 
   e2e:
     name: Browser-Tests im Cluster
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -85,22 +89,26 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: kind und mkcert installieren
         run: |
-          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
-          curl -fsSLo mkcert "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-linux-amd64"
-          sudo install -m 0755 kind mkcert /usr/local/bin/
-          rm kind mkcert
-          # Der Browser der Tests liest die lokale Zertifizierungsstelle aus der NSS-Datenbank des Nutzers.
-          # mkcert trägt sie dort nur ein, wenn es die Datenbank schon gibt. Eine vorhandene bleibt, wie sie
-          # ist: certutil fragte sonst ohne Ende nach ihrem Passwort.
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libnss3-tools
-          mkdir -p "$HOME/.pki/nssdb"
-          [ -e "$HOME/.pki/nssdb/cert9.db" ] || certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password
-          mkcert -install
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSLo "$bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-darwin-arm64"
+          curl -fsSLo "$bin/mkcert" "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-darwin-arm64"
+          chmod 0755 "$bin/kind" "$bin/mkcert"
+          echo "$bin" >> "$GITHUB_PATH"
+          # Der Browser der Tests vertraut der lokalen Zertifizierungsstelle nur, wenn sie im Schlüsselbund des
+          # Systems steht. Dort trägt sie unter macOS nur ein Admin-Passwort im Dialog ein, also einmal von Hand
+          # auf dem Runner mit `mkcert -install`, nie im Lauf. Fehlt sie, scheitert der Lauf hier statt erst in
+          # den Tests.
+          if ! security verify-cert -c "$("$bin/mkcert" -CAROOT)/rootCA.pem" >/dev/null 2>&1; then
+            echo "::error::Die Zertifizierungsstelle von mkcert fehlt im Schlüsselbund des Runners. Einmal dort ausführen: mkcert -install"
+            exit 1
+          fi
+      # Ein abgebrochener Lauf kann seinen Cluster hinterlassen haben; `task up` nähme ihn sonst samt seinen Daten.
+      - run: task down
       - run: task up
       - name: Browser-Abhängigkeiten installieren
         working-directory: tests/e2e
-        run: npm ci && npx playwright install --with-deps chromium
+        run: npm ci && npx playwright install chromium
       - run: task test:e2e
       - name: Zustand des Clusters bei Fehlschlag
         if: failure()
@@ -121,3 +129,7 @@ jobs:
             tests/e2e/test-results/
             tests/e2e/playwright-report/
           retention-days: 7
+      # Auch nach Fehlschlag und Abbruch: Der Cluster belegte sonst bis zum nächsten Lauf CPU und Speicher des Runners.
+      - name: Cluster löschen
+        if: always()
+        run: task down
