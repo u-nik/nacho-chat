@@ -4,7 +4,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end }}
 
-{{/* Labels eines Bausteins: (dict "root" . "component" "api") */}}
+{{/* Labels of a component: (dict "root" . "component" "api") */}}
 {{- define "nacho.componentLabels" -}}
 {{ include "nacho.selectorLabels" . }}
 {{ include "nacho.labels" .root }}
@@ -16,7 +16,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 
 {{/*
-Öffentliche Origin eines Hostnamens, so wie ein Browser sie sendet, also ohne den Standardport:
+Public origin of a host name as a browser sends it, that is, without the default port:
 (dict "root" . "host" .Values.hosts.app)
 */}}
 {{- define "nacho.origin" -}}
@@ -40,7 +40,7 @@ https://{{ .host | lower }}{{ if and $port (ne $port "443") }}:{{ $port }}{{ end
 {{- if .Values.postgres.enabled -}}
 nacho-postgres-rw
 {{- else -}}
-{{ required "postgres.external.host fehlt (postgres.enabled=false)" .Values.postgres.external.host }}
+{{ required "postgres.external.host is missing (postgres.enabled=false)" .Values.postgres.external.host }}
 {{- end -}}
 {{- end }}
 
@@ -48,20 +48,20 @@ nacho-postgres-rw
 {{- if .Values.nats.enabled -}}
 nats://{{ .Values.nats.fullnameOverride }}:4222
 {{- else -}}
-{{ required "externalNats.url fehlt (nats.enabled=false)" .Values.externalNats.url }}
+{{ required "externalNats.url is missing (nats.enabled=false)" .Values.externalNats.url }}
 {{- end -}}
 {{- end }}
 
-{{/* So erreichen api und worker den Objektspeicher. */}}
+{{/* How api and worker reach the object storage. */}}
 {{- define "nacho.objectStoreEndpoint" -}}
 {{- if .Values.objectStore.enabled -}}
 http://nacho-object-store:9000
 {{- else -}}
-{{ required "objectStore.external.endpoint fehlt (objectStore.enabled=false)" .Values.objectStore.external.endpoint }}
+{{ required "objectStore.external.endpoint is missing (objectStore.enabled=false)" .Values.objectStore.external.endpoint }}
 {{- end -}}
 {{- end }}
 
-{{/* So erreichen Browser den Objektspeicher: Adresse ohne Pfad, der Bucket steht im Pfad jeder Datei. */}}
+{{/* How browsers reach the object storage: address without a path; the bucket is in the path of every file. */}}
 {{- define "nacho.objectStorePublicURL" -}}
 {{- if .Values.objectStore.enabled -}}
 {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.files) }}
@@ -70,7 +70,7 @@ http://nacho-object-store:9000
 {{- end -}}
 {{- end }}
 
-{{/* Auf so vielen Knoten von NATS liegt, wer online ist: auf allen des Clusters. */}}
+{{/* The number of NATS nodes that store who is online: all nodes of the cluster. */}}
 {{- define "nacho.natsReplicas" -}}
 {{- $replicas := 1 -}}
 {{- if not .Values.nats.enabled -}}
@@ -79,12 +79,12 @@ http://nacho-object-store:9000
 {{- $replicas = int .Values.nats.config.cluster.replicas -}}
 {{- end -}}
 {{- if not (has $replicas (list 1 3 5)) -}}
-{{- fail (printf "NATS hat %d Knoten; JetStream verteilt einen Speicher auf 1, 3 oder 5" $replicas) -}}
+{{- fail (printf "NATS has %d nodes; JetStream spreads a store across 1, 3 or 5" $replicas) -}}
 {{- end -}}
 {{- $replicas -}}
 {{- end }}
 
-{{/* Verbindung zur Datenbank der Anwendung, ohne Login. */}}
+{{/* Connection to the application's database, without the login. */}}
 {{- define "nacho.dbEnv" -}}
 - name: NACHO_DB_HOST
   value: {{ include "nacho.dbHost" . | quote }}
@@ -96,7 +96,7 @@ http://nacho-object-store:9000
   value: {{ .Values.postgres.sslmode | quote }}
 {{- end }}
 
-{{- /* Wo worker clamd erreicht; leer ohne Virenscan. */}}
+{{- /* Where worker reaches clamd; empty without a virus scan. */}}
 {{- define "nacho.clamdAddress" -}}
 {{- if .Values.clamav.enabled -}}
 nacho-clamd:3310
@@ -119,9 +119,9 @@ capabilities:
 {{- end }}
 
 {{- /*
-Die Annotationen eines Ingress mit der Grenze je IP-Adresse: die aus ingress.annotations und die Middleware der
-Grenze. Nennt ingress.annotations schon Middlewares, kommt die Grenze dahinter: Eine Middleware davor, die etwa
-die Adresse des Absenders richtet, wirkt so auch für sie.
+The annotations of an Ingress with the limit per IP address: those from ingress.annotations and the limit's
+middleware. If ingress.annotations already names middlewares, the limit comes after them: a middleware before it
+that, for example, corrects the sender's address thus also takes effect for the limit.
 */}}
 {{- define "nacho.signInAnnotations" -}}
 {{- $annotations := deepCopy (.Values.ingress.annotations | default dict) }}
@@ -136,19 +136,19 @@ die Adresse des Absenders richtet, wirkt so auch für sie.
 {{- end }}
 
 {{- /*
-Ein Objektspeicher mit RustFS: StatefulSet mit einem Volume je Pod und sein Service, für Dateien und für
-Sicherungen. Mit replicas ab 4 bilden die Pods einen Verbund, der jedes Objekt mit Erasure Coding über alle verteilt
-(docs/specification.md 10, Frage 2); sie finden sich über einen Headless Service. serviceName und
-podManagementPolicy lassen sich an einem StatefulSet nicht ändern, und aus einem Laufwerk wird kein Verbund: Ein
-einzelner Pod behält deshalb die Form, die er vor dem Verbund hatte.
-(dict "root" . "component" "object-store" "secret" <Secret mit accessKey und secretKey> "values" <storage,
-resources und replicas> "affinity" <Affinity des Pods oder nichts>)
+An object store with RustFS: StatefulSet with one volume per pod and its Service, for files and for backups.
+With replicas of 4 or more, the pods form a distributed setup that spreads every object across all of them with
+erasure coding (docs/specification.md 10, question 2); they find each other through a headless Service. serviceName
+and podManagementPolicy cannot be changed on a StatefulSet, and a single drive does not become a distributed setup:
+a single pod therefore keeps the shape it had before the distributed setup.
+(dict "root" . "component" "object-store" "secret" <Secret with accessKey and secretKey> "values" <storage,
+resources and replicas> "affinity" <affinity of the pod or nothing>)
 */}}
 {{- define "nacho.rustfs" -}}
 {{- $root := .root }}
 {{- $replicas := int (.values.replicas | default 1) }}
 {{- if or (lt $replicas 1) (and (gt $replicas 1) (lt $replicas 4)) (gt $replicas 16) }}
-{{- fail (printf "%s: replicas ist 1 oder 4 bis 16; RustFS bildet einen Verbund erst ab vier Pods" .component) }}
+{{- fail (printf "%s: replicas is 1 or 4 to 16; RustFS forms a distributed setup only from four pods on" .component) }}
 {{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -160,7 +160,7 @@ spec:
   replicas: {{ $replicas }}
   {{- if gt $replicas 1 }}
   serviceName: nacho-{{ .component }}-peers
-  # Ein Pod wird erst bereit, wenn er die anderen erreicht: Einer nach dem anderen gestartet, käme keiner hoch.
+  # A pod only becomes ready once it reaches the others: started one after the other, none would come up.
   podManagementPolicy: Parallel
   {{- else }}
   serviceName: nacho-{{ .component }}
@@ -184,7 +184,7 @@ spec:
       {{- end }}
       securityContext:
         {{- include "nacho.podSecurityContext" $root | nindent 8 }}
-        # Nutzer des Image; das Volume gehört seiner Gruppe.
+        # The image's user; the volume belongs to its group.
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
@@ -266,7 +266,7 @@ spec:
       targetPort: s3
 {{- if gt $replicas 1 }}
 ---
-# Die Namen der einzelnen Pods, über die sie sich finden, auch bevor sie bereit sind.
+# The names of the individual pods, through which they find each other, even before they are ready.
 apiVersion: v1
 kind: Service
 metadata:
@@ -283,7 +283,8 @@ spec:
       port: 9000
       targetPort: s3
 ---
-# Von vier Pods darf einer fehlen; ohne zwei nimmt der Verbund nichts mehr an (Spezifikation 10, Frage 2).
+# One of four pods may be missing; without two, the distributed setup no longer accepts anything
+# (specification 10, question 2).
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -298,16 +299,19 @@ spec:
 {{- end }}
 {{- end }}
 
-{{/* So erreichen die Sicherungen ihren Objektspeicher. */}}
+{{/* How the backups reach their object storage. */}}
 {{- define "nacho.backupStoreEndpoint" -}}
 {{- if .Values.backup.store.enabled -}}
 http://nacho-backup-store:9000
 {{- else -}}
-{{ required "backup.store.external.endpoint fehlt (backup.store.enabled=false)" .Values.backup.store.external.endpoint }}
+{{ required "backup.store.external.endpoint is missing (backup.store.enabled=false)" .Values.backup.store.external.endpoint }}
 {{- end -}}
 {{- end }}
 
-{{/* Ein Remote von rclone für einen S3-Speicher, aus der Umgebung: (dict "name" "FILES" "endpoint" … "region" … "secret" … "pathStyle" true) */}}
+{{/*
+An rclone remote for S3 storage, from the environment:
+(dict "name" "FILES" "endpoint" … "region" … "secret" … "pathStyle" true)
+*/}}
 {{- define "nacho.rcloneRemote" -}}
 - name: RCLONE_CONFIG_{{ .name }}_TYPE
   value: s3

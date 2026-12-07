@@ -12,14 +12,14 @@ const RECORDS = [
   { emoji: "🫫", label: "zu neu", group: 0, order: 7, version: EMOJI_MAX_VERSION + 1 },
 ];
 
-test("auswählen lässt sich, was ein Emoji für sich ist und der Server kennt, in der Reihenfolge von Unicode", () => {
+test("what is an emoji on its own and known to the server can be picked, in Unicode order", () => {
   assert.deepEqual(
     pickableEmoji(RECORDS).map((entry) => entry.emoji),
     ["😀", "😆", "🫩", "🎉"],
   );
 });
 
-test("die Auswahl ordnet nach Gruppen und lässt leere weg", () => {
+test("the picker sorts by group and leaves out empty ones", () => {
   assert.deepEqual(
     emojiByGroup(pickableEmoji(RECORDS)).map((section) => [section.group, section.entries.length]),
     [
@@ -29,7 +29,7 @@ test("die Auswahl ordnet nach Gruppen und lässt leere weg", () => {
   );
 });
 
-test("die Suche geht über Name und Stichwörter, ohne Rücksicht auf Groß- und Kleinschreibung", () => {
+test("the search covers name and keywords, ignoring case", () => {
   const entries = pickableEmoji(RECORDS);
   const found = (query, limit = 10) => searchEmoji(entries, query, limit).map((entry) => entry.emoji);
   assert.deepEqual(found("PARTY"), ["🎉"]);
@@ -39,10 +39,10 @@ test("die Suche geht über Name und Stichwörter, ohne Rücksicht auf Groß- und
   assert.deepEqual(found("  "), []);
 });
 
-test("wessen Name mit der Eingabe beginnt, steht vor dem, bei dem sie nur vorkommt; jedes Wort muss passen", () => {
+test("an entry whose name starts with the input comes before one where it only occurs; every word must match", () => {
   const entries = pickableEmoji(RECORDS);
   const found = (query) => searchEmoji(entries, query, 10).map((entry) => entry.emoji);
-  // „grins“ beginnt beide Namen; „gesicht“ beginnt bei 😀 nur ein Stichwort und kommt bei 😆 nur vor.
+  // "grins" starts both names; for 😀 "gesicht" only starts a keyword, for 😆 it only occurs.
   assert.deepEqual(found("gesicht"), ["🫩", "😀", "😆"]);
   assert.deepEqual(found("gesicht lachen"), ["😀", "😆"]);
   assert.deepEqual(found("gesicht müde"), ["🫩"]);

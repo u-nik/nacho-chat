@@ -1,22 +1,24 @@
-// Was über das Lesen einer Konversation gerade gilt.
+// What currently holds about reading a conversation.
 export interface ReadingFacts {
-  // Der Lesestand, den der Client kennt; null, wenn die Person der Konversation nicht angehört.
+  // The read state the client knows; null if the person does not belong to the conversation.
   lastReadSeq: number | null;
-  // Die höchste geladene Sequenznummer: bis dahin hat gelesen, wer das Ende sieht.
+  // The highest loaded sequence number: whoever sees the end has read up to it.
   lastLoadedSeq: number;
-  // Der Verlauf steht an seiner Stelle, sein unteres Ende ist zu sehen, und das Fenster ist sichtbar und im Fokus.
+  // The history is in position, its bottom end is visible, and the window is visible and focused.
   watching: boolean;
-  // Etwas ist als ungelesen markiert: Der Stand bleibt stehen, bis die Person weiterliest.
+  // Something is marked as unread: the read state stays put until the person reads on.
   held: boolean;
-  // Eine Meldung ist schon unterwegs.
+  // A report is already on its way.
   reporting: boolean;
-  // Eine eigene Nachricht ist unterwegs.
+  // One of the person's own messages is on its way.
   sending: boolean;
-  // Der Stand, dessen Meldung zuletzt scheiterte; er wird nicht in einer Schleife wiederholt.
+  // The read state whose report failed last; it is not retried in a loop.
   failedSeq: number | null;
 }
 
-// Ob der Lesestand jetzt zu melden ist: nur vorwärts, und nie neben einer eigenen Nachricht. Wer sendet, hat bis dahin gelesen; eine Meldung mit dem Stand von vorher, die der Server danach bearbeitet, setzte ihn hinter die eigene Nachricht zurück.
+// Whether the read state is due to be reported now: only forwards, and never alongside one's own message. Whoever sends
+// has read up to that point; a report with the earlier state that the server processes afterwards would set it back
+// behind the person's own message.
 export function readReportDue(facts: ReadingFacts): boolean {
   return (
     facts.lastReadSeq !== null &&

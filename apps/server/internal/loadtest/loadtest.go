@@ -107,12 +107,12 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	report := Report{Members: cfg.Members, Reads: map[string]Summary{}}
 	client := &api{http: cfg.API, origin: cfg.Origin}
 
-	cfg.Logf("%d Personen anmelden", cfg.Members)
+	cfg.Logf("Signing in %d people", cfg.Members)
 	stamp := time.Now().Unix()
 	people, err := seed(ctx, cfg.Pool, cfg.Members, cfg.Concurrency, cfg.Duration+time.Hour, stamp)
 	defer func() {
 		if err := unseed(context.WithoutCancel(ctx), cfg.Pool, people); err != nil {
-			cfg.Logf("Sitzungen nicht beendet: %v", err)
+			cfg.Logf("Sessions not ended: %v", err)
 		}
 	}()
 	if err != nil {
@@ -129,7 +129,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		_, err := client.call(context.WithoutCancel(ctx), owner, http.MethodPut, "/api/v1/spaces/"+space.Id.String()+"/deletion",
 			openapi.SpaceDeletionRequest{Slug: space.Slug}, nil)
 		if err != nil {
-			cfg.Logf("Space nicht gelöscht: %v", err)
+			cfg.Logf("Space not deleted: %v", err)
 		}
 	}()
 	channel, err := defaultChannel(ctx, client, owner, space.Id)
@@ -137,12 +137,12 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return report, err
 	}
 
-	cfg.Logf("%d Personen treten bei", cfg.Members-1)
+	cfg.Logf("%d people joining", cfg.Members-1)
 	if err := join(ctx, client, owner, people[1:], space.Id, cfg.Concurrency); err != nil {
 		return report, err
 	}
 
-	cfg.Logf("%d Verbindungen öffnen", cfg.Members)
+	cfg.Logf("Opening %d connections", cfg.Members)
 	var connectTimes Sample
 	conns := make([]*connection, len(people))
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -200,7 +200,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		})
 	}
 
-	cfg.Logf("%s lang %.1f Nachrichten und %.1f Lesezugriffe je Sekunde", cfg.Duration, cfg.Rate, cfg.ReadRate)
+	cfg.Logf("For %s, %.1f messages and %.1f reads per second", cfg.Duration, cfg.Rate, cfg.ReadRate)
 	senders := people[1 : 1+cfg.Senders]
 	readers := people[1+cfg.Senders : 1+cfg.Senders+cfg.Readers]
 	var sendTimes Sample
@@ -262,7 +262,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	tick(loadCtx, tickers...)
 	stopLoad()
 	inflight.Wait()
-	cfg.Logf("Auf letzte Zustellungen warten")
+	cfg.Logf("Waiting for the last deliveries")
 	// The owner hears of no message of its own.
 	others := report.Connected
 	if conns[0] != nil {

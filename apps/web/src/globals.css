@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 /*
- * Theme von Nacho. Beschreibung aller Tokens und Rollen: DESIGN.md.
- * Dies ist die einzige Datei mit rohen Farbwerten; überall sonst gelten die semantischen Tokens.
- * Hell und Dunkel stehen je Token nebeneinander (light-dark); html[data-theme] legt das Schema fest,
- * ohne Attribut gilt die Einstellung des Systems.
+ * Nacho's theme. Description of all tokens and roles: DESIGN.md.
+ * This is the only file with raw color values; everywhere else the semantic tokens apply.
+ * Light and dark sit side by side per token (light-dark); html[data-theme] sets the scheme,
+ * without the attribute the system setting applies.
  */
 :root {
   color-scheme: light dark;
@@ -28,7 +28,7 @@
   --warning: light-dark(oklch(0.55 0.13 70), oklch(0.8 0.13 80));
   --focus: light-dark(oklch(0.5 0.17 255), oklch(0.75 0.13 250));
 
-  /* Farben der Syntaxhervorhebung in Codeblöcken (shiki, Theme mit CSS-Variablen). Auf surface-raised gelesen. */
+  /* Colors of the syntax highlighting in code blocks (shiki, theme with CSS variables). Read on surface-raised. */
   --code-foreground: var(--foreground);
   --code-token-comment: var(--muted);
   --code-token-punctuation: var(--muted);
@@ -39,7 +39,7 @@
   --code-token-constant: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
   --code-token-function: light-dark(oklch(0.5 0.15 40), oklch(0.82 0.11 65));
   --code-token-link: var(--focus);
-  /* Zeilen eines Diffs. Was dazukam und was wegfiel, sagt das Zeichen am Zeilenanfang; die Farbe lässt es nur schneller finden. */
+  /* Diff lines. The sign at the line start says what was added or removed; the color only makes it quicker to find. */
   --code-token-inserted: light-dark(oklch(0.46 0.12 150), oklch(0.8 0.13 150));
   --code-token-deleted: light-dark(oklch(0.5 0.19 27), oklch(0.78 0.14 25));
   --code-token-changed: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
@@ -78,7 +78,7 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-  /* Schriftrollen: Größe, Zeilenhöhe, Gewicht und Laufweite gehören zusammen. */
+  /* Type roles: size, line height, weight and letter spacing belong together. */
   --text-*: initial;
   --text-display: 1.75rem;
   --text-display--line-height: 2.25rem;

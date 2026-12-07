@@ -28,9 +28,12 @@ import { ownMemberIdIn } from "./spaces";
 import { threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
 
-// Die eine Stelle, die Nachrichten, Lesestände und Konversationen in den Cache einträgt: für die Antworten eigener Aufrufe und für Events (src/lib/realtime). Beide treffen in beliebiger Reihenfolge ein und laufen deshalb durch denselben Code.
+// The single place that writes messages, read states and conversations into the cache: for the responses to the
+// client's own calls and for events (src/lib/realtime). Both arrive in any order and therefore run through the same
+// code.
 
-// Ein Eintrag von Hand nimmt einer Abfrage die Marke „veraltet“. Stand sie für ein Neuladen, das noch aussteht (gerade zeigt sie niemand), bleibt es dabei.
+// A write by hand removes a query's "stale" mark. If the mark stood for a reload that is still pending (nobody is
+// showing the query right now), it stays that way.
 function writeKeepingStale(queryClient: QueryClient, queryKey: QueryKey, write: () => void): void {
   const stale = queryClient.getQueryState(queryKey)?.isInvalidated ?? false;
   write();
@@ -39,26 +42,29 @@ function writeKeepingStale(queryClient: QueryClient, queryKey: QueryKey, write: 
   }
 }
 
-// Die Liste eines Space zählt nur, solange sie jemand zeigt: Dann halten Events und Abrufe sie vollständig.
+// A Space's list counts only while someone shows it: then events and fetches keep it complete.
 function shownList(queryClient: QueryClient, spaceId: string): ConversationList | undefined {
   const listKey = conversationQueries.list(spaceId).queryKey;
   return isObserved(queryClient, listKey) ? queryClient.getQueryData(listKey) : undefined;
 }
 
-// Eine Liste, die niemand zeigt, lädt auch niemand nach; ihr fehlt womöglich längst eine Konversation. Statt sie fortzuschreiben, fällt sie weg: Wer den Space wieder zeigt, lädt sie frisch.
+// Nobody reloads a list that nobody shows; it may have been missing a conversation for a long time. Instead of being
+// updated, it is dropped: whoever shows the Space again loads it fresh.
 export function forgetList(queryClient: QueryClient, spaceId: string): void {
   const listKey = conversationQueries.list(spaceId).queryKey;
   if ((queryClient.getQueryState(listKey)?.fetchStatus ?? "idle") !== "idle") {
-    // Ein Loader holt sie gerade oder wartet dafür auf das Netz: Seine Antwort kennt die Änderung womöglich nicht. Verworfen würde sein Abruf abgebrochen.
+    // A loader is fetching it right now or waiting for the network to do so: its response may not know about the
+    // change. Discarding it would abort its fetch.
     reloadAfterFetch(queryClient, listKey);
     return;
   }
   queryClient.removeQueries({ queryKey: listKey, exact: true, type: "inactive" });
 }
 
-// Der Zähler eines Space ist die Summe über seine Konversationen; zeigt jemand ihre Liste, folgt er ihr.
+// A Space's counter is the sum over its conversations; if someone shows their list, the counter follows it.
 function adoptList(queryClient: QueryClient, spaceId: string, list: ConversationList): void {
-  // Erst die Zähler, dann die Liste: Lädt watchMuting die Zähler mit der Liste neu, hält reloadAfterFetch diesen Abruf nicht für einen älteren, und kein späterer Eintrag nimmt ihnen die Marke „veraltet“.
+  // Counters first, then the list: if watchMuting reloads the counters along with the list, reloadAfterFetch does not
+  // take this fetch for an older one, and no later write removes their "stale" mark.
   const unreadKey = unreadQueries.counts().queryKey;
   queryClient.setQueryData(unreadKey, (counts) =>
     withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items), mutedTotal(list.items)),
@@ -69,7 +75,7 @@ function adoptList(queryClient: QueryClient, spaceId: string, list: Conversation
   reloadAfterFetch(queryClient, listKey);
 }
 
-// Ohne die Liste des Space lassen sich seine Zähler nur fortschreiben oder neu holen.
+// Without the Space's list, its counters can only be updated in place or fetched again.
 function bumpSpaceUnread(queryClient: QueryClient, spaceId: string, mentions: number): void {
   const unreadKey = unreadQueries.counts().queryKey;
   queryClient.setQueryData(unreadKey, (counts) =>
@@ -82,12 +88,14 @@ export function reloadUnread(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey, exact: true });
 }
 
-// Ob die Liste eines Space zählt: Nur dann folgt sein Zähler ihr; sonst holt ihn neu, wer von einer Änderung hört, die er nicht selbst nachrechnen kann.
+// Whether a Space's list counts: only then does its counter follow the list; otherwise whoever hears of a change they
+// cannot recompute themselves fetches the counter again.
 export function showsList(queryClient: QueryClient, spaceId: string): boolean {
   return shownList(queryClient, spaceId) !== undefined;
 }
 
-// Trägt eine Nachricht in einen geladenen Ausschnitt ein: den Verlauf einer Konversation oder die Antworten eines Threads. Schließt sie nicht lückenlos an, lädt er neu.
+// Writes a message into a loaded slice: the history of a conversation or the replies of a thread. If the message does
+// not attach without a gap, the slice reloads.
 function placeInto(
   queryClient: QueryClient,
   sliceKey: QueryKey,
@@ -97,15 +105,17 @@ function placeInto(
 ): void {
   const slice = queryClient.getQueryData<History>(sliceKey);
   const placement = placeMessage(slice, message, knownLastSeq);
-  // Auch eine Bearbeitung außerhalb des Ausschnitts wird eingetragen, obwohl sie ihn nicht ändert: Wer gerade eine Seite holt, sieht am Stand des Cache, dass seine Antwort die Bearbeitung womöglich nicht kennt.
+  // An edit outside the slice is written too, even though it does not change the slice: whoever is fetching a page
+  // right now sees from the cache's state that their response may not know about the edit.
   if (placement.history !== undefined && (placement.history !== slice || !created)) {
     writeKeepingStale(queryClient, sliceKey, () => queryClient.setQueryData(sliceKey, placement.history));
     if (!created) {
-      // Eine neue Nachricht holt das Blättern nach, weil `lastSeq` sie kennt; eine Bearbeitung ginge still verloren.
+      // Paging fetches a new message later because `lastSeq` knows it; an edit would be lost silently.
       reloadAfterFetch(queryClient, sliceKey);
     }
   } else if (slice === undefined && !created) {
-    // Noch liegt kein Ausschnitt da. Wer ihn gerade holt, kennt die Bearbeitung womöglich nicht: Der Abruf über die Abfrage gilt danach als veraltet, der von Hand sieht es am Stand des Cache.
+    // No slice is there yet. Whoever is fetching it right now may not know about the edit: the fetch through the query
+    // counts as stale afterwards, the fetch by hand sees it from the cache's state.
     noteChange(queryClient, sliceKey);
     reloadAfterFetch(queryClient, sliceKey);
   }
@@ -114,7 +124,7 @@ function placeInto(
   }
 }
 
-// Die eigene Nachricht ist bestätigt: Sie wartet nicht mehr im Ausgang.
+// The client's own message is confirmed: it no longer waits in the outbox.
 function settleOutgoing(queryClient: QueryClient, outboxKey: QueryKey, clientId: string): void {
   if (queryClient.getQueryData(outboxKey) !== undefined) {
     queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
@@ -123,7 +133,8 @@ function settleOutgoing(queryClient: QueryClient, outboxKey: QueryKey, clientId:
   }
 }
 
-// Eine Antwort steht in ihrem Thread, nicht im Verlauf der Konversation, und zählt dort nicht als ungelesen. Was sich am Thread damit ändert (Zahl der Antworten, Ungelesenes), bringen die Ausgangsnachricht und `threads.changed`.
+// A reply sits in its thread, not in the conversation's history, and does not count as unread there. What changes on
+// the thread as a result (number of replies, unread) comes with the root message and `threads.changed`.
 function applyReply(
   queryClient: QueryClient,
   spaceId: string,
@@ -139,7 +150,7 @@ function applyReply(
   }
 }
 
-// Eine geänderte Nachricht ist womöglich die Ausgangsnachricht eines Threads, den jemand zeigt oder in der Ansicht „Threads“ führt.
+// A changed message may be the root message of a thread that someone shows or lists in the "Threads" view.
 function applyRoot(queryClient: QueryClient, spaceId: string, message: Message): void {
   const detailKey = threadQueries.detail(spaceId, message.conversationId, message.id).queryKey;
   if (queryClient.getQueryData(detailKey) !== undefined) {
@@ -168,7 +179,8 @@ function applyRoot(queryClient: QueryClient, spaceId: string, message: Message):
   }
 }
 
-// Der Thread aus der Antwort einer eigenen Aktion (folgen, lesen). Was aus ihm folgt, lädt neu: die Ansicht „Threads“ und der Zähler des Space.
+// The thread from the response to one of the person's own actions (follow, read). What depends on it reloads: the
+// "Threads" view and the Space's counter.
 export function adoptThread(queryClient: QueryClient, spaceId: string, thread: Thread): void {
   const detailKey = threadQueries.detail(spaceId, thread.root.conversationId, thread.root.id).queryKey;
   queryClient.setQueryData(detailKey, (current) =>
@@ -179,7 +191,7 @@ export function adoptThread(queryClient: QueryClient, spaceId: string, thread: T
   reloadUnread(queryClient);
 }
 
-// Die Person folgt dem Thread nicht mehr; die Antwort darauf trägt nichts.
+// The person no longer follows the thread; the response to that carries nothing.
 export function dropThreadFollow(
   queryClient: QueryClient,
   spaceId: string,
@@ -192,7 +204,8 @@ export function dropThreadFollow(
   }
 }
 
-// Die Nachricht, wie der Cache sie gerade kennt: als Antwort ihres Threads, im Verlauf ihrer Konversation oder als Ausgangsnachricht eines geöffneten Threads.
+// The message as the cache currently knows it: as a reply in its thread, in its conversation's history or as the root
+// message of an open thread.
 export function cachedMessage(
   queryClient: QueryClient,
   spaceId: string,
@@ -218,7 +231,8 @@ export function cachedMessage(
   );
 }
 
-// Eine neue (`created`), bearbeitete oder gelöschte Nachricht, auch eine, an der sich Reactions oder der Thread geändert haben. `change` nennt bei einer Reaction, wer sie gesetzt oder entfernt hat.
+// A new (`created`), edited or deleted message, including one whose reactions or thread changed. For a reaction,
+// `change` names who added or removed it.
 export function applyMessage(
   queryClient: QueryClient,
   spaceId: string,
@@ -257,7 +271,7 @@ export function applyMessage(
       }
       return;
     case "missing":
-      // Die Nachricht einer neuen Konversation kommt vor dem Event, das sie ankündigt (`conversations.changed`).
+      // The message of a new conversation arrives before the event that announces it (`conversations.changed`).
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
       reloadUnread(queryClient);
       return;
@@ -266,7 +280,8 @@ export function applyMessage(
       if (counted.unread > 0) {
         bumpSpaceUnread(queryClient, spaceId, counted.mentions);
       } else if (own) {
-        // Mit der eigenen Nachricht (aus einem anderen Tab) rückt der Lesestand ans Ende: Was dort ungelesen war, zählt nicht mehr, und wie viel das war, weiß nur der Server.
+        // With the person's own message (from another tab), the read state moves to the end: what was unread there no
+        // longer counts, and only the server knows how much that was.
         reloadUnread(queryClient);
       }
       return;
@@ -279,7 +294,8 @@ export function applyMessage(
 
 let unreadReload: ReturnType<typeof setTimeout> | null = null;
 
-// Fragt die Zähler neu, für alles, was bis dahin eintrifft, einmal: In einer belebten stummen Konversation fragte sonst jede Nachricht.
+// Asks for the counters again, once for everything that arrives until then: otherwise every message in a busy muted
+// conversation would ask.
 function reloadUnreadSoon(queryClient: QueryClient): void {
   if (unreadReload !== null) {
     return;
@@ -290,7 +306,8 @@ function reloadUnreadSoon(queryClient: QueryClient): void {
   }, UNREAD_RELOAD_PACE_MS);
 }
 
-// Die Stufe, die die Person für eine Konversation gewählt hat, aus der Antwort auf die eigene Wahl: Mit ihr ändert sich, was im Space als ungelesen zählt.
+// The level the person has chosen for a conversation, from the response to their own choice: it changes what counts as
+// unread in the Space.
 export function applyNotificationLevel(
   queryClient: QueryClient,
   spaceId: string,
@@ -300,11 +317,11 @@ export function applyNotificationLevel(
   changeList(queryClient, spaceId, (list) => withNotificationLevel(list, conversationId, level));
   const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
   if (queryClient.getQueryData(detailKey) === undefined) {
-    // Noch nichts geladen: Ein Einzelabruf, der unterwegs ist, begann vor der Wahl und fragt neu.
+    // Nothing loaded yet: a single fetch in flight started before the choice and is made again.
     void queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
     return;
   }
-  // Ein Einzelabruf, der noch unterwegs ist, begann vor der Wahl und brächte die alte Stufe zurück.
+  // A single fetch still in flight started before the choice and would bring back the old level.
   const fetching = queryClient.isFetching({ queryKey: detailKey, exact: true }) > 0;
   if (fetching) {
     void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
@@ -313,12 +330,14 @@ export function applyNotificationLevel(
     conversation === undefined ? conversation : levelled(conversation, level),
   );
   if (fetching) {
-    // Was er sonst mitbrachte (ein gleichzeitiges `conversation.changed`: Name, Archiv), holt ein neuer Abruf, der die Wahl kennt, auch in die Liste. Scheitert er, lädt die Liste neu (reloadConversation).
+    // What it would have brought besides (a concurrent `conversation.changed`: name, archive) is fetched by a new fetch
+    // that knows the choice, into the list as well. If that fails, the list reloads (reloadConversation).
     reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
   }
 }
 
-// Der Lesestand einer Konversation, vom eigenen Aufruf oder von einem anderen Gerät. `mentionCount`: in wie vielen der ungelesenen Nachrichten die Person danach erwähnt ist.
+// A conversation's read state, from the client's own call or from another device. `mentionCount`: in how many of the
+// unread messages the person is mentioned afterwards.
 export function applyReadState(
   queryClient: QueryClient,
   spaceId: string,
@@ -338,7 +357,7 @@ export function applyReadState(
   }
 }
 
-// Wer einer Konversation angehört, hat sich geändert: aus der Antwort einer eigenen Aktion oder eines Einzelabrufs.
+// Who belongs to a conversation has changed: from the response to one of the person's own actions or to a single fetch.
 function changeList(
   queryClient: QueryClient,
   spaceId: string,
@@ -355,7 +374,8 @@ function changeList(
     return;
   }
   const listKey = conversationQueries.list(spaceId).queryKey;
-  // Ein Abruf der Liste, der schon unterwegs ist, kennt die Änderung womöglich nicht: Seine Antwort meldete als weg, was eben dazukam, oder brächte zurück, was eben ging. Er wird verworfen und neu gestellt.
+  // A fetch of the list already in flight may not know about the change: its response would report as gone what just
+  // joined, or bring back what just left. It is discarded and made again.
   const fetching = queryClient.isFetching({ queryKey: listKey, exact: true }) > 0;
   if (fetching) {
     void queryClient.cancelQueries({ queryKey: listKey, exact: true });
@@ -366,7 +386,8 @@ function changeList(
   }
 }
 
-// Lädt eine Konversation neu und trägt sie in die eigene Liste ein. Gibt es sie für das Mitglied nicht mehr, verschwindet sie dort; null heißt dann: weg.
+// Reloads a conversation and writes it into the person's own list. If it no longer exists for the member, it disappears
+// there; null then means: gone.
 export async function reloadConversation(
   queryClient: QueryClient,
   spaceId: string,
@@ -374,34 +395,38 @@ export async function reloadConversation(
 ): Promise<Conversation | null> {
   const detail = conversationQueries.detail(spaceId, conversationId);
   const listKey = conversationQueries.list(spaceId).queryKey;
-  // Ein Abruf, der vor der Änderung begann, kennt sie womöglich nicht.
+  // A fetch that started before the change may not know about it.
   await queryClient.cancelQueries({ queryKey: detail.queryKey, exact: true });
   const before = cacheStamp(queryClient, listKey);
   const fetchedBefore = cacheStamp(queryClient, detail.queryKey);
-  // Hat die Liste etwas erfahren, während die Antwort unterwegs war, ist das womöglich das Neuere: Dann überschreibt die Antwort es nicht, und die Liste lädt selbst neu.
+  // If the list learned something while the response was in flight, that may be the newer state: then the response does
+  // not overwrite it, and the list reloads itself.
   const settle = (change: (list: ConversationList | undefined) => ConversationList | undefined) => {
     if (cacheStamp(queryClient, listKey) === before) {
       changeList(queryClient, spaceId, change);
     } else if (shownList(queryClient, spaceId) === undefined) {
-      // Die Liste ist inzwischen verworfen: Was die Antwort an den Zählern ändert, weiß dann nur der Server (wie in changeList).
+      // The list has been discarded in the meantime: then only the server knows what the response changes in the
+      // counters (as in changeList).
       forgetList(queryClient, spaceId);
       reloadUnread(queryClient);
     } else {
-      // Den neuen Stand bringt der Abruf der Liste; wird dort eine Konversation stumm oder laut, laden die Zähler mit (watchMuting).
+      // The fetch of the list brings the new state; if a conversation there becomes muted or unmuted, the counters
+      // reload along with it (watchMuting).
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
     }
   };
   try {
     const conversation = await queryClient.fetchQuery({ ...detail, staleTime: 0 });
     if (cacheStamp(queryClient, detail.queryKey) === fetchedBefore) {
-      // Ein späterer Aufruf hat diesen abgelöst: Der abgebrochene Abruf liefert, was vorher im Cache lag. Das Ergebnis trägt jener ein.
+      // A later call has superseded this one: the cancelled fetch returns what was in the cache before. That later call
+      // writes the result.
       return null;
     }
     settle((list) => withConversation(list, conversation));
     return conversation;
   } catch (error) {
     if (isCancelledError(error)) {
-      // Ein späterer Aufruf hat diesen abgelöst und trägt das Ergebnis ein.
+      // A later call has superseded this one and writes the result.
       return null;
     }
     if (hasErrorCode(error, "not_found")) {
@@ -411,7 +436,8 @@ export async function reloadConversation(
     }
     void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
     if (!showsList(queryClient, spaceId)) {
-      // Zeigt die Liste niemand, lädt sie nicht, und watchMuting sieht keinen Wechsel: Die Zähler fragt der Client deshalb selbst.
+      // If nobody shows the list, it does not load, and watchMuting sees no change: the client therefore asks for the
+      // counters itself.
       reloadUnread(queryClient);
     }
     throw error;
@@ -421,31 +447,35 @@ export async function reloadConversation(
   }
 }
 
-// Die Antwort einer eigenen Aktion ist der neue Stand der Konversation: einzeln, in der eigenen Liste und, im Hintergrund nachgeladen, unter „Channels durchstöbern“.
+// The response to one of the person's own actions is the conversation's new state: individually, in the person's own
+// list and, reloaded in the background, under "Browse channels".
 export function adoptConversation(queryClient: QueryClient, spaceId: string, conversation: Conversation): void {
-  // Erst die Liste: Wer zusieht, soll nie einen Einzelabruf vor sich haben, der mehr weiß als sie.
+  // The list first: whoever is watching should never see a single fetch that knows more than the list.
   changeList(queryClient, spaceId, (list) => withConversation(list, conversation));
   const detailKey = conversationQueries.detail(spaceId, conversation.id).queryKey;
-  // Ein Einzelabruf, der noch unterwegs ist, begann vor der Aktion und brächte den Stand von vorher zurück.
+  // A single fetch still in flight started before the action and would bring back the previous state.
   const fetching = queryClient.isFetching({ queryKey: detailKey, exact: true }) > 0;
   if (fetching) {
     void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
   }
   queryClient.setQueryData(detailKey, conversation);
   if (fetching) {
-    // Was er sonst mitbrachte (ein gleichzeitiges `conversation.changed`), holt ein neuer Abruf, der die Aktion kennt. Scheitert er, lädt die Liste neu (reloadConversation).
+    // What it would have brought besides (a concurrent `conversation.changed`) is fetched by a new fetch that knows the
+    // action. If that fails, the list reloads (reloadConversation).
     reloadConversation(queryClient, spaceId, conversation.id).catch(() => {});
   }
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
 }
 
-// Mit einer Konversation gehen ihre Threads: Der Zähler „Threads“ und die Ansicht dazu führten sie sonst weiter, bis zufällig etwas anderes sie neu lädt.
+// A conversation's threads go with it: otherwise the "Threads" counter and its view would keep listing them until
+// something else happens to reload them.
 function forgetThreads(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
   reloadUnread(queryClient);
 }
 
-// Die Person hat die Konversation verlassen oder gelöscht. Was von ihr geladen ist, gilt nicht mehr; nachgeladen wird nichts, denn wer noch hinsieht, bekäme „nicht gefunden“.
+// The person has left or deleted the conversation. What is loaded of it is no longer valid; nothing reloads, because
+// whoever is still looking would get "not found".
 export function dropConversation(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   changeList(queryClient, spaceId, (list) => withoutConversation(list, conversationId));
   forgetThreads(queryClient, spaceId);

@@ -16,7 +16,7 @@ function list(levels) {
   };
 }
 
-// Ein Client mit Zählern, der zählt, wie oft sie seit dem letzten Blick neu laden sollten.
+// A client with counters that counts how often they were asked to reload since the last look.
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   watchMuting(client, LISTS, COUNTS);
@@ -32,13 +32,13 @@ function setup() {
   };
 }
 
-test("die erste Liste eines Space lädt die Zähler nicht neu", async () => {
+test("the first list of a Space does not reload the counters", async () => {
   const { client, invalidated } = setup();
   client.setQueryData(listKey("a"), list({ x: "muted", y: "all" }));
   assert.equal(await invalidated(), false);
 });
 
-test("wird eine Konversation stumm oder wieder laut, laden die Zähler neu", async () => {
+test("if a conversation is muted or unmuted, the counters reload", async () => {
   const { client, invalidated } = setup();
   client.setQueryData(listKey("a"), list({ x: "mentions", y: "all" }));
   await invalidated();
@@ -48,7 +48,7 @@ test("wird eine Konversation stumm oder wieder laut, laden die Zähler neu", asy
   assert.equal(await invalidated(), true);
 });
 
-test("ein Wechsel zwischen „Alles“ und „Nur Mentions“ ändert keine Zahl", async () => {
+test("a switch between the levels all and mentions changes no count", async () => {
   const { client, invalidated } = setup();
   client.setQueryData(listKey("a"), list({ x: "mentions" }));
   await invalidated();
@@ -56,7 +56,7 @@ test("ein Wechsel zwischen „Alles“ und „Nur Mentions“ ändert keine Zahl
   assert.equal(await invalidated(), false);
 });
 
-test("eine Konversation, die neu dazukommt, zählt nicht als Wechsel", async () => {
+test("a newly added conversation does not count as a switch", async () => {
   const { client, invalidated } = setup();
   client.setQueryData(listKey("a"), list({ x: "all" }));
   await invalidated();
@@ -64,7 +64,7 @@ test("eine Konversation, die neu dazukommt, zählt nicht als Wechsel", async () 
   assert.equal(await invalidated(), false);
 });
 
-test("eine verworfene Liste vergleicht beim nächsten Stand mit dem, was sie zuletzt zeigte", async () => {
+test("a discarded list compares its next state with what it showed last", async () => {
   const { client, invalidated } = setup();
   client.setQueryData(listKey("a"), list({ x: "all" }));
   await invalidated();
@@ -73,14 +73,14 @@ test("eine verworfene Liste vergleicht beim nächsten Stand mit dem, was sie zul
   assert.equal(await invalidated(), true);
 });
 
-test("jeder Space vergleicht nur mit seiner eigenen Liste", async () => {
+test("each Space compares only with its own list", async () => {
   const { client, invalidated } = setup();
   client.setQueryData(listKey("a"), list({ x: "all" }));
   client.setQueryData(listKey("b"), list({ x: "muted" }));
   assert.equal(await invalidated(), false);
 });
 
-test("andere Abfragen zählen nicht, auch wenn sich dort etwas wie eine Stummschaltung ändert", async () => {
+test("other queries do not count, even if something like muting changes there", async () => {
   const { client, invalidated } = setup();
   const other = ["get", "/api/v1/spaces"];
   client.setQueryData(other, list({ x: "all" }));
@@ -89,7 +89,7 @@ test("andere Abfragen zählen nicht, auch wenn sich dort etwas wie eine Stummsch
   assert.equal(await invalidated(), false);
 });
 
-test("auch ein Abruf der Liste zählt, nicht nur ein Eintrag von Hand", async () => {
+test("a fetch of the list counts too, not only a manual write", async () => {
   const { client, invalidated } = setup();
   client.setQueryData(listKey("a"), list({ x: "all" }));
   await invalidated();

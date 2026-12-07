@@ -5,16 +5,16 @@ import { pickText } from "./mentions.ts";
 
 type Schemas = components["schemas"];
 
-// Ein Eintrag einer Auswahlliste des Eingabefelds (`@`, `#`, `:`, `/`).
+// An entry in one of the composer's suggestion lists (`@`, `#`, `:`, `/`).
 export type Suggestion =
   | { kind: "member"; id: string; name: string; avatarUrl: string | null }
-  // Alle Mitglieder der Konversation (`channel`) oder die, die gerade da sind (`here`).
+  // All members of the conversation (`channel`) or those who are present right now (`here`).
   | { kind: "broadcast"; scope: "channel" | "here" }
   | { kind: "channel"; id: string; name: string; private: boolean }
   | { kind: "emoji"; emoji: string; label: string }
   | { kind: "command"; name: string; usage: string; description: string };
 
-// Woran die Liste einen Eintrag wiedererkennt.
+// What the list recognizes an entry by.
 export function suggestionKey(suggestion: Suggestion): string {
   switch (suggestion.kind) {
     case "member":
@@ -31,19 +31,20 @@ export function suggestionKey(suggestion: Suggestion): string {
 
 const SCOPES = ["channel", "here"] as const;
 
-// `@channel` und `@here`, soweit das Getippte zu ihnen passt.
+// `@channel` and `@here`, as far as what was typed matches them.
 export function broadcastSuggestions(query: string): Suggestion[] {
   const wanted = query.toLowerCase();
   return SCOPES.filter((scope) => scope.startsWith(wanted)).map((scope) => ({ kind: "broadcast", scope }));
 }
 
-// Die Treffer von eben, solange die Antwort zum jetzt Getippten aussteht: Es bleibt, wessen Name das Getippte enthält (so sucht auch der Server). Sonst setzte Enter einen Namen ein, der mit dem Getippten nichts zu tun hat.
+// The previous matches while the response for what is typed now is pending: whoever's name contains what was typed
+// stays (the server searches the same way). Otherwise Enter would insert a name unrelated to what was typed.
 export function stillMatching<T extends { name: string }>(members: readonly T[], query: string): T[] {
   const wanted = query.toLowerCase();
   return members.filter((member) => member.name.toLowerCase().includes(wanted));
 }
 
-// Mitglieder, die sich erwähnen lassen: Wer deaktiviert oder entfernt ist, liest nichts mehr.
+// Members who can be mentioned: whoever is deactivated or removed no longer reads anything.
 export function memberSuggestions(
   members: readonly Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl">[],
 ): Suggestion[] {
@@ -54,7 +55,8 @@ export function memberSuggestions(
 
 type Channel = Pick<Schemas["Conversation"], "id" | "name" | "kind" | "archivedAt">;
 
-// Channels, deren Name das Getippte enthält: zuerst die eigenen, dann weitere öffentliche. Archivierte und Direktnachrichten bleiben draußen.
+// Channels whose name contains what was typed: the person's own first, then other public ones. Archived channels and
+// direct messages stay out.
 export function channelSuggestions(
   own: readonly Channel[],
   browsed: readonly Channel[],
@@ -77,13 +79,13 @@ export function channelSuggestions(
     }
   }
   const all = [...found.values()];
-  // Was mit dem Getippten beginnt, steht vor dem, was es nur enthält.
+  // What starts with what was typed comes before what only contains it.
   const starts = (suggestion: Suggestion) =>
     suggestion.kind === "channel" && suggestion.name.toLowerCase().startsWith(wanted) ? 0 : 1;
   return all.sort((left, right) => starts(left) - starts(right)).slice(0, limit);
 }
 
-// Die Commands, deren Name mit dem Getippten beginnt.
+// The commands whose name starts with what was typed.
 export function commandSuggestions(commands: readonly Schemas["Command"][], query: string): Suggestion[] {
   const wanted = query.toLowerCase();
   return commands
@@ -97,9 +99,9 @@ export function commandSuggestions(commands: readonly Schemas["Command"][], quer
 }
 
 export interface SuggestionInsert {
-  // Was an die Stelle des Getippten tritt.
+  // What replaces what was typed.
   text: string;
-  // Die Kennung hinter einem eingesetzten Namen; null, wo der Text für sich steht.
+  // The ID behind an inserted name; null where the text stands on its own.
   pick: MentionPick | null;
 }
 
@@ -122,7 +124,7 @@ export function insertOf(suggestion: Suggestion): SuggestionInsert {
   }
 }
 
-// Geht in der Liste um `step` weiter und am Ende wieder von vorn; null bei leerer Liste.
+// Moves `step` entries through the list and wraps around at the end; null for an empty list.
 export function steppedKey(keys: readonly string[], current: string | null, step: 1 | -1): string | null {
   if (keys.length === 0) {
     return null;

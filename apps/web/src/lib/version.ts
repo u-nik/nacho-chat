@@ -1,4 +1,5 @@
-// Höchstens ein Reload in dieser Zeit: Im Rollout antworten alte und neue Pods abwechselnd, die Seite lüde sonst im Kreis.
+// At most one reload in this time: during a rollout, old and new pods answer in turn, and the page would otherwise
+// reload in a loop.
 export const RELOAD_COOLDOWN_MS = 30 * 60 * 1000;
 
 export interface ReloadCheck {
@@ -6,11 +7,12 @@ export interface ReloadCheck {
   serverBuild: string;
   lastReloadAt: number | null;
   now: number;
-  // Die Person tippt, eine Mutation läuft oder ein Dialog ist offen.
+  // The person is typing, a mutation is running or a dialog is open.
   busy: boolean;
 }
 
-// Kennung unter `task web`: Vite tauscht Module selbst aus, der Server im Cluster hat immer einen anderen Build.
+// Identifier under `task web`: Vite replaces modules itself, and the server in the cluster always has a different
+// build.
 export const DEV_BUILD = "dev";
 
 export function shouldReload(check: ReloadCheck): boolean {
@@ -20,7 +22,8 @@ export function shouldReload(check: ReloadCheck): boolean {
   return check.lastReloadAt === null || check.now - check.lastReloadAt >= RELOAD_COOLDOWN_MS;
 }
 
-// Der erste gemeldete Build, der vom Client abweicht: Im Rollout melden WebSocket und API verschiedene.
+// The first reported build that differs from the client's: during a rollout, the WebSocket and the API report different
+// ones.
 export function differingBuild(clientBuild: string, reported: readonly (string | null | undefined)[]): string | null {
   return reported.find((build) => build != null && build !== "" && build !== clientBuild) ?? null;
 }

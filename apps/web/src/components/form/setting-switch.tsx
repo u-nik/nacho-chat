@@ -5,16 +5,16 @@ import { Switch } from "@/components/ui/switch";
 interface SettingSwitchProps {
   label: string;
   hint: string;
-  // Warum sich der Schalter gerade nicht bedienen lässt; null, wenn er es tut.
+  // Why the switch cannot be operated right now; null if it can.
   lock?: string | null;
-  // Der Grund als Kennung, für Tests (`data-lock`).
+  // The reason as an identifier, for tests (`data-lock`).
   lockCode?: string | null;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   testId: string;
 }
 
-// Eine Eigenschaft als Schalter in einer Liste: was sie bedeutet, und wenn sie feststeht, warum.
+// A property as a switch in a list: what it means and, if it is fixed, why.
 export function SettingSwitch({
   label,
   hint,

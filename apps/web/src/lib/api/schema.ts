@@ -12,8 +12,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Build des antwortenden Servers
-         * @description Der Web-Client vergleicht den Wert mit dem eigenen Build und lädt sich bei Abweichung neu.
+         * Build of the responding server
+         * @description The web client compares the value with its own build and reloads itself if they differ.
          */
         get: operations["getVersion"];
         put?: never;
@@ -31,7 +31,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Der angemeldete Account */
+        /** The signed-in account */
         get: operations["getAccount"];
         put?: never;
         post?: never;
@@ -39,8 +39,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Profil ändern
-         * @description Ändert die angegebenen Felder des Profils. Die E-Mail-Adresse ändert die Person bei Keycloak.
+         * Change the profile
+         * @description Changes the given fields of the profile. The person changes the email address at Keycloak.
          */
         patch: operations["updateAccount"];
         trace?: never;
@@ -53,18 +53,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Ob sich der Account löschen lässt
-         * @description Nennt die Spaces, in denen die Person der letzte aktive Owner ist. Solange es welche gibt, lässt sich
-         *     der Account nicht löschen: Sie ernennt dort zuerst einen weiteren Owner oder löscht den Space.
+         * Whether the account can be deleted
+         * @description Names the Spaces in which the person is the last active owner. As long as there are any, the account
+         *     cannot be deleted: the person first appoints another owner there or deletes the Space.
          */
         get: operations["getAccountDeletion"];
         /**
-         * Account löschen
-         * @description Die E-Mail-Adresse im Body bestätigt, dass dieser Account gemeint ist. Danach enden alle Sessions,
-         *     und der Account meldet sich nicht mehr an. Kurz darauf entfernt `worker` den Login bei Keycloak und
-         *     nimmt die Person aus jedem Space: Was sie geschrieben hat, bleibt, als Verfasser steht „Gelöschter
-         *     Nutzer“. Zurücknehmen lässt sich das nicht. `last_owner`, solange ein Space ohne aktiven Owner
-         *     zurückbliebe (`getAccountDeletion`).
+         * Delete the account
+         * @description The email address in the body confirms that this account is meant. Afterwards all sessions end, and
+         *     the account can no longer sign in. Shortly after, `worker` removes the login at Keycloak and takes the
+         *     person out of every Space: what they wrote remains, with "Deleted user" as the author. This cannot be
+         *     undone. `last_owner` as long as a Space would be left without an active owner (`getAccountDeletion`).
          */
         put: operations["putAccountDeletion"];
         post?: never;
@@ -82,18 +81,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Auskunft über den eigenen Account
-         * @description Was Nacho zur Person speichert, als eine JSON-Datei (`AccountExport`): das Profil mit Bild, die
-         *     Sessions und Anmeldungen für Web Push ohne Tokens und Adressen, und je Space, in dem sie aktives
-         *     Mitglied ist, auch in einem gelöschten, solange er sich wiederherstellen lässt, die Mitgliedschaft, die Konversationen, denen sie angehört, was sie geschrieben hat,
-         *     mit den Reactions daran und den Angaben zu den Dateien, und ihre eigenen Reactions. Gelöschte
-         *     Nachrichten und Konversationen fehlen. Was andere geschrieben haben, enthält der Export des Space
-         *     (`getSpaceExport`). Passwort, zweite Faktoren und Anmeldungen über Google oder Microsoft hält
-         *     Keycloak; was dort steht, zeigt dessen Kontoseite.
+         * Export of what is stored about the account
+         * @description What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
+         *     sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
+         *     person is an active member, including a deleted one as long as it can be restored: the membership, the
+         *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
+         *     and their own reactions. Deleted messages and conversations are missing. What others wrote is in the
+         *     export of the Space (`getSpaceExport`). Keycloak holds the password, second factors and sign-ins
+         *     through Google or Microsoft; its account page shows what is stored there.
          *
-         *     Die Datei kommt nach und nach, Seite für Seite; was sich währenddessen ändert, steht schon darin
-         *     oder noch nicht. Bricht der Server beim Schreiben ab, endet die Verbindung, bevor die Datei
-         *     vollständig ist.
+         *     The file arrives bit by bit, page by page; whatever changes in the meantime is already in it or not
+         *     yet. If the server aborts while writing, the connection ends before the file is complete.
          */
         get: operations["getAccountExport"];
         put?: never;
@@ -112,30 +110,28 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Das eigene Bild
-         * @description Der Avatar des Accounts, wie ihn der Server gespeichert hat: ein JPEG oder PNG, quadratisch und
-         *     höchstens 256 Pixel breit. `not_found`, solange der Account keinen hat.
+         * The account's own picture
+         * @description The avatar of the account as the server stored it: a JPEG or PNG, square and at most 256 pixels wide.
+         *     `not_found` as long as the account has none.
          */
         get: operations["getAccountAvatar"];
         /**
-         * Bild des Accounts setzen
-         * @description Der Körper ist das Bild selbst, ein PNG oder JPEG: höchstens 512 KiB groß und je Seite höchstens
-         *     1024 Pixel (`x-limits`). Was es ist, liest der Server an seinem Inhalt ab. Er schneidet es mittig
-         *     quadratisch zu, verkleinert es auf höchstens 256 Pixel und speichert nur, was er selbst neu
-         *     geschrieben hat; was sonst in der Datei stand, etwa der Aufnahmeort eines Fotos, geht dabei
-         *     verloren. Ein Bild, das sich nicht lesen lässt oder zu viele Pixel hat, ist `invalid_request` mit
-         *     dem Feld `image` (`invalid`), ein zu großer Körper mit `too_long`. Clients verkleinern das Bild vor
-         *     dem Senden.
+         * Set the account's picture
+         * @description The body is the picture itself, a PNG or JPEG: at most 512 KiB and at most 1024 pixels per side
+         *     (`x-limits`). The server tells what it is from its content. It crops it square around the center,
+         *     scales it down to at most 256 pixels and stores only what it wrote anew itself; anything else that was
+         *     in the file, such as the place where a photo was taken, is lost. A picture that cannot be read or has
+         *     too many pixels is `invalid_request` with the field `image` (`invalid`), a body that is too large with
+         *     `too_long`. Clients scale the picture down before sending.
          *
-         *     Der Avatar gilt in allen Spaces des Accounts. `etag` des Profils ändert sich nicht: Er gilt dem,
-         *     was `updateAccount` speichert. Andere sehen das neue Bild, sobald sie Mitglieder oder Nachrichten
-         *     neu laden.
+         *     The avatar applies in all Spaces of the account. The `etag` of the profile does not change: it covers
+         *     what `updateAccount` stores. Others see the new picture as soon as they reload members or messages.
          */
         put: operations["putAccountAvatar"];
         post?: never;
         /**
-         * Bild des Accounts entfernen
-         * @description Danach zeigen Clients wieder die Initialen. Ohne Bild ändert der Aufruf nichts.
+         * Remove the account's picture
+         * @description Afterwards clients show the initials again. Without a picture the call changes nothing.
          */
         delete: operations["deleteAccountAvatar"];
         options?: never;
@@ -150,7 +146,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Offene Einladungen an die eigene E-Mail-Adresse */
+        /** Open invitations to the account's email address */
         get: operations["listAccountInvitations"];
         put?: never;
         post?: never;
@@ -169,9 +165,9 @@ export interface paths {
         };
         get?: never;
         /**
-         * Einladung an die eigene Adresse annehmen
-         * @description Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
-         *     bestehende Mitgliedschaft. Ohne Namen im Profil tritt niemand bei (`name_required`).
+         * Accept an invitation to the account's address
+         * @description Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
+         *     existing membership. Without a name in the profile nobody joins (`name_required`).
          */
         put: operations["acceptAccountInvitation"];
         post?: never;
@@ -189,10 +185,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Ungelesenes je Space
-         * @description Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
-         *     Konversationen dort nicht gelesen hat, in wie vielen davon er erwähnt ist und in wie vielen Threads,
-         *     denen er folgt, es neue Antworten gibt. Daraus entstehen die Zähler im Space-Switcher.
+         * Unread per Space
+         * @description For each Space in which the account is an active member: how many messages in its conversations there
+         *     it has not read, in how many of them it is mentioned, and in how many threads it follows there are new
+         *     replies. The counters in the Space switcher come from this.
          */
         get: operations["getUnread"];
         put?: never;
@@ -210,7 +206,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Womit sich ein Browser für Web Push anmeldet */
+        /** What a browser registers for Web Push with */
         get: operations["getPushConfiguration"];
         put?: never;
         post?: never;
@@ -228,12 +224,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Worüber der Account benachrichtigt wurde und was er davon nicht gelesen hat
-         * @description Über alle Spaces des Accounts, die jüngste Benachrichtigung zuerst: geordnet nach `createdAt`, dem
-         *     Augenblick, in dem sie entstand, nicht nach der Nachricht. Eine ältere Nachricht kann ihre
-         *     Benachrichtigung später bekommen als eine jüngere. Die Liste nennt nur, worum es geht; was eine
-         *     Benachrichtigung zeigt, liefert `getNotification`. Der Service Worker fragt hier, wenn ihn ein Push
-         *     weckt, und zeigt, was er davon noch nicht kennt. Was älter ist als 30 Tage, steht nicht mehr darin.
+         * What the account was notified about, and which of it is unread
+         * @description Across all Spaces of the account, the newest notification first: ordered by `createdAt`, the moment it
+         *     came into being, not by the message. An older message can get its notification later than a newer one.
+         *     The list only names what it is about; what a notification shows comes from `getNotification`. The
+         *     service worker asks here when a push wakes it, and shows what it does not know yet. Anything older
+         *     than 30 days is no longer in it.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -255,9 +251,9 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Abmelden
-         * @description Beendet die Session dieses Browsers und die zugehörige Sitzung bei Keycloak. Alle Tabs und
-         *     WebSocket-Verbindungen der Session enden.
+         * Sign out
+         * @description Ends the session of this browser and the associated session at Keycloak. All tabs and WebSocket
+         *     connections of the session end.
          */
         delete: operations["deleteSession"];
         options?: never;
@@ -274,21 +270,21 @@ export interface paths {
         };
         get?: never;
         /**
-         * Diesen Browser für Web Push anmelden
-         * @description `endpoint` ist die Adresse, die der Push-Dienst des Browsers für ihn vergeben hat
-         *     (`PushSubscription.endpoint` der Web-Push-API). Sie gehört zur Session dieses Browsers, eine je
-         *     Session, und endet mit ihr; eine neue ersetzt die bisherige. Meldet sich im selben Browser ein
-         *     anderer Account an, wandert die Adresse zu dessen Session. Ein Account bekommt Push an höchstens 20
-         *     Browser; der älteste weicht dem neuen. Angenommen werden nur Adressen der Push-Dienste, die der
-         *     Betreiber zulässt, und nur über HTTPS; alles andere ist `invalid_request` am Feld `endpoint`, auch
-         *     dann, wenn die Umgebung kein Web Push anbietet (`PushConfiguration`). Der Server schickt nie eine
-         *     Nutzlast: Ein Push weckt nur den Service Worker, der über diese API fragt, was es Neues gibt.
+         * Register this browser for Web Push
+         * @description `endpoint` is the address that the push service of the browser assigned to it
+         *     (`PushSubscription.endpoint` of the Web Push API). It belongs to the session of this browser, one per
+         *     session, and ends with it; a new one replaces the previous one. If another account signs in in the
+         *     same browser, the address moves to that account's session. An account gets push on at most 20
+         *     browsers; the oldest gives way to the new one. Only addresses of the push services that the operating
+         *     team allows are accepted, and only over HTTPS; anything else is `invalid_request` on the field
+         *     `endpoint`, even when the environment offers no Web Push (`PushConfiguration`). The server never sends
+         *     a payload: a push only wakes the service worker, which asks through this API what is new.
          */
         put: operations["putPushSubscription"];
         post?: never;
         /**
-         * Diesen Browser von Web Push abmelden
-         * @description Auch ohne Anmeldung ist die Antwort `204`.
+         * Unregister this browser from Web Push
+         * @description Even without a registration the response is `204`.
          */
         delete: operations["deletePushSubscription"];
         options?: never;
@@ -304,19 +300,19 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Die Spaces des Accounts
-         * @description Die Spaces, in denen der Account aktives Mitglied ist: erst die lebenden, dann die gelöschten, jeweils
-         *     nach Namen. Ein gelöschter Space erscheint nur noch bei seinen Ownern, mit `deletion`. Die Höchstzahl
-         *     an Mitgliedschaften je Account hält die Liste klein, begrenzt sie aber nicht: Gelöschte Spaces zählen
-         *     nicht mit, und andere können den Account in weiteren Spaces reaktivieren. Wer alle Spaces braucht,
-         *     folgt `nextCursor` bis zum Ende.
+         * The account's Spaces
+         * @description The Spaces in which the account is an active member: first the live ones, then the deleted ones, each
+         *     by name. A deleted Space only appears for its owners, with `deletion`. The maximum number of
+         *     memberships per account keeps the list small but does not bound it: deleted Spaces do not count, and
+         *     others can reactivate the account in further Spaces. Whoever needs all Spaces follows `nextCursor` to
+         *     the end.
          */
         get: operations["listSpaces"];
         put?: never;
         /**
-         * Space anlegen
-         * @description Legt einen Space an; der Account wird sein erster Owner. Ohne Namen im Profil geht das nicht
-         *     (`name_required`): Im Space tritt die Person unter ihrem Namen auf.
+         * Create a Space
+         * @description Creates a Space; the account becomes its first owner. This is not possible without a name in the
+         *     profile (`name_required`): in the Space, the person appears under their name.
          */
         post: operations["createSpace"];
         delete?: never;
@@ -334,7 +330,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Ein Space mit seinen Einstellungen */
+        /** A Space with its settings */
         get: operations["getSpace"];
         put?: never;
         post?: never;
@@ -342,8 +338,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Name, Icon und Einstellungen ändern
-         * @description Owner und Admins. Der Slug steht nach dem Anlegen fest.
+         * Change name, icon and settings
+         * @description Owners and admins. The slug is fixed after creation.
          */
         patch: operations["updateSpace"];
         trace?: never;
@@ -358,23 +354,23 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Die laufende Löschung eines Space
-         * @description Nur Owner. `not_found`, solange der Space nicht gelöscht ist.
+         * The ongoing deletion of a Space
+         * @description Owners only. `not_found` as long as the Space is not deleted.
          */
         get: operations["getSpaceDeletion"];
         /**
-         * Space löschen
-         * @description Nur Owner. Der Space ist danach für niemanden mehr nutzbar; 30 Tage lang kann jeder Owner die
-         *     Löschung zurücknehmen, danach wird er endgültig entfernt. Der Slug im Body bestätigt, dass dieser
-         *     Space gemeint ist. Alle Owner erfahren es per E-Mail.
+         * Delete the Space
+         * @description Owners only. Afterwards nobody can use the Space anymore; for 30 days any owner can undo the deletion,
+         *     after that the Space is finally removed. The slug in the body confirms that this Space is meant. All
+         *     owners learn of it by email.
          */
         put: operations["putSpaceDeletion"];
         post?: never;
         /**
-         * Löschung zurücknehmen
-         * @description Nur Owner, innerhalb der Frist. Der Space ist danach wieder für alle Mitglieder da. Ein gelöschter
-         *     Space zählt nicht zu den Spaces eines Accounts; wer ihn zurückholt, braucht dafür wie beim Anlegen
-         *     einen freien Platz (`limit_reached`).
+         * Undo the deletion
+         * @description Owners only, within the time limit. Afterwards the Space is there for all members again. A deleted
+         *     Space does not count toward the Spaces of an account; whoever brings it back needs a free slot for it,
+         *     as when creating (`limit_reached`).
          */
         delete: operations["deleteSpaceDeletion"];
         options?: never;
@@ -392,17 +388,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export des Space
-         * @description Nur Owner, auch solange der Space gelöscht und noch wiederherstellbar ist. Was im Space steht und
-         *     der Owner lesen kann, als eine JSON-Datei (`SpaceExport`): Einstellungen und Icon, alle Mitglieder
-         *     mit E-Mail-Adresse, die öffentlichen Channels und die privaten Channels und Direktnachrichten, denen
-         *     der Owner angehört, je mit Mitgliedern, Nachrichten, Antworten, Reactions und den Angaben zu den
-         *     Dateien, dazu das Audit-Protokoll. Gelöschte Nachrichten und Channels fehlen. Die Dateien selbst
-         *     lädt, wer sie braucht, über `contentPath`; im Export eines gelöschten Space fehlt er, bis der
-         *     Space wiederhergestellt ist. Jeder Export steht im Audit-Protokoll (`space.exported`).
+         * Export of the Space
+         * @description Owners only, also while the Space is deleted and can still be restored. What is in the Space and the
+         *     owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
+         *     the public channels and the private channels and direct messages the owner belongs to, each with
+         *     members, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+         *     messages and channels are missing. Whoever needs the files themselves downloads them through
+         *     `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
+         *     export is recorded in the audit log (`space.exported`).
          *
-         *     Die Datei kommt nach und nach wie bei `getAccountExport`. Verliert der Owner währenddessen seine
-         *     Rolle, bricht der Export ab.
+         *     The file arrives bit by bit, as with `getAccountExport`. If the owner loses their role in the
+         *     meantime, the export aborts.
          */
         get: operations["getSpaceExport"];
         put?: never;
@@ -423,11 +419,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Mitglieder eines Space
-         * @description Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht. `query` schränkt
-         *     auf Namen ein, die den Text enthalten, ohne Rücksicht auf Groß- und Kleinschreibung: So sucht, wer
-         *     jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden. `status` und `outside` schränken
-         *     weiter ein, auf die, die sich für eine Direktnachricht oder einen Channel auswählen lassen.
+         * Members of a Space
+         * @description Active and deactivated members, sorted by name. Removed ones do not appear. `query` narrows to names
+         *     that contain the text, regardless of case: this is how whoever selects or mentions someone searches
+         *     without loading the whole list. `status` and `outside` narrow further, to those that can be selected
+         *     for a direct message or a channel.
          */
         get: operations["listMembers"];
         put?: never;
@@ -449,29 +445,29 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Ein Mitglied
-         * @description Liefert auch entfernte Mitglieder, damit ihre Nachrichten einen Verfasser behalten.
+         * A member
+         * @description Also returns removed members, so that their messages keep an author.
          */
         get: operations["getMember"];
         put?: never;
         post?: never;
         /**
-         * Mitglied entfernen oder Space verlassen
-         * @description Mit der eigenen Mitglieds-ID verlässt die Person den Space; andere entfernen Owner und Admins nach
-         *     der Tabelle der Rechte. Der letzte Owner kann nicht gehen (`last_owner`).
+         * Remove a member or leave the Space
+         * @description With their own member ID the person leaves the Space; owners and admins remove others according to the
+         *     table of permissions. The last owner cannot leave (`last_owner`).
          */
         delete: operations["deleteMember"];
         options?: never;
         head?: never;
         /**
-         * Rolle, Status, Anzeigename oder Abwesenheit ändern
-         * @description `role` und `status` ändern Owner und Admins nach der Tabelle der Rechte: Admins nicht bei Ownern,
-         *     und nur Owner ernennen Owner oder stufen sie herab. `displayName` und `away` ändert nur das
-         *     Mitglied selbst, den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
-         *     das Recht dazu, auch wenn der Wert gleich bleibt. Der letzte Owner lässt sich weder herabstufen
-         *     noch deaktivieren (`last_owner`). Entfernte Mitglieder lassen sich nicht ändern (`not_found`).
-         *     Die Höchstzahl an Spaces je Account gilt hier nicht: Sie begrenzt, was ein Account selbst tut, und
-         *     ein Space erfährt nichts über die anderen Spaces eines Mitglieds.
+         * Change role, status, display name or away status
+         * @description Owners and admins change `role` and `status` according to the table of permissions: admins not for
+         *     owners, and only owners appoint owners or demote them. Only the member themselves changes
+         *     `displayName` and `away`, and nobody changes their own `status`: whoever wants to go leaves the Space.
+         *     Whoever sends a field needs the permission for it, even if the value stays the same. The last owner
+         *     can be neither demoted nor deactivated (`last_owner`). Removed members cannot be changed
+         *     (`not_found`). The maximum number of Spaces per account does not apply here: it limits what an account
+         *     does itself, and a Space learns nothing about the other Spaces of a member.
          */
         patch: operations["updateMember"];
         trace?: never;
@@ -486,16 +482,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Offene Einladungen eines Space
-         * @description Wer einladen darf. Angenommene, zurückgezogene und abgelaufene erscheinen nicht.
+         * Open invitations of a Space
+         * @description Only for those who may invite. Accepted, revoked and expired ones do not appear.
          */
         get: operations["listInvitations"];
         put?: never;
         /**
-         * Einladen
-         * @description `kind: email` schickt einen einmal gültigen Link an die Adresse, 7 Tage gültig und an sie gebunden.
-         *     Gibt es für die Adresse schon eine offene Einladung, wird sie erneuert und erneut verschickt.
-         *     `kind: link` erzeugt einen mehrfach nutzbaren Link; seine Adresse steht nur in dieser Antwort.
+         * Invite
+         * @description `kind: email` sends a single-use link to the address, valid for 7 days and bound to it. If there is
+         *     already an open invitation for the address, it is renewed and sent again.
+         *     `kind: link` creates a link that can be used several times; its address appears only in this response.
          */
         post: operations["createInvitation"];
         delete?: never;
@@ -514,11 +510,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Eine offene Einladung */
+        /** An open invitation */
         get: operations["getSpaceInvitation"];
         put?: never;
         post?: never;
-        /** Einladung zurückziehen */
+        /** Revoke an invitation */
         delete: operations["deleteInvitation"];
         options?: never;
         head?: never;
@@ -538,9 +534,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Einladung erneut senden
-         * @description Nur für Einladungen per E-Mail. Die Einladung bekommt einen neuen Link und eine neue Frist; der
-         *     alte Link gilt nicht mehr.
+         * Send an invitation again
+         * @description Only for invitations by email. The invitation gets a new link and a new time limit; the old link is no
+         *     longer valid.
          */
         post: operations["createInvitationDelivery"];
         delete?: never;
@@ -554,15 +550,15 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description Das Token aus dem Einladungslink. */
+                /** @description The token from the invitation link. */
                 token: components["parameters"]["InvitationToken"];
             };
             cookie?: never;
         };
         /**
-         * Die Einladung hinter einem Link
-         * @description Zeigt, wohin ein Einladungslink führt, bevor ihn jemand annimmt. `invitation_gone`: abgelaufen,
-         *     zurückgezogen oder aufgebraucht. `invitation_not_for_you`: an eine andere E-Mail-Adresse gebunden.
+         * The invitation behind a link
+         * @description Shows where an invitation link leads before someone accepts it. `invitation_gone`: expired, revoked or
+         *     used up. `invitation_not_for_you`: bound to another email address.
          */
         get: operations["getInvitation"];
         put?: never;
@@ -578,17 +574,17 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description Das Token aus dem Einladungslink. */
+                /** @description The token from the invitation link. */
                 token: components["parameters"]["InvitationToken"];
             };
             cookie?: never;
         };
         get?: never;
         /**
-         * Einladung über ihren Link annehmen
-         * @description Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
-         *     bestehende Mitgliedschaft; die Einladung zählt dann nicht als genutzt. Ohne Namen im Profil tritt
-         *     niemand bei (`name_required`).
+         * Accept an invitation through its link
+         * @description Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
+         *     existing membership; the invitation then does not count as used. Without a name in the profile nobody
+         *     joins (`name_required`).
          */
         put: operations["acceptInvitation"];
         post?: never;
@@ -606,11 +602,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Alles, was der Web-Client beim Start braucht
-         * @description Account, die erste Seite der eigenen Spaces, das Ungelesene je Space und, mit `spaceId`, die erste
-         *     Seite der Konversationen dieses Space: ein Aufruf statt vier. Jeder Teil hat dieselbe Form wie die
-         *     Antwort seiner eigenen Route; wessen `nextCursor` gesetzt ist, den liest der Client dort weiter.
-         *     Ist der Account in dem genannten Space kein aktives Mitglied, fehlt `conversations`.
+         * Everything the web client needs at startup
+         * @description The account, the first page of its Spaces, the unread counts per Space and, with `spaceId`, the first
+         *     page of the conversations of that Space: one call instead of four. Each part has the same shape as the
+         *     response of its own route; for a part whose `nextCursor` is set, the client continues reading there.
+         *     If the account is not an active member in the given Space, `conversations` is missing.
          */
         get: operations["getBootstrap"];
         put?: never;
@@ -631,9 +627,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Die eigenen Konversationen in einem Space
-         * @description Channels, denen das Mitglied angehört, und seine Direktnachrichten, jeweils mit Lesestand. Die
-         *     Reihenfolge ist die der IDs; der Client sortiert für die Anzeige selbst.
+         * The member's conversations in a Space
+         * @description Channels the member belongs to and their direct messages, each with read state. The order is that of
+         *     the IDs; the client sorts for display itself.
          */
         get: operations["listConversations"];
         put?: never;
@@ -654,18 +650,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Öffentliche Channels zum Stöbern
-         * @description Alle öffentlichen Channels des Space nach Namen, auch archivierte und solche, denen das Mitglied
-         *     nicht angehört (`membership` ist dann `null`). `query` schränkt auf Namen ein, die den Text enthalten.
+         * Public channels to browse
+         * @description All public channels of the Space by name, including archived ones and those the member does not belong
+         *     to (`membership` is then `null`). `query` narrows to names that contain the text.
          */
         get: operations["listChannels"];
         put?: never;
         /**
-         * Channel anlegen
-         * @description Owner und Admins legen Channels an, Mitglieder, wenn der Space es erlaubt
-         *     (`settings.membersMayCreateChannels`). Wer anlegt, gehört dem Channel an. Namen sind je Space
-         *     eindeutig (`channel_name_taken`). Ein Space hat höchstens `channelsPerSpace` Channels, archivierte
-         *     mitgezählt (`limit_reached`).
+         * Create a channel
+         * @description Owners and admins create channels, members do if the Space allows it
+         *     (`settings.membersMayCreateChannels`). Whoever creates a channel belongs to it. Names are unique per
+         *     Space (`channel_name_taken`). A Space has at most `channelsPerSpace` channels, archived ones included
+         *     (`limit_reached`).
          */
         post: operations["createChannel"];
         delete?: never;
@@ -686,12 +682,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Direktnachricht öffnen
-         * @description Liefert die Unterhaltung mit genau diesen Mitgliedern und legt sie an, wenn es sie noch nicht gibt:
-         *     Zwischen denselben Teilnehmern gibt es je Space genau eine. `memberIds` nennt die anderen, höchstens
-         *     sieben, alle aktive Mitglieder des Space; eine doppelt genannte ID zählt einmal. Die eigene ID oder
-         *     eine, die kein aktives Mitglied des Space meint, ist `invalid_request` am Feld `memberIds`. Eine
-         *     bestehende Unterhaltung kommt auch dann zurück, wenn inzwischen jemand daraus nicht mehr aktiv ist.
+         * Open a direct message
+         * @description Returns the conversation with exactly these members and creates it if it does not exist yet: between
+         *     the same participants there is exactly one per Space. `memberIds` names the others, at most seven, all
+         *     active members of the Space; an ID named twice counts once. The caller's own ID, or one that does not
+         *     refer to an active member of the Space, is `invalid_request` on the field `memberIds`. An existing
+         *     conversation is returned even if someone in it is no longer active by now.
          */
         post: operations["openDirectConversation"];
         delete?: never;
@@ -711,35 +707,34 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Eine Konversation
-         * @description Sichtbar ist, wem man angehört, und jeder öffentliche Channel. Alles andere ist `not_found`, auch
-         *     ein privater Channel, den es gibt.
+         * A conversation
+         * @description Visible are the conversations one belongs to and every public channel. Everything else is `not_found`,
+         *     including a private channel that exists.
          */
         get: operations["getConversation"];
         put?: never;
         post?: never;
         /**
-         * Channel löschen
-         * @description Nur Owner und Admins. Der Channel ist sofort für alle weg, seine Nachrichten entfernt ein Job. Ein
-         *     Standard-Channel lässt sich nicht löschen (`default_channel`), eine Direktnachricht nie (`forbidden`).
+         * Delete a channel
+         * @description Owners and admins only. The channel is gone for everyone immediately; a job removes its messages. A
+         *     default channel cannot be deleted (`default_channel`), a direct message never (`forbidden`).
          */
         delete: operations["deleteConversation"];
         options?: never;
         head?: never;
         /**
-         * Channel ändern
-         * @description Thema und Beschreibung setzt jedes Mitglied des Channels. Umbenennen und in einen privaten Channel
-         *     umwandeln dürfen Owner, Admins und wer den Channel angelegt hat; archivieren, wiederherstellen und
-         *     als Standard- oder Haupt-Channel festlegen nur Owner und Admins. Privat macht einen Channel nur, wer
-         *     ihm angehört, welche Rolle er im Space auch hat: Ein privater Channel hat immer ein Mitglied, das
-         *     ihn sieht. Wer ein Feld mitschickt, braucht das Recht dazu, auch wenn der Wert gleich bleibt.
+         * Change a channel
+         * @description Every member of the channel sets the topic and description. Owners, admins and whoever created the
+         *     channel may rename it and convert it into a private channel; only owners and admins may archive it,
+         *     restore it and set it as the default or main channel. Only someone who belongs to the channel makes it
+         *     private, whatever role they have in the Space: a private channel always has a member who sees it.
+         *     Whoever sends a field needs the permission for it, even if the value stays the same.
          *
-         *     Ein Standard-Channel lässt sich weder archivieren noch privat machen (`default_channel`), der
-         *     Haupt-Channel verliert den Rang nur, indem ein anderer ihn bekommt (`main_channel`). `main: true`
-         *     macht den Channel zum Standard-Channel und fügt alle Mitglieder des Space hinzu;
-         *     `addExistingMembers` tut das beim Festlegen als Standard-Channel. Ein archivierter Channel nimmt
-         *     außer der Wiederherstellung keine Änderung an (`conversation_archived`). Direktnachrichten lassen
-         *     sich nicht ändern (`forbidden`).
+         *     A default channel can be neither archived nor made private (`default_channel`); the main channel only
+         *     loses its rank when another one gets it (`main_channel`). `main: true` makes the channel a default
+         *     channel and adds all members of the Space; `addExistingMembers` does that when setting it as a default
+         *     channel. An archived channel accepts no change except restoring (`conversation_archived`). Direct
+         *     messages cannot be changed (`forbidden`).
          */
         patch: operations["updateConversation"];
         trace?: never;
@@ -755,8 +750,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Mitglieder einer Konversation
-         * @description Nach Namen sortiert. Sichtbar wie die Konversation selbst.
+         * Members of a conversation
+         * @description Sorted by name. Visible like the conversation itself.
          */
         get: operations["listConversationMembers"];
         put?: never;
@@ -780,20 +775,20 @@ export interface paths {
         };
         get?: never;
         /**
-         * Channel beitreten oder jemanden hinzufügen
-         * @description Mit der eigenen Mitglieds-ID tritt man einem öffentlichen Channel bei. Andere fügt hinzu, wer dem
-         *     Channel angehört, bei öffentlichen Channels auch Owner und Admins. Hinzugefügt werden nur aktive
-         *     Mitglieder des Space (`not_found` sonst). Ein archivierter Channel nimmt niemanden auf
-         *     (`conversation_archived`), eine Direktnachricht behält ihre Teilnehmer (`forbidden`).
+         * Join a channel or add someone
+         * @description With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
+         *     and in public channels owners and admins do as well. Only active members of the Space are added
+         *     (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
+         *     message keeps its participants (`forbidden`).
          */
         put: operations["putConversationMember"];
         post?: never;
         /**
-         * Channel verlassen oder jemanden entfernen
-         * @description Mit der eigenen Mitglieds-ID verlässt man den Channel; andere entfernen Owner und Admins. Den
-         *     Haupt-Channel verlässt niemand (`main_channel`), eine Direktnachricht auch nicht (`forbidden`).
-         *     Wer dem Channel nicht angehört, ist `not_found`. Verlässt das letzte Mitglied einen privaten
-         *     Channel, ist er damit gelöscht: Niemand könnte ihn wieder betreten.
+         * Leave a channel or remove someone
+         * @description With their own member ID a member leaves the channel; owners and admins remove others. Nobody leaves
+         *     the main channel (`main_channel`), nor a direct message (`forbidden`). A member who does not belong to
+         *     the channel is `not_found`. If the last member leaves a private channel, it is thereby deleted: nobody
+         *     could enter it again.
          */
         delete: operations["deleteConversationMember"];
         options?: never;
@@ -813,10 +808,10 @@ export interface paths {
         };
         get?: never;
         /**
-         * Lesestand setzen
-         * @description `lastReadSeq` ist die Sequenznummer der letzten gelesenen Nachricht. Ein kleinerer Wert als bisher
-         *     markiert die Nachrichten danach wieder als ungelesen. Der Stand gilt für alle Geräte des Mitglieds.
-         *     Wer der Konversation nicht angehört, hat keinen (`forbidden` bei einem öffentlichen Channel).
+         * Set the read state
+         * @description `lastReadSeq` is the sequence number of the last read message. A smaller value than before marks the
+         *     messages after it as unread again. The state applies to all devices of the member. Whoever does not
+         *     belong to the conversation has none (`forbidden` for a public channel).
          */
         put: operations["putReadState"];
         post?: never;
@@ -838,13 +833,13 @@ export interface paths {
         };
         get?: never;
         /**
-         * Festlegen, worüber die Konversation benachrichtigt
-         * @description Die Stufe gilt für das Mitglied auf allen Geräten: `all` meldet jede Nachricht, `mentions` nur, was
-         *     das Mitglied nennt oder alle anspricht, `muted` nichts. Antworten in Threads, denen das Mitglied
-         *     folgt, melden sich außer bei `muted`. Ohne Festlegung gilt in Direktnachrichten `all`, in Channels
-         *     `mentions`. Eine stumme Konversation zählt nicht zum Ungelesenen des Space; Mentions dort zählen
-         *     weiter. Wer der Konversation nicht angehört, hat keine Stufe (`forbidden` bei einem öffentlichen
-         *     Channel).
+         * Set what the conversation notifies about
+         * @description The level applies to the member on all devices: `all` reports every message, `mentions` only what
+         *     names the member or addresses everyone, `muted` nothing. Replies in threads the member follows are
+         *     reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
+         *     channels. A muted conversation does not count toward the unread count of the Space; mentions there
+         *     still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
+         *     channel).
          */
         put: operations["putNotificationLevel"];
         post?: never;
@@ -865,22 +860,22 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Verlauf einer Konversation
-         * @description Ohne `before` und `after` die jüngsten Nachrichten; mit `before` die davor, mit `after` die danach.
-         *     Die Antwort ist immer aufsteigend nach `seq` sortiert. Die Sequenz ist je Konversation lückenlos und
-         *     beginnt bei 1: Ob es davor oder danach mehr gibt, liest der Client an `seq` und an `lastSeq` der
-         *     Konversation ab. Gelöschte Nachrichten erscheinen als Platzhalter ohne Text. Den Verlauf liest nur,
-         *     wer der Konversation angehört (`forbidden` bei einem öffentlichen Channel).
+         * History of a conversation
+         * @description Without `before` and `after`, the newest messages; with `before` the ones before, with `after` the
+         *     ones after. The response is always sorted ascending by `seq`. The sequence has no gaps per
+         *     conversation and starts at 1: the client reads from `seq` and from `lastSeq` of the conversation
+         *     whether there is more before or after. Deleted messages appear as placeholders without text. Only
+         *     whoever belongs to the conversation reads the history (`forbidden` for a public channel).
          */
         get: operations["listMessages"];
         put?: never;
         /**
-         * Nachricht senden
-         * @description `clientId` vergibt der Client je Nachricht. Kommt dieselbe ein zweites Mal an, etwa nach einem
-         *     Netzwerkfehler, antwortet der Server mit der schon gespeicherten (200) und legt keine zweite an.
-         *     Wer sendet, hat die Konversation bis zu dieser Nachricht gelesen; ein eigenes `read.updated` gibt
-         *     es dafür nicht, die anderen Geräte lesen es aus `message.created`. Ein archivierter Channel nimmt
-         *     keine Nachrichten an (`conversation_archived`).
+         * Send a message
+         * @description The client assigns `clientId` per message. If the same message arrives a second time, for example
+         *     after a network error, the server answers with the one already stored (200) and does not create a
+         *     second one. Whoever sends has read the conversation up to this message; there is no separate
+         *     `read.updated` for this, the other devices read it from `message.created`. An archived channel accepts
+         *     no messages (`conversation_archived`).
          */
         post: operations["createMessage"];
         delete?: never;
@@ -901,27 +896,27 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Eine Nachricht
-         * @description Eine gelöschte Nachricht ist `not_found`.
+         * A message
+         * @description A deleted message is `not_found`.
          */
         get: operations["getMessage"];
         put?: never;
         post?: never;
         /**
-         * Nachricht löschen
-         * @description Die eigene Nachricht löscht jedes Mitglied, fremde löschen Owner und Admins, beides nur in einer
-         *     Konversation, der man angehört. Der Text ist sofort weg; im Verlauf bleibt ein Platzhalter, damit
-         *     die Sequenz lückenlos bleibt. Wer löschen darf, bekommt für eine schon gelöschte Nachricht wieder
-         *     204. In einem archivierten Channel bleibt alles, wie es ist (`conversation_archived`).
+         * Delete a message
+         * @description Every member deletes their own message, owners and admins delete those of others, both only in a
+         *     conversation they belong to. The text is gone immediately; a placeholder remains in the history so
+         *     that the sequence stays without gaps. Whoever may delete gets 204 again for a message that is already
+         *     deleted. In an archived channel everything stays as it is (`conversation_archived`).
          */
         delete: operations["deleteMessage"];
         options?: never;
         head?: never;
         /**
-         * Eigene Nachricht bearbeiten
-         * @description Nur wer die Nachricht geschrieben hat. Sie trägt danach `editedAt`. Derselbe Text noch einmal ist
-         *     keine Bearbeitung: `editedAt` bleibt, und niemand hört davon. In einem archivierten Channel bleibt
-         *     alles, wie es ist (`conversation_archived`).
+         * Edit one's own message
+         * @description Only whoever wrote the message. Afterwards it carries `editedAt`. The same text again is no edit:
+         *     `editedAt` stays, and nobody hears of it. In an archived channel everything stays as it is
+         *     (`conversation_archived`).
          */
         patch: operations["updateMessage"];
         trace?: never;
@@ -938,20 +933,20 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Antworten eines Threads
-         * @description Die Antworten auf eine Nachricht, aufsteigend nach `seq`. Die Sequenz zählt je Thread lückenlos ab 1;
-         *     die jüngste trägt `thread.lastReplySeq` der Ausgangsnachricht. Geblättert wird wie im Verlauf mit
-         *     `before` und `after`. Eine Antwort hat selbst keinen Thread (`not_found`).
+         * Replies of a thread
+         * @description The replies to a message, ascending by `seq`. The sequence counts per thread without gaps from 1; the
+         *     newest reply carries `thread.lastReplySeq` of the root message. Paging works as in the history, with
+         *     `before` and `after`. A reply has no thread of its own (`not_found`).
          */
         get: operations["listReplies"];
         put?: never;
         /**
-         * In einem Thread antworten
-         * @description Wie das Senden einer Nachricht, als Antwort auf `messageId`. Threads sind eine Ebene tief: Auf eine
-         *     Antwort antwortet niemand (`not_found`), und auf eine gelöschte Nachricht nur, wenn sie schon
-         *     Antworten hat. Wer antwortet, folgt dem Thread und hat ihn bis dahin gelesen; wer darin erwähnt
-         *     wird und der Konversation angehört, folgt ihm ebenfalls, und mit der ersten Antwort auch, wer die
-         *     Ausgangsnachricht geschrieben hat. Der Lesestand der Konversation bleibt, wie er ist.
+         * Reply in a thread
+         * @description Like sending a message, as a reply to `messageId`. Threads are one level deep: nobody replies to a
+         *     reply (`not_found`), and to a deleted message only if it already has replies. Whoever replies follows
+         *     the thread and has read it up to that point; whoever is mentioned in it and belongs to the
+         *     conversation follows it as well, and with the first reply so does whoever wrote the root message. The
+         *     read state of the conversation stays as it is.
          */
         post: operations["createReply"];
         delete?: never;
@@ -972,10 +967,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Der Thread einer Nachricht, wie ihn das Mitglied sieht
-         * @description Die Ausgangsnachricht und ob das Mitglied dem Thread folgt, mit seinem Lesestand dort. Jede
-         *     Nachricht des Verlaufs hat einen Thread, auch ohne Antworten; eine Antwort hat keinen (`not_found`).
-         *     Die Ausgangsnachricht steht auch gelöscht darin, als Platzhalter.
+         * The thread of a message as the member sees it
+         * @description The root message and whether the member follows the thread, with their read state there. Every message
+         *     of the history has a thread, even without replies; a reply has none (`not_found`). The root message is
+         *     included even when deleted, as a placeholder.
          */
         get: operations["getThread"];
         put?: never;
@@ -999,15 +994,15 @@ export interface paths {
         };
         get?: never;
         /**
-         * Einem Thread folgen
-         * @description Wer folgt, findet den Thread unter seinen Threads und erfährt von neuen Antworten. Was bis dahin
-         *     geantwortet wurde, gilt als gelesen. Wer schon folgt, behält seinen Lesestand.
+         * Follow a thread
+         * @description Whoever follows finds the thread among their threads and learns of new replies. What was replied up to
+         *     that point counts as read. Whoever already follows keeps their read state.
          */
         put: operations["putThreadSubscription"];
         post?: never;
         /**
-         * Einem Thread nicht mehr folgen
-         * @description Wer danach im Thread schreibt oder darin erwähnt wird, folgt ihm wieder.
+         * Stop following a thread
+         * @description Whoever writes in the thread or is mentioned in it afterwards follows it again.
          */
         delete: operations["deleteThreadSubscription"];
         options?: never;
@@ -1028,9 +1023,9 @@ export interface paths {
         };
         get?: never;
         /**
-         * Lesestand in einem Thread setzen
-         * @description `lastReadSeq` ist die Sequenznummer der letzten gelesenen Antwort, höchstens `thread.lastReplySeq`.
-         *     Einen Lesestand hat nur, wer dem Thread folgt; für alle anderen ändert der Aufruf nichts.
+         * Set the read state in a thread
+         * @description `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
+         *     whoever follows the thread has a read state; for everyone else the call changes nothing.
          */
         put: operations["putThreadReadState"];
         post?: never;
@@ -1052,8 +1047,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Wer auf eine Nachricht reagiert hat
-         * @description Je Mitglied und Emoji ein Eintrag, in der Reihenfolge der Reactions.
+         * Who reacted to a message
+         * @description One entry per member and emoji, in the order of the reactions.
          */
         get: operations["listReactions"];
         put?: never;
@@ -1072,22 +1067,21 @@ export interface paths {
                 spaceId: components["parameters"]["SpaceId"];
                 conversationId: components["parameters"]["ConversationId"];
                 messageId: components["parameters"]["MessageId"];
-                /** @description Ein Emoji, gebaut wie das Icon eines Space. */
+                /** @description An emoji, built like the icon of a Space. */
                 emoji: components["parameters"]["Emoji"];
             };
             cookie?: never;
         };
         get?: never;
         /**
-         * Mit einem Emoji reagieren
-         * @description Je Mitglied und Emoji einmal; wer schon so reagiert hat, bekommt die Nachricht unverändert zurück.
-         *     Eine Nachricht trägt höchstens 20 verschiedene Emoji (`limit_reached`). Auf eine gelöschte Nachricht
-         *     reagiert niemand (`not_found`), in einem archivierten Channel bleibt alles, wie es ist
-         *     (`conversation_archived`).
+         * React with an emoji
+         * @description Once per member and emoji; whoever has already reacted that way gets the message back unchanged. A
+         *     message carries at most 20 different emoji (`limit_reached`). Nobody reacts to a deleted message
+         *     (`not_found`); in an archived channel everything stays as it is (`conversation_archived`).
          */
         put: operations["putReaction"];
         post?: never;
-        /** Eigene Reaction zurücknehmen */
+        /** Take back one's own reaction */
         delete: operations["deleteReaction"];
         options?: never;
         head?: never;
@@ -1107,16 +1101,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Datei für eine Konversation anmelden
-         * @description Der erste Schritt eines Uploads: Der Client nennt Name und Größe, der Server prüft Grenze und
-         *     Kontingent des Space (`limit_reached`) und wie viele Dateien das Mitglied in der letzten Stunde
-         *     angemeldet hat (`uploadsPerMemberAndHour`; darüber `rate_limited` mit `Retry-After`, bis die älteste
-         *     davon eine Stunde alt ist) und antwortet mit der Datei im Status `uploading` und einer
-         *     signierten Adresse im Objektspeicher. Dorthin sendet der Browser den Inhalt selbst, mit `PUT`, genau
-         *     den Headern aus `upload.headers` und genau der angemeldeten Größe; die Datei läuft nicht über die
-         *     API. Danach bestätigt er (`putFileCompletion`) und hängt die Datei an eine Nachricht
-         *     (`attachments` in `createMessage`). Anmelden kann, wer der Konversation angehört; ein archivierter
-         *     Channel nimmt nichts an. Was nach 24 Stunden an keiner Nachricht hängt, entfernt der Server.
+         * Register a file for a conversation
+         * @description The first step of an upload: the client gives the name and size, the server checks the limit and the
+         *     quota of the Space (`limit_reached`) and how many files the member registered in the last hour
+         *     (`uploadsPerMemberAndHour`; beyond that `rate_limited` with `Retry-After`, until the oldest of them is
+         *     an hour old), and answers with the file in status `uploading` and a signed address in the object
+         *     storage. The browser sends the content there itself, with `PUT`, exactly the headers from
+         *     `upload.headers` and exactly the registered size; the file does not pass through the API. Afterwards
+         *     it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
+         *     `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
+         *     nothing. The server removes whatever is not attached to a message after 24 hours.
          */
         post: operations["createFile"];
         delete?: never;
@@ -1136,17 +1130,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Eine Datei
-         * @description Sichtbar für alle, die die Konversation lesen, in der die Datei gesendet wurde; vorher nur für die
-         *     Person, die sie hochlädt. Für alle anderen und für eine gelöschte Datei `not_found`.
+         * A file
+         * @description Visible to everyone who reads the conversation in which the file was sent; before that only to the
+         *     person uploading it. `not_found` for everyone else and for a deleted file.
          */
         get: operations["getFile"];
         put?: never;
         post?: never;
         /**
-         * Hochgeladene Datei zurücknehmen
-         * @description Nur wer sie hochgeladen hat, und nur solange sie an keiner Nachricht hängt (sonst `not_found`): Eine
-         *     gesendete Datei verschwindet mit ihrer Nachricht.
+         * Take back an uploaded file
+         * @description Only whoever uploaded it, and only as long as it is not attached to a message (otherwise `not_found`):
+         *     a sent file disappears with its message.
          */
         delete: operations["deleteFile"];
         options?: never;
@@ -1166,12 +1160,12 @@ export interface paths {
         };
         get?: never;
         /**
-         * Upload bestätigen
-         * @description Der Inhalt liegt im Objektspeicher. Der Server prüft, dass er da ist und so groß wie angemeldet
-         *     (sonst `upload_incomplete`), liest den tatsächlichen Typ am Anfang der Datei und gibt sie in die
-         *     Prüfung (`scanning`). Nur wer die Datei angemeldet hat. Eine Anmeldung, die älter als eine Stunde
-         *     ist, ist verfallen und lässt sich nicht mehr bestätigen (`upload_incomplete`): So lange zählt sie
-         *     zum Kontingent. Die Bestätigung zu wiederholen ändert nichts und antwortet mit dem jetzigen Stand.
+         * Confirm an upload
+         * @description The content is in the object storage. The server checks that it is there and as large as registered
+         *     (otherwise `upload_incomplete`), reads the actual type at the start of the file and hands it over for
+         *     scanning (`scanning`). Only whoever registered the file. A registration older than one hour has lapsed
+         *     and can no longer be confirmed (`upload_incomplete`): for that long it counts toward the quota.
+         *     Repeating the confirmation changes nothing and answers with the current state.
          */
         put: operations["putFileCompletion"];
         post?: never;
@@ -1192,14 +1186,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Inhalt einer Datei oder ihr Vorschaubild
-         * @description Leitet auf eine signierte, kurzlebige Adresse im Objektspeicher weiter, unter einem anderen
-         *     Hostnamen als die Anwendung. Die Adresse gilt mindestens eine Viertelstunde; die Weiterleitung darf
-         *     ein Browser fünf Minuten lang behalten. Nur für freigegebene Dateien (sonst `file_not_released`)
-         *     und nur für die, die die Datei sehen (`getFile`). Bilder in den Formaten PNG, JPEG, GIF und WebP
-         *     zeigt der Browser an; alles andere kommt als Download mit dem Typ `application/octet-stream`.
-         *     Maßgeblich ist der Typ, den der Server gelesen hat, nicht der Name. `variant=thumbnail` ist
-         *     `not_found`, solange es kein Vorschaubild gibt.
+         * Content of a file or its thumbnail
+         * @description Redirects to a signed, short-lived address in the object storage, under a different host name than the
+         *     application. The address is valid for at least a quarter of an hour; a browser may keep the redirect
+         *     for five minutes. Only for cleared files (otherwise `file_not_released`) and only for those who see
+         *     the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP; everything
+         *     else comes as a download with the type `application/octet-stream`. What counts is the type the server
+         *     read, not the name. `variant=thumbnail` is `not_found` as long as there is no thumbnail.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -1220,22 +1213,22 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Das Icon des Space als Bild
-         * @description Für Mitglieder des Space. `not_found`, solange der Space kein Bild hat; dann gilt das Emoji in
-         *     `icon` oder, ohne das, die Initialen des Namens.
+         * The icon of the Space as a picture
+         * @description For members of the Space. `not_found` as long as the Space has no picture; then the emoji in `icon`
+         *     applies or, without it, the initials of the name.
          */
         get: operations["getSpaceIcon"];
         /**
-         * Bild als Icon des Space setzen
-         * @description Wie `putAccountAvatar`, für das Icon des Space. Darf, wer den Space ändern darf (Owner und Admins).
-         *     Das Bild hat Vorrang vor dem Emoji in `icon`; das Emoji bleibt gespeichert. `etag` des Space
-         *     ändert sich nicht. Die Mitglieder erfahren es mit `space.changed`.
+         * Set a picture as the icon of the Space
+         * @description Like `putAccountAvatar`, for the icon of the Space. Allowed for whoever may change the Space (owners
+         *     and admins). The picture takes precedence over the emoji in `icon`; the emoji stays stored. The `etag`
+         *     of the Space does not change. The members learn of it through `space.changed`.
          */
         put: operations["putSpaceIcon"];
         post?: never;
         /**
-         * Bild des Space entfernen
-         * @description Danach gilt wieder das Emoji in `icon`. Ohne Bild ändert der Aufruf nichts.
+         * Remove the picture of the Space
+         * @description Afterwards the emoji in `icon` applies again. Without a picture the call changes nothing.
          */
         delete: operations["deleteSpaceIcon"];
         options?: never;
@@ -1254,9 +1247,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Das Bild eines Mitglieds
-         * @description Der Avatar des Accounts hinter dem Mitglied, für die Mitglieder des Space; auch der eines
-         *     früheren Mitglieds, solange es seinen Account gibt. `not_found` ohne Bild.
+         * The picture of a member
+         * @description The avatar of the account behind the member, for the members of the Space; also that of a former
+         *     member, as long as their account exists. `not_found` without a picture.
          */
         get: operations["getMemberAvatar"];
         put?: never;
@@ -1277,10 +1270,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Die Slash-Commands des Space
-         * @description Was im Eingabefeld nach einem `/` zur Auswahl steht, mit Aufruf und Beschreibung in der Sprache
-         *     des Accounts. Die Liste kommt vom Server, damit ein Space später eigene Commands bekommen kann,
-         *     ohne dass sich der Client ändert. Sie ist kurz und blättert nicht.
+         * The slash commands of the Space
+         * @description What is offered for selection in the composer after a `/`, with invocation and description in the
+         *     language of the account. The list comes from the server so that a Space can later get commands of its
+         *     own without the client changing. It is short and does not page.
          */
         get: operations["listCommands"];
         put?: never;
@@ -1304,19 +1297,19 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Slash-Command ausführen
-         * @description Führt aus, was jemand im Eingabefeld der Konversation nach einem `/` geschrieben hat. Ein Command
-         *     wird nie als Nachricht gespeichert: Einen, den es nicht gibt, beantwortet der Server mit
-         *     `unknown_command`, fehlende oder falsche Argumente mit `invalid_request` am Feld `text`.
+         * Run a slash command
+         * @description Runs what someone wrote in the composer of the conversation after a `/`. A command is never stored as
+         *     a message: the server answers one that does not exist with `unknown_command`, missing or wrong
+         *     arguments with `invalid_request` on the field `text`.
          *
-         *     Jeder Command prüft dieselben Rechte wie die Route, die dasselbe tut, und antwortet mit deren
-         *     Fehlern. Mitglieder und Channels stehen in den Argumenten als Kennungen (`<@id>`, `<#id>`), wie in
-         *     einer Nachricht; ein Channel lässt sich auch beim Namen nennen.
+         *     Every command checks the same permissions as the route that does the same thing, and answers with its
+         *     errors. Members and channels appear in the arguments as identifiers (`<@id>`, `<#id>`), as in a
+         *     message; a channel can also be given by its name.
          *
-         *     Das Ergebnis ist eine Wirkung ohne Ausgabe, eine Nachricht (`message`) oder eine Antwort, die nur
-         *     die ausführende Person sieht und die niemand speichert (`reply`). `/search` bewirkt nichts auf dem
-         *     Server: Es nennt, wonach der Client die Suche öffnet (`search`). Sendet der Command eine
-         *     Nachricht, gilt `clientId` wie beim Senden: Derselbe Aufruf ein zweites Mal legt keine zweite an.
+         *     The result is an effect without output, a message (`message`) or a reply that only the person running
+         *     the command sees and that nobody stores (`reply`). `/search` does nothing on the server: it names what
+         *     the client opens the search for (`search`). If the command sends a message, `clientId` applies as when
+         *     sending: the same call a second time does not create a second one.
          */
         post: operations["runCommand"];
         delete?: never;
@@ -1335,19 +1328,19 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Nachrichten des Space durchsuchen
-         * @description Volltextsuche über den Text der Nachrichten und die Namen ihrer Dateien, die jüngste Nachricht zuerst.
-         *     Treffer kommen nur aus Konversationen, denen das Mitglied angehört, auch aus archivierten Channels und
-         *     aus Threads; gelöschte Nachrichten findet niemand.
+         * Search the messages of the Space
+         * @description Full-text search over the text of the messages and the names of their files, the newest message first.
+         *     Hits come only from conversations the member belongs to, including archived channels and threads;
+         *     nobody finds deleted messages.
          *
-         *     Die Wörter der Anfrage müssen alle vorkommen, in beliebiger Reihenfolge und in jeder Form ihres Stamms
-         *     in der Suchsprache des Space (`settings.searchLanguage`): „Bericht“ findet „Berichte“. Ein Text in
-         *     Anführungszeichen steht als Wortfolge, `or` zwischen zwei Wörtern lässt eines genügen, ein `-` vor
-         *     einem Wort schließt es aus. Eine Anfrage, von der nach den Füllwörtern der Sprache nichts bleibt,
-         *     findet nichts.
+         *     The words of the query must all occur, in any order and in any form of their stem in the search
+         *     language of the Space (`settings.searchLanguage`): in German, "Bericht" finds "Berichte". A text in
+         *     quotation marks stands for a phrase, `or` between two words lets one of them suffice, a `-` before a
+         *     word excludes it. A query of which nothing remains after removing the stop words of the language finds
+         *     nothing.
          *
-         *     Die Filter engen ein: auf eine Konversation (`forbidden`, wenn das Mitglied ihr nicht angehört), auf
-         *     ein Mitglied als Verfasser, auf einen Zeitraum und auf Nachrichten mit Datei.
+         *     The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
+         *     member as author, to a time span and to messages with a file.
          */
         get: operations["searchMessages"];
         put?: never;
@@ -1368,9 +1361,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Threads, denen das Mitglied folgt
-         * @description Die jüngste Antwort zuerst. Enthalten sind nur Threads aus Konversationen, denen das Mitglied noch
-         *     angehört.
+         * Threads the member follows
+         * @description The newest reply first. Only threads from conversations the member still belongs to are included.
          */
         get: operations["listThreads"];
         put?: never;
@@ -1392,10 +1384,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Was die Benachrichtigung über eine Nachricht zeigt
-         * @description Titel und Text in der Sprache des Accounts, dazu die Adresse der Nachricht. Nur für das Mitglied, das
-         *     über die Nachricht benachrichtigt wurde; für jedes andere, für eine gelöschte Nachricht und für eine
-         *     Konversation, der es nicht mehr angehört, ist sie `not_found`.
+         * What the notification about a message shows
+         * @description Title and text in the language of the account, plus the address of the message. Only for the member
+         *     who was notified about the message; for every other member, for a deleted message and for a
+         *     conversation the member no longer belongs to, it is `not_found`.
          */
         get: operations["getNotification"];
         put?: never;
@@ -1411,20 +1403,20 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Version: {
-            /** @description Kennung des Builds, gleich für Server und Web-Client eines Image. */
+            /** @description Identifier of the build, the same for the server and the web client of an image. */
             build: string;
         };
         Account: {
             /** Format: uuid */
             id: string;
             etag: components["schemas"]["ETag"];
-            /** @description Kopie der bei Keycloak bestätigten E-Mail-Adresse. */
+            /** @description Copy of the email address confirmed at Keycloak. */
             email: string;
-            /** @description Leer, bis die Person ihn beim ersten Login angegeben hat. */
+            /** @description Empty until the person has entered it at the first login. */
             name: string;
             /**
-             * @description Wo der Browser das Bild des Accounts abruft (`getAccountAvatar`), relativ zur Anwendung; leer
-             *     ohne Bild. Die Adresse wechselt mit jedem neuen Bild.
+             * @description Where the browser fetches the picture of the account (`getAccountAvatar`), relative to the
+             *     application; empty without a picture. The address changes with every new picture.
              */
             avatarUrl: string | null;
             locale: components["schemas"]["Locale"];
@@ -1432,15 +1424,15 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @description Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces. */
+        /** @description Through which channels the account wants to be notified. Each one applies to all Spaces. */
         NotificationChannels: {
-            /** @description Benachrichtigung des Browsers, solange ein Tab offen ist, aber nicht im Vordergrund. */
+            /** @description Notification by the browser while a tab is open but not in the foreground. */
             browser: boolean;
-            /** @description Web Push an die Browser, die sich dafür angemeldet haben. */
+            /** @description Web Push to the browsers that have registered for it. */
             push: boolean;
             /**
-             * @description Eine E-Mail je Space über das, was nach 15 Minuten noch ungelesen ist, wenn der Account in der
-             *     Zeit an keinem Browser war.
+             * @description One email per Space about what is still unread after 15 minutes, if the account was not at any
+             *     browser during that time.
              */
             email: boolean;
         };
@@ -1450,12 +1442,12 @@ export interface components {
             email?: boolean;
         };
         /**
-         * @description Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
-         *     Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
+         * @description The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+         *     the data it belongs to and returns it as `If-Match`.
          */
         ETag: string;
         /**
-         * @description Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+         * @description Language of the interface and the emails; `auto` follows the browser.
          * @enum {string}
          */
         Locale: "auto" | "de" | "en";
@@ -1466,8 +1458,8 @@ export interface components {
         };
         PushConfiguration: {
             /**
-             * @description Der öffentliche Schlüssel (VAPID, P-256, unkomprimiert, base64url), mit dem sich ein Browser beim
-             *     Push-Dienst anmeldet; `null`, wenn die Umgebung kein Web Push anbietet.
+             * @description The public key (VAPID, P-256, uncompressed, base64url) with which a browser registers with the
+             *     push service; `null` if the environment offers no Web Push.
              */
             applicationServerKey: string | null;
         };
@@ -1488,9 +1480,9 @@ export interface components {
             level: components["schemas"]["NotificationLevel"];
         };
         /**
-         * @description Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
-         *     oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
-         *     Konversation, in der es alles hören will.
+         * @description Why the message concerns the member: a direct message, a message that names the member or addresses
+         *     everyone, a reply in a thread the member follows, or a message in a conversation in which the member
+         *     wants to hear everything.
          * @enum {string}
          */
         NotificationKind: "direct" | "mention" | "thread" | "message";
@@ -1517,17 +1509,16 @@ export interface components {
             /** Format: uuid */
             messageId: string;
             kind: components["schemas"]["NotificationKind"];
-            /** @description Wer geschrieben hat, wo und in welchem Space, in der Sprache des Accounts. */
+            /** @description Who wrote, where and in which Space, in the language of the account. */
             title: string;
             /**
-             * @description Der Anfang der Nachricht als Text, höchstens 200 Zeichen: Mentions stehen mit Namen da,
-             *     Auszeichnung bleibt, wie sie getippt wurde. Bei einer Nachricht ohne Text die Namen ihrer
-             *     Dateien.
+             * @description The start of the message as text, at most 200 characters: mentions appear with names, markup stays
+             *     as it was typed. For a message without text, the names of its files.
              */
             body: string;
             /**
              * Format: uri
-             * @description Adresse der Nachricht in der Anwendung, wie `Message.permalink`.
+             * @description Address of the message in the application, like `Message.permalink`.
              */
             permalink: string;
             /** Format: date-time */
@@ -1536,18 +1527,18 @@ export interface components {
         /** @enum {string} */
         Role: "owner" | "admin" | "member";
         /**
-         * @description Die Sprache, in der die Suche Wörter auf ihren Stamm bringt und Füllwörter übergeht. Ein Space hat
-         *     eine: die, in der dort überwiegend geschrieben wird.
+         * @description The language in which the search reduces words to their stem and skips stop words. A Space has one:
+         *     the one in which most of what is written there is written.
          * @enum {string}
          */
         SearchLanguage: "de" | "en";
         SpaceSettings: {
-            /** @description Auch Mitglieder ohne Admin-Rolle dürfen einladen. */
+            /** @description Members without the admin role may also invite. */
             membersMayInvite: boolean;
             membersMayCreateChannels: boolean;
-            /** @description Auch Mitglieder ohne Admin-Rolle dürfen `@channel` und `@here` verwenden. */
+            /** @description Members without the admin role may also use `@channel` and `@here`. */
             membersMayMentionChannel: boolean;
-            /** @description Abgeschaltet lassen sich Einladungslinks weder anlegen noch annehmen. */
+            /** @description When switched off, invitation links can be neither created nor accepted. */
             invitationLinksEnabled: boolean;
             searchLanguage: components["schemas"]["SearchLanguage"];
         };
@@ -1557,20 +1548,20 @@ export interface components {
             membersMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             /**
-             * @description Nach einem Wechsel baut der Server den Suchindex des Space im Hintergrund neu auf; bis er fertig
-             *     ist, findet die Suche ältere Nachrichten nur unter den Wortformen, die beide Sprachen gleich
-             *     behandeln.
+             * @description After a change, the server rebuilds the search index of the Space in the background; until it is
+             *     done, the search finds older messages only under the word forms that both languages treat the
+             *     same.
              */
             searchLanguage?: components["schemas"]["SearchLanguage"];
         };
-        /** @description Die eigene Mitgliedschaft im Space. */
+        /** @description The account's own membership in the Space. */
         SpaceMembership: {
             /** Format: uuid */
             memberId: string;
             role: components["schemas"]["Role"];
             /**
-             * @description Von Hand abwesend: Das Mitglied gilt als abwesend, solange es verbunden ist, bis es das wieder
-             *     abschaltet. Andere sehen das am Status (`PresenceEvent`), nicht an diesem Feld.
+             * @description Manually away: the member counts as away while connected, until they switch it off again. Others
+             *     see this in the status (`PresenceEvent`), not in this field.
              */
             away: boolean;
         };
@@ -1579,12 +1570,12 @@ export interface components {
             deletedAt: string;
             /**
              * Format: date-time
-             * @description Ab dann ist der Space endgültig entfernt.
+             * @description From then on the Space is finally removed.
              */
             purgeAt: string;
         };
         AccountDeletionCheck: {
-            /** @description Die Spaces, in denen die Person der letzte aktive Owner ist, nach Namen. */
+            /** @description The Spaces in which the person is the last active owner, by name. */
             lastOwnerOf: components["schemas"]["OwnedSpace"][];
         };
         OwnedSpace: {
@@ -1594,13 +1585,13 @@ export interface components {
             name: string;
         };
         AccountDeletionRequest: {
-            /** @description Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht. */
+            /** @description The email address of the account, as confirmation; case does not matter. */
             email: string;
         };
         /**
-         * @description Die Auskunft über einen Account (`getAccountExport`). `format` und `version` sagen, wie die Datei
-         *     zu lesen ist; eine neue Version kommt, sobald sich etwas an der Bedeutung ändert. Neue Felder können
-         *     ohne neue Version dazukommen.
+         * @description The data export of an account (`getAccountExport`). `format` and `version` say how to read the file; a
+         *     new version comes as soon as something about the meaning changes. New fields can be added without a
+         *     new version.
          */
         AccountExport: {
             /** @enum {string} */
@@ -1613,15 +1604,15 @@ export interface components {
             sessions: components["schemas"]["ExportedSession"][];
             pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
             /**
-             * @description Die Spaces, in denen der Account aktives Mitglied ist, nach Namen; auch gelöschte, solange sie
-             *     sich wiederherstellen lassen.
+             * @description The Spaces in which the account is an active member, by name; including deleted ones as long as
+             *     they can be restored.
              */
             spaces: components["schemas"]["AccountExportSpace"][];
         };
         ExportedAccount: {
             /** Format: uuid */
             id: string;
-            /** @description Die Kopie der Adresse, die Keycloak bestätigt hat. */
+            /** @description The copy of the address that Keycloak confirmed. */
             email: string;
             name: string;
             locale: components["schemas"]["Locale"];
@@ -1630,39 +1621,39 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @description Ein Bild, wie der Server es gespeichert hat. */
+        /** @description A picture as the server stored it. */
         ExportedPicture: {
             /** @enum {string} */
             mediaType: "image/jpeg" | "image/png";
             /**
              * Format: byte
-             * @description Die Bytes des Bildes, Base64-kodiert.
+             * @description The bytes of the picture, Base64-encoded.
              */
             data: string;
         };
-        /** @description Eine Anmeldung in einem Browser, die noch gilt. */
+        /** @description A sign-in in a browser that is still valid. */
         ExportedSession: {
-            /** @description Über welchen Anbieter die Anmeldung lief, etwa `google`; leer bei E-Mail und Passwort. */
+            /** @description Through which provider the sign-in went, for example `google`; empty for email and password. */
             identityProvider: string;
             /** Format: date-time */
             createdAt: string;
             /**
              * Format: date-time
-             * @description Ab dann gilt die Session nicht mehr, auch wenn der Browser sie weiter nutzt.
+             * @description From then on the session is no longer valid, even if the browser keeps using it.
              */
             expiresAt: string;
         };
         /**
-         * @description Ein Browser, der Web Push bekommt. Die Adresse beim Push-Dienst ist ein Schlüssel, mit dem jeder dem
-         *     Browser Nachrichten schicken kann; die Datei nennt deshalb nur den Dienst.
+         * @description A browser that gets Web Push. The address at the push service is a key with which anyone can send
+         *     messages to the browser; the file therefore names only the service.
          */
         ExportedPushSubscription: {
-            /** @description Origin des Push-Dienstes, etwa `https://fcm.googleapis.com`. */
+            /** @description Origin of the push service, for example `https://fcm.googleapis.com`. */
             service: string;
             /** Format: date-time */
             createdAt: string;
         };
-        /** @description Was der Account in einem Space ist und geschrieben hat. */
+        /** @description What the account is and wrote in a Space. */
         AccountExportSpace: {
             /** Format: uuid */
             id: string;
@@ -1670,25 +1661,25 @@ export interface components {
             name: string;
             /**
              * Format: date-time
-             * @description Wann der Space gelöscht wurde; fehlt bei einem, den es gibt. Bis zum endgültigen Entfernen lässt
-             *     er sich wiederherstellen, und so lange steht er in der Auskunft.
+             * @description When the Space was deleted; missing for one that exists. Until it is finally removed it can be
+             *     restored, and for that long it is in the export.
              */
             deletedAt?: string;
             membership: components["schemas"]["ExportedMembership"];
-            /** @description Die Konversationen, denen der Account angehört. */
+            /** @description The conversations the account belongs to. */
             conversations: components["schemas"]["ExportedConversationMembership"][];
             /**
-             * @description Was der Account geschrieben hat, in jeder Konversation, die es noch gibt, auch in einer, der er
-             *     nicht mehr angehört; nach Zeit.
+             * @description What the account wrote, in every conversation that still exists, including one it no longer
+             *     belongs to; by time.
              */
             messages: components["schemas"]["ExportedMessage"][];
-            /** @description Die Reactions des Accounts, auch an Nachrichten anderer. */
+            /** @description The reactions of the account, including those on messages of others. */
             reactions: components["schemas"]["ExportedOwnReaction"][];
         };
         ExportedMembership: {
             /**
              * Format: uuid
-             * @description Unter dieser ID stehen Nachrichten und Reactions des Accounts im Space.
+             * @description The messages and reactions of the account in the Space appear under this ID.
              */
             memberId: string;
             role: components["schemas"]["Role"];
@@ -1701,13 +1692,13 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["ConversationKind"];
-            /** @description Leer bei Direktnachrichten. */
+            /** @description Empty for direct messages. */
             name: string | null;
             /** Format: date-time */
             joinedAt: string;
             /** Format: int64 */
             lastReadSeq: number;
-            /** @description Leer, solange die Voreinstellung der Konversation gilt. */
+            /** @description Empty as long as the default of the conversation applies. */
             notificationLevel: components["schemas"]["NotificationLevel"] | null;
         };
         ExportedOwnReaction: {
@@ -1720,8 +1711,8 @@ export interface components {
             createdAt: string;
         };
         /**
-         * @description Eine Nachricht oder Antwort, wie sie gerade steht. Mentions stehen als IDs im Text, wie in der API
-         *     (`Message`). `threadRootId` kann eine gelöschte Nachricht nennen, die in der Datei fehlt.
+         * @description A message or reply as it currently stands. Mentions appear as IDs in the text, as in the API
+         *     (`Message`). `threadRootId` can name a deleted message that is missing from the file.
          */
         ExportedMessage: {
             /** Format: uuid */
@@ -1730,18 +1721,18 @@ export interface components {
             conversationId: string;
             /**
              * Format: uuid
-             * @description Bei einer Antwort die Nachricht, an der der Thread hängt.
+             * @description For a reply, the message the thread hangs on.
              */
             threadRootId: string | null;
             /**
              * Format: int64
-             * @description Die Stelle im Verlauf, bei einer Antwort die im Thread.
+             * @description The position in the history; for a reply, the position in the thread.
              */
             seq: number;
             kind: components["schemas"]["MessageKind"];
             /**
              * Format: uuid
-             * @description Mitglieds-ID des Verfassers.
+             * @description Member ID of the author.
              */
             authorId: string;
             body: string;
@@ -1752,12 +1743,12 @@ export interface components {
             reactions: components["schemas"]["ExportedReaction"][];
             files: components["schemas"]["ExportedFile"][];
         };
-        /** @description Ein Emoji an einer Nachricht und wer damit reagiert hat, in der Reihenfolge der Reactions. */
+        /** @description An emoji on a message and who reacted with it, in the order of the reactions. */
         ExportedReaction: {
             emoji: string;
             memberIds: string[];
         };
-        /** @description Die Angaben zu einer Datei an einer Nachricht; der Inhalt steht nicht in der Datei des Exports. */
+        /** @description The details of a file on a message; the content is not in the export file. */
         ExportedFile: {
             /** Format: uuid */
             id: string;
@@ -1771,13 +1762,13 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             /**
-             * @description Wo eine freigegebene Datei abzurufen ist (`getFileContent`), relativ zur Anwendung; abrufen
-             *     darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist, und
-             *     in einem gelöschten Space: Dort ruft niemand etwas ab, bis er wiederhergestellt ist.
+             * @description Where a cleared file can be fetched (`getFileContent`), relative to the application; whoever can
+             *     read the conversation may fetch it. Empty for a file that is not cleared, and in a deleted Space:
+             *     nobody fetches anything there until it is restored.
              */
             contentPath: string | null;
         };
-        /** @description Der Export eines Space (`getSpaceExport`). `format` und `version` wie bei `AccountExport`. */
+        /** @description The export of a Space (`getSpaceExport`). `format` and `version` as with `AccountExport`. */
         SpaceExport: {
             /** @enum {string} */
             format: "nacho.space-export";
@@ -1787,16 +1778,16 @@ export interface components {
             exportedAt: string;
             /**
              * Format: uuid
-             * @description Mitglieds-ID des Owners, der exportiert hat. Was er lesen kann, bestimmt den Inhalt.
+             * @description Member ID of the owner who exported. What they can read determines the content.
              */
             exportedBy: string;
             space: components["schemas"]["ExportedSpace"];
-            /** @description Alle Mitglieder, auch deaktivierte und frühere, nach ID. */
+            /** @description All members, including deactivated and former ones, by ID. */
             members: components["schemas"]["ExportedMember"][];
             conversations: components["schemas"]["ExportedConversation"][];
-            /** @description Nachrichten und Antworten aller Konversationen der Datei, nach Zeit. */
+            /** @description Messages and replies of all conversations in the file, by time. */
             messages: components["schemas"]["ExportedMessage"][];
-            /** @description Das Audit-Protokoll, nach Zeit. */
+            /** @description The audit log, by time. */
             auditEvents: components["schemas"]["ExportedAuditEvent"][];
         };
         ExportedSpace: {
@@ -1804,7 +1795,7 @@ export interface components {
             id: string;
             slug: string;
             name: string;
-            /** @description Ein Emoji oder leer. */
+            /** @description An emoji or empty. */
             icon: string;
             iconImage: components["schemas"]["ExportedPicture"] | null;
             settings: components["schemas"]["SpaceSettings"];
@@ -1816,10 +1807,10 @@ export interface components {
         ExportedMember: {
             /** Format: uuid */
             id: string;
-            /** @description Wie bei `Member`; leer bei einem gelöschten Account. */
+            /** @description As with `Member`; empty for a deleted account. */
             name: string;
             displayName: string;
-            /** @description Leer bei einem gelöschten Account. */
+            /** @description Empty for a deleted account. */
             email: string | null;
             role: components["schemas"]["Role"];
             status: components["schemas"]["MemberStatus"];
@@ -1830,7 +1821,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["ConversationKind"];
-            /** @description Leer bei Direktnachrichten. */
+            /** @description Empty for direct messages. */
             name: string | null;
             topic: string;
             description: string;
@@ -1844,21 +1835,21 @@ export interface components {
             archivedAt: string | null;
             memberIds: string[];
         };
-        /** @description Ein Eintrag des Audit-Protokolls; er nennt Mitglieder und Objekte nur über ihre ID. */
+        /** @description An entry of the audit log; it names members and objects only by their ID. */
         ExportedAuditEvent: {
             /** Format: uuid */
             id: string;
             /**
              * Format: uuid
-             * @description Leer, wenn das System gehandelt hat.
+             * @description Empty if the system acted.
              */
             actorId: string | null;
-            /** @description Etwa `member.role_changed` oder `space.exported`. */
+            /** @description For example `member.role_changed` or `space.exported`. */
             action: string;
             targetType: string;
             /** Format: uuid */
             targetId: string | null;
-            /** @description Was sich geändert hat, ohne personenbezogene Daten. */
+            /** @description What changed, without personal data. */
             data: {
                 [key: string]: unknown;
             };
@@ -1866,30 +1857,31 @@ export interface components {
             createdAt: string;
         };
         SpaceDeletionRequest: {
-            /** @description Der Slug des Space, als Bestätigung. */
+            /** @description The slug of the Space, as confirmation. */
             slug: string;
         };
         Space: {
             /** Format: uuid */
             id: string;
             etag: components["schemas"]["ETag"];
-            /** @description Teil der Adresse des Space; ein DNS-Name. */
+            /** @description Part of the address of the Space; a DNS name. */
             slug: string;
             name: string;
             /**
-             * @description Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. Ein Emoji ist eine Flagge, eine
-             *     Taste oder Bildzeichen, die der Verbinder (U+200D) zu einem Bild fügt. Ob eine Schrift die Folge als
-             *     ein Bild zeichnet, prüft der Server nicht: Wer das Icon zeigt, gibt ihm den Platz eines Zeichens.
+             * @description An emoji or empty; then the client shows the initials of the name. An emoji is a flag, a keycap,
+             *     or pictographs that the joiner (U+200D) combines into one picture. The server does not check
+             *     whether a font draws the sequence as one picture: whoever shows the icon gives it the space of one
+             *     character.
              */
             icon: string;
             /**
-             * @description Wo der Browser das Icon als Bild abruft (`getSpaceIcon`), relativ zur Anwendung; leer ohne
-             *     Bild. Ein Bild hat Vorrang vor dem Emoji in `icon`.
+             * @description Where the browser fetches the icon as a picture (`getSpaceIcon`), relative to the application;
+             *     empty without a picture. A picture takes precedence over the emoji in `icon`.
              */
             iconUrl: string | null;
             settings: components["schemas"]["SpaceSettings"];
             membership: components["schemas"]["SpaceMembership"];
-            /** @description Gesetzt, solange der Space gelöscht und noch wiederherstellbar ist. */
+            /** @description Set while the Space is deleted and can still be restored. */
             deletion?: components["schemas"]["SpaceDeletion"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -1900,7 +1892,7 @@ export interface components {
         };
         SpaceCreate: {
             name: string;
-            /** @description Kleinbuchstaben, Ziffern und Bindestrich; kein reservierter Name. */
+            /** @description Lowercase letters, digits and hyphens; no reserved name. */
             slug: string;
             icon?: string;
         };
@@ -1917,18 +1909,19 @@ export interface components {
             role: components["schemas"]["Role"];
             status: components["schemas"]["MemberStatus"];
             /**
-             * @description Der Name, unter dem das Mitglied im Space auftritt: `displayName`, sonst der Name des Accounts.
-             *     Leer bei einem gelöschten Account.
+             * @description The name under which the member appears in the Space: `displayName`, otherwise the name of the
+             *     account.
+             *     Empty for a deleted account.
              */
             name: string;
-            /** @description Der für diesen Space gewählte Anzeigename; leer, wenn der Name des Accounts gilt. */
+            /** @description The display name chosen for this Space; empty if the name of the account applies. */
             displayName: string;
             /**
-             * @description Wo der Browser das Bild des Mitglieds abruft (`getMemberAvatar`), relativ zur Anwendung; leer
-             *     ohne Bild.
+             * @description Where the browser fetches the picture of the member (`getMemberAvatar`), relative to the
+             *     application; empty without a picture.
              */
             avatarUrl: string | null;
-            /** @description Nur für Owner und Admins und beim eigenen Eintrag gesetzt. */
+            /** @description Only set for owners and admins and in the member's own entry. */
             email?: string | null;
             /** Format: date-time */
             joinedAt: string;
@@ -1941,9 +1934,9 @@ export interface components {
             role?: components["schemas"]["Role"];
             /** @enum {string} */
             status?: "active" | "deactivated";
-            /** @description Leer setzt auf den Namen des Accounts zurück. */
+            /** @description Empty resets it to the name of the account. */
             displayName?: string;
-            /** @description Von Hand abwesend oder wieder da; nur für das Mitglied selbst. */
+            /** @description Manually away or back again; only for the member themselves. */
             away?: boolean;
         };
         /** @enum {string} */
@@ -1952,21 +1945,21 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["InvitationKind"];
-            /** @description Die eingeladene Adresse bei `kind: email`. */
+            /** @description The invited address with `kind: email`. */
             email?: string | null;
             /**
              * Format: uuid
-             * @description Mitglieds-ID der einladenden Person.
+             * @description Member ID of the inviting person.
              */
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             expiresAt: string;
-            /** @description Obergrenze eines Einladungslinks; ohne Wert unbegrenzt. */
+            /** @description Upper limit of an invitation link; unlimited without a value. */
             maxUses?: number | null;
             uses: number;
-            /** @description Der Einladungslink; nur in der Antwort auf das Anlegen eines Links gesetzt. */
+            /** @description The invitation link; only set in the response to creating a link. */
             url?: string | null;
         };
         InvitationList: {
@@ -1975,14 +1968,14 @@ export interface components {
         };
         InvitationCreate: {
             kind: components["schemas"]["InvitationKind"];
-            /** @description Pflicht bei `kind: email`, sonst nicht erlaubt. Höchstens 255 Bytes (UTF-8). */
+            /** @description Required with `kind: email`, otherwise not allowed. At most 255 bytes (UTF-8). */
             email?: string;
-            /** @description Nur bei `kind: link`; ohne Wert 7 Tage. */
+            /** @description Only with `kind: link`; 7 days without a value. */
             expiresInDays?: number;
-            /** @description Nur bei `kind: link`; ohne Wert unbegrenzt. */
+            /** @description Only with `kind: link`; unlimited without a value. */
             maxUses?: number;
         };
-        /** @description Was jemand von einem Space sieht, in den er eingeladen ist. */
+        /** @description What someone sees of a Space they are invited to. */
         InvitedSpace: {
             name: string;
             icon: string;
@@ -1992,14 +1985,14 @@ export interface components {
             kind: components["schemas"]["InvitationKind"];
             /** Format: date-time */
             expiresAt: string;
-            /** @description Der Account ist schon aktives Mitglied des Space. */
+            /** @description The account is already an active member of the Space. */
             alreadyMember: boolean;
         };
         AccountInvitation: {
             /** Format: uuid */
             id: string;
             space: components["schemas"]["InvitedSpace"];
-            /** @description Name der einladenden Person im Space. */
+            /** @description Name of the inviting person in the Space. */
             invitedBy: string;
             /** Format: date-time */
             expiresAt: string;
@@ -2013,59 +2006,59 @@ export interface components {
             member: components["schemas"]["Member"];
         };
         Error: {
-            /** @description Stabiler Code aus `x-error-codes` der Operation. Clients unterscheiden Fälle nur hieran. */
+            /** @description Stable code from `x-error-codes` of the operation. Clients distinguish cases only by this. */
             code: string;
-            /** @description Kurze Beschreibung für Entwickler:innen, kein Anzeigetext. */
+            /** @description Short description for developers, not a display text. */
             error: string;
-            /** @description Unter dieser Kennung steht der Vorgang im Log des Servers. */
+            /** @description The request appears in the server log under this identifier. */
             requestId: string;
-            /** @description Fehler einzelner Eingabefelder. */
+            /** @description Errors of individual input fields. */
             fields?: components["schemas"]["FieldError"][];
         };
         FieldError: {
-            /** @description Name des Feldes im Körper der Anfrage; verschachtelte mit Punkt, etwa `settings.membersMayInvite`. */
+            /** @description The field in the request body; nested ones with a dot, for example `settings.membersMayInvite`. */
             field: string;
             /**
-             * @description Was an dem Feld nicht stimmt: `required`, `too_short`, `too_long`, `invalid` (Format oder
-             *     Wertebereich), `reserved` (reservierter Name) oder `not_allowed` (in dieser Kombination nicht
-             *     erlaubt). Clients behandeln einen unbekannten Wert wie `invalid`.
+             * @description What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
+             *     values), `reserved` (reserved name) or `not_allowed` (not allowed in this combination). Clients
+             *     treat an unknown value like `invalid`.
              */
             code: string;
         };
-        /** @description Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht. */
+        /** @description A member as shown next to a message or in a list. */
         MemberRef: {
             /** Format: uuid */
             id: string;
-            /** @description Der Name, unter dem das Mitglied im Space auftritt; leer, wenn sein Account gelöscht ist. */
+            /** @description The name under which the member appears in the Space; empty if their account is deleted. */
             name: string;
-            /** @description Wie an `Member`. */
+            /** @description As on `Member`. */
             avatarUrl: string | null;
             status: components["schemas"]["MemberStatus"];
         };
         /**
-         * @description Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+         * @description Public or private channel, direct message between two or as a group.
          * @enum {string}
          */
         ConversationKind: "public" | "private" | "dm" | "group_dm";
-        /** @description Was die Konversation für das anfragende Mitglied ist. */
+        /** @description What the conversation is for the requesting member. */
         ConversationMembership: {
             /** Format: date-time */
             joinedAt: string;
             notificationLevel: components["schemas"]["NotificationLevel"];
             /**
              * Format: int64
-             * @description Sequenznummer der letzten gelesenen Nachricht; 0, wenn noch keine gelesen ist.
+             * @description Sequence number of the last read message; 0 if none has been read yet.
              */
             lastReadSeq: number;
             /**
              * Format: int64
-             * @description Nachrichten nach dem Lesestand. Antworten in Threads zählen nicht.
+             * @description Messages after the read state. Replies in threads do not count.
              */
             unreadCount: number;
             /**
              * Format: int64
-             * @description Wie viele dieser Nachrichten das Mitglied erwähnen, selbst oder mit `@channel` und `@here`.
-             *     Eigene Nachrichten zählen nicht.
+             * @description How many of these messages mention the member, directly or with `@channel` and `@here`.
+             *     Own messages do not count.
              */
             mentionCount: number;
         };
@@ -2074,30 +2067,30 @@ export interface components {
             id: string;
             etag: components["schemas"]["ETag"];
             kind: components["schemas"]["ConversationKind"];
-            /** @description Name des Channels; leer bei Direktnachrichten. */
+            /** @description Name of the channel; empty for direct messages. */
             name: string;
             topic: string;
             description: string;
-            /** @description Standard-Channel, dem neue Mitglieder des Space von selbst beitreten. */
+            /** @description Default channel that new members of the Space join automatically. */
             isDefault: boolean;
-            /** @description Der Haupt-Channel des Space, dem alle angehören. */
+            /** @description The main channel of the Space, which everyone belongs to. */
             isMain: boolean;
             /** Format: date-time */
             archivedAt: string | null;
             /**
              * Format: uuid
-             * @description Mitglieds-ID; leer beim Haupt-Channel eines Space, der älter ist als die Channels.
+             * @description Member ID; empty for the main channel of a Space that predates channels.
              */
             createdBy: string | null;
             memberCount: number;
-            /** @description Die Teilnehmer einer Direktnachricht, höchstens acht; leer bei Channels. */
+            /** @description The participants of a direct message, at most eight; empty for channels. */
             participants: components["schemas"]["MemberRef"][];
             /**
              * Format: int64
-             * @description Sequenznummer der jüngsten Nachricht; 0 ohne Nachrichten.
+             * @description Sequence number of the newest message; 0 without messages.
              */
             lastSeq: number;
-            /** @description `null`, wenn das anfragende Mitglied dem öffentlichen Channel nicht angehört. */
+            /** @description `null` if the requesting member does not belong to the public channel. */
             membership: components["schemas"]["ConversationMembership"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -2107,7 +2100,7 @@ export interface components {
             nextCursor: string | null;
         };
         ChannelCreate: {
-            /** @description Kleinbuchstaben, Ziffern und Bindestrich; je Space eindeutig. */
+            /** @description Lowercase letters, digits and hyphens; unique per Space. */
             name: string;
             /** @default false */
             private: boolean;
@@ -2118,20 +2111,20 @@ export interface components {
             name?: string;
             topic?: string;
             description?: string;
-            /** @description Nur `true`; ein privater Channel wird nie öffentlich. */
+            /** @description Only `true`; a private channel never becomes public. */
             private?: boolean;
             archived?: boolean;
-            /** @description Standard-Channel ja oder nein. */
+            /** @description Default channel, yes or no. */
             default?: boolean;
-            /** @description Nur `true`; der bisherige Haupt-Channel bleibt Standard-Channel. */
+            /** @description Only `true`; the previous main channel remains a default channel. */
             main?: boolean;
-            /** @description Nur zusammen mit `default: true`; fügt alle Mitglieder des Space hinzu. */
+            /** @description Only together with `default: true`; adds all members of the Space. */
             addExistingMembers?: boolean;
         };
         DirectConversationOpen: {
             memberIds: string[];
         };
-        /** @description Ein Mitglied einer Konversation, mit seiner Rolle im Space. */
+        /** @description A member of a conversation, with their role in the Space. */
         ConversationMember: {
             member: components["schemas"]["MemberRef"];
             role: components["schemas"]["Role"];
@@ -2145,7 +2138,7 @@ export interface components {
         ReadStateUpdate: {
             /**
              * Format: int64
-             * @description Höchstens `lastSeq` der Konversation.
+             * @description At most `lastSeq` of the conversation.
              */
             lastReadSeq: number;
         };
@@ -2158,7 +2151,7 @@ export interface components {
             mentionCount: number;
         };
         /**
-         * @description `action` ist eine Nachricht in der Form von `/me`: Der Text steht als Handlung hinter dem Namen.
+         * @description `action` is a message in the form of `/me`: the text stands as an action after the name.
          * @enum {string}
          */
         MessageKind: "text" | "action";
@@ -2166,27 +2159,27 @@ export interface components {
             emoji: string;
             /**
              * Format: int64
-             * @description Wie viele Mitglieder so reagiert haben.
+             * @description How many members reacted this way.
              */
             count: number;
             /**
-             * @description Ob das anfragende Mitglied darunter ist. Fehlt in Events: Die gehen an alle, und jeder Client
-             *     behält, was er über sich weiß, und liest eine eigene Reaction aus `MessageEvent.reaction`.
+             * @description Whether the requesting member is among them. Missing in events: they go to everyone, and every
+             *     client keeps what it knows about itself and reads its own reaction from `MessageEvent.reaction`.
              */
             reacted?: boolean;
         };
-        /** @description Was der Verlauf neben einer Nachricht mit Antworten zeigt. */
+        /** @description What the history shows next to a message with replies. */
         ThreadSummary: {
-            /** @description Zahl der Antworten; gelöschte zählen weiter mit. */
+            /** @description Number of replies; deleted ones still count. */
             replyCount: number;
             /**
              * Format: int64
-             * @description Sequenznummer der jüngsten Antwort im Thread.
+             * @description Sequence number of the newest reply in the thread.
              */
             lastReplySeq: number;
             /** Format: date-time */
             lastReplyAt: string;
-            /** @description Wer zuletzt geantwortet hat, die jüngste Antwort zuerst; höchstens fünf. */
+            /** @description Who replied last, the newest reply first; at most five. */
             participants: components["schemas"]["MemberRef"][];
         };
         Message: {
@@ -2196,47 +2189,47 @@ export interface components {
             conversationId: string;
             /**
              * Format: int64
-             * @description Platz in der Konversation, lückenlos ab 1. Bei einer Antwort der Platz in ihrem Thread, ebenfalls
-             *     lückenlos ab 1.
+             * @description Position in the conversation, without gaps from 1. For a reply, the position in its thread, also
+             *     without gaps from 1.
              */
             seq: number;
             /**
              * Format: uuid
-             * @description Die Kennung, die der sendende Client vergeben hat.
+             * @description The identifier the sending client assigned.
              */
             clientId: string;
             author: components["schemas"]["MemberRef"];
             kind: components["schemas"]["MessageKind"];
             /**
-             * @description Markdown; leer bei einer gelöschten Nachricht. Erwähnungen und Verweise stehen als Kennungen
-             *     darin: `<@Mitglieds-ID>`, `<@channel>`, `<@here>` und `<#Konversations-ID>`.
+             * @description Markdown; empty for a deleted message. Mentions and references appear in it as identifiers:
+             *     `<@member-ID>`, `<@channel>`, `<@here>` and `<#conversation-ID>`.
              */
             body: string;
             /**
-             * @description Die im Text erwähnten Mitglieder des Space mit ihrem jetzigen Namen, höchstens 50. Eine Kennung,
-             *     zu der es kein Mitglied gibt, bleibt Text.
+             * @description The members of the Space mentioned in the text, with their current name, at most 50. An identifier
+             *     without a matching member stays text.
              */
             mentions: components["schemas"]["MemberRef"][];
-            /** @description Der Text enthält `<@channel>` oder `<@here>`. */
+            /** @description The text contains `<@channel>` or `<@here>`. */
             mentionsAll: boolean;
-            /** @description Je Emoji ein Eintrag, geordnet nach der ältesten Reaction, die je Emoji noch besteht; höchstens 20. */
+            /** @description One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20. */
             reactions: components["schemas"]["Reaction"][];
             /**
-             * @description Die Dateien an der Nachricht in der Reihenfolge, in der sie angehängt wurden, höchstens 10; leer
-             *     bei einer gelöschten Nachricht. Ändert sich der Stand einer Datei (Prüfung, Vorschaubild), steigt
-             *     `revision`, und die Konversation hört `message.updated`.
+             * @description The files on the message in the order in which they were attached, at most 10; empty for a deleted
+             *     message. If the state of a file changes (scan, thumbnail), `revision` increases, and the
+             *     conversation hears `message.updated`.
              */
             attachments: components["schemas"]["File"][];
             /**
              * Format: uuid
-             * @description Bei einer Antwort die Nachricht, auf die sie antwortet.
+             * @description For a reply, the message it replies to.
              */
             threadRootId: string | null;
-            /** @description Gesetzt an einer Nachricht mit Antworten. */
+            /** @description Set on a message with replies. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
-             * @description Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten, Stand ihrer Dateien.
-             *     Von zwei Fassungen derselben Nachricht gilt die mit der höheren.
+             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files.
+             *     Of two versions of the same message, the one with the higher value applies.
              */
             revision: number;
             /** Format: date-time */
@@ -2245,7 +2238,7 @@ export interface components {
             deletedAt: string | null;
             /** Format: date-time */
             createdAt: string;
-            /** @description Adresse der Nachricht im Web-Client, zum Kopieren. */
+            /** @description Address of the message in the web client, for copying. */
             permalink: string;
         };
         MessageList: {
@@ -2254,23 +2247,23 @@ export interface components {
         MessageCreate: {
             /** Format: uuid */
             clientId: string;
-            /** @description Darf leer sein, wenn die Nachricht Dateien trägt. */
+            /** @description May be empty if the message carries files. */
             body: string;
             /**
-             * @description Dateien, die das sendende Mitglied für diese Konversation hochgeladen und bestätigt hat und die
-             *     noch an keiner Nachricht hängen, jede einmal. Alles andere ist `invalid_request` am Feld
+             * @description Files that the sending member uploaded and confirmed for this conversation and that are not yet
+             *     attached to any message, each one once. Anything else is `invalid_request` on the field
              *     `attachments`.
              */
             attachments?: string[];
         };
         MessageUpdate: {
-            /** @description Darf leer sein, wenn die Nachricht Dateien trägt. */
+            /** @description May be empty if the message carries files. */
             body: string;
         };
         /**
-         * @description `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
-         *     freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
-         *     abrufbar.
+         * @description `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+         *     `released`: cleared and available. `blocked`: the scan found something; the file is not available to
+         *     anyone.
          * @enum {string}
          */
         FileStatus: "uploading" | "scanning" | "released" | "blocked";
@@ -2284,7 +2277,7 @@ export interface components {
             height: number;
         };
         FileThumbnail: {
-            /** @description Adresse des Vorschaubilds (`getFileContent` mit `variant=thumbnail`), relativ zur Anwendung. */
+            /** @description Thumbnail address (`getFileContent` with `variant=thumbnail`), relative to the application. */
             url: string;
             width: number;
             height: number;
@@ -2295,45 +2288,45 @@ export interface components {
             name: string;
             /**
              * Format: int64
-             * @description Größe in Bytes.
+             * @description Size in bytes.
              */
             size: number;
             /**
-             * @description Was der Server am Anfang der Datei erkannt hat, etwa `image/png` oder `application/pdf`;
-             *     `application/octet-stream`, solange sie nicht hochgeladen ist oder sich nichts erkennen lässt.
+             * @description What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+             *     `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
              */
             mediaType: string;
             status: components["schemas"]["FileStatus"];
-            /** @description Freigegeben, ohne dass die Prüfung die Datei lesen konnte, etwa ein verschlüsseltes Archiv. */
+            /** @description Cleared without the scan being able to read the file, for example an encrypted archive. */
             unscanned: boolean;
-            /** @description Adresse des Inhalts (`getFileContent`), relativ zur Anwendung; nur an einer freigegebenen Datei. */
+            /** @description Address of the content (`getFileContent`), relative to the application; only on a cleared file. */
             url: string | null;
-            /** @description Breite und Höhe in Pixeln, sobald der Server die Datei als Bild gelesen hat. */
+            /** @description Width and height in pixels, as soon as the server has read the file as an image. */
             image: components["schemas"]["ImageSize"] | null;
-            /** @description Das Vorschaubild eines Bildes, sobald es eines gibt. */
+            /** @description The thumbnail of an image, as soon as there is one. */
             thumbnail: components["schemas"]["FileThumbnail"] | null;
             /** Format: date-time */
             createdAt: string;
         };
         FileCreate: {
-            /** @description Der Dateiname ohne Pfad. Steuerzeichen und Pfadtrenner entfernt der Server. */
+            /** @description The file name without path. The server removes control characters and path separators. */
             name: string;
             /**
              * Format: int64
-             * @description Größe in Bytes, höchstens 100 MiB.
+             * @description Size in bytes, at most 100 MiB.
              */
             size: number;
         };
         UploadTarget: {
-            /** @description Signierte Adresse im Objektspeicher für genau ein `PUT` mit genau der angemeldeten Größe. */
+            /** @description Signed address in the object storage for exactly one `PUT` with exactly the registered size. */
             url: string;
-            /** @description Header, die das `PUT` genau so tragen muss. */
+            /** @description Headers that the `PUT` must carry exactly like this. */
             headers: {
                 [key: string]: string;
             };
             /**
              * Format: date-time
-             * @description Bis dahin muss der Upload begonnen haben.
+             * @description The upload must have started by then.
              */
             expiresAt: string;
         };
@@ -2342,16 +2335,16 @@ export interface components {
             upload: components["schemas"]["UploadTarget"];
         };
         Command: {
-            /** @description Der Name ohne Schrägstrich, etwa `topic`. */
+            /** @description The name without the slash, for example `topic`. */
             name: string;
-            /** @description Der Aufruf mit seinen Argumenten in der Sprache des Accounts, etwa `/topic Text`. */
+            /** @description The invocation with its arguments in the language of the account, for example `/topic [text]`. */
             usage: string;
-            /** @description Was der Command tut, in der Sprache des Accounts. */
+            /** @description What the command does, in the language of the account. */
             description: string;
             /**
-             * @description Ob die Argumente Mitglieder, Channels oder den Text einer Nachricht nennen. Dann sendet der
-             *     Client wie bei einer Nachricht Kennungen statt der Namen, die er zeigt. Sonst (etwa `/topic`)
-             *     geht der Text hinaus, wie er dasteht: Er wird so gespeichert.
+             * @description Whether the arguments name members, channels or the text of a message. Then the client sends
+             *     identifiers instead of the names it shows, as with a message. Otherwise (for example `/topic`) the
+             *     text goes out as it stands: it is stored like that.
              */
             mentions: boolean;
         };
@@ -2361,62 +2354,62 @@ export interface components {
         CommandRun: {
             /**
              * Format: uuid
-             * @description Wie bei `MessageCreate`; zählt, wenn der Command eine Nachricht sendet.
+             * @description As with `MessageCreate`; counts if the command sends a message.
              */
             clientId: string;
-            /** @description Die Eingabe ab dem Schrägstrich, etwa `/topic Neues Thema`. */
+            /** @description The input from the slash on, for example `/topic New topic`. */
             text: string;
             /**
              * Format: uuid
-             * @description Die Ausgangsnachricht, wenn der Command im Eingabefeld eines Threads stand: Eine Nachricht, die
-             *     er sendet, ist dann eine Antwort dort.
+             * @description The root message if the command was in the composer of a thread: a message it sends is then a
+             *     reply there.
              */
             threadRootId?: string;
         };
-        /** @description Eine Antwort nur für die ausführende Person. Niemand speichert sie. */
+        /** @description A reply only for the person running the command. Nobody stores it. */
         CommandReply: {
-            /** @description Text wie der einer Nachricht, in der Sprache des Accounts. */
+            /** @description Text like that of a message, in the language of the account. */
             body: string;
-            /** @description Die Mitglieder, deren Kennung im Text steht. */
+            /** @description The members whose identifier is in the text. */
             mentions: components["schemas"]["MemberRef"][];
         };
         CommandResult: {
-            /** @description Der Name des Commands, der gelaufen ist. */
+            /** @description The name of the command that ran. */
             command: string;
-            /** @description Die Nachricht, die der Command gesendet hat. */
+            /** @description The message the command sent. */
             message?: components["schemas"]["Message"];
             reply?: components["schemas"]["CommandReply"];
             /**
              * Format: uuid
-             * @description Die Konversation, in die der Command führt, etwa der Channel, dem man beigetreten ist.
+             * @description The conversation the command leads to, for example the channel that was joined.
              */
             conversationId?: string;
-            /** @description Die ausführende Person gehört der Konversation, in der der Command lief, nicht mehr an. */
+            /** @description The person running the command no longer belongs to the conversation in which it ran. */
             left?: boolean;
-            /** @description Wonach der Client die Suche des Space öffnet (`/search`). */
+            /** @description What the client opens the search of the Space for (`/search`). */
             search?: string;
         };
-        /** @description Ein Thread, wie ihn das anfragende Mitglied sieht. */
+        /** @description A thread as the requesting member sees it. */
         Thread: {
             root: components["schemas"]["Message"];
             following: boolean;
             /**
              * Format: int64
-             * @description Sequenznummer der letzten gelesenen Antwort; 0, wenn das Mitglied dem Thread nicht folgt.
+             * @description Sequence number of the last read reply; 0 if the member does not follow the thread.
              */
             lastReadSeq: number;
             /**
              * Format: int64
-             * @description Antworten nach dem Lesestand; 0, wenn das Mitglied dem Thread nicht folgt.
+             * @description Replies after the read state; 0 if the member does not follow the thread.
              */
             unreadCount: number;
         };
-        /** @description Ein Treffer der Suche. */
+        /** @description A hit of the search. */
         SearchResult: {
             message: components["schemas"]["Message"];
             /**
-             * @description Die Wörter aus dem Text der Nachricht, die zur Anfrage gepasst haben, wie sie dort stehen, jedes
-             *     einmal und höchstens 20: Der Client hebt sie hervor. Leer, wenn nur ein Dateiname gepasst hat.
+             * @description The words from the text of the message that matched the query, as they appear there, each once and
+             *     at most 20: the client highlights them. Empty if only a file name matched.
              */
             matches: string[];
         };
@@ -2443,27 +2436,27 @@ export interface components {
             spaceId: string;
             /**
              * Format: int64
-             * @description Ungelesene Nachrichten in den Konversationen des Mitglieds; ohne die, die es stumm geschaltet hat.
+             * @description Unread messages in the member's conversations; without the ones the member has muted.
              */
             unreadCount: number;
             /**
              * Format: int64
-             * @description Ungelesene Nachrichten, die das Mitglied erwähnen.
+             * @description Unread messages that mention the member.
              */
             mentionCount: number;
             /**
              * Format: int64
-             * @description Threads, denen das Mitglied folgt und in denen es ungelesene Antworten gibt.
+             * @description Threads the member follows and in which there are unread replies.
              */
             threadCount: number;
             /**
              * Format: int64
-             * @description Wie viele seiner Konversationen das Mitglied stumm geschaltet hat. Ein Client, der `unreadCount` bei einer neuen Nachricht selbst weiterzählt, ohne die Konversationen des Space zu kennen, fragt neu, sobald der Wert über 0 liegt: Ob die Nachricht in einer stummen Konversation steht, weiß er nicht.
+             * @description How many of their conversations the member has muted. A client that counts `unreadCount` up itself on a new message, without knowing the conversations of the Space, asks anew as soon as the value is above 0: it does not know whether the message is in a muted conversation.
              */
             mutedCount: number;
         };
         UnreadCounts: {
-            /** @description Ein Eintrag je Space, in dem der Account aktives Mitglied ist. */
+            /** @description One entry per Space in which the account is an active member. */
             spaces: components["schemas"]["UnreadCount"][];
         };
         Bootstrap: {
@@ -2472,29 +2465,28 @@ export interface components {
             unread: components["schemas"]["UnreadCounts"];
             conversations?: components["schemas"]["ConversationList"];
         };
-        /** @description Erste Nachricht jeder WebSocket-Verbindung. */
+        /** @description First message of every WebSocket connection. */
         HelloEvent: {
             /** @enum {string} */
             type: "hello";
-            /** @description Build des `realtime`-Pods; wie `Version.build`. */
+            /** @description Build of the `realtime` pod; like `Version.build`. */
             build: string;
         };
         /**
-         * @description Der Verbindung können Events entgangen sein: dem ganzen `realtime`-Pod, etwa nach einer
-         *     Unterbrechung seiner Verbindung zu NATS, oder ihr allein, wenn sie erst nachträglich erfahren hat,
-         *     dass ihr Account einem weiteren Space oder einer weiteren Konversation angehört. Der Client lädt
-         *     neu, was er zeigt, wie nach dem Aufbau der Verbindung.
+         * @description The connection may have missed events: the whole `realtime` pod, for example after an interruption of
+         *     its connection to NATS, or the connection alone, if it learned only afterwards that its account
+         *     belongs to another Space or another conversation. The client reloads what it shows, as after
+         *     establishing the connection.
          */
         ResyncEvent: {
             /** @enum {string} */
             type: "resync";
         };
         /**
-         * @description Eine Nachricht ist neu (`message.created`) oder hat sich geändert (`message.updated`): bearbeitet,
-         *     gelöscht (sie trägt dann `deletedAt` und keinen Text), mit einer Reaction mehr oder weniger oder,
-         *     als Ausgangsnachricht eines Threads, mit einer weiteren Antwort. Eine Antwort trägt `threadRootId`
-         *     und gehört in ihren Thread, nicht in den Verlauf. Geht an alle Mitglieder der Konversation;
-         *     `reactions[].reacted` fehlt deshalb.
+         * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
+         *     carries `deletedAt` and no text), with one reaction more or less or, as the root message of a thread,
+         *     with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
+         *     to all members of the conversation; `reactions[].reacted` is therefore missing.
          */
         MessageEvent: {
             /** @enum {string} */
@@ -2507,21 +2499,20 @@ export interface components {
             reaction?: components["schemas"]["ReactionChange"];
         };
         /**
-         * @description Die Reaction, die ein `message.updated` ausgelöst hat. Die Zähler stehen in der Nachricht; hieraus
-         *     liest ein Client nur, ob es seine eigene war (von einem anderen Gerät).
+         * @description The reaction that triggered a `message.updated`. The counters are in the message; from this, a client
+         *     only reads whether it was its own (from another device).
          */
         ReactionChange: {
             emoji: string;
             /** Format: uuid */
             memberId: string;
-            /** @description `false`: zurückgenommen. */
+            /** @description `false`: taken back. */
             added: boolean;
         };
         /**
-         * @description Für das Mitglied hat sich an einem Thread etwas geändert: Es folgt ihm neu oder nicht mehr, sein
-         *     Lesestand dort ist ein anderer, oder es gibt eine neue Antwort in einem Thread, dem es folgt. Der
-         *     Client lädt den Thread, die Liste seiner Threads und die Zähler neu. Geht nur an dieses Mitglied,
-         *     auf allen Geräten.
+         * @description Something about a thread has changed for the member: they now follow it or no longer do, their read
+         *     state there is different, or there is a new reply in a thread they follow. The client reloads the
+         *     thread, the list of its threads and the counters. Goes only to this member, on all devices.
          */
         ThreadsChangedEvent: {
             /** @enum {string} */
@@ -2532,18 +2523,17 @@ export interface components {
             conversationId: string;
             /**
              * Format: uuid
-             * @description Die Ausgangsnachricht des Threads.
+             * @description The root message of the thread.
              */
             messageId: string;
         };
         /**
-         * @description Eine Konversation ist neu, geändert oder gelöscht, oder jemand ist dazugekommen oder gegangen; der
-         *     Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
-         *     des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
-         *     Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
-         *     gibt es statt eines Events je Channel `members.changed`. Ändert ein Mitglied, wie viel es von der
-         *     Konversation hören will (`putNotificationLevel`), geht das Event nur an dieses Mitglied, auf allen
-         *     Geräten.
+         * @description A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
+         *     public channel itself changes, the event goes to all members of the Space, otherwise to those of the
+         *     conversation. Only the members of the conversation learn who joins and leaves, even for a public
+         *     channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
+         *     channel. If a member changes how much they want to hear from the conversation
+         *     (`putNotificationLevel`), the event goes only to this member, on all devices.
          */
         ConversationChangedEvent: {
             /** @enum {string} */
@@ -2554,13 +2544,13 @@ export interface components {
             conversationId: string;
         };
         /**
-         * @description Dem Mitglied gehören andere Konversationen an als bisher (beigetreten, hinzugefügt, entfernt, neue
-         *     Direktnachricht); der Client lädt seine Liste neu und den Verlauf, den er in diesem Space zeigt,
-         *     denn den hat er womöglich geladen, bevor die Verbindung ihm folgte. Geht an dieses Mitglied auf
-         *     allen Geräten; treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den
-         *     ganzen Space. Kommt eine Konversation dazu, ist es das letzte Event der Änderung: Die Verbindung
-         *     hört die neue Konversation, bevor der Client davon erfährt. Fällt eine weg, ist es das erste, und
-         *     was der Abgang dort auslöst, hört das Mitglied nicht mehr.
+         * @description The member belongs to different conversations than before (joined, added, removed, new direct
+         *     message); the client reloads its list and the history it shows in this Space, because it may have
+         *     loaded that before the connection followed the member. Goes to this member on all devices; if all
+         *     members of the Space join a channel (new main channel), to the whole Space. If a conversation is
+         *     added, this is the last event of the change: the connection hears the new conversation before the
+         *     client learns of it. If one is dropped, it is the first, and the member no longer hears what the
+         *     departure triggers there.
          */
         ConversationsChangedEvent: {
             /** @enum {string} */
@@ -2569,9 +2559,9 @@ export interface components {
             spaceId: string;
         };
         /**
-         * @description Eine Nachricht geht das Mitglied etwas an (`NotificationKind`). Geht nur an dieses Mitglied, auf
-         *     allen Geräten. Das Event trägt keinen Inhalt: Ein Client, der eine Benachrichtigung zeigen will,
-         *     holt sie mit `getNotification`.
+         * @description A message concerns the member (`NotificationKind`). Goes only to this member, on all devices. The
+         *     event carries no content: a client that wants to show a notification fetches it with
+         *     `getNotification`.
          */
         NotificationEvent: {
             /** @enum {string} */
@@ -2585,10 +2575,10 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
         };
         /**
-         * @description Der Virenscan hat in einer Datei, die das Mitglied hochgeladen hat, Schadsoftware gefunden. Geht
-         *     nur an dieses Mitglied, auf allen Geräten. Die Datei ist für niemanden abrufbar; hängt sie an einer
-         *     Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. Den Namen der Datei
-         *     liefert `getFile`. `conversationId` fehlt, wenn die Konversation inzwischen gelöscht ist.
+         * @description The virus scan found malware in a file that the member uploaded. Goes only to this member, on all
+         *     devices. The file is not available to anyone; if it is attached to a message, that message comes with
+         *     the new state of the file as `message.updated`. `getFile` returns the name of the file.
+         *     `conversationId` is missing if the conversation has been deleted in the meantime.
          */
         FileBlockedEvent: {
             /** @enum {string} */
@@ -2601,9 +2591,9 @@ export interface components {
             fileId: string;
         };
         /**
-         * @description Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an
-         *     dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines. `mentionCount` zählt,
-         *     was nach dem neuen Stand an Erwähnungen ungelesen ist; es fehlt in Events eines älteren Servers.
+         * @description The read state of the member has changed, on this or another device. Goes only to this member. Whoever
+         *     sends has read up to that point and gets none for it. `mentionCount` counts the mentions that are
+         *     unread after the new state; it is missing in events from an older server.
          */
         ReadStateEvent: {
             /** @enum {string} */
@@ -2618,13 +2608,13 @@ export interface components {
             mentionCount?: number;
         };
         /**
-         * @description Am Space hat sich etwas geändert: Name, Icon, Einstellungen oder Löschung (`space.changed`) oder
-         *     seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`). Der Client lädt neu,
-         *     was er davon zeigt; bei `members.changed` auch die Liste seiner Konversationen, weil mit einem
-         *     Mitglied des Space auch Mitglieder seiner Channels kommen und gehen und Direktnachrichten Namen und
-         *     Status ihrer Teilnehmer zeigen. Geht an alle Mitglieder des Space. Die Wiederherstellung eines
-         *     gelöschten Space meldet kein `space.changed`: Mit einem gelöschten Space ist niemand verbunden. Wer
-         *     ihn zurückholt, hört `memberships.changed`.
+         * @description Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
+         *     members, their roles, their status or their names (`members.changed`). The client reloads what it
+         *     shows of it; with `members.changed` also the list of its conversations, because with a member of the
+         *     Space, members of its channels come and go as well, and direct messages show the names and status of
+         *     their participants. Goes to all members of the Space. Restoring a deleted Space reports no
+         *     `space.changed`: nobody is connected to a deleted Space. Whoever brings it back hears
+         *     `memberships.changed`.
          */
         SpaceChangedEvent: {
             /** @enum {string} */
@@ -2633,19 +2623,19 @@ export interface components {
             spaceId: string;
         };
         /**
-         * @description Der Account ist in anderen Spaces Mitglied als bisher, seine Rolle in einem hat sich geändert, oder
-         *     er hat sich dort abwesend gemeldet; der Client lädt seine Spaces neu. Geht nur an diesen Account.
+         * @description The account is a member in different Spaces than before, its role in one has changed, or it has set
+         *     itself away there; the client reloads its Spaces. Goes only to this account.
          */
         MembershipsChangedEvent: {
             /** @enum {string} */
             type: "memberships.changed";
         };
         /**
-         * @description Jemand tippt in einer Konversation oder einem Thread. Der Client zeigt das fünf Sekunden lang oder
-         *     bis eine Nachricht der Person eintrifft; `stopped` nimmt die Anzeige sofort weg. Flüchtig: Es gibt
-         *     dazu nichts zu laden, deshalb trägt das Event den Namen selbst. Geht an Mitglieder der
-         *     Konversation, deren Verbindung sie als im Vordergrund gemeldet hat (`FocusSignal`), auch an die
-         *     tippende Person selbst.
+         * @description Someone is typing in a conversation or a thread. The client shows this for five seconds or until a
+         *     message from the person arrives; `stopped` removes the indicator immediately. Transient: there is
+         *     nothing to load for it, so the event carries the name itself. Goes to members of the conversation
+         *     whose connection has reported it as in the foreground (`FocusSignal`), including the typing person
+         *     themselves.
          */
         TypingEvent: {
             /** @enum {string} */
@@ -2656,7 +2646,7 @@ export interface components {
             conversationId: string;
             /**
              * Format: uuid
-             * @description Die Ausgangsnachricht, wenn im Eingabefeld eines Threads getippt wird.
+             * @description The root message, if the typing happens in the composer of a thread.
              */
             threadRootId: string | null;
             member: components["schemas"]["TypingMember"];
@@ -2665,12 +2655,12 @@ export interface components {
         TypingMember: {
             /** Format: uuid */
             id: string;
-            /** @description Der Name im Space, wie ihn die Verbindung der tippenden Person zuletzt gelesen hat. */
+            /** @description The name in the Space, as the connection of the typing person last read it. */
             name: string;
         };
         /**
-         * @description `online`: verbunden und in den letzten zehn Minuten aktiv. `away`: verbunden, aber seit zehn Minuten
-         *     ohne Aktivität oder von Hand abwesend. `offline`: nicht verbunden.
+         * @description `online`: connected and active in the last ten minutes. `away`: connected, but without activity for
+         *     ten minutes or manually away. `offline`: not connected.
          * @enum {string}
          */
         PresenceStatus: "online" | "away" | "offline";
@@ -2680,11 +2670,11 @@ export interface components {
             status: components["schemas"]["PresenceStatus"];
         };
         /**
-         * @description Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es die
-         *     gemeldeten Mitglieder, über die der Server etwas weiß, danach bei jedem Wechsel das eine, das ihn
-         *     vollzogen hat. Wer in einer Antwort fehlt, über den sagt sie nichts: Er ist deshalb nicht offline.
-         *     Flüchtig: Es gibt dazu nichts zu laden. Geht nur an Verbindungen, die diese Mitglieder gemeldet
-         *     haben und dem Space angehören.
+         * @description The status of members of a Space. As a response to `PresenceWatchSignal` it names the reported members
+         *     the server knows something about, afterwards, on every change, the one member whose status changed. A
+         *     response says nothing about whoever is missing from it: that does not make them offline. Transient:
+         *     there is nothing to load for it. Goes only to connections that reported these members and belong to
+         *     the Space.
          */
         PresenceEvent: {
             /** @enum {string} */
@@ -2694,28 +2684,28 @@ export interface components {
             members: components["schemas"]["MemberPresence"][];
         };
         /**
-         * @description Die Schemas mit dem Suffix `Signal` beschreiben, was der Client über die WebSocket-Verbindung
-         *     sendet: nur Flüchtiges. Was der Server nicht versteht, übergeht er; wer mehr sendet, als ein Mensch
-         *     auslösen kann, wird getrennt (Code 1008).
+         * @description The schemas with the suffix `Signal` describe what the client sends over the WebSocket connection:
+         *     only transient things. The server skips what it does not understand; whoever sends more than a human
+         *     can trigger is disconnected (code 1008).
          *
-         *     `activity`: Jemand ist am Browser. Der Client sendet es beim Verbinden, wenn in den letzten zehn
-         *     Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
-         *     Nannte die Meldung beim Verbinden ein Alter (`idleSeconds`), folgt die nächste, sobald wieder
-         *     etwas bedient wird, ohne die Minute abzuwarten. Zehn Minuten ohne gilt die Verbindung als abwesend.
+         *     `activity`: someone is at the browser. The client sends it when connecting if the page was used in the
+         *     last ten minutes, and afterwards at most once per minute while it is being used. If the report when
+         *     connecting gave an age (`idleSeconds`), the next one follows as soon as the page is used again,
+         *     without waiting for the minute. After ten minutes without one, the connection counts as away.
          */
         ActivitySignal: {
             /** @enum {string} */
             type: "activity";
             /**
-             * @description Vor wie vielen Sekunden zuletzt etwas bedient wurde; fehlt es, gilt: gerade eben. Der Client
-             *     nennt es beim Verbinden, damit die zehn Minuten nach einer neuen Verbindung nicht von vorn zählen.
-             *     Es zählt nur in der ersten Meldung einer Verbindung; jede spätere gilt als gerade eben.
+             * @description How many seconds ago the page was last used; if it is missing, it means just now. The client gives
+             *     it when connecting so that the ten minutes do not start over after a new connection. It counts
+             *     only in the first report of a connection; every later one counts as just now.
              */
             idleSeconds?: number;
         };
         /**
-         * @description Welche Konversation die Verbindung im Vordergrund hat; ohne `conversationId` keine. Nur für sie
-         *     bekommt die Verbindung `TypingEvent`.
+         * @description Which conversation the connection has in the foreground; none without `conversationId`. The connection
+         *     gets `TypingEvent` only for that conversation.
          */
         FocusSignal: {
             /** @enum {string} */
@@ -2726,8 +2716,8 @@ export interface components {
             conversationId?: string;
         };
         /**
-         * @description Die Person tippt in einer Konversation, der sie angehört. Der Client sendet es höchstens alle drei
-         *     Sekunden, solange getippt wird, und mit `stopped`, wenn das Eingabefeld geleert wird.
+         * @description The person is typing in a conversation they belong to. The client sends it at most every three seconds
+         *     while typing continues, and with `stopped` when the composer is emptied.
          */
         TypingSignal: {
             /** @enum {string} */
@@ -2741,12 +2731,12 @@ export interface components {
             stopped?: boolean;
         };
         /**
-         * @description Die Mitglieder eines Space, deren Status die Verbindung gerade zeigt. Jede Meldung ersetzt die
-         *     vorige, auch die für einen anderen Space, und wird mit einem `PresenceEvent` beantwortet, das die
-         *     nennt, über die der Server etwas weiß. Der Client wiederholt sie einmal je Minute: So fällt auf,
-         *     wessen Status verfallen ist. Mehr als `presenceWatchMembers` Mitglieder nimmt der Server nicht an,
-         *     und von den Meldungen einer Verbindung fünf auf einmal und auf Dauer eine je Sekunde; was darüber
-         *     hinausgeht, entfällt ohne Antwort.
+         * @description The members of a Space whose status the connection is currently showing. Each report replaces the
+         *     previous one, including one for another Space, and is answered with a `PresenceEvent` that names those
+         *     the server knows something about. The client repeats it once per minute: this way it notices whose
+         *     status has expired. The server accepts no more than `presenceWatchMembers` members, and of the reports
+         *     of a connection five at once and, over time, one per second; anything beyond that is dropped without a
+         *     response.
          */
         PresenceWatchSignal: {
             /** @enum {string} */
@@ -2757,7 +2747,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Fehler im einheitlichen Format */
+        /** @description Error in the uniform format */
         Error: {
             headers: {
                 [name: string]: unknown;
@@ -2766,7 +2756,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Der Account ist jetzt Mitglied. */
+        /** @description The account is now a member. */
         AcceptanceCreated: {
             headers: {
                 Location: components["headers"]["Location"];
@@ -2776,7 +2766,7 @@ export interface components {
                 "application/json": components["schemas"]["InvitationAcceptance"];
             };
         };
-        /** @description Der Account war schon Mitglied. */
+        /** @description The account was already a member. */
         AcceptanceExisting: {
             headers: {
                 [name: string]: unknown;
@@ -2793,34 +2783,34 @@ export interface components {
         ConversationId: string;
         MessageId: string;
         FileId: string;
-        /** @description Ein Emoji, gebaut wie das Icon eines Space. */
+        /** @description An emoji, built like the icon of a Space. */
         Emoji: string;
-        /** @description Das Token aus dem Einladungslink. */
+        /** @description The token from the invitation link. */
         InvitationToken: string;
         /**
-         * @description Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
-         *     `iconUrl`). Sie wechselt mit jedem neuen Bild.
+         * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+         *     `iconUrl`). It changes with every new picture.
          */
         PictureVersion: string;
-        /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+        /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
         Cursor: string;
-        /** @description Höchstzahl der Einträge einer Seite. */
+        /** @description Maximum number of entries on a page. */
         Limit: number;
         /**
-         * @description Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
-         *     `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+         * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+         *     `precondition_required` and not as an invalid parameter.
          */
         IfMatch: string;
     };
     requestBodies: never;
     headers: {
-        /** @description Kennung des Stands; als `If-Match` an die ändernde Operation zurückzugeben. */
+        /** @description Identifier of the state; to be passed back as `If-Match` to the changing operation. */
         ETag: string;
-        /** @description Adresse der angelegten Ressource. */
+        /** @description Address of the created resource. */
         Location: string;
         /**
-         * @description `attachment` mit dem Namen, unter dem der Browser die Datei speichert, etwa
-         *     `attachment; filename=nacho-account-2026-12-06.json`.
+         * @description `attachment` with the name under which the browser saves the file, for example `attachment;
+         *     filename=nacho-account-2026-12-06.json`.
          */
         ExportFile: string;
     };
@@ -2837,7 +2827,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Build des Servers */
+            /** @description Build of the server */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2858,7 +2848,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Account der Session */
+            /** @description The account of the session */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -2876,8 +2866,8 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
-                 *     `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
                  */
                 "If-Match"?: components["parameters"]["IfMatch"];
             };
@@ -2890,7 +2880,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Das geänderte Profil */
+            /** @description The changed profile */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -2912,7 +2902,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Was dem Löschen im Weg steht */
+            /** @description What stands in the way of the deletion */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2937,10 +2927,10 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die Löschung hat begonnen, die Session ist beendet und das Cookie gelöscht. */
+            /** @description The deletion has started, the session has ended and the cookie is deleted. */
             204: {
                 headers: {
-                    /** @description Löscht das Session-Cookie. */
+                    /** @description Deletes the session cookie. */
                     "Set-Cookie": string;
                     [name: string]: unknown;
                 };
@@ -2958,7 +2948,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Export */
+            /** @description The export */
             200: {
                 headers: {
                     "Content-Disposition": components["headers"]["ExportFile"];
@@ -2975,8 +2965,8 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
-                 *     `iconUrl`). Sie wechselt mit jedem neuen Bild.
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
                  */
                 v?: components["parameters"]["PictureVersion"];
             };
@@ -2986,12 +2976,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Das Bild */
+            /** @description The picture */
             200: {
                 headers: {
                     /**
-                     * @description Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
-                     *     dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
                      */
                     "Cache-Control": string;
                     [name: string]: unknown;
@@ -3016,7 +3006,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Das Profil mit dem neuen Bild */
+            /** @description The profile with the new picture */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3037,7 +3027,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Das Profil ohne Bild */
+            /** @description The profile without a picture */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3052,9 +3042,9 @@ export interface operations {
     listAccountInvitations: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -3063,7 +3053,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Einladungen, die der Account annehmen kann, die zuerst ablaufende zuerst */
+            /** @description Invitations the account can accept, the one expiring first comes first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3100,7 +3090,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Zähler */
+            /** @description The counters */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3121,7 +3111,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der öffentliche Schlüssel des Servers */
+            /** @description The public key of the server */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3136,9 +3126,9 @@ export interface operations {
     listNotifications: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -3147,7 +3137,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Benachrichtigungen */
+            /** @description One page of the notifications */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3168,10 +3158,10 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Session ist beendet, das Cookie gelöscht. */
+            /** @description The session has ended, the cookie is deleted. */
             204: {
                 headers: {
-                    /** @description Löscht das Session-Cookie. */
+                    /** @description Deletes the session cookie. */
                     "Set-Cookie": string;
                     [name: string]: unknown;
                 };
@@ -3193,7 +3183,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die Anmeldung */
+            /** @description The registration */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3214,7 +3204,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Browser bekommt keinen Push mehr. */
+            /** @description The browser no longer gets push. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3227,9 +3217,9 @@ export interface operations {
     listSpaces: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -3238,7 +3228,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Spaces des Accounts */
+            /** @description One page of the account's Spaces */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3263,7 +3253,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Der neue Space */
+            /** @description The new Space */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -3288,7 +3278,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Space */
+            /** @description The Space */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -3306,8 +3296,8 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
-                 *     `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
                  */
                 "If-Match"?: components["parameters"]["IfMatch"];
             };
@@ -3322,7 +3312,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Der geänderte Space */
+            /** @description The changed Space */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -3346,7 +3336,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Seit wann der Space gelöscht ist und wann er endgültig entfernt wird */
+            /** @description Since when the Space has been deleted and when it is finally removed */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3373,7 +3363,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Der Space war schon gelöscht; die bestehende Löschung, unverändert */
+            /** @description The Space was already deleted; the existing deletion, unchanged */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3382,7 +3372,7 @@ export interface operations {
                     "application/json": components["schemas"]["SpaceDeletion"];
                 };
             };
-            /** @description Die neue Löschung */
+            /** @description The new deletion */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -3406,7 +3396,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Space ist wiederhergestellt. */
+            /** @description The Space is restored. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3427,7 +3417,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Export */
+            /** @description The export */
             200: {
                 headers: {
                     "Content-Disposition": components["headers"]["ExportFile"];
@@ -3443,17 +3433,17 @@ export interface operations {
     listMembers: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
-                /** @description Teil des Namens. */
+                /** @description Part of the name. */
                 query?: string;
-                /** @description Nur Mitglieder mit diesem Status. */
+                /** @description Only members with this status. */
                 status?: "active" | "deactivated";
                 /**
-                 * @description Nur Mitglieder, die dieser Konversation nicht angehören. Wer die Konversation nicht sehen darf,
-                 *     bekommt `not_found`, wie bei der Konversation selbst.
+                 * @description Only members who do not belong to this conversation. Whoever may not see the conversation gets
+                 *     `not_found`, as with the conversation itself.
                  */
                 outside?: string;
             };
@@ -3465,7 +3455,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Mitgliederliste */
+            /** @description One page of the member list */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3489,7 +3479,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Das Mitglied */
+            /** @description The member */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3513,7 +3503,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Mitgliedschaft ist beendet. */
+            /** @description The membership has ended. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3539,7 +3529,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Das geänderte Mitglied */
+            /** @description The changed member */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3554,9 +3544,9 @@ export interface operations {
     listInvitations: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -3567,7 +3557,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der offenen Einladungen, die neueste zuerst */
+            /** @description One page of the open invitations, the newest first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3594,7 +3584,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die Einladung */
+            /** @description The invitation */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -3619,7 +3609,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Einladung */
+            /** @description The invitation */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3643,7 +3633,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Einladung gilt nicht mehr. */
+            /** @description The invitation is no longer valid. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3665,7 +3655,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die erneuerte Einladung; die E-Mail ist unterwegs */
+            /** @description The renewed invitation; the email is on its way */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3682,14 +3672,14 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Das Token aus dem Einladungslink. */
+                /** @description The token from the invitation link. */
                 token: components["parameters"]["InvitationToken"];
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Die Einladung */
+            /** @description The invitation */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3706,7 +3696,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Das Token aus dem Einladungslink. */
+                /** @description The token from the invitation link. */
                 token: components["parameters"]["InvitationToken"];
             };
             cookie?: never;
@@ -3721,7 +3711,7 @@ export interface operations {
     getBootstrap: {
         parameters: {
             query?: {
-                /** @description Der Space, den der Client gerade zeigt. */
+                /** @description The Space the client is currently showing. */
                 spaceId?: string;
             };
             header?: never;
@@ -3730,7 +3720,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Stand zum Start */
+            /** @description The state at startup */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3745,9 +3735,9 @@ export interface operations {
     listConversations: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -3758,7 +3748,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Konversationen */
+            /** @description One page of the conversations */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3773,11 +3763,11 @@ export interface operations {
     listChannels: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
-                /** @description Teil des Namens. */
+                /** @description Part of the name. */
                 query?: string;
             };
             header?: never;
@@ -3788,7 +3778,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Channels */
+            /** @description One page of the channels */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3815,7 +3805,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Der angelegte Channel */
+            /** @description The created channel */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -3844,7 +3834,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die Unterhaltung gab es schon. */
+            /** @description The conversation already existed. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -3854,7 +3844,7 @@ export interface operations {
                     "application/json": components["schemas"]["Conversation"];
                 };
             };
-            /** @description Die angelegte Unterhaltung */
+            /** @description The created conversation */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -3880,7 +3870,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Konversation */
+            /** @description The conversation */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -3905,7 +3895,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Channel ist gelöscht. */
+            /** @description The channel is deleted. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3920,8 +3910,8 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
-                 *     `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
                  */
                 "If-Match"?: components["parameters"]["IfMatch"];
             };
@@ -3937,7 +3927,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Der geänderte Channel */
+            /** @description The changed channel */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -3953,9 +3943,9 @@ export interface operations {
     listConversationMembers: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -3967,7 +3957,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Mitglieder */
+            /** @description One page of the members */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3992,7 +3982,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Das Mitglied gehörte dem Channel schon an. */
+            /** @description The member already belonged to the channel. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4001,7 +3991,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConversationMember"];
                 };
             };
-            /** @description Das Mitglied gehört dem Channel jetzt an. */
+            /** @description The member now belongs to the channel. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -4026,7 +4016,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Das Mitglied gehört dem Channel nicht mehr an. */
+            /** @description The member no longer belongs to the channel. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4052,7 +4042,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Der neue Lesestand */
+            /** @description The new read state */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4080,7 +4070,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die Stufe, die jetzt gilt */
+            /** @description The level that now applies */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4095,11 +4085,11 @@ export interface operations {
     listMessages: {
         parameters: {
             query?: {
-                /** @description Nur Nachrichten mit kleinerer Sequenznummer. */
+                /** @description Only messages with a smaller sequence number. */
                 before?: number;
-                /** @description Nur Nachrichten mit größerer Sequenznummer. */
+                /** @description Only messages with a larger sequence number. */
                 after?: number;
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -4111,7 +4101,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite des Verlaufs */
+            /** @description One page of the history */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4139,7 +4129,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die Nachricht war schon gespeichert. */
+            /** @description The message was already stored. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4148,7 +4138,7 @@ export interface operations {
                     "application/json": components["schemas"]["Message"];
                 };
             };
-            /** @description Die gespeicherte Nachricht */
+            /** @description The stored message */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -4174,7 +4164,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Nachricht */
+            /** @description The message */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4199,7 +4189,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Nachricht ist gelöscht. */
+            /** @description The message is deleted. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4226,7 +4216,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die geänderte Nachricht */
+            /** @description The changed message */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4241,11 +4231,11 @@ export interface operations {
     listReplies: {
         parameters: {
             query?: {
-                /** @description Nur Antworten mit kleinerer Sequenznummer. */
+                /** @description Only replies with a smaller sequence number. */
                 before?: number;
-                /** @description Nur Antworten mit größerer Sequenznummer. */
+                /** @description Only replies with a larger sequence number. */
                 after?: number;
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -4258,7 +4248,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Antworten */
+            /** @description One page of the replies */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4287,7 +4277,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die Antwort war schon gespeichert. */
+            /** @description The reply was already stored. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4296,7 +4286,7 @@ export interface operations {
                     "application/json": components["schemas"]["Message"];
                 };
             };
-            /** @description Die gespeicherte Antwort */
+            /** @description The stored reply */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -4322,7 +4312,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Thread */
+            /** @description The thread */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4347,7 +4337,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Thread, dem das Mitglied jetzt folgt */
+            /** @description The thread the member now follows */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4372,7 +4362,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Das Mitglied folgt dem Thread nicht. */
+            /** @description The member does not follow the thread. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4399,7 +4389,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Der Thread mit dem neuen Lesestand */
+            /** @description The thread with the new read state */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4414,9 +4404,9 @@ export interface operations {
     listReactions: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -4429,7 +4419,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Reactions */
+            /** @description One page of the reactions */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4449,14 +4439,14 @@ export interface operations {
                 spaceId: components["parameters"]["SpaceId"];
                 conversationId: components["parameters"]["ConversationId"];
                 messageId: components["parameters"]["MessageId"];
-                /** @description Ein Emoji, gebaut wie das Icon eines Space. */
+                /** @description An emoji, built like the icon of a Space. */
                 emoji: components["parameters"]["Emoji"];
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Die Nachricht mit der Reaction */
+            /** @description The message with the reaction */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4476,14 +4466,14 @@ export interface operations {
                 spaceId: components["parameters"]["SpaceId"];
                 conversationId: components["parameters"]["ConversationId"];
                 messageId: components["parameters"]["MessageId"];
-                /** @description Ein Emoji, gebaut wie das Icon eines Space. */
+                /** @description An emoji, built like the icon of a Space. */
                 emoji: components["parameters"]["Emoji"];
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Das Mitglied reagiert nicht mit diesem Emoji. */
+            /** @description The member does not react with this emoji. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4509,7 +4499,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Die angemeldete Datei und wohin ihr Inhalt geht */
+            /** @description The registered file and where its content goes */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -4534,7 +4524,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Datei */
+            /** @description The file */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4558,7 +4548,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Datei ist zurückgenommen. */
+            /** @description The file is taken back. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4580,7 +4570,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Datei im jetzigen Stand */
+            /** @description The file in its current state */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4606,12 +4596,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Weiter zum Objektspeicher */
+            /** @description Redirect to the object storage */
             303: {
                 headers: {
-                    /** @description Die signierte Adresse. */
+                    /** @description The signed address. */
                     Location: string;
-                    /** @description Wie lange ein Browser die Weiterleitung behalten darf. */
+                    /** @description How long a browser may keep the redirect. */
                     "Cache-Control": string;
                     [name: string]: unknown;
                 };
@@ -4624,8 +4614,8 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
-                 *     `iconUrl`). Sie wechselt mit jedem neuen Bild.
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
                  */
                 v?: components["parameters"]["PictureVersion"];
             };
@@ -4637,12 +4627,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Das Bild */
+            /** @description The picture */
             200: {
                 headers: {
                     /**
-                     * @description Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
-                     *     dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
                      */
                     "Cache-Control": string;
                     [name: string]: unknown;
@@ -4669,7 +4659,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Der Space mit dem neuen Bild */
+            /** @description The Space with the new picture */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4692,7 +4682,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Der Space ohne Bild */
+            /** @description The Space without a picture */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4708,8 +4698,8 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
-                 *     `iconUrl`). Sie wechselt mit jedem neuen Bild.
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
                  */
                 v?: components["parameters"]["PictureVersion"];
             };
@@ -4722,12 +4712,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Das Bild */
+            /** @description The picture */
             200: {
                 headers: {
                     /**
-                     * @description Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
-                     *     dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
                      */
                     "Cache-Control": string;
                     [name: string]: unknown;
@@ -4750,7 +4740,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Commands, in der Reihenfolge der Anzeige */
+            /** @description The commands, in display order */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4778,7 +4768,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Was der Command bewirkt hat */
+            /** @description What the command did */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4793,21 +4783,21 @@ export interface operations {
     searchMessages: {
         parameters: {
             query: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
-                /** @description Wonach gesucht wird. */
+                /** @description What to search for. */
                 query: string;
-                /** @description Nur Nachrichten dieser Konversation. */
+                /** @description Only messages of this conversation. */
                 conversationId?: string;
-                /** @description Nur Nachrichten dieses Mitglieds. */
+                /** @description Only messages of this member. */
                 authorId?: string;
-                /** @description Nur Nachrichten ab diesem Zeitpunkt. */
+                /** @description Only messages from this point in time on. */
                 since?: string;
-                /** @description Nur Nachrichten vor diesem Zeitpunkt. */
+                /** @description Only messages before this point in time. */
                 until?: string;
-                /** @description `true`: nur Nachrichten mit Datei. */
+                /** @description `true`: only messages with a file. */
                 hasFile?: boolean;
             };
             header?: never;
@@ -4818,7 +4808,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Treffer */
+            /** @description One page of the hits */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4833,9 +4823,9 @@ export interface operations {
     listThreads: {
         parameters: {
             query?: {
-                /** @description `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn. */
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
-                /** @description Höchstzahl der Einträge einer Seite. */
+                /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
             header?: never;
@@ -4846,7 +4836,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Eine Seite der Threads */
+            /** @description One page of the threads */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4870,7 +4860,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Die Benachrichtigung */
+            /** @description The notification */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1,10 +1,10 @@
 {{- /*
-Für den vorhandenen Observability-Stack mit Prometheus Operator und Grafana (docs/specification.md 4.4):
-PodMonitor, Alarmregeln und Dashboard. Jeder Teil hat seinen eigenen Schalter unter `observability`.
+For the existing observability stack with Prometheus Operator and Grafana (docs/specification.md 4.4):
+PodMonitor, alert rules and dashboard. Each part has its own switch under `observability`.
 */}}
 {{- $o := .Values.observability }}
 {{- if $o.podMonitors }}
-# Die drei Rollen und Keycloak. Das Label component nennt die Rolle; die Alarmregeln brauchen es an `up`.
+# The three roles and Keycloak. The label component names the role; the alert rules need it on `up`.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -24,7 +24,7 @@ spec:
         operator: In
         values: [api, realtime, worker, keycloak]
   podMetricsEndpoints:
-    {{- /* Ein Pod ohne den Port bringt kein Ziel: api, realtime und worker haben internal, Keycloak management. */}}
+    {{- /* A pod without the port yields no target: api, realtime and worker have internal, Keycloak has management. */}}
     {{- range $port := list "internal" "management" }}
     - port: {{ $port }}
       path: /metrics
@@ -34,8 +34,8 @@ spec:
     {{- end }}
 {{- if .Values.postgres.enabled }}
 ---
-# Die Instanzen von PostgreSQL mit den Metriken von CloudNativePG und des Plugins Barman Cloud. Die Wegwerf-Kopie
-# der Probe (nacho-restore-copy) bleibt außen vor.
+# The PostgreSQL instances with the metrics of CloudNativePG and of the Barman Cloud plugin. The throwaway copy
+# of the restore check (nacho-restore-copy) is left out.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -73,7 +73,7 @@ spec:
 {{- end }}
 {{- if $o.dashboard }}
 ---
-# Für den Sidecar von Grafana, der ConfigMaps mit dem Label aus observability.dashboardLabels einsammelt.
+# For Grafana's sidecar, which collects ConfigMaps with the label from observability.dashboardLabels.
 apiVersion: v1
 kind: ConfigMap
 metadata:

@@ -4,18 +4,19 @@ import { spaceQueries } from "@/lib/queries/spaces";
 import { spaceBySlug } from "@/lib/spaces";
 import type { Space } from "@/types";
 
-// Die eine Stelle, die den aktiven Space bestimmt: der Slug der Route gegen die Spaces des Accounts. Null: unbekannt oder fremd.
+// The one place that determines the active Space: the route's slug against the account's Spaces. Null: unknown or not
+// one of the account's Spaces.
 export function useActiveSpace(): Space | null {
   const { slug } = useParams({ from: "/_app/s/$slug" });
   const { data } = useSuspenseQuery(spaceQueries.list());
   return spaceBySlug(data.items, slug);
 }
 
-// Für Ansichten unterhalb von /s/$slug: Die Route zeigt sie nur, wenn es den Space gibt.
+// For views below /s/$slug: the route shows them only if the Space exists.
 export function useSpace(): Space {
   const space = useActiveSpace();
   if (space === null) {
-    throw new Error("Kein aktiver Space: Diese Ansicht gehört unter /s/$slug");
+    throw new Error("No active Space: this view belongs under /s/$slug");
   }
   return space;
 }

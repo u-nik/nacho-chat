@@ -10,10 +10,10 @@ import { useMessages } from "@/messages";
 interface SuggestionListProps {
   kind: Trigger["kind"];
   items: readonly Suggestion[];
-  // Der Eintrag, den Enter oder Tab einsetzt.
+  // The entry that Enter or Tab inserts.
   activeKey: string | null;
   onActiveKey: (key: string) => void;
-  // Die Kennungen der Liste und ihres aktiven Eintrags im Dokument: Das Textfeld nennt sie assistiven Techniken.
+  // The IDs of the list and of its active entry in the document: the text field names them to assistive technologies.
   onIds: (listId: string | null, activeId: string | null) => void;
   onPick: (suggestion: Suggestion) => void;
 }
@@ -64,12 +64,14 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
   }
 }
 
-// Die Auswahlliste über dem Eingabefeld. Der Fokus bleibt im Textfeld: Pfeiltasten, Enter und Tab kommen von dort, die Liste zeigt nur, was gewählt ist, und nimmt Klicks.
+// The suggestion list above the composer. Focus stays in the text field: arrow keys, Enter and Tab come from there; the
+// list only shows what is selected and takes clicks.
 export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onPick }: SuggestionListProps) {
   const texts = useMessages().composer.suggestions;
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Die Kennungen der Liste und ihrer Einträge vergibt cmdk selbst. Gesucht wird der Eintrag über das, wofür er steht: Als gewählt markiert cmdk ihn erst einen Durchgang später, und das Feld nennte den vorigen.
+  // cmdk assigns the IDs of the list and its entries itself. The entry is looked up by what it stands for: cmdk marks
+  // it as selected only one pass later, and the field would name the previous one.
   useEffect(() => {
     const list = listRef.current;
     const entries = activeKey === null || list === null ? [] : [...list.querySelectorAll("[cmdk-item]")];
@@ -86,7 +88,7 @@ export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onP
       data-testid="suggestions"
       data-kind={kind}
     >
-      {/* Den Namen der Liste setzt cmdk aus `label`; ein `aria-label` überschriebe es. */}
+      {/* cmdk sets the list's name from `label`; an `aria-label` would override it. */}
       <CommandList ref={listRef} label={texts.label[kind]}>
         {items.map((suggestion) => {
           const key = suggestionKey(suggestion);

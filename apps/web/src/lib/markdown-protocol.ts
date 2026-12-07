@@ -1,14 +1,15 @@
 import type { CodeRange, Reading } from "./markdown-syntax.ts";
 
-// Was Seite und Worker beim Lesen langer Texte austauschen (src/lib/markdown-reader.ts, src/lib/markdown-worker.ts).
+// What the page and the worker exchange when reading long texts (src/lib/markdown-reader.ts,
+// src/lib/markdown-worker.ts).
 
-// Die Seite bittet, einen Text zu lesen.
+// The page asks for a text to be read.
 export interface ReadRequest {
   id: number;
   text: string;
 }
 
-// Der Worker ist bereit, oder er hat einen Text gelesen und sagt, wie lange er dafür brauchte.
+// The worker is ready, or it has read a text and says how long that took.
 export type ReadReply = { type: "ready" } | { type: "read"; id: number; reading: Reading; ms: number };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

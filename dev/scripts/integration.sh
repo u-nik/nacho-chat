@@ -1,8 +1,8 @@
 #!/bin/sh
-# Integrationstests des Servers gegen echtes PostgreSQL, NATS, einen S3-Objektspeicher (RustFS, wie im
-# Chart) und clamd: startet alle vier als Wegwerf-Container auf freien Ports des Rechners, lässt die Tests
-# laufen und räumt auf. Weitere Argumente gehen an `go test`,
-# etwa `-run TestName ./internal/auth/`.
+# Integration tests of the server against real PostgreSQL, NATS, an S3 object storage (RustFS, as in the
+# chart) and clamd: starts all four as throwaway containers on free ports of the machine, runs the tests
+# and cleans up. Further arguments go to `go test`,
+# for example `-run TestName ./internal/auth/`.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
@@ -10,13 +10,13 @@ cd "$(git rev-parse --show-toplevel)"
 postgres_image=postgres:18.4-alpine
 nats_image=nats:2.15.3-alpine
 object_store_image=rustfs/rustfs:1.0.7
-# Dieselbe Fassung wie im Chart, ohne die Signaturen von ClamAV: Es gilt nur die Testsignatur EICAR.
+# The same version as in the chart, without the ClamAV signatures: only the EICAR test signature applies.
 clamd_image=clamav/clamav-debian:1.5.5_base
 postgres=nacho-test-postgres-$$
 nats=nacho-test-nats-$$
 object_store=nacho-test-object-store-$$
 clamd=nacho-test-clamd-$$
-# Gilt nur für die Wegwerf-Container dieses Laufs.
+# Applies only to the throwaway containers of this run.
 admin_password=nacho-test
 object_store_key=nacho-test
 object_store_secret=nacho-test-object-store
@@ -29,14 +29,14 @@ trap 'exit 130' INT TERM
 
 docker run --detach --name "$postgres" --publish 127.0.0.1::5432 \
   --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" >/dev/null
-# Mit JetStream: Darin liegt, wer online ist (Spezifikation 5.8). Ohne Volume, wie im Cluster.
+# With JetStream: it holds who is online (specification 5.8). Without a volume, as in the cluster.
 docker run --detach --name "$nats" --publish 127.0.0.1::4222 "$nats_image" --jetstream >/dev/null
-# Ohne Volume: Die Objekte eines Laufs verschwinden mit dem Container.
+# Without a volume: the objects of a run disappear with the container.
 docker run --detach --name "$object_store" --publish 127.0.0.1::9000 \
   --env RUSTFS_VOLUMES=/data --env RUSTFS_ADDRESS=:9000 --env RUSTFS_CONSOLE_ENABLE=false \
   --env RUSTFS_ACCESS_KEY="$object_store_key" --env RUSTFS_SECRET_KEY="$object_store_secret" \
   "$object_store_image" >/dev/null
-# Mit den Einstellungen des Chart (.infra/files/clamd.conf), als Nutzer des Image.
+# With the chart's settings (.infra/files/clamd.conf), as the image's user.
 docker run --detach --name "$clamd" --publish 127.0.0.1::3310 --user 1000:1000 \
   --volume "$PWD/.infra/files/clamd.conf:/etc/nacho-clamav/clamd.conf:ro" \
   --volume "$PWD/.infra/files/clamav-test.hdb:/var/lib/nacho-clamav/nacho-test.hdb:ro" \
@@ -50,12 +50,12 @@ nats_port=$(host_port "$nats" 4222/tcp)
 object_store_port=$(host_port "$object_store" 9000/tcp)
 clamd_port=$(host_port "$clamd" 3310/tcp)
 
-# Über TCP: Beim ersten Start läuft kurz ein Server, der nur auf dem Socket hört.
+# Over TCP: on the first start, a server runs briefly that only listens on the socket.
 tries=0
 until docker exec "$postgres" pg_isready --quiet --host 127.0.0.1 --username postgres; do
   tries=$((tries + 1))
   if [ "$tries" -ge 60 ]; then
-    echo "integration.sh: PostgreSQL ist nach 60 s nicht bereit" >&2
+    echo "integration.sh: PostgreSQL is not ready after 60 s" >&2
     docker logs --tail 20 "$postgres" >&2
     exit 1
   fi
@@ -66,7 +66,7 @@ tries=0
 until curl --silent --fail --output /dev/null "http://127.0.0.1:$object_store_port/health"; do
   tries=$((tries + 1))
   if [ "$tries" -ge 60 ]; then
-    echo "integration.sh: Der Objektspeicher ist nach 60 s nicht bereit" >&2
+    echo "integration.sh: the object storage is not ready after 60 s" >&2
     docker logs --tail 20 "$object_store" >&2
     exit 1
   fi
@@ -77,7 +77,7 @@ tries=0
 until docker exec "$clamd" clamdscan --config-file=/etc/nacho-clamav/clamd.conf --ping 1 >/dev/null 2>&1; do
   tries=$((tries + 1))
   if [ "$tries" -ge 60 ]; then
-    echo "integration.sh: clamd ist nach 60 s nicht bereit" >&2
+    echo "integration.sh: clamd is not ready after 60 s" >&2
     docker logs --tail 20 "$clamd" >&2
     exit 1
   fi

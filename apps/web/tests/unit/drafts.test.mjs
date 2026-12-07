@@ -20,19 +20,19 @@ const SPACE = {
   },
 };
 
-test("der Entwurf der Einstellungen führt Name, Icon, jeden Schalter und die Suchsprache", () => {
+test("the settings draft holds name, icon, every switch and the search language", () => {
   const draft = settingsDraft(SPACE);
   assert.deepEqual(Object.keys(draft).sort(), ["icon", "name", "searchLanguage", ...SETTING_SWITCHES].sort());
   assert.equal(draft.name, "Alpha");
   assert.equal(draft.membersMayInvite, false);
 });
 
-test("ohne Änderung geht nichts an den Server", () => {
+test("without a change nothing goes to the server", () => {
   assert.deepEqual(settingsUpdate({}), {});
   assert.deepEqual(profileUpdate({}), {});
 });
 
-test("nur geänderte Felder gehen an den Server, Schalter gebündelt unter settings", () => {
+test("only changed fields go to the server, switches bundled under settings", () => {
   const base = settingsDraft(SPACE);
   const draft = { ...base, name: "  Beta ", membersMayInvite: true };
   assert.deepEqual(settingsUpdate(changedFields(base, draft)), {
@@ -41,7 +41,7 @@ test("nur geänderte Felder gehen an den Server, Schalter gebündelt unter setti
   });
 });
 
-test("ein abgeschalteter Schalter und ein geleertes Icon sind Änderungen, kein Fehlen", () => {
+test("a switched-off switch and a cleared icon are changes, not absences", () => {
   const base = settingsDraft(SPACE);
   const draft = { ...base, icon: "", invitationLinksEnabled: false };
   assert.deepEqual(settingsUpdate(changedFields(base, draft)), {
@@ -59,7 +59,7 @@ const ACCOUNT = {
   notifications: { browser: true, push: true, email: false },
 };
 
-test("das Profil schickt Name und Sprache je für sich", () => {
+test("the profile sends name and language separately", () => {
   const base = profileDraft(ACCOUNT);
   assert.deepEqual(base, { name: "Ada", locale: "auto", notifyBrowser: true, notifyPush: true, notifyEmail: false });
   assert.deepEqual(profileUpdate(changedFields(base, { ...base, locale: "en" })), { locale: "en" });
@@ -67,7 +67,7 @@ test("das Profil schickt Name und Sprache je für sich", () => {
   assert.deepEqual(profileUpdate(changedFields(base, base)), {});
 });
 
-test("von den Wegen der Benachrichtigung geht nur hinaus, was sich geändert hat", () => {
+test("of the notification methods only what changed goes out", () => {
   const base = profileDraft(ACCOUNT);
   assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyPush: false })), {
     notifications: { push: false },
@@ -75,7 +75,7 @@ test("von den Wegen der Benachrichtigung geht nur hinaus, was sich geändert hat
   assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyBrowser: false, notifyEmail: true })), {
     notifications: { browser: false, email: true },
   });
-  // Ein Schalter, der wieder steht wie vorher, ist keine Änderung.
+  // A switch that is back where it was is not a change.
   assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyEmail: false })), {});
   assert.deepEqual(profileUpdate(changedFields(base, { ...base, name: "Ada L.", notifyEmail: true })), {
     name: "Ada L.",

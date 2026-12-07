@@ -1,4 +1,4 @@
-// Wählt ein Mitglied an oder ab. Ist die Höchstzahl erreicht, kommt niemand mehr dazu.
+// Selects or deselects a member. Once the maximum is reached, nobody else is added.
 export function toggleSelected<T extends { id: string }>(selected: readonly T[], member: T, max: number): T[] {
   if (selected.some((entry) => entry.id === member.id)) {
     return selected.filter((entry) => entry.id !== member.id);
@@ -6,12 +6,13 @@ export function toggleSelected<T extends { id: string }>(selected: readonly T[],
   return selected.length >= max ? [...selected] : [...selected, member];
 }
 
-// Eine Direktnachricht braucht mindestens eine und höchstens `max` andere Personen.
+// A direct message needs at least one and at most `max` other people.
 export function isDirectSelection(selected: readonly unknown[], max: number): boolean {
   return selected.length >= 1 && selected.length <= max;
 }
 
-// Was eine Auswahl anbietet: die Treffer ohne die eigene Person und ohne die schon Gewählten, die ohnehin oben stehen.
+// What a selection offers: the matches without the person themselves and without those already chosen, who are at the
+// top anyway.
 export function offeredMembers<T extends { id: string }>(
   found: readonly T[],
   ownMemberId: string,

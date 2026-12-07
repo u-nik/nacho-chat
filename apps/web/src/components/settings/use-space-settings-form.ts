@@ -19,19 +19,19 @@ interface SpaceSettingsForm {
   busy: boolean;
   nameError: FieldErrorCode | null;
   iconError: FieldErrorCode | null;
-  // Das Icon für die Vorschau: leer, solange die Eingabe kein Emoji ist, auch bevor ein Fehler am Feld steht.
+  // The icon for the preview: empty as long as the input is not an emoji, even before an error appears at the field.
   previewIcon: string;
   error: unknown;
 }
 
-// Die Einstellungen eines Space als ein Formular mit If-Match: Entwurf und ETag stammen aus derselben Antwort.
+// A Space's settings as one form with If-Match: draft and ETag come from the same response.
 export function useSpaceSettingsForm(spaceId: string): SpaceSettingsForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const detail = spaceQueries.detail(spaceId);
   const { data: space } = useSuspenseQuery(detail);
   const form = useRecordForm(space, settingsDraft);
-  // Fehler an den Feldern erscheinen erst nach dem ersten Versuch zu speichern.
+  // Errors at the fields appear only after the first attempt to save.
   const [checked, setChecked] = useState(false);
   useUnsavedGuard(form.dirty);
 
@@ -40,16 +40,18 @@ export function useSpaceSettingsForm(spaceId: string): SpaceSettingsForm {
       form.adopt(saved);
       setChecked(false);
       queryClient.setQueryData(detail.queryKey, saved);
-      // Name, Icon und Schalter stehen auch in der Liste der Spaces, an der Leiste und Navigation hängen; die Antwort trägt alles davon.
+      // Name, icon and switches are also in the list of Spaces, which the rail and navigation depend on; the response
+      // carries all of it.
       queryClient.setQueryData(spaceQueries.list().queryKey, (list) => withSpace(list, saved));
-      // Die Liste sortiert nach dem Namen; ihre Reihenfolge gleicht sich im Hintergrund ab.
+      // The list sorts by name; its order is reconciled in the background.
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
       toast.success(messages.settings.saved, { testId: "toast-settings-saved" });
     },
     onError: async (error) => {
-      // Die eigene Rolle steht in der Liste der Spaces: Fehlt inzwischen das Recht, zeigt die Route das statt des Formulars.
+      // The person's own role is in the list of Spaces: if the permission is missing by now, the route shows that
+      // instead of the form.
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
-      // Der neuere Stand wird geholt, die Eingaben bleiben stehen: Das Formular zeigt den Konflikt und lässt wählen.
+      // The newer state is fetched and the inputs stay: the form shows the conflict and lets the person choose.
       if (hasErrorCode(error, "precondition_failed")) {
         await queryClient.invalidateQueries({ queryKey: detail.queryKey });
       }
@@ -61,10 +63,10 @@ export function useSpaceSettingsForm(spaceId: string): SpaceSettingsForm {
   const server = { name: fieldErrorCode(mutation.error, "name"), icon: fieldErrorCode(mutation.error, "icon") };
   const fieldOnly =
     (server.name !== null || server.icon !== null) && !hasOtherFieldErrors(mutation.error, ["name", "icon"]);
-  // Den Konflikt zeigt das Formular selbst, sobald der neuere Stand geladen ist.
+  // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(mutation.error, "precondition_failed") && form.outdated;
 
-  // Wer weiterarbeitet oder den Konflikt auflöst, hat die Meldung zum letzten Versuch gesehen.
+  // Whoever keeps working or resolves the conflict has seen the message about the last attempt.
   const clearError = () => {
     if (mutation.isError) {
       mutation.reset();

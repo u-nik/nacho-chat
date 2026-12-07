@@ -16,15 +16,15 @@ import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import { AccountInvitationList } from "./account-invitation-list";
 
-// Zugang zu den offenen Einladungen in der Space-Leiste, mit Zähler.
+// Access to the open invitations in the Space rail, with a counter.
 export function AccountInvitationsButton() {
   const messages = useMessages();
   const [open, setOpen] = useState(false);
   const { data, isError } = useInfiniteQuery(accountQueries.invitations());
-  // Ohne Daten gibt es keine Zahl: Ein Fehler beim Laden heißt nicht „keine Einladungen“.
+  // Without data there is no number: an error while loading does not mean "no invitations".
   const loaded = data?.pages.reduce((sum, page) => sum + page.items.length, 0) ?? null;
   const failed = data === undefined && isError;
-  // Stehen weitere Seiten aus, ist die Zahl eine Untergrenze.
+  // If more pages are pending, the number is a lower bound.
   const more = data?.pages.at(-1)?.nextCursor != null;
   const count = more ? `${loaded}+` : String(loaded);
   const state = failed ? "error" : loaded === null ? "pending" : "loaded";

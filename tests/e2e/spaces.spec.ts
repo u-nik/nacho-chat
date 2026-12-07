@@ -18,18 +18,18 @@ interface SpaceList {
   items: { id: string; slug: string }[];
 }
 
-test("ein angelegter Space steht in der Leiste und übersteht das Neuladen", async ({ page }) => {
+test("a created Space shows in the rail and survives a reload", async ({ page }) => {
   await signUp(page, newPerson());
 
-  // Die Startseite ohne Space bietet das Anlegen selbst an.
+  // The start page without a Space offers creating one itself.
   const space = newSpace();
   await page.getByTestId("start-create-space").click();
   await submitSpace(page, space);
   await expectInSpace(page, space);
-  // Ein neuer Space öffnet in seinem Haupt-Channel.
+  // A new Space opens in its main channel.
   await expect(page).toHaveURL(conversationUrl(space.slug));
   await expect(page.getByTestId("space-sidebar")).toHaveAttribute("data-role", "owner");
-  // Wer anlegt, ist das erste Mitglied.
+  // Whoever creates it is the first member.
   await openView(page, "members");
   await expect(page).toHaveURL(new RegExp(`${spacePath(space.slug)}$`));
   await expect(page.getByTestId("member-row")).toHaveCount(1);
@@ -39,15 +39,15 @@ test("ein angelegter Space steht in der Leiste und übersteht das Neuladen", asy
   await expect(page.getByTestId("space-rail-item")).toHaveCount(1);
 });
 
-test("die Liste der Spaces kommt in Seiten, und die Leiste zeigt alle", async ({ page }) => {
+test("the list of Spaces comes in pages, and the rail shows all of them", async ({ page }) => {
   await signUp(page, newPerson());
   const first = await createSpace(page);
   const second = await createSpace(page);
 
-  // Mehr als eine Seite hat nur, wer in über hundert Spaces ist. Der Test teilt die Antwort des Servers deshalb selbst
-  // in Seiten von einem Space; dass der Server blättert, prüft sein Integrationstest.
+  // Only someone in more than a hundred Spaces has more than one page. So the test itself splits the server's response
+  // into pages of one Space; the server's integration test checks that the server pages.
   const asked: (string | null)[] = [];
-  // Die erste Seite bringt der Aufruf beim Start mit; von dort liest die Leiste auf der Route der Liste weiter.
+  // The call at startup brings the first page; from there the rail reads on through the list's route.
   await page.route(
     (url) => url.pathname === "/api/v1/bootstrap",
     async (route) => {
@@ -83,18 +83,19 @@ test("die Liste der Spaces kommt in Seiten, und die Leiste zeigt alle", async ({
   await expect(page.getByTestId("space-rail-item")).toHaveCount(2);
   await expect(railItem(page, first.slug)).toBeVisible();
   await expect(railItem(page, second.slug)).toBeVisible();
-  // Der erste Gruß der Echtzeit-Verbindung lädt Start und Liste genau einmal nach, wieder über beide Seiten. Erst
-  // danach fragt niemand mehr nach dem Cursor des Tests: Ohne die Handler käme er beim Server an, und der lehnt ihn ab.
+  // The first greeting of the real-time connection reloads the startup data and the list exactly once, again across
+  // both pages. Only after that does nobody ask for the test's cursor anymore: without the handlers it would reach
+  // the server, which refuses it.
   await expect.poll(() => asked).toEqual([null, "1", null, "1"]);
-  // Auch der Space von der zweiten Seite lässt sich öffnen.
+  // The Space from the second page can be opened too.
   const last = [first, second].sort((a, b) => a.name.localeCompare(b.name))[1] ?? second;
   await railItem(page, last.slug).click();
   await expectInSpace(page, last);
-  // Der Handler der letzten Seite kann noch laufen; endete der Test vor ihm, träfe er auf den geschlossenen Kontext.
+  // The handler of the last page may still be running; if the test ended before it, it would hit the closed context.
   await page.unrouteAll({ behavior: "wait" });
 });
 
-test("ein Space bekommt beim Anlegen ein Icon; ein ungültiges steht erst nach dem Absenden als Fehler am Feld", async ({
+test("a Space gets an icon when created; an invalid one shows as an error at the field only after submitting", async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -103,7 +104,7 @@ test("ein Space bekommt beim Anlegen ein Icon; ein ungültiges steht erst nach d
   await page.getByTestId("space-name-input").fill(space.name);
   await page.getByTestId("space-slug-input").fill(space.slug);
 
-  // Buchstaben sind kein Icon. Solange niemand absendet, mahnt das Feld nicht.
+  // Letters are not an icon. As long as nobody submits, the field does not complain.
   await page.getByTestId("space-icon-input").fill("ab");
   await expect(page.getByTestId("space-icon-input")).toHaveValue("ab");
   await expect(page.getByTestId("space-icon-input-error")).toHaveCount(0);
@@ -112,7 +113,7 @@ test("ein Space bekommt beim Anlegen ein Icon; ein ungültiges steht erst nach d
   await expect(page.getByTestId("create-space-dialog")).toBeVisible();
   await expect(page.getByTestId("space-rail-item")).toHaveCount(0);
 
-  // Ein Vorschlag füllt das Feld und ist als gewählt markiert.
+  // A suggestion fills the field and is marked as selected.
   const suggestion = page.locator('[data-testid="space-icon-suggestion"][data-icon="🚀"]');
   await suggestion.click();
   await expect(page.getByTestId("space-icon-input")).toHaveValue("🚀");
@@ -121,20 +122,20 @@ test("ein Space bekommt beim Anlegen ein Icon; ein ungültiges steht erst nach d
   await expectInSpace(page, space);
   await expect(railItem(page, space.slug)).toHaveAttribute("data-icon", "🚀");
 
-  // Das Icon ist gespeichert, nicht nur angezeigt.
+  // The icon is stored, not just displayed.
   await page.reload();
   await expect(railItem(page, space.slug)).toHaveAttribute("data-icon", "🚀");
   await openView(page, "settings");
   await expect(page.getByTestId("settings-icon")).toHaveValue("🚀");
 });
 
-test("lehnt der Server den Namen ab, steht sein Fehler am Feld und der Dialog bleibt offen", async ({
+test("if the server refuses the name, its error shows at the field and the dialog stays open", async ({
   page,
   guard,
 }) => {
   await signUp(page, newPerson());
   const space = newSpace();
-  // Der Server prüft mehr als der Client, etwa unsichtbare Zeichen; die Antwort nennt das Feld.
+  // The server checks more than the client, such as invisible characters; the response names the field.
   guard.allowStatus(400, "/api/v1/spaces");
   await page.route("**/api/v1/spaces", async (route) => {
     if (route.request().method() === "POST") {
@@ -147,13 +148,13 @@ test("lehnt der Server den Namen ab, steht sein Fehler am Feld und der Dialog bl
   await page.getByTestId("create-space").click();
   await submitSpace(page, space);
   await expect(page.getByTestId("space-name-input-error")).toHaveAttribute("data-code", "invalid");
-  // Der Fehler gehört zum Feld; eine zweite, allgemeine Meldung gibt es dafür nicht.
+  // The error belongs to the field; there is no second, general message for it.
   await expect(page.getByTestId("create-space-error")).toHaveCount(0);
   await expect(page.getByTestId("create-space-dialog")).toBeVisible();
   await expect(page.getByTestId("space-name-input")).toHaveValue(space.name);
 });
 
-test("fehlt dem Account der Name, sagt das Anlegen eines Space genau das", async ({ page, guard }) => {
+test("if the account has no name, creating a Space says exactly that", async ({ page, guard }) => {
   await signUp(page, newPerson());
   guard.allowStatus(409, "/api/v1/spaces");
   await page.route("**/api/v1/spaces", async (route) => {
@@ -168,12 +169,12 @@ test("fehlt dem Account der Name, sagt das Anlegen eines Space genau das", async
   await submitSpace(page, newSpace());
   const error = page.getByTestId("create-space-error");
   await expect(error).toHaveAttribute("data-code", "name_required");
-  // Der Text kommt aus dem Katalog und ist nicht der für unbekannte Fehler.
+  // The text comes from the catalog and is not the one for unknown errors.
   await expect(error).toContainText("Namen");
   await expect(error).toContainText("e2e-name_required");
 });
 
-test("die Schaltflächen der Space-Leiste sind 40 Pixel groß", async ({ page }) => {
+test("the buttons of the Space rail are 40 pixels in size", async ({ page }) => {
   await signUp(page, newPerson());
   for (const testId of ["create-space", "account-invitations-button"]) {
     const box = await page.getByTestId(testId).boundingBox();
@@ -181,11 +182,11 @@ test("die Schaltflächen der Space-Leiste sind 40 Pixel groß", async ({ page })
   }
 });
 
-test("das Fenster trägt den Titel der Ansicht und den Namen des Space", async ({ page }) => {
+test("the window carries the title of the view and the name of the Space", async ({ page }) => {
   await signUp(page, newPerson());
   await expect(page).toHaveTitle("Start · Nacho");
 
-  // Ein Space öffnet in seinem Haupt-Channel.
+  // A Space opens in its main channel.
   const first = await createSpace(page);
   const firstMain = await mainChannel(page, first);
   await expect(page).toHaveTitle(`#${firstMain.name} · ${first.name} · Nacho`);
@@ -196,7 +197,7 @@ test("das Fenster trägt den Titel der Ansicht und den Namen des Space", async (
   await openView(page, "settings");
   await expect(page).toHaveTitle(`Einstellungen · ${first.name} · Nacho`);
 
-  // Ein anderer Space, dieselbe Ansicht: Der Titel nennt den neuen.
+  // Another Space, the same view: the title names the new one.
   const second = await createSpace(page);
   const secondMain = await mainChannel(page, second);
   await expect(page).toHaveTitle(`#${secondMain.name} · ${second.name} · Nacho`);
@@ -208,7 +209,7 @@ test("das Fenster trägt den Titel der Ansicht und den Namen des Space", async (
   await openView(page, "members");
   await expect(page).toHaveTitle(`Mitglieder · ${first.name} · Nacho`);
 
-  // Auch eine Seite ohne Space hat ihren Titel, und er bleibt nicht vom letzten Space stehen.
+  // A page without a Space has its title too, and the title of the last Space does not linger.
   await page.goto(spacePath("gibt-es-nicht"));
   await expect(page.getByTestId("space-not-found")).toBeVisible();
   await expect(page).toHaveTitle("Space nicht gefunden · Nacho");
@@ -217,17 +218,17 @@ test("das Fenster trägt den Titel der Ansicht und den Namen des Space", async (
   await expect(page).toHaveTitle("Seite nicht gefunden · Nacho");
 });
 
-test("nach dem Schließen des Dialogs „Space anlegen“ liegt der Fokus wieder auf seinem Auslöser", async ({ page }) => {
+test('after closing the "Create a space" dialog, focus is back on its trigger', async ({ page }) => {
   await signUp(page, newPerson());
 
-  // Geöffnet über die Space-Leiste.
+  // Opened from the Space rail.
   await page.getByTestId("create-space").click();
   await expect(page.getByTestId("create-space-dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("create-space-dialog")).toBeHidden();
   await expect(page.getByTestId("create-space")).toBeFocused();
 
-  // Geöffnet über die Startseite: Der Dialog hat keinen eigenen Auslöser und merkt sich, woher er kam.
+  // Opened from the start page: the dialog has no trigger of its own and remembers where it came from.
   await page.getByTestId("start-create-space").click();
   await expect(page.getByTestId("create-space-dialog")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -235,12 +236,12 @@ test("nach dem Schließen des Dialogs „Space anlegen“ liegt der Fokus wieder
   await expect(page.getByTestId("start-create-space")).toBeFocused();
 });
 
-test("ungespeicherte Eingaben im Dialog „Space anlegen“: Schließen fragt nach", async ({ page }) => {
+test('unsaved input in the "Create a space" dialog: closing asks for confirmation', async ({ page }) => {
   await signUp(page, newPerson());
   await page.getByTestId("create-space").click();
   await page.getByTestId("space-name-input").fill("Entwurf");
 
-  // „Abbrechen“ der Rückfrage lässt den Dialog mit der Eingabe stehen.
+  // "Cancel" in the confirmation prompt leaves the dialog open with the input.
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("alert-dialog")).toBeVisible();
   await page.getByTestId("alert-cancel").click();
@@ -248,7 +249,7 @@ test("ungespeicherte Eingaben im Dialog „Space anlegen“: Schließen fragt na
   await expect(page.getByTestId("create-space-dialog")).toBeVisible();
   await expect(page.getByTestId("space-name-input")).toHaveValue("Entwurf");
 
-  // Bestätigt, schließt er; der nächste beginnt leer.
+  // Once confirmed, it closes; the next one starts empty.
   await page.keyboard.press("Escape");
   await page.getByTestId("alert-confirm").click();
   await expect(page.getByTestId("create-space-dialog")).toBeHidden();
@@ -257,7 +258,7 @@ test("ungespeicherte Eingaben im Dialog „Space anlegen“: Schließen fragt na
   await expect(page.getByTestId("space-name-input")).toHaveValue("");
 });
 
-test("die Adresse folgt dem Namen, und eine vergebene steht als Fehler am Feld", async ({ page, guard }) => {
+test("the address follows the name, and a taken one shows as an error at the field", async ({ page, guard }) => {
   await signUp(page, newPerson());
   guard.allowStatus(409, "/api/v1/spaces");
   const first = await createSpace(page);
@@ -266,14 +267,14 @@ test("die Adresse folgt dem Namen, und eine vergebene steht als Fehler am Feld",
   await page.getByTestId("space-name-input").fill("Größe & Überfluss");
   await expect(page.getByTestId("space-slug-input")).toHaveValue("groesse-ueberfluss");
 
-  // Was die Adresse nicht sein darf, prüft schon der Client: nach dem Absenden, nicht schon beim Tippen.
+  // The client already checks what the address may not be: after submitting, not while typing.
   await page.getByTestId("space-slug-input").fill("Nicht erlaubt");
   await expect(page.getByTestId("space-slug-input")).toHaveValue("Nicht erlaubt");
   await expect(page.getByTestId("space-slug-input-error")).toHaveCount(0);
   await page.getByTestId("create-space-submit").click();
   await expect(page.getByTestId("space-slug-input-error")).toHaveAttribute("data-code", "invalid");
 
-  // Ob sie vergeben ist, weiß nur der Server; die Antwort steht am selben Feld, und der Dialog bleibt offen.
+  // Only the server knows whether it is taken; the response shows at the same field, and the dialog stays open.
   await page.getByTestId("space-slug-input").fill(first.slug);
   await page.getByTestId("create-space-submit").click();
   await expect(page.getByTestId("space-slug-input-error")).toHaveAttribute("data-code", "taken");
@@ -288,7 +289,7 @@ test("die Adresse folgt dem Namen, und eine vergebene steht als Fehler am Feld",
   await expect(page.getByTestId("space-rail-item")).toHaveCount(2);
 });
 
-test("die Startseite führt in den zuletzt geöffneten Space", async ({ page }) => {
+test("the start page leads into the most recently opened Space", async ({ page }) => {
   await signUp(page, newPerson());
   const first = await createSpace(page);
   const second = await createSpace(page);
@@ -302,11 +303,11 @@ test("die Startseite führt in den zuletzt geöffneten Space", async ({ page }) 
   await expectInSpace(page, first);
 });
 
-test("ein fremder Space ist nicht zu finden und gibt nichts preis", async ({ page, newSession }) => {
+test("someone else's Space cannot be found and gives nothing away", async ({ page, newSession }) => {
   const anna = newPerson();
   await signUp(page, anna);
   const annasSpace = await createSpace(page);
-  // Anna steht im Haupt-Channel ihres Space; seine Adresse ist die, die Ben gleich probiert.
+  // Anna is in the main channel of her Space; its address is the one Ben is about to try.
   await expect(page).toHaveURL(conversationUrl(annasSpace.slug));
   const annasChannel = new URL(page.url()).pathname;
 
@@ -315,7 +316,7 @@ test("ein fremder Space ist nicht zu finden und gibt nichts preis", async ({ pag
   await signUp(bensPage, ben);
   const bensSpace = await createSpace(bensPage);
 
-  // Jede Ansicht des fremden Space sagt dasselbe, im eigenen Grundgerüst und ohne ein Stück seines Inhalts.
+  // Every view of the other Space says the same, in Ben's own shell and without a piece of its content.
   const views = (["members", "invitations", "settings"] as const).map((view) => spacePath(annasSpace.slug, view));
   for (const path of [...views, annasChannel]) {
     await bensPage.goto(path);
@@ -330,7 +331,7 @@ test("ein fremder Space ist nicht zu finden und gibt nichts preis", async ({ pag
   await expect(bensPage.getByTestId("space-rail-item")).toHaveCount(1);
   await expect(railItem(bensPage, bensSpace.slug)).toBeVisible();
 
-  // Auch die API antwortet Ben, als gäbe es Annas Space nicht.
+  // The API too answers Ben as if Anna's Space did not exist.
   const annasList = (await (await page.request.get("/api/v1/spaces")).json()) as SpaceList;
   const annasId = annasList.items.find((space) => space.slug === annasSpace.slug)?.id;
   expect(annasId).toBeTruthy();
@@ -338,10 +339,10 @@ test("ein fremder Space ist nicht zu finden und gibt nichts preis", async ({ pag
   expect(bensList.items.map((space) => space.slug)).toEqual([bensSpace.slug]);
   for (const path of ["", "/members", "/invitations", "/conversations"]) {
     const response = await bensPage.request.get(`/api/v1/spaces/${annasId}${path}`);
-    expect(response.status(), `GET /api/v1/spaces/{Annas Space}${path}`).toBe(404);
+    expect(response.status(), `GET /api/v1/spaces/{Anna's Space}${path}`).toBe(404);
   }
 
-  // Für Anna hat sich nichts geändert.
+  // Nothing has changed for Anna.
   await page.reload();
   await expectInSpace(page, annasSpace);
   await openView(page, "members");

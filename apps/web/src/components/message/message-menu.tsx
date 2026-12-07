@@ -14,22 +14,22 @@ import type { MessageActionHandlers } from "./use-message-actions";
 
 interface MessageMenuProps {
   message: Message;
-  // Der angezeigte Name, für die Beschriftung der Schaltfläche.
+  // The displayed name, for the button's label.
   author: string;
   canEdit: boolean;
   canDelete: boolean;
-  // In einem archivierten Channel lässt sich ein Thread lesen, aber nicht fortsetzen.
+  // In an archived channel a thread can be read but not continued.
   canReply: boolean;
   handlers: MessageActionHandlers;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }
 
-// Das Menü an einer Nachricht; es steht in der Werkzeugleiste ihrer Zeile.
+// The menu on a message; it sits in the toolbar of its row.
 export function MessageMenu({ message, author, canEdit, canDelete, canReply, handlers, triggerRef }: MessageMenuProps) {
   const messages = useMessages();
   const texts = messages.message;
   const { markUnread, openThread } = handlers;
-  // Nach „Bearbeiten“ gehört der Fokus dem Bearbeitungsfeld, nicht wieder der Schaltfläche des Menüs.
+  // After "Edit", focus belongs to the editing field, not to the menu's button again.
   const handsOverFocus = useRef(false);
   return (
     <DropdownMenu>
@@ -55,7 +55,7 @@ export function MessageMenu({ message, author, canEdit, canDelete, canReply, han
           <Link2 aria-hidden="true" />
           {texts.copyLink}
         </DropdownMenuItem>
-        {/* Auch in einem archivierten Channel: Der Lesestand gehört der Person, nicht dem Channel. */}
+        {/* In an archived channel too: the read state belongs to the person, not to the channel. */}
         {markUnread !== null && (
           <DropdownMenuItem onSelect={() => markUnread(message)} data-testid="message-mark-unread">
             <MailOpen aria-hidden="true" />

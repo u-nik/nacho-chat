@@ -1,7 +1,7 @@
 {{- if .Values.mailpit.enabled }}
 {{- /*
-Lokales Postfach: nimmt jede E-Mail an und zeigt sie im Browser. Nie in Produktion; dort steht in
-smtp ein SMTP-Anbieter.
+Local mailbox: accepts every email and shows it in the browser. Never in production; there, smtp
+names an SMTP provider.
 */}}
 apiVersion: apps/v1
 kind: Deployment
@@ -45,7 +45,7 @@ spec:
             requests: { cpu: 10m, memory: 32Mi }
             limits: { memory: 128Mi }
           volumeMounts:
-            # Die Nachrichten liegen in einer Datei unter /tmp und sind mit dem Pod weg.
+            # The messages are in a file under /tmp and are gone with the pod.
             - name: tmp
               mountPath: /tmp
       volumes:

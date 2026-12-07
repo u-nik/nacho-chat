@@ -1,20 +1,20 @@
-# Values des Nacho-Charts. Vorausgesetzt und nicht Teil des Charts: Ingress-Controller (Traefik), der
-# Operator CloudNativePG und die Secrets unter `secrets` (docs/specification.md 7.1). Lokal richtet
-# `task up` das alles ein und legt dev/values.local.yaml darüber.
+# Values of the Nacho chart. Required and not part of the chart: an ingress controller (Traefik), the
+# CloudNativePG operator and the Secrets under `secrets` (docs/specification.md 7.1). Locally,
+# `task up` sets all of this up and layers dev/values.local.yaml on top.
 
-# Öffentliche Hostnamen. `nacho.example` ist Platzhalter, bis die Domain feststeht (Spezifikation 10).
+# Public host names. `nacho.example` is a placeholder until the domain is settled (specification 10).
 hosts:
   app: app.nacho.example
   auth: auth.nacho.example
-  # Unter diesem Namen erreichen Browser den Objektspeicher des Charts (objectStore.enabled).
+  # Browsers reach the chart's object storage under this name (objectStore.enabled).
   files: files.nacho.example
-# Nur setzen, wenn der Ingress nicht auf 443 erreichbar ist (lokal). Der Wert geht in jede öffentliche URL.
+# Set only if the Ingress is not reachable on 443 (locally). The value goes into every public URL.
 publicPort: ""
 
 image:
   server:
     repository: ghcr.io/u-nik/nacho-chat/server
-    # Leer: appVersion des Charts.
+    # Empty: the chart's appVersion.
     tag: ""
     pullPolicy: IfNotPresent
   keycloak:
@@ -31,43 +31,44 @@ image:
   mailpit:
     repository: docker.io/axllent/mailpit
     tag: v1.34.1
-  # Mit den Signaturen vom Tag des Build; freshclam holt neuere. Das Image auf Debian, weil es das auf Alpine
-  # nur für amd64 gibt; der Tag mit `_base` hat keine Signaturen und genügt für clamav.signatures=test.
+  # With the signatures from the day of the build; freshclam fetches newer ones. The Debian image, because the
+  # Alpine one exists only for amd64; the tag with `_base` has no signatures and suffices for
+  # clamav.signatures=test.
   clamav:
     repository: docker.io/clamav/clamav-debian
     tag: 1.5.5
-  # Gleicht Dateien und Sicherungen zwischen S3-Speichern ab (backup).
+  # Syncs files and backups between S3 storages (backup).
   rclone:
     repository: docker.io/rclone/rclone
     tag: 1.71.2
-  # Nur das Programm kubectl daraus, für die geprobte Wiederherstellung (backup.restoreCheck).
+  # Only the kubectl program from it, for the rehearsed restore (backup.restoreCheck).
   kubectl:
     repository: docker.io/alpine/kubectl
     tag: 1.36.4
 
-# Für jeden Pod des Charts, auch die von CloudNativePG (nacho-postgres und die Kopie der Probe); NATS nennt sie
-# als nats.global.image.pullSecretNames.
+# For every pod of the chart, including those of CloudNativePG (nacho-postgres and the copy of the restore
+# check); NATS lists them as nats.global.image.pullSecretNames.
 imagePullSecrets: []
 
 logLevel: info
 
-# Die drei Rollen des Servers. Jede läuft als eigenes Deployment aus demselben Image.
+# The three roles of the server. Each runs as its own Deployment from the same image.
 api:
   replicas: 2
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
-  # Vervielfacht die Rate Limits der häufigen Aktionen je Account (Stoß und Nachschub); 1 in Produktion.
+  # Multiplies the rate limits of the frequent actions per account (burst and refill); 1 in production.
   rateLimitFactor: 1
 realtime:
   replicas: 2
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 1Gi }
-  # So viele Verbindungen hält ein Pod höchstens; den Handshake darüber weist er ab, und der Browser versucht es
-  # bald wieder, meist bei einem anderen Pod. Eine Verbindung kostet rund 120 KB (gemessen mit task test:load):
-  # 5000 brauchen etwa 600 MB und lassen unter der Grenze von 1 GiB Luft. Wer die Grenze ändert, ändert dies mit.
-  # 0: keine Grenze.
+  # The most connections a pod holds; it refuses any handshake beyond that, and the browser tries again soon,
+  # usually at another pod. One connection costs about 120 KB (measured with task test:load): 5000 need about
+  # 600 MB and leave room under the limit of 1 GiB. Whoever changes the limit changes this as well.
+  # 0: no limit.
   maxConnections: 5000
 worker:
   replicas: 2
@@ -75,45 +76,44 @@ worker:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
 
-# Autoskalierung der drei Rollen (docs/specification.md 7.1). Eingeschaltet bestimmt der
-# HorizontalPodAutoscaler die Zahl der Pods, und `replicas` der Rolle gilt nicht mehr. Der Cluster braucht
-# dafür metrics-server.
-# Beim ersten Einschalten in einer laufenden Umgebung verschwindet `replicas` aus dem Deployment, und Kubernetes
-# setzt die Zahl der Pods auf 1, bis der Autoscaler Sekunden später nachzieht. Deshalb in einem ruhigen Moment
-# einschalten.
+# Autoscaling of the three roles (docs/specification.md 7.1). When enabled, the HorizontalPodAutoscaler
+# determines the number of pods, and the role's `replicas` no longer applies. The cluster needs
+# metrics-server for this.
+# When it is first enabled in a running environment, `replicas` disappears from the Deployment, and Kubernetes
+# sets the number of pods to 1 until the autoscaler catches up seconds later. Therefore enable it at a quiet
+# moment.
 autoscaling:
   api:
     enabled: false
     minReplicas: 2
     maxReplicas: 6
-    # Auslastung der angeforderten CPU in Prozent, im Mittel über die Pods.
+    # Utilization of the requested CPU in percent, averaged over the pods.
     targetCPUUtilization: 70
   realtime:
     enabled: false
     minReplicas: 2
     maxReplicas: 6
     targetCPUUtilization: 70
-    # Offene Verbindungen je Pod im Mittel; 0 lässt diese Metrik weg. Sie setzt voraus, dass der Cluster
-    # `nacho_realtime_connections` als Pod-Metrik anbietet (custom.metrics.k8s.io, etwa über
-    # prometheus-adapter aus dem Observability-Stack). Sie liegt unter
-    # realtime.maxConnections, damit neue Pods bereitstehen, bevor einer voll ist, und hält klein, wie viele
-    # Clients ein Pod beim Beenden auf einmal umziehen lässt.
+    # Open connections per pod on average; 0 omits this metric. It requires the cluster to offer
+    # `nacho_realtime_connections` as a pod metric (custom.metrics.k8s.io, for example through
+    # prometheus-adapter from the observability stack). It is below realtime.maxConnections, so that new pods
+    # are ready before one is full, and it keeps small how many clients a pod makes move at once when it
+    # terminates.
     targetConnections: 0
   worker:
     enabled: false
     minReplicas: 2
-    # Mehr Pods scannen mehr Dateien zugleich: clamav.tmpSize muss mitwachsen.
+    # More pods scan more files at the same time: clamav.tmpSize must grow with them.
     maxReplicas: 6
     targetCPUUtilization: 70
-    # Jobs, die bereitstehen und auf einen Worker warten, je Pod; 0 lässt diese Metrik weg. Sie setzt voraus,
-    # dass der Cluster `nacho_jobs_waiting` als externe Metrik anbietet (external.metrics.k8s.io, etwa über
-    # prometheus-adapter aus dem Observability-Stack), und zwar als eine Zahl für den Namespace: Jeder Pod
-    # zählt die ganze Warteschlange, die Regel des Adapters nimmt deshalb je Warteschlange den höchsten Wert
-    # der Pods und addiert die Warteschlangen, etwa `sum(max by (queue) (nacho_jobs_waiting))`. Addierte sie
-    # die Pods, wüchse der Wert mit jedem neuen Pod. Ein brauchbarer Anfang ist, was ein Pod in wenigen
-    # Sekunden abarbeitet.
+    # Jobs that are ready and waiting for a worker, per pod; 0 omits this metric. It requires the cluster to
+    # offer `nacho_jobs_waiting` as an external metric (external.metrics.k8s.io, for example through
+    # prometheus-adapter from the observability stack), as one number for the namespace: every pod counts the
+    # whole queue, so the adapter's rule takes the highest value of the pods per queue and adds up the queues,
+    # for example `sum(max by (queue) (nacho_jobs_waiting))`. If it added up the pods, the value would grow
+    # with every new pod. A useful starting point is what one pod works off in a few seconds.
     targetWaitingJobs: 0
-  # Der Virenscan (clamav): Jede Instanz hält alle Signaturen im Arbeitsspeicher.
+  # The virus scan (clamav): every instance holds all signatures in memory.
   clamd:
     enabled: false
     minReplicas: 2
@@ -123,26 +123,26 @@ autoscaling:
 ingress:
   className: traefik
   annotations: {}
-  # Grenze je IP-Adresse für alles, was vor der Anmeldung erreichbar ist: Keycloak und /auth/ der Anwendung.
-  # Eine Middleware von Traefik; mit einem anderen Ingress-Controller abschalten und dort einrichten.
-  # Gezählt wird je Sekunde im Mittel, mit einem Stoß darüber. Eine Seite von Keycloak lädt ein gutes Dutzend
-  # Dateien, und hinter einer Adresse können viele Personen stehen (Büro, Mobilfunk).
+  # Limit per IP address for everything that is reachable before sign-in: Keycloak and the application's /auth/.
+  # A Traefik middleware; with a different ingress controller, switch it off and set it up there.
+  # Counted per second on average, with a burst on top. A Keycloak page loads a good dozen files, and many
+  # people can be behind one address (office, mobile network).
   signInRateLimit:
     enabled: true
     average: 20
     burst: 100
-    # Wie viele Proxys vor Traefik die Adresse in X-Forwarded-For anhängen; 0 nimmt die der Verbindung.
+    # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's.
     ipDepth: 0
-  # Secret mit dem Zertifikat je Hostname. Leer: Standardzertifikat des Ingress-Controllers.
+  # Secret with the certificate per host name. Empty: the ingress controller's default certificate.
   tlsSecrets:
     app: ""
     auth: ""
     files: ""
 
-# PostgreSQL über CloudNativePG mit den Datenbanken nacho und keycloak. Abgeschaltet erwartet der Chart
-# einen fremden Server unter `external`, auf dem Rollen und Datenbanken bereits bestehen. Der Login der
-# Anwendung heißt in beiden Fällen `nacho_app`: Die Migrationen vergeben ihre Rechte an diesen Namen, und
-# die Rollen starten mit keinem anderen, und auch mit ihm nicht, wenn er dem Eigentümer der Tabellen angehört
+# PostgreSQL through CloudNativePG with the databases nacho and keycloak. When disabled, the chart expects
+# an external server under `external` on which roles and databases already exist. The application's login
+# is named `nacho_app` in both cases: the migrations grant their privileges to this name, and the roles
+# start with no other name, and not with this one either if it is a member of the tables' owner
 # (apps/server/internal/db).
 postgres:
   enabled: true
@@ -154,14 +154,14 @@ postgres:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { memory: 2Gi }
   sslmode: require
-  # Nur um einen verlorenen Cluster neu aufzubauen (docs/operations.md): Er entsteht dann aus der Sicherung statt
-  # leer, mit allem bis zu einem Zeitpunkt. Das wirkt nur beim Anlegen; danach dürfen die Werte stehen bleiben.
+  # Only to rebuild a lost cluster (docs/operations.md): it is then created from the backup instead of empty,
+  # with everything up to a point in time. This takes effect only at creation; afterwards the values may stay.
   recovery:
     enabled: false
-    # Der Ordner, in den der verlorene Cluster geschrieben hat: sein backup.serverName. backup.serverName
-    # selbst braucht dann einen neuen, denn in einen Ordner schreibt nur ein Cluster.
+    # The folder the lost cluster wrote into: its backup.serverName. backup.serverName itself then needs a
+    # new one, because only one cluster writes into a folder.
     serverName: nacho-postgres
-    # Bis hierhin wird das WAL eingespielt, etwa "2026-12-06 09:55:00+01:00"; leer: bis zu seinem Ende.
+    # The WAL is replayed up to here, for example "2026-12-06 09:55:00+01:00"; empty: up to its end.
     targetTime: ""
   external:
     host: ""
@@ -172,27 +172,27 @@ keycloak:
   replicas: 2
   realm: nacho
   clientId: nacho-web
-  # Der Client, mit dem worker die Admin-API anspricht (templates/keycloak-realm.yaml); sein Secret steht im
+  # The client worker uses to talk to the admin API (templates/keycloak-realm.yaml); its secret is in the
   # Secret secrets.app.
   adminClientId: nacho-worker
-  # Die Admin-Konsole gehört nicht ins Internet; lokal ist sie über den Ingress erreichbar.
+  # The admin console does not belong on the internet; locally it is reachable through the Ingress.
   exposeAdmin: false
-  # Sitzungsdauer: ohne Aktivität und insgesamt. Solange gilt auch eine Session in Nacho.
+  # Session duration: without activity and in total. A session in Nacho is valid for as long.
   session:
     idleSeconds: 2592000
     maxSeconds: 7776000
-  # Captcha der Registrierung: ALTCHA, im Browser gelöste Rechenaufgabe ohne Dienst von Dritten
-  # (docs/specification.md 5.3). Der Schlüssel, mit dem Keycloak die Aufgaben signiert, steht im Secret
+  # Captcha for registration: ALTCHA, a computational challenge solved in the browser without a third-party
+  # service (docs/specification.md 5.3). The key Keycloak signs the challenges with is in the Secret
   # secrets.captcha.
   captcha:
     enabled: true
-    # Aufwand je Aufgabe (Runden PBKDF2). Mehr kostet Bots mehr und Menschen mit alten Geräten Wartezeit.
+    # Effort per challenge (PBKDF2 rounds). More costs bots more, and people with old devices waiting time.
     complexity: 100000
-    # So lange gilt eine Aufgabe, in Sekunden. Kurz halten: Eine gelöste Aufgabe merkt sich nur der Pod, der
-    # sie geprüft hat.
+    # How long a challenge is valid, in seconds. Keep it short: only the pod that checked a solved challenge
+    # remembers it.
     expireSeconds: 900
-  # Anmeldung über Google und Microsoft. Abgeschaltet erscheint der Knopf nicht. Die Client-Secrets stehen
-  # im Secret secrets.identityProviders.
+  # Sign-in through Google and Microsoft. When disabled, the button does not appear. The client secrets are
+  # in the Secret secrets.identityProviders.
   identityProviders:
     google:
       enabled: false
@@ -200,67 +200,68 @@ keycloak:
     microsoft:
       enabled: false
       clientId: ""
-      # Leer: Konten aller Organisationen und private Konten. Sonst die ID eines Mandanten in Entra ID,
-      # `organizations` (nur Organisationen) oder `consumers` (nur private Konten).
+      # Empty: accounts of all organizations and personal accounts. Otherwise the ID of a tenant in Entra ID,
+      # `organizations` (organizations only) or `consumers` (personal accounts only).
       tenant: ""
   database:
-    # Nur bei postgres.enabled=false.
+    # Only with postgres.enabled=false.
     url: ""
   resources:
     requests: { cpu: 250m, memory: 768Mi }
     limits: { memory: 1536Mi }
 
-# Der SMTP-Server, über den Keycloak (Anmeldung, Passwort) und die Rolle worker (Einladungen, Hinweise an
-# Owner) E-Mails senden.
+# The SMTP server through which Keycloak (sign-in, password) and the worker role (invitations, notices to
+# Owners) send emails.
 smtp:
   host: ""
   port: 587
   from: nacho@nacho.example
   fromName: Nacho
-  # starttls, tls oder none. `none` gibt es nur für das lokale Postfach: Ohne TLS geht kein Passwort über
-  # die Leitung, deshalb verträgt es sich nicht mit `auth`.
+  # starttls, tls or none. `none` exists only for the local mailbox: without TLS no password goes over
+  # the wire, which is why it does not go together with `auth`.
   security: starttls
-  # Mit Anmeldung lesen keycloak-config-cli und worker Benutzer und Passwort aus dem Secret secrets.smtp.
+  # With authentication, keycloak-config-cli and worker read user name and password from the Secret secrets.smtp.
   auth: true
 
-# Web Push (docs/specification.md 3.14): weckt die Browser von Mitgliedern, die gerade nicht verbunden sind.
-# Eingeschaltet lesen api und worker den VAPID-Schlüssel aus dem Secret secrets.push; abgeschaltet bietet die
-# Anwendung kein Web Push an, Benachrichtigungen im offenen Browser und E-Mails bleiben.
-# Der Schlüssel weist den Server bei den Push-Diensten aus und steht in jedem Abo eines Browsers: Wer ihn
-# wechselt, verliert alle Abos; die Browser melden sich beim nächsten Öffnen der Anwendung neu an.
+# Web Push (docs/specification.md 3.14): wakes the browsers of members who are not connected at the moment.
+# When enabled, api and worker read the VAPID key from the Secret secrets.push; when disabled, the
+# application offers no Web Push, and notifications in the open browser and emails remain.
+# The key identifies the server to the push services and is part of every browser subscription: whoever
+# changes it loses all subscriptions; the browsers subscribe again the next time they open the application.
 push:
   enabled: true
-  # Push-Dienste, die der Server zusätzlich zu denen von Chrome, Firefox, Safari und Edge anruft: Hostnamen
-  # in Kleinbuchstaben, ohne Schema, Port und Pfad. Jeder Eintrag erlaubt auch die Namen darunter.
+  # Push services the server calls in addition to those of Chrome, Firefox, Safari and Edge: host names
+  # in lower case, without scheme, port and path. Every entry also allows the names below it.
   extraHosts: []
 
-# Objektspeicher für Dateien (S3-Schnittstelle, docs/specification.md 5.10). Eingeschaltet bringt der Chart
-# RustFS mit, unter hosts.files für Browser erreichbar; api legt den Bucket an und trägt ein, von welchen
-# Origins Browser hochladen dürfen. Der Ingress-Controller muss dafür Anfragen bis 100 MB durchlassen und
-# ihnen Zeit geben: Traefik bricht das Lesen einer Anfrage in der Vorgabe nach 60 s ab (readTimeout des
-# Entrypoints), zu knapp für eine große Datei über eine langsame Leitung.
-# Abgeschaltet erwartet der Chart einen S3-Dienst unter `external`, der Buckets über den Pfad adressiert
-# (https://host/bucket/datei). Dort legt der Betrieb den Bucket an und erlaubt in dessen CORS-Regeln der
-# Origin der Anwendung `PUT` mit den Headern `content-type` und `if-none-match`. Der Dienst muss bedingtes
-# Schreiben beherrschen (`If-None-Match: *`, Spezifikation 5.10 und 7.1).
+# Object storage for files (S3 interface, docs/specification.md 5.10). When enabled, the chart brings
+# RustFS, reachable for browsers under hosts.files; api creates the bucket and registers from which
+# origins browsers may upload. For this, the ingress controller must let requests of up to 100 MB through and
+# give them time: by default, Traefik aborts reading a request after 60 s (readTimeout of the
+# entrypoint), too short for a large file over a slow connection.
+# When disabled, the chart expects an S3 service under `external` that addresses buckets by path
+# (https://host/bucket/file). There, whoever runs the installation creates the bucket and, in its CORS rules,
+# allows the application's origin `PUT` with the headers `content-type` and `if-none-match`. The service must
+# support conditional writes (`If-None-Match: *`, specification 5.10 and 7.1).
 objectStore:
   enabled: true
   bucket: nacho
-  # Gehört zur Signatur jeder Adresse. RustFS nimmt jeden Wert; ein fremder Dienst verlangt seinen.
+  # Part of the signature of every address. RustFS accepts any value; an external service requires its own.
   region: us-east-1
-  # Weitere Origins, deren Seiten in den Speicher des Charts hochladen dürfen, neben der Anwendung selbst. Nur
-  # für die lokale Entwicklung: Der Vite-Server läuft unter einem eigenen Port.
+  # Further origins whose pages may upload into the chart's storage, besides the application itself. Only
+  # for local development: the Vite server runs on a port of its own.
   extraUploadOrigins: []
-  # 1 oder 4 bis 16 Pods (Vorschlag, M5). Ab 4 verteilt RustFS jedes Objekt mit Erasure Coding über alle: Fällt
-  # einer aus, liest und schreibt der Verbund weiter, und was der Pod verpasst hat, holt er danach selbst nach;
-  # fehlen zwei von vier, liest er nur noch (docs/specification.md 10, Frage 2). Gilt ab der ersten Installation:
-  # Aus einem Pod wird kein Verbund und aus einem Verbund kein größerer (docs/operations.md).
+  # 1 or 4 to 16 pods (proposal, M5). From 4 on, RustFS spreads every object across all of them with erasure
+  # coding: if one fails, the distributed setup keeps reading and writing, and the pod catches up on what it
+  # missed by itself afterwards; if two of four are missing, it only reads (docs/specification.md 10,
+  # question 2). Applies from the first installation on: a single pod does not become a distributed setup, and
+  # a distributed setup does not become a larger one (docs/operations.md).
   replicas: 1
-  # Die Pods eines Verbunds laufen auf verschiedenen Knoten: required verlangt das, preferred versucht es nur
-  # (lokal, mit einem Knoten).
+  # The pods of a distributed setup run on different nodes: required enforces that, preferred only attempts it
+  # (locally, with one node).
   separateNodes: required
-  # Je Pod. In einem Verbund trägt RustFS die Redundanz selbst; ein Volume, das der Cluster noch einmal repliziert,
-  # braucht er nicht.
+  # Per pod. In a distributed setup RustFS provides the redundancy itself; it does not need a volume that the
+  # cluster replicates once more.
   storage:
     size: 20Gi
     storageClass: ""
@@ -268,24 +269,24 @@ objectStore:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
   external:
-    # So erreichen api und worker den Dienst, etwa https://s3.example.com.
+    # How api and worker reach the service, for example https://s3.example.com.
     endpoint: ""
-    # So erreichen ihn Browser (nur https). Leer: wie endpoint.
+    # How browsers reach it (https only). Empty: same as endpoint.
     publicURL: ""
 
-# NATS (Subchart). Drei Knoten ohne Volumes; alles darauf ist flüchtig.
+# NATS (subchart). Three nodes without volumes; everything on them is ephemeral.
 nats:
   enabled: true
   fullnameOverride: nacho-nats
   config:
     cluster:
       enabled: true
-      # 1, 3 oder 5: Auf so vielen Knoten liegt auch, wer online ist.
+      # 1, 3 or 5: who is online is also stored on this many nodes.
       replicas: 3
-    # JetStream nur im Arbeitsspeicher und nur für den Status der Mitglieder (Presence, Spezifikation 5.8):
-    # ein Schlüssel-Wert-Speicher, dessen Einträge nach einer Minute verfallen. Startet ein Knoten neu,
-    # holt er den Stand von den anderen; starten alle neu, ist der Speicher leer und füllt sich binnen
-    # Sekunden wieder. Nachrichten und Events liegen nie hier.
+    # JetStream only in memory and only for the members' status (presence, specification 5.8): a key-value
+    # store whose entries expire after one minute. If a node restarts, it fetches the state from the others;
+    # if all restart, the store is empty and fills up again within seconds. Messages and events are never
+    # stored here.
     jetstream:
       enabled: true
       fileStore:
@@ -295,9 +296,9 @@ nats:
       memoryStore:
         enabled: true
         maxSize: 256Mi
-  # Pod Security „restricted“ wie alle Pods des Namespace (Spezifikation 7.1). Das Image legt keinen Nutzer
-  # fest. nats-server schreibt nur seine PID in ein flüchtiges Verzeichnis, aus dem der Reloader sie liest, und
-  # legt für JetStream ein Verzeichnis unter /tmp an, auch wenn es nichts darin speichert.
+  # Pod Security "restricted" like all pods of the namespace (specification 7.1). The image does not set a
+  # user. nats-server only writes its PID into an ephemeral directory the reloader reads it from, and
+  # creates a directory for JetStream under /tmp, even though it stores nothing in it.
   podTemplate:
     patch:
       - op: add
@@ -325,8 +326,8 @@ nats:
       - op: add
         path: /volumeMounts/-
         value: { name: tmp, mountPath: /tmp }
-    # Der Speicher für Presence (256 MiB) und die Puffer der Verbindungen. GOMEMLIMIT hält die Speicherbereinigung
-    # unter der Grenze, bevor der Kubelet den Pod beendet.
+    # The memory for presence (256 MiB) and the connection buffers. GOMEMLIMIT keeps garbage collection below
+    # the limit before the kubelet terminates the pod.
     resources:
       requests: { cpu: 100m, memory: 384Mi }
       limits: { memory: 768Mi }
@@ -343,71 +344,72 @@ nats:
         limits: { memory: 64Mi }
   natsBox:
     enabled: false
-# Nur bei nats.enabled=false: Adresse eines NATS außerhalb des Charts, etwa nats://nats.example:4222, und
-# die Zahl seiner Knoten (1, 3 oder 5). Es braucht JetStream mit Speicher im Arbeitsspeicher.
+# Only with nats.enabled=false: address of a NATS outside the chart, for example nats://nats.example:4222, and
+# the number of its nodes (1, 3 or 5). It needs JetStream with in-memory storage.
 externalNats:
   url: ""
   replicas: 1
 
-# Virenscan (docs/specification.md 5.10): clamd hinter einem Service für worker. worker
-# reicht ihm jede hochgeladene Datei als Datenstrom; was er findet, ist für niemanden abrufbar.
+# Virus scan (docs/specification.md 5.10): clamd behind a Service for worker. worker
+# hands it every uploaded file as a data stream; whatever it finds cannot be retrieved by anyone.
 clamav:
   enabled: true
   replicas: 2
-  # official: die Signaturen von ClamAV. freshclam im selben Pod holt mehrmals täglich neue von
-  # database.clamav.net; der Pod braucht dafür eine Verbindung nach außen. Sind die Signaturen älter als zwei
-  # Tage, meldet sich die Instanz nicht mehr bereit.
-  # test: nur die Signatur der Testdatei EICAR, ohne Verbindung nach außen und mit wenig Arbeitsspeicher.
-  # Lokal und in der CI, nie in Produktion.
+  # official: the ClamAV signatures. freshclam in the same pod fetches new ones several times a day from
+  # database.clamav.net; for this, the pod needs a connection to the outside. If the signatures are older than
+  # two days, the instance no longer reports ready.
+  # test: only the signature of the EICAR test file, without a connection to the outside and with little memory.
+  # Locally and in CI, never in production.
   signatures: official
-  # clamd lädt neue Signaturen neben den alten, bevor er sie tauscht: kurz doppelt so viel Speicher.
+  # clamd loads new signatures next to the old ones before it swaps them: briefly twice as much memory.
   resources:
     requests: { cpu: 200m, memory: 2Gi }
     limits: { memory: 4Gi }
-  # freshclam lädt neue Signaturen zur Probe einmal ganz, bevor es sie hinlegt.
+  # freshclam loads new signatures once in full as a test before it puts them in place.
   freshclamResources:
     requests: { cpu: 10m, memory: 64Mi }
     limits: { memory: 2Gi }
-  # Das flüchtige Verzeichnis von clamd. Dort liegt jeder angenommene Datenstrom (bis 101 MiB), auch solange
-  # er auf einen Thread wartet, und was jeder der vier Threads aus einem Archiv entpackt (bis 400 MiB). Über
-  # den Service können alle Scans bei einer Instanz landen: Die Vorgabe fasst die der höchsten Zahl von
-  # worker-Pods (autoscaling.worker.maxReplicas, 6 Pods × 4 Scans × 101 MiB) und 4 × 400 MiB, mit Reserve.
-  # Läuft es über, beendet Kubernetes den Pod, und worker versucht die Scans darin erneut.
+  # clamd's ephemeral directory. Every accepted data stream (up to 101 MiB) is kept there, also while it waits
+  # for a thread, and what each of the four threads unpacks from an archive (up to 400 MiB). Through the
+  # Service, all scans can land on one instance: the default holds those of the highest number of worker pods
+  # (autoscaling.worker.maxReplicas, 6 pods × 4 scans × 101 MiB) and 4 × 400 MiB, with headroom.
+  # If it overflows, Kubernetes terminates the pod, and worker retries the scans in it.
   tmpSize: 5Gi
-  # Nur bei clamav.enabled=false: ein clamd außerhalb des Charts, etwa clamd.example:3310, mit denselben
-  # Einstellungen (files/clamd.conf). Leer gibt worker jede Datei frei und zeigt sie als „nicht geprüft“.
+  # Only with clamav.enabled=false: a clamd outside the chart, for example clamd.example:3310, with the same
+  # settings (files/clamd.conf). Empty: worker clears every file and shows it as "not scanned".
   external:
     address: ""
 
-# Sicherung (docs/specification.md 7.4): ein eigener Objektspeicher im Cluster, getrennt von Datenbank und
-# Dateien. Dorthin gehen das Write-Ahead-Log laufend und täglich eine Vollsicherung der Datenbank (Plugin Barman
-# Cloud von CloudNativePG) und täglich ein Abgleich der Dateien; wöchentlich wird die Wiederherstellung geprobt.
-# Der Cluster braucht dafür cert-manager und das Plugin (task platform).
+# Backup (docs/specification.md 7.4): an object storage of its own in the cluster, separate from database and
+# files. The write-ahead log goes there continuously, along with a daily full backup of the database
+# (CloudNativePG's Barman Cloud plugin) and a daily sync of the files; the restore is rehearsed weekly.
+# The cluster needs cert-manager and the plugin for this (task platform).
 backup:
   enabled: true
-  # So viele Tage zurück lässt sich die Datenbank auf jeden Zeitpunkt setzen, und so lange bleibt eine Datei in
-  # der Sicherung, nachdem sie aus dem Speicher der Dateien verschwunden ist. Höchstens 85: So lange und noch
-  # etwas länger hält worker fest, welche Accounts gelöscht wurden, damit ein Neuaufbau keinen zurückbringt
-  # (docs/specification.md 7.4). Über 30 Tage hinaus kommen mit der Datenbank die Objekte gelöschter Dateien von
-  # Hand aus der Sicherung zurück (docs/operations.md, Restore).
+  # The database can be restored to any point in time this many days back, and a file stays in the backup this
+  # long after it has disappeared from the file storage. At most 85: worker keeps track of which accounts were
+  # deleted for this long and a little longer, so that a rebuild does not bring any back
+  # (docs/specification.md 7.4). Beyond 30 days, the objects of deleted files come back from the backup by
+  # hand together with the database (docs/operations.md, Restore).
   retentionDays: 30
-  # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG). Mindestens täglich, das
-  # prüft der Chart: Der Alarm dafür erwartet eine am Tag. Die Alarme für die CronJobs (Dateien, Kopie nach außen,
-  # Probe) richten ihre Fristen nach dem Zeitplan, den diese Werte setzen.
+  # Full backup of the database; the schedule has the seconds first (CloudNativePG). At least daily, which the
+  # chart checks: the alert for it expects one per day. The alerts for the CronJobs (files, offsite copy,
+  # restore check) set their deadlines by the schedule these values set.
   databaseSchedule: "0 0 2 * * *"
-  # Abgleich der Dateien.
+  # Sync of the files.
   filesSchedule: "30 2 * * *"
-  # Der Ordner des Clusters im Bucket der Datenbank. Ein neu aufgebauter Cluster schreibt in einen neuen
-  # (postgres.recovery), etwa nacho-postgres-2.
+  # The cluster's folder in the database bucket. A rebuilt cluster writes into a new one
+  # (postgres.recovery), for example nacho-postgres-2.
   serverName: nacho-postgres
   store:
     enabled: true
-    # Buckets für Datenbank und Dateien; bei einem Speicher außerhalb des Charts legt sie der Betrieb an.
+    # Buckets for database and files; with storage outside the chart, whoever runs the installation creates
+    # them.
     databaseBucket: nacho-db
     filesBucket: nacho-files
-    # Der Speicher läuft nicht auf dem Knoten der Datenbank oder des Datei-Speichers: required verlangt das,
-    # preferred versucht es nur (lokal, mit einem Knoten). Neben einem Pod eines Verbunds (objectStore.replicas > 1)
-    # darf er stehen: Den Verlust eines Knotens übersteht der Verbund selbst.
+    # The storage does not run on the node of the database or of the file storage: required enforces that,
+    # preferred only attempts it (locally, with one node). It may run next to a pod of a distributed setup
+    # (objectStore.replicas > 1): the distributed setup survives the loss of a node by itself.
     separateNodes: required
     storage:
       size: 100Gi
@@ -415,53 +417,53 @@ backup:
     resources:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { memory: 1Gi }
-    # Nur bei backup.store.enabled=false: ein S3-Dienst außerhalb des Charts, etwa https://s3.example.com. Die
-    # Region bekommen die Abgleiche und das Plugin für WAL und Vollsicherungen (Secret nacho-backup-region).
+    # Only with backup.store.enabled=false: an S3 service outside the chart, for example https://s3.example.com.
+    # The syncs and the plugin for WAL and full backups get the region (Secret nacho-backup-region).
     external:
       endpoint: ""
       region: us-east-1
   restoreCheck:
-    # Sonntags früh; mit `kubectl create job --from=cronjob/nacho-restore-check` jederzeit.
+    # Early on Sundays; at any time with `kubectl create job --from=cronjob/nacho-restore-check`.
     schedule: "0 4 * * 0"
-    # So lange darf die Wiederherstellung dauern, bis die Kopie geprüft ist.
+    # How long the restore may take until the copy is checked.
     maxSeconds: 3600
-  # Die Kopie außerhalb des Clusters, verschlüsselt mit rclone crypt: ein S3-Dienst bei einem anderen Anbieter
-  # oder an einem anderen Standort. Sie spiegelt die Buckets der Sicherung stündlich.
+  # The copy outside the cluster, encrypted with rclone crypt: an S3 service at another provider or at another
+  # location. It mirrors the backup buckets hourly.
   offsite:
     enabled: false
     schedule: "15 * * * *"
     endpoint: ""
     region: ""
     bucket: ""
-    # Bucket im Pfad statt im Hostnamen; die meisten Dienste außer AWS verlangen das.
+    # Bucket in the path instead of the host name; most services other than AWS require this.
     pathStyle: true
   jobResources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 512Mi }
 
-# Lokales Postfach für E-Mails; nie in Produktion.
+# Local mailbox for emails; never in production.
 mailpit:
   enabled: false
   host: mail.nacho.example
 
-# Namen der Secrets, die vor der Installation bestehen müssen (Produktion: External Secrets mit OpenBao).
+# Names of the Secrets that must exist before the installation (production: External Secrets with OpenBao).
 #   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET, NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
-#   dbApp, dbMigrate, dbKeycloak: username, password (Typ kubernetes.io/basic-auth). `username` ist in
-#                  dbApp immer nacho_app; mit CloudNativePG außerdem nacho_migrate und keycloak, weil der
-#                  Chart die Rollen unter diesen Namen anlegt.
+#   dbApp, dbMigrate, dbKeycloak: username, password (type kubernetes.io/basic-auth). `username` is always
+#                  nacho_app in dbApp; with CloudNativePG also nacho_migrate and keycloak, because the
+#                  chart creates the roles under these names.
 #   keycloakAdmin: username, password
 #   objectStore:   accessKey, secretKey
-#   backupStore:   accessKey, secretKey (nur mit backup.enabled)
-#   backupOffsite: accessKey, secretKey des Ziels außerhalb und cryptPassword, cryptSalt, zwei lange zufällige
-#                  Zeichenketten für rclone crypt (nur mit backup.offsite.enabled). Ohne beide sind die Kopien
-#                  draußen nicht lesbar: Sie gehören auch an einen Ort außerhalb des Clusters.
-#   smtp:          username, password (nur mit smtp.auth)
-#   push:          vapidPrivateKey (nur mit push.enabled): die 32 Byte eines privaten Schlüssels auf P-256 in
-#                  base64url, etwa aus
+#   backupStore:   accessKey, secretKey (only with backup.enabled)
+#   backupOffsite: accessKey, secretKey of the offsite target and cryptPassword, cryptSalt, two long random
+#                  strings for rclone crypt (only with backup.offsite.enabled). Without both, the copies
+#                  outside cannot be read: they belong in a place outside the cluster as well.
+#   smtp:          username, password (only with smtp.auth)
+#   push:          vapidPrivateKey (only with push.enabled): the 32 bytes of a private key on P-256 in
+#                  base64url, for example from
 #                  openssl ecparam -name prime256v1 -genkey -noout | openssl ec -outform DER |
 #                    dd bs=1 skip=7 count=32 | base64 | tr '+/' '-_' | tr -d '='
-#   captcha:       hmacKey, eine lange zufällige Zeichenkette (nur mit keycloak.captcha.enabled)
-#   identityProviders: googleClientSecret, microsoftClientSecret (je nur, wenn der Anbieter eingeschaltet ist)
+#   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled)
+#   identityProviders: googleClientSecret, microsoftClientSecret (each only if the provider is enabled)
 secrets:
   app: nacho-app
   dbApp: nacho-db-app
@@ -476,69 +478,69 @@ secrets:
   captcha: nacho-captcha
   identityProviders: nacho-identity-providers
 
-# Legt die Secrets oben mit External Secrets aus OpenBao an (Spezifikation 7.1): je Secret ein ExternalSecret,
-# das alle Felder des Eintrags <prefix>/<Name des Secrets> übernimmt, etwa nacho/nacho-app mit
-# NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET und NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET. Der SecretStore, der
-# OpenBao anspricht, gehört zum Cluster, nicht zum Chart.
+# Creates the Secrets above with External Secrets from OpenBao (specification 7.1): one ExternalSecret per
+# Secret that takes over all fields of the entry <prefix>/<name of the Secret>, for example nacho/nacho-app with
+# NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET and NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET. The SecretStore that
+# talks to OpenBao belongs to the cluster, not to the chart.
 externalSecrets:
   enabled: false
   storeRef:
     kind: ClusterSecretStore
     name: openbao
   prefix: nacho
-  # So oft gleicht External Secrets ab; ein neuer Wert erreicht die Pods erst mit ihrem nächsten Start.
+  # How often External Secrets syncs; a new value reaches the pods only at their next start.
   refreshInterval: 1h
 
-# Nur lokal: legt die Secrets oben aus festen Entwicklungswerten an (dev/values.local.yaml).
+# Local only: creates the Secrets above from fixed development values (dev/values.local.yaml).
 devSecrets:
   enabled: false
 
-# ConfigMap mit zusätzlichen Zertifizierungsstellen (Dateien *.pem), denen der Server vertraut. Lokal die
-# Stelle, die das Zertifikat des Ingress ausgestellt hat.
+# ConfigMap with additional certificate authorities (files *.pem) that the server trusts. Locally, the
+# authority that issued the Ingress certificate.
 extraCA:
   configMap: ""
 
-# Für den vorhandenen Observability-Stack mit Prometheus Operator, kube-state-metrics und Grafana
-# (Spezifikation 4.4). Lokal läuft keiner; deshalb ist alles aus.
+# For the existing observability stack with Prometheus Operator, kube-state-metrics and Grafana
+# (specification 4.4). None of it runs locally; that is why everything is off.
 observability:
-  # PodMonitor für api, realtime, worker, Keycloak und PostgreSQL.
+  # PodMonitors for api, realtime, worker, Keycloak and PostgreSQL.
   podMonitors: false
-  # Alarmregeln als PrometheusRule (files/prometheus-rules.yaml). Sie brauchen die PodMonitor und
-  # kube-state-metrics; ihre Fristen für die Sicherung folgen den Zeitplänen unter backup.
+  # Alert rules as a PrometheusRule (files/prometheus-rules.yaml). They need the PodMonitors and
+  # kube-state-metrics; their deadlines for the backup follow the schedules under backup.
   alertRules: false
-  # Dashboard als ConfigMap für den Sidecar von Grafana (files/grafana-dashboard.json).
+  # Dashboard as a ConfigMap for Grafana's sidecar (files/grafana-dashboard.json).
   dashboard: false
-  # Labels an PodMonitor und PrometheusRule, nach denen Prometheus sie auswählt, etwa
+  # Labels on the PodMonitors and the PrometheusRule by which Prometheus selects them, for example
   # `release: kube-prometheus-stack`.
   labels: {}
-  # Labels an der ConfigMap des Dashboards, nach denen der Sidecar sucht.
+  # Labels on the dashboard's ConfigMap that the sidecar looks for.
   dashboardLabels:
     grafana_dashboard: "1"
-  # Traces der drei Rollen per OTLP über HTTP, etwa an Tempo oder einen OpenTelemetry Collector.
+  # Traces of the three roles via OTLP over HTTP, for example to Tempo or an OpenTelemetry Collector.
   traces:
-    # Schema und Host des Empfängers, etwa http://tempo.monitoring:4318; leer: keine Traces.
+    # Scheme and host of the receiver, for example http://tempo.monitoring:4318; empty: no traces.
     endpoint: ""
-    # Anteil der Anfragen und Jobs, die eine Spur beginnen, von 0 bis 1.
+    # Share of requests and jobs that start a trace, from 0 to 1.
     sampleRatio: "0.1"
 
-# NetworkPolicies (Spezifikation 4.2, 7.1): In den Namespace kommt nur, was eine Regel zulässt, und jeder Baustein
-# nimmt Verbindungen nur von denen an, die ihn brauchen. Ausgehend ist nur clamd beschränkt. Das Netzwerk-Plugin
-# des Clusters muss NetworkPolicies durchsetzen; sonst bleiben sie wirkungslos, ohne zu stören.
+# NetworkPolicies (specification 4.2, 7.1): only what a rule allows gets into the namespace, and every component
+# accepts connections only from those that need it. Only clamd is restricted for outgoing traffic. The cluster's
+# network plugin must enforce NetworkPolicies; otherwise they have no effect, without getting in the way.
 networkPolicies:
   enabled: true
-  # Wo der Ingress-Controller läuft; podSelector grenzt ihn dort ein, wenn er sich den Namespace teilt.
+  # Where the ingress controller runs; podSelector narrows it down there if it shares the namespace.
   ingressController:
     namespaceSelector:
       matchLabels: { kubernetes.io/metadata.name: traefik }
     podSelector: {}
-  # Wo Prometheus läuft, der die Metriken holt.
+  # Where the Prometheus that scrapes the metrics runs.
   monitoring:
     namespaceSelector:
       matchLabels: { kubernetes.io/metadata.name: monitoring }
-  # Wo der Operator von CloudNativePG läuft: Er fragt die Instanzen nach ihrem Stand.
+  # Where the CloudNativePG operator runs: it asks the instances for their status.
   postgresOperator:
     namespaceSelector:
       matchLabels: { kubernetes.io/metadata.name: cnpg-system }
-  # Netze, die clamd nicht erreicht: Cluster, Knoten und alles Private. Nach außen darf es nur zu den
-  # Signatur-Servern von ClamAV über HTTPS, deren Adressen wechseln.
+  # Networks clamd cannot reach: cluster, nodes and everything private. Outward it may only go to ClamAV's
+  # signature servers over HTTPS, whose addresses change.
   privateNetworks: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]

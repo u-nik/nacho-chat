@@ -1,24 +1,24 @@
-# Traefik im lokalen Cluster, in Produktion vorausgesetzt (docs/specification.md 7.1).
+# Traefik in the local cluster; in production it is a prerequisite (docs/specification.md 7.1).
 deployment:
   replicas: 1
 service:
   spec:
     type: NodePort
 ports:
-  # Nur HTTPS: Cookies und OIDC sollen sich wie in Produktion verhalten.
+  # HTTPS only: cookies and OIDC should behave as in production.
   web:
     expose:
       default: false
   websecure:
-    # Derselbe Port wie auf dem Laptop, damit Pods Keycloak unter derselben URL erreichen wie der Browser.
+    # The same port as on the laptop, so that pods reach Keycloak under the same URL as the browser.
     exposedPort: 8443
     nodePort: 30443
-    # Ein Upload darf so lange dauern, wie seine Adresse gilt (docs/specification.md 5.10). In der Vorgabe
-    # bricht Traefik das Lesen einer Anfrage nach 60 s ab.
+    # An upload may take as long as its address is valid (docs/specification.md 5.10). By default, Traefik
+    # aborts reading a request after 60 s.
     transport:
       respondingTimeouts:
         readTimeout: 15m
-# Das Zertifikat aus der lokalen Zertifizierungsstelle für alle Hostnamen (dev/scripts/certs.sh).
+# The certificate from the local certificate authority for all host names (dev/scripts/certs.sh).
 tlsStore:
   default:
     defaultCertificate:

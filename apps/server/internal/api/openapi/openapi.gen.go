@@ -644,44 +644,44 @@ func (e ListMembersParamsStatus) Valid() bool {
 
 // Account defines model for Account.
 type Account struct {
-	// AvatarUrl Wo der Browser das Bild des Accounts abruft (`getAccountAvatar`), relativ zur Anwendung; leer
-	// ohne Bild. Die Adresse wechselt mit jedem neuen Bild.
+	// AvatarUrl Where the browser fetches the picture of the account (`getAccountAvatar`), relative to the
+	// application; empty without a picture. The address changes with every new picture.
 	AvatarUrl *string   `json:"avatarUrl"`
 	CreatedAt time.Time `json:"createdAt"`
 
-	// Email Kopie der bei Keycloak bestätigten E-Mail-Adresse.
+	// Email Copy of the email address confirmed at Keycloak.
 	Email string `json:"email"`
 
-	// Etag Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
-	// Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
 	Etag ETag               `json:"etag"`
 	Id   openapi_types.UUID `json:"id"`
 
-	// Locale Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+	// Locale Language of the interface and the emails; `auto` follows the browser.
 	Locale Locale `json:"locale"`
 
-	// Name Leer, bis die Person ihn beim ersten Login angegeben hat.
+	// Name Empty until the person has entered it at the first login.
 	Name string `json:"name"`
 
-	// Notifications Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces.
+	// Notifications Through which channels the account wants to be notified. Each one applies to all Spaces.
 	Notifications NotificationChannels `json:"notifications"`
 }
 
 // AccountDeletionCheck defines model for AccountDeletionCheck.
 type AccountDeletionCheck struct {
-	// LastOwnerOf Die Spaces, in denen die Person der letzte aktive Owner ist, nach Namen.
+	// LastOwnerOf The Spaces in which the person is the last active owner, by name.
 	LastOwnerOf []OwnedSpace `json:"lastOwnerOf"`
 }
 
 // AccountDeletionRequest defines model for AccountDeletionRequest.
 type AccountDeletionRequest struct {
-	// Email Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht.
+	// Email The email address of the account, as confirmation; case does not matter.
 	Email string `json:"email"`
 }
 
-// AccountExport Die Auskunft über einen Account (`getAccountExport`). `format` und `version` sagen, wie die Datei
-// zu lesen ist; eine neue Version kommt, sobald sich etwas an der Bedeutung ändert. Neue Felder können
-// ohne neue Version dazukommen.
+// AccountExport The data export of an account (`getAccountExport`). `format` and `version` say how to read the file; a
+// new version comes as soon as something about the meaning changes. New fields can be added without a
+// new version.
 type AccountExport struct {
 	Account           ExportedAccount            `json:"account"`
 	ExportedAt        time.Time                  `json:"exportedAt"`
@@ -689,8 +689,8 @@ type AccountExport struct {
 	PushSubscriptions []ExportedPushSubscription `json:"pushSubscriptions"`
 	Sessions          []ExportedSession          `json:"sessions"`
 
-	// Spaces Die Spaces, in denen der Account aktives Mitglied ist, nach Namen; auch gelöschte, solange sie
-	// sich wiederherstellen lassen.
+	// Spaces The Spaces in which the account is an active member, by name; including deleted ones as long as
+	// they can be restored.
 	Spaces  []AccountExportSpace `json:"spaces"`
 	Version AccountExportVersion `json:"version"`
 }
@@ -701,23 +701,23 @@ type AccountExportFormat string
 // AccountExportVersion defines model for AccountExport.Version.
 type AccountExportVersion int
 
-// AccountExportSpace Was der Account in einem Space ist und geschrieben hat.
+// AccountExportSpace What the account is and wrote in a Space.
 type AccountExportSpace struct {
-	// Conversations Die Konversationen, denen der Account angehört.
+	// Conversations The conversations the account belongs to.
 	Conversations []ExportedConversationMembership `json:"conversations"`
 
-	// DeletedAt Wann der Space gelöscht wurde; fehlt bei einem, den es gibt. Bis zum endgültigen Entfernen lässt
-	// er sich wiederherstellen, und so lange steht er in der Auskunft.
+	// DeletedAt When the Space was deleted; missing for one that exists. Until it is finally removed it can be
+	// restored, and for that long it is in the export.
 	DeletedAt  *time.Time         `json:"deletedAt,omitempty"`
 	Id         openapi_types.UUID `json:"id"`
 	Membership ExportedMembership `json:"membership"`
 
-	// Messages Was der Account geschrieben hat, in jeder Konversation, die es noch gibt, auch in einer, der er
-	// nicht mehr angehört; nach Zeit.
+	// Messages What the account wrote, in every conversation that still exists, including one it no longer
+	// belongs to; by time.
 	Messages []ExportedMessage `json:"messages"`
 	Name     string            `json:"name"`
 
-	// Reactions Die Reactions des Accounts, auch an Nachrichten anderer.
+	// Reactions The reactions of the account, including those on messages of others.
 	Reactions []ExportedOwnReaction `json:"reactions"`
 	Slug      string                `json:"slug"`
 }
@@ -727,10 +727,10 @@ type AccountInvitation struct {
 	ExpiresAt time.Time          `json:"expiresAt"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InvitedBy Name der einladenden Person im Space.
+	// InvitedBy Name of the inviting person in the Space.
 	InvitedBy string `json:"invitedBy"`
 
-	// Space Was jemand von einem Space sieht, in den er eingeladen ist.
+	// Space What someone sees of a Space they are invited to.
 	Space InvitedSpace `json:"space"`
 }
 
@@ -742,24 +742,24 @@ type AccountInvitationList struct {
 
 // AccountUpdate defines model for AccountUpdate.
 type AccountUpdate struct {
-	// Locale Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+	// Locale Language of the interface and the emails; `auto` follows the browser.
 	Locale        *Locale                     `json:"locale,omitempty"`
 	Name          *string                     `json:"name,omitempty"`
 	Notifications *NotificationChannelsUpdate `json:"notifications,omitempty"`
 }
 
-// ActivitySignal Die Schemas mit dem Suffix `Signal` beschreiben, was der Client über die WebSocket-Verbindung
-// sendet: nur Flüchtiges. Was der Server nicht versteht, übergeht er; wer mehr sendet, als ein Mensch
-// auslösen kann, wird getrennt (Code 1008).
+// ActivitySignal The schemas with the suffix `Signal` describe what the client sends over the WebSocket connection:
+// only transient things. The server skips what it does not understand; whoever sends more than a human
+// can trigger is disconnected (code 1008).
 //
-// `activity`: Jemand ist am Browser. Der Client sendet es beim Verbinden, wenn in den letzten zehn
-// Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
-// Nannte die Meldung beim Verbinden ein Alter (`idleSeconds`), folgt die nächste, sobald wieder
-// etwas bedient wird, ohne die Minute abzuwarten. Zehn Minuten ohne gilt die Verbindung als abwesend.
+// `activity`: someone is at the browser. The client sends it when connecting if the page was used in the
+// last ten minutes, and afterwards at most once per minute while it is being used. If the report when
+// connecting gave an age (`idleSeconds`), the next one follows as soon as the page is used again,
+// without waiting for the minute. After ten minutes without one, the connection counts as away.
 type ActivitySignal struct {
-	// IdleSeconds Vor wie vielen Sekunden zuletzt etwas bedient wurde; fehlt es, gilt: gerade eben. Der Client
-	// nennt es beim Verbinden, damit die zehn Minuten nach einer neuen Verbindung nicht von vorn zählen.
-	// Es zählt nur in der ersten Meldung einer Verbindung; jede spätere gilt als gerade eben.
+	// IdleSeconds How many seconds ago the page was last used; if it is missing, it means just now. The client gives
+	// it when connecting so that the ten minutes do not start over after a new connection. It counts
+	// only in the first report of a connection; every later one counts as just now.
 	IdleSeconds *int               `json:"idleSeconds,omitempty"`
 	Type        ActivitySignalType `json:"type"`
 }
@@ -779,7 +779,7 @@ type Bootstrap struct {
 type ChannelCreate struct {
 	Description *string `json:"description,omitempty"`
 
-	// Name Kleinbuchstaben, Ziffern und Bindestrich; je Space eindeutig.
+	// Name Lowercase letters, digits and hyphens; unique per Space.
 	Name    string  `json:"name"`
 	Private *bool   `json:"private,omitempty"`
 	Topic   *string `json:"topic,omitempty"`
@@ -787,18 +787,18 @@ type ChannelCreate struct {
 
 // Command defines model for Command.
 type Command struct {
-	// Description Was der Command tut, in der Sprache des Accounts.
+	// Description What the command does, in the language of the account.
 	Description string `json:"description"`
 
-	// Mentions Ob die Argumente Mitglieder, Channels oder den Text einer Nachricht nennen. Dann sendet der
-	// Client wie bei einer Nachricht Kennungen statt der Namen, die er zeigt. Sonst (etwa `/topic`)
-	// geht der Text hinaus, wie er dasteht: Er wird so gespeichert.
+	// Mentions Whether the arguments name members, channels or the text of a message. Then the client sends
+	// identifiers instead of the names it shows, as with a message. Otherwise (for example `/topic`) the
+	// text goes out as it stands: it is stored like that.
 	Mentions bool `json:"mentions"`
 
-	// Name Der Name ohne Schrägstrich, etwa `topic`.
+	// Name The name without the slash, for example `topic`.
 	Name string `json:"name"`
 
-	// Usage Der Aufruf mit seinen Argumenten in der Sprache des Accounts, etwa `/topic Text`.
+	// Usage The invocation with its arguments in the language of the account, for example `/topic [text]`.
 	Usage string `json:"usage"`
 }
 
@@ -807,46 +807,46 @@ type CommandList struct {
 	Items []Command `json:"items"`
 }
 
-// CommandReply Eine Antwort nur für die ausführende Person. Niemand speichert sie.
+// CommandReply A reply only for the person running the command. Nobody stores it.
 type CommandReply struct {
-	// Body Text wie der einer Nachricht, in der Sprache des Accounts.
+	// Body Text like that of a message, in the language of the account.
 	Body string `json:"body"`
 
-	// Mentions Die Mitglieder, deren Kennung im Text steht.
+	// Mentions The members whose identifier is in the text.
 	Mentions []MemberRef `json:"mentions"`
 }
 
 // CommandResult defines model for CommandResult.
 type CommandResult struct {
-	// Command Der Name des Commands, der gelaufen ist.
+	// Command The name of the command that ran.
 	Command string `json:"command"`
 
-	// ConversationId Die Konversation, in die der Command führt, etwa der Channel, dem man beigetreten ist.
+	// ConversationId The conversation the command leads to, for example the channel that was joined.
 	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
 
-	// Left Die ausführende Person gehört der Konversation, in der der Command lief, nicht mehr an.
+	// Left The person running the command no longer belongs to the conversation in which it ran.
 	Left *bool `json:"left,omitempty"`
 
-	// Message Die Nachricht, die der Command gesendet hat.
+	// Message The message the command sent.
 	Message *Message `json:"message,omitempty"`
 
-	// Reply Eine Antwort nur für die ausführende Person. Niemand speichert sie.
+	// Reply A reply only for the person running the command. Nobody stores it.
 	Reply *CommandReply `json:"reply,omitempty"`
 
-	// Search Wonach der Client die Suche des Space öffnet (`/search`).
+	// Search What the client opens the search of the Space for (`/search`).
 	Search *string `json:"search,omitempty"`
 }
 
 // CommandRun defines model for CommandRun.
 type CommandRun struct {
-	// ClientId Wie bei `MessageCreate`; zählt, wenn der Command eine Nachricht sendet.
+	// ClientId As with `MessageCreate`; counts if the command sends a message.
 	ClientId openapi_types.UUID `json:"clientId"`
 
-	// Text Die Eingabe ab dem Schrägstrich, etwa `/topic Neues Thema`.
+	// Text The input from the slash on, for example `/topic New topic`.
 	Text string `json:"text"`
 
-	// ThreadRootId Die Ausgangsnachricht, wenn der Command im Eingabefeld eines Threads stand: Eine Nachricht, die
-	// er sendet, ist dann eine Antwort dort.
+	// ThreadRootId The root message if the command was in the composer of a thread: a message it sends is then a
+	// reply there.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId,omitempty"`
 }
 
@@ -855,46 +855,45 @@ type Conversation struct {
 	ArchivedAt *time.Time `json:"archivedAt"`
 	CreatedAt  time.Time  `json:"createdAt"`
 
-	// CreatedBy Mitglieds-ID; leer beim Haupt-Channel eines Space, der älter ist als die Channels.
+	// CreatedBy Member ID; empty for the main channel of a Space that predates channels.
 	CreatedBy   *openapi_types.UUID `json:"createdBy"`
 	Description string              `json:"description"`
 
-	// Etag Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
-	// Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
 	Etag ETag               `json:"etag"`
 	Id   openapi_types.UUID `json:"id"`
 
-	// IsDefault Standard-Channel, dem neue Mitglieder des Space von selbst beitreten.
+	// IsDefault Default channel that new members of the Space join automatically.
 	IsDefault bool `json:"isDefault"`
 
-	// IsMain Der Haupt-Channel des Space, dem alle angehören.
+	// IsMain The main channel of the Space, which everyone belongs to.
 	IsMain bool `json:"isMain"`
 
-	// Kind Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+	// Kind Public or private channel, direct message between two or as a group.
 	Kind ConversationKind `json:"kind"`
 
-	// LastSeq Sequenznummer der jüngsten Nachricht; 0 ohne Nachrichten.
+	// LastSeq Sequence number of the newest message; 0 without messages.
 	LastSeq     int64 `json:"lastSeq"`
 	MemberCount int   `json:"memberCount"`
 
-	// Membership `null`, wenn das anfragende Mitglied dem öffentlichen Channel nicht angehört.
+	// Membership `null` if the requesting member does not belong to the public channel.
 	Membership *ConversationMembership `json:"membership"`
 
-	// Name Name des Channels; leer bei Direktnachrichten.
+	// Name Name of the channel; empty for direct messages.
 	Name string `json:"name"`
 
-	// Participants Die Teilnehmer einer Direktnachricht, höchstens acht; leer bei Channels.
+	// Participants The participants of a direct message, at most eight; empty for channels.
 	Participants []MemberRef `json:"participants"`
 	Topic        string      `json:"topic"`
 }
 
-// ConversationChangedEvent Eine Konversation ist neu, geändert oder gelöscht, oder jemand ist dazugekommen oder gegangen; der
-// Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
-// des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
-// Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
-// gibt es statt eines Events je Channel `members.changed`. Ändert ein Mitglied, wie viel es von der
-// Konversation hören will (`putNotificationLevel`), geht das Event nur an dieses Mitglied, auf allen
-// Geräten.
+// ConversationChangedEvent A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
+// public channel itself changes, the event goes to all members of the Space, otherwise to those of the
+// conversation. Only the members of the conversation learn who joins and leaves, even for a public
+// channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
+// channel. If a member changes how much they want to hear from the conversation
+// (`putNotificationLevel`), the event goes only to this member, on all devices.
 type ConversationChangedEvent struct {
 	ConversationId openapi_types.UUID           `json:"conversationId"`
 	SpaceId        openapi_types.UUID           `json:"spaceId"`
@@ -904,7 +903,7 @@ type ConversationChangedEvent struct {
 // ConversationChangedEventType defines model for ConversationChangedEvent.Type.
 type ConversationChangedEventType string
 
-// ConversationKind Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+// ConversationKind Public or private channel, direct message between two or as a group.
 type ConversationKind string
 
 // ConversationList defines model for ConversationList.
@@ -913,11 +912,11 @@ type ConversationList struct {
 	NextCursor *string        `json:"nextCursor"`
 }
 
-// ConversationMember Ein Mitglied einer Konversation, mit seiner Rolle im Space.
+// ConversationMember A member of a conversation, with their role in the Space.
 type ConversationMember struct {
 	JoinedAt time.Time `json:"joinedAt"`
 
-	// Member Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
+	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
 	Role   Role      `json:"role"`
 }
@@ -928,48 +927,48 @@ type ConversationMemberList struct {
 	NextCursor *string              `json:"nextCursor"`
 }
 
-// ConversationMembership Was die Konversation für das anfragende Mitglied ist.
+// ConversationMembership What the conversation is for the requesting member.
 type ConversationMembership struct {
 	JoinedAt time.Time `json:"joinedAt"`
 
-	// LastReadSeq Sequenznummer der letzten gelesenen Nachricht; 0, wenn noch keine gelesen ist.
+	// LastReadSeq Sequence number of the last read message; 0 if none has been read yet.
 	LastReadSeq int64 `json:"lastReadSeq"`
 
-	// MentionCount Wie viele dieser Nachrichten das Mitglied erwähnen, selbst oder mit `@channel` und `@here`.
-	// Eigene Nachrichten zählen nicht.
+	// MentionCount How many of these messages mention the member, directly or with `@channel` and `@here`.
+	// Own messages do not count.
 	MentionCount      int64             `json:"mentionCount"`
 	NotificationLevel NotificationLevel `json:"notificationLevel"`
 
-	// UnreadCount Nachrichten nach dem Lesestand. Antworten in Threads zählen nicht.
+	// UnreadCount Messages after the read state. Replies in threads do not count.
 	UnreadCount int64 `json:"unreadCount"`
 }
 
 // ConversationUpdate defines model for ConversationUpdate.
 type ConversationUpdate struct {
-	// AddExistingMembers Nur zusammen mit `default: true`; fügt alle Mitglieder des Space hinzu.
+	// AddExistingMembers Only together with `default: true`; adds all members of the Space.
 	AddExistingMembers *bool `json:"addExistingMembers,omitempty"`
 	Archived           *bool `json:"archived,omitempty"`
 
-	// Default Standard-Channel ja oder nein.
+	// Default Default channel, yes or no.
 	Default     *bool   `json:"default,omitempty"`
 	Description *string `json:"description,omitempty"`
 
-	// Main Nur `true`; der bisherige Haupt-Channel bleibt Standard-Channel.
+	// Main Only `true`; the previous main channel remains a default channel.
 	Main *bool   `json:"main,omitempty"`
 	Name *string `json:"name,omitempty"`
 
-	// Private Nur `true`; ein privater Channel wird nie öffentlich.
+	// Private Only `true`; a private channel never becomes public.
 	Private *bool   `json:"private,omitempty"`
 	Topic   *string `json:"topic,omitempty"`
 }
 
-// ConversationsChangedEvent Dem Mitglied gehören andere Konversationen an als bisher (beigetreten, hinzugefügt, entfernt, neue
-// Direktnachricht); der Client lädt seine Liste neu und den Verlauf, den er in diesem Space zeigt,
-// denn den hat er womöglich geladen, bevor die Verbindung ihm folgte. Geht an dieses Mitglied auf
-// allen Geräten; treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den
-// ganzen Space. Kommt eine Konversation dazu, ist es das letzte Event der Änderung: Die Verbindung
-// hört die neue Konversation, bevor der Client davon erfährt. Fällt eine weg, ist es das erste, und
-// was der Abgang dort auslöst, hört das Mitglied nicht mehr.
+// ConversationsChangedEvent The member belongs to different conversations than before (joined, added, removed, new direct
+// message); the client reloads its list and the history it shows in this Space, because it may have
+// loaded that before the connection followed the member. Goes to this member on all devices; if all
+// members of the Space join a channel (new main channel), to the whole Space. If a conversation is
+// added, this is the last event of the change: the connection hears the new conversation before the
+// client learns of it. If one is dropped, it is the first, and the member no longer hears what the
+// departure triggers there.
 type ConversationsChangedEvent struct {
 	SpaceId openapi_types.UUID            `json:"spaceId"`
 	Type    ConversationsChangedEventType `json:"type"`
@@ -983,22 +982,22 @@ type DirectConversationOpen struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 }
 
-// ETag Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
-// Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
+// ETag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+// the data it belongs to and returns it as `If-Match`.
 type ETag = string
 
 // Error defines model for Error.
 type Error struct {
-	// Code Stabiler Code aus `x-error-codes` der Operation. Clients unterscheiden Fälle nur hieran.
+	// Code Stable code from `x-error-codes` of the operation. Clients distinguish cases only by this.
 	Code string `json:"code"`
 
-	// Error Kurze Beschreibung für Entwickler:innen, kein Anzeigetext.
+	// Error Short description for developers, not a display text.
 	Error string `json:"error"`
 
-	// Fields Fehler einzelner Eingabefelder.
+	// Fields Errors of individual input fields.
 	Fields *[]FieldError `json:"fields,omitempty"`
 
-	// RequestId Unter dieser Kennung steht der Vorgang im Log des Servers.
+	// RequestId The request appears in the server log under this identifier.
 	RequestId string `json:"requestId"`
 }
 
@@ -1007,28 +1006,28 @@ type ExportedAccount struct {
 	Avatar    *ExportedPicture `json:"avatar"`
 	CreatedAt time.Time        `json:"createdAt"`
 
-	// Email Die Kopie der Adresse, die Keycloak bestätigt hat.
+	// Email The copy of the address that Keycloak confirmed.
 	Email string             `json:"email"`
 	Id    openapi_types.UUID `json:"id"`
 
-	// Locale Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+	// Locale Language of the interface and the emails; `auto` follows the browser.
 	Locale Locale `json:"locale"`
 	Name   string `json:"name"`
 
-	// Notifications Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces.
+	// Notifications Through which channels the account wants to be notified. Each one applies to all Spaces.
 	Notifications NotificationChannels `json:"notifications"`
 }
 
-// ExportedAuditEvent Ein Eintrag des Audit-Protokolls; er nennt Mitglieder und Objekte nur über ihre ID.
+// ExportedAuditEvent An entry of the audit log; it names members and objects only by their ID.
 type ExportedAuditEvent struct {
-	// Action Etwa `member.role_changed` oder `space.exported`.
+	// Action For example `member.role_changed` or `space.exported`.
 	Action string `json:"action"`
 
-	// ActorId Leer, wenn das System gehandelt hat.
+	// ActorId Empty if the system acted.
 	ActorId   *openapi_types.UUID `json:"actorId"`
 	CreatedAt time.Time           `json:"createdAt"`
 
-	// Data Was sich geändert hat, ohne personenbezogene Daten.
+	// Data What changed, without personal data.
 	Data       map[string]any      `json:"data"`
 	Id         openapi_types.UUID  `json:"id"`
 	TargetId   *openapi_types.UUID `json:"targetId"`
@@ -1045,11 +1044,11 @@ type ExportedConversation struct {
 	IsDefault   bool                `json:"isDefault"`
 	IsMain      bool                `json:"isMain"`
 
-	// Kind Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+	// Kind Public or private channel, direct message between two or as a group.
 	Kind      ConversationKind     `json:"kind"`
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 
-	// Name Leer bei Direktnachrichten.
+	// Name Empty for direct messages.
 	Name  *string `json:"name"`
 	Topic string  `json:"topic"`
 }
@@ -1059,22 +1058,22 @@ type ExportedConversationMembership struct {
 	Id       openapi_types.UUID `json:"id"`
 	JoinedAt time.Time          `json:"joinedAt"`
 
-	// Kind Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+	// Kind Public or private channel, direct message between two or as a group.
 	Kind        ConversationKind `json:"kind"`
 	LastReadSeq int64            `json:"lastReadSeq"`
 
-	// Name Leer bei Direktnachrichten.
+	// Name Empty for direct messages.
 	Name *string `json:"name"`
 
-	// NotificationLevel Leer, solange die Voreinstellung der Konversation gilt.
+	// NotificationLevel Empty as long as the default of the conversation applies.
 	NotificationLevel *NotificationLevel `json:"notificationLevel"`
 }
 
-// ExportedFile Die Angaben zu einer Datei an einer Nachricht; der Inhalt steht nicht in der Datei des Exports.
+// ExportedFile The details of a file on a message; the content is not in the export file.
 type ExportedFile struct {
-	// ContentPath Wo eine freigegebene Datei abzurufen ist (`getFileContent`), relativ zur Anwendung; abrufen
-	// darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist, und
-	// in einem gelöschten Space: Dort ruft niemand etwas ab, bis er wiederhergestellt ist.
+	// ContentPath Where a cleared file can be fetched (`getFileContent`), relative to the application; whoever can
+	// read the conversation may fetch it. Empty for a file that is not cleared, and in a deleted Space:
+	// nobody fetches anything there until it is restored.
 	ContentPath *string            `json:"contentPath"`
 	CreatedAt   time.Time          `json:"createdAt"`
 	Id          openapi_types.UUID `json:"id"`
@@ -1082,9 +1081,9 @@ type ExportedFile struct {
 	Name        string             `json:"name"`
 	Size        int64              `json:"size"`
 
-	// Status `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
-	// freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
-	// abrufbar.
+	// Status `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+	// `released`: cleared and available. `blocked`: the scan found something; the file is not available to
+	// anyone.
 	Status     FileStatus         `json:"status"`
 	UploaderId openapi_types.UUID `json:"uploaderId"`
 }
@@ -1093,12 +1092,12 @@ type ExportedFile struct {
 type ExportedMember struct {
 	DisplayName string `json:"displayName"`
 
-	// Email Leer bei einem gelöschten Account.
+	// Email Empty for a deleted account.
 	Email    *string            `json:"email"`
 	Id       openapi_types.UUID `json:"id"`
 	JoinedAt time.Time          `json:"joinedAt"`
 
-	// Name Wie bei `Member`; leer bei einem gelöschten Account.
+	// Name As with `Member`; empty for a deleted account.
 	Name   string       `json:"name"`
 	Role   Role         `json:"role"`
 	Status MemberStatus `json:"status"`
@@ -1110,15 +1109,15 @@ type ExportedMembership struct {
 	DisplayName string    `json:"displayName"`
 	JoinedAt    time.Time `json:"joinedAt"`
 
-	// MemberId Unter dieser ID stehen Nachrichten und Reactions des Accounts im Space.
+	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
 	Role     Role               `json:"role"`
 }
 
-// ExportedMessage Eine Nachricht oder Antwort, wie sie gerade steht. Mentions stehen als IDs im Text, wie in der API
-// (`Message`). `threadRootId` kann eine gelöschte Nachricht nennen, die in der Datei fehlt.
+// ExportedMessage A message or reply as it currently stands. Mentions appear as IDs in the text, as in the API
+// (`Message`). `threadRootId` can name a deleted message that is missing from the file.
 type ExportedMessage struct {
-	// AuthorId Mitglieds-ID des Verfassers.
+	// AuthorId Member ID of the author.
 	AuthorId       openapi_types.UUID `json:"authorId"`
 	Body           string             `json:"body"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -1127,14 +1126,14 @@ type ExportedMessage struct {
 	Files          []ExportedFile     `json:"files"`
 	Id             openapi_types.UUID `json:"id"`
 
-	// Kind `action` ist eine Nachricht in der Form von `/me`: Der Text steht als Handlung hinter dem Namen.
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name.
 	Kind      MessageKind        `json:"kind"`
 	Reactions []ExportedReaction `json:"reactions"`
 
-	// Seq Die Stelle im Verlauf, bei einer Antwort die im Thread.
+	// Seq The position in the history; for a reply, the position in the thread.
 	Seq int64 `json:"seq"`
 
-	// ThreadRootId Bei einer Antwort die Nachricht, an der der Thread hängt.
+	// ThreadRootId For a reply, the message the thread hangs on.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 }
 
@@ -1146,9 +1145,9 @@ type ExportedOwnReaction struct {
 	MessageId      openapi_types.UUID `json:"messageId"`
 }
 
-// ExportedPicture Ein Bild, wie der Server es gespeichert hat.
+// ExportedPicture A picture as the server stored it.
 type ExportedPicture struct {
-	// Data Die Bytes des Bildes, Base64-kodiert.
+	// Data The bytes of the picture, Base64-encoded.
 	Data      []byte                   `json:"data"`
 	MediaType ExportedPictureMediaType `json:"mediaType"`
 }
@@ -1156,29 +1155,29 @@ type ExportedPicture struct {
 // ExportedPictureMediaType defines model for ExportedPicture.MediaType.
 type ExportedPictureMediaType string
 
-// ExportedPushSubscription Ein Browser, der Web Push bekommt. Die Adresse beim Push-Dienst ist ein Schlüssel, mit dem jeder dem
-// Browser Nachrichten schicken kann; die Datei nennt deshalb nur den Dienst.
+// ExportedPushSubscription A browser that gets Web Push. The address at the push service is a key with which anyone can send
+// messages to the browser; the file therefore names only the service.
 type ExportedPushSubscription struct {
 	CreatedAt time.Time `json:"createdAt"`
 
-	// Service Origin des Push-Dienstes, etwa `https://fcm.googleapis.com`.
+	// Service Origin of the push service, for example `https://fcm.googleapis.com`.
 	Service string `json:"service"`
 }
 
-// ExportedReaction Ein Emoji an einer Nachricht und wer damit reagiert hat, in der Reihenfolge der Reactions.
+// ExportedReaction An emoji on a message and who reacted with it, in the order of the reactions.
 type ExportedReaction struct {
 	Emoji     string               `json:"emoji"`
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 }
 
-// ExportedSession Eine Anmeldung in einem Browser, die noch gilt.
+// ExportedSession A sign-in in a browser that is still valid.
 type ExportedSession struct {
 	CreatedAt time.Time `json:"createdAt"`
 
-	// ExpiresAt Ab dann gilt die Session nicht mehr, auch wenn der Browser sie weiter nutzt.
+	// ExpiresAt From then on the session is no longer valid, even if the browser keeps using it.
 	ExpiresAt time.Time `json:"expiresAt"`
 
-	// IdentityProvider Über welchen Anbieter die Anmeldung lief, etwa `google`; leer bei E-Mail und Passwort.
+	// IdentityProvider Through which provider the sign-in went, for example `google`; empty for email and password.
 	IdentityProvider string `json:"identityProvider"`
 }
 
@@ -1187,7 +1186,7 @@ type ExportedSpace struct {
 	CreatedAt time.Time  `json:"createdAt"`
 	DeletedAt *time.Time `json:"deletedAt"`
 
-	// Icon Ein Emoji oder leer.
+	// Icon An emoji or empty.
 	Icon      string             `json:"icon"`
 	IconImage *ExportedPicture   `json:"iconImage"`
 	Id        openapi_types.UUID `json:"id"`
@@ -1198,12 +1197,12 @@ type ExportedSpace struct {
 
 // FieldError defines model for FieldError.
 type FieldError struct {
-	// Code Was an dem Feld nicht stimmt: `required`, `too_short`, `too_long`, `invalid` (Format oder
-	// Wertebereich), `reserved` (reservierter Name) oder `not_allowed` (in dieser Kombination nicht
-	// erlaubt). Clients behandeln einen unbekannten Wert wie `invalid`.
+	// Code What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
+	// values), `reserved` (reserved name) or `not_allowed` (not allowed in this combination). Clients
+	// treat an unknown value like `invalid`.
 	Code string `json:"code"`
 
-	// Field Name des Feldes im Körper der Anfrage; verschachtelte mit Punkt, etwa `settings.membersMayInvite`.
+	// Field The field in the request body; nested ones with a dot, for example `settings.membersMayInvite`.
 	Field string `json:"field"`
 }
 
@@ -1212,36 +1211,36 @@ type File struct {
 	CreatedAt time.Time          `json:"createdAt"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// Image Breite und Höhe in Pixeln, sobald der Server die Datei als Bild gelesen hat.
+	// Image Width and height in pixels, as soon as the server has read the file as an image.
 	Image *ImageSize `json:"image"`
 
-	// MediaType Was der Server am Anfang der Datei erkannt hat, etwa `image/png` oder `application/pdf`;
-	// `application/octet-stream`, solange sie nicht hochgeladen ist oder sich nichts erkennen lässt.
+	// MediaType What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+	// `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
 	MediaType string `json:"mediaType"`
 	Name      string `json:"name"`
 
-	// Size Größe in Bytes.
+	// Size Size in bytes.
 	Size int64 `json:"size"`
 
-	// Status `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
-	// freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
-	// abrufbar.
+	// Status `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+	// `released`: cleared and available. `blocked`: the scan found something; the file is not available to
+	// anyone.
 	Status FileStatus `json:"status"`
 
-	// Thumbnail Das Vorschaubild eines Bildes, sobald es eines gibt.
+	// Thumbnail The thumbnail of an image, as soon as there is one.
 	Thumbnail *FileThumbnail `json:"thumbnail"`
 
-	// Unscanned Freigegeben, ohne dass die Prüfung die Datei lesen konnte, etwa ein verschlüsseltes Archiv.
+	// Unscanned Cleared without the scan being able to read the file, for example an encrypted archive.
 	Unscanned bool `json:"unscanned"`
 
-	// Url Adresse des Inhalts (`getFileContent`), relativ zur Anwendung; nur an einer freigegebenen Datei.
+	// Url Address of the content (`getFileContent`), relative to the application; only on a cleared file.
 	Url *string `json:"url"`
 }
 
-// FileBlockedEvent Der Virenscan hat in einer Datei, die das Mitglied hochgeladen hat, Schadsoftware gefunden. Geht
-// nur an dieses Mitglied, auf allen Geräten. Die Datei ist für niemanden abrufbar; hängt sie an einer
-// Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. Den Namen der Datei
-// liefert `getFile`. `conversationId` fehlt, wenn die Konversation inzwischen gelöscht ist.
+// FileBlockedEvent The virus scan found malware in a file that the member uploaded. Goes only to this member, on all
+// devices. The file is not available to anyone; if it is attached to a message, that message comes with
+// the new state of the file as `message.updated`. `getFile` returns the name of the file.
+// `conversationId` is missing if the conversation has been deleted in the meantime.
 type FileBlockedEvent struct {
 	ConversationId *openapi_types.UUID  `json:"conversationId,omitempty"`
 	FileId         openapi_types.UUID   `json:"fileId"`
@@ -1254,23 +1253,23 @@ type FileBlockedEventType string
 
 // FileCreate defines model for FileCreate.
 type FileCreate struct {
-	// Name Der Dateiname ohne Pfad. Steuerzeichen und Pfadtrenner entfernt der Server.
+	// Name The file name without path. The server removes control characters and path separators.
 	Name string `json:"name"`
 
-	// Size Größe in Bytes, höchstens 100 MiB.
+	// Size Size in bytes, at most 100 MiB.
 	Size int64 `json:"size"`
 }
 
-// FileStatus `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
-// freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
-// abrufbar.
+// FileStatus `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+// `released`: cleared and available. `blocked`: the scan found something; the file is not available to
+// anyone.
 type FileStatus string
 
 // FileThumbnail defines model for FileThumbnail.
 type FileThumbnail struct {
 	Height int `json:"height"`
 
-	// Url Adresse des Vorschaubilds (`getFileContent` mit `variant=thumbnail`), relativ zur Anwendung.
+	// Url Thumbnail address (`getFileContent` with `variant=thumbnail`), relative to the application.
 	Url   string `json:"url"`
 	Width int    `json:"width"`
 }
@@ -1284,8 +1283,8 @@ type FileUpload struct {
 // FileVariant defines model for FileVariant.
 type FileVariant string
 
-// FocusSignal Welche Konversation die Verbindung im Vordergrund hat; ohne `conversationId` keine. Nur für sie
-// bekommt die Verbindung `TypingEvent`.
+// FocusSignal Which conversation the connection has in the foreground; none without `conversationId`. The connection
+// gets `TypingEvent` only for that conversation.
 type FocusSignal struct {
 	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
 	SpaceId        *openapi_types.UUID `json:"spaceId,omitempty"`
@@ -1295,9 +1294,9 @@ type FocusSignal struct {
 // FocusSignalType defines model for FocusSignal.Type.
 type FocusSignalType string
 
-// HelloEvent Erste Nachricht jeder WebSocket-Verbindung.
+// HelloEvent First message of every WebSocket connection.
 type HelloEvent struct {
-	// Build Build des `realtime`-Pods; wie `Version.build`.
+	// Build Build of the `realtime` pod; like `Version.build`.
 	Build string         `json:"build"`
 	Type  HelloEventType `json:"type"`
 }
@@ -1315,19 +1314,19 @@ type ImageSize struct {
 type Invitation struct {
 	CreatedAt time.Time `json:"createdAt"`
 
-	// CreatedBy Mitglieds-ID der einladenden Person.
+	// CreatedBy Member ID of the inviting person.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
 
-	// Email Die eingeladene Adresse bei `kind: email`.
+	// Email The invited address with `kind: email`.
 	Email     *string            `json:"email"`
 	ExpiresAt time.Time          `json:"expiresAt"`
 	Id        openapi_types.UUID `json:"id"`
 	Kind      InvitationKind     `json:"kind"`
 
-	// MaxUses Obergrenze eines Einladungslinks; ohne Wert unbegrenzt.
+	// MaxUses Upper limit of an invitation link; unlimited without a value.
 	MaxUses *int `json:"maxUses"`
 
-	// Url Der Einladungslink; nur in der Antwort auf das Anlegen eines Links gesetzt.
+	// Url The invitation link; only set in the response to creating a link.
 	Url  *string `json:"url"`
 	Uses int     `json:"uses"`
 }
@@ -1340,14 +1339,14 @@ type InvitationAcceptance struct {
 
 // InvitationCreate defines model for InvitationCreate.
 type InvitationCreate struct {
-	// Email Pflicht bei `kind: email`, sonst nicht erlaubt. Höchstens 255 Bytes (UTF-8).
+	// Email Required with `kind: email`, otherwise not allowed. At most 255 bytes (UTF-8).
 	Email *string `json:"email,omitempty"`
 
-	// ExpiresInDays Nur bei `kind: link`; ohne Wert 7 Tage.
+	// ExpiresInDays Only with `kind: link`; 7 days without a value.
 	ExpiresInDays *int           `json:"expiresInDays,omitempty"`
 	Kind          InvitationKind `json:"kind"`
 
-	// MaxUses Nur bei `kind: link`; ohne Wert unbegrenzt.
+	// MaxUses Only with `kind: link`; unlimited without a value.
 	MaxUses *int `json:"maxUses,omitempty"`
 }
 
@@ -1362,40 +1361,41 @@ type InvitationList struct {
 
 // InvitationPreview defines model for InvitationPreview.
 type InvitationPreview struct {
-	// AlreadyMember Der Account ist schon aktives Mitglied des Space.
+	// AlreadyMember The account is already an active member of the Space.
 	AlreadyMember bool           `json:"alreadyMember"`
 	ExpiresAt     time.Time      `json:"expiresAt"`
 	Kind          InvitationKind `json:"kind"`
 
-	// Space Was jemand von einem Space sieht, in den er eingeladen ist.
+	// Space What someone sees of a Space they are invited to.
 	Space InvitedSpace `json:"space"`
 }
 
-// InvitedSpace Was jemand von einem Space sieht, in den er eingeladen ist.
+// InvitedSpace What someone sees of a Space they are invited to.
 type InvitedSpace struct {
 	Icon string `json:"icon"`
 	Name string `json:"name"`
 }
 
-// Locale Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+// Locale Language of the interface and the emails; `auto` follows the browser.
 type Locale string
 
 // Member defines model for Member.
 type Member struct {
-	// AvatarUrl Wo der Browser das Bild des Mitglieds abruft (`getMemberAvatar`), relativ zur Anwendung; leer
-	// ohne Bild.
+	// AvatarUrl Where the browser fetches the picture of the member (`getMemberAvatar`), relative to the
+	// application; empty without a picture.
 	AvatarUrl *string `json:"avatarUrl"`
 
-	// DisplayName Der für diesen Space gewählte Anzeigename; leer, wenn der Name des Accounts gilt.
+	// DisplayName The display name chosen for this Space; empty if the name of the account applies.
 	DisplayName string `json:"displayName"`
 
-	// Email Nur für Owner und Admins und beim eigenen Eintrag gesetzt.
+	// Email Only set for owners and admins and in the member's own entry.
 	Email    *string            `json:"email"`
 	Id       openapi_types.UUID `json:"id"`
 	JoinedAt time.Time          `json:"joinedAt"`
 
-	// Name Der Name, unter dem das Mitglied im Space auftritt: `displayName`, sonst der Name des Accounts.
-	// Leer bei einem gelöschten Account.
+	// Name The name under which the member appears in the Space: `displayName`, otherwise the name of the
+	// account.
+	// Empty for a deleted account.
 	Name   string       `json:"name"`
 	Role   Role         `json:"role"`
 	Status MemberStatus `json:"status"`
@@ -1411,8 +1411,8 @@ type MemberList struct {
 type MemberPresence struct {
 	MemberId openapi_types.UUID `json:"memberId"`
 
-	// Status `online`: verbunden und in den letzten zehn Minuten aktiv. `away`: verbunden, aber seit zehn Minuten
-	// ohne Aktivität oder von Hand abwesend. `offline`: nicht verbunden.
+	// Status `online`: connected and active in the last ten minutes. `away`: connected, but without activity for
+	// ten minutes or manually away. `offline`: not connected.
 	Status PresenceStatus `json:"status"`
 }
 
@@ -1421,17 +1421,17 @@ type MemberReaction struct {
 	CreatedAt time.Time `json:"createdAt"`
 	Emoji     string    `json:"emoji"`
 
-	// Member Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
+	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
 }
 
-// MemberRef Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
+// MemberRef A member as shown next to a message or in a list.
 type MemberRef struct {
-	// AvatarUrl Wie an `Member`.
+	// AvatarUrl As on `Member`.
 	AvatarUrl *string            `json:"avatarUrl"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// Name Der Name, unter dem das Mitglied im Space auftritt; leer, wenn sein Account gelöscht ist.
+	// Name The name under which the member appears in the Space; empty if their account is deleted.
 	Name   string       `json:"name"`
 	Status MemberStatus `json:"status"`
 }
@@ -1441,10 +1441,10 @@ type MemberStatus string
 
 // MemberUpdate defines model for MemberUpdate.
 type MemberUpdate struct {
-	// Away Von Hand abwesend oder wieder da; nur für das Mitglied selbst.
+	// Away Manually away or back again; only for the member themselves.
 	Away *bool `json:"away,omitempty"`
 
-	// DisplayName Leer setzt auf den Namen des Accounts zurück.
+	// DisplayName Empty resets it to the name of the account.
 	DisplayName *string             `json:"displayName,omitempty"`
 	Role        *Role               `json:"role,omitempty"`
 	Status      *MemberUpdateStatus `json:"status,omitempty"`
@@ -1453,8 +1453,8 @@ type MemberUpdate struct {
 // MemberUpdateStatus defines model for MemberUpdate.Status.
 type MemberUpdateStatus string
 
-// MembershipsChangedEvent Der Account ist in anderen Spaces Mitglied als bisher, seine Rolle in einem hat sich geändert, oder
-// er hat sich dort abwesend gemeldet; der Client lädt seine Spaces neu. Geht nur an diesen Account.
+// MembershipsChangedEvent The account is a member in different Spaces than before, its role in one has changed, or it has set
+// itself away there; the client reloads its Spaces. Goes only to this account.
 type MembershipsChangedEvent struct {
 	Type MembershipsChangedEventType `json:"type"`
 }
@@ -1464,19 +1464,19 @@ type MembershipsChangedEventType string
 
 // Message defines model for Message.
 type Message struct {
-	// Attachments Die Dateien an der Nachricht in der Reihenfolge, in der sie angehängt wurden, höchstens 10; leer
-	// bei einer gelöschten Nachricht. Ändert sich der Stand einer Datei (Prüfung, Vorschaubild), steigt
-	// `revision`, und die Konversation hört `message.updated`.
+	// Attachments The files on the message in the order in which they were attached, at most 10; empty for a deleted
+	// message. If the state of a file changes (scan, thumbnail), `revision` increases, and the
+	// conversation hears `message.updated`.
 	Attachments []File `json:"attachments"`
 
-	// Author Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
+	// Author A member as shown next to a message or in a list.
 	Author MemberRef `json:"author"`
 
-	// Body Markdown; leer bei einer gelöschten Nachricht. Erwähnungen und Verweise stehen als Kennungen
-	// darin: `<@Mitglieds-ID>`, `<@channel>`, `<@here>` und `<#Konversations-ID>`.
+	// Body Markdown; empty for a deleted message. Mentions and references appear in it as identifiers:
+	// `<@member-ID>`, `<@channel>`, `<@here>` and `<#conversation-ID>`.
 	Body string `json:"body"`
 
-	// ClientId Die Kennung, die der sendende Client vergeben hat.
+	// ClientId The identifier the sending client assigned.
 	ClientId       openapi_types.UUID `json:"clientId"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	CreatedAt      time.Time          `json:"createdAt"`
@@ -1484,60 +1484,59 @@ type Message struct {
 	EditedAt       *time.Time         `json:"editedAt"`
 	Id             openapi_types.UUID `json:"id"`
 
-	// Kind `action` ist eine Nachricht in der Form von `/me`: Der Text steht als Handlung hinter dem Namen.
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name.
 	Kind MessageKind `json:"kind"`
 
-	// Mentions Die im Text erwähnten Mitglieder des Space mit ihrem jetzigen Namen, höchstens 50. Eine Kennung,
-	// zu der es kein Mitglied gibt, bleibt Text.
+	// Mentions The members of the Space mentioned in the text, with their current name, at most 50. An identifier
+	// without a matching member stays text.
 	Mentions []MemberRef `json:"mentions"`
 
-	// MentionsAll Der Text enthält `<@channel>` oder `<@here>`.
+	// MentionsAll The text contains `<@channel>` or `<@here>`.
 	MentionsAll bool `json:"mentionsAll"`
 
-	// Permalink Adresse der Nachricht im Web-Client, zum Kopieren.
+	// Permalink Address of the message in the web client, for copying.
 	Permalink string `json:"permalink"`
 
-	// Reactions Je Emoji ein Eintrag, geordnet nach der ältesten Reaction, die je Emoji noch besteht; höchstens 20.
+	// Reactions One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20.
 	Reactions []Reaction `json:"reactions"`
 
-	// Revision Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten, Stand ihrer Dateien.
-	// Von zwei Fassungen derselben Nachricht gilt die mit der höheren.
+	// Revision Counts every change to the message: text, deletion, reactions, replies, state of its files.
+	// Of two versions of the same message, the one with the higher value applies.
 	Revision int `json:"revision"`
 
-	// Seq Platz in der Konversation, lückenlos ab 1. Bei einer Antwort der Platz in ihrem Thread, ebenfalls
-	// lückenlos ab 1.
+	// Seq Position in the conversation, without gaps from 1. For a reply, the position in its thread, also
+	// without gaps from 1.
 	Seq int64 `json:"seq"`
 
-	// Thread Gesetzt an einer Nachricht mit Antworten.
+	// Thread Set on a message with replies.
 	Thread *ThreadSummary `json:"thread"`
 
-	// ThreadRootId Bei einer Antwort die Nachricht, auf die sie antwortet.
+	// ThreadRootId For a reply, the message it replies to.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 }
 
 // MessageCreate defines model for MessageCreate.
 type MessageCreate struct {
-	// Attachments Dateien, die das sendende Mitglied für diese Konversation hochgeladen und bestätigt hat und die
-	// noch an keiner Nachricht hängen, jede einmal. Alles andere ist `invalid_request` am Feld
+	// Attachments Files that the sending member uploaded and confirmed for this conversation and that are not yet
+	// attached to any message, each one once. Anything else is `invalid_request` on the field
 	// `attachments`.
 	Attachments *[]openapi_types.UUID `json:"attachments,omitempty"`
 
-	// Body Darf leer sein, wenn die Nachricht Dateien trägt.
+	// Body May be empty if the message carries files.
 	Body     string             `json:"body"`
 	ClientId openapi_types.UUID `json:"clientId"`
 }
 
-// MessageEvent Eine Nachricht ist neu (`message.created`) oder hat sich geändert (`message.updated`): bearbeitet,
-// gelöscht (sie trägt dann `deletedAt` und keinen Text), mit einer Reaction mehr oder weniger oder,
-// als Ausgangsnachricht eines Threads, mit einer weiteren Antwort. Eine Antwort trägt `threadRootId`
-// und gehört in ihren Thread, nicht in den Verlauf. Geht an alle Mitglieder der Konversation;
-// `reactions[].reacted` fehlt deshalb.
+// MessageEvent A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
+// carries `deletedAt` and no text), with one reaction more or less or, as the root message of a thread,
+// with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
+// to all members of the conversation; `reactions[].reacted` is therefore missing.
 type MessageEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	Message        Message            `json:"message"`
 
-	// Reaction Die Reaction, die ein `message.updated` ausgelöst hat. Die Zähler stehen in der Nachricht; hieraus
-	// liest ein Client nur, ob es seine eigene war (von einem anderen Gerät).
+	// Reaction The reaction that triggered a `message.updated`. The counters are in the message; from this, a client
+	// only reads whether it was its own (from another device).
 	Reaction *ReactionChange    `json:"reaction,omitempty"`
 	SpaceId  openapi_types.UUID `json:"spaceId"`
 	Type     MessageEventType   `json:"type"`
@@ -1546,7 +1545,7 @@ type MessageEvent struct {
 // MessageEventType defines model for MessageEvent.Type.
 type MessageEventType string
 
-// MessageKind `action` ist eine Nachricht in der Form von `/me`: Der Text steht als Handlung hinter dem Namen.
+// MessageKind `action` is a message in the form of `/me`: the text stands as an action after the name.
 type MessageKind string
 
 // MessageList defines model for MessageList.
@@ -1556,43 +1555,42 @@ type MessageList struct {
 
 // MessageUpdate defines model for MessageUpdate.
 type MessageUpdate struct {
-	// Body Darf leer sein, wenn die Nachricht Dateien trägt.
+	// Body May be empty if the message carries files.
 	Body string `json:"body"`
 }
 
 // Notification defines model for Notification.
 type Notification struct {
-	// Body Der Anfang der Nachricht als Text, höchstens 200 Zeichen: Mentions stehen mit Namen da,
-	// Auszeichnung bleibt, wie sie getippt wurde. Bei einer Nachricht ohne Text die Namen ihrer
-	// Dateien.
+	// Body The start of the message as text, at most 200 characters: mentions appear with names, markup stays
+	// as it was typed. For a message without text, the names of its files.
 	Body           string             `json:"body"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	CreatedAt      time.Time          `json:"createdAt"`
 
-	// Kind Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
-	// oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
-	// Konversation, in der es alles hören will.
+	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
+	// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
+	// wants to hear everything.
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 
-	// Permalink Adresse der Nachricht in der Anwendung, wie `Message.permalink`.
+	// Permalink Address of the message in the application, like `Message.permalink`.
 	Permalink string             `json:"permalink"`
 	SpaceId   openapi_types.UUID `json:"spaceId"`
 
-	// Title Wer geschrieben hat, wo und in welchem Space, in der Sprache des Accounts.
+	// Title Who wrote, where and in which Space, in the language of the account.
 	Title string `json:"title"`
 }
 
-// NotificationChannels Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces.
+// NotificationChannels Through which channels the account wants to be notified. Each one applies to all Spaces.
 type NotificationChannels struct {
-	// Browser Benachrichtigung des Browsers, solange ein Tab offen ist, aber nicht im Vordergrund.
+	// Browser Notification by the browser while a tab is open but not in the foreground.
 	Browser bool `json:"browser"`
 
-	// Email Eine E-Mail je Space über das, was nach 15 Minuten noch ungelesen ist, wenn der Account in der
-	// Zeit an keinem Browser war.
+	// Email One email per Space about what is still unread after 15 minutes, if the account was not at any
+	// browser during that time.
 	Email bool `json:"email"`
 
-	// Push Web Push an die Browser, die sich dafür angemeldet haben.
+	// Push Web Push to the browsers that have registered for it.
 	Push bool `json:"push"`
 }
 
@@ -1603,15 +1601,15 @@ type NotificationChannelsUpdate struct {
 	Push    *bool `json:"push,omitempty"`
 }
 
-// NotificationEvent Eine Nachricht geht das Mitglied etwas an (`NotificationKind`). Geht nur an dieses Mitglied, auf
-// allen Geräten. Das Event trägt keinen Inhalt: Ein Client, der eine Benachrichtigung zeigen will,
-// holt sie mit `getNotification`.
+// NotificationEvent A message concerns the member (`NotificationKind`). Goes only to this member, on all devices. The
+// event carries no content: a client that wants to show a notification fetches it with
+// `getNotification`.
 type NotificationEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
-	// Kind Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
-	// oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
-	// Konversation, in der es alles hören will.
+	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
+	// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
+	// wants to hear everything.
 	Kind      NotificationKind      `json:"kind"`
 	MessageId openapi_types.UUID    `json:"messageId"`
 	SpaceId   openapi_types.UUID    `json:"spaceId"`
@@ -1621,9 +1619,9 @@ type NotificationEvent struct {
 // NotificationEventType defines model for NotificationEvent.Type.
 type NotificationEventType string
 
-// NotificationKind Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
-// oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
-// Konversation, in der es alles hören will.
+// NotificationKind Why the message concerns the member: a direct message, a message that names the member or addresses
+// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
+// wants to hear everything.
 type NotificationKind string
 
 // NotificationLevel defines model for NotificationLevel.
@@ -1644,9 +1642,9 @@ type NotificationRef struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	CreatedAt      time.Time          `json:"createdAt"`
 
-	// Kind Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
-	// oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
-	// Konversation, in der es alles hören will.
+	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
+	// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
+	// wants to hear everything.
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 	SpaceId   openapi_types.UUID `json:"spaceId"`
@@ -1665,11 +1663,11 @@ type OwnedSpace struct {
 	Slug string             `json:"slug"`
 }
 
-// PresenceEvent Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es die
-// gemeldeten Mitglieder, über die der Server etwas weiß, danach bei jedem Wechsel das eine, das ihn
-// vollzogen hat. Wer in einer Antwort fehlt, über den sagt sie nichts: Er ist deshalb nicht offline.
-// Flüchtig: Es gibt dazu nichts zu laden. Geht nur an Verbindungen, die diese Mitglieder gemeldet
-// haben und dem Space angehören.
+// PresenceEvent The status of members of a Space. As a response to `PresenceWatchSignal` it names the reported members
+// the server knows something about, afterwards, on every change, the one member whose status changed. A
+// response says nothing about whoever is missing from it: that does not make them offline. Transient:
+// there is nothing to load for it. Goes only to connections that reported these members and belong to
+// the Space.
 type PresenceEvent struct {
 	Members []MemberPresence   `json:"members"`
 	SpaceId openapi_types.UUID `json:"spaceId"`
@@ -1679,16 +1677,16 @@ type PresenceEvent struct {
 // PresenceEventType defines model for PresenceEvent.Type.
 type PresenceEventType string
 
-// PresenceStatus `online`: verbunden und in den letzten zehn Minuten aktiv. `away`: verbunden, aber seit zehn Minuten
-// ohne Aktivität oder von Hand abwesend. `offline`: nicht verbunden.
+// PresenceStatus `online`: connected and active in the last ten minutes. `away`: connected, but without activity for
+// ten minutes or manually away. `offline`: not connected.
 type PresenceStatus string
 
-// PresenceWatchSignal Die Mitglieder eines Space, deren Status die Verbindung gerade zeigt. Jede Meldung ersetzt die
-// vorige, auch die für einen anderen Space, und wird mit einem `PresenceEvent` beantwortet, das die
-// nennt, über die der Server etwas weiß. Der Client wiederholt sie einmal je Minute: So fällt auf,
-// wessen Status verfallen ist. Mehr als `presenceWatchMembers` Mitglieder nimmt der Server nicht an,
-// und von den Meldungen einer Verbindung fünf auf einmal und auf Dauer eine je Sekunde; was darüber
-// hinausgeht, entfällt ohne Antwort.
+// PresenceWatchSignal The members of a Space whose status the connection is currently showing. Each report replaces the
+// previous one, including one for another Space, and is answered with a `PresenceEvent` that names those
+// the server knows something about. The client repeats it once per minute: this way it notices whose
+// status has expired. The server accepts no more than `presenceWatchMembers` members, and of the reports
+// of a connection five at once and, over time, one per second; anything beyond that is dropped without a
+// response.
 type PresenceWatchSignal struct {
 	MemberIds []openapi_types.UUID    `json:"memberIds"`
 	SpaceId   openapi_types.UUID      `json:"spaceId"`
@@ -1700,8 +1698,8 @@ type PresenceWatchSignalType string
 
 // PushConfiguration defines model for PushConfiguration.
 type PushConfiguration struct {
-	// ApplicationServerKey Der öffentliche Schlüssel (VAPID, P-256, unkomprimiert, base64url), mit dem sich ein Browser beim
-	// Push-Dienst anmeldet; `null`, wenn die Umgebung kein Web Push anbietet.
+	// ApplicationServerKey The public key (VAPID, P-256, uncompressed, base64url) with which a browser registers with the
+	// push service; `null` if the environment offers no Web Push.
 	ApplicationServerKey *string `json:"applicationServerKey"`
 }
 
@@ -1718,19 +1716,19 @@ type PushSubscriptionUpdate struct {
 
 // Reaction defines model for Reaction.
 type Reaction struct {
-	// Count Wie viele Mitglieder so reagiert haben.
+	// Count How many members reacted this way.
 	Count int64  `json:"count"`
 	Emoji string `json:"emoji"`
 
-	// Reacted Ob das anfragende Mitglied darunter ist. Fehlt in Events: Die gehen an alle, und jeder Client
-	// behält, was er über sich weiß, und liest eine eigene Reaction aus `MessageEvent.reaction`.
+	// Reacted Whether the requesting member is among them. Missing in events: they go to everyone, and every
+	// client keeps what it knows about itself and reads its own reaction from `MessageEvent.reaction`.
 	Reacted *bool `json:"reacted,omitempty"`
 }
 
-// ReactionChange Die Reaction, die ein `message.updated` ausgelöst hat. Die Zähler stehen in der Nachricht; hieraus
-// liest ein Client nur, ob es seine eigene war (von einem anderen Gerät).
+// ReactionChange The reaction that triggered a `message.updated`. The counters are in the message; from this, a client
+// only reads whether it was its own (from another device).
 type ReactionChange struct {
-	// Added `false`: zurückgenommen.
+	// Added `false`: taken back.
 	Added    bool               `json:"added"`
 	Emoji    string             `json:"emoji"`
 	MemberId openapi_types.UUID `json:"memberId"`
@@ -1749,9 +1747,9 @@ type ReadState struct {
 	UnreadCount  int64 `json:"unreadCount"`
 }
 
-// ReadStateEvent Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an
-// dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines. `mentionCount` zählt,
-// was nach dem neuen Stand an Erwähnungen ungelesen ist; es fehlt in Events eines älteren Servers.
+// ReadStateEvent The read state of the member has changed, on this or another device. Goes only to this member. Whoever
+// sends has read up to that point and gets none for it. `mentionCount` counts the mentions that are
+// unread after the new state; it is missing in events from an older server.
 type ReadStateEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	LastReadSeq    int64              `json:"lastReadSeq"`
@@ -1765,14 +1763,14 @@ type ReadStateEventType string
 
 // ReadStateUpdate defines model for ReadStateUpdate.
 type ReadStateUpdate struct {
-	// LastReadSeq Höchstens `lastSeq` der Konversation.
+	// LastReadSeq At most `lastSeq` of the conversation.
 	LastReadSeq int64 `json:"lastReadSeq"`
 }
 
-// ResyncEvent Der Verbindung können Events entgangen sein: dem ganzen `realtime`-Pod, etwa nach einer
-// Unterbrechung seiner Verbindung zu NATS, oder ihr allein, wenn sie erst nachträglich erfahren hat,
-// dass ihr Account einem weiteren Space oder einer weiteren Konversation angehört. Der Client lädt
-// neu, was er zeigt, wie nach dem Aufbau der Verbindung.
+// ResyncEvent The connection may have missed events: the whole `realtime` pod, for example after an interruption of
+// its connection to NATS, or the connection alone, if it learned only afterwards that its account
+// belongs to another Space or another conversation. The client reloads what it shows, as after
+// establishing the connection.
 type ResyncEvent struct {
 	Type ResyncEventType `json:"type"`
 }
@@ -1783,14 +1781,14 @@ type ResyncEventType string
 // Role defines model for Role.
 type Role string
 
-// SearchLanguage Die Sprache, in der die Suche Wörter auf ihren Stamm bringt und Füllwörter übergeht. Ein Space hat
-// eine: die, in der dort überwiegend geschrieben wird.
+// SearchLanguage The language in which the search reduces words to their stem and skips stop words. A Space has one:
+// the one in which most of what is written there is written.
 type SearchLanguage string
 
-// SearchResult Ein Treffer der Suche.
+// SearchResult A hit of the search.
 type SearchResult struct {
-	// Matches Die Wörter aus dem Text der Nachricht, die zur Anfrage gepasst haben, wie sie dort stehen, jedes
-	// einmal und höchstens 20: Der Client hebt sie hervor. Leer, wenn nur ein Dateiname gepasst hat.
+	// Matches The words from the text of the message that matched the query, as they appear there, each once and
+	// at most 20: the client highlights them. Empty if only a file name matched.
 	Matches []string `json:"matches"`
 	Message Message  `json:"message"`
 }
@@ -1805,39 +1803,40 @@ type SearchResultList struct {
 type Space struct {
 	CreatedAt time.Time `json:"createdAt"`
 
-	// Deletion Gesetzt, solange der Space gelöscht und noch wiederherstellbar ist.
+	// Deletion Set while the Space is deleted and can still be restored.
 	Deletion *SpaceDeletion `json:"deletion"`
 
-	// Etag Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
-	// Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
 	Etag ETag `json:"etag"`
 
-	// Icon Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. Ein Emoji ist eine Flagge, eine
-	// Taste oder Bildzeichen, die der Verbinder (U+200D) zu einem Bild fügt. Ob eine Schrift die Folge als
-	// ein Bild zeichnet, prüft der Server nicht: Wer das Icon zeigt, gibt ihm den Platz eines Zeichens.
+	// Icon An emoji or empty; then the client shows the initials of the name. An emoji is a flag, a keycap,
+	// or pictographs that the joiner (U+200D) combines into one picture. The server does not check
+	// whether a font draws the sequence as one picture: whoever shows the icon gives it the space of one
+	// character.
 	Icon string `json:"icon"`
 
-	// IconUrl Wo der Browser das Icon als Bild abruft (`getSpaceIcon`), relativ zur Anwendung; leer ohne
-	// Bild. Ein Bild hat Vorrang vor dem Emoji in `icon`.
+	// IconUrl Where the browser fetches the icon as a picture (`getSpaceIcon`), relative to the application;
+	// empty without a picture. A picture takes precedence over the emoji in `icon`.
 	IconUrl *string            `json:"iconUrl"`
 	Id      openapi_types.UUID `json:"id"`
 
-	// Membership Die eigene Mitgliedschaft im Space.
+	// Membership The account's own membership in the Space.
 	Membership SpaceMembership `json:"membership"`
 	Name       string          `json:"name"`
 	Settings   SpaceSettings   `json:"settings"`
 
-	// Slug Teil der Adresse des Space; ein DNS-Name.
+	// Slug Part of the address of the Space; a DNS name.
 	Slug string `json:"slug"`
 }
 
-// SpaceChangedEvent Am Space hat sich etwas geändert: Name, Icon, Einstellungen oder Löschung (`space.changed`) oder
-// seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`). Der Client lädt neu,
-// was er davon zeigt; bei `members.changed` auch die Liste seiner Konversationen, weil mit einem
-// Mitglied des Space auch Mitglieder seiner Channels kommen und gehen und Direktnachrichten Namen und
-// Status ihrer Teilnehmer zeigen. Geht an alle Mitglieder des Space. Die Wiederherstellung eines
-// gelöschten Space meldet kein `space.changed`: Mit einem gelöschten Space ist niemand verbunden. Wer
-// ihn zurückholt, hört `memberships.changed`.
+// SpaceChangedEvent Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
+// members, their roles, their status or their names (`members.changed`). The client reloads what it
+// shows of it; with `members.changed` also the list of its conversations, because with a member of the
+// Space, members of its channels come and go as well, and direct messages show the names and status of
+// their participants. Goes to all members of the Space. Restoring a deleted Space reports no
+// `space.changed`: nobody is connected to a deleted Space. Whoever brings it back hears
+// `memberships.changed`.
 type SpaceChangedEvent struct {
 	SpaceId openapi_types.UUID    `json:"spaceId"`
 	Type    SpaceChangedEventType `json:"type"`
@@ -1851,7 +1850,7 @@ type SpaceCreate struct {
 	Icon *string `json:"icon,omitempty"`
 	Name string  `json:"name"`
 
-	// Slug Kleinbuchstaben, Ziffern und Bindestrich; kein reservierter Name.
+	// Slug Lowercase letters, digits and hyphens; no reserved name.
 	Slug string `json:"slug"`
 }
 
@@ -1859,31 +1858,31 @@ type SpaceCreate struct {
 type SpaceDeletion struct {
 	DeletedAt time.Time `json:"deletedAt"`
 
-	// PurgeAt Ab dann ist der Space endgültig entfernt.
+	// PurgeAt From then on the Space is finally removed.
 	PurgeAt time.Time `json:"purgeAt"`
 }
 
 // SpaceDeletionRequest defines model for SpaceDeletionRequest.
 type SpaceDeletionRequest struct {
-	// Slug Der Slug des Space, als Bestätigung.
+	// Slug The slug of the Space, as confirmation.
 	Slug string `json:"slug"`
 }
 
-// SpaceExport Der Export eines Space (`getSpaceExport`). `format` und `version` wie bei `AccountExport`.
+// SpaceExport The export of a Space (`getSpaceExport`). `format` and `version` as with `AccountExport`.
 type SpaceExport struct {
-	// AuditEvents Das Audit-Protokoll, nach Zeit.
+	// AuditEvents The audit log, by time.
 	AuditEvents   []ExportedAuditEvent   `json:"auditEvents"`
 	Conversations []ExportedConversation `json:"conversations"`
 	ExportedAt    time.Time              `json:"exportedAt"`
 
-	// ExportedBy Mitglieds-ID des Owners, der exportiert hat. Was er lesen kann, bestimmt den Inhalt.
+	// ExportedBy Member ID of the owner who exported. What they can read determines the content.
 	ExportedBy openapi_types.UUID `json:"exportedBy"`
 	Format     SpaceExportFormat  `json:"format"`
 
-	// Members Alle Mitglieder, auch deaktivierte und frühere, nach ID.
+	// Members All members, including deactivated and former ones, by ID.
 	Members []ExportedMember `json:"members"`
 
-	// Messages Nachrichten und Antworten aller Konversationen der Datei, nach Zeit.
+	// Messages Messages and replies of all conversations in the file, by time.
 	Messages []ExportedMessage  `json:"messages"`
 	Space    ExportedSpace      `json:"space"`
 	Version  SpaceExportVersion `json:"version"`
@@ -1901,10 +1900,10 @@ type SpaceList struct {
 	NextCursor *string `json:"nextCursor"`
 }
 
-// SpaceMembership Die eigene Mitgliedschaft im Space.
+// SpaceMembership The account's own membership in the Space.
 type SpaceMembership struct {
-	// Away Von Hand abwesend: Das Mitglied gilt als abwesend, solange es verbunden ist, bis es das wieder
-	// abschaltet. Andere sehen das am Status (`PresenceEvent`), nicht an diesem Feld.
+	// Away Manually away: the member counts as away while connected, until they switch it off again. Others
+	// see this in the status (`PresenceEvent`), not in this field.
 	Away     bool               `json:"away"`
 	MemberId openapi_types.UUID `json:"memberId"`
 	Role     Role               `json:"role"`
@@ -1912,18 +1911,18 @@ type SpaceMembership struct {
 
 // SpaceSettings defines model for SpaceSettings.
 type SpaceSettings struct {
-	// InvitationLinksEnabled Abgeschaltet lassen sich Einladungslinks weder anlegen noch annehmen.
+	// InvitationLinksEnabled When switched off, invitation links can be neither created nor accepted.
 	InvitationLinksEnabled   bool `json:"invitationLinksEnabled"`
 	MembersMayCreateChannels bool `json:"membersMayCreateChannels"`
 
-	// MembersMayInvite Auch Mitglieder ohne Admin-Rolle dürfen einladen.
+	// MembersMayInvite Members without the admin role may also invite.
 	MembersMayInvite bool `json:"membersMayInvite"`
 
-	// MembersMayMentionChannel Auch Mitglieder ohne Admin-Rolle dürfen `@channel` und `@here` verwenden.
+	// MembersMayMentionChannel Members without the admin role may also use `@channel` and `@here`.
 	MembersMayMentionChannel bool `json:"membersMayMentionChannel"`
 
-	// SearchLanguage Die Sprache, in der die Suche Wörter auf ihren Stamm bringt und Füllwörter übergeht. Ein Space hat
-	// eine: die, in der dort überwiegend geschrieben wird.
+	// SearchLanguage The language in which the search reduces words to their stem and skips stop words. A Space has one:
+	// the one in which most of what is written there is written.
 	SearchLanguage SearchLanguage `json:"searchLanguage"`
 }
 
@@ -1934,9 +1933,9 @@ type SpaceSettingsUpdate struct {
 	MembersMayInvite         *bool `json:"membersMayInvite,omitempty"`
 	MembersMayMentionChannel *bool `json:"membersMayMentionChannel,omitempty"`
 
-	// SearchLanguage Nach einem Wechsel baut der Server den Suchindex des Space im Hintergrund neu auf; bis er fertig
-	// ist, findet die Suche ältere Nachrichten nur unter den Wortformen, die beide Sprachen gleich
-	// behandeln.
+	// SearchLanguage After a change, the server rebuilds the search index of the Space in the background; until it is
+	// done, the search finds older messages only under the word forms that both languages treat the
+	// same.
 	SearchLanguage *SearchLanguage `json:"searchLanguage,omitempty"`
 }
 
@@ -1947,15 +1946,15 @@ type SpaceUpdate struct {
 	Settings *SpaceSettingsUpdate `json:"settings,omitempty"`
 }
 
-// Thread Ein Thread, wie ihn das anfragende Mitglied sieht.
+// Thread A thread as the requesting member sees it.
 type Thread struct {
 	Following bool `json:"following"`
 
-	// LastReadSeq Sequenznummer der letzten gelesenen Antwort; 0, wenn das Mitglied dem Thread nicht folgt.
+	// LastReadSeq Sequence number of the last read reply; 0 if the member does not follow the thread.
 	LastReadSeq int64   `json:"lastReadSeq"`
 	Root        Message `json:"root"`
 
-	// UnreadCount Antworten nach dem Lesestand; 0, wenn das Mitglied dem Thread nicht folgt.
+	// UnreadCount Replies after the read state; 0 if the member does not follow the thread.
 	UnreadCount int64 `json:"unreadCount"`
 }
 
@@ -1965,28 +1964,27 @@ type ThreadList struct {
 	NextCursor *string  `json:"nextCursor"`
 }
 
-// ThreadSummary Was der Verlauf neben einer Nachricht mit Antworten zeigt.
+// ThreadSummary What the history shows next to a message with replies.
 type ThreadSummary struct {
 	LastReplyAt time.Time `json:"lastReplyAt"`
 
-	// LastReplySeq Sequenznummer der jüngsten Antwort im Thread.
+	// LastReplySeq Sequence number of the newest reply in the thread.
 	LastReplySeq int64 `json:"lastReplySeq"`
 
-	// Participants Wer zuletzt geantwortet hat, die jüngste Antwort zuerst; höchstens fünf.
+	// Participants Who replied last, the newest reply first; at most five.
 	Participants []MemberRef `json:"participants"`
 
-	// ReplyCount Zahl der Antworten; gelöschte zählen weiter mit.
+	// ReplyCount Number of replies; deleted ones still count.
 	ReplyCount int `json:"replyCount"`
 }
 
-// ThreadsChangedEvent Für das Mitglied hat sich an einem Thread etwas geändert: Es folgt ihm neu oder nicht mehr, sein
-// Lesestand dort ist ein anderer, oder es gibt eine neue Antwort in einem Thread, dem es folgt. Der
-// Client lädt den Thread, die Liste seiner Threads und die Zähler neu. Geht nur an dieses Mitglied,
-// auf allen Geräten.
+// ThreadsChangedEvent Something about a thread has changed for the member: they now follow it or no longer do, their read
+// state there is different, or there is a new reply in a thread they follow. The client reloads the
+// thread, the list of its threads and the counters. Goes only to this member, on all devices.
 type ThreadsChangedEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
-	// MessageId Die Ausgangsnachricht des Threads.
+	// MessageId The root message of the thread.
 	MessageId openapi_types.UUID      `json:"messageId"`
 	SpaceId   openapi_types.UUID      `json:"spaceId"`
 	Type      ThreadsChangedEventType `json:"type"`
@@ -1995,18 +1993,18 @@ type ThreadsChangedEvent struct {
 // ThreadsChangedEventType defines model for ThreadsChangedEvent.Type.
 type ThreadsChangedEventType string
 
-// TypingEvent Jemand tippt in einer Konversation oder einem Thread. Der Client zeigt das fünf Sekunden lang oder
-// bis eine Nachricht der Person eintrifft; `stopped` nimmt die Anzeige sofort weg. Flüchtig: Es gibt
-// dazu nichts zu laden, deshalb trägt das Event den Namen selbst. Geht an Mitglieder der
-// Konversation, deren Verbindung sie als im Vordergrund gemeldet hat (`FocusSignal`), auch an die
-// tippende Person selbst.
+// TypingEvent Someone is typing in a conversation or a thread. The client shows this for five seconds or until a
+// message from the person arrives; `stopped` removes the indicator immediately. Transient: there is
+// nothing to load for it, so the event carries the name itself. Goes to members of the conversation
+// whose connection has reported it as in the foreground (`FocusSignal`), including the typing person
+// themselves.
 type TypingEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	Member         TypingMember       `json:"member"`
 	SpaceId        openapi_types.UUID `json:"spaceId"`
 	Stopped        bool               `json:"stopped"`
 
-	// ThreadRootId Die Ausgangsnachricht, wenn im Eingabefeld eines Threads getippt wird.
+	// ThreadRootId The root message, if the typing happens in the composer of a thread.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 	Type         TypingEventType     `json:"type"`
 }
@@ -2018,12 +2016,12 @@ type TypingEventType string
 type TypingMember struct {
 	Id openapi_types.UUID `json:"id"`
 
-	// Name Der Name im Space, wie ihn die Verbindung der tippenden Person zuletzt gelesen hat.
+	// Name The name in the Space, as the connection of the typing person last read it.
 	Name string `json:"name"`
 }
 
-// TypingSignal Die Person tippt in einer Konversation, der sie angehört. Der Client sendet es höchstens alle drei
-// Sekunden, solange getippt wird, und mit `stopped`, wenn das Eingabefeld geleert wird.
+// TypingSignal The person is typing in a conversation they belong to. The client sends it at most every three seconds
+// while typing continues, and with `stopped` when the composer is emptied.
 type TypingSignal struct {
 	ConversationId openapi_types.UUID  `json:"conversationId"`
 	SpaceId        openapi_types.UUID  `json:"spaceId"`
@@ -2037,41 +2035,41 @@ type TypingSignalType string
 
 // UnreadCount defines model for UnreadCount.
 type UnreadCount struct {
-	// MentionCount Ungelesene Nachrichten, die das Mitglied erwähnen.
+	// MentionCount Unread messages that mention the member.
 	MentionCount int64 `json:"mentionCount"`
 
-	// MutedCount Wie viele seiner Konversationen das Mitglied stumm geschaltet hat. Ein Client, der `unreadCount` bei einer neuen Nachricht selbst weiterzählt, ohne die Konversationen des Space zu kennen, fragt neu, sobald der Wert über 0 liegt: Ob die Nachricht in einer stummen Konversation steht, weiß er nicht.
+	// MutedCount How many of their conversations the member has muted. A client that counts `unreadCount` up itself on a new message, without knowing the conversations of the Space, asks anew as soon as the value is above 0: it does not know whether the message is in a muted conversation.
 	MutedCount int64              `json:"mutedCount"`
 	SpaceId    openapi_types.UUID `json:"spaceId"`
 
-	// ThreadCount Threads, denen das Mitglied folgt und in denen es ungelesene Antworten gibt.
+	// ThreadCount Threads the member follows and in which there are unread replies.
 	ThreadCount int64 `json:"threadCount"`
 
-	// UnreadCount Ungelesene Nachrichten in den Konversationen des Mitglieds; ohne die, die es stumm geschaltet hat.
+	// UnreadCount Unread messages in the member's conversations; without the ones the member has muted.
 	UnreadCount int64 `json:"unreadCount"`
 }
 
 // UnreadCounts defines model for UnreadCounts.
 type UnreadCounts struct {
-	// Spaces Ein Eintrag je Space, in dem der Account aktives Mitglied ist.
+	// Spaces One entry per Space in which the account is an active member.
 	Spaces []UnreadCount `json:"spaces"`
 }
 
 // UploadTarget defines model for UploadTarget.
 type UploadTarget struct {
-	// ExpiresAt Bis dahin muss der Upload begonnen haben.
+	// ExpiresAt The upload must have started by then.
 	ExpiresAt time.Time `json:"expiresAt"`
 
-	// Headers Header, die das `PUT` genau so tragen muss.
+	// Headers Headers that the `PUT` must carry exactly like this.
 	Headers map[string]string `json:"headers"`
 
-	// Url Signierte Adresse im Objektspeicher für genau ein `PUT` mit genau der angemeldeten Größe.
+	// Url Signed address in the object storage for exactly one `PUT` with exactly the registered size.
 	Url string `json:"url"`
 }
 
 // Version defines model for Version.
 type Version struct {
-	// Build Kennung des Builds, gleich für Server und Web-Client eines Image.
+	// Build Identifier of the build, the same for the server and the web client of an image.
 	Build string `json:"build"`
 }
 
@@ -2119,125 +2117,125 @@ type AcceptanceExisting = InvitationAcceptance
 
 // UpdateAccountParams defines parameters for UpdateAccount.
 type UpdateAccountParams struct {
-	// IfMatch Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
-	// `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
 // GetAccountAvatarParams defines parameters for GetAccountAvatar.
 type GetAccountAvatarParams struct {
-	// V Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
-	// `iconUrl`). Sie wechselt mit jedem neuen Bild.
+	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+	// `iconUrl`). It changes with every new picture.
 	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
 // ListAccountInvitationsParams defines parameters for ListAccountInvitations.
 type ListAccountInvitationsParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetBootstrapParams defines parameters for GetBootstrap.
 type GetBootstrapParams struct {
-	// SpaceId Der Space, den der Client gerade zeigt.
+	// SpaceId The Space the client is currently showing.
 	SpaceId *openapi_types.UUID `form:"spaceId,omitempty" json:"spaceId,omitempty"`
 }
 
 // ListNotificationsParams defines parameters for ListNotifications.
 type ListNotificationsParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListSpacesParams defines parameters for ListSpaces.
 type ListSpacesParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // UpdateSpaceParams defines parameters for UpdateSpace.
 type UpdateSpaceParams struct {
-	// IfMatch Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
-	// `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
 // ListChannelsParams defines parameters for ListChannels.
 type ListChannelsParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Query Teil des Namens.
+	// Query Part of the name.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 }
 
 // ListConversationsParams defines parameters for ListConversations.
 type ListConversationsParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // UpdateConversationParams defines parameters for UpdateConversation.
 type UpdateConversationParams struct {
-	// IfMatch Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
-	// `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
 // ListConversationMembersParams defines parameters for ListConversationMembers.
 type ListConversationMembersParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListMessagesParams defines parameters for ListMessages.
 type ListMessagesParams struct {
-	// Before Nur Nachrichten mit kleinerer Sequenznummer.
+	// Before Only messages with a smaller sequence number.
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 
-	// After Nur Nachrichten mit größerer Sequenznummer.
+	// After Only messages with a larger sequence number.
 	After *int64 `form:"after,omitempty" json:"after,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListReactionsParams defines parameters for ListReactions.
 type ListReactionsParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListRepliesParams defines parameters for ListReplies.
 type ListRepliesParams struct {
-	// Before Nur Antworten mit kleinerer Sequenznummer.
+	// Before Only replies with a smaller sequence number.
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 
-	// After Nur Antworten mit größerer Sequenznummer.
+	// After Only replies with a larger sequence number.
 	After *int64 `form:"after,omitempty" json:"after,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
@@ -2248,36 +2246,36 @@ type GetFileContentParams struct {
 
 // GetSpaceIconParams defines parameters for GetSpaceIcon.
 type GetSpaceIconParams struct {
-	// V Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
-	// `iconUrl`). Sie wechselt mit jedem neuen Bild.
+	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+	// `iconUrl`). It changes with every new picture.
 	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
 // ListInvitationsParams defines parameters for ListInvitations.
 type ListInvitationsParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListMembersParams defines parameters for ListMembers.
 type ListMembersParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Query Teil des Namens.
+	// Query Part of the name.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 
-	// Status Nur Mitglieder mit diesem Status.
+	// Status Only members with this status.
 	Status *ListMembersParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// Outside Nur Mitglieder, die dieser Konversation nicht angehören. Wer die Konversation nicht sehen darf,
-	// bekommt `not_found`, wie bei der Konversation selbst.
+	// Outside Only members who do not belong to this conversation. Whoever may not see the conversation gets
+	// `not_found`, as with the conversation itself.
 	Outside *openapi_types.UUID `form:"outside,omitempty" json:"outside,omitempty"`
 }
 
@@ -2286,44 +2284,44 @@ type ListMembersParamsStatus string
 
 // GetMemberAvatarParams defines parameters for GetMemberAvatar.
 type GetMemberAvatarParams struct {
-	// V Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
-	// `iconUrl`). Sie wechselt mit jedem neuen Bild.
+	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+	// `iconUrl`). It changes with every new picture.
 	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
 // SearchMessagesParams defines parameters for SearchMessages.
 type SearchMessagesParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Query Wonach gesucht wird.
+	// Query What to search for.
 	Query string `form:"query" json:"query"`
 
-	// ConversationId Nur Nachrichten dieser Konversation.
+	// ConversationId Only messages of this conversation.
 	ConversationId *openapi_types.UUID `form:"conversationId,omitempty" json:"conversationId,omitempty"`
 
-	// AuthorId Nur Nachrichten dieses Mitglieds.
+	// AuthorId Only messages of this member.
 	AuthorId *openapi_types.UUID `form:"authorId,omitempty" json:"authorId,omitempty"`
 
-	// Since Nur Nachrichten ab diesem Zeitpunkt.
+	// Since Only messages from this point in time on.
 	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
 
-	// Until Nur Nachrichten vor diesem Zeitpunkt.
+	// Until Only messages before this point in time.
 	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
 
-	// HasFile `true`: nur Nachrichten mit Datei.
+	// HasFile `true`: only messages with a file.
 	HasFile *bool `form:"hasFile,omitempty" json:"hasFile,omitempty"`
 }
 
 // ListThreadsParams defines parameters for ListThreads.
 type ListThreadsParams struct {
-	// Cursor `nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn.
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Höchstzahl der Einträge einer Seite.
+	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
@@ -2386,235 +2384,235 @@ type UpdateMemberJSONRequestBody = MemberUpdate
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// GetAccount Der angemeldete Account
+	// GetAccount The signed-in account
 	// (GET /api/v1/account)
 	GetAccount(w http.ResponseWriter, r *http.Request)
-	// UpdateAccount Profil ändern
+	// UpdateAccount Change the profile
 	// (PATCH /api/v1/account)
 	UpdateAccount(w http.ResponseWriter, r *http.Request, params UpdateAccountParams)
-	// DeleteAccountAvatar Bild des Accounts entfernen
+	// DeleteAccountAvatar Remove the account's picture
 	// (DELETE /api/v1/account/avatar)
 	DeleteAccountAvatar(w http.ResponseWriter, r *http.Request)
-	// GetAccountAvatar Das eigene Bild
+	// GetAccountAvatar The account's own picture
 	// (GET /api/v1/account/avatar)
 	GetAccountAvatar(w http.ResponseWriter, r *http.Request, params GetAccountAvatarParams)
-	// PutAccountAvatar Bild des Accounts setzen
+	// PutAccountAvatar Set the account's picture
 	// (PUT /api/v1/account/avatar)
 	PutAccountAvatar(w http.ResponseWriter, r *http.Request)
-	// GetAccountDeletion Ob sich der Account löschen lässt
+	// GetAccountDeletion Whether the account can be deleted
 	// (GET /api/v1/account/deletion)
 	GetAccountDeletion(w http.ResponseWriter, r *http.Request)
-	// PutAccountDeletion Account löschen
+	// PutAccountDeletion Delete the account
 	// (PUT /api/v1/account/deletion)
 	PutAccountDeletion(w http.ResponseWriter, r *http.Request)
-	// GetAccountExport Auskunft über den eigenen Account
+	// GetAccountExport Export of what is stored about the account
 	// (GET /api/v1/account/export)
 	GetAccountExport(w http.ResponseWriter, r *http.Request)
-	// ListAccountInvitations Offene Einladungen an die eigene E-Mail-Adresse
+	// ListAccountInvitations Open invitations to the account's email address
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(w http.ResponseWriter, r *http.Request, params ListAccountInvitationsParams)
-	// AcceptAccountInvitation Einladung an die eigene Adresse annehmen
+	// AcceptAccountInvitation Accept an invitation to the account's address
 	// (PUT /api/v1/account/invitations/{invitationId}/acceptance)
 	AcceptAccountInvitation(w http.ResponseWriter, r *http.Request, invitationId InvitationId)
-	// GetUnread Ungelesenes je Space
+	// GetUnread Unread per Space
 	// (GET /api/v1/account/unread)
 	GetUnread(w http.ResponseWriter, r *http.Request)
-	// GetBootstrap Alles, was der Web-Client beim Start braucht
+	// GetBootstrap Everything the web client needs at startup
 	// (GET /api/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request, params GetBootstrapParams)
-	// GetInvitation Die Einladung hinter einem Link
+	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(w http.ResponseWriter, r *http.Request, token InvitationToken)
-	// AcceptInvitation Einladung über ihren Link annehmen
+	// AcceptInvitation Accept an invitation through its link
 	// (PUT /api/v1/invitations/{token}/acceptance)
 	AcceptInvitation(w http.ResponseWriter, r *http.Request, token InvitationToken)
-	// ListNotifications Worüber der Account benachrichtigt wurde und was er davon nicht gelesen hat
+	// ListNotifications What the account was notified about, and which of it is unread
 	// (GET /api/v1/notifications)
 	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
-	// GetPushConfiguration Womit sich ein Browser für Web Push anmeldet
+	// GetPushConfiguration What a browser registers for Web Push with
 	// (GET /api/v1/push-configuration)
 	GetPushConfiguration(w http.ResponseWriter, r *http.Request)
-	// DeleteSession Abmelden
+	// DeleteSession Sign out
 	// (DELETE /api/v1/session)
 	DeleteSession(w http.ResponseWriter, r *http.Request)
-	// DeletePushSubscription Diesen Browser von Web Push abmelden
+	// DeletePushSubscription Unregister this browser from Web Push
 	// (DELETE /api/v1/session/push-subscription)
 	DeletePushSubscription(w http.ResponseWriter, r *http.Request)
-	// PutPushSubscription Diesen Browser für Web Push anmelden
+	// PutPushSubscription Register this browser for Web Push
 	// (PUT /api/v1/session/push-subscription)
 	PutPushSubscription(w http.ResponseWriter, r *http.Request)
-	// ListSpaces Die Spaces des Accounts
+	// ListSpaces The account's Spaces
 	// (GET /api/v1/spaces)
 	ListSpaces(w http.ResponseWriter, r *http.Request, params ListSpacesParams)
-	// CreateSpace Space anlegen
+	// CreateSpace Create a Space
 	// (POST /api/v1/spaces)
 	CreateSpace(w http.ResponseWriter, r *http.Request)
-	// GetSpace Ein Space mit seinen Einstellungen
+	// GetSpace A Space with its settings
 	// (GET /api/v1/spaces/{spaceId})
 	GetSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// UpdateSpace Name, Icon und Einstellungen ändern
+	// UpdateSpace Change name, icon and settings
 	// (PATCH /api/v1/spaces/{spaceId})
 	UpdateSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params UpdateSpaceParams)
-	// ListChannels Öffentliche Channels zum Stöbern
+	// ListChannels Public channels to browse
 	// (GET /api/v1/spaces/{spaceId}/channels)
 	ListChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListChannelsParams)
-	// CreateChannel Channel anlegen
+	// CreateChannel Create a channel
 	// (POST /api/v1/spaces/{spaceId}/channels)
 	CreateChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// ListCommands Die Slash-Commands des Space
+	// ListCommands The slash commands of the Space
 	// (GET /api/v1/spaces/{spaceId}/commands)
 	ListCommands(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// ListConversations Die eigenen Konversationen in einem Space
+	// ListConversations The member's conversations in a Space
 	// (GET /api/v1/spaces/{spaceId}/conversations)
 	ListConversations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListConversationsParams)
-	// DeleteConversation Channel löschen
+	// DeleteConversation Delete a channel
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	DeleteConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
-	// GetConversation Eine Konversation
+	// GetConversation A conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	GetConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
-	// UpdateConversation Channel ändern
+	// UpdateConversation Change a channel
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	UpdateConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params UpdateConversationParams)
-	// RunCommand Slash-Command ausführen
+	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
-	// CreateFile Datei für eine Konversation anmelden
+	// CreateFile Register a file for a conversation
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
 	CreateFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
-	// ListConversationMembers Mitglieder einer Konversation
+	// ListConversationMembers Members of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/members)
 	ListConversationMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationMembersParams)
-	// DeleteConversationMember Channel verlassen oder jemanden entfernen
+	// DeleteConversationMember Leave a channel or remove someone
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId})
 	DeleteConversationMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, memberId MemberId)
-	// PutConversationMember Channel beitreten oder jemanden hinzufügen
+	// PutConversationMember Join a channel or add someone
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId})
 	PutConversationMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, memberId MemberId)
-	// ListMessages Verlauf einer Konversation
+	// ListMessages History of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListMessagesParams)
-	// CreateMessage Nachricht senden
+	// CreateMessage Send a message
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages)
 	CreateMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
-	// DeleteMessage Nachricht löschen
+	// DeleteMessage Delete a message
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	DeleteMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
-	// GetMessage Eine Nachricht
+	// GetMessage A message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	GetMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
-	// UpdateMessage Eigene Nachricht bearbeiten
+	// UpdateMessage Edit one's own message
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	UpdateMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
-	// ListReactions Wer auf eine Nachricht reagiert hat
+	// ListReactions Who reacted to a message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions)
 	ListReactions(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, params ListReactionsParams)
-	// DeleteReaction Eigene Reaction zurücknehmen
+	// DeleteReaction Take back one's own reaction
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji})
 	DeleteReaction(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, emoji Emoji)
-	// PutReaction Mit einem Emoji reagieren
+	// PutReaction React with an emoji
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji})
 	PutReaction(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, emoji Emoji)
-	// ListReplies Antworten eines Threads
+	// ListReplies Replies of a thread
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies)
 	ListReplies(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, params ListRepliesParams)
-	// CreateReply In einem Thread antworten
+	// CreateReply Reply in a thread
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies)
 	CreateReply(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
-	// GetThread Der Thread einer Nachricht, wie ihn das Mitglied sieht
+	// GetThread The thread of a message as the member sees it
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread)
 	GetThread(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
-	// PutThreadReadState Lesestand in einem Thread setzen
+	// PutThreadReadState Set the read state in a thread
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/read-state)
 	PutThreadReadState(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
-	// DeleteThreadSubscription Einem Thread nicht mehr folgen
+	// DeleteThreadSubscription Stop following a thread
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription)
 	DeleteThreadSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
-	// PutThreadSubscription Einem Thread folgen
+	// PutThreadSubscription Follow a thread
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription)
 	PutThreadSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
-	// PutNotificationLevel Festlegen, worüber die Konversation benachrichtigt
+	// PutNotificationLevel Set what the conversation notifies about
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level)
 	PutNotificationLevel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
-	// PutReadState Lesestand setzen
+	// PutReadState Set the read state
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
-	// DeleteSpaceDeletion Löschung zurücknehmen
+	// DeleteSpaceDeletion Undo the deletion
 	// (DELETE /api/v1/spaces/{spaceId}/deletion)
 	DeleteSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// GetSpaceDeletion Die laufende Löschung eines Space
+	// GetSpaceDeletion The ongoing deletion of a Space
 	// (GET /api/v1/spaces/{spaceId}/deletion)
 	GetSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// PutSpaceDeletion Space löschen
+	// PutSpaceDeletion Delete the Space
 	// (PUT /api/v1/spaces/{spaceId}/deletion)
 	PutSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// OpenDirectConversation Direktnachricht öffnen
+	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// GetSpaceExport Export des Space
+	// GetSpaceExport Export of the Space
 	// (GET /api/v1/spaces/{spaceId}/export)
 	GetSpaceExport(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// DeleteFile Hochgeladene Datei zurücknehmen
+	// DeleteFile Take back an uploaded file
 	// (DELETE /api/v1/spaces/{spaceId}/files/{fileId})
 	DeleteFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId)
-	// GetFile Eine Datei
+	// GetFile A file
 	// (GET /api/v1/spaces/{spaceId}/files/{fileId})
 	GetFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId)
-	// PutFileCompletion Upload bestätigen
+	// PutFileCompletion Confirm an upload
 	// (PUT /api/v1/spaces/{spaceId}/files/{fileId}/completion)
 	PutFileCompletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId)
-	// GetFileContent Inhalt einer Datei oder ihr Vorschaubild
+	// GetFileContent Content of a file or its thumbnail
 	// (GET /api/v1/spaces/{spaceId}/files/{fileId}/content)
 	GetFileContent(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId, params GetFileContentParams)
-	// DeleteSpaceIcon Bild des Space entfernen
+	// DeleteSpaceIcon Remove the picture of the Space
 	// (DELETE /api/v1/spaces/{spaceId}/icon)
 	DeleteSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// GetSpaceIcon Das Icon des Space als Bild
+	// GetSpaceIcon The icon of the Space as a picture
 	// (GET /api/v1/spaces/{spaceId}/icon)
 	GetSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params GetSpaceIconParams)
-	// PutSpaceIcon Bild als Icon des Space setzen
+	// PutSpaceIcon Set a picture as the icon of the Space
 	// (PUT /api/v1/spaces/{spaceId}/icon)
 	PutSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// ListInvitations Offene Einladungen eines Space
+	// ListInvitations Open invitations of a Space
 	// (GET /api/v1/spaces/{spaceId}/invitations)
 	ListInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListInvitationsParams)
-	// CreateInvitation Einladen
+	// CreateInvitation Invite
 	// (POST /api/v1/spaces/{spaceId}/invitations)
 	CreateInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// DeleteInvitation Einladung zurückziehen
+	// DeleteInvitation Revoke an invitation
 	// (DELETE /api/v1/spaces/{spaceId}/invitations/{invitationId})
 	DeleteInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId)
-	// GetSpaceInvitation Eine offene Einladung
+	// GetSpaceInvitation An open invitation
 	// (GET /api/v1/spaces/{spaceId}/invitations/{invitationId})
 	GetSpaceInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId)
-	// CreateInvitationDelivery Einladung erneut senden
+	// CreateInvitationDelivery Send an invitation again
 	// (POST /api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries)
 	CreateInvitationDelivery(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId)
-	// ListMembers Mitglieder eines Space
+	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams)
-	// DeleteMember Mitglied entfernen oder Space verlassen
+	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
 	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
-	// GetMember Ein Mitglied
+	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
-	// UpdateMember Rolle, Status, Anzeigename oder Abwesenheit ändern
+	// UpdateMember Change role, status, display name or away status
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
-	// GetMemberAvatar Das Bild eines Mitglieds
+	// GetMemberAvatar The picture of a member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId}/avatar)
 	GetMemberAvatar(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params GetMemberAvatarParams)
-	// SearchMessages Nachrichten des Space durchsuchen
+	// SearchMessages Search the messages of the Space
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params SearchMessagesParams)
-	// GetNotification Was die Benachrichtigung über eine Nachricht zeigt
+	// GetNotification What the notification about a message shows
 	// (GET /api/v1/spaces/{spaceId}/notifications/{messageId})
 	GetNotification(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId)
-	// ListThreads Threads, denen das Mitglied folgt
+	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListThreadsParams)
-	// GetVersion Build des antwortenden Servers
+	// GetVersion Build of the responding server
 	// (GET /api/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
 }
@@ -9264,235 +9262,235 @@ func (response GetVersiondefaultJSONResponse) VisitGetVersionResponse(w http.Res
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-	// GetAccount Der angemeldete Account
+	// GetAccount The signed-in account
 	// (GET /api/v1/account)
 	GetAccount(ctx context.Context, request GetAccountRequestObject) (GetAccountResponseObject, error)
-	// UpdateAccount Profil ändern
+	// UpdateAccount Change the profile
 	// (PATCH /api/v1/account)
 	UpdateAccount(ctx context.Context, request UpdateAccountRequestObject) (UpdateAccountResponseObject, error)
-	// DeleteAccountAvatar Bild des Accounts entfernen
+	// DeleteAccountAvatar Remove the account's picture
 	// (DELETE /api/v1/account/avatar)
 	DeleteAccountAvatar(ctx context.Context, request DeleteAccountAvatarRequestObject) (DeleteAccountAvatarResponseObject, error)
-	// GetAccountAvatar Das eigene Bild
+	// GetAccountAvatar The account's own picture
 	// (GET /api/v1/account/avatar)
 	GetAccountAvatar(ctx context.Context, request GetAccountAvatarRequestObject) (GetAccountAvatarResponseObject, error)
-	// PutAccountAvatar Bild des Accounts setzen
+	// PutAccountAvatar Set the account's picture
 	// (PUT /api/v1/account/avatar)
 	PutAccountAvatar(ctx context.Context, request PutAccountAvatarRequestObject) (PutAccountAvatarResponseObject, error)
-	// GetAccountDeletion Ob sich der Account löschen lässt
+	// GetAccountDeletion Whether the account can be deleted
 	// (GET /api/v1/account/deletion)
 	GetAccountDeletion(ctx context.Context, request GetAccountDeletionRequestObject) (GetAccountDeletionResponseObject, error)
-	// PutAccountDeletion Account löschen
+	// PutAccountDeletion Delete the account
 	// (PUT /api/v1/account/deletion)
 	PutAccountDeletion(ctx context.Context, request PutAccountDeletionRequestObject) (PutAccountDeletionResponseObject, error)
-	// GetAccountExport Auskunft über den eigenen Account
+	// GetAccountExport Export of what is stored about the account
 	// (GET /api/v1/account/export)
 	GetAccountExport(ctx context.Context, request GetAccountExportRequestObject) (GetAccountExportResponseObject, error)
-	// ListAccountInvitations Offene Einladungen an die eigene E-Mail-Adresse
+	// ListAccountInvitations Open invitations to the account's email address
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(ctx context.Context, request ListAccountInvitationsRequestObject) (ListAccountInvitationsResponseObject, error)
-	// AcceptAccountInvitation Einladung an die eigene Adresse annehmen
+	// AcceptAccountInvitation Accept an invitation to the account's address
 	// (PUT /api/v1/account/invitations/{invitationId}/acceptance)
 	AcceptAccountInvitation(ctx context.Context, request AcceptAccountInvitationRequestObject) (AcceptAccountInvitationResponseObject, error)
-	// GetUnread Ungelesenes je Space
+	// GetUnread Unread per Space
 	// (GET /api/v1/account/unread)
 	GetUnread(ctx context.Context, request GetUnreadRequestObject) (GetUnreadResponseObject, error)
-	// GetBootstrap Alles, was der Web-Client beim Start braucht
+	// GetBootstrap Everything the web client needs at startup
 	// (GET /api/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
-	// GetInvitation Die Einladung hinter einem Link
+	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(ctx context.Context, request GetInvitationRequestObject) (GetInvitationResponseObject, error)
-	// AcceptInvitation Einladung über ihren Link annehmen
+	// AcceptInvitation Accept an invitation through its link
 	// (PUT /api/v1/invitations/{token}/acceptance)
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequestObject) (AcceptInvitationResponseObject, error)
-	// ListNotifications Worüber der Account benachrichtigt wurde und was er davon nicht gelesen hat
+	// ListNotifications What the account was notified about, and which of it is unread
 	// (GET /api/v1/notifications)
 	ListNotifications(ctx context.Context, request ListNotificationsRequestObject) (ListNotificationsResponseObject, error)
-	// GetPushConfiguration Womit sich ein Browser für Web Push anmeldet
+	// GetPushConfiguration What a browser registers for Web Push with
 	// (GET /api/v1/push-configuration)
 	GetPushConfiguration(ctx context.Context, request GetPushConfigurationRequestObject) (GetPushConfigurationResponseObject, error)
-	// DeleteSession Abmelden
+	// DeleteSession Sign out
 	// (DELETE /api/v1/session)
 	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
-	// DeletePushSubscription Diesen Browser von Web Push abmelden
+	// DeletePushSubscription Unregister this browser from Web Push
 	// (DELETE /api/v1/session/push-subscription)
 	DeletePushSubscription(ctx context.Context, request DeletePushSubscriptionRequestObject) (DeletePushSubscriptionResponseObject, error)
-	// PutPushSubscription Diesen Browser für Web Push anmelden
+	// PutPushSubscription Register this browser for Web Push
 	// (PUT /api/v1/session/push-subscription)
 	PutPushSubscription(ctx context.Context, request PutPushSubscriptionRequestObject) (PutPushSubscriptionResponseObject, error)
-	// ListSpaces Die Spaces des Accounts
+	// ListSpaces The account's Spaces
 	// (GET /api/v1/spaces)
 	ListSpaces(ctx context.Context, request ListSpacesRequestObject) (ListSpacesResponseObject, error)
-	// CreateSpace Space anlegen
+	// CreateSpace Create a Space
 	// (POST /api/v1/spaces)
 	CreateSpace(ctx context.Context, request CreateSpaceRequestObject) (CreateSpaceResponseObject, error)
-	// GetSpace Ein Space mit seinen Einstellungen
+	// GetSpace A Space with its settings
 	// (GET /api/v1/spaces/{spaceId})
 	GetSpace(ctx context.Context, request GetSpaceRequestObject) (GetSpaceResponseObject, error)
-	// UpdateSpace Name, Icon und Einstellungen ändern
+	// UpdateSpace Change name, icon and settings
 	// (PATCH /api/v1/spaces/{spaceId})
 	UpdateSpace(ctx context.Context, request UpdateSpaceRequestObject) (UpdateSpaceResponseObject, error)
-	// ListChannels Öffentliche Channels zum Stöbern
+	// ListChannels Public channels to browse
 	// (GET /api/v1/spaces/{spaceId}/channels)
 	ListChannels(ctx context.Context, request ListChannelsRequestObject) (ListChannelsResponseObject, error)
-	// CreateChannel Channel anlegen
+	// CreateChannel Create a channel
 	// (POST /api/v1/spaces/{spaceId}/channels)
 	CreateChannel(ctx context.Context, request CreateChannelRequestObject) (CreateChannelResponseObject, error)
-	// ListCommands Die Slash-Commands des Space
+	// ListCommands The slash commands of the Space
 	// (GET /api/v1/spaces/{spaceId}/commands)
 	ListCommands(ctx context.Context, request ListCommandsRequestObject) (ListCommandsResponseObject, error)
-	// ListConversations Die eigenen Konversationen in einem Space
+	// ListConversations The member's conversations in a Space
 	// (GET /api/v1/spaces/{spaceId}/conversations)
 	ListConversations(ctx context.Context, request ListConversationsRequestObject) (ListConversationsResponseObject, error)
-	// DeleteConversation Channel löschen
+	// DeleteConversation Delete a channel
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	DeleteConversation(ctx context.Context, request DeleteConversationRequestObject) (DeleteConversationResponseObject, error)
-	// GetConversation Eine Konversation
+	// GetConversation A conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	GetConversation(ctx context.Context, request GetConversationRequestObject) (GetConversationResponseObject, error)
-	// UpdateConversation Channel ändern
+	// UpdateConversation Change a channel
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	UpdateConversation(ctx context.Context, request UpdateConversationRequestObject) (UpdateConversationResponseObject, error)
-	// RunCommand Slash-Command ausführen
+	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(ctx context.Context, request RunCommandRequestObject) (RunCommandResponseObject, error)
-	// CreateFile Datei für eine Konversation anmelden
+	// CreateFile Register a file for a conversation
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
 	CreateFile(ctx context.Context, request CreateFileRequestObject) (CreateFileResponseObject, error)
-	// ListConversationMembers Mitglieder einer Konversation
+	// ListConversationMembers Members of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/members)
 	ListConversationMembers(ctx context.Context, request ListConversationMembersRequestObject) (ListConversationMembersResponseObject, error)
-	// DeleteConversationMember Channel verlassen oder jemanden entfernen
+	// DeleteConversationMember Leave a channel or remove someone
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId})
 	DeleteConversationMember(ctx context.Context, request DeleteConversationMemberRequestObject) (DeleteConversationMemberResponseObject, error)
-	// PutConversationMember Channel beitreten oder jemanden hinzufügen
+	// PutConversationMember Join a channel or add someone
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId})
 	PutConversationMember(ctx context.Context, request PutConversationMemberRequestObject) (PutConversationMemberResponseObject, error)
-	// ListMessages Verlauf einer Konversation
+	// ListMessages History of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages)
 	ListMessages(ctx context.Context, request ListMessagesRequestObject) (ListMessagesResponseObject, error)
-	// CreateMessage Nachricht senden
+	// CreateMessage Send a message
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages)
 	CreateMessage(ctx context.Context, request CreateMessageRequestObject) (CreateMessageResponseObject, error)
-	// DeleteMessage Nachricht löschen
+	// DeleteMessage Delete a message
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	DeleteMessage(ctx context.Context, request DeleteMessageRequestObject) (DeleteMessageResponseObject, error)
-	// GetMessage Eine Nachricht
+	// GetMessage A message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	GetMessage(ctx context.Context, request GetMessageRequestObject) (GetMessageResponseObject, error)
-	// UpdateMessage Eigene Nachricht bearbeiten
+	// UpdateMessage Edit one's own message
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	UpdateMessage(ctx context.Context, request UpdateMessageRequestObject) (UpdateMessageResponseObject, error)
-	// ListReactions Wer auf eine Nachricht reagiert hat
+	// ListReactions Who reacted to a message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions)
 	ListReactions(ctx context.Context, request ListReactionsRequestObject) (ListReactionsResponseObject, error)
-	// DeleteReaction Eigene Reaction zurücknehmen
+	// DeleteReaction Take back one's own reaction
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji})
 	DeleteReaction(ctx context.Context, request DeleteReactionRequestObject) (DeleteReactionResponseObject, error)
-	// PutReaction Mit einem Emoji reagieren
+	// PutReaction React with an emoji
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji})
 	PutReaction(ctx context.Context, request PutReactionRequestObject) (PutReactionResponseObject, error)
-	// ListReplies Antworten eines Threads
+	// ListReplies Replies of a thread
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies)
 	ListReplies(ctx context.Context, request ListRepliesRequestObject) (ListRepliesResponseObject, error)
-	// CreateReply In einem Thread antworten
+	// CreateReply Reply in a thread
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies)
 	CreateReply(ctx context.Context, request CreateReplyRequestObject) (CreateReplyResponseObject, error)
-	// GetThread Der Thread einer Nachricht, wie ihn das Mitglied sieht
+	// GetThread The thread of a message as the member sees it
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread)
 	GetThread(ctx context.Context, request GetThreadRequestObject) (GetThreadResponseObject, error)
-	// PutThreadReadState Lesestand in einem Thread setzen
+	// PutThreadReadState Set the read state in a thread
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/read-state)
 	PutThreadReadState(ctx context.Context, request PutThreadReadStateRequestObject) (PutThreadReadStateResponseObject, error)
-	// DeleteThreadSubscription Einem Thread nicht mehr folgen
+	// DeleteThreadSubscription Stop following a thread
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription)
 	DeleteThreadSubscription(ctx context.Context, request DeleteThreadSubscriptionRequestObject) (DeleteThreadSubscriptionResponseObject, error)
-	// PutThreadSubscription Einem Thread folgen
+	// PutThreadSubscription Follow a thread
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription)
 	PutThreadSubscription(ctx context.Context, request PutThreadSubscriptionRequestObject) (PutThreadSubscriptionResponseObject, error)
-	// PutNotificationLevel Festlegen, worüber die Konversation benachrichtigt
+	// PutNotificationLevel Set what the conversation notifies about
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level)
 	PutNotificationLevel(ctx context.Context, request PutNotificationLevelRequestObject) (PutNotificationLevelResponseObject, error)
-	// PutReadState Lesestand setzen
+	// PutReadState Set the read state
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(ctx context.Context, request PutReadStateRequestObject) (PutReadStateResponseObject, error)
-	// DeleteSpaceDeletion Löschung zurücknehmen
+	// DeleteSpaceDeletion Undo the deletion
 	// (DELETE /api/v1/spaces/{spaceId}/deletion)
 	DeleteSpaceDeletion(ctx context.Context, request DeleteSpaceDeletionRequestObject) (DeleteSpaceDeletionResponseObject, error)
-	// GetSpaceDeletion Die laufende Löschung eines Space
+	// GetSpaceDeletion The ongoing deletion of a Space
 	// (GET /api/v1/spaces/{spaceId}/deletion)
 	GetSpaceDeletion(ctx context.Context, request GetSpaceDeletionRequestObject) (GetSpaceDeletionResponseObject, error)
-	// PutSpaceDeletion Space löschen
+	// PutSpaceDeletion Delete the Space
 	// (PUT /api/v1/spaces/{spaceId}/deletion)
 	PutSpaceDeletion(ctx context.Context, request PutSpaceDeletionRequestObject) (PutSpaceDeletionResponseObject, error)
-	// OpenDirectConversation Direktnachricht öffnen
+	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(ctx context.Context, request OpenDirectConversationRequestObject) (OpenDirectConversationResponseObject, error)
-	// GetSpaceExport Export des Space
+	// GetSpaceExport Export of the Space
 	// (GET /api/v1/spaces/{spaceId}/export)
 	GetSpaceExport(ctx context.Context, request GetSpaceExportRequestObject) (GetSpaceExportResponseObject, error)
-	// DeleteFile Hochgeladene Datei zurücknehmen
+	// DeleteFile Take back an uploaded file
 	// (DELETE /api/v1/spaces/{spaceId}/files/{fileId})
 	DeleteFile(ctx context.Context, request DeleteFileRequestObject) (DeleteFileResponseObject, error)
-	// GetFile Eine Datei
+	// GetFile A file
 	// (GET /api/v1/spaces/{spaceId}/files/{fileId})
 	GetFile(ctx context.Context, request GetFileRequestObject) (GetFileResponseObject, error)
-	// PutFileCompletion Upload bestätigen
+	// PutFileCompletion Confirm an upload
 	// (PUT /api/v1/spaces/{spaceId}/files/{fileId}/completion)
 	PutFileCompletion(ctx context.Context, request PutFileCompletionRequestObject) (PutFileCompletionResponseObject, error)
-	// GetFileContent Inhalt einer Datei oder ihr Vorschaubild
+	// GetFileContent Content of a file or its thumbnail
 	// (GET /api/v1/spaces/{spaceId}/files/{fileId}/content)
 	GetFileContent(ctx context.Context, request GetFileContentRequestObject) (GetFileContentResponseObject, error)
-	// DeleteSpaceIcon Bild des Space entfernen
+	// DeleteSpaceIcon Remove the picture of the Space
 	// (DELETE /api/v1/spaces/{spaceId}/icon)
 	DeleteSpaceIcon(ctx context.Context, request DeleteSpaceIconRequestObject) (DeleteSpaceIconResponseObject, error)
-	// GetSpaceIcon Das Icon des Space als Bild
+	// GetSpaceIcon The icon of the Space as a picture
 	// (GET /api/v1/spaces/{spaceId}/icon)
 	GetSpaceIcon(ctx context.Context, request GetSpaceIconRequestObject) (GetSpaceIconResponseObject, error)
-	// PutSpaceIcon Bild als Icon des Space setzen
+	// PutSpaceIcon Set a picture as the icon of the Space
 	// (PUT /api/v1/spaces/{spaceId}/icon)
 	PutSpaceIcon(ctx context.Context, request PutSpaceIconRequestObject) (PutSpaceIconResponseObject, error)
-	// ListInvitations Offene Einladungen eines Space
+	// ListInvitations Open invitations of a Space
 	// (GET /api/v1/spaces/{spaceId}/invitations)
 	ListInvitations(ctx context.Context, request ListInvitationsRequestObject) (ListInvitationsResponseObject, error)
-	// CreateInvitation Einladen
+	// CreateInvitation Invite
 	// (POST /api/v1/spaces/{spaceId}/invitations)
 	CreateInvitation(ctx context.Context, request CreateInvitationRequestObject) (CreateInvitationResponseObject, error)
-	// DeleteInvitation Einladung zurückziehen
+	// DeleteInvitation Revoke an invitation
 	// (DELETE /api/v1/spaces/{spaceId}/invitations/{invitationId})
 	DeleteInvitation(ctx context.Context, request DeleteInvitationRequestObject) (DeleteInvitationResponseObject, error)
-	// GetSpaceInvitation Eine offene Einladung
+	// GetSpaceInvitation An open invitation
 	// (GET /api/v1/spaces/{spaceId}/invitations/{invitationId})
 	GetSpaceInvitation(ctx context.Context, request GetSpaceInvitationRequestObject) (GetSpaceInvitationResponseObject, error)
-	// CreateInvitationDelivery Einladung erneut senden
+	// CreateInvitationDelivery Send an invitation again
 	// (POST /api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries)
 	CreateInvitationDelivery(ctx context.Context, request CreateInvitationDeliveryRequestObject) (CreateInvitationDeliveryResponseObject, error)
-	// ListMembers Mitglieder eines Space
+	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(ctx context.Context, request ListMembersRequestObject) (ListMembersResponseObject, error)
-	// DeleteMember Mitglied entfernen oder Space verlassen
+	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
 	DeleteMember(ctx context.Context, request DeleteMemberRequestObject) (DeleteMemberResponseObject, error)
-	// GetMember Ein Mitglied
+	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(ctx context.Context, request GetMemberRequestObject) (GetMemberResponseObject, error)
-	// UpdateMember Rolle, Status, Anzeigename oder Abwesenheit ändern
+	// UpdateMember Change role, status, display name or away status
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(ctx context.Context, request UpdateMemberRequestObject) (UpdateMemberResponseObject, error)
-	// GetMemberAvatar Das Bild eines Mitglieds
+	// GetMemberAvatar The picture of a member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId}/avatar)
 	GetMemberAvatar(ctx context.Context, request GetMemberAvatarRequestObject) (GetMemberAvatarResponseObject, error)
-	// SearchMessages Nachrichten des Space durchsuchen
+	// SearchMessages Search the messages of the Space
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(ctx context.Context, request SearchMessagesRequestObject) (SearchMessagesResponseObject, error)
-	// GetNotification Was die Benachrichtigung über eine Nachricht zeigt
+	// GetNotification What the notification about a message shows
 	// (GET /api/v1/spaces/{spaceId}/notifications/{messageId})
 	GetNotification(ctx context.Context, request GetNotificationRequestObject) (GetNotificationResponseObject, error)
-	// ListThreads Threads, denen das Mitglied folgt
+	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(ctx context.Context, request ListThreadsRequestObject) (ListThreadsResponseObject, error)
-	// GetVersion Build des antwortenden Servers
+	// GetVersion Build of the responding server
 	// (GET /api/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
 }

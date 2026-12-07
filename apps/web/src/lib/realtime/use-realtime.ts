@@ -14,10 +14,11 @@ import { signals } from "./signals";
 import { useRealtimeStore } from "./store";
 import { useTypingStore } from "./typing-store";
 
-// Die Verbindung läuft über dieselbe Origin wie die Anwendung; der Ingress leitet /ws an realtime.
+// The connection uses the same origin as the app; the ingress routes /ws to realtime.
 const SOCKET_PATH = "/ws";
 
-// Der Kurzname des Space, den die Adresse zeigt; während eines Wechsels der, zu dem es geht. null, wo sie keinen zeigt.
+// The short name of the Space the address shows; during a switch, the one it is switching to. null where the address
+// shows none.
 function shownSlug(router: AnyRouter): string | null {
   const match = router.matchRoute(
     { to: "/s/$slug" },
@@ -27,7 +28,8 @@ function shownSlug(router: AnyRouter): string | null {
   return typeof slug === "string" ? slug : null;
 }
 
-// Die einzige Stelle, an der Events gelesen werden: Der Build geht in den Store der Verbindung, das Flüchtige (wer tippt, wer da ist) in seine Stores, eine Benachrichtigung an den Browser, alles andere über `applyEvent` in den Query-Cache.
+// The only place where events are read: the build goes into the connection's store, ephemeral state (who is typing, who
+// is there) into its stores, a notification to the browser, everything else through `applyEvent` into the query cache.
 export function useRealtime(): void {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -37,7 +39,8 @@ export function useRealtime(): void {
 
   useEffect(() => {
     const sessionEnded = () => {
-      // Endet die Session, weil die Person ihren Account löscht, führt die Antwort darauf zur Seite dazu, ob sie vor oder nach dem Ende eintrifft.
+      // If the session ends because the person deletes their account, the response to the deletion leads to the page
+      // for it, whether it arrives before or after the end.
       const deleting = queryClient.isMutating({ mutationKey: [...ACCOUNT_DELETION_MUTATION] }) > 0;
       if (deleting || router.latestLocation.pathname === router.buildLocation({ to: "/account-deleted" }).pathname) {
         return;
@@ -52,7 +55,7 @@ export function useRealtime(): void {
       onStatus: (status) => {
         setStatus(status);
         if (status !== "open") {
-          // Ohne Verbindung erfährt der Tab nicht, wer aufhört zu tippen oder geht.
+          // Without a connection the tab does not learn who stops typing or leaves.
           signals.disconnected();
           useTypingStore.getState().clear();
           usePresenceStore.getState().clear();
@@ -84,12 +87,13 @@ export function useRealtime(): void {
           void recheckBlocked(queryClient);
         }
         if (event.type === "conversations.changed" || event.type === "memberships.changed" || event.type === "resync") {
-          // Der Server hat vor diesem Event neu sortiert, was die Verbindung hört.
+          // Before this event, the server re-sorted what the connection hears.
           signals.regrouped();
         }
         if (event.type === "hello") {
           setServerBuild(event.build);
-          // Erst ab dem ersten Gruß hört der Tab Events; was zwischen dem Start und ihm geschah, holt der Start einmal nach. Spätere Grüße folgen einem Abriss (onReconnected).
+          // The tab hears events only from the first hello on; startup fetches once more what happened between startup
+          // and the hello. Later hellos follow a drop (onReconnected).
           if (!greeted) {
             greeted = true;
             void reloadStart(queryClient, shownSlug(router));

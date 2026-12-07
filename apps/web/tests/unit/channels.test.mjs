@@ -21,7 +21,8 @@ import {
 import { changedFields } from "../../src/lib/record-form.ts";
 import { trimSpace } from "../../src/lib/text.ts";
 
-// Dieselben Fälle wie `TestChannelNames` des Servers (apps/server/internal/chat/chat_test.go): Wert, wie er ankommt, und der Code, mit dem der Server ihn ablehnt.
+// The same cases as the server's `TestChannelNames` (apps/server/internal/chat/chat_test.go): the value as it
+// arrives, and the code the server rejects it with.
 const NAME_CASES = [
   ["general", null],
   ["team-42", null],
@@ -48,7 +49,7 @@ const NAME_CASES = [
   ["party-🎉", "invalid"],
   ["a\nb", "invalid"],
   ["a\x00b", "invalid"],
-  // Kaputte Kodierung: im Browser eine halbe Ersatzzeichenfolge.
+  // Broken encoding: in the browser, half a surrogate pair.
   ["a\ud800", "invalid"],
   ["a​b", "invalid"],
   ["a‍b", "invalid"],
@@ -60,13 +61,13 @@ const NAME_CASES = [
   ["a", "invalid"],
 ];
 
-test("ein Channel-Name wird geprüft wie im Server, Regel für Regel", () => {
+test("a channel name is checked as on the server, rule by rule", () => {
   for (const [value, code] of NAME_CASES) {
     assert.equal(channelNameProblem(trimSpace(value)), code, JSON.stringify(value));
   }
 });
 
-test("die Länge eines Namens zählt Zeichen, und zu lang geht vor ungültig", () => {
+test("the length of a name counts characters, and too long takes precedence over invalid", () => {
   const letter = "𠀀";
   assert.equal(letter.length, 2);
   assert.equal(channelNameProblem(letter.repeat(LIMITS.channelNameLength)), null);
@@ -74,12 +75,12 @@ test("die Länge eines Namens zählt Zeichen, und zu lang geht vor ungültig", (
   assert.equal(channelNameProblem("A".repeat(LIMITS.channelNameLength + 1)), "too_long");
 });
 
-test("ein Zeichen, das dieser Browser noch nicht kennt, entscheidet der Server", () => {
-  // Der Server lehnt U+0378 heute ab; der Client ist nie strenger als ein Server mit neuerem Unicode.
+test("a character this browser does not know yet is decided by the server", () => {
+  // The server rejects U+0378 today; the client is never stricter than a server with a newer Unicode.
   assert.equal(channelNameProblem("a͸"), null);
 });
 
-test("die Tipphilfe schreibt klein und macht aus Leerraum Bindestriche, sonst nichts", () => {
+test("the typing aid lowercases and turns whitespace into hyphens, nothing else", () => {
   assert.equal(normalizeChannelName("General"), "general");
   assert.equal(normalizeChannelName("Zwei Worte"), "zwei-worte");
   assert.equal(normalizeChannelName("Team "), "team-");
@@ -91,14 +92,14 @@ test("die Tipphilfe schreibt klein und macht aus Leerraum Bindestriche, sonst ni
   assert.equal(normalizeChannelName(""), "");
 });
 
-test("was die Tipphilfe aus Buchstaben, Ziffern und Leerraum macht, besteht die Prüfung", () => {
+test("what the typing aid makes of letters, digits and whitespace passes the check", () => {
   for (const typed of ["General", "Team 42", "Ärzte Ohne Grenzen", "ΟΔΟΣ", "R2 D2"]) {
     const name = normalizeChannelName(typed);
     assert.equal(channelNameProblem(trimSpace(name)), null, `${typed} → ${name}`);
   }
 });
 
-test("die Tipphilfe ändert nichts an einem Namen, den der Server annimmt", () => {
+test("the typing aid changes nothing in a name the server accepts", () => {
   for (const [value, code] of NAME_CASES) {
     if (code === null) {
       assert.equal(normalizeChannelName(trimSpace(value)), trimSpace(value), JSON.stringify(value));
@@ -106,13 +107,13 @@ test("die Tipphilfe ändert nichts an einem Namen, den der Server annimmt", () =
   }
 });
 
-test("das Thema ist höchstens so lang wie im Vertrag, gezählt in Zeichen", () => {
+test("the topic is at most as long as in the contract, counted in characters", () => {
   assert.equal(topicProblem(""), null);
   assert.equal(topicProblem("🎉".repeat(LIMITS.channelTopicLength)), null);
   assert.equal(topicProblem("a".repeat(LIMITS.channelTopicLength + 1)), "too_long");
 });
 
-test("die Beschreibung ist höchstens so lang wie im Vertrag, ohne den Leerraum, den der Server entfernt", () => {
+test("the description is at most as long as in the contract, without the whitespace the server removes", () => {
   const longest = "a".repeat(LIMITS.channelDescriptionLength);
   assert.equal(descriptionProblem(longest), null);
   assert.equal(descriptionProblem(`\n \n${longest}  \n\n`), null);
@@ -122,7 +123,7 @@ test("die Beschreibung ist höchstens so lang wie im Vertrag, ohne den Leerraum,
   assert.equal(descriptionProblem("🎉".repeat(LIMITS.channelDescriptionLength)), null);
 });
 
-test("„Channel anlegen“ sendet Thema und Beschreibung nur, wenn sie etwas enthalten", () => {
+test("creating a channel sends topic and description only if they contain something", () => {
   assert.deepEqual(channelCreate({ name: " team ", private: false, topic: "  ", description: "\n \n" }), {
     name: "team",
     private: false,
@@ -158,7 +159,7 @@ const CHANNEL = {
 
 const changes = (channel, edit) => changedFields(channelDraft(channel), { ...channelDraft(channel), ...edit });
 
-test("der Entwurf trägt Angaben und Eigenschaften des Channels nebeneinander", () => {
+test("the draft carries the channel's details and properties side by side", () => {
   assert.deepEqual(channelDraft(CHANNEL), {
     name: "team",
     topic: "Thema",
@@ -177,7 +178,7 @@ test("der Entwurf trägt Angaben und Eigenschaften des Channels nebeneinander", 
   assert.equal(main.main, true);
 });
 
-test("gesendet wird nur, was sich geändert hat, in der Form des Servers", () => {
+test("only what changed is sent, in the server's form", () => {
   assert.deepEqual(channelUpdate(changes(CHANNEL, {})), {});
   assert.deepEqual(channelUpdate(changes(CHANNEL, { name: " neu " })), { name: "neu" });
   assert.deepEqual(channelUpdate(changes(CHANNEL, { topic: "  " })), { topic: "" });
@@ -191,22 +192,23 @@ test("gesendet wird nur, was sich geändert hat, in der Form des Servers", () =>
   });
 });
 
-test("„privat“ und „Haupt-Channel“ kennen nur den einen Schritt", () => {
+test("private and main channel only work in one direction", () => {
   assert.deepEqual(channelUpdate(changes(CHANNEL, { private: true })), { private: true });
   assert.deepEqual(channelUpdate(changes({ ...CHANNEL, kind: "private" }, { private: false })), {});
   assert.deepEqual(channelUpdate(changes({ ...CHANNEL, isDefault: true, isMain: true }, { main: false })), {});
 });
 
-test("der Haupt-Channel ist von selbst Standard-Channel: `default` geht dann nie mit", () => {
+test("the main channel is a default channel by itself: `default` is then never sent along", () => {
   assert.deepEqual(channelUpdate(changes(CHANNEL, { main: true })), { main: true });
   assert.deepEqual(channelUpdate(changes(CHANNEL, { main: true, default: true })), { main: true });
-  // Wer erst „Standard“ abwählt und dann „Haupt“ wählt, schickte sonst `default: false` mit `main: true`; das lehnt der Server ab.
+  // Whoever first deselects "default" and then selects "main" would otherwise send `default: false` with
+  // `main: true`; the server rejects that.
   assert.deepEqual(channelUpdate(changes({ ...CHANNEL, isDefault: true }, { default: false, main: true })), {
     main: true,
   });
 });
 
-test("`addExistingMembers` geht nur neben `default: true` an den Server", () => {
+test("`addExistingMembers` goes to the server only alongside `default: true`", () => {
   assert.deepEqual(channelUpdate(changes(CHANNEL, { default: true })), { default: true });
   assert.deepEqual(channelUpdate(changes(CHANNEL, { default: true, addExistingMembers: true })), {
     default: true,
@@ -217,8 +219,9 @@ test("`addExistingMembers` geht nur neben `default: true` an den Server", () => 
   assert.deepEqual(channelUpdate({ main: true, addExistingMembers: true }), { main: true });
 });
 
-test("der Wunsch „alle hinzufügen“ geht auch hinaus, wenn der Channel inzwischen Standard-Channel ist", () => {
-  // Nach einem Konflikt ist `default` keine eigene Änderung mehr; ohne `default: true` nähme der Server den Wunsch nicht an, und er ginge still verloren.
+test("the add-everyone request goes out even if the channel has become a default channel meanwhile", () => {
+  // After a conflict `default` is no longer an own change; without `default: true` the server would not accept the
+  // request, and it would be lost silently.
   const standard = { ...CHANNEL, isDefault: true };
   assert.deepEqual(channelUpdate(changes(standard, { addExistingMembers: true })), {
     default: true,
@@ -231,7 +234,7 @@ test("der Wunsch „alle hinzufügen“ geht auch hinaus, wenn der Channel inzwi
   });
 });
 
-test("archivieren und zurückholen gehen zusammen mit anderen Änderungen", () => {
+test("archiving and restoring work together with other changes", () => {
   assert.deepEqual(channelUpdate(changes({ ...CHANNEL, isDefault: true }, { default: false, archived: true })), {
     archived: true,
     default: false,
@@ -249,13 +252,13 @@ test("archivieren und zurückholen gehen zusammen mit anderen Änderungen", () =
   });
 });
 
-test("wer „Standard-Channel“ wieder abwählt, nimmt auch „alle hinzufügen“ zurück", () => {
+test("deselecting the default channel also withdraws adding everyone", () => {
   const base = channelDraft(CHANNEL);
   let draft = withChannelField(base, "default", true);
   draft = withChannelField(draft, "addExistingMembers", true);
   assert.equal(draft.addExistingMembers, true);
   assert.deepEqual(withChannelField(draft, "default", false), base);
-  // Der Haupt-Channel nimmt ohnehin alle auf.
+  // The main channel takes in everyone anyway.
   assert.equal(withChannelField(draft, "main", true).addExistingMembers, false);
   assert.equal(withChannelField(base, "addExistingMembers", true).addExistingMembers, false);
   assert.equal(withChannelField(base, "name", "neu").name, "neu");
@@ -265,7 +268,7 @@ const ALL = { rename: true, describe: true, manage: true, add: true, member: tru
 const locks = (rights, channel, edit = {}) =>
   channelLocks(rights, channelDraft(channel), { ...channelDraft(channel), ...edit });
 
-test("wer alles darf, bedient an einem gewöhnlichen Channel jedes Feld", () => {
+test("whoever may do everything can use every field on an ordinary channel", () => {
   assert.deepEqual(locks(ALL, CHANNEL), {
     name: null,
     topic: null,
@@ -277,12 +280,12 @@ test("wer alles darf, bedient an einem gewöhnlichen Channel jedes Feld", () => 
   });
 });
 
-test("ohne das Recht ist ein Feld gesperrt, gleich in welchem Zustand der Channel ist", () => {
+test("without the right a field is locked, whatever state the channel is in", () => {
   const none = { rename: false, describe: false, manage: false, add: false, member: false };
   const all = locks(none, CHANNEL);
   assert.deepEqual(new Set(Object.values(all)), new Set(["right"]));
   assert.equal(isEditable(all), false);
-  // Ein Mitglied des Channels, das ihn nicht angelegt hat: nur Thema und Beschreibung.
+  // A member of the channel who did not create it: only topic and description.
   const member = locks({ ...none, describe: true, member: true }, CHANNEL);
   assert.deepEqual(member, {
     name: "right",
@@ -294,66 +297,66 @@ test("ohne das Recht ist ein Feld gesperrt, gleich in welchem Zustand der Channe
     archived: "right",
   });
   assert.equal(isEditable(member), true);
-  // Wer ihn angelegt hat, darf dazu umbenennen und privat machen.
+  // Whoever created it may also rename it and make it private.
   const creator = locks({ ...none, describe: true, rename: true, member: true }, CHANNEL);
   assert.equal(creator.name, null);
   assert.equal(creator.private, null);
   assert.equal(creator.archived, "right");
 });
 
-test("privat macht einen Channel nur, wer ihm angehört, welche Rolle er auch hat", () => {
+test("only a member of a channel can make it private, whatever their role", () => {
   const outside = { ...ALL, member: false };
   const all = locks(outside, CHANNEL);
   assert.equal(all.private, "member");
-  // Alles andere bleibt, wie die Rolle es erlaubt.
+  // Everything else stays as the role allows.
   assert.deepEqual({ ...all, private: null }, locks(ALL, CHANNEL));
-  // Der Grund gilt vor dem Rang des Channels, aber nach dem, was niemand ändern kann.
+  // The reason takes precedence over the channel's rank, but not over what nobody can change.
   assert.equal(locks(outside, { ...CHANNEL, isDefault: true }).private, "member");
   assert.equal(locks(outside, { ...CHANNEL, kind: "private" }).private, "private");
   assert.equal(locks(outside, { ...CHANNEL, archivedAt: "2026-01-02T00:00:00Z" }).private, "archived");
-  // Ohne das Recht nennt das Feld das Recht: Beitreten allein hülfe nicht.
+  // Without the right the field names the right: joining alone would not help.
   assert.equal(locks({ ...outside, rename: false }, CHANNEL).private, "right");
 });
 
-test("ein privater Channel bleibt privat und wird weder Standard- noch Haupt-Channel", () => {
+test("a private channel stays private and becomes neither a default nor the main channel", () => {
   const all = locks(ALL, { ...CHANNEL, kind: "private" });
   assert.equal(all.private, "private");
   assert.equal(all.default, "private");
   assert.equal(all.main, "private");
   assert.equal(all.archived, null);
-  // Auch wer ihn gerade erst privat macht, kann ihm im selben Schritt keinen Rang geben.
+  // Even whoever is just making it private cannot give it a rank in the same step.
   const becoming = locks(ALL, CHANNEL, { private: true });
   assert.equal(becoming.private, null);
   assert.equal(becoming.default, "private");
   assert.equal(becoming.main, "private");
 });
 
-test("ein Standard-Channel wird weder privat noch archiviert, solange er es ist", () => {
+test("a default channel is neither made private nor archived while it is one", () => {
   const standard = { ...CHANNEL, isDefault: true };
   const all = locks(ALL, standard);
   assert.equal(all.private, "default");
   assert.equal(all.archived, "default");
   assert.equal(all.default, null);
   assert.equal(all.main, null);
-  // Im selben Schritt abgewählt, geht beides: Der Server nimmt `default: false` mit `private` oder `archived` an.
+  // Deselected in the same step, both work: the server accepts `default: false` with `private` or `archived`.
   const leaving = locks(ALL, standard, { default: false });
   assert.equal(leaving.private, null);
   assert.equal(leaving.archived, null);
-  // Wer einen Channel zum Standard-Channel macht, kann ihn nicht zugleich schließen.
+  // Whoever makes a channel a default channel cannot close it at the same time.
   const becoming = locks(ALL, CHANNEL, { default: true });
   assert.equal(becoming.private, "default");
   assert.equal(becoming.archived, "default");
 });
 
-test("der Haupt-Channel behält Rang und Eigenschaft, bis ein anderer ihn ablöst", () => {
+test("the main channel keeps rank and property until another one replaces it", () => {
   const all = locks(ALL, { ...CHANNEL, isDefault: true, isMain: true });
   assert.equal(all.main, "main");
   assert.equal(all.default, "main");
-  // Der Grund ist der Rang, nicht die Eigenschaft: Die ließe sich dem Haupt-Channel nicht nehmen.
+  // The reason is the rank, not the property: that could not be taken from the main channel.
   assert.equal(all.private, "main");
   assert.equal(all.archived, "main");
   assert.equal(all.name, null);
-  // Wer einen Channel zum Haupt-Channel macht, legt damit auch „Standard“ fest.
+  // Whoever makes a channel the main channel also sets "default" with it.
   const becoming = locks(ALL, CHANNEL, { main: true });
   assert.equal(becoming.main, null);
   assert.equal(becoming.default, "main");
@@ -361,7 +364,7 @@ test("der Haupt-Channel behält Rang und Eigenschaft, bis ein anderer ihn ablös
   assert.equal(becoming.archived, "main");
 });
 
-test("ein archivierter Channel nimmt nur das Zurückholen an; damit zusammen geht alles andere", () => {
+test("an archived channel accepts only restoring; together with that everything else works", () => {
   const archived = { ...CHANNEL, archivedAt: "2026-01-02T00:00:00Z" };
   assert.deepEqual(locks(ALL, archived), {
     name: "archived",
@@ -381,9 +384,9 @@ test("ein archivierter Channel nimmt nur das Zurückholen an; damit zusammen geh
     main: null,
     archived: null,
   });
-  // Ohne das Recht zum Zurückholen bleibt nichts zu ändern.
+  // Without the right to restore there is nothing left to change.
   assert.equal(isEditable(locks({ ...ALL, manage: false }, archived)), false);
-  // Wer gerade archiviert, ändert Name und Thema noch mit, gibt aber keinen Rang mehr.
+  // Whoever is archiving still changes name and topic along with it, but gives no rank anymore.
   const archiving = locks(ALL, CHANNEL, { archived: true });
   assert.equal(archiving.name, null);
   assert.equal(archiving.default, "archived");
@@ -397,14 +400,14 @@ const CREATOR = { memberId: "m1", role: "member" };
 const MEMBER = { memberId: "m2", role: "member" };
 const OUTSIDE = { ...CHANNEL, membership: null };
 
-test("die Rechte an einem Channel folgen Rolle, Urheberschaft und Mitgliedschaft", () => {
+test("the rights on a channel follow role, authorship and membership", () => {
   const none = { rename: false, describe: false, manage: false, add: false, member: false };
   assert.deepEqual(channelRights(OWNER, CHANNEL), ALL);
   assert.deepEqual(channelRights(ADMIN, OUTSIDE), { ...ALL, member: false });
   assert.deepEqual(channelRights(CREATOR, CHANNEL), { ...ALL, manage: false });
   assert.deepEqual(channelRights(MEMBER, CHANNEL), { ...ALL, rename: false, manage: false });
   assert.deepEqual(channelRights(MEMBER, OUTSIDE), none);
-  // Wer den Channel angelegt und verlassen hat, benennt ihn noch um, beschreibt ihn aber nicht mehr.
+  // Whoever created and left the channel can still rename it, but no longer describe it.
   assert.deepEqual(channelRights(CREATOR, OUTSIDE), { ...none, rename: true });
   assert.deepEqual(channelRights(OWNER, { ...CHANNEL, kind: "private" }).add, true);
 });
@@ -413,39 +416,39 @@ const carried = (rights, channel, edit) => carriedDraft(rights, channelDraft(cha
 const ARCHIVED = { ...CHANNEL, archivedAt: "2026-01-02T00:00:00Z" };
 const STANDARD = { ...CHANNEL, isDefault: true };
 
-test("eigene Änderungen gehen auf einen neueren Stand über, soweit er sie zulässt", () => {
+test("own changes carry over to a newer state as far as it allows them", () => {
   const edit = { name: "neu", topic: "Neues Thema", private: true };
   assert.deepEqual(carried(ALL, CHANNEL, edit), { ...channelDraft(CHANNEL), ...edit });
   assert.deepEqual(carried(ALL, CHANNEL, {}), channelDraft(CHANNEL));
-  // Der Channel wurde inzwischen archiviert: Was dort gesperrt ist, fällt weg, statt gesendet zu werden.
+  // The channel was archived meanwhile: what is locked there is dropped instead of being sent.
   assert.deepEqual(carried(ALL, ARCHIVED, edit), channelDraft(ARCHIVED));
-  // Wer ihn im selben Zug zurückholt, behält den Rest: Eine Änderung macht die nächste erst möglich.
+  // Whoever restores it in the same go keeps the rest: one change makes the next one possible.
   assert.deepEqual(carried(ALL, ARCHIVED, { ...edit, archived: false }), {
     ...channelDraft(ARCHIVED),
     ...edit,
     archived: false,
   });
-  // Ein Recht ging verloren: Das Feld zeigt wieder den Stand des Servers.
+  // A right was lost: the field shows the server's state again.
   assert.deepEqual(carried({ ...ALL, rename: false }, CHANNEL, edit), {
     ...channelDraft(CHANNEL),
     topic: "Neues Thema",
   });
-  // Wer dem Channel nicht mehr angehört, macht ihn nicht privat.
+  // Whoever no longer belongs to the channel does not make it private.
   assert.equal(carried({ ...ALL, member: false }, CHANNEL, edit).private, false);
 });
 
-test("nach einem Konflikt sperren sich „privat“ und „Standard-Channel“ nicht gegenseitig", () => {
-  // Die Person wählte „privat“, jemand anderes machte den Channel inzwischen zum Standard-Channel.
+test("after a conflict, private and default channel do not lock each other", () => {
+  // The person chose "private", someone else made the channel a default channel meanwhile.
   const privateOnStandard = carried(ALL, STANDARD, { private: true });
   assert.equal(privateOnStandard.private, false);
   assert.equal(privateOnStandard.default, true);
   const after = channelLocks(ALL, channelDraft(STANDARD), privateOnStandard);
   assert.equal(after.private, "default");
   assert.equal(after.default, null);
-  // Umgekehrt: Die Person wählte „Standard-Channel“, der Channel ist inzwischen privat.
+  // Conversely: the person chose "default channel", the channel is private meanwhile.
   const closed = { ...CHANNEL, kind: "private" };
   assert.deepEqual(carried(ALL, closed, { default: true, addExistingMembers: true }), channelDraft(closed));
-  // Wer beides selbst will und den Rang dafür abwählt, behält beides.
+  // Whoever wants both and deselects the rank for it keeps both.
   assert.deepEqual(carried(ALL, STANDARD, { default: false, private: true }), {
     ...channelDraft(STANDARD),
     default: false,
@@ -458,14 +461,14 @@ test("nach einem Konflikt sperren sich „privat“ und „Standard-Channel“ n
   });
 });
 
-test("„alle hinzufügen“ übersteht den Konflikt, solange der Channel Standard-Channel wird oder ist", () => {
+test("adding everyone survives the conflict as long as the channel becomes or is a default channel", () => {
   const wish = { default: true, addExistingMembers: true };
   assert.deepEqual(carried(ALL, CHANNEL, wish), { ...channelDraft(CHANNEL), ...wish });
-  // Jemand anderes hat ihn inzwischen zum Standard-Channel gemacht: Der Wunsch bleibt und geht hinaus.
+  // Someone else made it a default channel meanwhile: the request stays and goes out.
   const kept = carried(ALL, STANDARD, changes(CHANNEL, wish));
   assert.deepEqual(kept, { ...channelDraft(STANDARD), addExistingMembers: true });
   assert.deepEqual(channelUpdate(changedFields(channelDraft(STANDARD), kept)), wish);
-  // Der Haupt-Channel nimmt ohnehin alle auf, und ohne das Recht bleibt nichts zu wünschen.
+  // The main channel takes in everyone anyway, and without the right there is nothing to request.
   const main = { ...CHANNEL, isDefault: true, isMain: true };
   assert.equal(carried(ALL, main, wish).addExistingMembers, false);
   assert.equal(carried(ALL, CHANNEL, { ...wish, main: true }).addExistingMembers, false);
@@ -473,8 +476,8 @@ test("„alle hinzufügen“ übersteht den Konflikt, solange der Channel Standa
   assert.equal(carried(ALL, CHANNEL, { addExistingMembers: true }).addExistingMembers, false);
 });
 
-test("ein übertragener Entwurf bleibt, wie er ist, wenn er noch einmal übertragen wird", () => {
-  // Das Formular überträgt bei jedem Zeichnen; schwankte das Ergebnis, zeichnete es ohne Ende.
+test("a carried-over draft stays as it is when it is carried over again", () => {
+  // The form carries over on every render; if the result fluctuated, it would render without end.
   const edits = [
     { name: "neu" },
     { private: true },
@@ -495,7 +498,7 @@ test("ein übertragener Entwurf bleibt, wie er ist, wenn er noch einmal übertra
         const once = carriedDraft(right, base, edit);
         const twice = carriedDraft(right, base, changedFields(base, once));
         assert.deepEqual(twice, once, `${JSON.stringify(right)} ${JSON.stringify(channel)} ${JSON.stringify(edit)}`);
-        // Was hinausgeht, nimmt der Server an: mit dem Recht dazu und nie in einer Verbindung, die er ablehnt.
+        // The server accepts what goes out: with the right for it and never in a combination it rejects.
         const update = channelUpdate(changedFields(base, once));
         const sent = (...fields) => fields.some((field) => update[field] !== undefined);
         const where = JSON.stringify({ right, channel, edit, update });
@@ -510,16 +513,16 @@ test("ein übertragener Entwurf bleibt, wie er ist, wenn er noch einmal übertra
   }
 });
 
-test("die Rückfrage vor dem Verlassen nennt, was danach nicht mehr geht", () => {
+test("the confirmation prompt before leaving names what is no longer possible afterwards", () => {
   assert.equal(leaveWarning(CHANNEL), "public");
   assert.equal(leaveWarning(ARCHIVED), "archived");
   assert.equal(leaveWarning({ ...CHANNEL, kind: "private" }), "private");
   assert.equal(leaveWarning({ ...CHANNEL, kind: "private", memberCount: 1 }), "last");
-  // Ein öffentlicher Channel verschwindet nicht mit seinem letzten Mitglied.
+  // A public channel does not disappear with its last member.
   assert.equal(leaveWarning({ ...CHANNEL, memberCount: 1 }), "public");
 });
 
-test("Direktnachrichten haben kein Menü, ein fremder Channel nur für Owner und Admins", () => {
+test("direct messages have no menu, a channel one is not in only for owners and admins", () => {
   for (const kind of ["dm", "group_dm"]) {
     assert.equal(channelMenu(OWNER, { ...CHANNEL, kind }), null, kind);
   }
@@ -528,10 +531,10 @@ test("Direktnachrichten haben kein Menü, ein fremder Channel nur für Owner und
   assert.deepEqual(channelMenu(ADMIN, OUTSIDE), { editable: true, leave: "absent", remove: "offered" });
 });
 
-test("das Menü bietet nur an, was die Person darf und der Server annimmt", () => {
+test("the menu offers only what the person may do and the server accepts", () => {
   assert.deepEqual(channelMenu(MEMBER, CHANNEL), { editable: true, leave: "offered", remove: "absent" });
   assert.deepEqual(channelMenu(OWNER, CHANNEL), { editable: true, leave: "offered", remove: "offered" });
-  // Den Haupt-Channel verlässt niemand, einen Standard-Channel löscht niemand.
+  // Nobody leaves the main channel, nobody deletes a default channel.
   const main = { ...CHANNEL, isDefault: true, isMain: true };
   assert.deepEqual(channelMenu(MEMBER, main), { editable: true, leave: "main", remove: "absent" });
   assert.deepEqual(channelMenu(OWNER, main), { editable: true, leave: "main", remove: "main" });
@@ -540,13 +543,13 @@ test("das Menü bietet nur an, was die Person darf und der Server annimmt", () =
     leave: "offered",
     remove: "default",
   });
-  // Archiviert: Mitglieder sehen nur noch die Details, Owner und Admins holen ihn zurück oder löschen ihn.
+  // Archived: members only see the details, owners and admins restore or delete it.
   const archived = { ...CHANNEL, archivedAt: "2026-01-02T00:00:00Z" };
   assert.deepEqual(channelMenu(CREATOR, archived), { editable: false, leave: "offered", remove: "absent" });
   assert.deepEqual(channelMenu(OWNER, archived), { editable: true, leave: "offered", remove: "offered" });
 });
 
-test("das Menü nennt „Einstellungen“ genau dann, wenn das Formular etwas bedienen lässt", () => {
+test("the menu shows the settings entry exactly when the form has something to operate", () => {
   const channels = [
     CHANNEL,
     OUTSIDE,
@@ -569,7 +572,7 @@ test("das Menü nennt „Einstellungen“ genau dann, wenn das Formular etwas be
   }
 });
 
-test("die Suche geht ohne Leerraum am Rand an den Server; was länger ist als jeder Name, gar nicht", () => {
+test("the search goes to the server without whitespace at the edges; anything longer than any name not at all", () => {
   assert.equal(channelSearch("  Team "), "Team");
   assert.equal(channelSearch(""), "");
   assert.equal(channelSearch("a".repeat(LIMITS.channelNameLength)), "a".repeat(LIMITS.channelNameLength));

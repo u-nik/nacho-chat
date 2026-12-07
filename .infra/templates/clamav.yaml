@@ -1,13 +1,13 @@
 {{- if .Values.clamav.enabled }}
 {{- /*
-Virenscan (docs/specification.md 5.10): clamd hinter einem Service für worker. Mit den
-Signaturen von ClamAV holt freshclam im selben Pod mehrmals täglich neue, und clamd lädt sie ohne Pause.
+Virus scan (docs/specification.md 5.10): clamd behind a Service for worker. freshclam in the same pod fetches
+new ClamAV signatures several times a day, and clamd loads them without a pause.
 */}}
 {{- $official := eq .Values.clamav.signatures "official" }}
-{{- /* Wie viele Pods mindestens laufen: Davon hängt ab, ob ein PodDisruptionBudget Sinn hat. */}}
+{{- /* How many pods run at least: whether a PodDisruptionBudget makes sense depends on it. */}}
 {{- $floor := int (ternary .Values.autoscaling.clamd.minReplicas .Values.clamav.replicas .Values.autoscaling.clamd.enabled) }}
 {{- if not (has .Values.clamav.signatures (list "official" "test")) }}
-{{- fail "clamav.signatures: official oder test" }}
+{{- fail "clamav.signatures: official or test" }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -22,7 +22,7 @@ data:
   freshclam.conf: |
     {{- .Files.Get "files/freshclam.conf" | nindent 4 }}
   {{- else }}
-  # MD5-Summe und Länge der Testdatei EICAR: die einzige Signatur, die clamd so kennt.
+  # MD5 sum and length of the EICAR test file: the only signature clamd knows this way.
   nacho-test.hdb: |
     {{- .Files.Get "files/clamav-test.hdb" | nindent 4 }}
   {{- end }}
@@ -45,7 +45,7 @@ spec:
       labels:
         {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 8 }}
       annotations:
-        # Eine neue Einstellung startet die Pods neu; clamd liest sie nur beim Start.
+        # A new setting restarts the pods; clamd reads it only at startup.
         checksum/config: {{ printf "%s%s%s" (.Files.Get "files/clamd.conf") (.Files.Get "files/freshclam.conf") (.Files.Get "files/clamav-test.hdb") | sha256sum }}
     spec:
       automountServiceAccountToken: false
@@ -55,11 +55,11 @@ spec:
       {{- end }}
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
-        # Nutzer des Image.
+        # The image's user.
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
-      # Jeder neue Pod lädt eine halbe Minute lang Signaturen: Fallen alle auf einmal aus, wartet jede Datei.
+      # Every new pod loads signatures for half a minute: if all fail at once, every file waits.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -69,11 +69,11 @@ spec:
               {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 14 }}
       {{- if $official }}
       initContainers:
-        # Die Signaturen aus dem Image sind der Anfang, mit ihrem Alter: Bis freshclam neuere geholt hat,
-        # meldet sich clamd nicht bereit, wenn sie älter als zwei Tage sind.
+        # The signatures from the image are the starting point, with their age: until freshclam has fetched newer
+        # ones, clamd does not report ready if they are older than two days.
         - name: signatures
           image: "{{ .Values.image.clamav.repository }}:{{ .Values.image.clamav.tag }}"
-          # Mit den Signaturen ihre Unterschriften (`.sign`), die ClamAV seit 1.5 daneben prüft.
+          # Along with the signatures, their digital signatures (`.sign`), which ClamAV has also checked since 1.5.
           command: [find, /var/lib/clamav, -maxdepth, "1", "(", -name, "*.cvd", -o, -name, "*.sign", ")", -exec, cp, -p, "{}", /var/lib/nacho-clamav/, ";"]
           securityContext:
             {{- include "nacho.containerSecurityContext" . | nindent 12 }}
@@ -90,7 +90,7 @@ spec:
           ports:
             - name: clamd
               containerPort: 3310
-          # Alle Signaturen zu laden dauert eine halbe bis eine Minute.
+          # Loading all signatures takes half a minute to a minute.
           startupProbe:
             tcpSocket: { port: clamd }
             periodSeconds: 5
@@ -128,7 +128,7 @@ spec:
           command: [freshclam, --daemon, --config-file=/etc/nacho-clamav/freshclam.conf]
           securityContext:
             {{- include "nacho.containerSecurityContext" . | nindent 12 }}
-          # Neue Signaturen lädt freshclam zur Probe einmal ganz, bevor es sie hinlegt.
+          # freshclam loads new signatures once in full as a test before it puts them in place.
           resources:
             {{- toYaml .Values.clamav.freshclamResources | nindent 12 }}
           volumeMounts:
@@ -157,7 +157,7 @@ spec:
             items:
               - { key: nacho-test.hdb, path: nacho-test.hdb }
           {{- end }}
-        # Jeder angenommene Datenstrom, auch wartende, und was die Threads aus Archiven entpacken (values.yaml).
+        # Every accepted data stream, waiting ones too, and what the threads unpack from archives (values.yaml).
         - name: tmp
           emptyDir:
             sizeLimit: {{ .Values.clamav.tmpSize }}

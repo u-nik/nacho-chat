@@ -21,25 +21,25 @@ interface DisplayNameForm {
   error: unknown;
 }
 
-// Der eigene Anzeigename in einem Space; leer gilt wieder der Name aus dem Profil.
+// The person's own display name in a Space; when empty, the name from the profile applies again.
 export function useDisplayNameForm(space: Space, member: Member): DisplayNameForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const closeDialog = useCloseFormDialog();
   const [displayName, setDisplayName] = useState(member.displayName);
-  // Der Fehler am Feld erscheint erst nach dem ersten Versuch zu speichern.
+  // The error at the field appears only after the first attempt to save.
   const [checked, setChecked] = useState(false);
 
   const mutation = $api.useMutation("patch", "/api/v1/spaces/{spaceId}/members/{memberId}", {
     onSuccess: (saved) => {
       const listKey = memberQueries.list(space.id).queryKey;
-      // Die Antwort ist der neue Stand der Zeile; die Liste sortiert nach dem Namen und ordnet sich im Hintergrund neu.
+      // The response is the new state of the row; the list sorts by name and rearranges itself in the background.
       queryClient.setQueryData(listKey, (list) => replaceListItem(list, saved));
       void queryClient.invalidateQueries({ queryKey: listKey });
       toast.success(messages.members.renamed, { testId: "toast-display-name-saved" });
       closeDialog();
     },
-    // Nach einem Fehler gilt der Stand des Servers: Meist ist das Mitglied inzwischen deaktiviert oder entfernt.
+    // After an error the server's state applies: usually the member has been deactivated or removed in the meantime.
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: memberQueries.list(space.id).queryKey });
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });

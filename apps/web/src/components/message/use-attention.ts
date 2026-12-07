@@ -15,7 +15,8 @@ function isAttentive(): boolean {
   return document.visibilityState === "visible" && document.hasFocus();
 }
 
-// Ob die Person das Fenster gerade vor sich hat: sichtbar und im Fokus. Ein Tab im Hintergrund liest nichts.
+// Whether the person has the window in front of them right now: visible and focused. A tab in the background reads
+// nothing.
 export function useAttention(): boolean {
   return useSyncExternalStore(subscribe, isAttentive);
 }

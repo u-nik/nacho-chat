@@ -15,12 +15,13 @@ import type { Space } from "@/types";
 
 interface AuthorFilterProps {
   space: Space;
-  // Die Kennung des gewählten Mitglieds, leer für alle.
+  // The ID of the selected member, empty for all.
   value: string;
   onChange: (memberId: string) => void;
 }
 
-// Der Filter „Geschrieben von“: Die Auswahl bietet die ersten Mitglieder nach Namen an, das Suchfeld darüber grenzt sie auf dem Server ein. Wer gewählt ist, bleibt wählbar, auch wenn die Suche ihn nicht findet.
+// The "Written by" filter: the select offers the first members by name, and the search field above it narrows them down
+// on the server. Whoever is selected stays selectable, even if the search does not find them.
 export function AuthorFilter({ space, value, onChange }: AuthorFilterProps) {
   const messages = useMessages();
   const texts = messages.search.filters;
@@ -32,13 +33,15 @@ export function AuthorFilter({ space, value, onChange }: AuthorFilterProps) {
   const loaded = found.data?.items ?? [];
   const members = found.isPlaceholderData ? stillMatching(loaded, query) : loaded;
   const listed = value === "" || members.some((member) => member.id === value);
-  // Wen die Adresse nennt, aber keine Seite der Auswahl, holt die Auswahl einzeln; auch wer den Space verlassen hat.
+  // Whoever the URL names but no page of the select contains is fetched on their own by the select; this includes
+  // whoever has left the Space.
   const chosen = useQuery({ ...memberQueries.one(space.id, value), enabled: !listed });
-  // Ohne die Liste fehlen dem Filter Verfasser: Das sagt er, statt nur „Allen“ anzubieten. Ebenso, wenn sich nicht laden ließ, wen die Adresse nennt; wen es im Space nicht gibt, der bleibt „Jemand anderem“.
+  // Without the list the filter lacks authors: it says so instead of only offering "Anybody". Likewise if whoever the
+  // URL names could not be loaded; whoever does not exist in the Space stays "Somebody else".
   const chosenFailed = !listed && chosen.isError && !hasErrorCode(chosen.error, "not_found");
   const failed = found.isError ? found : chosenFailed ? chosen : null;
   const error = failed === null ? null : describeError(failed.error, messages.errors);
-  // Mit der Meldung geht ihre Schaltfläche: Der Fokus geht dann an die Auswahl, um die es geht.
+  // The message's button goes with the message: focus then goes to the select it is about.
   const keepFocus = useFocusFallback(error !== null, found.isFetching || chosen.isFetching, selectRef);
   return (
     <div className="flex min-w-0 flex-col gap-2">

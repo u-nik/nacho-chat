@@ -8,7 +8,8 @@ interface AttachButtonProps {
   onFiles: (files: File[]) => void;
 }
 
-// Die Auswahl von Dateien über den Dialog des Systems. Das Feld dahinter ist unsichtbar und nimmt keinen Fokus: Bedient wird die Schaltfläche.
+// Choosing files through the system's dialog. The input behind it is invisible and takes no focus: the button is what
+// gets operated.
 export function AttachButton({ disabled, onFiles }: AttachButtonProps) {
   const texts = useMessages().files;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -24,7 +25,7 @@ export function AttachButton({ disabled, onFiles }: AttachButtonProps) {
         disabled={disabled}
         onChange={(event) => {
           onFiles([...(event.target.files ?? [])]);
-          // Dieselbe Datei lässt sich danach noch einmal wählen.
+          // The same file can then be chosen once more.
           event.target.value = "";
         }}
         data-testid="composer-file-input"

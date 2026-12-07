@@ -9,13 +9,13 @@ import { useMessages } from "@/messages";
 
 interface AcceptInvitation {
   accept: () => void;
-  // Gesperrt bleibt die Aktion, bis die Ansicht des Space erscheint.
+  // The action stays disabled until the Space's view appears.
   busy: boolean;
   idle: boolean;
   error: unknown;
 }
 
-// Nimmt die Einladung hinter einem Link an und führt in den Space; wer schon Mitglied ist, landet ebenfalls dort.
+// Accepts the invitation behind a link and leads into the Space; whoever is already a member also ends up there.
 export function useAcceptInvitation(token: string): AcceptInvitation {
   const messages = useMessages();
   const queryClient = useQueryClient();
@@ -23,10 +23,11 @@ export function useAcceptInvitation(token: string): AcceptInvitation {
   const mutation = $api.useMutation("put", "/api/v1/invitations/{token}/acceptance", {
     onSuccess: async ({ space }) => {
       const spacesKey = spaceQueries.list().queryKey;
-      // Der Space muss in der Liste stehen, bevor seine Route ihn sucht: Die Antwort trägt ihn, nachgeladen wird im Hintergrund.
+      // The Space must be in the list before its route looks for it: the response carries it, and the list reloads in
+      // the background.
       queryClient.setQueryData(spacesKey, (list) => withSpace(list, space));
       void queryClient.invalidateQueries({ queryKey: spacesKey });
-      // Eine Einladung an die eigene Adresse ist damit erledigt.
+      // An invitation to the person's own address is thereby done.
       void queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey });
       await navigate({ to: "/s/$slug", params: { slug: space.slug }, replace: true });
       toast.success(messages.invitation.joined(space.name), { testId: "toast-joined" });

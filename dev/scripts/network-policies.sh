@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Prüft die NetworkPolicies im lokalen Cluster (docs/specification.md 7.1): Kurzlebige Pods mit den Labels einer
-# Rolle versuchen, die Bausteine zu erreichen, und jedes Ergebnis muss der Erwartung entsprechen. Ein Pod ohne
-# Rolle erreicht nichts. Aufruf: network-policies.sh <kubeconfig> <context> <namespace>
+# Checks the NetworkPolicies in the local cluster (docs/specification.md 7.1): short-lived pods with the labels of a
+# role try to reach the components, and every result must match the expectation. A pod without a
+# role reaches nothing. Usage: network-policies.sh <kubeconfig> <context> <namespace>
 set -euo pipefail
 
 kubeconfig=$1
@@ -9,7 +9,7 @@ context=$2
 namespace=$3
 kubectl=(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace")
 
-# Je Zeile: Name des Pods, seine Labels und, was er erreichen soll (offen) oder nicht (zu).
+# Per line: name of the pod, its labels and what it should reach (offen, open) or not (zu, closed).
 checks=$(
   cat <<'EOF'
 probe-stranger run=nacho-network-probe nacho-api:9090=zu nacho-clamd:3310=zu nacho-postgres-rw:5432=zu nacho-nats:4222=zu nacho-object-store:9000=zu nacho-keycloak:8080=zu nacho-mailpit:1025=zu nacho-backup-store:9000=zu
@@ -24,14 +24,14 @@ probe-restore-check app.kubernetes.io/name=nacho,app.kubernetes.io/component=res
 EOF
 )
 
-# Ein Pod, der unter Pod Security „restricted“ starten darf und jedes Ziel einmal versucht. Er trägt die Labels
-# der Rolle, damit ihn deren NetworkPolicies treffen, und meldet sich nie bereit: So bekommen die Services dieser
-# Labels keinen Endpunkt, der auf nichts hört, auch wenn nebenher die E2E-Suite läuft.
+# A pod that may start under Pod Security "restricted" and tries every target once. It carries the labels
+# of the role so that the role's NetworkPolicies apply to it, and it never reports ready: this way the Services of
+# these labels get no endpoint that listens to nothing, even if the E2E suite runs alongside.
 probe() {
   probe_in "$namespace" "$@"
 }
 
-# probe in einem anderen Namespace, etwa dem des Ingress-Controllers.
+# probe in another namespace, for example that of the ingress controller.
 probe_in() {
   local in=$1 name=$2 labels=$3 script=$4
   local overrides
@@ -50,14 +50,14 @@ while read -r name labels expectations; do
   got=$(probe "$name" "$labels" "$script")
   for entry in $expectations; do
     if ! grep -qx "$entry" <<<"$got"; then
-      echo "$name: erwartet $entry, war $(grep "^${entry%=*}=" <<<"$got" || echo 'nichts')" >&2
+      echo "$name: expected $entry, was $(grep "^${entry%=*}=" <<<"$got" || echo 'nothing')" >&2
       failed=1
     fi
   done
 done <<<"$checks"
 
-# Den Solver, den cert-manager für HTTP-01 im Namespace anlegt, erreicht nur der Ingress-Controller. Ein Pod mit
-# seinem Label hört dafür auf seinem Port; kein Service wählt ihn.
+# Only the ingress controller reaches the solver that cert-manager creates in the namespace for HTTP-01. A pod
+# with its label listens on its port for this; no Service selects it.
 solver=probe-acme-solver
 "${kubectl[@]}" delete pod "$solver" --ignore-not-found --wait >/dev/null
 trap '"${kubectl[@]}" delete pod "$solver" --ignore-not-found --wait=false >/dev/null' EXIT
@@ -71,15 +71,15 @@ for expectation in "traefik probe-ingress offen" "$namespace probe-stranger zu";
   read -r in name want <<<"$expectation"
   got=$(probe_in "$in" "$name" run=nacho-network-probe "$check")
   if [ "$got" != "$want" ]; then
-    echo "$name in $in: erwartet den Solver $want, war ${got:-nichts}" >&2
+    echo "$name in $in: expected the solver $want, was ${got:-nothing}" >&2
     failed=1
   fi
 done
 
-# clamd kennt in den Tests nur die Testsignatur und erreicht nichts, weder im Cluster noch draußen.
+# In the tests, clamd knows only the test signature and reaches nothing, neither inside the cluster nor outside.
 for target in nacho-postgres-rw/5432 1.1.1.1/443; do
   if "${kubectl[@]}" exec deploy/nacho-clamd -c clamd -- timeout 3 bash -c "</dev/tcp/$target" 2>/dev/null; then
-    echo "clamd erreicht $target" >&2
+    echo "clamd reaches $target" >&2
     failed=1
   fi
 done
@@ -87,4 +87,4 @@ done
 if [ "$failed" -ne 0 ]; then
   exit 1
 fi
-echo "NetworkPolicies wie erwartet."
+echo "NetworkPolicies as expected."

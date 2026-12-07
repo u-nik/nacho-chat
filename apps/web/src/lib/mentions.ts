@@ -2,7 +2,8 @@ import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
 
 type CodeOf = (text: string) => readonly CodeRange[];
 
-// Mentions und Verweise auf Channels stehen im Text einer Nachricht als Kennungen (Spezifikation 3.9): `<@Mitglied>`, `<@channel>`, `<@here>`, `<#Konversation>`. Angezeigt und getippt werden Namen; diese Datei übersetzt in beide Richtungen.
+// Mentions and references to channels are IDs in the text of a message (specification 3.9): `<@memberId>`,
+// `<@channel>`, `<@here>`, `<#conversationId>`. Names are displayed and typed; this file translates in both directions.
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const TOKEN = new RegExp(`<@(${ID}|channel|here)>|<#(${ID})>`, "g");
@@ -11,11 +12,11 @@ const WORD = /[\p{L}\p{N}_]/u;
 export type MentionPart =
   | { kind: "text"; text: string }
   | { kind: "member"; id: string }
-  // Alle Mitglieder der Konversation (`channel`) oder die, die gerade da sind (`here`).
+  // All members of the conversation (`channel`) or those who are present right now (`here`).
   | { kind: "all"; scope: "channel" | "here" }
   | { kind: "conversation"; id: string };
 
-// Zerlegt einen Text in das, was Text bleibt, und die Kennungen darin.
+// Splits a text into what stays text and the IDs in it.
 export function splitMentions(text: string): MentionPart[] {
   const parts: MentionPart[] = [];
   let end = 0;
@@ -39,7 +40,7 @@ export function splitMentions(text: string): MentionPart[] {
   return parts;
 }
 
-// Die Kennung, wie sie im Text steht.
+// The ID as it appears in the text.
 export function mentionToken(part: Exclude<MentionPart, { kind: "text" }>): string {
   switch (part.kind) {
     case "member":
@@ -51,7 +52,7 @@ export function mentionToken(part: Exclude<MentionPart, { kind: "text" }>): stri
   }
 }
 
-// Was die Person im Eingabefeld aus einer Auswahlliste eingesetzt hat: Hinter dem Namen im Text steht diese Kennung.
+// What the person inserted into the composer from a suggestion list: behind the name in the text is this ID.
 export interface MentionPick {
   kind: "member" | "channel";
   id: string;
@@ -62,7 +63,7 @@ function sign(pick: Pick<MentionPick, "kind">): string {
   return pick.kind === "member" ? "@" : "#";
 }
 
-// Der Text, den eine Auswahl ins Eingabefeld setzt.
+// The text that a selection inserts into the composer.
 export function pickText(pick: MentionPick): string {
   return sign(pick) + pick.name;
 }
@@ -71,12 +72,13 @@ function isWord(char: string | undefined): boolean {
   return char !== undefined && WORD.test(char);
 }
 
-// Ob an dieser Stelle genau dieses Wort steht: kein Buchstabe davor (eine E-Mail-Adresse ist keine Mention) und keiner danach (`@Anna` steckt nicht in `@Annabel`).
+// Whether exactly this word is at this position: no letter before it (an email address is not a mention) and none after
+// it (`@Anna` is not contained in `@Annabel`).
 function standsAt(text: string, index: number, word: string): boolean {
   return text.startsWith(word, index) && !isWord(text[index - 1]) && !isWord(text[index + word.length]);
 }
 
-// Der Text in Stücken, abwechselnd Text und Code.
+// The text in pieces, alternating text and code.
 function pieces(text: string, codeOf: CodeOf): { code: boolean; text: string }[] {
   const parts: { code: boolean; text: string }[] = [];
   let end = 0;
@@ -90,11 +92,14 @@ function pieces(text: string, codeOf: CodeOf): { code: boolean; text: string }[]
 
 const SIGN = /[@#]/g;
 
-// Macht aus dem Text des Eingabefelds den, den der Server speichert: Namen aus der Auswahl werden zu Kennungen. `broadcast`: Die Person darf hier `@channel` und `@here` verwenden; sonst bleiben beide Text. Tragen zwei Ausgewählte denselben Namen (nach dem Bearbeiten einer Nachricht, die beide nennt), gilt die erste. In Code bleibt alles, wie es getippt wurde: Der Verlauf zeigt dort keine Namen für Kennungen.
+// Turns the composer's text into the one the server stores: names from the selection become IDs. `broadcast`: the
+// person may use `@channel` and `@here` here; otherwise both stay text. If two selected people have the same name
+// (after editing a message that names both), the first one applies. In code, everything stays as typed: the history
+// shows no names for IDs there.
 export function encodeMentions(text: string, picks: readonly MentionPick[], broadcast: boolean): string {
-  // Der längste Name zuerst: `@Anna Schmidt` ist nicht `@Anna` mit einem Wort dahinter.
+  // The longest name first: `@Anna Schmidt` is not `@Anna` followed by a word.
   const known = [...picks].sort((left, right) => right.name.length - left.name.length);
-  // Was an der Stelle zur Kennung würde, und wie viel Text es ersetzt.
+  // What would become an ID at this position, and how much text it replaces.
   const tokenAt = (index: number): { token: string; length: number } | null => {
     const pick = known.find((entry) => standsAt(text, index, pickText(entry)));
     if (pick !== undefined) {
@@ -105,7 +110,8 @@ export function encodeMentions(text: string, picks: readonly MentionPick[], broa
       : undefined;
     return scope === undefined ? null : { token: `<@${scope}>`, length: scope.length + 1 };
   };
-  // Ob die Stelle in Code liegt. Gelesen wird der Text erst, wenn es darauf ankommt: Das Eingabefeld fragt bei jedem Tastendruck, und meist steht nichts da, was eine Kennung würde. Die Stellen kommen von vorn nach hinten, die Bereiche auch.
+  // Whether the position is in code. The text is parsed only when it matters: the composer asks on every keystroke, and
+  // usually nothing there would become an ID. The positions come from front to back, and so do the ranges.
   let code: readonly CodeRange[] | null = null;
   let next = 0;
   const inCode = (index: number): boolean => {
@@ -119,7 +125,7 @@ export function encodeMentions(text: string, picks: readonly MentionPick[], broa
   let encoded = "";
   let end = 0;
   for (const { index } of text.matchAll(SIGN)) {
-    // Ein Zeichen im Namen, der eben ersetzt wurde, beginnt nichts.
+    // A character in the name that was just replaced starts nothing.
     const found = index < end ? null : tokenAt(index);
     if (found !== null && !inCode(index)) {
       encoded += text.slice(end, index) + found.token;
@@ -134,7 +140,9 @@ export interface DecodedText {
   picks: MentionPick[];
 }
 
-// Macht aus einem gespeicherten Text den, der im Eingabefeld steht. Eine Kennung, zu der kein Name bekannt ist, bleibt stehen, wie sie ist, und geht so auch wieder hinaus; ebenso eine in Code. `codeOf` sagt, wo Code steht; für eine Zusammenfassung, die nichts zurückschickt, genügt, was ohne Warten bekannt ist (knownCodeRanges).
+// Turns a stored text into the one in the composer. An ID whose name is not known stays as it is and goes out again
+// like that; likewise one in code. `codeOf` says where code is; for a summary that sends nothing back, what is known
+// without waiting is enough (knownCodeRanges).
 export function decodeMentions(
   body: string,
   members: readonly { id: string; name: string }[],
@@ -166,7 +174,7 @@ export function decodeMentions(
       }
     }
   };
-  // Ohne Kennung bleibt der Text, wie er ist, und niemand muss ihn lesen.
+  // Without an ID, the text stays as it is, and nobody needs to parse it.
   if (!body.includes("<@") && !body.includes("<#")) {
     return { text: body, picks };
   }
@@ -176,7 +184,7 @@ export function decodeMentions(
   return { text, picks };
 }
 
-// Von der Auswahl zählt, was im Text steht: Wer einen Namen löscht, erwähnt niemanden.
+// What counts from the selection is what is in the text: whoever deletes a name mentions nobody.
 export function usedPicks(text: string, picks: readonly MentionPick[]): MentionPick[] {
   return picks.filter((pick) => {
     const word = pickText(pick);
@@ -189,28 +197,30 @@ export function usedPicks(text: string, picks: readonly MentionPick[]): MentionP
   });
 }
 
-// Merkt eine Auswahl. Unter einem Namen gilt die jüngste: Wer einen Namen löscht und einen anderen wählt, der genauso heißt, meint den zweiten.
+// Remembers a selection. Under one name, the most recent applies: whoever deletes a name and picks another person with
+// exactly the same name means the second one.
 export function withPick(picks: readonly MentionPick[], pick: MentionPick): MentionPick[] {
   const word = pickText(pick);
   return [...picks.filter((known) => pickText(known) !== word), pick];
 }
 
-// Was an der Schreibmarke gerade getippt wird und eine Auswahlliste öffnet.
+// What is being typed at the caret and opens a suggestion list.
 export interface Trigger {
   kind: "member" | "channel" | "emoji" | "command";
-  // Der Text hinter dem Zeichen, nach dem die Liste sucht.
+  // The text after the character, which the list searches for.
   query: string;
-  // Wo das Zeichen steht und wo die Schreibmarke: Die Auswahl ersetzt, was dazwischen liegt.
+  // Where the character is and where the caret is: the selection replaces what lies in between.
   start: number;
   end: number;
 }
 
 const TRIGGER_SIGNS: Record<string, Trigger["kind"]> = { "@": "member", "#": "channel", ":": "emoji" };
 const QUERY_MAX = 40;
-// Ein Emoji sucht erst ab zwei Zeichen: Ein Doppelpunkt mit einem Buchstaben dahinter ist meist Text (`Notiz: a`, `:D`).
+// An emoji search starts only at two characters: a colon followed by a letter is usually text (`Note: a`, `:D`).
 const EMOJI_QUERY_MIN = 2;
 
-// Liest rückwärts von der Schreibmarke: `@`, `#` oder `:` am Anfang eines Worts mit dem, was dahinter getippt wurde; ein `/` nur als erstes Zeichen des Felds, solange noch kein Leerraum folgt.
+// Reads backwards from the caret: `@`, `#` or `:` at the start of a word with what was typed after it; a `/` only as
+// the first character of the field, as long as no whitespace follows yet.
 export function triggerAt(text: string, caret: number): Trigger | null {
   const head = text.slice(0, caret);
   if (head.startsWith("/") && !head.startsWith("//") && !/\s/u.test(head)) {
@@ -226,11 +236,12 @@ export function triggerAt(text: string, caret: number): Trigger | null {
       continue;
     }
     if (isWord(head[index - 1])) {
-      // Mitten im Wort: eine E-Mail-Adresse, eine Uhrzeit.
+      // In the middle of a word: an email address, a time of day.
       return null;
     }
     const query = head.slice(index + 1);
-    // Ein Name darf aus zwei Wörtern bestehen, ein Emoji-Stichwort und ein Channel nicht. Am Leerzeichen endet die Suche: direkt hinter dem Zeichen und hinter einem fertigen Wort, etwa dem eben eingesetzten Namen.
+    // A name may consist of two words, an emoji keyword and a channel may not. The search ends at a space: right after
+    // the character and after a completed word, such as the name just inserted.
     const spaces = query.split(" ").length - 1;
     if (query.startsWith(" ") || query.endsWith(" ") || spaces > (kind === "member" ? 1 : 0) || /[^\S ]/u.test(query)) {
       return null;
@@ -243,7 +254,7 @@ export function triggerAt(text: string, caret: number): Trigger | null {
   return null;
 }
 
-// Setzt die Auswahl an die Stelle des Getippten, mit einem Leerzeichen dahinter; `caret` ist, wo danach weitergeschrieben wird.
+// Puts the selection in place of what was typed, with a space after it; `caret` is where writing continues afterwards.
 export function insertAt(text: string, trigger: Pick<Trigger, "start" | "end">, inserted: string): Insertion {
   const tail = text.slice(trigger.end);
   const gap = tail.startsWith(" ") ? "" : " ";
@@ -256,7 +267,8 @@ export interface Insertion {
   caret: number;
 }
 
-// Ein Text, der mit `/` beginnt, ist ein Slash-Command; `//` leitet einen Text ein, der mit `/` beginnen soll (Spezifikation 3.10).
+// A text that starts with `/` is a slash command; `//` introduces a text that is meant to start with `/` (specification
+// 3.10).
 export type Submission = { kind: "message"; body: string } | { kind: "command"; text: string };
 
 export function submissionOf(body: string): Submission {
@@ -266,12 +278,13 @@ export function submissionOf(body: string): Submission {
   return body.startsWith("/") ? { kind: "command", text: body } : { kind: "message", body };
 }
 
-// Der Name des Commands, mit dem ein Text beginnt, wie der Server ihn liest: bis zum ersten Leerraum, ohne Unterschied zwischen Groß- und Kleinschreibung.
+// The name of the command a text starts with, as the server reads it: up to the first whitespace, case-insensitive.
 export function commandName(text: string): string {
   return (/^\/(\S*)/u.exec(text)?.[1] ?? "").toLowerCase();
 }
 
-// Der Text, mit dem ein Command hinausgeht. Kennungen trägt er nur, wo die Argumente Mitglieder und Channels nennen (`mentions` in der Liste des Servers); der Text von `/topic` bleibt, wie er getippt wurde. Einen Command, den die Liste nicht kennt, beurteilt der Server.
+// The text with which a command goes out. It carries IDs only where the arguments name members and channels (`mentions`
+// in the server's list); the text of `/topic` stays as typed. The server judges a command that the list does not know.
 export function commandText(
   typed: string,
   encoded: string,

@@ -22,9 +22,9 @@ interface SectionProps {
   conversations: Conversation[];
   nameOf: (conversation: Conversation) => string;
   testId: string;
-  // Rechts neben der Überschrift: das Anlegen.
+  // Right of the heading: creating.
   action?: ReactNode;
-  // Unter der Liste: der Weg zu dem, was nicht in ihr steht.
+  // Below the list: the way to whatever is not in it.
   children?: ReactNode;
 }
 
@@ -56,7 +56,8 @@ function Section({ space, title, empty, conversations, nameOf, testId, action, c
   );
 }
 
-// Die eigenen Konversationen des Space in der Seitenleiste: Channels und Direktnachrichten, je nach Namen. Von hier aus entstehen neue, und hier beginnt das Stöbern.
+// The person's own conversations of the Space in the sidebar: channels and direct messages, each by name. New ones are
+// created from here, and browsing starts here.
 export function ConversationNav({ space }: { space: Space }) {
   const messages = useMessages();
   const locale = useLocale();

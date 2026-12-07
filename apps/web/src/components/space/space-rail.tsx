@@ -9,7 +9,7 @@ import { useMessages } from "@/messages";
 import { CreateSpaceDialog } from "./create-space-dialog";
 import { SpaceRailList } from "./space-rail-list";
 
-// Die Space-Leiste links außen: alle Spaces des Accounts, Anlegen, offene Einladungen und das Konto.
+// The Space rail on the far left: all of the account's Spaces, creating, open invitations and the account.
 export function SpaceRail() {
   const messages = useMessages();
   const [creating, setCreating] = useState(false);

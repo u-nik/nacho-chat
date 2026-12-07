@@ -1,4 +1,5 @@
-// Die Sprachen, deren Codeblöcke Farben bekommen. Jede ist eine eigene Datei des Builds und lädt erst, wenn ein sichtbarer Block sie braucht (src/lib/highlight.ts); die Liste hält den Build klein.
+// The languages whose code blocks get colors. Each is its own file of the build and loads only when a visible block
+// needs it (src/lib/highlight.ts); the list keeps the build small.
 export const CODE_LANGUAGES = [
   "bash",
   "c",
@@ -44,7 +45,7 @@ export const CODE_LANGUAGES = [
 
 export type CodeLanguage = (typeof CODE_LANGUAGES)[number];
 
-// Wie eine Sprache hinter den drei Backticks sonst noch heißt.
+// Other names of a language after the three backticks.
 const ALIASES: Readonly<Record<string, CodeLanguage>> = {
   sh: "bash",
   shell: "bash",
@@ -78,7 +79,8 @@ function isCodeLanguage(name: string): name is CodeLanguage {
   return CODE_LANGUAGES.some((language) => language === name);
 }
 
-// Die Sprache eines Codeblocks aus dem, was hinter den drei Backticks steht; Markdown reicht es als Klasse `language-…` weiter. null: keine Angabe oder keine Sprache mit Farben, der Block bleibt dann einfarbig.
+// The language of a code block from what follows the three backticks; Markdown passes it on as the class `language-…`.
+// null: nothing given or no language with colors; the block then stays in one color.
 export function codeLanguage(info: string | null | undefined): CodeLanguage | null {
   const name = (info ?? "").replace(/^language-/, "").toLowerCase();
   if (isCodeLanguage(name)) {

@@ -10,7 +10,7 @@ interface ExportButtonProps {
   testId: string;
 }
 
-// Lädt einen Export herunter; ein Fehler steht darunter.
+// Downloads an export; an error appears below it.
 export function ExportButton({ target, label, testId }: ExportButtonProps) {
   const messages = useMessages();
   const { start, busy, error } = useExportDownload(target);

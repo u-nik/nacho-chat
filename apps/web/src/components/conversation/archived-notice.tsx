@@ -1,7 +1,7 @@
 import { Notice } from "@/components/layout/notice";
 import { useMessages } from "@/messages";
 
-// Steht an der Stelle des Eingabefelds: Ein archivierter Channel nimmt keine Nachrichten mehr an.
+// Stands in place of the composer: an archived channel no longer accepts messages.
 export function ArchivedNotice() {
   const texts = useMessages().conversation.archivedNotice;
   return (

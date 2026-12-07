@@ -4,9 +4,9 @@ export interface AlertOptions {
   title: string;
   description: string;
   confirm: string;
-  // Fehlt die Angabe, beschriftet der Dialog die Schaltfläche mit „Abbrechen“.
+  // Without it, the dialog labels the button "Cancel".
   cancel?: string;
-  // `danger` für Aktionen, die sich nicht zurücknehmen lassen.
+  // `danger` for actions that cannot be undone.
   tone?: "default" | "danger";
 }
 
@@ -16,7 +16,7 @@ export interface AlertRequest extends AlertOptions {
 }
 
 interface AlertState {
-  // Die vorderste Rückfrage ist sichtbar, weitere warten dahinter.
+  // The frontmost confirmation prompt is visible; others wait behind it.
   requests: AlertRequest[];
 }
 
@@ -24,7 +24,8 @@ export const alertStore = createStore<AlertState>(() => ({ requests: [] }));
 
 let nextId = 1;
 
-// Ersatz für window.confirm: zeigt eine Rückfrage und liefert, ob sie bestätigt wurde. Den Dialog zeichnet AlertDialogHost.
+// Replacement for window.confirm: shows a confirmation prompt and returns whether it was confirmed. AlertDialogHost
+// draws the dialog.
 export function alert(options: AlertOptions): Promise<boolean> {
   return new Promise((resolve) => {
     const request: AlertRequest = { ...options, id: nextId, resolve };
@@ -42,7 +43,7 @@ export function settleAlert(id: number, confirmed: boolean): void {
   request.resolve(confirmed);
 }
 
-// Beantwortet alle offenen Rückfragen mit „Abbrechen“: Kann der Dialog nicht gezeichnet werden, wartet kein Aufrufer für immer.
+// Answers all open confirmation prompts with "Cancel": if the dialog cannot be drawn, no caller waits forever.
 export function cancelAlerts(): void {
   const { requests } = alertStore.getState();
   alertStore.setState({ requests: [] });

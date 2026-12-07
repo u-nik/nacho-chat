@@ -1,13 +1,13 @@
 import { mayRedirectToLogin } from "./login-redirect.ts";
 import { clearSession, readSessionNumber, writeSessionNumber } from "./storage.ts";
 
-// Routen der Rolle api, keine Routen des Clients: Sie leiten zu Keycloak weiter und setzen das Cookie.
+// Routes of the api role, not routes of the client: they redirect to Keycloak and set the cookie.
 const LOGIN_PATH = "/auth/login";
 const REGISTER_PATH = "/auth/register";
 
-// Gründe, mit denen api auf /login-failed weiterleitet (apps/server/internal/auth/handlers.go).
+// Reasons with which api redirects to /login-failed (apps/server/internal/auth/handlers.go).
 const SERVER_REASONS = ["expired", "denied", "unverified", "unavailable", "deleted"] as const;
-// Setzt nur der Client: Die Anmeldung lief durch, und trotzdem kommt hier keine Session an.
+// Set only by the client: sign-in went through, and still no session arrives here.
 const CLIENT_REASONS = ["incomplete"] as const;
 export const LOGIN_FAILED_REASONS = [...SERVER_REASONS, ...CLIENT_REASONS] as const;
 export type LoginFailedReason = (typeof LOGIN_FAILED_REASONS)[number];
@@ -17,7 +17,7 @@ export function loginHref(returnTo: string, intent: "login" | "register" = "logi
   return `${path}?${new URLSearchParams({ returnTo })}`;
 }
 
-// Liefert false, wenn die Weiterleitung eben erst geschah: Der Aufrufer zeigt dann einen Fehler statt einer Schleife.
+// Returns false if the redirect happened just now: the caller then shows an error instead of a loop.
 export function redirectToLogin(returnTo: string): boolean {
   const now = Date.now();
   if (!mayRedirectToLogin(readSessionNumber("login-redirect-at"), now)) {

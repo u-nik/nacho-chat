@@ -5,7 +5,8 @@ import { panelStorage } from "@/lib/storage";
 
 type PanelLayout = Pick<ReturnType<typeof useDefaultLayout>, "defaultLayout" | "onLayoutChanged">;
 
-// Die Breiten einer Gruppe von Spalten, am Gerät und je Account gemerkt. `panels` sind die Spalten, die gerade stehen: Jede Zusammenstellung merkt sich ihre eigenen Breiten.
+// The widths of a group of columns, remembered on the device and per account. `panels` are the columns currently shown:
+// every combination remembers its own widths.
 export function usePanelLayout(id: string, panels: readonly string[]): PanelLayout {
   const account = useSignedInAccount();
   const storage = useMemo(() => panelStorage(account.id), [account.id]);
@@ -15,7 +16,7 @@ export function usePanelLayout(id: string, panels: readonly string[]): PanelLayo
     id,
     panelIds,
     storage,
-    // Gemerkt wird, was die Person einstellt, nicht was ein schmaleres Fenster daraus macht.
+    // What the person sets is remembered, not what a narrower window makes of it.
     onlySaveAfterUserInteractions: true,
   });
   return { defaultLayout, onLayoutChanged };

@@ -12,7 +12,7 @@ import { useProfileForm } from "./use-profile-form";
 
 const LOCALE_SETTINGS = ["auto", "de", "en"] as const satisfies readonly LocaleSetting[];
 
-// Name und Sprache des Accounts und die Wege, auf denen er benachrichtigt wird.
+// Name and language of the account and the ways in which it is notified.
 export function ProfileForm() {
   const messages = useMessages();
   const { form, submit, busy, nameError, error } = useProfileForm();
@@ -52,7 +52,7 @@ export function ProfileForm() {
                 {...control}
                 value={form.draft.locale}
                 onChange={(event) => {
-                  // Der Wert kommt als Text zurück; nur eine der angebotenen Einstellungen wird übernommen.
+                  // The value comes back as text; only one of the offered settings is accepted.
                   const next = LOCALE_SETTINGS.find((setting) => setting === event.target.value);
                   if (next !== undefined) {
                     form.setField("locale", next);
@@ -98,7 +98,8 @@ export function ProfileForm() {
         </ul>
       </fieldset>
       <div className="flex flex-col gap-4">
-        {/* Der Konflikt zeigt sich nach dem Klick auf „Speichern“; der Hinweis steht deshalb dort und nicht am Anfang des Formulars. */}
+        {/* The conflict shows after the click on "Save"; the notice therefore sits there and not at the top of the
+            form. */}
         {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
         {error !== null && <ErrorNote error={error} testId="profile-error" />}
         <div className="flex flex-wrap items-center gap-4">

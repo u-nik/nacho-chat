@@ -8,7 +8,7 @@ const ICONS = {
   group_dm: UsersRound,
 } satisfies Record<ConversationKind, unknown>;
 
-// Das Zeichen für die Art einer Konversation; was es bedeutet, sagt der Text daneben.
+// The icon for the kind of conversation; the text next to it says what it means.
 export function ConversationIcon({ kind, className }: { kind: ConversationKind; className?: string }) {
   const Icon = ICONS[kind];
   return <Icon aria-hidden="true" className={className} />;

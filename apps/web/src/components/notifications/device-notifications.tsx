@@ -5,26 +5,27 @@ import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
 import { useNotificationAccess } from "./use-notification-access";
 
-// Was am Browser hängt und nicht am Account: ob er Benachrichtigungen zeigen darf und ob Web Push für ihn eingerichtet ist.
+// What belongs to the browser and not to the account: whether it may show notifications and whether Web Push is set up
+// for it.
 export function DeviceNotifications() {
   const messages = useMessages();
   const texts = messages.notify.device;
   const { access, push, pushReference, retryPush, asking, allow } = useNotificationAccess();
   const region = useRef<HTMLFieldSetElement>(null);
-  // Mit der Antwort des Browsers verschwindet die Schaltfläche: Der Fokus geht auf den Bereich, der jetzt sagt, wie es steht.
+  // With the browser's answer the button disappears: focus goes to the area that now says how things stand.
   const ask = () =>
     allow((next) => {
       if (next !== "default") {
         region.current?.focus();
       }
     });
-  // Während des neuen Versuchs ist die Schaltfläche weg; ebenso.
+  // During the retry the button is gone; likewise.
   const retry = (again: () => void) => {
     region.current?.focus();
     again();
   };
   return (
-    // Ziel des Fokus nach der Antwort des Browsers: Als Gruppe mit Namen sagt ein Screenreader, wo er steht.
+    // Target of focus after the browser's answer: as a named group, it tells a screen reader where it is.
     <fieldset
       ref={region}
       aria-label={texts.title}

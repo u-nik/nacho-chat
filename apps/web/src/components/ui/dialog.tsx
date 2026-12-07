@@ -25,7 +25,8 @@ export function DialogClose(props: ComponentProps<typeof DialogPrimitive.Close>)
 }
 
 interface DialogContentProps extends ComponentProps<typeof DialogPrimitive.Content> {
-  // Beschriftung der Schließen-Schaltfläche; der Baustein selbst enthält keine Texte. null: ohne Schaltfläche, wo eine Auswahl, Escape oder ein Klick daneben schließt.
+  // Label of the close button; the primitive itself contains no texts. null: without a button, where a selection,
+  // Escape or a click outside closes it.
   closeLabel: string | null;
 }
 

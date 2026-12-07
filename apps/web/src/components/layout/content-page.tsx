@@ -5,16 +5,17 @@ interface ContentPageProps {
   title: string;
   description: string;
   testId: string;
-  // Wozu die Ansicht gehört, etwa der Name des Space; steht im Titel des Fensters hinter dem der Ansicht.
+  // What the view belongs to, such as the Space's name; appears in the window title after the view's own.
   context?: string;
   children: ReactNode;
 }
 
-// Rahmen einer Ansicht im Inhaltsbereich: Kopfzeile mit Titel, darunter eine Spalte mit begrenzter Breite.
+// Frame of a view in the content area: header with title, below it a column of limited width.
 export function ContentPage({ title, description, testId, context, children }: ContentPageProps) {
   usePageTitle(title, context);
   return (
-    // `relative`: Was im Inhalt absolut gesetzt ist (etwa Text nur für Screenreader), bezieht sich auf die Ansicht und rollt mit ihr. Ohne das vergrößerte es das Dokument über das Fenster hinaus.
+    // `relative`: whatever is positioned absolutely in the content (such as text only for screen readers) refers to the
+    // view and scrolls with it. Without it, it would enlarge the document beyond the window.
     <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface" data-testid={testId}>
       <header className="flex min-h-16 shrink-0 flex-col justify-center border-b border-border px-6 py-3">
         <h1 className="text-title">{title}</h1>

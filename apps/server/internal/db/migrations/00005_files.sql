@@ -1,18 +1,17 @@
 -- +goose Up
 
--- Wie viel die Dateien eines Space zusammen belegen dürfen, in Bytes (Vorgabe 5 GiB; später vom Plan abhängig).
+-- How much the files of a Space may take up together, in bytes (default 5 GiB; later dependent on the plan).
 alter table spaces add column file_quota bigint not null default 5368709120 check (file_quota >= 0);
 
--- Eine hochgeladene Datei. Sie wird für eine Konversation angemeldet und hängt, sobald gesendet, an einer
--- Nachricht dort (message_id, position). object_key ist ihr Platz im Objektspeicher, unter dem Präfix des
--- Space und einem zufälligen Namen; media_type ist, was der Server am Anfang der Datei erkannt hat, nicht,
--- was der Browser behauptet. Der Status folgt dem Ablauf in 5.10 der Spezifikation: hochladen, wird geprüft,
--- freigegeben oder blockiert; unscanned kennzeichnet eine Datei, die freigegeben ist, ohne dass der Scanner
--- sie lesen konnte. width und height stehen an einem Bild, das sich lesen ließ, die Angaben zum Vorschaubild,
--- sobald es eines gibt. Eine gelöschte Datei trägt deleted_at: Sie zählt nicht mehr und ist nicht mehr
--- abrufbar; ihr Objekt und ihre Zeile entfernt ein Job 30 Tage später. Deshalb überlebt die Zeile ihre
--- Nachricht und ihre Konversation: Die Verweise darauf werden leer, wenn diese endgültig gehen (position
--- bleibt dabei stehen und bedeutet dann nichts mehr).
+-- An uploaded file. It is registered for a conversation and, once sent, is attached to a message there
+-- (message_id, position). object_key is its place in object storage, under the prefix of the Space and a
+-- random name; media_type is what the server detected at the start of the file, not what the browser
+-- claims. The status follows the flow in 5.10 of the specification: uploading, being scanned, cleared or
+-- blocked; unscanned marks a file that is cleared without the scanner having been able to read it. width
+-- and height are set on an image that could be read, the thumbnail details once there is one. A deleted
+-- file carries deleted_at: it no longer counts and can no longer be retrieved; a job removes its object and
+-- its row 30 days later. That is why the row outlives its message and its conversation: the references to
+-- them become empty when those go for good (position stays and then means nothing).
 create table files (
     space_id         uuid        not null references spaces (id) on delete cascade,
     id               uuid        not null,
@@ -41,7 +40,7 @@ create table files (
 
 create index files_message_idx on files (space_id, message_id, position) where message_id is not null and deleted_at is null;
 create index files_conversation_idx on files (space_id, conversation_id) where deleted_at is null;
--- Für die Aufräum-Jobs: was nie gesendet wurde, und was gelöscht ist.
+-- For the cleanup jobs: what was never sent, and what is deleted.
 create index files_unsent_idx on files (created_at) where message_id is null and deleted_at is null;
 create index files_deleted_idx on files (deleted_at) where deleted_at is not null;
 
@@ -53,15 +52,15 @@ create policy files_insert on files for insert
     with check (space_id = nacho_space());
 create policy files_update on files for update
     using (space_id = nacho_space()) with check (space_id = nacho_space());
--- Endgültig entfernen lässt sich nur, was als gelöscht markiert ist.
+-- Only what is marked as deleted can be removed for good.
 create policy files_delete on files for delete
     using (space_id = nacho_space() and deleted_at is not null);
 
 grant select, insert, update, delete on files to nacho_app;
 
--- Dateien als gelöscht markieren, die angemeldet oder hochgeladen, aber nie gesendet wurden. Die Funktion
--- läuft über alle Spaces und sperrt keinen: Zeilen, die jemand hält (eine Nachricht wird gerade gesendet),
--- übergeht sie, und was sie markiert, erfüllt die Bedingung auch noch, nachdem sie die Zeile gesperrt hat.
+-- Marks files as deleted that were registered or uploaded but never sent. The function runs across all
+-- Spaces and locks none: it skips rows that someone holds (a message is being sent right now), and what it
+-- marks still meets the condition after it has locked the row.
 -- +goose StatementBegin
 create function nacho_abandon_files(created_before timestamptz, max_rows integer) returns integer
     language sql security definer
@@ -83,8 +82,8 @@ create function nacho_abandon_files(created_before timestamptz, max_rows integer
     $$;
 -- +goose StatementEnd
 
--- Spaces mit Dateien, die vor deleted_before gelöscht wurden; worker entfernt deren Objekte und Zeilen
--- danach je Space.
+-- Spaces with files that were deleted before deleted_before; worker then removes their objects and rows
+-- per Space.
 -- +goose StatementBegin
 create function nacho_spaces_with_files_to_remove(deleted_before timestamptz, max_rows integer) returns setof uuid
     language sql stable security definer

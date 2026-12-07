@@ -70,7 +70,7 @@ type GetMemberAvatarRow struct {
 	Data      []byte
 }
 
-// Das Bild des Accounts hinter einem Mitglied des Space, auch eines früheren: Nachrichten zeigen weiter auf es.
+// The image of the account behind a member of the Space, including a former one: messages still point to it.
 func (q *Queries) GetMemberAvatar(ctx context.Context, arg GetMemberAvatarParams) (GetMemberAvatarRow, error) {
 	row := q.db.QueryRow(ctx, getMemberAvatar, arg.SpaceID, arg.MemberID)
 	var i GetMemberAvatarRow
@@ -123,8 +123,8 @@ type NoteAccountAvatarRow struct {
 	AvatarID      *uuid.UUID
 }
 
-// Nennt am Account, welches Bild gilt, oder dass keines gilt. Die Version des Profils zählt nicht weiter:
-// Sie gilt dem, was das Formular des Profils speichert.
+// Records on the account which image applies, or that none does. The version of the profile does not count
+// up: it belongs to what the profile form saves.
 func (q *Queries) NoteAccountAvatar(ctx context.Context, arg NoteAccountAvatarParams) (NoteAccountAvatarRow, error) {
 	row := q.db.QueryRow(ctx, noteAccountAvatar, arg.AvatarID, arg.ID)
 	var i NoteAccountAvatarRow
@@ -156,7 +156,7 @@ type NoteSpaceIconParams struct {
 	ID          uuid.UUID
 }
 
-// Wie NoteAccountAvatar, für den Space.
+// Like NoteAccountAvatar, for the Space.
 func (q *Queries) NoteSpaceIcon(ctx context.Context, arg NoteSpaceIconParams) (Space, error) {
 	row := q.db.QueryRow(ctx, noteSpaceIcon, arg.IconImageID, arg.ID)
 	var i Space
@@ -201,7 +201,7 @@ type SetAccountAvatarParams struct {
 	Data      []byte
 }
 
-// Je Account ein Bild; ein neues ersetzt das alte.
+// One image per account; a new one replaces the old one.
 func (q *Queries) SetAccountAvatar(ctx context.Context, arg SetAccountAvatarParams) error {
 	_, err := q.db.Exec(ctx, setAccountAvatar,
 		arg.AccountID,

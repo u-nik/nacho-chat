@@ -10,52 +10,52 @@ import type { Conversation, Message } from "@/types";
 const NOTHING_OUTGOING: OutgoingMessage[] = [];
 
 interface ReadingMark {
-  // Der Lesestand, hinter dem der Trenner „Neu“ steht; null ohne Trenner.
+  // The read state that the "New" divider stands behind; null without a divider.
   unreadAfterSeq: number | null;
-  // Die Person hat etwas als ungelesen markiert: Der Stand bleibt stehen, bis sie weiterliest.
+  // The person has marked something as unread: the state stays put until they read on.
   held: boolean;
 }
 
 interface History {
   messages: Message[];
   rows: HistoryRow[];
-  // Vor dem Geladenen gibt es mehr.
+  // There is more before what is loaded.
   hasOlder: boolean;
-  // Das Geladene reicht bis zur jüngsten Nachricht der Konversation.
+  // What is loaded reaches the latest message of the conversation.
   atEnd: boolean;
-  // Die höchste geladene Sequenznummer; 0 ohne Nachrichten.
+  // The highest loaded sequence number; 0 without messages.
   lastSeq: number;
-  // Wann zuletzt etwas abgeschickt wurde, das noch nicht bestätigt ist; rückt der Zeitpunkt vor, hat die Person eben gesendet.
+  // When something was last submitted that is not confirmed yet; if the time moves forward, the person has just sent.
   lastQueuedAt: string | null;
-  // Eine eigene Nachricht ist zum Server unterwegs.
+  // One of the person's own messages is on its way to the server.
   sending: boolean;
   loadingOlder: boolean;
   loadingNewer: boolean;
-  // Kein Abruf läuft, und keiner ist gescheitert: Das Rollen darf nachladen.
+  // No fetch is running and none has failed: scrolling may load more.
   idle: boolean;
-  // Wie oft der Ausschnitt vom Ende angekommen ist, den `showLatest` bestellt hat.
+  // How many times the range from the end that `showLatest` requested has arrived.
   landed: number;
-  // Woran das Nachladen zuletzt scheiterte; null, wenn nichts scheiterte.
+  // What loading more failed on last; null if nothing failed.
   error: unknown;
   loadOlder: () => void;
   loadNewer: () => void;
   retry: () => void;
-  // Stellt den Ausschnitt auf das Ende der Konversation; ist er da, rückt `landed` vor.
+  // Sets the range to the end of the conversation; once it is there, `landed` moves forward.
   showLatest: () => void;
   held: boolean;
-  // Als ungelesen markiert: Der Trenner „Neu“ wandert hinter diesen Lesestand, und der Stand bleibt stehen.
+  // Marked as unread: the "New" divider moves behind this read state, and the state stays put.
   holdUnreadAt: (lastReadSeq: number) => void;
-  // Die Person liest weiter: Der Lesestand darf wieder folgen.
+  // The person reads on: the read state may follow again.
   readOn: () => void;
 }
 
-// Der Verlauf einer Konversation: ein Ausschnitt, der nach beiden Seiten nachlädt, mit dem noch nicht Gesendeten am Ende.
+// A conversation's history: a range that loads more in both directions, with what has not been sent yet at the end.
 export function useHistory(spaceId: string, ownMemberId: string, conversation: Conversation): History {
   const texts = useMessages().history;
   const queryClient = useQueryClient();
   const conversationId = conversation.id;
   const conversationLastSeq = conversation.lastSeq;
-  // Beides zählt nur beim Öffnen: Der Beginn des Ausschnitts und der Trenner wandern nicht mit dem Lesestand.
+  // Both count only on opening: the start of the range and the divider do not move with the read state.
   const [start] = useState(() => startParam(conversation, null));
   const [mark, setMark] = useState<ReadingMark>(() => ({
     unreadAfterSeq:
@@ -65,7 +65,7 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
     held: false,
   }));
 
-  // Der Sprung ans Ende: wie viele Abrufe dafür laufen und wie viele angekommen sind.
+  // The jump to the end: how many fetches are running for it and how many have arrived.
   const [jump, setJump] = useState({ running: 0, landed: 0 });
 
   const query = useSuspenseInfiniteQuery(messageQueries.history(spaceId, conversationId, start));
@@ -75,7 +75,8 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
   const messages = useMemo(() => historyMessages(query.data), [query.data]);
   const firstSeq = messages[0]?.seq ?? 0;
   const lastSeq = messages.at(-1)?.seq ?? 0;
-  // Eine leere Seite am Rand ist die Auskunft des Servers, dass dort nichts mehr kommt; sie gilt vor dem, was die Liste meint.
+  // An empty page at the edge is the server's statement that nothing more comes there; it takes precedence over what
+  // the list thinks.
   const hasOlder = firstSeq > 1 && !(pages.length > 1 && pages[0]?.items.length === 0);
   const atEnd = lastSeq >= conversationLastSeq || (pages.length > 1 && pages.at(-1)?.items.length === 0);
 
@@ -127,7 +128,8 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
     sending: isSending(outbox),
     loadingOlder: query.isFetchingPreviousPage,
     loadingNewer: query.isFetchingNextPage,
-    // Während des Sprungs lädt das Rollen nichts nach: Jeder Abruf des alten Ausschnitts stellte ihn wieder her, sobald er antwortet.
+    // During the jump, scrolling loads nothing more: every fetch of the old range would restore it as soon as it
+    // answers.
     idle: !isFetching && !isError && jump.running === 0,
     landed: jump.landed,
     error: isError ? query.error : null,

@@ -6,11 +6,12 @@ interface Caret {
   position: number;
 }
 
-// Die Tipphilfe am Feld für den Namen eines Channels. Schreibt sie die Eingabe um, bleibt die Schreibmarke, wo die Person tippt, statt ans Ende zu springen.
+// The typing aid on the field for a channel's name. When it rewrites the input, the caret stays where the person is
+// typing instead of jumping to the end.
 export function useChannelNameInput(onChange: (name: string) => void): (event: ChangeEvent<HTMLInputElement>) => void {
   const pending = useRef<Caret | null>(null);
 
-  // Gleich nach dem Zeichnen steht der umgeschriebene Wert im Feld: Die Schreibmarke kommt zurück, bevor die nächste Taste eintrifft.
+  // Right after rendering, the rewritten value is in the field: the caret comes back before the next key arrives.
   useLayoutEffect(() => {
     const caret = pending.current;
     if (caret !== null) {

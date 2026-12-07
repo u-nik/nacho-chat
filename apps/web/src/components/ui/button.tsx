@@ -18,7 +18,7 @@ export const buttonVariants = cva(
         md: "h-10 px-4",
         lg: "h-12 px-6",
         icon: "size-8",
-        // Die Schaltflächen der Space-Leiste: nur ein Icon, so groß wie das Icon eines Space.
+        // The buttons of the Space rail: only an icon, as large as a Space's icon.
         iconLg: "size-10",
       },
     },

@@ -45,37 +45,38 @@ import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
 
-// Die öffentlichen Channels eines Space, die eigenen Konversationen dort und eine einzelne Konversation.
+// The public channels of a space, the person's own conversations there, and a single conversation.
 const CHANNEL_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
 const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
-// Der Lesestand der Person in einer Konversation.
+// The person's read state in a conversation.
 const READ_STATE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/read-state$/;
-// Was ein ganzer Space im selben Augenblick hört, reichen Server und Seite über einige Sekunden verteilt weiter (Spezifikation 5.8): Wer darauf wartet, wartet länger als sonst.
+// Server and page pass on what a whole space hears at the same moment spread over a few seconds (specification 5.8):
+// waiting for it takes longer than usual.
 const SPREAD_TIMEOUT = { timeout: 15_000 };
-// Die Mitgliedschaft einer Person in einer Konversation und die Mitglieder eines Space.
+// A person's membership in a conversation, and the members of a space.
 const CHANNEL_MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/members\/[^/]+$/;
 const SPACE_MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
-// Das Ungelesene des Accounts je Space.
+// The account's unread counts per space.
 const UNREAD_PATH = "/api/v1/account/unread";
 
-/** Die Namen der Channels unter „Channels durchstöbern“, in ihrer Reihenfolge dort. */
+/** The names of the channels under "Browse channels", in their order there. */
 async function shownChannels(page: Page): Promise<(string | null)[]> {
   return page.getByTestId("channel-row").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-name")));
 }
 
-/** Wartet unter „Channels durchstöbern“, bis die Liste zu dieser Suche steht. */
+/** Under "Browse channels", waits until the list for this search is in place. */
 async function expectSearch(page: Page, query: string): Promise<void> {
   await expect(page.getByTestId("channel-browser")).toHaveAttribute("data-query", query);
   await expect(page.getByTestId("channel-browser")).toHaveAttribute("data-stale", "false");
 }
 
-test("ein neuer öffentlicher Channel steht in der Seitenleiste und bei anderen sofort unter „Channels durchstöbern“", async ({
+test('a new public channel shows up in the sidebar and immediately under "Browse channels" for others', async ({
   page,
   newSession,
 }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
-  // Ben stöbert: Noch gibt es nur den Haupt-Channel, dem er angehört.
+  // Ben browses: so far there is only the main channel, which he belongs to.
   await openView(bensPage, "channels");
   await expect(bensPage.getByTestId("channel-rows")).toHaveAttribute("data-complete", "true");
   await expect(bensPage.getByTestId("channel-row")).toHaveCount(1);
@@ -91,7 +92,7 @@ test("ein neuer öffentlicher Channel steht in der Seitenleiste und bei anderen 
   await page.getByTestId("channel-description-input").fill("Hier besprechen wir Entwürfe.\nMit Bildern.\n\n");
   const sent = page.waitForRequest((request) => request.method() === "POST");
   await page.getByTestId("create-channel-submit").click();
-  // Gesendet wird, was der Server speichert: ohne Leerraum am Rand.
+  // What is sent is what the server stores: without surrounding whitespace.
   expect((await sent).postDataJSON()).toEqual({
     name,
     private: false,
@@ -99,7 +100,7 @@ test("ein neuer öffentlicher Channel steht in der Seitenleiste und bei anderen 
     description: "Hier besprechen wir Entwürfe.\nMit Bildern.",
   });
 
-  // Danach öffnet der neue Channel.
+  // Then the new channel opens.
   await expectConversation(page, name);
   await expect(page.getByTestId("toast-channel-created")).toContainText(name);
   await expect(page.getByTestId("create-channel-dialog")).toBeHidden();
@@ -111,7 +112,7 @@ test("ein neuer öffentlicher Channel steht in der Seitenleiste und bei anderen 
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "1");
   await sendMessage(page, "Willkommen im neuen Channel");
 
-  // Bei Ben steht er ohne Neuladen in der Liste, aber nicht in der Seitenleiste: Er gehört ihm nicht an.
+  // For Ben it appears in the list without a reload, but not in the sidebar: he does not belong to it.
   const row = channelRow(bensPage, name);
   await expect(row).toHaveAttribute("data-joined", "false");
   await expect(row).toHaveAttribute("data-archived", "false");
@@ -120,7 +121,7 @@ test("ein neuer öffentlicher Channel steht in der Seitenleiste und bei anderen 
   await expect(bensPage.getByTestId("channel-row")).toHaveCount(2);
   await expect(conversationLink(bensPage, name)).toHaveCount(0);
 
-  // Die Suche nimmt einen Teil des Namens, ohne Rücksicht auf Groß und Klein, und steht in der Adresse.
+  // The search takes part of the name, ignoring case, and is kept in the URL.
   await bensPage.getByTestId("channel-search").fill(id.toUpperCase());
   await expectSearch(bensPage, id.toUpperCase());
   await expect(bensPage.getByTestId("channel-row")).toHaveCount(1);
@@ -135,7 +136,7 @@ test("ein neuer öffentlicher Channel steht in der Seitenleiste und bei anderen 
   await expect(bensPage.getByTestId("channel-row")).toHaveCount(2);
   expect(new URL(bensPage.url()).searchParams.has("query")).toBe(false);
 
-  // „Beitreten“ öffnet den Channel: Ben liest, was schon da ist, und schreibt mit.
+  // "Join" opens the channel: Ben reads what is already there and writes too.
   await row.getByTestId("channel-join").click();
   await expectConversation(bensPage, name);
   await expect(conversationLink(bensPage, name)).toHaveAttribute("aria-current", "page");
@@ -144,7 +145,7 @@ test("ein neuer öffentlicher Channel steht in der Seitenleiste und bei anderen 
   await expect(bodyAt(page, 2)).toHaveText("Danke, bin dabei");
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
 
-  // Unter „Channels durchstöbern“ steht er jetzt als beigetreten und lässt sich von dort öffnen.
+  // Under "Browse channels" it now shows as joined and can be opened from there.
   await openView(bensPage, "channels");
   await expect(row).toHaveAttribute("data-joined", "true");
   await expect(row.getByTestId("channel-row-joined")).toBeVisible();
@@ -154,7 +155,7 @@ test("ein neuer öffentlicher Channel steht in der Seitenleiste und bei anderen 
   await expectConversation(bensPage, name);
 });
 
-test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobald jemand sie hinzufügt", async ({
+test("a private channel stays hidden from outsiders and appears as soon as someone adds them", async ({
   page,
   newSession,
 }) => {
@@ -170,7 +171,7 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   await expect(conversationLink(page, name)).toHaveAttribute("data-kind", "private");
   await sendMessage(page, "Nur für uns");
 
-  // Für Ben gibt es ihn nicht: weder in der Seitenleiste noch beim Stöbern, auch nicht mit der Suche nach dem Namen.
+  // For Ben it does not exist: neither in the sidebar nor when browsing, not even when searching for its name.
   await expect(conversationLink(bensPage, name)).toHaveCount(0);
   await bensPage.getByTestId("channel-search").fill(name);
   await expectSearch(bensPage, name);
@@ -178,7 +179,7 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   await expect(bensPage.getByTestId("channel-row")).toHaveCount(0);
   await expect(conversationLink(bensPage, name)).toHaveCount(0);
 
-  // Anna fügt ihn hinzu. Zur Wahl stehen die aktiven Mitglieder des Space, die noch nicht dabei sind.
+  // Anna adds him. The choice consists of the active members of the space who are not in the channel yet.
   await openChannelMembers(page);
   await expect(page.getByTestId("channel-member-row")).toHaveCount(1);
   await expect(page.getByTestId("channel-member-row")).toHaveAttribute("data-self", "true");
@@ -186,13 +187,13 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
   await expect(page.getByTestId("member-option")).toHaveCount(1);
   await expect(page.getByTestId("add-channel-members-submit")).toBeDisabled();
-  // Gesucht wird auf dem Server; wer gewählt ist, steht oben, auch wenn die Suche ihn nicht findet.
+  // The search runs on the server; whoever is selected stays at the top, even if the search does not find them.
   await page.getByTestId("member-search").fill("niemand, der so heißt");
   await expect(page.getByTestId("member-picker-empty")).toBeVisible();
   await page.getByTestId("member-search").fill(ben.name.toLowerCase());
   await memberOption(page, ben).click();
   await expect(memberOption(page, ben)).toHaveAttribute("aria-checked", "true");
-  // Enter im Suchfeld gehört der Suche: Hinzugefügt wird erst mit der Schaltfläche.
+  // Enter in the search field belongs to the search: members are only added with the button.
   let added = 0;
   const countAdded = (request: Request) => {
     if (request.method() === "PUT" && CHANNEL_MEMBER_PATH.test(new URL(request.url()).pathname)) {
@@ -201,7 +202,8 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   };
   page.on("request", countAdded);
   await page.getByTestId("member-search").press("Enter");
-  // Bestätigt Enter die Auswahl einer Eingabemethode (IME), lässt das Feld die Taste in Ruhe; sonst nimmt es sie dem Formular.
+  // If Enter confirms a choice in an input method editor (IME), the field leaves the key alone; otherwise it keeps the
+  // key from the form.
   const taken = (isComposing: boolean) =>
     page.getByTestId("member-search").evaluate((field, composing) => {
       const press = new KeyboardEvent("keydown", {
@@ -228,7 +230,7 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   await expect(page.getByTestId("toast-channel-members-added")).toBeVisible();
   await expect(channelMemberRow(page, ben)).toBeVisible();
   await expect(page.getByTestId("channel-member-row")).toHaveCount(2);
-  // Jetzt gehören alle dazu: Niemand bleibt zur Wahl.
+  // Now everyone belongs to it: nobody is left to choose.
   await page.getByTestId("channel-members-add").click();
   await expect(page.getByTestId("add-channel-members-none")).toBeVisible();
   await page.getByTestId("add-channel-members-back").click();
@@ -236,7 +238,7 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
 
-  // Bei Ben steht der Channel ohne Neuladen in der Seitenleiste; beim Stöbern bleibt er verborgen.
+  // For Ben the channel appears in the sidebar without a reload; when browsing it stays hidden.
   await expect(conversationLink(bensPage, name)).toHaveAttribute("data-kind", "private");
   await expect(bensPage.getByTestId("channel-row")).toHaveCount(0);
   await openConversation(bensPage, name);
@@ -245,7 +247,7 @@ test("ein privater Channel bleibt Außenstehenden verborgen und erscheint, sobal
   await expect(bodyAt(page, 2)).toHaveText("Jetzt lese ich mit");
 });
 
-test("der Name eines Channels: Tipphilfe, Prüfung und „schon vergeben“ am Feld", async ({ page, guard }) => {
+test('the name of a channel: typing aid, validation and "already taken" at the field', async ({ page, guard }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -262,17 +264,17 @@ test("der Name eines Channels: Tipphilfe, Prüfung und „schon vergeben“ am F
   const error = page.getByTestId("channel-name-input-error");
   await expect(dialog).toBeVisible();
 
-  // Ohne Namen: Der Fehler steht erst nach dem Absenden am Feld, gesendet wird nichts.
+  // Without a name: the error appears at the field only after submitting, and nothing is sent.
   await expect(error).toHaveCount(0);
   await page.getByTestId("create-channel-submit").click();
   await expect(error).toHaveAttribute("data-code", "required");
   await expect(input).toHaveAttribute("aria-invalid", "true");
 
-  // Die Tipphilfe schreibt klein und macht aus Leerzeichen Bindestriche, beim Tippen wie beim Einfügen.
+  // The typing aid lowercases and turns spaces into hyphens, when typing as well as when pasting.
   await input.fill("");
   await input.pressSequentially("Team Rot");
   await expect(input).toHaveValue("team-rot");
-  // Mitten im Namen bleibt die Schreibmarke, wo getippt wird.
+  // In the middle of the name the cursor stays where the typing happens.
   await input.evaluate((field: HTMLInputElement) => field.setSelectionRange(0, 0));
   await input.pressSequentially("Das ");
   await expect(input).toHaveValue("das-team-rot");
@@ -282,7 +284,7 @@ test("der Name eines Channels: Tipphilfe, Prüfung und „schon vergeben“ am F
   await expect(input).toHaveValue("größe-und-maß-");
   await expect(error).toHaveCount(0);
 
-  // Was die Tipphilfe nicht richtet, sagt die Prüfung: andere Zeichen und nur Bindestriche.
+  // What the typing aid does not fix, the validation reports: other characters, and hyphens only.
   for (const invalid of ["team_rot", "team.rot!", "---"]) {
     await input.fill(invalid);
     await page.getByTestId("create-channel-submit").click();
@@ -297,7 +299,7 @@ test("der Name eines Channels: Tipphilfe, Prüfung und „schon vergeben“ am F
   await page.getByTestId("channel-topic-input").fill("");
   expect(requests).toHaveLength(0);
 
-  // Den Namen des Haupt-Channels gibt es schon: Das weiß nur der Server, und es steht am Feld.
+  // The name of the main channel is already taken: only the server knows that, and it shows at the field.
   guard.allowStatus(409, CHANNEL_LIST_PATH);
   await input.fill(main.name);
   await page.getByTestId("create-channel-submit").click();
@@ -306,13 +308,13 @@ test("der Name eines Channels: Tipphilfe, Prüfung und „schon vergeben“ am F
   await expect(dialog).toBeVisible();
   expect(requests).toHaveLength(1);
 
-  // Schließen mit ungespeicherten Eingaben fragt nach.
+  // Closing with unsaved input asks for confirmation.
   await page.keyboard.press("Escape");
   await cancelAlert(page);
   await expect(dialog).toBeVisible();
   await expect(input).toHaveValue(main.name);
 
-  // Mit einem freien Namen entsteht der Channel; Buchstaben anderer Schriften gehören dazu.
+  // With a free name the channel is created; letters of other scripts are allowed.
   const name = `größe-日本-${unique()}`;
   await input.fill(name);
   await expect(error).toHaveCount(0);
@@ -321,7 +323,7 @@ test("der Name eines Channels: Tipphilfe, Prüfung und „schon vergeben“ am F
   await expect(dialog).toBeHidden();
   await expect(conversationLink(page, name)).toHaveAttribute("aria-current", "page");
 
-  // Ein leerer Dialog schließt mit Escape ohne Rückfrage und gibt den Fokus zurück.
+  // An empty dialog closes with Escape without a confirmation prompt and returns the focus.
   await page.getByTestId("create-channel").click();
   await expect(dialog).toBeVisible();
   await expect(input).toHaveValue("");
@@ -330,13 +332,13 @@ test("der Name eines Channels: Tipphilfe, Prüfung und „schon vergeben“ am F
   await expect(page.getByTestId("create-channel")).toBeFocused();
 });
 
-test("hat der Space schon so viele Channels wie erlaubt, sagt der Dialog es mit der Grenze und bleibt offen", async ({
+test("if the space already has as many channels as allowed, the dialog says so with the limit and stays open", async ({
   page,
   guard,
 }) => {
   await signUp(page, newPerson());
   await createSpace(page);
-  // Der Server antwortet, als hätte der Space schon 1000 Channels.
+  // The server responds as if the space already had 1000 channels.
   guard.allowStatus(429, CHANNEL_LIST_PATH);
   await page.route(
     (url) => CHANNEL_LIST_PATH.test(url.pathname),
@@ -360,7 +362,7 @@ test("hat der Space schon so viele Channels wie erlaubt, sagt der Dialog es mit 
   await expect(page.getByTestId("channel-name-input")).toHaveValue("einer-zu-viel");
 });
 
-test("Umbenennen und ein neues Thema stehen sofort im Kopf und in der Seitenleiste der anderen", async ({
+test("a rename and a new topic show up immediately in the header and in the sidebar of the others", async ({
   page,
   newSession,
 }) => {
@@ -370,7 +372,7 @@ test("Umbenennen und ein neues Thema stehen sofort im Kopf und in der Seitenleis
   await openConversation(page, channel.name);
   await openConversation(bensPage, channel.name);
 
-  // Das Menü lässt sich mit der Tastatur bedienen; wer etwas ändern darf, findet dort „Einstellungen“.
+  // The menu can be operated with the keyboard; whoever may change something finds "Settings" there.
   await page.getByTestId("conversation-menu").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("conversation-menu-content")).toBeVisible();
@@ -386,11 +388,11 @@ test("Umbenennen und ein neues Thema stehen sofort im Kopf und in der Seitenleis
   await page.getByTestId("channel-settings-topic").fill("Neues Thema");
   const sent = page.waitForRequest((request) => request.method() === "PATCH");
   await saveChannelSettings(page);
-  // Gesendet wird nur, was sich geändert hat, zusammen mit dem Stand, auf dem die Eingaben beruhen.
+  // Only what changed is sent, together with the version the input is based on.
   const request = await sent;
   expect(request.postDataJSON()).toEqual({ name: renamed, topic: "Neues Thema" });
   expect(request.headers()["if-match"]).toBe(channel.etag);
-  // Der Fokus ist zurück an der Schaltfläche, die das Menü öffnet.
+  // The focus is back on the button that opens the menu.
   await expect(page.getByTestId("conversation-menu")).toBeFocused();
 
   for (const view of [page, bensPage]) {
@@ -401,7 +403,7 @@ test("Umbenennen und ein neues Thema stehen sofort im Kopf und in der Seitenleis
     await expect(view).toHaveTitle(`#${renamed} · ${space.name} · Nacho`);
   }
 
-  // Ben gehört dem Channel an und darf Thema und Beschreibung ändern, den Namen und die Eigenschaften nicht.
+  // Ben belongs to the channel and may change the topic and description, but not the name or the properties.
   await openChannelSettings(bensPage);
   await expect(bensPage.getByTestId("channel-settings-form")).toHaveAttribute("data-editable", "true");
   await expect(bensPage.getByTestId("channel-settings-name")).not.toBeEditable();
@@ -412,7 +414,7 @@ test("Umbenennen und ein neues Thema stehen sofort im Kopf und in der Seitenleis
   }
   await bensPage.getByTestId("channel-settings-topic").fill("Bens Thema");
 
-  // Während Ben tippt, speichert Anna etwas anderes: Sein Formular sagt es und lässt ihn wählen.
+  // While Ben is typing, Anna saves something else: his form says so and lets him choose.
   await openChannelSettings(page);
   await page.getByTestId("channel-settings-description").fill("Wozu das hier da ist");
   await saveChannelSettings(page);
@@ -428,7 +430,7 @@ test("Umbenennen und ein neues Thema stehen sofort im Kopf und in der Seitenleis
   await expect(page.getByTestId("conversation-topic")).toHaveText("Bens Thema");
 });
 
-test("zwei Tabs: Wer auf einem veralteten Stand speichert, überschreibt nichts und kann wählen", async ({
+test("two tabs: whoever saves on an outdated version overwrites nothing and can choose", async ({
   context,
   page,
   guard,
@@ -437,7 +439,7 @@ test("zwei Tabs: Wer auf einem veralteten Stand speichert, überschreibt nichts 
   const space = await createSpace(page);
   const channel = await createChannel(page, space, `konflikt-${unique()}`);
   await openConversation(page, channel.name);
-  // Der zweite Tab hört keine Events: Sein Stand bleibt alt, bis er selbst fragt.
+  // The second tab hears no events: its state stays old until it asks by itself.
   const secondTab = await context.newPage();
   await muteEvents(secondTab);
   await secondTab.goto(page.url());
@@ -456,11 +458,11 @@ test("zwei Tabs: Wer auf einem veralteten Stand speichert, überschreibt nichts 
   await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
   await expect(secondTab.getByTestId("toast-channel-saved")).toHaveCount(0);
   await expect(secondTab.getByTestId("channel-settings-error")).toHaveCount(0);
-  // Solange der Konflikt offen ist, lässt sich nicht speichern; die eigenen Eingaben stehen noch da.
+  // While the conflict is open, saving is not possible; the input made in this tab is still there.
   await expect(secondTab.getByTestId("channel-settings-save")).toBeDisabled();
   await expect(secondTab.getByTestId("channel-settings-description")).toHaveValue("aus Tab 2");
 
-  // „Meine Änderungen übernehmen“ legt sie auf den neueren Stand: Das Thema aus Tab 1 bleibt.
+  // "Apply my changes" puts them on top of the newer version: the topic from tab 1 stays.
   await secondTab.getByTestId("conflict-keep").click();
   await expect(secondTab.getByTestId("conflict-notice")).toHaveCount(0);
   await expect(secondTab.getByTestId("channel-settings-topic")).toHaveValue("aus Tab 1");
@@ -472,7 +474,7 @@ test("zwei Tabs: Wer auf einem veralteten Stand speichert, überschreibt nichts 
   await expect(page.getByTestId("channel-settings-description")).toHaveValue("aus Tab 2");
 });
 
-test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neueren Stand noch geht", async ({
+test("two tabs: after a conflict, the parts of the draft that still work on the newer version stay", async ({
   context,
   page,
   newSession,
@@ -481,14 +483,15 @@ test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neu
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const everyone = await createChannel(page, space, `alle-${unique()}`);
   const closing = await createChannel(page, space, `zu-${unique()}`);
-  // Der zweite Tab hört keine Events: Sein Stand bleibt alt, bis er selbst fragt.
+  // The second tab hears no events: its state stays old until it asks by itself.
   const secondTab = await context.newPage();
   await muteEvents(secondTab);
   await secondTab.goto(page.url());
   await openConversation(secondTab, everyone.name);
   guard.allowStatus(412, CONVERSATION_PATH);
 
-  // Tab 2 will den Channel zum Standard-Channel machen und alle hinzufügen; Tab 1 macht ihn inzwischen dazu, ohne jemanden hinzuzufügen.
+  // Tab 2 wants to make the channel a default channel and add everyone; meanwhile tab 1 makes it one without adding
+  // anyone.
   await openChannelSettings(secondTab);
   await secondTab.getByTestId("channel-setting-default").click();
   await secondTab.getByTestId("channel-setting-addExistingMembers").click();
@@ -497,7 +500,8 @@ test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neu
   await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
   await secondTab.getByTestId("conflict-keep").click();
   await expect(secondTab.getByTestId("conflict-notice")).toHaveCount(0);
-  // Der Wunsch steht noch da, obwohl „Standard-Channel“ jetzt keine eigene Änderung mehr ist, und geht so an den Server, wie der ihn annimmt.
+  // The wish is still there, although "default channel" is no longer a change of its own, and it goes to the server in
+  // the form the server accepts.
   await expect(secondTab.getByTestId("channel-setting-default")).toHaveAttribute("aria-checked", "true");
   await expect(secondTab.getByTestId("channel-setting-addExistingMembers")).toHaveAttribute("aria-checked", "true");
   const wished = secondTab.waitForRequest((request) => request.method() === "PATCH");
@@ -505,7 +509,8 @@ test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neu
   expect((await wished).postDataJSON()).toEqual({ default: true, addExistingMembers: true });
   await expect(conversationLink(bensPage, everyone.name)).toBeVisible(SPREAD_TIMEOUT);
 
-  // Tab 2 will einen Channel privat machen und ihm ein Thema geben; Tab 1 macht ihn inzwischen zum Standard-Channel, und der wird nie privat.
+  // Tab 2 wants to make a channel private and give it a topic; meanwhile tab 1 makes it a default channel, and that
+  // never becomes private.
   await openConversation(secondTab, closing.name);
   await openChannelSettings(secondTab);
   await secondTab.getByTestId("channel-setting-private").click();
@@ -516,7 +521,8 @@ test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neu
   await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
   await secondTab.getByTestId("conflict-keep").click();
   await expect(secondTab.getByTestId("conflict-notice")).toHaveCount(0);
-  // Was auf dem neueren Stand gesperrt ist, fällt aus dem Entwurf, statt den anderen Schalter mitzusperren; der Rest bleibt.
+  // What is locked on the newer version drops out of the draft instead of locking the other switch as well; the rest
+  // stays.
   await expect(secondTab.getByTestId("channel-setting-private")).toHaveAttribute("aria-checked", "false");
   await expect(secondTab.getByTestId("channel-setting-private")).toBeDisabled();
   await expect(secondTab.getByTestId("channel-setting-private-lock")).toHaveAttribute("data-lock", "default");
@@ -530,13 +536,13 @@ test("zwei Tabs: Nach einem Konflikt bleibt vom eigenen Entwurf, was auf dem neu
   await expect(secondTab.getByTestId("conversation-topic")).toHaveText("aus Tab 2");
 });
 
-test("der Dialog „Mitglieder“ zeigt die Rollen aus der Liste des Channels, ohne die Mitglieder des Space zu laden", async ({
+test('the "Members" dialog shows the roles from the list of the channel without loading the members of the space', async ({
   page,
 }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
-  // Neu geladen kennt die Seite die Mitglieder des Space nicht; der Dialog fragt trotzdem nicht nach ihnen.
+  // After a reload the page does not know the members of the space; the dialog still does not ask for them.
   await openConversation(page, main.name);
   await page.reload();
   await expectConversation(page, main.name);
@@ -556,7 +562,7 @@ test("der Dialog „Mitglieder“ zeigt die Rollen aus der Liste des Channels, o
   expect(asked).toEqual([]);
 });
 
-test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, bis ihn jemand zurückholt", async ({
+test("an archived channel shows everyone the notice instead of the composer until someone restores it", async ({
   page,
   newSession,
 }) => {
@@ -566,7 +572,7 @@ test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, b
   await openConversation(page, channel.name);
   await openConversation(bensPage, channel.name);
   await sendMessage(page, "Von Anna");
-  // Erst wenn sie bei Ben steht, kennt sein Verlauf den Platz für die eigene.
+  // Only once her message shows for Ben does his history know the position for his own.
   await expect(bodyAt(bensPage, 1)).toHaveText("Von Anna");
   await sendMessage(bensPage, "Von Ben");
   await expect(bodyAt(page, 2)).toHaveText("Von Ben");
@@ -583,7 +589,7 @@ test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, b
     await expect(view.getByTestId("conversation-archived")).toBeVisible();
     await expect(conversationLink(view, channel.name)).toHaveAttribute("data-archived", "true");
   }
-  // An der eigenen Nachricht bleibt nur, was nichts ändert.
+  // On his own message only what changes nothing remains.
   await openMessageMenu(bensPage, messageAt(bensPage, 2));
   await expect(bensPage.getByTestId("message-copy-link")).toBeVisible();
   await expect(bensPage.getByTestId("message-edit")).toHaveCount(0);
@@ -591,7 +597,7 @@ test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, b
   await bensPage.keyboard.press("Escape");
   await expect(bensPage.getByTestId("message-menu-content")).toHaveCount(0);
 
-  // Ben kann nichts mehr ändern: Das Menü zeigt „Details“, der Dialog nur noch den Stand.
+  // Ben can no longer change anything: the menu shows "Details", the dialog only the current state.
   await openChannelMenu(bensPage);
   await expect(bensPage.getByTestId("conversation-menu-details")).toHaveAttribute("data-editable", "false");
   await bensPage.getByTestId("conversation-menu-details").click();
@@ -600,14 +606,14 @@ test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, b
   await expect(bensPage.getByTestId("channel-settings-save")).toHaveCount(0);
   await bensPage.getByTestId("channel-settings-close").click();
   await expect(bensPage.getByTestId("channel-settings-dialog")).toBeHidden();
-  // Hinzufügen lässt sich niemand mehr.
+  // Nobody can be added any more.
   await openChannelMembers(bensPage);
   await expect(bensPage.getByTestId("channel-member-row")).toHaveCount(2);
   await expect(bensPage.getByTestId("channel-members-add")).toHaveCount(0);
   await bensPage.keyboard.press("Escape");
   await expect(bensPage.getByTestId("channel-members-dialog")).toBeHidden();
 
-  // Anna sieht, warum sich sonst nichts ändern lässt, und holt den Channel zurück.
+  // Anna sees why nothing else can be changed, and restores the channel.
   await openChannelSettings(page);
   await expect(page.getByTestId("channel-settings-name")).not.toBeEditable();
   await expect(page.getByTestId("channel-setting-private")).toBeDisabled();
@@ -629,7 +635,7 @@ test("ein archivierter Channel zeigt allen den Hinweis statt des Eingabefelds, b
   await expect(bodyAt(page, 3)).toHaveText("Es geht weiter");
 });
 
-test("einem Standard-Channel gehört an, wer dem Space beitritt; archivieren und löschen lässt er sich nicht", async ({
+test("whoever joins the space belongs to a default channel; it cannot be archived or deleted", async ({
   page,
   newSession,
 }) => {
@@ -638,7 +644,7 @@ test("einem Standard-Channel gehört an, wer dem Space beitritt; archivieren und
   await openConversation(page, channel.name);
   await expect(conversationLink(bensPage, channel.name)).toHaveCount(0);
 
-  // Mit dem Schritt zum Standard-Channel lassen sich die jetzigen Mitglieder des Space gleich hinzufügen.
+  // When the channel becomes a default channel, the current members of the space can be added right away.
   await openChannelSettings(page);
   await expect(page.getByTestId("channel-setting-addExistingMembers")).toHaveCount(0);
   await page.getByTestId("channel-setting-default").click();
@@ -646,11 +652,11 @@ test("einem Standard-Channel gehört an, wer dem Space beitritt; archivieren und
   const sent = page.waitForRequest((request) => request.method() === "PATCH");
   await saveChannelSettings(page);
   expect((await sent).postDataJSON()).toEqual({ default: true, addExistingMembers: true });
-  // Ben ist ohne sein Zutun dabei.
+  // Ben is in without doing anything.
   await expect(conversationLink(bensPage, channel.name)).toHaveAttribute("data-kind", "public", SPREAD_TIMEOUT);
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
 
-  // Was der Server an einem Standard-Channel ablehnt, bietet die Oberfläche nicht an und sagt, warum.
+  // What the server refuses for a default channel, the UI does not offer, and it says why.
   await openChannelSettings(page);
   await expect(page.getByTestId("channel-setting-default")).toHaveAttribute("aria-checked", "true");
   for (const key of ["private", "archived"]) {
@@ -666,14 +672,14 @@ test("einem Standard-Channel gehört an, wer dem Space beitritt; archivieren und
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
 
-  // Wer dem Space neu beitritt, gehört dem Haupt-Channel und diesem an.
+  // Whoever newly joins the space belongs to the main channel and to this one.
   const carlasPage = await newSession();
   await signUp(carlasPage, newPerson());
   await addMember(page, carlasPage, space);
   await expect(conversationLink(carlasPage, channel.name)).toBeVisible();
   await expect(carlasPage.getByTestId("channel-list").getByTestId("conversation-link")).toHaveCount(2);
 
-  // Ohne die Eigenschaft lässt sich der Channel wieder löschen.
+  // Without the property the channel can be deleted again.
   await openConversation(page, channel.name);
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "3", SPREAD_TIMEOUT);
   await openChannelSettings(page);
@@ -687,7 +693,7 @@ test("einem Standard-Channel gehört an, wer dem Space beitritt; archivieren und
   await expect(page.getByTestId("conversation-menu-delete-note")).toHaveCount(0);
 });
 
-test("ein neuer Haupt-Channel: Alle gehören ihm an, und niemand kann ihn verlassen", async ({ page, newSession }) => {
+test("a new main channel: everyone belongs to it, and nobody can leave it", async ({ page, newSession }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const channel = await createChannel(page, space, `zentrale-${unique()}`);
   await openConversation(page, channel.name);
@@ -695,14 +701,14 @@ test("ein neuer Haupt-Channel: Alle gehören ihm an, und niemand kann ihn verlas
 
   await openChannelSettings(page);
   await page.getByTestId("channel-setting-main").click();
-  // Der Haupt-Channel ist von selbst Standard-Channel.
+  // The main channel is automatically a default channel.
   await expect(page.getByTestId("channel-setting-default")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("channel-setting-default")).toBeDisabled();
   await expect(page.getByTestId("channel-setting-default-lock")).toHaveAttribute("data-lock", "main");
   await expect(page.getByTestId("channel-setting-archived")).toBeDisabled();
   await expect(page.getByTestId("channel-setting-private")).toBeDisabled();
 
-  // Vor dem Schritt steht eine Rückfrage; wer ablehnt, hat nichts geändert.
+  // The step comes with a confirmation prompt; declining changes nothing.
   let saves = 0;
   page.on("request", (request) => {
     if (request.method() === "PATCH") {
@@ -722,7 +728,7 @@ test("ein neuer Haupt-Channel: Alle gehören ihm an, und niemand kann ihn verlas
   await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
   expect((await mainChannel(page, space)).id).toBe(channel.id);
 
-  // Ben ist ohne sein Zutun dabei und kann nicht hinaus: Das Menü sagt es, statt es anzubieten.
+  // Ben is in without doing anything and cannot leave: the menu says so instead of offering it.
   await expect(conversationLink(bensPage, channel.name)).toBeVisible(SPREAD_TIMEOUT);
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
   await openConversation(bensPage, channel.name);
@@ -733,7 +739,7 @@ test("ein neuer Haupt-Channel: Alle gehören ihm an, und niemand kann ihn verlas
   await bensPage.keyboard.press("Escape");
   await expect(bensPage.getByTestId("conversation-menu-content")).toHaveCount(0);
 
-  // Auch die Ownerin nicht; herausnehmen und hinzufügen lässt sich im Haupt-Channel niemand.
+  // Neither can the owner; in the main channel nobody can be removed or added.
   await openChannelMenu(page);
   await expect(page.getByTestId("conversation-menu-leave-note")).toBeVisible();
   await expect(page.getByTestId("conversation-menu-leave")).toHaveCount(0);
@@ -745,7 +751,7 @@ test("ein neuer Haupt-Channel: Alle gehören ihm an, und niemand kann ihn verlas
   await expect(page.getByTestId("channel-members-add")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
-  // Den Rang gibt er nur an einen anderen Channel ab; solange bleibt er öffentlich und offen.
+  // It only hands its rank over to another channel; until then it stays public and not archived.
   await openChannelSettings(page);
   for (const key of ["main", "default", "private", "archived"]) {
     await expect(page.getByTestId(`channel-setting-${key}`)).toBeDisabled();
@@ -755,7 +761,8 @@ test("ein neuer Haupt-Channel: Alle gehören ihm an, und niemand kann ihn verlas
   await page.getByTestId("channel-settings-close").click();
   await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
 
-  // Der bisherige Haupt-Channel ist ein Standard-Channel geblieben und lässt sich jetzt verlassen: Danach geht es in den neuen.
+  // The previous main channel has stayed a default channel and can now be left: afterwards the page goes to the new
+  // one.
   await openConversation(bensPage, main.name);
   await openChannelMenu(bensPage);
   await bensPage.getByTestId("conversation-menu-leave").click();
@@ -765,7 +772,7 @@ test("ein neuer Haupt-Channel: Alle gehören ihm an, und niemand kann ihn verlas
   await expect(conversationLink(bensPage, main.name)).toHaveCount(0);
 });
 
-test("einen Channel verlassen; mit dem letzten Mitglied verschwindet ein privater", async ({ page, newSession }) => {
+test("leaving a channel; a private one disappears with its last member", async ({ page, newSession }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const open = await createChannel(page, space, `offen-${unique()}`);
   await joinChannel(bensPage, space, open);
@@ -773,7 +780,7 @@ test("einen Channel verlassen; mit dem letzten Mitglied verschwindet ein private
   await openConversation(bensPage, open.name);
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
 
-  // Ben verlässt den öffentlichen Channel: Vorher wird er gefragt, danach steht er im Haupt-Channel.
+  // Ben leaves the public channel: he is asked first, and afterwards he is in the main channel.
   await openChannelMenu(bensPage);
   await expect(bensPage.getByTestId("conversation-menu-delete")).toHaveCount(0);
   await bensPage.getByTestId("conversation-menu-leave").click();
@@ -786,13 +793,13 @@ test("einen Channel verlassen; mit dem letzten Mitglied verschwindet ein private
   await expectConversation(bensPage, main.name);
   await expect(conversationLink(bensPage, open.name)).toHaveCount(0);
   await expect(bensPage.getByTestId("toast-conversation-gone")).toHaveCount(0);
-  // Anna sieht ohne Neuladen, dass er fehlt; für Ben steht der Channel wieder zum Beitreten bereit.
+  // Anna sees without a reload that he is gone; for Ben the channel is available to join again.
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "1");
   await openView(bensPage, "channels");
   await expect(channelRow(bensPage, open.name)).toHaveAttribute("data-joined", "false");
   await expect(channelRow(bensPage, open.name).getByTestId("channel-join")).toBeVisible();
 
-  // Anna ist das einzige Mitglied eines privaten Channels: Die Rückfrage sagt, dass er mit ihr verschwindet.
+  // Anna is the only member of a private channel: the confirmation prompt says that it disappears with her.
   const closed = await createChannel(page, space, `allein-${unique()}`, { private: true });
   await openConversation(page, closed.name);
   await openChannelMenu(page);
@@ -806,7 +813,7 @@ test("einen Channel verlassen; mit dem letzten Mitglied verschwindet ein private
   expect(await conversationExists(page, closed)).toBe(false);
 });
 
-test("wer aus dem zuletzt geöffneten Channel genommen wird, während die Seite einen anderen Space zeigt, kommt beim Zurückwechseln im Haupt-Channel an", async ({
+test("whoever is removed from the last opened channel while the page shows another space lands in the main channel when switching back", async ({
   page,
   newSession,
 }) => {
@@ -814,7 +821,8 @@ test("wer aus dem zuletzt geöffneten Channel genommen wird, während die Seite 
   const bensId = await ownMemberId(bensPage, space);
   const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
   await addToChannel(page, closed, bensId);
-  // Ben hat einen zweiten Space. Er öffnet im ersten den Channel und wechselt dann hinüber, ohne neu zu laden: Vom ersten kennt die Seite noch die Liste mit dem Channel.
+  // Ben has a second space. He opens the channel in the first one and then switches over without a reload: the page
+  // still knows the list of the first space with the channel.
   const elsewhere = await createSpace(bensPage);
   await expectInSpace(bensPage, elsewhere);
   await railItem(bensPage, space.slug).click();
@@ -823,12 +831,13 @@ test("wer aus dem zuletzt geöffneten Channel genommen wird, während die Seite 
   await railItem(bensPage, elsewhere.slug).click();
   await expectInSpace(bensPage, elsewhere);
 
-  // Anna nimmt ihn heraus. Seine Seite hört davon und fragt als Erstes nach den Zählern; sonst gibt es dafür gerade keinen Anlass.
+  // Anna removes him. His page hears about it and first asks for the counters; nothing else gives a reason for that
+  // right now.
   const heard = bensPage.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
   await removeFromChannel(page, closed, bensId);
   await heard;
 
-  // Zurück im Space wählt die Seite nicht aus der Liste von vorhin: Den Channel gibt es für ihn nicht mehr.
+  // Back in the space, the page does not choose from the earlier list: the channel no longer exists for him.
   await railItem(bensPage, space.slug).click();
   await expectInSpace(bensPage, space);
   await expectConversation(bensPage, main.name);
@@ -836,7 +845,7 @@ test("wer aus dem zuletzt geöffneten Channel genommen wird, während die Seite 
   await expect(bensPage.getByTestId("toast-conversation-gone")).toHaveCount(0);
 });
 
-test("„Channels durchstöbern“ bietet auch das Verlassen an; solange ein Beitritt läuft, führt „Öffnen“ nirgends hin", async ({
+test('"Browse channels" also offers leaving; while a join is in progress, "Open" leads nowhere', async ({
   page,
   newSession,
 }) => {
@@ -849,17 +858,18 @@ test("„Channels durchstöbern“ bietet auch das Verlassen an; solange ein Bei
   const row = channelRow(bensPage, open.name);
   const mainRow = channelRow(bensPage, main.name);
   await expect(row).toHaveAttribute("data-joined", "true");
-  // Den Haupt-Channel verlässt niemand.
+  // Nobody leaves the main channel.
   await expect(mainRow.getByTestId("channel-open")).toHaveAttribute("href", /.+/);
   await expect(mainRow.getByTestId("channel-leave")).toHaveCount(0);
 
-  // „Verlassen“ fragt vorher; wer abbricht, bleibt.
+  // "Leave" asks first; whoever cancels stays.
   await row.getByTestId("channel-leave").click();
   await expect(bensPage.getByTestId("alert-dialog")).toContainText(open.name);
   await cancelAlert(bensPage);
   await expect(row).toHaveAttribute("data-joined", "true");
   await row.getByTestId("channel-leave").click();
-  // Die neue Übersicht hat der Server schon geliefert, die Seite hat sie noch nicht: Bis dahin bleibt die Zeile gesperrt, statt den Channel ein zweites Mal zum Verlassen anzubieten.
+  // The server has already delivered the new overview, but the page does not have it yet: until then the row stays
+  // locked instead of offering to leave the channel a second time.
   const lists = await holdResponses(bensPage, CHANNEL_LIST_PATH);
   await confirmAlert(bensPage);
   await expect.poll(() => lists.waiting()).toBeGreaterThan(0);
@@ -868,7 +878,7 @@ test("„Channels durchstöbern“ bietet auch das Verlassen an; solange ein Bei
   await expect(mainRow.getByTestId("channel-open")).toHaveAttribute("aria-disabled", "true");
   await lists.release();
   await expect(bensPage.getByTestId("toast-channel-left")).toContainText(open.name);
-  // Die Übersicht bleibt stehen und bietet den Channel wieder zum Beitreten an; bei Anna fehlt Ben ohne Neuladen.
+  // The overview stays and offers the channel for joining again; for Anna, Ben is gone without a reload.
   await expect(row).toHaveAttribute("data-joined", "false");
   await expect(row.getByTestId("channel-row-members")).toHaveAttribute("data-count", "1");
   await expect(row.getByTestId("channel-join")).toBeVisible();
@@ -877,7 +887,8 @@ test("„Channels durchstöbern“ bietet auch das Verlassen an; solange ein Bei
   await expect(bensPage.getByTestId("toast-conversation-gone")).toHaveCount(0);
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "1");
 
-  // Der Beitritt hängt: Bis er durch ist, hat „Öffnen“ in den anderen Zeilen kein Ziel, weder für die Maus noch für die Tastatur.
+  // The join hangs: until it is through, "Open" in the other rows has no target, neither for the mouse nor for the
+  // keyboard.
   let letThrough = () => {};
   const held = new Promise<void>((resolve) => {
     letThrough = resolve;
@@ -900,7 +911,7 @@ test("„Channels durchstöbern“ bietet auch das Verlassen an; solange ein Bei
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
 });
 
-test("wer aus einem Channel entfernt wird, verliert ihn sofort; die offene Ansicht führt zurück", async ({
+test("whoever is removed from a channel loses it immediately; the open view leads back", async ({
   page,
   newSession,
 }) => {
@@ -913,7 +924,7 @@ test("wer aus einem Channel entfernt wird, verliert ihn sofort; die offene Ansic
   await sendMessage(bensPage, "Noch bin ich da");
   await expect(bodyAt(page, 1)).toHaveText("Noch bin ich da");
 
-  // Ben kann niemanden herausnehmen; Anna als Ownerin schon, nach einer Rückfrage.
+  // Ben cannot remove anyone; Anna as owner can, after a confirmation prompt.
   await openChannelMembers(bensPage);
   await expect(bensPage.getByTestId("channel-member-row")).toHaveCount(2);
   await expect(bensPage.getByTestId("channel-member-remove")).toHaveCount(0);
@@ -931,12 +942,12 @@ test("wer aus einem Channel entfernt wird, verliert ihn sofort; die offene Ansic
   await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "1");
 
-  // Den privaten Channel gibt es für Ben nicht mehr: Die Ansicht sagt es und führt in den Haupt-Channel.
+  // The private channel no longer exists for Ben: the view says so and leads to the main channel.
   await expect(bensPage.getByTestId("toast-conversation-gone")).toBeVisible();
   await expectConversation(bensPage, main.name);
   await expect(conversationLink(bensPage, closed.name)).toHaveCount(0);
 
-  // Aus einem öffentlichen entfernt, bleibt der Channel sichtbar: Ben steht vor dem Beitritt.
+  // Removed from a public channel, Ben still sees it: the page offers him to join.
   const open = await createChannel(page, space, `offen-${unique()}`);
   await addToChannel(page, open, bensId);
   await openConversation(bensPage, open.name);
@@ -951,7 +962,7 @@ test("wer aus einem Channel entfernt wird, verliert ihn sofort; die offene Ansic
   await expect(conversationLink(bensPage, open.name)).toHaveCount(0);
 });
 
-test("eine Antwort von vorher bringt nicht zurück, was inzwischen ging, und meldet nicht als weg, was inzwischen kam", async ({
+test("an earlier response does not bring back what has gone in the meantime, and does not report as gone what has come in the meantime", async ({
   page,
   newSession,
 }) => {
@@ -961,21 +972,22 @@ test("eine Antwort von vorher bringt nicht zurück, was inzwischen ging, und mel
   await addToChannel(page, channel, bensId);
   await expect(conversationLink(bensPage, channel.name)).toBeVisible();
 
-  // Der Channel ändert sich; Bens Seite fragt nach ihm, und die Antwort bleibt unterwegs hängen.
+  // The channel changes; Ben's page asks for it, and the response gets stuck on the way.
   const details = await holdResponses(bensPage, CONVERSATION_PATH);
   await changeChannel(page, channel, { topic: "vorher" });
   await expect.poll(() => details.waiting()).toBeGreaterThan(0);
-  // Inzwischen nimmt Anna ihn heraus: Für Ben gibt es den Channel nicht mehr.
+  // Meanwhile Anna removes him: the channel no longer exists for Ben.
   await removeFromChannel(page, channel, bensId);
   await expect(conversationLink(bensPage, channel.name)).toHaveCount(0);
-  // Die Antwort von vorher nennt ihn noch Mitglied. Sie trägt den Channel nicht wieder ein.
+  // The earlier response still lists him as a member. It does not add the channel back.
   await details.release();
   await sendMessage(page, "Marke");
   await expect(bodyAt(bensPage, 1)).toHaveText("Marke");
   await expectConversation(bensPage, main.name);
   await expect(conversationLink(bensPage, channel.name)).toHaveCount(0);
 
-  // Umgekehrt: Bens Liste lädt gerade neu, als er selbst einen privaten Channel anlegt. Die Antwort von vorher kennt ihn nicht.
+  // The other way round: Ben's list is reloading when he creates a private channel himself. The earlier response does
+  // not know that channel.
   const lists = await holdResponses(bensPage, CONVERSATION_LIST_PATH);
   const other = await createChannel(page, space, `dazu-${unique()}`, { private: true });
   await addToChannel(page, other, bensId);
@@ -983,14 +995,14 @@ test("eine Antwort von vorher bringt nicht zurück, was inzwischen ging, und mel
   const own = `eigener-${unique()}`;
   await createChannelInDialog(bensPage, own, { private: true });
   await lists.release();
-  // Die neuere Liste steht da, und der eigene Channel ist nicht „weg“.
+  // The newer list is shown, and his own channel is not "gone".
   await expect(conversationLink(bensPage, other.name)).toBeVisible();
   await expectConversation(bensPage, own);
   await expect(conversationLink(bensPage, own)).toHaveAttribute("aria-current", "page");
   await expect(bensPage.getByTestId("toast-conversation-gone")).toHaveCount(0);
 });
 
-test("ein gelöschter Channel verschwindet bei allen sofort; die offene Ansicht führt zurück", async ({
+test("a deleted channel disappears for everyone immediately; the open view leads back", async ({
   page,
   newSession,
   guard,
@@ -1003,12 +1015,13 @@ test("ein gelöschter Channel verschwindet bei allen sofort; die offene Ansicht 
   await sendMessage(bensPage, "Gleich ist alles weg");
   await expect(bodyAt(page, 1)).toHaveText("Gleich ist alles weg");
 
-  // Wer den Channel noch offen hat, fragt nach ihm und erfährt so, dass es ihn nicht mehr gibt. Eine Meldung des Lesestands, die kurz vor dem Löschen fällig wurde, kommt erst danach an und findet ihn ebenso nicht mehr.
+  // Whoever still has the channel open asks for it and so learns that it no longer exists. A read state report that
+  // became due shortly before the deletion arrives only afterwards and does not find it either.
   guard.allowStatus(404, CONVERSATION_PATH);
   guard.allowStatus(404, READ_STATE_PATH);
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-delete").click();
-  // Die Rückfrage nennt den Channel und sagt, dass es endgültig ist.
+  // The confirmation prompt names the channel and says that this is permanent.
   await expect(page.getByTestId("alert-dialog")).toContainText(channel.name);
   await expect(page.getByTestId("alert-dialog")).toContainText("endgültig");
   await cancelAlert(page);
@@ -1021,7 +1034,7 @@ test("ein gelöschter Channel verschwindet bei allen sofort; die offene Ansicht 
   await expect(conversationLink(page, channel.name)).toHaveCount(0);
   await expect(page.getByTestId("toast-conversation-gone")).toHaveCount(0);
 
-  // Ben hatte ihn offen: Die Ansicht sagt, dass es ihn nicht mehr gibt, und führt in den Haupt-Channel.
+  // Ben had it open: the view says that it no longer exists and leads to the main channel.
   await expect(bensPage.getByTestId("toast-conversation-gone")).toBeVisible();
   await expectConversation(bensPage, main.name);
   await expect(conversationLink(bensPage, channel.name)).toHaveCount(0);
@@ -1031,20 +1044,20 @@ test("ein gelöschter Channel verschwindet bei allen sofort; die offene Ansicht 
   expect(await conversationExists(page, channel)).toBe(false);
 });
 
-test("wird ein Channel privat, verlieren ihn alle, die ihm nicht angehören", async ({ page, newSession, guard }) => {
+test("when a channel becomes private, everyone who does not belong to it loses it", async ({ page, newSession, guard }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const channel = await createChannel(page, space, `bald-privat-${unique()}`);
   await openConversation(page, channel.name);
   const path = new URL(page.url()).pathname;
 
-  // Ben sieht den öffentlichen Channel, ohne ihm anzugehören; ein Menü hat er dort nicht.
+  // Ben sees the public channel without belonging to it; he has no menu there.
   await bensPage.goto(path);
   await expect(bensPage.getByTestId("join-channel")).toBeVisible();
   await expect(bensPage.getByTestId("conversation-name")).toHaveText(channel.name);
   await expect(bensPage.getByTestId("conversation-menu")).toHaveCount(0);
   await expect(bensPage.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
 
-  // Wer ihn offen hat, fragt nach der Änderung nach ihm und erfährt so, dass es ihn für ihn nicht mehr gibt.
+  // Whoever has it open asks for it after the change and so learns that it no longer exists for them.
   guard.allowStatus(404, CONVERSATION_PATH);
   await openChannelSettings(page);
   await page.getByTestId("channel-setting-private").click();
@@ -1062,7 +1075,7 @@ test("wird ein Channel privat, verlieren ihn alle, die ihm nicht angehören", as
   await expect(bensPage.getByTestId("channel-rows")).toHaveAttribute("data-complete", "true");
   await expect(channelRow(bensPage, channel.name)).toHaveCount(0);
 
-  // Öffentlich wird ein privater Channel nie wieder: Der Schalter steht fest und sagt, warum.
+  // A private channel never becomes public again: the switch is locked and says why.
   await openChannelSettings(page);
   await expect(page.getByTestId("channel-setting-private")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("channel-setting-private")).toBeDisabled();
@@ -1070,7 +1083,8 @@ test("wird ein Channel privat, verlieren ihn alle, die ihm nicht angehören", as
   await page.getByTestId("channel-settings-close").click();
   await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
 
-  // Eine Ownerin verwaltet auch einen Channel, dem sie nicht angehört. Privat macht ihn aber nur, wer ihm angehört: Sonst wäre er auch für sie weg, und einen Channel ohne Mitglieder sähe niemand mehr.
+  // An owner also manages a channel she does not belong to. But only a member can make it private: otherwise it would
+  // be gone for her as well, and nobody would see a channel without members any more.
   await openConversation(bensPage, main.name);
   const bens = `bens-${unique()}`;
   await createChannelInDialog(bensPage, bens);
@@ -1089,7 +1103,7 @@ test("wird ein Channel privat, verlieren ihn alle, die ihm nicht angehören", as
   await page.getByTestId("channel-settings-close").click();
   await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
 
-  // Nach dem Beitritt geht es, und der Channel bleibt für beide da.
+  // After joining it works, and the channel stays there for both.
   await page.getByTestId("join-channel-submit").click();
   await expect(page.getByTestId("composer-input")).toBeVisible();
   await openChannelSettings(page);
@@ -1103,7 +1117,7 @@ test("wird ein Channel privat, verlieren ihn alle, die ihm nicht angehören", as
   await expect(conversationLink(bensPage, bens)).toHaveAttribute("data-kind", "private");
 });
 
-test("eine Direktnachricht eröffnen: zu zweit und zu dritt, und wer sie wieder eröffnet, landet in derselben", async ({
+test("starting a direct message: with two and with three people, and whoever starts it again lands in the same one", async ({
   page,
   newSession,
 }) => {
@@ -1115,7 +1129,8 @@ test("eine Direktnachricht eröffnen: zu zweit und zu dritt, und wer sie wieder 
   const dialog = page.getByTestId("new-direct-dialog");
   const directs = page.getByTestId("direct-list").getByTestId("conversation-link");
 
-  // Zur Wahl stehen die anderen aktiven Mitglieder des Space; ohne Auswahl lässt sich nichts öffnen. Die Auswahl fragt den Server nach einer Seite aktiver Mitglieder, nie nach der ganzen Liste.
+  // The choice consists of the other active members of the space; without a selection nothing can be opened. The picker
+  // asks the server for one page of active members, never for the whole list.
   const asked: URLSearchParams[] = [];
   const noteAsked = (request: Request) => {
     const url = new URL(request.url());
@@ -1142,19 +1157,19 @@ test("eine Direktnachricht eröffnen: zu zweit und zu dritt, und wer sie wieder 
   await expect(page.getByTestId("new-direct-count")).toHaveAttribute("data-count", "1");
   await page.getByTestId("new-direct-submit").click();
 
-  // Die Unterhaltung öffnet und heißt nach dem Gegenüber; ein Menü wie ein Channel hat sie nicht.
+  // The conversation opens and is named after the other person; it has no menu like a channel.
   await expectConversation(page, ben.name);
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "dm");
   await expect(page.getByTestId("conversation-menu")).toHaveCount(0);
   await expect(conversationLink(page, ben.name)).toHaveAttribute("aria-current", "page");
   const first = page.url();
-  // Bei Ben steht sie ohne Neuladen unter Annas Namen.
+  // For Ben it appears under Anna's name without a reload.
   await expect(conversationLink(bensPage, anna.name)).toHaveAttribute("data-kind", "dm");
   await sendMessage(page, "Hallo Ben");
   await expect(conversationLink(bensPage, anna.name)).toHaveAttribute("data-unread", "1");
 
-  // Wer dieselbe Person wieder wählt, landet in derselben Unterhaltung; eine zweite entsteht nicht.
+  // Choosing the same person again lands in the same conversation; no second one is created.
   await openView(page, "members");
   await page.getByTestId("new-direct").click();
   await expect(dialog).toBeVisible();
@@ -1166,13 +1181,13 @@ test("eine Direktnachricht eröffnen: zu zweit und zu dritt, und wer sie wieder 
   await expect(bodyAt(page, 1)).toHaveText("Hallo Ben");
   await expect(directs).toHaveCount(1);
 
-  // Zu dritt ist es eine eigene Unterhaltung, die nach den beiden anderen heißt.
+  // With three people it is a separate conversation, named after the two others.
   await page.getByTestId("new-direct").click();
   await expect(dialog).toBeVisible();
   await memberOption(page, ben).click();
   await memberOption(page, carla).click();
   await expect(page.getByTestId("new-direct-count")).toHaveAttribute("data-count", "2");
-  // Schließen mit einer Auswahl fragt nach.
+  // Closing with a selection asks for confirmation.
   await page.keyboard.press("Escape");
   await cancelAlert(page);
   await page.getByTestId("new-direct-submit").click();
@@ -1186,7 +1201,7 @@ test("eine Direktnachricht eröffnen: zu zweit und zu dritt, und wer sie wieder 
   await expect(page.getByTestId("composer-input")).toBeVisible();
   await sendMessage(page, "Hallo ihr beiden");
 
-  // Bei beiden steht sie ohne Neuladen in der Seitenleiste, mit dem Ungelesenen.
+  // For both it appears in the sidebar without a reload, with the unread count.
   for (const view of [bensPage, carlasPage]) {
     const group = view.locator('[data-testid="conversation-link"][data-kind="group_dm"]');
     await expect(group).toHaveAttribute("data-unread", "1");
@@ -1199,7 +1214,7 @@ test("eine Direktnachricht eröffnen: zu zweit und zu dritt, und wer sie wieder 
   await expect(bodyAt(page, 2)).toHaveText("Hallo zurück");
 });
 
-test("wer inzwischen nicht mehr aktiv ist, fällt aus der Auswahl; die anderen bleiben gewählt", async ({
+test("whoever is no longer active in the meantime drops out of the selection; the others stay selected", async ({
   page,
   newSession,
   guard,
@@ -1210,11 +1225,12 @@ test("wer inzwischen nicht mehr aktiv ist, fällt aus der Auswahl; die anderen b
   await signUp(carlasPage, carla);
   await addMember(page, carlasPage, space);
   const carlasId = await ownMemberId(carlasPage, space);
-  // Der Server lehnt ab, wen er nicht mehr als aktives Mitglied kennt: die Direktnachricht am Feld, das Hinzufügen mit not_found.
+  // The server refuses anyone it no longer knows as an active member: the direct message at the field, adding with
+  // not_found.
   guard.allowStatus(400, /^\/api\/v1\/spaces\/[^/]+\/direct-conversations$/);
   guard.allowStatus(404, CHANNEL_MEMBER_PATH);
 
-  // Anna wählt Ben und Carla für eine Direktnachricht; bevor sie öffnet, deaktiviert jemand Carla.
+  // Anna selects Ben and Carla for a direct message; before she opens it, someone deactivates Carla.
   await page.getByTestId("new-direct").click();
   await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
   await memberOption(page, carla).click();
@@ -1228,7 +1244,8 @@ test("wer inzwischen nicht mehr aktiv ist, fällt aus der Auswahl; die anderen b
   await page.getByTestId("new-direct-submit").click();
   await expectConversation(page, ben.name);
 
-  // Ebenso beim Hinzufügen zu einem Channel: Wen der Server nicht mehr kennt, der fällt heraus; wer übrig ist, kommt mit dem nächsten Versuch dazu.
+  // The same when adding to a channel: whoever the server no longer knows drops out; whoever is left is added with the
+  // next attempt.
   await setMemberStatus(page, space, carlasId, "active");
   const channel = await createChannel(page, space, `auswahl-${unique()}`, { private: true });
   await openConversation(page, channel.name);
@@ -1248,7 +1265,7 @@ test("wer inzwischen nicht mehr aktiv ist, fällt aus der Auswahl; die anderen b
   await expect(channelMemberRow(page, carla)).toHaveCount(0);
 });
 
-test("die Auswahl zum Hinzufügen blättert mit denselben Filtern weiter und zeigt einen Fehler an Ort und Stelle", async ({
+test("the picker for adding pages on with the same filters and shows an error in place", async ({
   page,
   newSession,
   guard,
@@ -1262,7 +1279,8 @@ test("die Auswahl zum Hinzufügen blättert mit denselben Filtern weiter und zei
   await openConversation(page, channel.name);
   await openChannelMembers(page);
 
-  // Der Server gibt die Auswahl in Seiten von 50; der Test lässt ihn in Seiten von 1 antworten und hält fest, wonach gefragt wurde.
+  // The server returns the choice in pages of 50; the test makes it respond in pages of 1 and records what was asked
+  // for.
   let failing = false;
   const asked: URLSearchParams[] = [];
   await page.route(
@@ -1286,7 +1304,7 @@ test("die Auswahl zum Hinzufügen blättert mit denselben Filtern weiter und zei
   await expect(picker).toHaveAttribute("data-settled", "true");
   await expect(options).toHaveCount(1);
 
-  // Scheitert die nächste Seite, steht der Fehler unter der Liste, und die erste Seite bleibt.
+  // If the next page fails, the error appears below the list, and the first page stays.
   failing = true;
   await page.getByTestId("member-picker-more").click();
   const failure = picker.getByTestId("error-panel");
@@ -1301,7 +1319,7 @@ test("die Auswahl zum Hinzufügen blättert mit denselben Filtern weiter und zei
   await expect(memberOption(page, ben)).toBeVisible();
   await expect(memberOption(page, carla)).toBeVisible();
 
-  // Jede weitere Seite fragt mit dem Cursor der vorigen und denselben Filtern wie die erste.
+  // Every further page asks with the cursor of the previous one and the same filters as the first.
   const later = asked.filter((params) => params.has("cursor"));
   expect(later.length).toBeGreaterThan(0);
   for (const params of later) {
@@ -1311,7 +1329,7 @@ test("die Auswahl zum Hinzufügen blättert mit denselben Filtern weiter und zei
   }
 });
 
-test("„Channels durchstöbern“ blättert, sagt, wenn nichts passt, und zeigt einen Fehler an Ort und Stelle", async ({
+test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({
   page,
   guard,
 }) => {
@@ -1319,13 +1337,13 @@ test("„Channels durchstöbern“ blättert, sagt, wenn nichts passt, und zeigt
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   const id = unique();
-  // Die Namen beginnen so, dass sie nach dem Namen geordnet beieinanderstehen.
+  // The names start so that they stand next to each other when sorted by name.
   const names = [`zz-${id}-a`, `zz-${id}-b`, `zz-${id}-c`];
   for (const name of names) {
     await createChannel(page, space, name, { description: `Beschreibung von ${name}` });
   }
 
-  // Der Server blättert in Seiten von 50; der Test lässt ihn in Seiten von 2 antworten und zählt die Aufrufe.
+  // The server returns pages of 50; the test makes it respond in pages of 2 and counts the requests.
   let failing = false;
   const asked: (string | null)[] = [];
   await page.route(
@@ -1349,13 +1367,13 @@ test("„Channels durchstöbern“ blättert, sagt, wenn nichts passt, und zeigt
   await expect(page.getByTestId("channel-row")).toHaveCount(4);
   await expect(page.getByTestId("channel-rows")).toHaveAttribute("data-complete", "true");
   await expect(page.getByTestId("channels-more")).toHaveCount(0);
-  // Geordnet nach dem Namen; ohne Thema steht die Beschreibung in der Zeile.
+  // Sorted by name; without a topic the row shows the description.
   expect(await shownChannels(page)).toEqual([main.name, ...names].sort());
   await expect(channelRow(page, names[0] ?? "").getByTestId("channel-row-about")).toHaveText(
     `Beschreibung von ${names[0]}`,
   );
 
-  // Die Suche fragt nicht bei jedem Tastendruck: Für das ganze Wort geht ein Aufruf hinaus.
+  // The search does not ask on every keystroke: one request goes out for the whole word.
   asked.length = 0;
   await page.getByTestId("channel-search").pressSequentially(`${id}-b`);
   await expectSearch(page, `${id}-b`);
@@ -1363,12 +1381,12 @@ test("„Channels durchstöbern“ blättert, sagt, wenn nichts passt, und zeigt
   await expect(channelRow(page, names[1] ?? "")).toBeVisible();
   expect(asked).toEqual([`${id}-b`]);
 
-  // Passt nichts, sagt es die Liste mit dem Gesuchten.
+  // If nothing matches, the list says so and names the search term.
   await page.getByTestId("channel-search").fill("gibt-es-nicht");
   await expectSearch(page, "gibt-es-nicht");
   await expect(page.getByTestId("channels-empty")).toContainText("gibt-es-nicht");
   await expect(page.getByTestId("channel-row")).toHaveCount(0);
-  // Solange die nächste Suche aussteht, behauptet die Liste nicht, es gebe nichts: Noch weiß das niemand.
+  // While the next search is pending, the list does not claim that there is nothing: nobody knows that yet.
   const held = await holdResponses(page, CHANNEL_LIST_PATH);
   await page.getByTestId("channel-search").fill(`${id}-c`);
   await expect(page.getByTestId("channel-browser")).toHaveAttribute("data-query", `${id}-c`);
@@ -1378,19 +1396,19 @@ test("„Channels durchstöbern“ blättert, sagt, wenn nichts passt, und zeigt
   await held.release();
   await expectSearch(page, `${id}-c`);
   await expect(channelRow(page, names[2] ?? "")).toBeVisible();
-  // Was länger ist als jeder Name, kann nicht passen: Danach fragt die Seite den Server gar nicht.
+  // Anything longer than any name cannot match: the page does not ask the server for it at all.
   asked.length = 0;
   const endless = "x".repeat(81);
   await page.getByTestId("channel-search").fill(endless);
   await expect(page.getByTestId("channel-browser")).toHaveAttribute("data-query", endless);
   await expect(page.getByTestId("channels-empty")).toBeVisible();
   expect(asked).toEqual([]);
-  // Zurück bei der Liste ohne Suche stehen wieder alle Seiten, die schon geladen waren.
+  // Back at the list without a search, all pages that were already loaded are shown again.
   await page.getByTestId("channel-search").fill("");
   await expectSearch(page, "");
   await expect(page.getByTestId("channel-row")).toHaveCount(4);
 
-  // Scheitert das Laden, steht der Fehler dort, wo die Liste stünde, mit einem neuen Versuch.
+  // If loading fails, the error appears where the list would be, with a retry.
   guard.allowStatus(500, CHANNEL_LIST_PATH);
   failing = true;
   await page.reload();

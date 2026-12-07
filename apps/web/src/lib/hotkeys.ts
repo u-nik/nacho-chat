@@ -2,7 +2,7 @@ import { type CustomHotkeys, checkHotkey, type Hotkey } from "@tanstack/react-ho
 import { isHotkeyId } from "@/constants/hotkeys";
 import { readAccountValue, removeAccountValue, writeAccountValue } from "./storage";
 
-// Was am Gerät liegt, hat niemand geprüft: Nur eine Tastenfolge, die die Bibliothek versteht, gilt.
+// Nobody has checked what is stored on the device: only a key sequence that the library understands counts.
 function isHotkey(value: unknown): value is Hotkey {
   if (typeof value === "string") {
     return checkHotkey(value);
@@ -10,7 +10,8 @@ function isHotkey(value: unknown): value is Hotkey {
   return Array.isArray(value) && value.every((step) => typeof step === "string") && checkHotkey(value);
 }
 
-// Die eigenen Belegungen der Tastenkürzel: am Gerät, je Account. Dort steht nur, was von der Vorgabe abweicht (null: ohne Kürzel), damit neue Vorgaben auch die erreichen, die etwas umbelegt haben.
+// The custom bindings of the keyboard shortcuts: on the device, per account. Only what differs from the default is
+// stored there (null: without a shortcut), so that new defaults also reach those who have rebound something.
 export function readCustomHotkeys(accountId: string): CustomHotkeys {
   const custom: CustomHotkeys = {};
   const stored = readAccountValue(accountId, "hotkeys");
@@ -27,7 +28,7 @@ export function readCustomHotkeys(accountId: string): CustomHotkeys {
       }
     }
   } catch {
-    // Kein JSON: Dann gelten die Vorgaben.
+    // Not JSON: then the defaults apply.
   }
   return custom;
 }

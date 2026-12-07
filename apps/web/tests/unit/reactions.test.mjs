@@ -6,7 +6,7 @@ function message(reactions) {
   return { id: "n1", reactions };
 }
 
-test("ein Event über die eigene Reaction sagt, ob man so reagiert hat; das anderer sagt darüber nichts", () => {
+test("an event about the own reaction says whether one reacted so; one about someone else's says nothing", () => {
   const heard = message([
     { emoji: "👍", count: 2 },
     { emoji: "🎉", count: 1 },
@@ -25,7 +25,7 @@ test("ein Event über die eigene Reaction sagt, ob man so reagiert hat; das ande
   assert.equal(withOwnChange(heard, { emoji: "👍", memberId: "ich", added: true }, null), heard);
 });
 
-test("die eigene Reaction zu entfernen zählt eins herunter; die letzte nimmt das Emoji mit", () => {
+test("removing the own reaction counts down by one; the last one takes the emoji with it", () => {
   const before = message([
     { emoji: "👍", count: 2, reacted: true },
     { emoji: "🎉", count: 1, reacted: true },
@@ -42,14 +42,14 @@ test("die eigene Reaction zu entfernen zählt eins herunter; die letzte nimmt da
   );
 });
 
-test("hat das Event die Reaction schon entfernt, zählt die Antwort nicht noch einmal herunter", () => {
+test("if the event already removed the reaction, the response does not count down again", () => {
   const after = message([{ emoji: "👍", count: 1, reacted: false }]);
   assert.equal(withoutOwnReaction(after, "👍"), after);
   assert.equal(withoutOwnReaction(after, "🎉"), after);
   assert.equal(withoutOwnReaction(message([{ emoji: "👍", count: 1 }]), "👍").reactions.length, 1);
 });
 
-test("ob man mit einem Emoji reagiert hat", () => {
+test("whether one reacted with an emoji", () => {
   const shown = message([
     { emoji: "👍", count: 2, reacted: true },
     { emoji: "🎉", count: 1 },

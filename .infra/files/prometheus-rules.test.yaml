@@ -1,15 +1,15 @@
-# Fälle der Alarmregeln für `promtool test rules` (task chart:rules). Die Zeitreihen tragen nur die Labels, auf die
-# es ankommt; kube-state-metrics und der PodMonitor bringen im Cluster weitere mit.
+# Cases of the alert rules for `promtool test rules` (task chart:rules). The time series carry only the labels that
+# matter; in the cluster, kube-state-metrics and the PodMonitor add more.
 rule_files: [prometheus-rules.yaml]
 evaluation_interval: 1m
 
 tests:
-  - name: Verfügbarkeit
+  - name: Availability
     interval: 1m
     input_series:
       - series: kube_deployment_status_replicas_available{namespace="nacho", deployment="nacho-api"}
         values: 1 1 0x10
-      # Fremde Deployments zählen nicht.
+      # Other deployments do not count.
       - series: kube_deployment_status_replicas_available{namespace="nacho", deployment="other"}
         values: 0x12
       - series: up{namespace="nacho", component="worker", pod="nacho-worker-1"}
@@ -24,10 +24,10 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho, deployment: nacho-api }
             exp_annotations:
-              summary: nacho-api hat keinen bereiten Pod
+              summary: nacho-api has no ready pod
               description: >-
-                Seit fünf Minuten ist kein Pod von nacho-api bereit. Bei nacho-clamd heißt das oft, dass die
-                Signaturen älter als zwei Tage sind (5.10).
+                For five minutes no pod of nacho-api has been ready. For nacho-clamd this often means that the
+                signatures are older than two days (5.10).
       - eval_time: 10m
         alertname: NachoMetricsMissing
       - eval_time: 12m
@@ -35,25 +35,24 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, component: worker, pod: nacho-worker-1 }
             exp_annotations:
-              summary: Prometheus erreicht nacho-worker-1 nicht
+              summary: Prometheus does not reach nacho-worker-1
               description: >-
-                Seit zehn Minuten liefert nacho-worker-1 keine Metriken. Alarme, die auf ihnen beruhen, schweigen
-                so lange.
+                For ten minutes nacho-worker-1 has delivered no metrics. Alerts based on them stay silent for that long.
 
-  - name: Objektspeicher
+  - name: Object storage
     interval: 1m
     input_series:
-      # Ein Verbund aus vier Pods: erst fehlt einer, dann zwei.
+      # A distributed setup of four pods: first one is missing, then two.
       - series: kube_statefulset_replicas{namespace="nacho", statefulset="nacho-object-store"}
         values: 4x32
       - series: kube_statefulset_status_replicas_ready{namespace="nacho", statefulset="nacho-object-store"}
         values: 4 4 3x19 2x10
-      # Ein einzelner Pod, der ausfällt.
+      # A single pod that fails.
       - series: kube_statefulset_replicas{namespace="nacho", statefulset="nacho-backup-store"}
         values: 1x32
       - series: kube_statefulset_status_replicas_ready{namespace="nacho", statefulset="nacho-backup-store"}
         values: 1x5 0x26
-      # Fremde StatefulSets zählen nicht.
+      # Other StatefulSets do not count.
       - series: kube_statefulset_replicas{namespace="nacho", statefulset="other"}
         values: 1x32
       - series: kube_statefulset_status_replicas_ready{namespace="nacho", statefulset="other"}
@@ -66,11 +65,11 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho, statefulset: nacho-backup-store }
             exp_annotations:
-              summary: nacho-backup-store nimmt nichts mehr an
+              summary: nacho-backup-store no longer accepts anything
               description: >-
-                Seit fünf Minuten ist höchstens die Hälfte der Pods von nacho-backup-store bereit. Ohne Speicher für
-                Dateien scheitern Uploads und Downloads, ohne Speicher für Sicherungen das WAL; ein Verbund liest so
-                höchstens noch.
+                For five minutes at most half of the pods of nacho-backup-store have been ready. Without storage for
+                files, uploads and downloads fail; without storage for backups, WAL archiving fails; a distributed setup
+                can at most still read in this state.
       - eval_time: 16m
         alertname: NachoStoreDegraded
       - eval_time: 18m
@@ -78,11 +77,11 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, statefulset: nacho-object-store }
             exp_annotations:
-              summary: nacho-object-store fehlt ein Pod
+              summary: nacho-object-store is missing a pod
               description: >-
-                Seit einer Viertelstunde ist nicht jeder Pod von nacho-object-store bereit. Der Verbund liest und
-                schreibt weiter, übersteht aber keinen weiteren Ausfall; was der Pod verpasst, holt er nach, sobald er
-                zurück ist.
+                For a quarter of an hour not every pod of nacho-object-store has been ready. The distributed setup keeps
+                reading and writing but does not survive another failure; the pod catches up on what it missed as soon
+                as it is back.
       - eval_time: 28m
         alertname: NachoStoreDegraded
       - eval_time: 28m
@@ -90,33 +89,33 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho, statefulset: nacho-backup-store }
             exp_annotations:
-              summary: nacho-backup-store nimmt nichts mehr an
+              summary: nacho-backup-store no longer accepts anything
               description: >-
-                Seit fünf Minuten ist höchstens die Hälfte der Pods von nacho-backup-store bereit. Ohne Speicher für
-                Dateien scheitern Uploads und Downloads, ohne Speicher für Sicherungen das WAL; ein Verbund liest so
-                höchstens noch.
+                For five minutes at most half of the pods of nacho-backup-store have been ready. Without storage for
+                files, uploads and downloads fail; without storage for backups, WAL archiving fails; a distributed setup
+                can at most still read in this state.
           - exp_labels: { severity: critical, namespace: nacho, statefulset: nacho-object-store }
             exp_annotations:
-              summary: nacho-object-store nimmt nichts mehr an
+              summary: nacho-object-store no longer accepts anything
               description: >-
-                Seit fünf Minuten ist höchstens die Hälfte der Pods von nacho-object-store bereit. Ohne Speicher für
-                Dateien scheitern Uploads und Downloads, ohne Speicher für Sicherungen das WAL; ein Verbund liest so
-                höchstens noch.
+                For five minutes at most half of the pods of nacho-object-store have been ready. Without storage for
+                files, uploads and downloads fail; without storage for backups, WAL archiving fails; a distributed setup
+                can at most still read in this state.
 
-  - name: Fehler und Dauer der API
+  - name: API errors and duration
     interval: 1m
     input_series:
-      # Eine Anfrage je Sekunde, jede zehnte scheitert.
+      # One request per second, every tenth fails.
       - series: nacho_http_requests_total{namespace="nacho", role="api", method="GET", route="GET /api/v1/account", status="200"}
         values: 0+54x30
       - series: nacho_http_requests_total{namespace="nacho", role="api", method="GET", route="GET /api/v1/account", status="500"}
         values: 0+6x30
-      # Die Hälfte scheitert, aber bei einer Anfrage alle 100 Sekunden.
+      # Half of them fail, but at one request every 100 seconds.
       - series: nacho_http_requests_total{namespace="quiet", role="api", method="GET", route="GET /api/v1/account", status="200"}
         values: 0+0.3x30
       - series: nacho_http_requests_total{namespace="quiet", role="api", method="GET", route="GET /api/v1/account", status="500"}
         values: 0+0.3x30
-      # In nacho ist nur der Export langsam.
+      # In nacho only the export is slow.
       - series: nacho_http_request_duration_seconds_bucket{namespace="nacho", role="api", method="GET", route="GET /api/v1/account", le="0.5"}
         values: 0+10x30
       - series: nacho_http_request_duration_seconds_bucket{namespace="nacho", role="api", method="GET", route="GET /api/v1/account", le="1"}
@@ -133,7 +132,7 @@ tests:
         values: 0+10x30
       - series: nacho_http_request_duration_seconds_bucket{namespace="nacho", role="api", method="GET", route="GET /api/v1/spaces/{spaceId}/export", le="+Inf"}
         values: 0+10x30
-      # In slow dauert jede Anfrage über eine Sekunde.
+      # In slow every request takes over one second.
       - series: nacho_http_request_duration_seconds_bucket{namespace="slow", role="api", method="GET", route="GET /api/v1/account", le="0.5"}
         values: 0x30
       - series: nacho_http_request_duration_seconds_bucket{namespace="slow", role="api", method="GET", route="GET /api/v1/account", le="1"}
@@ -142,7 +141,7 @@ tests:
         values: 0+10x30
       - series: nacho_http_request_duration_seconds_bucket{namespace="slow", role="api", method="GET", route="GET /api/v1/account", le="+Inf"}
         values: 0+10x30
-      # Zwei gebremste Aktionen je Sekunde bei den Nachrichten, eine halbe bei den Exporten.
+      # Two rate-limited actions per second for messages, half of one for exports.
       - series: nacho_rate_limited_total{namespace="nacho", class="messages", pod="nacho-api-1"}
         values: 0+120x40
       - series: nacho_rate_limited_total{namespace="nacho", class="exports", pod="nacho-api-1"}
@@ -155,59 +154,59 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho }
             exp_annotations:
-              summary: Mehr als 5 % der Anfragen an api scheitern
+              summary: More than 5% of requests to api fail
               description: >-
-                Seit zehn Minuten endet mehr als jede zwanzigste Anfrage an api mit einem Fehler des Servers. Die
-                Logs nennen jede mit ihrer requestId.
+                For ten minutes more than one in twenty requests to api has ended with a server error. The logs name
+                each one with its requestId.
       - eval_time: 20m
         alertname: NachoSlowResponses
         exp_alerts:
           - exp_labels: { severity: warning, namespace: slow }
             exp_annotations:
-              summary: api antwortet langsam
-              description: Seit einer Viertelstunde braucht jede zwanzigste Anfrage an die API länger als eine Sekunde.
-      # rate() über 15 Minuten erreicht den vollen Wert erst, wenn das Fenster voll ist.
+              summary: api responds slowly
+              description: For a quarter of an hour one in twenty requests to the API has taken longer than one second.
+      # rate() over 15 minutes only reaches the full value once the window is full.
       - eval_time: 30m
         alertname: NachoRateLimited
         exp_alerts:
           - exp_labels: { severity: info, namespace: nacho, class: messages }
             exp_annotations:
-              summary: Viele Aktionen der Klasse messages werden gebremst
+              summary: Many actions of class messages are being rate limited
               description: >-
-                Seit einer Viertelstunde lehnt api mehr als eine Aktion der Klasse messages je Sekunde ab: ein
-                Skript, ein Fehler im Client oder Grenzen, die zu eng sind (5.7).
+                For a quarter of an hour api has rejected more than one action of class messages per second: a script, a
+                bug in the client or limits that are too tight (5.7).
 
-  - name: Echtzeit
+  - name: Realtime
     interval: 1m
     input_series:
       - series: nacho_nats_connected{namespace="nacho", pod="nacho-realtime-1"}
         values: 1 1 0x30
-      # Verbunden, und einer, der nach drei Minuten wieder verbunden ist.
+      # Connected, and one that is connected again after three minutes.
       - series: nacho_nats_connected{namespace="nacho", pod="nacho-realtime-2"}
         values: 1x30
       - series: nacho_nats_connected{namespace="nacho", pod="nacho-realtime-3"}
         values: 1 0 0 0 1x30
-      # In nacho scheitert ein einzelnes Event, in broken jede Minute eines.
+      # In nacho a single event fails, in broken one every minute.
       - series: nacho_events_failed_total{namespace="nacho", pod="nacho-api-1"}
         values: 0 0 1x30
       - series: nacho_events_failed_total{namespace="broken", pod="nacho-api-1"}
         values: 0+1x30
       - series: nacho_realtime_slow_clients_total{namespace="nacho", pod="nacho-realtime-1"}
         values: 0+5x30
-      # 45 in jeder Viertelstunde: unter der Grenze.
+      # 45 in every quarter of an hour: below the limit.
       - series: nacho_realtime_slow_clients_total{namespace="calm", pod="nacho-realtime-1"}
         values: 0+3x30
       - series: nacho_presence_store_failures_total{namespace="nacho", pod="nacho-realtime-1"}
         values: 0+1x30
       - series: nacho_presence_read_failures_total{namespace="nacho", pod="nacho-worker-1"}
         values: 0x30
-      # In nacho weist ein Pod einmal ab, in full jede Minute.
+      # In nacho a pod refuses once, in full every minute.
       - series: nacho_realtime_refused_total{namespace="nacho", pod="nacho-realtime-1"}
         values: 0 0 1x30
       - series: nacho_realtime_refused_total{namespace="full", pod="nacho-realtime-1"}
         values: 0+4x30
     alert_rule_test:
-      # Vier Minuten ohne NATS sind noch kein Alarm.
+      # Four minutes without NATS are not an alert yet.
       - eval_time: 6m
         alertname: NachoNATSDisconnected
       - eval_time: 8m
@@ -215,20 +214,20 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, pod: nacho-realtime-1 }
             exp_annotations:
-              summary: nacho-realtime-1 hat keine Verbindung zu NATS
+              summary: nacho-realtime-1 has no connection to NATS
               description: >-
-                Seit fünf Minuten ist nacho-realtime-1 ohne NATS. Senden und Lesen gehen weiter, die
-                Live-Zustellung setzt aus (4.4).
+                For five minutes nacho-realtime-1 has been without NATS. Sending and reading continue; live delivery
+                stops (4.4).
       - eval_time: 15m
         alertname: NachoEventsLost
         exp_alerts:
           - exp_labels: { severity: warning, namespace: broken }
             exp_annotations:
-              summary: Events erreichen NATS nicht
+              summary: Events do not reach NATS
               description: >-
-                Seit zehn Minuten gehen Events nicht an NATS. Offene Tabs sehen die Änderungen erst, wenn sie neu
-                laden (5.8).
-      # Genau 50 in der Viertelstunde sind nicht mehr als 50.
+                For ten minutes events have not been reaching NATS. Open tabs only see the changes when they reload
+                (5.8).
+      # Exactly 50 in the quarter of an hour are not more than 50.
       - eval_time: 10m
         alertname: NachoSlowClients
       - eval_time: 20m
@@ -236,10 +235,10 @@ tests:
         exp_alerts:
           - exp_labels: { severity: info, namespace: nacho }
             exp_annotations:
-              summary: realtime trennt viele Browser, die nicht nachkommen
+              summary: realtime disconnects many browsers that cannot keep up
               description: >-
-                In der letzten Viertelstunde hat realtime mehr als 50 Verbindungen getrennt, weil der Browser zu
-                weit hinter den Events lag (5.8).
+                In the last quarter of an hour realtime has closed more than 50 connections because the browser was too
+                far behind the events (5.8).
       - eval_time: 8m
         alertname: NachoRealtimeFull
       - eval_time: 20m
@@ -247,11 +246,11 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: full }
             exp_annotations:
-              summary: realtime weist Verbindungen ab
+              summary: realtime refuses connections
               description: >-
-                Seit zehn Minuten weisen realtime-Pods Verbindungen ab, weil sie so viele halten, wie sie dürfen.
-                Die Abgewiesenen sehen Neues erst, wenn ein Versuch gelingt. Mehr Pods
-                (autoscaling.realtime.maxReplicas) oder mehr Speicher mit realtime.maxConnections (5.8).
+                For ten minutes realtime pods have been refusing connections because they hold as many as they may.
+                Refused clients only see new events once an attempt succeeds. More pods
+                (autoscaling.realtime.maxReplicas) or more memory with realtime.maxConnections (5.8).
       - eval_time: 10m
         alertname: NachoPresenceFailing
       - eval_time: 20m
@@ -259,20 +258,20 @@ tests:
         exp_alerts:
           - exp_labels: { severity: info, namespace: nacho }
             exp_annotations:
-              summary: Der Speicher der Anwesenheit antwortet nicht
+              summary: The presence store does not respond
               description: >-
-                Seit einer Viertelstunde scheitert realtime daran, die Anwesenheit festzuhalten, oder worker daran,
-                sie zu lesen. Benachrichtigungen gehen dann auch an Personen, die gerade lesen (5.8, 5.9).
+                For a quarter of an hour realtime has been failing to record presence, or worker to read it.
+                Notifications then also go to people who are reading at that moment (5.8, 5.9).
 
-  - name: Warteschlange
+  - name: Queue
     interval: 1m
     input_series:
-      # Zwei Pods nennen denselben Rückstand.
+      # Two pods report the same backlog.
       - series: nacho_jobs_waiting{namespace="nacho", queue="default", pod="nacho-worker-1"}
         values: 5x40
       - series: nacho_jobs_waiting{namespace="nacho", queue="default", pod="nacho-worker-2"}
         values: 5x40
-      # Einmal leer, und die halbe Stunde beginnt von vorn.
+      # Empty once, and the half hour starts over.
       - series: nacho_jobs_waiting{namespace="nacho", queue="scans", pod="nacho-worker-1"}
         values: 5x20 0 5x20
       - series: up{namespace="nacho", component="worker", pod="nacho-worker-1"}
@@ -281,10 +280,10 @@ tests:
         values: 2x40
       - series: nacho_jobs_discarded{namespace="nacho", kind="conversation_purge", pod="nacho-worker-2"}
         values: 2x40
-      # Nichts aufgegeben.
+      # Nothing discarded.
       - series: nacho_jobs_discarded{namespace="nacho", kind="message_notify", pod="nacho-worker-1"}
         values: 0x40
-      # Nur Fehler in nacho; in mixed kommen auch Ergebnisse.
+      # Only errors in nacho; in mixed, results come in as well.
       - series: nacho_file_scans_total{namespace="nacho", result="error", pod="nacho-worker-1"}
         values: 0+1x40
       - series: nacho_file_scans_total{namespace="nacho", result="clean", pod="nacho-worker-1"}
@@ -301,10 +300,10 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, queue: default }
             exp_annotations:
-              summary: Die Warteschlange default holt nicht auf
+              summary: The queue default is not catching up
               description: >-
-                Seit einer halben Stunde warten in der Warteschlange default ständig Jobs, zuletzt 5. Mehr Pods von
-                worker helfen, solange die Datenbank nicht der Engpass ist (5.9, 7.1).
+                For half an hour jobs have been waiting in the queue default all the time, most recently 5. More worker
+                pods help as long as the database is not the bottleneck (5.9, 7.1).
       - eval_time: 31m
         alertname: NachoJobsNotCounted
       - eval_time: 1m
@@ -312,22 +311,22 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, kind: conversation_purge }
             exp_annotations:
-              summary: Die Warteschlange hat Jobs conversation_purge aufgegeben
+              summary: The queue has discarded conversation_purge jobs
               description: >-
-                In den letzten 24 Stunden hat die Warteschlange 2 Jobs conversation_purge nach dem letzten Versuch
-                aufgegeben. Von selbst geschieht nichts mehr; was der Job erledigen sollte, steht in 5.9. Der
-                Alarm endet einen Tag nach dem letzten aufgegebenen Job.
+                In the last 24 hours the queue has discarded 2 conversation_purge jobs after the last attempt. Nothing
+                more happens on its own; what the job was supposed to do is in 5.9. The alert ends one day after the
+                last discarded job.
       - eval_time: 20m
         alertname: NachoScansFailing
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho }
             exp_annotations:
-              summary: Der Virenscan bringt kein Ergebnis
+              summary: The virus scan produces no result
               description: >-
-                Seit einer Viertelstunde endet jeder Scan ohne Ergebnis. Neue Dateien bleiben gesperrt, bis clamd
-                wieder antwortet (5.10).
+                For a quarter of an hour every scan has ended without a result. New files stay blocked until clamd
+                responds again (5.10).
 
-  - name: Warteschlange ohne Zahl
+  - name: Queue without a count
     interval: 1m
     input_series:
       - series: up{namespace="nacho", component="worker", pod="nacho-worker-1"}
@@ -342,27 +341,27 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho }
             exp_annotations:
-              summary: worker zählt die wartenden Jobs nicht
+              summary: worker does not count the waiting jobs
               description: >-
-                worker läuft, sagt aber seit zehn Minuten nicht, wie viele Jobs warten. Ohne die Zahl skaliert der
-                Autoscaler nicht (7.1); meist erreicht worker die Datenbank nicht.
+                worker is running but has not reported for ten minutes how many jobs are waiting. Without that number
+                the autoscaler does not scale (7.1); usually worker cannot reach the database.
 
-  - name: Gescheiterte Läufe der Sicherung
+  - name: Failed backup runs
     interval: 1m
     input_series:
-      # Der Abgleich der Dateien scheitert um 600 und gelingt um 900 wieder.
+      # The file sync fails at 600 and succeeds again at 900.
       - series: kube_job_status_start_time{namespace="nacho", job_name="nacho-backup-files-29000000"}
         values: 600x20
       - series: kube_job_failed{namespace="nacho", job_name="nacho-backup-files-29000000", condition="true"}
         values: 1x20
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-backup-files"}
         values: 300x10 900x10
-      # Die Probe ist noch nie gelungen.
+      # The restore check has never succeeded.
       - series: kube_job_status_start_time{namespace="nacho", job_name="nacho-restore-check-29000100"}
         values: 700x20
       - series: kube_job_failed{namespace="nacho", job_name="nacho-restore-check-29000100", condition="true"}
         values: 1x20
-      # Ein gelungener Lauf und ein fremder Job, der scheitert.
+      # A successful run and an unrelated job that fails.
       - series: kube_job_status_start_time{namespace="nacho", job_name="nacho-backup-offsite-29000200"}
         values: 800x20
       - series: kube_job_failed{namespace="nacho", job_name="nacho-backup-offsite-29000200", condition="true"}
@@ -379,30 +378,30 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, cronjob: nacho-backup-files }
             exp_annotations:
-              summary: Der letzte Lauf von nacho-backup-files ist gescheitert
+              summary: The last run of nacho-backup-files failed
               description: >-
-                nacho-backup-files ist nach allen Versuchen gescheitert; das Log des Jobs sagt, woran. Der Alarm
-                endet mit dem nächsten gelungenen Lauf (7.4).
+                nacho-backup-files failed after all attempts; the job's log says why. The alert ends with the next
+                successful run (7.4).
           - exp_labels: { severity: warning, namespace: nacho, cronjob: nacho-restore-check }
             exp_annotations:
-              summary: Der letzte Lauf von nacho-restore-check ist gescheitert
+              summary: The last run of nacho-restore-check failed
               description: >-
-                nacho-restore-check ist nach allen Versuchen gescheitert; das Log des Jobs sagt, woran. Der Alarm
-                endet mit dem nächsten gelungenen Lauf (7.4).
+                nacho-restore-check failed after all attempts; the job's log says why. The alert ends with the next
+                successful run (7.4).
       - eval_time: 15m
         alertname: NachoBackupJobFailed
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, cronjob: nacho-restore-check }
             exp_annotations:
-              summary: Der letzte Lauf von nacho-restore-check ist gescheitert
+              summary: The last run of nacho-restore-check failed
               description: >-
-                nacho-restore-check ist nach allen Versuchen gescheitert; das Log des Jobs sagt, woran. Der Alarm
-                endet mit dem nächsten gelungenen Lauf (7.4).
+                nacho-restore-check failed after all attempts; the job's log says why. The alert ends with the next
+                successful run (7.4).
 
-  - name: Überfällige Sicherung
+  - name: Overdue backup
     interval: 1m
     input_series:
-      # Die Dateien täglich, zuletzt um 1 Uhr gesichert; nach außen stündlich, und jede Minute gelingt eine Kopie.
+      # Files daily, last backed up at 01:00; offsite hourly, and a copy succeeds every minute.
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-backup-files"}
         values: 3600x1700
       - series: kube_cronjob_status_last_schedule_time{namespace="nacho", cronjob="nacho-backup-files"}
@@ -415,7 +414,7 @@ tests:
         values: 0+60x1700
       - series: kube_cronjob_next_schedule_time{namespace="nacho", cronjob="nacho-backup-offsite"}
         values: 3600+60x1700
-      # Die Datenbank zuletzt um 1 Uhr gesichert; die Wegwerf-Kopie der Probe zählt nicht.
+      # The database last backed up at 01:00; the throwaway copy of the restore check does not count.
       - series: barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="nacho", pod="nacho-postgres-1"}
         values: 3600x1700
       - series: barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="nacho", pod="nacho-restore-copy-1"}
@@ -428,10 +427,10 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho, cronjob: nacho-backup-files }
             exp_annotations:
-              summary: nacho-backup-files ist überfällig
+              summary: nacho-backup-files is overdue
               description: >-
-                nacho-backup-files ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
-                dazukam, ist nicht gesichert (7.4).
+                nacho-backup-files has not succeeded for longer than its schedule allows. Files added since then are not
+                backed up (7.4).
       - eval_time: 27h
         alertname: NachoDatabaseBackupOverdue
       - eval_time: 28h
@@ -439,13 +438,13 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho }
             exp_annotations:
-              summary: Die jüngste Vollsicherung der Datenbank ist älter als einen Tag
+              summary: The most recent full backup of the database is older than one day
               description: >-
-                Die jüngste Vollsicherung von nacho-postgres ist älter als 26 Stunden; der Status des
-                ScheduledBackup nacho-postgres und seiner Backups sagt, warum (7.4).
+                The most recent full backup of nacho-postgres is older than 26 hours; the status of the ScheduledBackup
+                nacho-postgres and its Backups says why (7.4).
 
-  # Eine Umgebung stellt die Kopie nach außen auf alle sechs Stunden: Die Frist wächst mit, auf acht Stunden.
-  - name: Seltener Zeitplan
+  # An environment sets the offsite copy to every six hours: the deadline grows with it, to eight hours.
+  - name: Less frequent schedule
     interval: 1m
     input_series:
       - series: kube_cronjob_status_last_successful_time{namespace="sparsam", cronjob="nacho-backup-offsite"}
@@ -462,14 +461,14 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: sparsam, cronjob: nacho-backup-offsite }
             exp_annotations:
-              summary: nacho-backup-offsite ist überfällig
+              summary: nacho-backup-offsite is overdue
               description: >-
-                nacho-backup-offsite ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
-                dazukam, ist nicht gesichert (7.4).
+                nacho-backup-offsite has not succeeded for longer than its schedule allows. Files added since then are
+                not backed up (7.4).
 
-  # Die Kopie nach außen ist angehalten (suspend) und vergessen: kube-state-metrics nennt keinen nächsten Lauf mehr.
-  # Der Alarm schweigt trotzdem nicht, sondern schlägt nach 26 Stunden an. Ebenso die Probe, nach acht Tagen.
-  - name: Angehalten
+  # The offsite copy is suspended and forgotten: kube-state-metrics no longer reports a next run.
+  # The alert still does not stay silent but fires after 26 hours. So does the restore check, after eight days.
+  - name: Suspended
     interval: 10m
     input_series:
       - series: kube_cronjob_status_last_successful_time{namespace="angehalten", cronjob="nacho-backup-offsite"}
@@ -488,10 +487,10 @@ tests:
         exp_alerts:
           - exp_labels: { severity: critical, namespace: angehalten, cronjob: nacho-backup-offsite }
             exp_annotations:
-              summary: nacho-backup-offsite ist überfällig
+              summary: nacho-backup-offsite is overdue
               description: >-
-                nacho-backup-offsite ist länger nicht gelungen, als sein Zeitplan zulässt. Was seither an Dateien
-                dazukam, ist nicht gesichert (7.4).
+                nacho-backup-offsite has not succeeded for longer than its schedule allows. Files added since then are
+                not backed up (7.4).
       - eval_time: 7d
         alertname: NachoRestoreCheckOverdue
       - eval_time: 8d2h
@@ -499,12 +498,12 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: angehalten, cronjob: nacho-restore-check }
             exp_annotations:
-              summary: Die Probe der Wiederherstellung ist überfällig
+              summary: The restore check is overdue
               description: >-
-                nacho-restore-check ist länger nicht gelungen, als sein Zeitplan und ein Tag zulassen. Ob sich die
-                Sicherung wiederherstellen lässt, ist so lange nicht geprüft (7.4).
+                nacho-restore-check has not succeeded for longer than its schedule plus one day allow. Whether the
+                backup can be restored has not been checked for that long (7.4).
 
-  - name: Überfällige Probe
+  - name: Overdue restore check
     interval: 1h
     input_series:
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-restore-check"}
@@ -521,12 +520,12 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho, cronjob: nacho-restore-check }
             exp_annotations:
-              summary: Die Probe der Wiederherstellung ist überfällig
+              summary: The restore check is overdue
               description: >-
-                nacho-restore-check ist länger nicht gelungen, als sein Zeitplan und ein Tag zulassen. Ob sich die
-                Sicherung wiederherstellen lässt, ist so lange nicht geprüft (7.4).
+                nacho-restore-check has not succeeded for longer than its schedule plus one day allow. Whether the
+                backup can be restored has not been checked for that long (7.4).
 
-  - name: Datenbank
+  - name: Database
     interval: 1m
     input_series:
       - series: barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="nacho", pod="nacho-postgres-1"}
@@ -537,7 +536,7 @@ tests:
         values: -1 -1 1000x20
       - series: cnpg_pg_stat_archiver_last_archived_time{namespace="nacho", pod="nacho-postgres-1"}
         values: 900x22
-      # Gescheitert und danach wieder archiviert.
+      # Failed and archived again afterwards.
       - series: cnpg_pg_stat_archiver_last_failed_time{namespace="nacho", pod="nacho-postgres-2"}
         values: 1000x22
       - series: cnpg_pg_stat_archiver_last_archived_time{namespace="nacho", pod="nacho-postgres-2"}
@@ -550,30 +549,29 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho }
             exp_annotations:
-              summary: Die letzte Vollsicherung der Datenbank ist gescheitert
+              summary: The last full backup of the database failed
               description: >-
-                Nach der jüngsten gelungenen Vollsicherung von nacho-postgres ist eine gescheitert. Die nächste
-                läuft nach Plan; scheitert auch sie, folgt NachoDatabaseBackupOverdue (7.4).
+                After the most recent successful full backup of nacho-postgres, one failed. The next one runs as
+                scheduled; if it fails too, NachoDatabaseBackupOverdue follows (7.4).
       - eval_time: 18m
         alertname: NachoWALArchivingFailing
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho, pod: nacho-postgres-1 }
             exp_annotations:
-              summary: nacho-postgres-1 archiviert sein WAL nicht
+              summary: nacho-postgres-1 does not archive its WAL
               description: >-
-                Seit einer Viertelstunde scheitert nacho-postgres-1 daran, WAL in die Sicherung zu schreiben. So
-                lange lässt sich die Datenbank nicht auf die Zeit danach zurücksetzen, und das WAL füllt das
-                Volume (7.4).
+                For a quarter of an hour nacho-postgres-1 has been failing to write WAL to the backup. While this lasts,
+                the database cannot be restored to a point in time after its start, and the WAL fills the volume (7.4).
 
-  - name: Anmeldung
+  - name: Sign-in
     interval: 1m
     input_series:
-      # 40 gescheiterte Anmeldungen je Minute; gelungene zählen nicht.
+      # 40 failed sign-ins per minute; successful ones do not count.
       - series: keycloak_user_events_total{namespace="nacho", pod="nacho-keycloak-1", realm="nacho", event="login", error="invalid_user_credentials"}
         values: 0+40x40
       - series: keycloak_user_events_total{namespace="nacho", pod="nacho-keycloak-1", realm="nacho", event="login", error=""}
         values: 0+1000x40
-      # 20 je Minute in calm.
+      # 20 per minute in calm.
       - series: keycloak_user_events_total{namespace="calm", pod="nacho-keycloak-1", realm="nacho", event="login", error="invalid_user_credentials"}
         values: 0+20x40
     alert_rule_test:
@@ -582,7 +580,7 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho }
             exp_annotations:
-              summary: Ungewöhnlich viele Anmeldungen scheitern
+              summary: Unusually many sign-ins fail
               description: >-
-                Seit einer Viertelstunde scheitern mehr als 30 Anmeldungen je Minute: Jemand rät Passwörter, oder
-                die Anmeldung ist gestört. Wen es traf, steht 30 Tage in den Ereignissen des Realms (5.3).
+                For a quarter of an hour more than 30 sign-ins per minute have failed: someone is guessing passwords, or
+                sign-in is disrupted. Who was affected is recorded for 30 days in the realm's events (5.3).

@@ -5,7 +5,7 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { SIDEBAR_LINK } from "./sidebar-link";
 
-// Der Weg zur Suche über Nachrichten und Dateinamen des Space.
+// The way to the search across messages and file names of the Space.
 export function SearchLink({ space }: { space: Space }) {
   const texts = useMessages().search;
   return (

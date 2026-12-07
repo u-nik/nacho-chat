@@ -22,15 +22,16 @@ interface LinkInvitationForm {
   daysInvalid: boolean;
   usesInvalid: boolean;
   error: unknown;
-  // Der eben erzeugte Link; seine Adresse steht nur in dieser einen Antwort.
+  // The link just created; its address is only in this one response.
   created: Invitation | null;
-  // Der Link ist noch nicht kopiert und nicht bestätigt: Er darf nicht ersetzt werden und nicht unbemerkt verschwinden.
+  // The link is not copied and not confirmed yet: it must not be replaced and must not disappear unnoticed.
   unconfirmed: boolean;
   confirmCopied: () => void;
   dismiss: () => void;
 }
 
-// Einladungslink erzeugen: Gültigkeit in Tagen und eine optionale Obergrenze; leer heißt unbegrenzt, Unlesbares ist ein Fehler.
+// Create an invitation link: validity in days and an optional upper limit; empty means unlimited, anything unreadable
+// is an error.
 export function useLinkInvitationForm(space: Space): LinkInvitationForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
@@ -39,7 +40,7 @@ export function useLinkInvitationForm(space: Space): LinkInvitationForm {
   const [checked, setChecked] = useState(false);
   const [created, setCreated] = useState<Invitation | null>(null);
   const [copied, setCopied] = useState(false);
-  // Zieht jemand den eben erzeugten Link in der Liste darunter zurück, gibt es nichts mehr zu sichern.
+  // If someone withdraws the link just created in the list below, there is nothing left to secure.
   const revoked = useRevokedInvitationIds();
   if (created !== null && revoked.includes(created.id)) {
     setCreated(null);
@@ -52,18 +53,19 @@ export function useLinkInvitationForm(space: Space): LinkInvitationForm {
       setCopied(false);
       setChecked(false);
       const listKey = invitationQueries.list(space.id).queryKey;
-      // Die Liste zeigt die Einladung sofort; die Adresse des Links steht dort nie.
+      // The list shows the invitation at once; the link's address never appears there.
       const listed: Invitation = { ...invitation, url: null };
       queryClient.setQueryData(listKey, (list) => prependListItem(list, listed));
       void queryClient.invalidateQueries({ queryKey: listKey });
     },
-    // Nach einem Fehler gilt der Stand des Servers: ob Links erlaubt sind und was schon verschickt ist.
+    // After an error the server's state applies: whether links are allowed and what has already been sent.
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
       void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });
     },
   });
-  // Wer die Ansicht verlässt oder den Tab schließt, verliert den Link, auch den, dessen Antwort noch aussteht; davor steht eine Rückfrage.
+  // Whoever leaves the view or closes the tab loses the link, including one whose response is still pending; a
+  // confirmation prompt comes first.
   useUnsavedGuard(unconfirmed || mutation.isPending, messages.invitations.link.created.leave);
 
   const expiresInDays = parseIntegerInRange(days, INVITATION_LINK_DAYS.min, INVITATION_LINK_DAYS.max);
@@ -95,7 +97,7 @@ export function useLinkInvitationForm(space: Space): LinkInvitationForm {
     },
     submit: (event) => {
       event.preventDefault();
-      // Ein zweiter Link würde den ersten überschreiben, bevor er gesichert ist.
+      // A second link would overwrite the first before it is secured.
       if (mutation.isPending || unconfirmed) {
         return;
       }

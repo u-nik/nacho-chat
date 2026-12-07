@@ -2,7 +2,8 @@ import { usePageTitle } from "@/components/layout/use-page-title";
 import { HistoryPending } from "@/components/message/history-pending";
 import type { Space } from "@/types";
 
-// Steht, solange die Konversation zur Adresse noch nicht feststeht. Das Fenster trägt bis dahin den Namen des Space, nicht mehr den Titel der Ansicht davor.
+// Shown while the conversation for the URL is not yet settled. Until then the window carries the Space's name, no
+// longer the title of the previous view.
 export function ConversationPending({ space }: { space: Space }) {
   usePageTitle(space.name);
   return <HistoryPending />;

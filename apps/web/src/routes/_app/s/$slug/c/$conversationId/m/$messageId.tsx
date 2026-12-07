@@ -2,7 +2,8 @@ import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { loadConversation } from "@/lib/queries/conversations";
 import { linkedThreadRoot, preloadHistory } from "@/lib/queries/messages";
 
-// Der Permalink einer Nachricht: dieselbe Ansicht, an dieser Nachricht geöffnet. Gibt es die Nachricht nicht, gibt es die Adresse nicht. Der Permalink einer Antwort führt zur Ausgangsnachricht, mit dem Thread daneben an der Antwort geöffnet.
+// A message's permalink: the same view, opened at this message. If the message does not exist, the URL does not exist.
+// A reply's permalink leads to the root message, with the thread next to it opened at the reply.
 export const Route = createFileRoute("/_app/s/$slug/c/$conversationId/m/$messageId")({
   loader: async ({ context, params }) => {
     const loaded = await loadConversation(context.queryClient, params.slug, params.conversationId);

@@ -1,9 +1,10 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
-// Als Datei statt des <style>-Elements, das sonner sonst selbst einfügt: Die CSP erlaubt nur Styles der eigenen Origin (vite.config.ts).
+// As a file instead of the <style> element that sonner otherwise inserts itself: the CSP allows only styles from the
+// same origin (vite.config.ts).
 import "sonner/dist/styles.css";
 
-// Oben in der Mitte: Unten rechts enden Seiten mit ihren Schaltflächen, und ein Toast lag dort über ihnen.
+// At the top center: at the bottom right, pages end with their buttons, and a toast covered them there.
 export function Toaster(props: ToasterProps) {
   return (
     <Sonner

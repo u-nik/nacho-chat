@@ -13,7 +13,7 @@ interface ReactionMembersProps {
   messageId: string;
 }
 
-// Wer wie reagiert hat, über die Seiten der API. Die Liste lädt mit jedem Öffnen neu: Events tragen nur die Zähler.
+// Who reacted how, across the pages of the API. The list reloads every time it opens: events carry only the counts.
 export function ReactionMembers({ spaceId, conversationId, messageId }: ReactionMembersProps) {
   const messages = useMessages();
   const texts = messages.reactions;

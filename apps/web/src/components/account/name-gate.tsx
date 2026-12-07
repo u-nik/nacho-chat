@@ -10,13 +10,13 @@ import type { Account } from "@/types";
 import { SignOutButton } from "./sign-out-button";
 import { useNameForm } from "./use-name-form";
 
-// Steht vor allem anderen, solange der Account noch keinen Namen hat.
+// Stands in front of everything else as long as the account has no name yet.
 export function NameGate({ account }: { account: Account }) {
   const messages = useMessages();
   const form = useNameForm(account);
   const input = useRef<HTMLInputElement>(null);
 
-  // Die Seite besteht aus dieser einen Frage; der Cursor steht deshalb gleich im Feld.
+  // The page consists of this one question; the cursor is therefore placed in the field right away.
   useEffect(() => {
     input.current?.focus();
   }, []);

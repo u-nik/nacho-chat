@@ -1,5 +1,5 @@
-// Captcha der Registrierung: lädt das Widget von ALTCHA (kommt beim Bau des Image dazu, siehe Dockerfile)
-// und gibt ihm die deutschen Texte in der Anrede von Nacho. Die englischen bringt das Widget mit.
+// Registration captcha: loads the ALTCHA widget (added when the image is built, see Dockerfile) and gives it
+// the German texts in Nacho's form of address. The widget ships the English ones.
 import "./altcha.min.js";
 
 globalThis.$altcha?.i18n.set("de", {

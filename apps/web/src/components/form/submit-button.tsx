@@ -7,7 +7,7 @@ interface SubmitButtonProps extends Omit<ComponentProps<typeof Button>, "type" |
   busyLabel: string;
 }
 
-// Absenden eines Formulars; solange gespeichert und neu geladen wird, ist es gesperrt und sagt, was geschieht.
+// Submits a form; while saving and reloading, it is disabled and says what is happening.
 export function SubmitButton({ busy, label, busyLabel, disabled, ...props }: SubmitButtonProps) {
   return (
     <Button type="submit" disabled={busy || disabled} aria-busy={busy} {...props}>

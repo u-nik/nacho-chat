@@ -14,7 +14,7 @@ interface DisplayNameFormProps {
   member: Member;
 }
 
-// Der Inhalt des Dialogs „Anzeigename“; er lebt nur, solange der Dialog offen ist.
+// The content of the "Display name" dialog; it lives only while the dialog is open.
 export function DisplayNameForm({ space, member }: DisplayNameFormProps) {
   const messages = useMessages();
   const form = useDisplayNameForm(space, member);

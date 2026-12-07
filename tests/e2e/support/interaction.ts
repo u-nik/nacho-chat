@@ -1,35 +1,35 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { history } from "./chat.ts";
 
-/** Die Spalte mit dem offenen Thread. */
+/** The column with the open thread. */
 export function thread(page: Page): Locator {
   return page.getByTestId("thread");
 }
 
 /**
- * Die Nachricht an diesem Platz des Verlaufs. Steht ein Thread offen, trägt dort auch eine Antwort diese Nummer:
- * Antworten zählen je Thread von vorn.
+ * The message at this position of the history. If a thread is open, a reply there carries this number too: replies
+ * count from the start in each thread.
  */
 export function inHistory(page: Page, seq: number): Locator {
   return history(page).locator(`[data-testid="message"][data-seq="${seq}"]`);
 }
 
-/** Die Antwort an diesem Platz des offenen Threads. */
+/** The reply at this position of the open thread. */
 export function replyAt(page: Page, seq: number): Locator {
   return thread(page).getByTestId("thread-replies").locator(`[data-testid="message"][data-seq="${seq}"]`);
 }
 
-/** Das Eingabefeld der Konversation, auch wenn daneben ein Thread mit seinem eigenen offen steht. */
+/** The composer of the conversation, even when a thread with its own composer is open next to it. */
 export function mainInput(page: Page): Locator {
   return page.locator('[data-testid="composer"][data-thread="false"]').getByTestId("composer-input");
 }
 
-/** Das Eingabefeld des offenen Threads. */
+/** The composer of the open thread. */
 export function threadInput(page: Page): Locator {
   return thread(page).getByTestId("composer-input");
 }
 
-/** Öffnet den Thread einer Nachricht des Verlaufs über die Schaltfläche an ihr. */
+/** Opens the thread of a message in the history through the button on it. */
 export async function openThread(page: Page, message: Locator): Promise<void> {
   const id = await message.getAttribute("data-message-id");
   await message.hover();
@@ -39,8 +39,8 @@ export async function openThread(page: Page, message: Locator): Promise<void> {
 }
 
 /**
- * Antwortet im offenen Thread und liefert die Antwort, sobald der Server sie bestätigt hat. Setzt voraus, dass der
- * Thread bis zum Ende geladen ist und gerade niemand sonst dort antwortet.
+ * Replies in the open thread and returns the reply as soon as the server has confirmed it. Assumes that the thread is
+ * loaded up to its end and nobody else is replying there right now.
  */
 export async function replyInThread(page: Page, text: string): Promise<Locator> {
   const before = Number(await thread(page).getByTestId("thread-scroller").getAttribute("data-last-seq"));
@@ -53,7 +53,7 @@ export async function replyInThread(page: Page, text: string): Promise<Locator> 
   return reply;
 }
 
-/** Sucht in der offenen Emoji-Auswahl und nimmt das Emoji aus den Treffern. */
+/** Searches in the open emoji picker and picks the emoji from the results. */
 export async function pickEmoji(page: Page, query: string, emoji: string): Promise<void> {
   const picker = page.getByTestId("emoji-picker");
   await picker.getByTestId("emoji-search").fill(query);
@@ -61,34 +61,34 @@ export async function pickEmoji(page: Page, query: string, emoji: string): Promi
   await expect(picker).toBeHidden();
 }
 
-/** Reagiert auf eine Nachricht über die Emoji-Auswahl an ihr. */
+/** Reacts to a message through the emoji picker on it. */
 export async function react(page: Page, message: Locator, query: string, emoji: string): Promise<void> {
   await message.hover();
   await message.getByTestId("message-react").click();
   await pickEmoji(page, query, emoji);
 }
 
-/** Die Reaction mit diesem Emoji unter einer Nachricht. */
+/** The reaction with this emoji below a message. */
 export function reaction(message: Locator, emoji: string): Locator {
   return message.locator(`[data-testid="reaction"][data-emoji="${emoji}"]`);
 }
 
-/** Ein Eintrag der Auswahlliste über dem Eingabefeld, gefunden über das, wofür er steht (etwa `member:<ID>`). */
+/** An entry of the suggestion list above the composer, found by what it stands for (such as `member:<ID>`). */
 export function suggestion(page: Page, key: string): Locator {
   return page.locator(`[data-testid="suggestion"][data-key=${JSON.stringify(key)}]`);
 }
 
-/** Das Zeichen dafür, ob ein Mitglied gerade da ist, innerhalb eines Bereichs der Seite. */
+/** The indicator of whether a member is present right now, within an area of the page. */
 export function presence(scope: Page | Locator, memberId: string): Locator {
   return scope.locator(`[data-testid="presence"][data-member-id="${memberId}"]`);
 }
 
-/** Ein Tastenkürzel im Dialog „Tastenkürzel“. */
+/** A shortcut in the "Keyboard shortcuts" dialog. */
 export function shortcut(page: Page, id: string): Locator {
   return page.locator(`[data-testid="shortcut"][data-id=${JSON.stringify(id)}]`);
 }
 
-/** Ein Ziel im Schnellwechsler, gefunden über seine Art und den Namen, unter dem es dort steht. */
+/** A target in the quick switcher, found by its kind and the name it is listed under there. */
 export function switcherItem(page: Page, kind: "conversation" | "channel" | "member" | "space", name: string): Locator {
   return page.locator(`[data-testid="switcher-item"][data-kind="${kind}"][data-name=${JSON.stringify(name)}]`);
 }

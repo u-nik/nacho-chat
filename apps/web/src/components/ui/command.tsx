@@ -3,7 +3,8 @@ import { Search } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-// Ohne die Vim-Tasten von cmdk: Strg+J, K, N und P gehören den Tastenkürzeln der Anwendung, etwa dem, das den Schnellwechsler wieder schließt.
+// Without cmdk's Vim keys: Ctrl+J, K, N and P belong to the application's keyboard shortcuts, such as the one that
+// closes the quick switcher again.
 export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
   return (
     <CommandPrimitive

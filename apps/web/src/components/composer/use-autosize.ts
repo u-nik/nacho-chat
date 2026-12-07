@@ -1,8 +1,8 @@
 import { type RefObject, useLayoutEffect } from "react";
 
-// Lässt ein Textfeld mit seinem Inhalt wachsen; die Grenze setzt `max-height` am Element, danach rollt es.
+// Lets a text field grow with its content; `max-height` on the element sets the limit, after which it scrolls.
 export function useAutosize(ref: RefObject<HTMLTextAreaElement | null>): void {
-  // Ohne Abhängigkeiten: Die Höhe hängt am Text und an der Breite, und beides ändert sich nur mit einem Rendern.
+  // Without dependencies: the height depends on the text and the width, and both change only with a render.
   useLayoutEffect(() => {
     const element = ref.current;
     if (element === null) {

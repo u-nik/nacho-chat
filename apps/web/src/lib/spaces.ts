@@ -3,24 +3,25 @@ import type { components } from "./api/schema";
 type Space = components["schemas"]["Space"];
 type SpaceList = components["schemas"]["SpaceList"];
 
-// Heute steht der Space im Pfad; später kann zusätzlich der Hostname entscheiden (Spezifikation 5.13).
+// Today the Space is in the path; later the hostname can decide as well (specification 5.13).
 export function spaceBySlug(spaces: readonly Space[], slug: string): Space | null {
   return spaces.find((space) => space.slug === slug) ?? null;
 }
 
-// Wohin die Startseite führt: in den zuletzt geöffneten Space, sonst in den ersten; gelöschte sind kein Ziel.
+// Where the start page leads: to the Space opened last, otherwise to the first one; deleted ones are not a destination.
 export function startSpace(spaces: readonly Space[], lastSpaceId: string | null): Space | null {
   const usable = spaces.filter((space) => space.deletion == null);
   return usable.find((space) => space.id === lastSpaceId) ?? usable[0] ?? null;
 }
 
-// Der Space, den die Adresse gerade zeigt und dessen Konversationen deshalb jemand sieht: der zum Kurznamen der Route, solange er nicht gelöscht ist. Ohne Kurznamen (Startseite, Profil) keiner; die Reihenfolge der Liste entscheidet nie.
+// The Space the address currently shows and whose conversations someone therefore sees: the one for the route's slug,
+// as long as it is not deleted. Without a slug (start page, profile) none; the order of the list never decides.
 export function shownSpace(spaces: readonly Space[], slug: string | null): Space | null {
   const space = slug === null ? null : spaceBySlug(spaces, slug);
   return space === null || space.deletion != null ? null : space;
 }
 
-// Die Antwort einer Aktion in die Liste der Spaces eintragen: ersetzt den Space mit derselben Kennung, ein neuer steht am Ende.
+// Enters an action's response into the list of Spaces: replaces the Space with the same ID; a new one goes at the end.
 export function withSpace(list: SpaceList | undefined, space: Space): SpaceList | undefined {
   if (list === undefined) {
     return undefined;
@@ -39,7 +40,7 @@ export function withoutSpace(list: SpaceList | undefined, spaceId: string): Spac
   return { ...list, items: list.items.filter((entry) => entry.id !== spaceId) };
 }
 
-// Ändert einzelne Angaben eines Space in der Liste, etwa die eigene Rolle oder den Stand der Löschung.
+// Changes individual details of a Space in the list, such as one's own role or the state of its deletion.
 export function withSpaceChange(
   list: SpaceList | undefined,
   spaceId: string,

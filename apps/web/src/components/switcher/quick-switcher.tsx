@@ -25,7 +25,7 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
         <>
           <ConversationIcon kind={item.conversationKind} />
           <span className="truncate">{item.name}</span>
-          {/* Eine stumme Konversation meldet nur ihre Erwähnungen; die tragen wie in der Seitenleiste ihr Zeichen. */}
+          {/* A muted conversation reports only its mentions; as in the sidebar, those carry their sign. */}
           {item.unread > 0 && item.mentionsOnly && (
             <Badge variant="warning" className="ml-auto" aria-label={texts.mentions(item.unread)}>
               @{unreadBadge(item.unread)}
@@ -62,14 +62,15 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
   }
 }
 
-// Steht im Dialog, weil dessen Tastenkürzel nur dort gelten: Dasselbe Kürzel, das ihn geöffnet hat, schließt ihn wieder.
+// Placed inside the dialog because its keyboard shortcuts apply only there: the same shortcut that opened it closes it
+// again.
 function SwitcherContent({ onDone }: { onDone: () => void }) {
   const texts = useMessages().switcher;
   const [query, setQuery] = useState("");
   const { groups, pick, busy, searching, error } = useSwitcher(query, onDone);
   useHotkey(HOTKEYS["switcher.open"], onDone);
   return (
-    // Was passt, entscheidet `switcherGroups` (und für Personen und Channels der Server), nicht die Liste.
+    // `switcherGroups` (and, for people and channels, the server) decides what matches, not the list.
     <Command shouldFilter={false} label={texts.title}>
       <CommandInput
         value={query}
@@ -79,7 +80,7 @@ function SwitcherContent({ onDone }: { onDone: () => void }) {
         data-testid="switcher-input"
       />
       <CommandList label={texts.results} aria-busy={busy || searching} data-testid="switcher-list">
-        {/* Eine gescheiterte Suche ist kein leeres Ergebnis: Was aus dem Cache dasteht, ist dann nicht alles. */}
+        {/* A failed search is not an empty result: whatever is shown from the cache is then not everything. */}
         {error != null && (
           <div className="p-1">
             <ErrorNote error={error} testId="switcher-search-error" />
@@ -121,7 +122,8 @@ interface QuickSwitcherProps {
   onOpenChange: (open: boolean) => void;
 }
 
-// Der Schnellwechsler: tippen, wählen, dort sein. Er zeigt die eigenen Konversationen des Space, mit einer Eingabe auch Personen und weitere Channels, und die anderen Spaces.
+// The quick switcher: type, choose, be there. It shows the person's conversations in the Space, once something is typed
+// also people and further channels, and the other Spaces.
 export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
   const texts = useMessages().switcher;
   return (
@@ -129,7 +131,7 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
       <DialogContent
         closeLabel={null}
         className="top-24 max-w-lg translate-y-0 gap-0 p-0"
-        // Solange der Dialog offen war, hielt er den Fokus fest: Jetzt bekommt ihn das Eingabefeld, zu dem gewechselt wurde.
+        // While the dialog was open, it held on to focus: now the composer that was switched to gets it.
         onCloseAutoFocus={(event) => {
           if (grantComposerFocus()) {
             event.preventDefault();

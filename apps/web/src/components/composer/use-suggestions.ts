@@ -21,7 +21,9 @@ import type { Conversation, Space } from "@/types";
 
 const NONE: Suggestion[] = [];
 
-// Was die Auswahlliste zu dem zeigt, was an der Schreibmarke getippt wird. Mitglieder sucht der Server, Channels die eigene Liste und die öffentlichen des Space, Commands kommen vom Server, Emoji aus den Daten der Sprache. Scheitert ein Abruf, bleibt die Liste leer: Das Feld nimmt den Text auch so.
+// What the suggestion list shows for what is typed at the caret. The server searches members; channels come from the
+// person's list and the public ones of the Space, commands from the server, emoji from the language's data. If a fetch
+// fails, the list stays empty: the field accepts the text anyway.
 export function useSuggestions(space: Space, conversation: Conversation, trigger: Trigger | null): Suggestion[] {
   const locale = useLocale();
   const kind = trigger?.kind ?? null;
@@ -31,10 +33,10 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
   const members = useQuery({
     ...memberQueries.search(space.id, query),
     enabled: kind === "member",
-    // Beim Weitertippen bleiben die bisherigen Treffer stehen, bis die neuen da sind.
+    // While typing continues, the previous matches stay until the new ones are there.
     placeholderData: keepPreviousData,
   });
-  // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste.
+  // Read only: the sidebar holds the list of the person's conversations.
   const own = useQuery({ ...conversationQueries.list(space.id), enabled: false });
   const browsed = useInfiniteQuery({
     ...conversationQueries.channels(space.id, query),

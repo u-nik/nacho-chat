@@ -9,18 +9,18 @@ interface ControlProps {
 
 interface FormFieldProps {
   label: string;
-  // Zusatz hinter der Beschriftung, etwa „optional“.
+  // Addition after the label, such as "optional".
   note?: string | undefined;
   hint?: string | undefined;
   error?: string | null;
-  // Code des Fehlers für Tests (`data-code`), wo der Text allein von der Sprache abhinge.
+  // Error code for tests (`data-code`), where the text alone would depend on the language.
   errorCode?: string | null;
-  // Unter dieser Kennung mit dem Zusatz `-error` findet der Browser-Test die Fehlermeldung.
+  // The browser test finds the error message under this ID with the suffix `-error`.
   testId?: string;
   children: (control: ControlProps) => ReactNode;
 }
 
-// Beschriftung, Hinweis und Fehlermeldung eines Feldes, mit dem Eingabeelement verbunden.
+// Label, hint and error message of a field, connected to the input element.
 export function FormField({ label, note, hint, error, errorCode, testId, children }: FormFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;

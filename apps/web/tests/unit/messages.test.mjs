@@ -23,7 +23,7 @@ import {
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
 const BEN = { id: "m-ben", name: "Ben", status: "active" };
-// Mittag in UTC ist in jeder Zeitzone, in der die Tests laufen, derselbe Kalendertag.
+// Noon UTC is the same calendar day in every time zone the tests run in.
 const NOON = Date.parse("2030-03-05T12:00:00Z");
 const MINUTE = 60_000;
 
@@ -54,7 +54,7 @@ function message(seq, overrides = {}) {
   };
 }
 
-// Ein Ausschnitt aus Seiten; eine Zahl steht für die Nachricht mit dieser Sequenznummer.
+// A window made of pages; a number stands for the message with that sequence number.
 function history(...pages) {
   return {
     pages: pages.map((items) => ({
@@ -68,7 +68,7 @@ function seqs(data) {
   return data.pages.map((page) => page.items.map((entry) => entry.seq));
 }
 
-test("die Nachrichten des Ausschnitts stehen streng nach seq, jede einmal", () => {
+test("the messages of the window are strictly ordered by seq, each once", () => {
   const messages = historyMessages(history([3, 4], [4, 5], [1, 2]));
   assert.deepEqual(
     messages.map((entry) => entry.seq),
@@ -77,20 +77,20 @@ test("die Nachrichten des Ausschnitts stehen streng nach seq, jede einmal", () =
   assert.deepEqual(historyMessages(undefined), []);
 });
 
-test("die Grenzen des Ausschnitts reichen über alle Seiten; ohne Nachrichten gibt es keine", () => {
+test("the bounds of the window span all pages; without messages there are none", () => {
   assert.deepEqual(historyBounds(history([3, 4], [5]).pages), { first: 3, last: 5 });
   assert.equal(historyBounds(history([]).pages), null);
 });
 
-test("der Ausschnitt um eine Nachricht hat sie in der Mitte, nahe dem Ende ist es das Ende", () => {
+test("the window around a message has it in the middle; near the end it is the end", () => {
   const half = Math.floor(HISTORY_PAGE_SIZE / 2);
   assert.deepEqual(aroundParam(100, 500), { before: 100 + half + 1 });
-  // Die jüngsten Nachrichten kommen ohne Angabe; so hängt der Ausschnitt gleich am Ende.
+  // The newest messages come without a parameter; that way the window is attached to the end right away.
   assert.deepEqual(aroundParam(500 - half, 500), {});
   assert.deepEqual(aroundParam(500, 500), {});
 });
 
-test("der Verlauf beginnt an der verlinkten Nachricht, sonst an der ersten ungelesenen, sonst am Ende", () => {
+test("the history starts at the linked message, otherwise at the first unread one, otherwise at the end", () => {
   const read = { lastSeq: 500, membership: { lastReadSeq: 500, unreadCount: 0 } };
   const unread = { lastSeq: 500, membership: { lastReadSeq: 99, unreadCount: 401 } };
   assert.deepEqual(startParam(read, null), {});
@@ -102,7 +102,7 @@ test("der Verlauf beginnt an der verlinkten Nachricht, sonst an der ersten ungel
   assert.equal(openingSeq({ lastSeq: 0, membership: { lastReadSeq: 0, unreadCount: 0 } }), 0);
 });
 
-test("nach oben lädt der Ausschnitt bis zur ersten Nachricht, nach unten fragt er hinter seinem Ende", () => {
+test("upward the window loads up to the first message, downward it asks after its end", () => {
   assert.deepEqual(olderParam(history([51, 52], [53]).pages), { before: 51 });
   assert.equal(olderParam(history([1, 2]).pages), undefined);
   assert.equal(olderParam(history([]).pages), undefined);
@@ -110,19 +110,19 @@ test("nach oben lädt der Ausschnitt bis zur ersten Nachricht, nach unten fragt 
   assert.deepEqual(newerParam(history([]).pages), { after: 0 });
 });
 
-test("der Ausschnitt enthält eine Stelle, wenn sie zwischen seinen Grenzen liegt", () => {
+test("the window contains a position if it lies between its bounds", () => {
   const data = history([10, 11], [12]);
   assert.equal(coversSeq(data, 10), true);
   assert.equal(coversSeq(data, 12), true);
   assert.equal(coversSeq(data, 9), false);
   assert.equal(coversSeq(data, 13), false);
   assert.equal(coversSeq(undefined, 0), false);
-  // Ein leerer Verlauf ist vollständig, solange die Konversation leer ist.
+  // An empty history is complete as long as the conversation is empty.
   assert.equal(coversSeq(history([]), 0), true);
   assert.equal(coversSeq(history([]), 1), false);
 });
 
-test("eine Nachricht findet sich über ihre Kennung, der Name über die letzte Nachricht des Mitglieds", () => {
+test("a message is found by its ID, the name by the member's last message", () => {
   const data = history([1, message(2, { author: { ...BEN, name: "Ben alt" } })], [message(3, { author: BEN }), 4]);
   assert.equal(findMessage(data, "id-3")?.seq, 3);
   assert.equal(findMessage(data, "fremd"), null);
@@ -131,7 +131,7 @@ test("eine Nachricht findet sich über ihre Kennung, der Name über die letzte N
   assert.equal(authorName(historyMessages(data), "m-cy"), null);
 });
 
-test("eine Nachricht, die an das Ende anschließt, hängt an der letzten Seite", () => {
+test("a message that continues the end is appended to the last page", () => {
   const before = history([1, 2], [3]);
   const { history: after, reload } = placeMessage(before, message(4), 3);
   assert.equal(reload, false);
@@ -139,10 +139,10 @@ test("eine Nachricht, die an das Ende anschließt, hängt an der letzten Seite",
     [1, 2],
     [3, 4],
   ]);
-  assert.deepEqual(seqs(before), [[1, 2], [3]], "der alte Stand bleibt unberührt");
+  assert.deepEqual(seqs(before), [[1, 2], [3]], "the old state stays untouched");
 });
 
-test("Antwort und Event derselben Nachricht ergeben kein Doppel", () => {
+test("the response and the event of the same message do not produce a duplicate", () => {
   const sent = message(4);
   const once = placeMessage(history([1, 2, 3]), sent, 3).history;
   const twice = placeMessage(once, { ...sent }, 4);
@@ -150,7 +150,7 @@ test("Antwort und Event derselben Nachricht ergeben kein Doppel", () => {
   assert.deepEqual(seqs(twice.history), [[1, 2, 3, 4]]);
 });
 
-test("eine Bearbeitung ersetzt die Nachricht an ihrer Stelle; die spätere gilt, gelöscht bleibt gelöscht", () => {
+test("an edit replaces the message in place; the later one applies, deleted stays deleted", () => {
   const before = history([1, 2], [3]);
   const edited = message(2, { body: "neu", editedAt: at(5) });
   const after = placeMessage(before, edited, 3);
@@ -158,7 +158,7 @@ test("eine Bearbeitung ersetzt die Nachricht an ihrer Stelle; die spätere gilt,
   assert.equal(after.history.pages[0].items[1].body, "neu");
   assert.deepEqual(seqs(after.history), [[1, 2], [3]]);
 
-  // Die Antwort auf die frühere Bearbeitung trifft nach dem Event der späteren ein.
+  // The response to the earlier edit arrives after the event of the later one.
   const earlier = message(2, { body: "dazwischen", editedAt: at(4) });
   assert.equal(placeMessage(after.history, earlier, 3).history.pages[0].items[1].body, "neu");
   const later = message(2, { body: "noch neuer", editedAt: at(6) });
@@ -170,12 +170,12 @@ test("eine Bearbeitung ersetzt die Nachricht an ihrer Stelle; die spätere gilt,
   assert.equal(placeMessage(gone, later, 3).history.pages[0].items[1].deletedAt, at(7));
 });
 
-test("von zwei Fassungen einer Nachricht gilt die höhere, in welcher Reihenfolge sie auch eintreffen", () => {
+test("of two revisions of a message the higher one applies, in whatever order they arrive", () => {
   const second = message(2, { body: "zweite", revision: 2, editedAt: at(5) });
   const third = message(2, { body: "dritte", revision: 3, editedAt: at(4) });
   assert.equal(newerMessage(second, third), third);
-  assert.equal(newerMessage(third, second), third, "die spätere Uhrzeit der älteren Fassung zählt nicht");
-  // Eine Reaction oder eine neue Antwort ändert weder Text noch Zeitpunkt: Nur die Fassung sagt, was neuer ist.
+  assert.equal(newerMessage(third, second), third, "the later time of the older revision does not count");
+  // A reaction or a new reply changes neither text nor time: only the revision says what is newer.
   const reacted = message(2, { revision: 4, reactions: [{ emoji: "👍", count: 1, reacted: true }] });
   assert.equal(newerMessage(third, reacted), reacted);
   assert.equal(newerMessage(reacted, third), reacted);
@@ -183,7 +183,7 @@ test("von zwei Fassungen einer Nachricht gilt die höhere, in welcher Reihenfolg
   assert.equal(newerMessage(deleted, reacted), deleted);
 });
 
-test("ob man selbst reagiert hat, bleibt stehen, wenn ein Event es offen lässt", () => {
+test("whether one reacted oneself stays when an event leaves it open", () => {
   const known = message(2, {
     revision: 2,
     reactions: [
@@ -191,7 +191,7 @@ test("ob man selbst reagiert hat, bleibt stehen, wenn ein Event es offen lässt"
       { emoji: "🎉", count: 1, reacted: false },
     ],
   });
-  // Das Event geht an alle und nennt nur die Zähler.
+  // The event goes to everyone and names only the counts.
   const heard = message(2, {
     revision: 3,
     reactions: [
@@ -205,31 +205,31 @@ test("ob man selbst reagiert hat, bleibt stehen, wenn ein Event es offen lässt"
     { emoji: "🎉", count: 1, reacted: false },
     { emoji: "👀", count: 1, reacted: false },
   ]);
-  // Die Antwort des Servers sagt es selbst und gilt, wie sie ist.
+  // The server's response says it itself and applies as it is.
   const answered = message(2, { revision: 3, reactions: [{ emoji: "👍", count: 3, reacted: false }] });
   assert.equal(newerMessage(known, answered), answered);
-  // Dieselbe Fassung noch einmal als Event nimmt der Antwort nichts.
+  // The same revision again as an event takes nothing away from the response.
   const again = message(2, { revision: 3, reactions: [{ emoji: "👍", count: 3 }] });
   assert.deepEqual(newerMessage(answered, again).reactions, [{ emoji: "👍", count: 3, reacted: false }]);
 });
 
-test("eine Lücke hinter dem Ende lässt den Verlauf neu laden, statt die Nachricht anzuhängen", () => {
+test("a gap after the end reloads the history instead of appending the message", () => {
   const before = history([1, 2, 3]);
   const placed = placeMessage(before, message(5), 3);
   assert.equal(placed.reload, true);
   assert.equal(placed.history, before);
-  // Ohne Wissen über die Konversation gilt dasselbe.
+  // Without knowledge of the conversation the same applies.
   assert.equal(placeMessage(before, message(5), null).reload, true);
 });
 
-test("endete der Ausschnitt schon vorher nicht am Ende, lädt das Blättern nach und nichts neu", () => {
+test("if the window did not end at the end before, paging loads more and nothing reloads", () => {
   const before = history([1, 2, 3]);
   const placed = placeMessage(before, message(9), 8);
   assert.equal(placed.reload, false);
   assert.equal(placed.history, before);
 });
 
-test("was vor dem Ausschnitt liegt, ändert ihn nicht; Unbekanntes mittendrin lädt ihn neu", () => {
+test("what lies before the window does not change it; something unknown in the middle reloads it", () => {
   const before = history([10, 11, 12]);
   const older = placeMessage(before, message(4, { body: "bearbeitet", editedAt: at(1) }), 12);
   assert.equal(older.reload, false);
@@ -239,7 +239,7 @@ test("was vor dem Ausschnitt liegt, ändert ihn nicht; Unbekanntes mittendrin l�
   assert.equal(stranger.history, before);
 });
 
-test("ein leerer Verlauf nimmt nur die erste Nachricht an, ein nicht geladener gar keine", () => {
+test("an empty history accepts only the first message, one not loaded accepts none", () => {
   const first = placeMessage(history([]), message(1), 0);
   assert.equal(first.reload, false);
   assert.deepEqual(seqs(first.history), [[1]]);
@@ -253,7 +253,7 @@ function flags(rows) {
 
 const OPTIONS = { unreadAfterSeq: null, ownMemberId: BEN.id };
 
-test("über der ersten Nachricht jedes Tages steht das Datum", () => {
+test("the date is above the first message of each day", () => {
   const rows = historyRows(
     [message(1), message(2, { createdAt: at(1) }), message(3, { createdAt: at(24 * 60) })],
     [],
@@ -262,7 +262,7 @@ test("über der ersten Nachricht jedes Tages steht das Datum", () => {
   assert.deepEqual(flags(rows), ["T--", "-G-", "T--"]);
 });
 
-test("aufeinanderfolgende Nachrichten derselben Person stehen unter einem Kopf, solange sie dicht folgen", () => {
+test("consecutive messages from the same person share one header as long as they follow closely", () => {
   const rows = historyRows(
     [
       message(1),
@@ -274,11 +274,11 @@ test("aufeinanderfolgende Nachrichten derselben Person stehen unter einem Kopf, 
     [],
     OPTIONS,
   );
-  // Die dritte folgt fünf Minuten nach der zweiten: Das ist nicht mehr dicht.
+  // The third follows five minutes after the second: that is no longer close.
   assert.deepEqual(flags(rows), ["T--", "-G-", "---", "---", "-G-"]);
 });
 
-test("eine gelöschte Nachricht unterbricht die Gruppe", () => {
+test("a deleted message breaks the group", () => {
   const rows = historyRows(
     [message(1), message(2, { createdAt: at(1), body: "", deletedAt: at(2) }), message(3, { createdAt: at(2) })],
     [],
@@ -287,15 +287,15 @@ test("eine gelöschte Nachricht unterbricht die Gruppe", () => {
   assert.deepEqual(flags(rows), ["T--", "---", "---"]);
 });
 
-test("der Trenner „Neu“ steht vor der ersten ungelesenen Nachricht und beginnt einen eigenen Kopf", () => {
+test("the new-messages divider is placed before the first unread message and starts its own header", () => {
   const messages = [message(1), message(2, { createdAt: at(1) }), message(3, { createdAt: at(2) })];
   assert.deepEqual(flags(historyRows(messages, [], { ...OPTIONS, unreadAfterSeq: 1 })), ["T--", "--N", "-G-"]);
-  // Alles gelesen: Die nächste Nachricht wäre die erste ungelesene, aber sie ist nicht da.
+  // Everything read: the next message would be the first unread one, but it is not there.
   assert.deepEqual(flags(historyRows(messages, [], { ...OPTIONS, unreadAfterSeq: 3 })), ["T--", "-G-", "-G-"]);
   assert.deepEqual(flags(historyRows(messages, [], { ...OPTIONS, unreadAfterSeq: 0 })), ["T-N", "-G-", "-G-"]);
 });
 
-test("das noch nicht Gesendete steht am Ende; die eigene Zeile bleibt dieselbe, wenn sie bestätigt ist", () => {
+test("what is not sent yet is at the end; the own row stays the same once it is confirmed", () => {
   const outgoing = { clientId: "neu", body: "unterwegs", createdAt: at(2), status: "sending", error: null };
   const own = message(2, { author: BEN, createdAt: at(1) });
   const rows = historyRows([message(1), own], [outgoing], OPTIONS);
@@ -307,46 +307,46 @@ test("das noch nicht Gesendete steht am Ende; die eigene Zeile bleibt dieselbe, 
     rows.map((row) => row.key),
     ["id-1", "own:client-2", "own:neu"],
   );
-  assert.equal(rows[2].grouped, true, "sie folgt dicht auf die eigene Nachricht davor");
+  assert.equal(rows[2].grouped, true, "it follows closely on the own message before it");
 
   const confirmed = message(3, { author: BEN, clientId: "neu", createdAt: at(2) });
   assert.equal(historyRows([message(1), own, confirmed], [], OPTIONS)[2].key, "own:neu");
 });
 
-test("ausstehende Nachrichten eines neuen Tages bekommen ihr Datum", () => {
+test("pending messages of a new day get their date", () => {
   const outgoing = { clientId: "neu", body: "morgen", createdAt: at(24 * 60), status: "sending", error: null };
   assert.deepEqual(flags(historyRows([message(1)], [outgoing], OPTIONS)), ["T--", "T--"]);
 });
 
-test("der Verlauf öffnet an der verlinkten Nachricht, sonst am Trenner „Neu“, sonst am Ende", () => {
+test("the history opens at the linked message, otherwise at the new-messages divider, otherwise at the end", () => {
   const messages = [message(1), message(2), message(3)];
   const unread = historyRows(messages, [], { ...OPTIONS, unreadAfterSeq: 1 });
   assert.deepEqual(openingRow(unread, "id-3"), { index: 2, align: "center" });
   assert.deepEqual(openingRow(unread, null), { index: 1, align: "start" });
-  // Die verlinkte Nachricht ist nicht geladen: wie ohne Link.
+  // The linked message is not loaded: as without a link.
   assert.deepEqual(openingRow(unread, "fremd"), { index: 1, align: "start" });
   assert.equal(openingRow(historyRows(messages, [], OPTIONS), null), null);
 });
 
-test("wird oben nachgeladen, zählt, was vor die bisher erste Zeile trat und ob sie dabei ihre Höhe ändert", () => {
+test("loading more at the top counts what came before the old first row and whether that row changes height", () => {
   const loaded = historyRows([message(3), message(4, { createdAt: at(1) })], [], OPTIONS);
-  // Dieselbe Person am selben Tag: Die bisher erste Zeile verliert Datum und Kopf.
+  // The same person on the same day: the previous first row loses date and header.
   const same = historyRows([message(1), message(2), message(3), message(4, { createdAt: at(1) })], [], OPTIONS);
   assert.deepEqual(prependOf(loaded[0], same), { count: 2, resized: "id-3" });
-  // Eine andere Person am Tag davor: Sie bleibt, wie sie ist.
+  // A different person on the day before: it stays as it is.
   const yesterday = { author: BEN, createdAt: at(-24 * 60) };
   const other = historyRows([message(1, yesterday), message(2, yesterday), ...loaded.map((row) => row.message)], [], {
     ...OPTIONS,
     ownMemberId: "m-niemand",
   });
   assert.deepEqual(prependOf(loaded[0], other), { count: 2, resized: null });
-  // Nichts trat davor, oder die Zeile gibt es nicht mehr.
+  // Nothing came before it, or the row no longer exists.
   assert.equal(prependOf(loaded[0], loaded), null);
   assert.equal(prependOf(loaded[0], historyRows([message(7)], [], OPTIONS)), null);
   assert.equal(prependOf(null, loaded), null);
 });
 
-test("angesagt werden nur neue Nachrichten anderer, die es noch gibt", () => {
+test("only new messages from others that still exist are announced", () => {
   const messages = [message(1), message(2, { author: BEN }), message(3), message(4, { body: "", deletedAt: at(1) })];
   assert.deepEqual(
     arrivedSince(messages, 1, BEN.id).map((entry) => entry.seq),
@@ -355,9 +355,9 @@ test("angesagt werden nur neue Nachrichten anderer, die es noch gibt", () => {
   assert.deepEqual(arrivedSince(messages, 4, BEN.id), []);
 });
 
-test("die Ansage ist eine Zeile und endet nach der Grenze", () => {
+test("the announcement is one line and ends after the limit", () => {
   assert.equal(summarize("  eins\n\nzwei   drei ", 40), "eins zwei drei");
   assert.equal(summarize("abcdef", 3), "abc…");
-  // Gezählt wird in Zeichen, nicht in Code-Einheiten.
+  // Counted in characters, not in code units.
   assert.equal(summarize("👍👍👍", 2), "👍👍…");
 });

@@ -10,7 +10,7 @@ interface RefusedFilesProps {
   onDismiss: () => void;
 }
 
-// Was das Eingabefeld nicht angenommen hat, mit dem Grund je Datei.
+// What the composer did not accept, with the reason per file.
 export function RefusedFiles({ refused, onDismiss }: RefusedFilesProps) {
   const texts = useMessages().files;
   const locale = useLocale();

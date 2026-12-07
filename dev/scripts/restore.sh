@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Probt die Sicherung im lokalen Cluster (docs/specification.md 7.4): Abgleich der Dateien, Kopie nach
-# „außerhalb“ und eine Wiederherstellung der Datenbank aus der Sicherung, jeweils als Job aus dem CronJob des
-# Charts. Aufruf: restore.sh <kubeconfig> <context> <namespace>
+# Rehearses the backup in the local cluster (docs/specification.md 7.4): sync of the files, copy to
+# "offsite" and a restore of the database from the backup, each as a job from the chart's
+# CronJob. Usage: restore.sh <kubeconfig> <context> <namespace>
 set -euo pipefail
 
 kubeconfig=$1
@@ -10,8 +10,8 @@ namespace=$3
 kubectl=(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace")
 run=$(date +%s)
 
-# Wartet höchstens $1 Sekunden, bis kubectl get mit den übrigen Argumenten einen der Zustände $2 oder $3 nennt,
-# und gibt ihn aus: Gescheitert ist ein Job oft schon nach Sekunden.
+# Waits at most $1 seconds until kubectl get with the remaining arguments reports one of the states $2 or $3,
+# and prints it: a job has often already failed after a few seconds.
 until_one_of() {
   local seconds=$1 done=$2 failed=$3 state=""
   shift 3
@@ -23,10 +23,10 @@ until_one_of() {
     esac
     sleep 5
   done
-  echo "Zeit abgelaufen"
+  echo "timed out"
 }
 
-# Ein Job aus dem CronJob, bis er fertig ist; scheitert er, stehen seine Logs da.
+# A job from the CronJob, until it is done; if it fails, its logs are shown.
 job() {
   local cronjob=$1 seconds=$2 name
   name="$cronjob-test-$run"
@@ -34,14 +34,14 @@ job() {
   echo "== $name"
   if [ "$(until_one_of "$seconds" Complete Failed "job/$name" -o 'jsonpath={.status.conditions[?(@.status=="True")].type}')" != Complete ]; then
     "${kubectl[@]}" logs "job/$name" --all-containers --tail=50 >&2 || true
-    echo "$name ist nicht durchgelaufen" >&2
+    echo "$name did not complete" >&2
     exit 1
   fi
   "${kubectl[@]}" logs "job/$name" --tail=5
   "${kubectl[@]}" delete job "$name" --wait=false >/dev/null
 }
 
-# Eine Vollsicherung jetzt, wie sie der Chart jede Nacht macht: Ohne sie lässt sich nichts wiederherstellen.
+# A full backup now, as the chart makes one every night: without it, nothing can be restored.
 backup="nacho-postgres-test-$run"
 echo "== $backup"
 "${kubectl[@]}" apply -f - >/dev/null <<EOF
@@ -65,7 +65,7 @@ if "${kubectl[@]}" get cronjob nacho-backup-offsite >/dev/null 2>&1; then
 fi
 job nacho-restore-check 1800
 if "${kubectl[@]}" get cluster nacho-restore-copy >/dev/null 2>&1; then
-  echo "die Probe hat ihre Kopie nacho-restore-copy liegen lassen" >&2
+  echo "the restore check left its copy nacho-restore-copy behind" >&2
   exit 1
 fi
-echo "Sicherung und Wiederherstellung wie erwartet."
+echo "Backup and restore as expected."

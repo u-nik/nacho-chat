@@ -2,12 +2,12 @@ import { createSpace, expectShell, memberRow, openProfile, openView, signUp } fr
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
-test("die Sprache im Profil stellt die Oberfläche sofort um", async ({ page }) => {
+test("the language in the profile switches the interface immediately", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   await openProfile(page);
 
-  // Ohne eigene Einstellung gilt die Sprache des Browsers (de-DE aus playwright.config.ts).
+  // Without a setting of its own, the browser's language applies (de-DE from playwright.config.ts).
   await expect(page.getByRole("document")).toHaveAttribute("lang", "de");
   await expect(page.getByRole("heading", { level: 1, name: "Profil", exact: true })).toBeVisible();
   await expect(page).toHaveTitle("Profil · Nacho");
@@ -17,11 +17,11 @@ test("die Sprache im Profil stellt die Oberfläche sofort um", async ({ page }) 
   await expect(page.getByTestId("toast-profile-saved")).toBeVisible();
   await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("heading", { level: 1, name: "Profile", exact: true })).toBeVisible();
-  // Auch der Titel des Fensters folgt der Sprache.
+  // The window title follows the language too.
   await expect(page).toHaveTitle("Profile · Nacho");
   await expect(page.getByTestId("profile-unsaved")).toHaveCount(0);
 
-  // Die Einstellung gehört zum Account, nicht zum Browser.
+  // The setting belongs to the account, not to the browser.
   await page.reload();
   await expectShell(page, person);
   await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
@@ -29,7 +29,7 @@ test("die Sprache im Profil stellt die Oberfläche sofort um", async ({ page }) 
   await expect(page).toHaveTitle("Profile · Nacho");
 });
 
-test("ein neuer Name im Profil gilt in den Spaces der Person", async ({ page }) => {
+test("a new name in the profile applies in the person's Spaces", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   const space = await createSpace(page);
@@ -50,7 +50,7 @@ test("ein neuer Name im Profil gilt in den Spaces der Person", async ({ page }) 
   await expect(page.getByTestId("account-name")).toHaveText(renamed.name);
 });
 
-test("ein leerer Name steht erst nach dem Speichern als Fehler am Feld", async ({ page }) => {
+test("an empty name shows as an error at the field only after saving", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   await openProfile(page);
@@ -62,7 +62,7 @@ test("ein leerer Name steht erst nach dem Speichern als Fehler am Feld", async (
   });
 
   await page.getByTestId("profile-name").fill("   ");
-  // Die Eingabe ist angekommen; solange niemand speichert, mahnt das Feld nicht.
+  // The input has arrived; as long as nobody saves, the field does not complain.
   await expect(page.getByTestId("profile-unsaved")).toBeVisible();
   await expect(page.getByTestId("profile-name-error")).toHaveCount(0);
 
@@ -70,12 +70,12 @@ test("ein leerer Name steht erst nach dem Speichern als Fehler am Feld", async (
   await expect(page.getByTestId("profile-name-error")).toHaveAttribute("data-code", "required");
   expect(saves).toBe(0);
 
-  // Gespeichert ist der alte Name.
+  // The old name is what is saved.
   await page.reload();
   await expect(page.getByTestId("profile-name")).toHaveValue(person.name);
 });
 
-test("zwei Tabs: Das Profil überschreibt die Änderung aus dem anderen Tab nicht", async ({ context, page, guard }) => {
+test("two tabs: the profile does not overwrite the change from the other tab", async ({ context, page, guard }) => {
   const person = newPerson();
   await signUp(page, person);
   await openProfile(page);
@@ -88,18 +88,18 @@ test("zwei Tabs: Das Profil überschreibt die Änderung aus dem anderen Tab nich
   await page.getByTestId("profile-save").click();
   await expect(page.getByTestId("toast-profile-saved")).toBeVisible();
 
-  // Der zweite Tab kennt noch den alten Stand und ändert das andere Feld.
+  // The second tab still knows the old version and changes the other field.
   guard.allowStatus(412, "/api/v1/account");
   await secondTab.getByTestId("profile-locale").selectOption("en");
   await secondTab.getByTestId("profile-save").click();
   await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
   await expect(secondTab.getByTestId("toast-profile-saved")).toHaveCount(0);
-  // Solange der Konflikt offen ist, lässt sich nicht speichern; die eigene Eingabe steht noch da.
+  // While the conflict is open, saving is not possible; one's own input is still there.
   await expect(secondTab.getByTestId("profile-save")).toBeDisabled();
   await expect(secondTab.getByTestId("profile-locale")).toHaveValue("en");
   await expect(secondTab.getByRole("document")).toHaveAttribute("lang", "de");
 
-  // „Meine Änderungen übernehmen“ legt sie auf den neueren Stand: Der Name aus Tab 1 bleibt.
+  // "Apply my changes" puts them on top of the newer version: the name from tab 1 stays.
   await secondTab.getByTestId("conflict-keep").click();
   await expect(secondTab.getByTestId("conflict-notice")).toHaveCount(0);
   await expect(secondTab.getByTestId("profile-name")).toHaveValue(renamed);
@@ -112,7 +112,7 @@ test("zwei Tabs: Das Profil überschreibt die Änderung aus dem anderen Tab nich
   await expect(page.getByTestId("profile-locale")).toHaveValue("en");
 });
 
-test("zwei Tabs: „Neuen Stand laden“ verwirft die eigene Eingabe im Profil", async ({ context, page, guard }) => {
+test('two tabs: "Load the new version" discards the unsaved input in the profile', async ({ context, page, guard }) => {
   const person = newPerson();
   await signUp(page, person);
   await openProfile(page);
@@ -138,7 +138,7 @@ test("zwei Tabs: „Neuen Stand laden“ verwirft die eigene Eingabe im Profil",
   await expect(page.getByTestId("profile-name")).toHaveValue(renamed);
 });
 
-test("ungespeicherte Eingaben im Profil: Der Wechsel der Seite fragt nach", async ({ page }) => {
+test("unsaved input in the profile: switching the page asks for confirmation", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   const space = await createSpace(page);
@@ -148,14 +148,14 @@ test("ungespeicherte Eingaben im Profil: Der Wechsel der Seite fragt nach", asyn
   await page.getByTestId("profile-name").fill(draft);
   await expect(page.getByTestId("profile-unsaved")).toBeVisible();
 
-  // „Abbrechen“ bleibt auf der Seite, die Eingabe steht noch da.
+  // "Cancel" stays on the page, and the input is still there.
   await page.getByTestId("space-rail-item").click();
   await expect(page.getByTestId("alert-dialog")).toBeVisible();
   await page.getByTestId("alert-cancel").click();
   await expect(page.getByTestId("alert-dialog")).toBeHidden();
   await expect(page.getByTestId("profile-name")).toHaveValue(draft);
 
-  // Bestätigt, geht es weiter; gespeichert wurde nichts.
+  // Once confirmed, navigation continues; nothing was saved.
   await page.getByTestId("space-rail-item").click();
   await page.getByTestId("alert-confirm").click();
   await expect(page.getByTestId("space-name")).toHaveText(space.name);
@@ -163,7 +163,7 @@ test("ungespeicherte Eingaben im Profil: Der Wechsel der Seite fragt nach", asyn
   await expect(memberRow(page, person)).toBeVisible();
 });
 
-test("das Profil verweist für Adresse und Passwort auf die Kontoseiten von Keycloak", async ({ page }) => {
+test("for address and password, the profile links to the Keycloak account pages", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   await page.goto("/account");

@@ -1,5 +1,5 @@
 -- name: NextMessageSeq :one
--- Vergibt die nächste Sequenznummer; die Zeile der Konversation ist dabei gesperrt, die Folge bleibt lückenlos.
+-- Assigns the next sequence number; the row of the conversation is locked meanwhile, the sequence stays gapless.
 update conversations
 set last_seq = last_seq + 1
 where space_id = @space_id
@@ -7,14 +7,14 @@ where space_id = @space_id
 returning last_seq;
 
 -- name: CreateMessage :one
--- Wer eine Nachricht speichert, trägt sie in derselben Transaktion in den Suchindex ein (IndexMessages).
+-- Whoever stores a message adds it to the search index in the same transaction (IndexMessages).
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed)
 values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true)
 returning *;
 
 -- name: NoteReply :one
--- Die Ausgangsnachricht vergibt die nächste Sequenznummer ihres Threads und merkt sich, wer zuletzt
--- geantwortet hat: die jüngsten fünf, jede Person einmal. Ihre Zeile ist dabei gesperrt.
+-- The root message assigns the next sequence number of its thread and remembers who replied last: the newest
+-- five, each person once. Its row is locked meanwhile.
 update messages
 set reply_count    = reply_count + 1,
     last_reply_seq = last_reply_seq + 1,
@@ -26,7 +26,7 @@ where space_id = @space_id
 returning *;
 
 -- name: TouchMessage :one
--- Etwas an der Nachricht hat sich geändert, das nicht in ihrer Zeile steht (eine Reaction).
+-- Something about the message has changed that is not in its row (a reaction).
 update messages
 set revision = revision + 1
 where space_id = @space_id
@@ -66,7 +66,7 @@ where space_id = @space_id
 returning *;
 
 -- name: MarkMessageDeleted :one
--- Der Text verschwindet sofort; die Zeile bleibt als Platzhalter in der Sequenz.
+-- The text disappears immediately; the row stays as a placeholder in the sequence.
 update messages
 set body       = '',
     deleted_at = now(),
@@ -76,7 +76,8 @@ where space_id = @space_id
 returning *;
 
 -- name: ListMessagesBefore :many
--- Rückwärts von before; die Anwendung dreht die Seite wieder um. Antworten in Threads stehen nicht im Verlauf.
+-- Backward from before; the application turns the page around again. Replies in threads are not in the
+-- message history.
 select *
 from messages
 where space_id = @space_id
@@ -97,7 +98,7 @@ order by seq
 limit @max_rows;
 
 -- name: ListRepliesBefore :many
--- Die Antworten eines Threads, rückwärts von before.
+-- The replies of a thread, backward from before.
 select *
 from messages
 where space_id = @space_id
@@ -116,7 +117,7 @@ order by seq
 limit @max_rows;
 
 -- name: ListMemberRefs :many
--- Namen zu Mitglieds-IDs, etwa für die Verfasser einer Seite des Verlaufs.
+-- Names for member IDs, for example for the authors of a page of the message history.
 select m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
@@ -137,7 +138,7 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: HasReactionEmoji :one
--- Ob die Nachricht dieses Emoji schon trägt, von wem auch immer.
+-- Whether the message already carries this emoji, from whoever.
 select exists (
     select 1 from reactions
     where space_id = @space_id
@@ -146,7 +147,7 @@ select exists (
 );
 
 -- name: CountReactionEmoji :one
--- Wie viele verschiedene Emoji die Nachricht trägt.
+-- How many different emoji the message carries.
 select count(distinct emoji)
 from reactions
 where space_id = @space_id
@@ -158,8 +159,8 @@ where space_id = @space_id
   and message_id = @message_id;
 
 -- name: SummarizeReactions :many
--- Je Nachricht und Emoji: wie viele reagiert haben und ob das Mitglied darunter ist; in der Reihenfolge, in
--- der die Emoji an der Nachricht zum ersten Mal erschienen.
+-- Per message and emoji: how many reacted and whether the member is among them; in the order in which the
+-- emoji first appeared on the message.
 select message_id, emoji, count(*)::bigint as count,
        bool_or(member_id = @member_id)::boolean as reacted,
        min(created_at)::timestamptz as first_at
@@ -170,7 +171,7 @@ group by message_id, emoji
 order by message_id, min(created_at), emoji;
 
 -- name: ListReactions :many
--- Wer wie reagiert hat, in der Reihenfolge der Reactions.
+-- Who reacted how, in the order of the reactions.
 select r.emoji, r.created_at, m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from reactions r
@@ -188,7 +189,7 @@ where space_id = @space_id
   and message_id = @message_id;
 
 -- name: AddMentions :exec
--- Eine Zeile je erwähntem Mitglied des Space.
+-- One row per mentioned member of the Space.
 insert into mentions (space_id, message_id, conversation_id, thread_root_id, seq, author_id, member_id)
 select @space_id, @message_id, @conversation_id, @thread_root_id, @seq, @author_id, m.id
 from memberships m
@@ -200,8 +201,8 @@ insert into mentions (space_id, message_id, conversation_id, thread_root_id, seq
 values (@space_id, @message_id, @conversation_id, @thread_root_id, @seq, @author_id, null);
 
 -- name: CountUnreadMentions :many
--- In wie vielen ungelesenen Nachrichten das Mitglied erwähnt ist, je Konversation: selbst oder mit allen,
--- nie in eigenen Nachrichten und nicht in Threads.
+-- In how many unread messages the member is mentioned, per conversation: personally or together with
+-- everyone, never in own messages and not in threads.
 select cm.conversation_id, count(distinct x.message_id)::bigint as mentions
 from conversation_members cm
 join mentions x
@@ -217,13 +218,14 @@ where cm.space_id = @space_id
 group by cm.conversation_id;
 
 -- name: FollowThread :execrows
--- Das Mitglied folgt dem Thread ab last_read_seq; wer ihm schon folgt, behält seinen Lesestand.
+-- The member follows the thread from last_read_seq on; whoever already follows it keeps their read state.
 insert into thread_subscriptions (space_id, root_id, member_id, conversation_id, last_read_seq)
 values (@space_id, @root_id, @member_id, @conversation_id, @last_read_seq)
 on conflict do nothing;
 
 -- name: FollowThreadAsMembers :many
--- Von den genannten folgen dem Thread neu, wer der Konversation angehört und ihm noch nicht folgt.
+-- Of the given members, those who belong to the conversation and do not follow the thread yet start following
+-- it.
 insert into thread_subscriptions (space_id, root_id, member_id, conversation_id, last_read_seq)
 select cm.space_id, @root_id, cm.member_id, cm.conversation_id, @last_read_seq
 from conversation_members cm
@@ -254,8 +256,8 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: ListThreadFollowers :many
--- Wer dem Thread folgt und seiner Konversation noch angehört: Wer sie verlassen hat, behält die Zeile,
--- hört aber nichts mehr von dem, was dort geschieht.
+-- Who follows the thread and still belongs to its conversation: whoever has left it keeps the row but hears
+-- nothing more of what happens there.
 select ts.member_id
 from thread_subscriptions ts
 join conversation_members cm
@@ -265,8 +267,8 @@ where ts.space_id = @space_id
 order by ts.member_id;
 
 -- name: ListThreadsOfMember :many
--- Die Threads, denen das Mitglied folgt, die jüngste Antwort zuerst; nur aus Konversationen, denen es
--- noch angehört. before_at und before_id sind der letzte Eintrag der vorigen Seite.
+-- The threads the member follows, the newest reply first; only from conversations it still belongs to.
+-- before_at and before_id are the last entry of the previous page.
 select sqlc.embed(r), ts.last_read_seq,
        coalesce(r.last_reply_at, r.created_at)::timestamptz as moved_at
 from thread_subscriptions ts
@@ -281,7 +283,7 @@ order by coalesce(r.last_reply_at, r.created_at) desc, r.id desc
 limit @max_rows;
 
 -- name: DeleteThreadSubscriptionsOfMember :exec
--- Wer den Space verlässt, folgt keinem Thread mehr darin.
+-- Whoever leaves the Space no longer follows any thread in it.
 delete from thread_subscriptions
 where space_id = @space_id
   and member_id = @member_id;

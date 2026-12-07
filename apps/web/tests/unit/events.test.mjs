@@ -30,16 +30,16 @@ function parse(event) {
   return parseEvent(JSON.stringify(event));
 }
 
-test("liest das hello-Event und lässt zusätzliche Felder fallen", () => {
+test("reads the hello event and drops extra fields", () => {
   assert.deepEqual(parseEvent('{"type":"hello","build":"1.2.3","neu":true}'), { type: "hello", build: "1.2.3" });
 });
 
-test("unbekannte Typen werden ignoriert", () => {
+test("unknown types are ignored", () => {
   assert.equal(parseEvent('{"type":"typing.started","spaceId":"s1","conversationId":"c1"}'), null);
   assert.equal(parseEvent('{"spaceId":"s1"}'), null);
 });
 
-test("kaputte und binäre Frames werden ignoriert", () => {
+test("broken and binary frames are ignored", () => {
   assert.equal(parseEvent("{"), null);
   assert.equal(parseEvent("null"), null);
   assert.equal(parseEvent("[]"), null);
@@ -47,12 +47,12 @@ test("kaputte und binäre Frames werden ignoriert", () => {
   assert.equal(parseEvent('{"type":"hello"}'), null);
 });
 
-test("resync und memberships.changed tragen nur ihren Typ", () => {
+test("resync and memberships.changed carry only their type", () => {
   assert.deepEqual(parse({ type: "resync", grund: "langsam" }), { type: "resync" });
   assert.deepEqual(parse({ type: "memberships.changed" }), { type: "memberships.changed" });
 });
 
-test("eine neue oder geänderte Nachricht kommt vollständig und ohne zusätzliche Felder an", () => {
+test("a new or changed message arrives complete and without extra fields", () => {
   for (const type of ["message.created", "message.updated"]) {
     const event = parse({
       type,
@@ -65,7 +65,7 @@ test("eine neue oder geänderte Nachricht kommt vollständig und ohne zusätzlic
   }
 });
 
-test("eine gelöschte Nachricht kommt mit leerem Text und Zeitpunkt an, ein gelöschter Account ohne Namen", () => {
+test("a deleted message arrives with empty text and a timestamp, a deleted account without a name", () => {
   const deleted = message({
     body: "",
     deletedAt: "2030-03-05T12:05:00Z",
@@ -75,13 +75,13 @@ test("eine gelöschte Nachricht kommt mit leerem Text und Zeitpunkt an, ein gel�
   assert.deepEqual(event?.message, deleted);
 });
 
-test("was mit Threads, Reactions, Mentions und Dateien dazukam, darf fehlen: Ein älterer Server sendet es nicht", () => {
+test("what came with threads, reactions, mentions and files may be missing: an older server does not send it", () => {
   const { kind, mentions, mentionsAll, reactions, threadRootId, thread, attachments, revision, ...old } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
   assert.deepEqual(event?.message, message());
 });
 
-test("ein Mitglied trägt die Adresse seines Bildes; nennt der Server keine, hat es keines", () => {
+test("a member carries the URL of its picture; if the server names none, it has none", () => {
   const address = "/api/v1/spaces/s1/members/m1/avatar?v=b1";
   const shown = (author) =>
     parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ author }) })?.message
@@ -92,13 +92,13 @@ test("ein Mitglied trägt die Adresse seines Bildes; nennt der Server keine, hat
     avatarUrl: address,
     status: "active",
   });
-  // Ein älterer Server kennt das Feld nicht; was keine Adresse ist, zählt wie keine.
+  // An older server does not know the field; what is not a URL counts as none.
   for (const avatarUrl of [undefined, null, 7, { url: address }]) {
     assert.equal(shown({ id: "m1", name: "Ada", avatarUrl, status: "active" })?.avatarUrl, null);
   }
 });
 
-test("eine Nachricht trägt ihre Art, wen sie erwähnt, ihre Reactions, ihren Thread und ihre Fassung", () => {
+test("a message carries its kind, whom it mentions, its reactions, its thread and its revision", () => {
   const bo = { id: "m2", name: "Bo", avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=b2", status: "active" };
   const full = message({
     kind: "action",
@@ -113,7 +113,7 @@ test("eine Nachricht trägt ihre Art, wen sie erwähnt, ihre Reactions, ihren Th
   });
   const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: full });
   assert.deepEqual(event?.message, full);
-  // Eine Antwort nennt ihre Ausgangsnachricht.
+  // A reply names its root message.
   const reply = parse({
     type: "message.created",
     spaceId: "s1",
@@ -139,7 +139,7 @@ function attachment(overrides = {}) {
   };
 }
 
-test("eine Nachricht trägt ihre Dateien mit Stand, Adresse und Vorschaubild", () => {
+test("a message carries its files with status, URL and preview image", () => {
   const files = [
     attachment(),
     attachment({ id: "f2", name: "bericht.pdf", mediaType: "application/pdf", image: null, thumbnail: null }),
@@ -156,7 +156,7 @@ test("eine Nachricht trägt ihre Dateien mit Stand, Adresse und Vorschaubild", (
   assert.deepEqual(event?.message.attachments, files);
 });
 
-test("eine Datei, die sich nicht lesen lässt, fällt weg; ein halbes Vorschaubild auch, nicht die Datei", () => {
+test("a file that cannot be read is dropped; so is a partial preview image, but not the file", () => {
   const event = parse({
     type: "message.updated",
     spaceId: "s1",
@@ -183,7 +183,7 @@ test("eine Datei, die sich nicht lesen lässt, fällt weg; ein halbes Vorschaubi
   );
 });
 
-test("was an den neuen Feldern einer Nachricht nicht stimmt, fällt weg, nicht die Nachricht", () => {
+test("what is wrong with the new fields of a message is dropped, not the message", () => {
   const odd = message({
     kind: "poll",
     mentions: [{ id: "m2", name: "Bo", status: "active" }, { id: "m3" }, "m4"],
@@ -198,13 +198,13 @@ test("was an den neuen Feldern einer Nachricht nicht stimmt, fällt weg, nicht d
     event?.message,
     message({
       mentions: [{ id: "m2", name: "Bo", avatarUrl: null, status: "active" }],
-      // Ob man selbst reagiert hat, sagt kein Event: Es geht an alle.
+      // No event says whether one reacted oneself: it goes to everyone.
       reactions: [{ emoji: "👍", count: 2 }],
     }),
   );
 });
 
-test("message.updated nennt die Reaction, die es auslöste", () => {
+test("message.updated names the reaction that triggered it", () => {
   const base = { type: "message.updated", spaceId: "s1", conversationId: "c1", message: message() };
   const reaction = { emoji: "👍", memberId: "m2", added: true };
   assert.deepEqual(parse({ ...base, reaction: { ...reaction, mehr: 1 } }), { ...base, reaction });
@@ -217,7 +217,7 @@ test("message.updated nennt die Reaction, die es auslöste", () => {
   }
 });
 
-test("threads.changed nennt Space, Konversation und Ausgangsnachricht", () => {
+test("threads.changed names Space, conversation and root message", () => {
   const event = { type: "threads.changed", spaceId: "s1", conversationId: "c1", messageId: "n1" };
   assert.deepEqual(parse({ ...event, unread: 2 }), event);
   assert.equal(parse({ ...event, messageId: undefined }), null);
@@ -225,7 +225,7 @@ test("threads.changed nennt Space, Konversation und Ausgangsnachricht", () => {
   assert.equal(parse({ ...event, spaceId: 5 }), null);
 });
 
-test("einer Nachricht darf kein benötigtes Feld fehlen", () => {
+test("a message must not lack any required field", () => {
   const broken = [
     message({ id: "" }),
     message({ seq: 0 }),
@@ -251,12 +251,12 @@ test("einer Nachricht darf kein benötigtes Feld fehlen", () => {
   assert.equal(parse({ type: "message.created", spaceId: "s1", message: message() }), null);
 });
 
-test("eine Nachricht gehört in die Konversation, für die das Event sie meldet", () => {
+test("a message belongs to the conversation the event reports it for", () => {
   const event = { type: "message.created", spaceId: "s1", conversationId: "c2", message: message() };
   assert.equal(parse(event), null);
 });
 
-test("conversation.changed nennt Space und Konversation", () => {
+test("conversation.changed names Space and conversation", () => {
   assert.deepEqual(parse({ type: "conversation.changed", spaceId: "s1", conversationId: "c1", name: "neu" }), {
     type: "conversation.changed",
     spaceId: "s1",
@@ -266,11 +266,11 @@ test("conversation.changed nennt Space und Konversation", () => {
   assert.equal(parse({ type: "conversation.changed", conversationId: "c1" }), null);
 });
 
-test("read.updated trägt den Lesestand, auch den vor der ersten Nachricht", () => {
+test("read.updated carries the read state, including the one before the first message", () => {
   const event = { type: "read.updated", spaceId: "s1", conversationId: "c1", lastReadSeq: 0 };
   assert.deepEqual(parse({ ...event, unreadCount: 3 }), event);
   assert.deepEqual(parse({ ...event, lastReadSeq: 12 })?.lastReadSeq, 12);
-  // Wie oft das Mitglied danach noch erwähnt ist, sendet ein neuerer Server mit.
+  // A newer server also sends how many mentions the member still has after that.
   assert.deepEqual(parse({ ...event, mentionCount: 2 }), { ...event, mentionCount: 2 });
   assert.deepEqual(parse({ ...event, mentionCount: -1 }), event);
   assert.equal(parse({ ...event, lastReadSeq: -1 }), null);
@@ -278,7 +278,7 @@ test("read.updated trägt den Lesestand, auch den vor der ersten Nachricht", () 
   assert.equal(parse({ type: "read.updated", spaceId: "s1", conversationId: "c1" }), null);
 });
 
-test("typing nennt, wer wo tippt; ohne Thread und ohne „aufgehört“ gilt das Eingabefeld der Konversation", () => {
+test("typing names who types where; without a thread and without stopped, the conversation's composer applies", () => {
   const event = { type: "typing", spaceId: "s1", conversationId: "c1", member: { id: "m1", name: "Ada" } };
   assert.deepEqual(parse({ ...event, member: { ...event.member, avatar: "x" }, mehr: true }), {
     ...event,
@@ -297,7 +297,7 @@ test("typing nennt, wer wo tippt; ohne Thread und ohne „aufgehört“ gilt das
   assert.equal(parse({ ...event, spaceId: undefined }), null);
 });
 
-test("presence nennt den Status von Mitgliedern eines Space; ein unbekannter Status entfällt", () => {
+test("presence names the status of members of a Space; an unknown status is dropped", () => {
   const event = {
     type: "presence",
     spaceId: "s1",
@@ -324,13 +324,13 @@ test("presence nennt den Status von Mitgliedern eines Space; ein unbekannter Sta
   assert.equal(parse({ ...event, spaceId: undefined }), null);
 });
 
-test("notification.created nennt die Nachricht und den Grund; ein unbekannter Grund gilt als der allgemeinste", () => {
+test("notification.created names the message and the reason; an unknown reason counts as the most general one", () => {
   const event = { type: "notification.created", spaceId: "s1", conversationId: "c1", messageId: "n1", kind: "mention" };
   assert.deepEqual(parse({ ...event, body: "geheim" }), event);
   for (const kind of ["mention", "thread", "direct", "message"]) {
     assert.equal(parse({ ...event, kind }).kind, kind);
   }
-  // Ein neuerer Server kennt Gründe, die dieser Tab nicht kennt: Gemeldet wird trotzdem.
+  // A newer server knows reasons this tab does not know: it is reported anyway.
   assert.equal(parse({ ...event, kind: "reminder" }).kind, "message");
   assert.equal(parse({ ...event, kind: undefined }).kind, "message");
   for (const field of ["spaceId", "conversationId", "messageId"]) {
@@ -340,14 +340,14 @@ test("notification.created nennt die Nachricht und den Grund; ein unbekannter Gr
   }
 });
 
-test("file.blocked nennt die Datei und, wo es sie noch gibt, die Konversation", () => {
+test("file.blocked names the file and, where it still exists, the conversation", () => {
   const event = { type: "file.blocked", spaceId: "s1", fileId: "f1" };
-  // Was das Event sonst trüge, nimmt der Client nicht an: Den Namen lädt er mit der Datei.
+  // The client does not accept whatever else the event carries: it loads the name with the file.
   assert.deepEqual(parse({ ...event, conversationId: "c1", name: "eicar.com", signature: "Eicar" }), {
     ...event,
     conversationId: "c1",
   });
-  // Jede Datei gehört zu einer Konversation; ist die gelöscht, fehlt sie im Event.
+  // Every file belongs to a conversation; if that is deleted, it is missing from the event.
   assert.deepEqual(parse(event), event);
   assert.deepEqual(parse({ ...event, conversationId: "" }), event);
   for (const field of ["spaceId", "fileId"]) {
@@ -356,7 +356,7 @@ test("file.blocked nennt die Datei und, wo es sie noch gibt, die Konversation", 
   }
 });
 
-test("Events eines Space nennen ihn", () => {
+test("events of a Space name it", () => {
   for (const type of ["conversations.changed", "space.changed", "members.changed"]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });
     assert.equal(parse({ type }), null);

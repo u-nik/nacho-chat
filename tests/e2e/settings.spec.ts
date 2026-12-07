@@ -22,10 +22,10 @@ import {
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
-// Ein einzelner Space, die Liste der Spaces, das Löschen, die Einladungen und die Channels eines Space.
+// A single Space, the list of Spaces, the deletion, and a Space's invitations and channels.
 const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;
 const SPACE_LIST_PATH = /^\/api\/v1\/spaces$/;
-// Die Liste der eigenen Konversationen eines Space.
+// The list of the person's own conversations in a Space.
 const CONVERSATIONS_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 const DELETION_PATH = /^\/api\/v1\/spaces\/[^/]+\/deletion$/;
 const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
@@ -35,15 +35,15 @@ interface SpaceList {
   items: { slug: string; settings: Record<string, boolean> }[];
 }
 
-/** Die Schalter des Space, wie der Server sie führt, auch die, die das Formular noch nicht zeigt. */
+/** The Space's switches as the server keeps them, including those the form does not show yet. */
 async function settingsAtServer(page: Page, slug: string): Promise<Record<string, boolean>> {
   const list = (await (await page.request.get("/api/v1/spaces")).json()) as SpaceList;
   const settings = list.items.find((space) => space.slug === slug)?.settings;
-  expect(settings, `Space ${slug} in der Liste der API`).toBeDefined();
+  expect(settings, `Space ${slug} in the API's list`).toBeDefined();
   return settings ?? {};
 }
 
-/** Zählt, wie oft die Seite etwas speichern will. */
+/** Counts how often the page tries to save something. */
 function countSaves(page: Page): () => number {
   let saves = 0;
   page.on("request", (request) => {
@@ -54,7 +54,7 @@ function countSaves(page: Page): () => number {
   return () => saves;
 }
 
-/** Die Farbe, zu der der Browser ein Farb-Token der Anwendung im gerade geltenden Schema auflöst. */
+/** The color to which the browser resolves one of the app's color tokens in the color scheme currently in effect. */
 async function tokenColor(page: Page, token: string): Promise<string> {
   return page.evaluate((name) => {
     const probe = document.createElement("div");
@@ -66,7 +66,7 @@ async function tokenColor(page: Page, token: string): Promise<string> {
   }, token);
 }
 
-test("Einstellungen eines Space speichern", async ({ page }) => {
+test("saving a Space's settings", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");
@@ -87,7 +87,7 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   const sent = page.waitForRequest((request) => request.method() === "PATCH");
   await page.getByTestId("settings-save").click();
 
-  // Gesendet wird nur, was sich geändert hat: Die Schalter für Channels und für `@channel` bleiben außen vor.
+  // Only what has changed is sent: the switches for channels and for `@channel` are left out.
   expect((await sent).postDataJSON()).toEqual({
     name: renamed.name,
     icon: "🚀",
@@ -95,7 +95,7 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   });
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
   await expect(page.getByTestId("settings-unsaved")).toHaveCount(0);
-  // Der neue Name steht ohne Neuladen auch in der Seitenleiste.
+  // The new name also appears in the sidebar without a reload.
   await expectInSpace(page, renamed);
 
   await page.reload();
@@ -103,21 +103,21 @@ test("Einstellungen eines Space speichern", async ({ page }) => {
   await expect(page.getByTestId("settings-icon")).toHaveValue("🚀");
   await expect(page.getByTestId("setting-membersMayInvite")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("setting-invitationLinksEnabled")).toHaveAttribute("aria-checked", "false");
-  // Die Adresse des Space steht fest.
+  // The Space's address is fixed.
   await expect(page.getByTestId("settings-slug")).toHaveValue(space.slug);
-  // Was unverändert blieb, hat das Speichern am Server nicht angefasst.
+  // The save did not touch at the server what stayed unchanged.
   const after = await settingsAtServer(page, space.slug);
   expect(after).toEqual({ ...before, membersMayInvite: true, invitationLinksEnabled: false });
   expect(Object.keys(after)).toEqual(expect.arrayContaining(["membersMayCreateChannels", "membersMayMentionChannel"]));
 
-  // Die abgeschalteten Einladungslinks wirken in der Ansicht „Einladungen“.
+  // The disabled invitation links take effect in the "Invitations" view.
   await openView(page, "invitations");
   await expect(page.getByTestId("invitation-links-disabled")).toBeVisible();
   await expect(page.getByTestId("invite-link-submit")).toHaveCount(0);
   await expect(page.getByTestId("invite-email")).toBeVisible();
 });
 
-test("dürfen Mitglieder keine Channels mehr anlegen, verschwindet die Schaltfläche bei ihnen sofort", async ({
+test("once members may no longer create channels, the button disappears for them at once", async ({
   page,
   newSession,
   guard,
@@ -128,7 +128,7 @@ test("dürfen Mitglieder keine Channels mehr anlegen, verschwindet die Schaltfl�
   await signUp(bensPage, newPerson());
   await addMember(page, bensPage, space);
 
-  // Ohne Zutun dürfen Mitglieder Channels anlegen. Ben hat den Dialog schon offen, als sich das ändert.
+  // By default members may create channels. Ben already has the dialog open when that changes.
   await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
   await bensPage.getByTestId("create-channel").click();
   await expect(bensPage.getByTestId("create-channel-dialog")).toBeVisible();
@@ -142,11 +142,11 @@ test("dürfen Mitglieder keine Channels mehr anlegen, verschwindet die Schaltfl�
   expect((await sent).postDataJSON()).toEqual({ settings: { membersMayCreateChannels: false } });
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
-  // Bei Ben ist die Schaltfläche ohne Neuladen weg; stöbern und Direktnachrichten eröffnen kann er weiter.
+  // For Ben the button is gone without a reload; he can still browse channels and start direct messages.
   await expect(bensPage.getByTestId("create-channel")).toHaveCount(0);
   await expect(bensPage.getByTestId("nav-channels")).toBeVisible();
   await expect(bensPage.getByTestId("new-direct")).toBeVisible();
-  // Was er noch abschickt, lehnt der Server ab; der Dialog sagt es und bleibt bedienbar.
+  // The server refuses what he still submits; the dialog says so and stays usable.
   guard.allowStatus(403, CHANNEL_LIST_PATH);
   await bensPage.getByTestId("create-channel-submit").click();
   await expect(bensPage.getByTestId("create-channel-error")).toHaveAttribute("data-code", "forbidden");
@@ -154,10 +154,10 @@ test("dürfen Mitglieder keine Channels mehr anlegen, verschwindet die Schaltfl�
   await bensPage.keyboard.press("Escape");
   await confirmAlert(bensPage);
   await expect(bensPage.getByTestId("create-channel-dialog")).toBeHidden();
-  // Die Ownerin legt weiter an.
+  // The Owner can still create channels.
   await expect(page.getByTestId("create-channel")).toBeVisible();
 
-  // Mit dem Recht kommt die Schaltfläche zurück.
+  // With the permission, the button comes back.
   await page.getByTestId("setting-membersMayCreateChannels").click();
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("setting-membersMayCreateChannels")).toHaveAttribute("aria-checked", "true");
@@ -165,7 +165,7 @@ test("dürfen Mitglieder keine Channels mehr anlegen, verschwindet die Schaltfl�
   await expect(bensPage.getByTestId("create-channel")).toBeVisible();
 });
 
-test("der gespeicherte Name steht sofort in Seitenleiste und Titel, auch wenn das Nachladen hängt", async ({
+test("the saved name appears in the sidebar and title at once, even if the refetch hangs", async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -186,7 +186,7 @@ test("der gespeicherte Name steht sofort in Seitenleiste und Titel, auch wenn da
   await expectInSpace(page, renamed);
 });
 
-test("ein leerer Name steht erst nach dem Speichern als Fehler am Feld und wird nicht gespeichert", async ({
+test("an empty name shows as an error at the field only after saving and is not saved", async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -196,7 +196,7 @@ test("ein leerer Name steht erst nach dem Speichern als Fehler am Feld und wird 
 
   await page.getByTestId("settings-name").fill("   ");
   await page.getByTestId("settings-icon").fill("ab");
-  // Die Eingaben sind angekommen; solange niemand speichert, mahnen die Felder nicht.
+  // The input has arrived; as long as nobody saves, the fields show no warning.
   await expect(page.getByTestId("settings-unsaved")).toBeVisible();
   await expect(page.getByTestId("settings-name-error")).toHaveCount(0);
   await expect(page.getByTestId("settings-icon-error")).toHaveCount(0);
@@ -204,13 +204,13 @@ test("ein leerer Name steht erst nach dem Speichern als Fehler am Feld und wird 
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("settings-name-error")).toHaveAttribute("data-code", "required");
   await expect(page.getByTestId("settings-icon-error")).toHaveAttribute("data-code", "invalid");
-  // Die Fehler stehen da, also ist der Klick verarbeitet: Gesendet wurde nichts, gemeldet auch nicht.
+  // The errors are shown, so the click has been processed: nothing was sent, and nothing was reported either.
   expect(saves()).toBe(0);
   await expect(page.getByTestId("toast-settings-saved")).toHaveCount(0);
   await expect(page.getByTestId("space-name")).toHaveText(space.name);
   await expect(page.getByTestId("settings-unsaved")).toBeVisible();
 
-  // Der Entwurf ist nie am Server angekommen. Das Neuladen fragt nach, weil er noch im Formular steht.
+  // The draft never reached the server. The reload asks for confirmation because the draft is still in the form.
   page.once("dialog", (dialog) => void dialog.accept());
   await page.reload();
   await expect(page.getByTestId("settings-name")).toHaveValue(space.name);
@@ -218,7 +218,7 @@ test("ein leerer Name steht erst nach dem Speichern als Fehler am Feld und wird 
   expect(saves()).toBe(0);
 });
 
-test("ungespeicherte Einstellungen: Der Wechsel der Ansicht fragt nach", async ({ page }) => {
+test("unsaved settings: switching the view asks for confirmation", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");
@@ -228,13 +228,13 @@ test("ungespeicherte Einstellungen: Der Wechsel der Ansicht fragt nach", async (
   await page.getByTestId("settings-name").fill(draft);
   await expect(page.getByTestId("settings-unsaved")).toBeVisible();
 
-  // „Abbrechen“ bleibt in der Ansicht, die Eingabe steht noch da.
+  // "Cancel" stays in the view; the input is still there.
   await page.getByTestId("nav-members").click();
   await cancelAlert(page);
   await expect(page.getByTestId("settings")).toBeVisible();
   await expect(page.getByTestId("settings-name")).toHaveValue(draft);
 
-  // Bestätigt, geht es weiter; gespeichert wurde nichts.
+  // Once confirmed, the switch goes ahead; nothing was saved.
   await page.getByTestId("nav-members").click();
   await confirmAlert(page);
   await expect(page.getByTestId("members")).toBeVisible();
@@ -244,7 +244,7 @@ test("ungespeicherte Einstellungen: Der Wechsel der Ansicht fragt nach", async (
   await expect(page.getByTestId("settings-name")).toHaveValue(space.name);
 });
 
-test("zwei Tabs: Der zweite überschreibt die Änderung des ersten nicht", async ({ context, page, guard }) => {
+test("two tabs: the second does not overwrite the first one's change", async ({ context, page, guard }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");
@@ -257,18 +257,18 @@ test("zwei Tabs: Der zweite überschreibt die Änderung des ersten nicht", async
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
-  // Der zweite Tab kennt noch den alten Stand und ändert ein anderes Feld.
+  // The second tab still knows the old version and changes a different field.
   guard.allowStatus(412, SPACE_PATH);
   await secondTab.getByTestId("settings-icon").fill("🛰️");
   await secondTab.getByTestId("setting-membersMayInvite").click();
   await secondTab.getByTestId("settings-save").click();
   await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
   await expect(secondTab.getByTestId("toast-settings-saved")).toHaveCount(0);
-  // Solange der Konflikt offen ist, lässt sich nicht speichern; die eigenen Eingaben stehen noch da.
+  // As long as the conflict is open, saving is not possible; the tab's own input is still there.
   await expect(secondTab.getByTestId("settings-save")).toBeDisabled();
   await expect(secondTab.getByTestId("settings-icon")).toHaveValue("🛰️");
 
-  // „Meine Änderungen übernehmen“ legt sie auf den neueren Stand: Der Name aus Tab 1 bleibt.
+  // "Apply my changes" applies them on top of the newer version: the name from tab 1 stays.
   await secondTab.getByTestId("conflict-keep").click();
   await expect(secondTab.getByTestId("conflict-notice")).toHaveCount(0);
   await expect(secondTab.getByTestId("settings-name")).toHaveValue(renamed.name);
@@ -282,7 +282,7 @@ test("zwei Tabs: Der zweite überschreibt die Änderung des ersten nicht", async
   await expect(page.getByTestId("setting-membersMayInvite")).toHaveAttribute("aria-checked", "true");
 });
 
-test("zwei Tabs: „Neuen Stand laden“ verwirft die eigenen Eingaben", async ({ context, page, guard }) => {
+test('two tabs: "Load the new version" discards the unsaved input', async ({ context, page, guard }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");
@@ -307,7 +307,7 @@ test("zwei Tabs: „Neuen Stand laden“ verwirft die eigenen Eingaben", async (
   await expect(page.getByTestId("settings-name")).toHaveValue(renamed);
 });
 
-test("Space löschen und wiederherstellen", async ({ page, newSession, guard }) => {
+test("deleting and restoring a Space", async ({ page, newSession, guard }) => {
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -315,23 +315,25 @@ test("Space löschen und wiederherstellen", async ({ page, newSession, guard }) 
   const bensPage = await newSession();
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
-  // Bens Beitritt lässt beide Seiten die Liste der Konversationen nachladen, über eine Sekunde verteilt. Trifft der Abruf auf den eben gelöschten Space, gibt es ihn nicht mehr; die Seite erfährt es im selben Augenblick über ihre Verbindung.
+  // Ben's joining makes both pages refetch the list of conversations, spread over one second. If the fetch hits the
+  // Space that was just deleted, the Space no longer exists; the page learns this at the same moment through its
+  // connection.
   guard.allowStatus(404, CONVERSATIONS_PATH);
 
   await openView(page, "settings");
   await page.getByTestId("delete-space").click();
   await expect(page.getByTestId("delete-space-dialog")).toBeVisible();
-  // Erst die eingetippte Adresse des Space gibt das Löschen frei.
+  // Only typing the Space's address enables the deletion.
   await expect(page.getByTestId("delete-space-submit")).toBeDisabled();
   await page.getByTestId("delete-space-confirmation").fill(`${space.slug}-x`);
   await expect(page.getByTestId("delete-space-submit")).toBeDisabled();
   await page.getByTestId("delete-space-confirmation").fill(space.slug);
   const answered = page.waitForResponse((response) => DELETION_PATH.test(new URL(response.url()).pathname));
   await page.getByTestId("delete-space-submit").click();
-  // 201, wenn dieser Aufruf gelöscht hat, 200, wenn der Space es schon war: Die Seite nimmt beides als Erfolg.
+  // 201 if this call deleted it, 200 if the Space already was deleted: the page takes both as success.
   expect([200, 201]).toContain((await answered).status());
 
-  // Für die Ownerin bleibt der Space als gelöscht in der Leiste, mit der Frist und dem Weg zurück.
+  // For the Owner the Space stays in the rail as deleted, with the deadline and the way back.
   await expect(page.getByTestId("deleted-space")).toBeVisible();
   await expect(page.getByTestId("toast-space-deleted")).toBeVisible();
   await expect(page.getByTestId("deleted-space-purge")).toHaveAttribute("data-purge-at", /^\d{4}-\d{2}-\d{2}T/);
@@ -341,7 +343,7 @@ test("Space löschen und wiederherstellen", async ({ page, newSession, guard }) 
   await page.reload();
   await expect(page.getByTestId("deleted-space")).toBeVisible();
 
-  // Für ein Mitglied ist er weg.
+  // For a member it is gone.
   await bensPage.reload();
   await expect(bensPage.getByTestId("space-not-found")).toBeVisible();
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
@@ -355,7 +357,7 @@ test("Space löschen und wiederherstellen", async ({ page, newSession, guard }) 
   await expectInSpace(bensPage, space);
 });
 
-test("fehlt beim Löschen inzwischen das Recht, bleibt die Meldung stehen, auch wenn der Dialog verschwindet", async ({
+test("if the permission to delete has been lost in the meantime, the message stays even though the dialog disappears", async ({
   page,
   newSession,
   guard,
@@ -368,14 +370,14 @@ test("fehlt beim Löschen inzwischen das Recht, bleibt die Meldung stehen, auch 
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
   await openView(page, "members");
-  // Annas Seite hört keine Events: Was Ben gleich tut, erfährt sie erst aus der Antwort auf ihren eigenen Versuch.
+  // Anna's page receives no events: she learns what Ben is about to do only from the response to her own attempt.
   await muteEvents(page);
   await page.reload();
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "owner").click();
   await expect(page.getByTestId("toast-role-changed")).toBeVisible();
 
-  // Anna hat den Dialog schon offen, als Ben sie zur Admin herabstuft.
+  // Anna already has the dialog open when Ben demotes her to Admin.
   await openView(page, "settings");
   await page.getByTestId("delete-space").click();
   await page.getByTestId("delete-space-confirmation").fill(space.slug);
@@ -387,14 +389,14 @@ test("fehlt beim Löschen inzwischen das Recht, bleibt die Meldung stehen, auch 
 
   guard.allowStatus(403, DELETION_PATH);
   await page.getByTestId("delete-space-submit").click();
-  // Die Seite lädt Annas Rolle nach: Gefahrenzone und Dialog gibt es für sie nicht mehr. Warum, sagt der Toast.
+  // The page refetches Anna's role: the danger zone and the dialog no longer exist for her. The toast says why.
   await expect(page.getByTestId("danger-zone")).toHaveCount(0);
   await expect(page.getByTestId("delete-space-dialog")).toHaveCount(0);
   await expect(errorToast(page, "forbidden")).toBeVisible();
   await expect(page.getByTestId("space-settings-form")).toBeVisible();
 });
 
-test("ist beim Löschen inzwischen die Mitgliedschaft weg, bleibt die Meldung stehen, auch wenn die Ansicht verschwindet", async ({
+test("if the membership has been lost by the time of the deletion, the message stays even though the view disappears", async ({
   page,
   newSession,
   guard,
@@ -407,14 +409,14 @@ test("ist beim Löschen inzwischen die Mitgliedschaft weg, bleibt die Meldung st
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
   await openView(page, "members");
-  // Annas Seite hört keine Events: Was Ben gleich tut, erfährt sie erst aus der Antwort auf ihren eigenen Versuch.
+  // Anna's page receives no events: she learns what Ben is about to do only from the response to her own attempt.
   await muteEvents(page);
   await page.reload();
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "owner").click();
   await expect(page.getByTestId("toast-role-changed")).toBeVisible();
 
-  // Anna hat den Dialog schon offen, als Ben sie aus dem Space entfernt.
+  // Anna already has the dialog open when Ben removes her from the Space.
   await openView(page, "settings");
   await page.getByTestId("delete-space").click();
   await page.getByTestId("delete-space-confirmation").fill(space.slug);
@@ -427,17 +429,17 @@ test("ist beim Löschen inzwischen die Mitgliedschaft weg, bleibt die Meldung st
 
   guard.allowStatus(404, DELETION_PATH);
   await page.getByTestId("delete-space-submit").click();
-  // Die Seite lädt Annas Spaces nach: Diesen gibt es für sie nicht mehr. Warum das Löschen scheiterte, sagt der Toast.
+  // The page refetches Anna's Spaces: this one no longer exists for her. The toast says why the deletion failed.
   await expect(page.getByTestId("space-not-found")).toBeVisible();
   await expect(page.getByTestId("delete-space-dialog")).toHaveCount(0);
   await expect(errorToast(page, "not_found")).toBeVisible();
-  // Gelöscht ist nichts: Ben steht weiter im Space.
+  // Nothing is deleted: Ben is still in the Space.
   await bensPage.reload();
   await expectInSpace(bensPage, space);
 });
 
-// Unten rechts lag der Toast über „Space löschen“ und schluckte den Klick darauf.
-test("ein Toast liegt über keiner Schaltfläche am Ende der Seite", async ({ page }) => {
+// At the bottom right the toast lay over "Delete space" and swallowed the click on it.
+test("a toast does not cover any button at the end of the page", async ({ page }) => {
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "settings");
@@ -452,23 +454,23 @@ test("ein Toast liegt über keiner Schaltfläche am Ende der Seite", async ({ pa
   const buttonBox = await remove.boundingBox();
   const viewport = page.viewportSize();
   if (toastBox === null || buttonBox === null || viewport === null) {
-    throw new Error("Toast, Schaltfläche oder Fenster haben keine Maße");
+    throw new Error("Toast, button or window has no dimensions");
   }
-  // Oben in der Mitte: in der oberen Hälfte des Fensters und über der Schaltfläche am Ende der Seite.
+  // Top center: in the upper half of the window and above the button at the end of the page.
   expect(toastBox.y + toastBox.height).toBeLessThan(viewport.height / 2);
   expect(toastBox.y + toastBox.height).toBeLessThan(buttonBox.y);
   expect(Math.abs(toastBox.x + toastBox.width / 2 - viewport.width / 2)).toBeLessThan(viewport.width / 10);
 
-  // Der Klick kommt an, während der Toast noch steht.
+  // The click gets through while the toast is still shown.
   await remove.click();
   await expect(page.getByTestId("delete-space-dialog")).toBeVisible();
 });
 
-test("die Antwort 201 auf das Löschen ist ein Erfolg", async ({ page }) => {
+test("the response 201 to the deletion is a success", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");
-  // So antwortet der Server, wenn dieser Aufruf den Space gelöscht hat: 201 mit der Adresse der Löschung.
+  // This is how the server responds when this call deleted the Space: 201 with the address of the deletion.
   await page.route(
     (url) => DELETION_PATH.test(url.pathname),
     async (route) => {
@@ -484,13 +486,13 @@ test("die Antwort 201 auf das Löschen ist ein Erfolg", async ({ page }) => {
   await expect(railItem(page, space.slug)).toHaveAttribute("data-deleted", "true");
 });
 
-test("nach dem Wiederherstellen gelten Einstellungen und Einladungen des Servers, nicht die aus dem Cache", async ({
+test("after restoring, the server's settings and invitations apply, not those from the cache", async ({
   page,
 }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const invited = newPerson();
-  // Beide Ansichten haben ihren Stand geladen, bevor der Space gelöscht wird.
+  // Both views have loaded their state before the Space is deleted.
   await openView(page, "invitations");
   await inviteByEmail(page, invited.email);
   await openView(page, "settings");
@@ -499,8 +501,8 @@ test("nach dem Wiederherstellen gelten Einstellungen und Einladungen des Servers
   await page.getByTestId("restore-space").click();
   await expectInSpace(page, space);
 
-  // Löschen und Wiederherstellen haben den Stand des Space geändert. Speichern gelingt trotzdem auf Anhieb:
-  // Das Formular arbeitet mit dem neuen Stand, nicht mit dem von vor dem Löschen.
+  // Deleting and restoring have changed the Space's version. Saving still succeeds at the first attempt:
+  // the form works with the new version, not with the one from before the deletion.
   await openView(page, "settings");
   const renamed = { ...space, name: `${space.name} wieder da` };
   await page.getByTestId("settings-name").fill(renamed.name);
@@ -509,7 +511,7 @@ test("nach dem Wiederherstellen gelten Einstellungen und Einladungen des Servers
   await expect(page.getByTestId("conflict-notice")).toHaveCount(0);
   await expectInSpace(page, renamed);
 
-  // Die Einladungen fragt die Ansicht neu ab, statt die Liste von vor dem Löschen zu zeigen.
+  // The view fetches the invitations again instead of showing the list from before the deletion.
   const asked = page.waitForResponse(
     (response) => response.request().method() === "GET" && INVITATION_LIST_PATH.test(new URL(response.url()).pathname),
   );
@@ -520,7 +522,7 @@ test("nach dem Wiederherstellen gelten Einstellungen und Einladungen des Servers
   await expect(page.getByTestId(stillOpen ? "invitation-list" : "invitations-empty")).toBeVisible();
 });
 
-test("scheitert das Wiederherstellen an einem veralteten Stand, zeigt die Seite danach den des Servers", async ({
+test("if restoring fails because of an outdated state, the page then shows the server's state", async ({
   context,
   page,
   guard,
@@ -529,7 +531,7 @@ test("scheitert das Wiederherstellen an einem veralteten Stand, zeigt die Seite 
   const space = await createSpace(page);
   await openView(page, "settings");
   await deleteSpace(page, space);
-  // Der zweite Tab hört keine Events: Dass der erste wiederherstellt, erfährt er erst aus seinem eigenen Versuch.
+  // The second tab receives no events: it learns that the first one restores the Space only from its own attempt.
   const secondTab = await context.newPage();
   await muteEvents(secondTab);
   await secondTab.goto(page.url());
@@ -538,7 +540,7 @@ test("scheitert das Wiederherstellen an einem veralteten Stand, zeigt die Seite 
   await page.getByTestId("restore-space").click();
   await expectInSpace(page, space);
 
-  // Der zweite Tab hält den Space noch für gelöscht. Sein Versuch scheitert; die Liste lädt neu und zeigt den Space.
+  // The second tab still considers the Space deleted. Its attempt fails; the list reloads and shows the Space.
   guard.allowStatus(404, DELETION_PATH);
   const refused = secondTab.waitForResponse(
     (response) => response.request().method() === "DELETE" && DELETION_PATH.test(new URL(response.url()).pathname),
@@ -550,7 +552,7 @@ test("scheitert das Wiederherstellen an einem veralteten Stand, zeigt die Seite 
   await expect(railItem(secondTab, space.slug)).toHaveAttribute("data-deleted", "false");
 });
 
-test("der Fehler beim Wiederherstellen eines Space steht nicht beim nächsten gelöschten", async ({ page, guard }) => {
+test("the error from restoring one Space does not show at the next deleted one", async ({ page, guard }) => {
   await signUp(page, newPerson());
   const first = await createSpace(page);
   await openView(page, "settings");
@@ -568,7 +570,7 @@ test("der Fehler beim Wiederherstellen eines Space steht nicht beim nächsten ge
   await expect(page.getByTestId("restore-error")).toHaveAttribute("data-code", "internal");
   await expect(page).toHaveTitle(`${second.name} ist gelöscht · Nacho`);
 
-  // Der andere gelöschte Space zeigt seine eigene Ansicht, ohne den Fehler des ersten Versuchs.
+  // The other deleted Space shows its own view, without the error from the first attempt.
   await railItem(page, first.slug).click();
   await expect(page).toHaveTitle(`${first.name} ist gelöscht · Nacho`);
   await expect(page.getByTestId("deleted-space")).toBeVisible();
@@ -576,7 +578,7 @@ test("der Fehler beim Wiederherstellen eines Space steht nicht beim nächsten ge
   await expect(page.getByTestId("restore-error")).toHaveCount(0);
 });
 
-test("wer schon in so vielen Spaces ist, wie ein Account sein darf, erfährt beim Wiederherstellen, was hilft", async ({
+test("whoever is already in as many Spaces as an account may be learns when restoring what helps", async ({
   page,
   guard,
 }) => {
@@ -585,7 +587,7 @@ test("wer schon in so vielen Spaces ist, wie ein Account sein darf, erfährt bei
   await openView(page, "settings");
   await deleteSpace(page, space);
 
-  // Fünfzig Spaces legt kein Test an; die Antwort des Servers an der Grenze prüft sein Integrationstest.
+  // No test creates fifty Spaces; the server's integration test checks its response at the limit.
   guard.allowStatus(429, DELETION_PATH);
   await page.route(
     (url) => DELETION_PATH.test(url.pathname),
@@ -598,11 +600,11 @@ test("wer schon in so vielen Spaces ist, wie ein Account sein darf, erfährt bei
   await expect(page.getByTestId("restore-space")).toBeEnabled();
 });
 
-test("ein Icon, das die Schrift als mehrere Bilder zeichnet, bleibt in seiner Kachel", async ({ page }) => {
+test("an icon that the font draws as several glyphs stays in its tile", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");
-  // Gebaut wie ein Emoji aus mehreren Teilen, aber keines, das eine Schrift als ein Bild kennt.
+  // Built like an emoji from several parts, but not one that any font knows as a single glyph.
   await page.getByTestId("settings-icon").fill("🌮\u200d🚀\u200d💬\u200d🏡");
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
@@ -610,10 +612,10 @@ test("ein Icon, das die Schrift als mehrere Bilder zeichnet, bleibt in seiner Ka
   const icon = railItem(page, space.slug).getByTestId("space-icon");
   await expect(icon).toHaveCSS("overflow", "hidden");
   const fits = await icon.evaluate((box) => box.scrollHeight <= box.clientHeight);
-  expect(fits, "das Icon bricht in der Kachel um und läuft über die Nachbarn").toBe(true);
+  expect(fits, "the icon wraps inside the tile and overflows onto its neighbors").toBe(true);
 });
 
-test("Eingabefelder und ausgeschaltete Schalter heben sich mit ihren Tokens ab, hell wie dunkel", async ({ page }) => {
+test("input fields and switched-off switches stand out with their tokens, in light and dark", async ({ page }) => {
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "settings");
@@ -623,21 +625,21 @@ test("Eingabefelder und ausgeschaltete Schalter heben sich mit ihren Tokens ab, 
     await page.emulateMedia({ colorScheme });
     const control = await tokenColor(page, "control");
     controls.push(control);
-    // Der Rahmen eines Feldes ist kräftiger als die Linie zwischen Flächen; den Kontrast rechnet ein Unit-Test nach.
+    // A field's border is stronger than the line between surfaces; a unit test verifies the contrast.
     expect(control).not.toBe(await tokenColor(page, "border"));
     await expect(page.getByTestId("settings-name")).toHaveCSS("border-top-color", control);
     await expect(page.getByTestId("settings-icon")).toHaveCSS("border-top-color", control);
-    // Auch das Feld, das sich nur lesen lässt.
+    // Also the read-only field.
     await expect(page.getByTestId("settings-slug")).toHaveCSS("border-top-color", control);
-    // Die Spur des ausgeschalteten Schalters trägt die Farbe des Nebentexts, nicht die leise Linie.
+    // The track of the switched-off switch has the color of secondary text, not of the faint line.
     const off = page.getByTestId("setting-membersMayInvite");
     await expect(off).toHaveAttribute("aria-checked", "false");
     await expect(off).toHaveCSS("background-color", await tokenColor(page, "muted"));
   }
-  // Das Token hat je Schema einen eigenen Wert.
+  // The token has its own value for each color scheme.
   expect(controls[0]).not.toBe(controls[1]);
 
-  // Die Auswahl im Profil trägt denselben Rahmen.
+  // The select in the profile has the same border.
   await openProfile(page);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });

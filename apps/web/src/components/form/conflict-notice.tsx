@@ -7,7 +7,7 @@ interface ConflictNoticeProps {
   onKeep: () => void;
 }
 
-// Steht bei der Speichern-Schaltfläche eines Formulars, dessen Datensatz inzwischen jemand anderes gespeichert hat.
+// Shown at the save button of a form whose record someone else has saved in the meantime.
 export function ConflictNotice({ onDiscard, onKeep }: ConflictNoticeProps) {
   const messages = useMessages();
   return (

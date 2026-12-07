@@ -10,16 +10,16 @@ import { ThreadHeader } from "./thread-header";
 interface ThreadPanelProps {
   space: Space;
   conversationId: string;
-  // Die Nachricht, mit der der Thread beginnt.
+  // The message the thread starts with.
   rootId: string;
-  // Die Antwort, an der ein Permalink den Thread öffnet.
+  // The reply at which a permalink opens the thread.
   anchorId: string | null;
   onClose: () => void;
 }
 
 function Loaded({ space, conversationId, rootId, anchorId, onClose }: ThreadPanelProps) {
   const state = useConversation(space, conversationId, false);
-  // Wer der Konversation nicht angehört, liest auch ihre Threads nicht; die Ansicht daneben sagt, warum.
+  // Whoever does not belong to the conversation does not read its threads either; the view next to it says why.
   if (state.status !== "ready" || state.conversation.membership === null) {
     return (
       <>
@@ -39,7 +39,7 @@ function Loaded({ space, conversationId, rootId, anchorId, onClose }: ThreadPane
   );
 }
 
-// Die Spalte rechts neben dem Verlauf: der Thread einer Nachricht. Sie scheitert für sich; der Verlauf daneben bleibt stehen.
+// The column to the right of the history: a message's thread. It fails on its own; the history next to it stays.
 export function ThreadPanel(props: ThreadPanelProps) {
   const texts = useMessages().thread;
   const { rootId, onClose } = props;
@@ -50,7 +50,7 @@ export function ThreadPanel(props: ThreadPanelProps) {
       data-testid="thread"
       data-root-id={rootId}
     >
-      {/* Der Schlüssel trennt die Threads: Bearbeitungsmodus, Leseposition und Fehler gehören nicht zum nächsten. */}
+      {/* The key separates the threads: editing mode, reading position and errors do not belong to the next one. */}
       <Area
         key={rootId}
         pending={

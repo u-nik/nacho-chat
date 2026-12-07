@@ -8,16 +8,19 @@ import type { Conversation, Space } from "@/types";
 export type ConversationState =
   | { status: "ready"; conversation: Conversation }
   | { status: "pending" }
-  // Es gibt sie für dieses Mitglied nicht mehr: gelöscht, privat geworden oder aus einem privaten Channel entfernt.
+  // It no longer exists for this member: deleted, made private, or the member was removed from a private channel.
   | { status: "gone" };
 
-// Die Konversation zur Adresse: aus der eigenen Liste, sonst einzeln geladen (ein öffentlicher Channel, dem man nicht angehört). `departing`: Die Person verlässt oder löscht sie gerade selbst; dann wird nicht mehr nach ihr gefragt.
+// The conversation for the URL: from the person's list, otherwise loaded on its own (a public channel the person does
+// not belong to). `departing`: the person is leaving or deleting it themselves right now; no more requests are made for
+// it then.
 export function useConversation(space: Space, conversationId: string, departing: boolean): ConversationState {
   const queryClient = useQueryClient();
   const spaceId = space.id;
   const list = useSuspenseQuery(conversationQueries.list(spaceId));
   const own = list.data.items.find((entry) => entry.id === conversationId);
-  // Was nur seine Mitglieder sehen (privater Channel, Direktnachricht), ist für die Person weg, sobald es nicht mehr in der eigenen Liste steht. Nachfragen brächte nur „nicht gefunden“.
+  // Whatever only its members see (private channel, direct message) is gone for the person as soon as it is no longer
+  // in their list. Asking would only return "not found".
   const closed = own !== undefined && own.kind !== "public";
   const [wasClosed, setWasClosed] = useState(closed);
   if (own !== undefined && closed !== wasClosed) {
@@ -30,15 +33,17 @@ export function useConversation(space: Space, conversationId: string, departing:
     enabled: asking,
     throwOnError: (error) => !hasErrorCode(error, "not_found"),
   });
-  // Der Einzelabruf nennt die Person Mitglied, die Liste führt die Konversation nicht: Einer der beiden Stände ist älter. Welcher, zeigt erst ein neuer Abruf.
+  // The single fetch calls the person a member, but the list does not include the conversation: one of the two states
+  // is older. Only a new fetch shows which one.
   const unsettled = asking && detail.data !== undefined && detail.data.membership !== null;
-  // Der Stand der Liste, zu dem der Widerspruch besteht; null ohne Widerspruch.
+  // The state of the list that the contradiction is with; null without a contradiction.
   const unsettledAt = unsettled ? list.dataUpdatedAt : null;
 
-  // Mit jedem Stand der Liste, der den Widerspruch nicht auflöst, noch einmal: Eine Antwort, die älter ist als das, was die Liste seither erfahren hat, trägt `reloadConversation` nicht ein.
+  // Once more with every state of the list that does not resolve the contradiction: `reloadConversation` does not enter
+  // a response that is older than what the list has learned since.
   useEffect(() => {
     if (unsettledAt !== null) {
-      // Scheitert der Abruf, lädt die Liste neu (reloadConversation); mehr ist hier nicht zu tun.
+      // If the fetch fails, the list reloads (reloadConversation); there is nothing more to do here.
       reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
     }
   }, [queryClient, spaceId, conversationId, unsettledAt]);

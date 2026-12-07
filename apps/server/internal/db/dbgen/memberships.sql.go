@@ -29,8 +29,8 @@ type AnonymizeMembershipParams struct {
 	ID      uuid.UUID
 }
 
-// Der Account ist gelöscht. Die Zeile bleibt, damit was das Mitglied geschrieben hat, einen Verfasser behält,
-// aber ohne Bezug zum Account und ohne Namen: Als Verfasser steht „Gelöschter Nutzer“.
+// The account is deleted. The row stays so that what the member wrote keeps an author, but without a link to
+// the account and without a name: the author shows as "Deleted user".
 func (q *Queries) AnonymizeMembership(ctx context.Context, arg AnonymizeMembershipParams) error {
 	_, err := q.db.Exec(ctx, anonymizeMembership, arg.SpaceID, arg.ID)
 	return err
@@ -45,7 +45,7 @@ where m.space_id = $1
   and not exists (select 1 from accounts a where a.id = m.account_id and a.deleted_at is not null)
 `
 
-// Ein Owner, dessen Account gerade gelöscht wird, zählt nicht mehr: Er ist in wenigen Augenblicken weg.
+// An Owner whose account is being deleted no longer counts: they will be gone in a few moments.
 func (q *Queries) CountActiveOwners(ctx context.Context, spaceID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countActiveOwners, spaceID)
 	var count int64
@@ -164,7 +164,7 @@ type GetMembershipOfAccountRow struct {
 	Away   bool
 }
 
-// Gesperrt wie LockMember: Zeilen, die auf das Mitglied verweisen, warten nicht darauf.
+// Locked like LockMember: rows that refer to the member do not wait for it.
 func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipOfAccountParams) (GetMembershipOfAccountRow, error) {
 	row := q.db.QueryRow(ctx, getMembershipOfAccount, arg.SpaceID, arg.AccountID)
 	var i GetMembershipOfAccountRow
@@ -190,8 +190,8 @@ type ListAllOwnMembershipsRow struct {
 	Status  string
 }
 
-// Jede Mitgliedschaft des Accounts der Transaktion, in jedem Zustand und auch in gelöschten Spaces: was das
-// Löschen des Accounts in jedem Space erledigen muss.
+// Every membership of the account of the transaction, in any state and also in deleted Spaces: what the
+// deletion of the account has to take care of in every Space.
 func (q *Queries) ListAllOwnMemberships(ctx context.Context) ([]ListAllOwnMembershipsRow, error) {
 	rows, err := q.db.Query(ctx, listAllOwnMemberships)
 	if err != nil {
@@ -254,12 +254,13 @@ type ListMembersRow struct {
 	SortName     string
 }
 
-// Nach dem Namen, unter dem das Mitglied auftritt; after_name und after_id sind der letzte Eintrag der vorigen Seite.
-// Die Suche faltet Suchtext und Namen mit derselben Funktion und einer festen Sortierfolge. Mit der der
-// Datenbank (bei CloudNativePG "C") bliebe ein grosser Umlaut gross, und wer ihn klein tippt, suchte vergeblich.
-// Der Suchtext steht dort als sqlc.arg: Mit @search vor "collate" erzeugt sqlc eine kaputte Abfrage.
-// status, falls nicht leer, lässt nur Mitglieder mit diesem Status; outside, falls gesetzt, nur die, die dieser
-// Konversation nicht angehören.
+// By the name the member appears under; after_name and after_id are the last entry of the previous page.
+// The search folds search text and names with the same function and a fixed collation. With the collation of
+// the database ("C" with CloudNativePG) an upper-case umlaut would stay upper-case, and whoever types it in
+// lower case would search in vain.
+// The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
+// status, if not empty, only lets through members with this status; outside, if set, only those who do not
+// belong to this conversation.
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers,
 		arg.SpaceID,
@@ -317,8 +318,8 @@ type ListOwnMembershipsRow struct {
 	Name    string
 }
 
-// Wer der Account der Transaktion in seinen Spaces ist: aktive Mitgliedschaften in Spaces, die es noch gibt.
-// realtime liest daraus den Namen neben „tippt“ und ob sich das Mitglied abwesend gemeldet hat (5.8).
+// Who the account of the transaction is in its Spaces: active memberships in Spaces that still exist.
+// realtime reads from it the name next to "is typing" and whether the member has set themselves away (5.8).
 func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]ListOwnMembershipsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnMemberships, maxRows)
 	if err != nil {
@@ -360,8 +361,8 @@ type ListOwnOwnedSpacesRow struct {
 	Name string
 }
 
-// Die Spaces, die es noch gibt und deren aktiver Owner der Account der Transaktion ist: Wer einen Account löscht,
-// darf keinen davon ohne Owner zurücklassen (Spezifikation 3.1).
+// The Spaces that still exist and whose active Owner is the account of the transaction: whoever deletes an
+// account may not leave any of them without an Owner (specification 3.1).
 func (q *Queries) ListOwnOwnedSpaces(ctx context.Context) ([]ListOwnOwnedSpacesRow, error) {
 	rows, err := q.db.Query(ctx, listOwnOwnedSpaces)
 	if err != nil {
@@ -400,8 +401,8 @@ type ListOwnerAccountsRow struct {
 	Locale string
 }
 
-// Die Owner eines Space mit ihrer Adresse: An sie geht, was unter gleichberechtigten Ownern auffallen muss.
-// Die Obergrenze kennt auch spaces.maxNoticeRecipients; wer sie erreicht, steht im Log.
+// The Owners of a Space with their address: whatever must be noticed among equal Owners goes to them.
+// spaces.maxNoticeRecipients also knows the upper limit; whoever reaches it shows up in the log.
 func (q *Queries) ListOwnerAccounts(ctx context.Context, spaceID uuid.UUID) ([]ListOwnerAccountsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnerAccounts, spaceID)
 	if err != nil {
@@ -448,8 +449,8 @@ type LockMemberRow struct {
 	DisplayName string
 }
 
-// Die Sperre lässt Zeilen zu, die auf das Mitglied verweisen: Wer gerade schreibt, wartet nicht auf sie.
-// Die ID eines Mitglieds ändert sich nie, und gelöscht wird die Zeile nur mit dem Space.
+// The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
+// The ID of a member never changes, and the row is only deleted with the Space.
 func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMemberRow, error) {
 	row := q.db.QueryRow(ctx, lockMember, arg.SpaceID, arg.ID)
 	var i LockMemberRow

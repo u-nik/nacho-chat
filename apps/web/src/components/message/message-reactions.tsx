@@ -8,12 +8,13 @@ const CHIP =
 
 interface MessageReactionsProps {
   message: Message;
-  // In einem archivierten Channel bleiben die Reactions stehen, wie sie sind.
+  // In an archived channel the reactions stay as they are.
   canReact: boolean;
   onToggle: (emoji: string) => void;
 }
 
-// Die Reactions unter einer Nachricht: je Emoji eine Schaltfläche mit der Zahl. Sie ist gedrückt und trägt einen Haken, wenn man selbst so reagiert hat; ein Klick setzt die eigene Reaction oder nimmt sie zurück.
+// The reactions below a message: one button per emoji with the count. It is pressed and carries a check mark if the
+// person has reacted that way; a click sets the person's own reaction or takes it back.
 export function MessageReactions({ message, canReact, onToggle }: MessageReactionsProps) {
   const texts = useMessages().reactions;
   if (message.reactions.length === 0) {

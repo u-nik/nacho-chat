@@ -1,7 +1,7 @@
-// So lange wartet der Fokus höchstens auf ein Element, das gerade gesperrt ist, weil die bestätigte Aktion läuft.
+// The maximum time focus waits for an element that is disabled because the confirmed action is running.
 const FOCUS_WAIT_MS = 10_000;
 
-// Wohin ein Dialog den Fokus zurückgibt: an das Element von vorher, bei einem Menüeintrag an die Schaltfläche, die das Menü geöffnet hat.
+// Where a dialog returns focus: to the element from before; for a menu item, to the button that opened the menu.
 export function focusOrigin(active: Element | null): HTMLElement | null {
   if (!(active instanceof HTMLElement) || active === document.body) {
     return null;
@@ -19,7 +19,7 @@ function restoreFocus(origin: HTMLElement): void {
   if (document.activeElement === origin || !origin.matches(":disabled")) {
     return;
   }
-  // Gesperrt, solange die Aktion läuft: Der Fokus folgt, sobald das Element wieder bedienbar ist und niemand ihn sonst hat.
+  // Disabled while the action runs: focus follows as soon as the element is usable again and nobody else has focus.
   const observer = new MutationObserver(() => {
     if (!origin.isConnected) {
       observer.disconnect();
@@ -34,7 +34,8 @@ function restoreFocus(origin: HTMLElement): void {
   window.setTimeout(() => observer.disconnect(), FOCUS_WAIT_MS);
 }
 
-// Für `onCloseAutoFocus`: Radix kennt nur die eigene Auslöser-Schaltfläche; ein Dialog, den ein Zustand öffnet, ließe den Fokus sonst am Anfang des Dokuments.
+// For `onCloseAutoFocus`: Radix only knows its own trigger button; a dialog opened by a state would otherwise leave
+// focus at the start of the document.
 export function returnFocus(event: Event, origin: HTMLElement | null): void {
   if (event.defaultPrevented || origin === null || !origin.isConnected) {
     return;
@@ -43,7 +44,9 @@ export function returnFocus(event: Event, origin: HTMLElement | null): void {
   restoreFocus(origin);
 }
 
-// Ein Schritt nach einer Aktion, deren Schaltfläche verschwinden kann (`shown`): ob der Fokus jetzt an das Element geht, das bleibt, und ob danach weiter gewartet wird. Gewartet wird, solange die Aktion läuft (`busy`); danach gilt die Vormerkung nicht mehr.
+// A step after an action whose button can disappear (`shown`): whether focus now goes to the element that stays, and
+// whether waiting continues afterwards. Waiting continues while the action runs (`busy`); after that the reservation no
+// longer applies.
 export function fallbackStep(
   expecting: boolean,
   shown: boolean,
@@ -56,7 +59,7 @@ export function fallbackStep(
   return { focus: !shown && focusLost, expecting: busy };
 }
 
-// Was Tab erreichen kann, gesperrt oder nicht.
+// What Tab can reach, disabled or not.
 const TABBABLE =
   "a[href], button, input:not([type='hidden']), select, textarea, [tabindex]:not([tabindex='-1']), [contenteditable='true']";
 
@@ -64,7 +67,8 @@ function tabbables(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(TABBABLE));
 }
 
-// Was Tab nach einem Element erreicht, das verschwunden ist: das erste bedienbare Element in `container`. Was gesperrt oder verborgen ist, nimmt den Fokus nicht an; dann geht es zum nächsten.
+// What Tab reaches after an element that has disappeared: the first usable element in `container`. Whatever is disabled
+// or hidden does not accept focus; then focus goes to the next one.
 export function focusFirstIn(container: HTMLElement | null): void {
   for (const candidate of container === null ? [] : tabbables(container)) {
     candidate.focus();
@@ -74,14 +78,17 @@ export function focusFirstIn(container: HTMLElement | null): void {
   }
 }
 
-// Wo das Element mit dem Fokus stand, bevor es verschwand: woran es zu erkennen ist (Art und Beschriftung), das wievielte dieser Art es war und das wievielte bedienbare überhaupt.
+// Where the element with focus was before it disappeared: what identifies it (kind and label), which one of this kind
+// it was and which usable element it was overall.
 export interface LostFocus {
   signature: string;
   occurrence: number;
   index: number;
 }
 
-// Wohin der Fokus geht, wenn das Element `lost` verschwunden ist, unter den bedienbaren Elementen mit diesen Kennzeichen: an das Element derselben Art an derselben Stelle, also dieselbe Schaltfläche der nächsten Zeile, am Ende die der letzten. Gibt es keines dieser Art mehr, an dieselbe Nummer. null, wenn nichts da ist.
+// Where focus goes when the element `lost` has disappeared, among the usable elements with these signatures: to the
+// element of the same kind at the same position, i.e. the same button in the next row, at the end that of the last row.
+// If there is none of this kind left, to the same number. null if there is nothing.
 export function focusSpot(lost: LostFocus, signatures: readonly string[]): number | null {
   const same = signatures.flatMap((signature, index) => (signature === lost.signature ? [index] : []));
   if (same.length > 0) {
@@ -94,17 +101,20 @@ function signatureOf(element: HTMLElement): string {
   return `${element.tagName}|${element.textContent?.trim() ?? ""}`;
 }
 
-// Ob ein Element dasteht und den Fokus annähme.
+// Whether an element is present and would accept focus.
 function usable(element: HTMLElement): boolean {
   return element.isConnected && !element.matches(":disabled") && element.closest("[hidden]") === null;
 }
 
-// Hält den Fokus in einem Bereich, dessen Inhalt wechselt: einer Liste, aus der eine Zeile verschwindet, oder einer Fehleransicht, die beim neuen Versuch der Ladeanzeige weicht. Verschwindet das Element mit dem Fokus, geht er an das, was an seiner Stelle steht (focusSpot). Ist dort nichts oder ist es gerade gesperrt, hält ihn der Bereich selbst, bis wieder etwas bereitsteht. Wer den Fokus inzwischen woanders hat oder ihn abgegeben hat, behält das. Gibt die Funktion zurück, die das Beobachten beendet.
+// Keeps focus in an area whose content changes: a list a row disappears from, or an error view that gives way to the
+// loading indicator on retry. If the element with focus disappears, focus goes to whatever is in its place (focusSpot).
+// If nothing is there or it is currently disabled, the area itself holds focus until something is ready again. Whoever
+// has meanwhile moved focus elsewhere or given it up keeps that. Returns the function that ends the observation.
 export function keepFocusIn(container: HTMLElement): () => void {
-  // Das Element mit dem Fokus und wo es stand, zuletzt gesehen.
+  // The element with focus and where it was, as last seen.
   let last: HTMLElement | null = null;
   let lost: LostFocus = { signature: "", occurrence: 0, index: 0 };
-  // Der Bereich hält den Fokus, bis wieder ein Element bereitsteht.
+  // The area holds focus until an element is ready again.
   let holding = false;
 
   const place = (): boolean => {
@@ -145,7 +155,10 @@ export function keepFocusIn(container: HTMLElement): () => void {
       index: Math.max(all.indexOf(event.target), 0),
     };
   };
-  // Gibt die Person den Fokus ins Leere ab, etwa mit einem Klick neben alles Bedienbare, steht das Element danach noch bedienbar da: Dann holt ihn der Bereich nicht zurück, wenn es später verschwindet. Bleibt es gemerkt, wenn es selbst verschwindet, gesperrt oder verborgen wird (der Browser nimmt ihm dann den Fokus) oder wenn der Fokus an ein Menü oder eine Rückfrage dazu geht.
+  // If the person gives up focus into nothing, for example with a click next to everything usable, the element is still
+  // there and usable afterwards: then the area does not take focus back when the element disappears later. The element
+  // stays remembered if it disappears itself, is disabled or hidden (the browser then takes focus away from it), or if
+  // focus goes to a menu or a confirmation prompt for it.
   const leave = (event: FocusEvent) => {
     if (event.relatedTarget !== null) {
       return;

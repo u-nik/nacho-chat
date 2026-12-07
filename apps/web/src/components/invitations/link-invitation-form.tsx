@@ -16,7 +16,7 @@ export function LinkInvitationForm({ space }: { space: Space }) {
   const messages = useMessages();
   const form = useLinkInvitationForm(space);
   const texts = messages.invitations.link;
-  // Ein eben erzeugter Link bleibt stehen, auch wenn jemand Einladungslinks inzwischen abschaltet.
+  // A link just created stays, even if someone turns invitation links off in the meantime.
   const createdLink = form.created !== null && (
     <CreatedLink
       invitation={form.created}

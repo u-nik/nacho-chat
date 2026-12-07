@@ -1,21 +1,23 @@
 import { TYPING_NAMES_MAX } from "../constants/chat.ts";
 
-// Wer gerade wo tippt. Nichts davon ist gespeichert: Es gilt, bis seine Frist abläuft oder eine Nachricht der Person eintrifft.
+// Who is typing where right now. None of it is stored: it holds until its deadline expires or a message from the person
+// arrives.
 export interface Typist {
   memberId: string;
   name: string;
-  // Bis wann die Anzeige ohne ein weiteres Zeichen gilt (Millisekunden seit 1970).
+  // Until when the indicator holds without another keystroke (milliseconds since 1970).
   until: number;
 }
 
 export type TypingState = Readonly<Record<string, readonly Typist[]>>;
 
-// Der Ort einer Tipp-Anzeige: das Eingabefeld einer Konversation oder eines Threads darin.
+// The place of a typing indicator: the composer of a conversation or of a thread in it.
 export function typingKey(conversationId: string, threadRootId: string | null): string {
   return threadRootId === null ? conversationId : `${conversationId}:${threadRootId}`;
 }
 
-// Wer weitertippt, behält seinen Platz: Die Namen stehen in der Reihenfolge, in der sie zu tippen begannen, und springen nicht mit jedem Signal um.
+// Whoever keeps typing keeps their place: the names appear in the order in which they started typing and do not jump
+// around with every signal.
 export function withTypist(state: TypingState, key: string, typist: Typist): TypingState {
   const typists = state[key] ?? [];
   const known = typists.some((entry) => entry.memberId === typist.memberId);
@@ -35,7 +37,7 @@ export function withoutTypist(state: TypingState, key: string, memberId: string)
   return left.length === 0 ? rest : { ...rest, [key]: left };
 }
 
-// Was abgelaufen ist, fällt weg; ohne Änderung bleibt es dasselbe Objekt.
+// Whatever has expired drops out; without a change it stays the same object.
 export function withoutExpired(state: TypingState, now: number): TypingState {
   let next: Record<string, readonly Typist[]> | null = null;
   for (const [key, typists] of Object.entries(state)) {
@@ -53,7 +55,7 @@ export function withoutExpired(state: TypingState, now: number): TypingState {
   return next ?? state;
 }
 
-// Wann als Nächstes etwas abläuft; null, wenn niemand tippt.
+// When something expires next; null if nobody is typing.
 export function nextExpiry(state: TypingState): number | null {
   let earliest: number | null = null;
   for (const typists of Object.values(state)) {
@@ -65,10 +67,11 @@ export function nextExpiry(state: TypingState): number | null {
 }
 
 export type TypingNotice =
-  // Bis zu drei Namen in der Reihenfolge, in der sie zu tippen begannen.
+  // Up to three names in the order in which they started typing.
   { kind: "named"; names: string[] } | { kind: "several" };
 
-// Was die Anzeige sagt: die Namen der anderen, ab dem vierten nur noch „Mehrere Personen“. Sich selbst sieht niemand tippen.
+// What the indicator says: the names of the others, from the fourth on only "Several people". Nobody sees themselves
+// typing.
 export function typingNotice(typists: readonly Typist[] | undefined, ownMemberId: string): TypingNotice | null {
   const others = (typists ?? []).filter((entry) => entry.memberId !== ownMemberId);
   if (others.length === 0) {

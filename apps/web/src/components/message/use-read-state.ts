@@ -13,19 +13,19 @@ const READ_STATE_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}
 const REPORT_RETRIES = 2;
 
 interface ReadStateOptions {
-  // Der Verlauf steht, wo er beim Öffnen stehen soll.
+  // The history is where it should be on opening.
   positioned: boolean;
-  // Das untere Ende des Geladenen ist zu sehen.
+  // The bottom end of what is loaded is visible.
   atBottom: boolean;
-  // Die höchste geladene Sequenznummer: bis dahin hat gelesen, wer das Ende sieht.
+  // The highest loaded sequence number: whoever sees the end has read up to there.
   lastLoadedSeq: number;
-  // Etwas ist als ungelesen markiert: Der Stand bleibt stehen, bis die Person weiterliest oder die Konversation neu öffnet.
+  // Something is marked as unread: the state stays put until the person reads on or opens the conversation again.
   held: boolean;
-  // Eine eigene Nachricht ist unterwegs: Solange wird nichts gemeldet.
+  // One of the person's own messages is on its way: nothing is reported meanwhile.
   sending: boolean;
-  // Der Trenner „Neu“ wandert vor die Nachricht, ab der wieder alles ungelesen ist, und der Stand hält.
+  // The "New" divider moves in front of the message from which on everything is unread again, and the state holds.
   onMarkedUnread: (lastReadSeq: number) => void;
-  // Das Markieren ist gescheitert: Nichts hält den Stand mehr.
+  // Marking failed: nothing holds the state anymore.
   onMarkUnreadFailed: () => void;
 }
 
@@ -33,7 +33,8 @@ interface ReadState {
   markUnread: (message: Message) => void;
 }
 
-// Meldet den Lesestand, sobald das Ende des Verlaufs zu sehen ist und das Fenster sichtbar und im Fokus ist; nie rückwärts, außer die Person markiert etwas als ungelesen.
+// Reports the read state as soon as the end of the history is visible and the window is visible and focused; never
+// backward, unless the person marks something as unread.
 export function useReadState(spaceId: string, conversation: Conversation, options: ReadStateOptions): ReadState {
   const messages = useMessages();
   const queryClient = useQueryClient();
@@ -43,7 +44,9 @@ export function useReadState(spaceId: string, conversation: Conversation, option
   const { positioned, atBottom, lastLoadedSeq, held, sending, onMarkedUnread, onMarkUnreadFailed } = options;
   const [failedSeq, setFailedSeq] = useState<number | null>(null);
 
-  // Melden, Zurücksetzen und Senden (use-send-message) gehen nacheinander hinaus: Der Server sieht sie in der Reihenfolge, in der die Person sie auslöst. Eine Meldung, die schon unterwegs ist, kommt so vor der eigenen Nachricht an und setzt den Lesestand nicht hinter sie zurück.
+  // Reporting, resetting and sending (use-send-message) go out one after another: the server sees them in the order in
+  // which the person triggers them. A report that is already on its way thus arrives before the person's own message
+  // and does not set the read state back behind it.
   const scope = { id: `send:${conversationId}` };
 
   const { mutate: report, isPending: reporting } = $api.useMutation("put", READ_STATE_PATH, {
@@ -53,7 +56,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
       const { path } = variables.params;
       applyReadState(queryClient, path.spaceId, path.conversationId, state.lastReadSeq, state.mentionCount);
     },
-    // Still: Der Stand wird wieder gemeldet, sobald sich etwas ändert oder die Person neu hinsieht.
+    // Silently: the state is reported again as soon as something changes or the person looks again.
     onError: (_error, variables) => setFailedSeq(variables.body.lastReadSeq),
   });
 

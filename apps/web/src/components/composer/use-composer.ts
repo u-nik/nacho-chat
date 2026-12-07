@@ -36,7 +36,7 @@ import { useRunCommand } from "./use-run-command";
 import { useSendMessage } from "./use-send-message";
 import { useSuggestions } from "./use-suggestions";
 
-// Die Auswahlliste über dem Feld, solange an der Schreibmarke etwas steht, das sie öffnet.
+// The suggestion list above the field, as long as something at the caret opens it.
 interface OpenSuggestions {
   kind: Trigger["kind"];
   items: Suggestion[];
@@ -50,19 +50,19 @@ interface Composer {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
   change: (text: string, caret: number) => void;
-  // Die Schreibmarke steht woanders, ohne dass sich der Text geändert hat.
+  // The caret is somewhere else without the text having changed.
   moveCaret: (caret: number | null) => void;
   setFocused: (focused: boolean) => void;
   submit: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   insertEmoji: (emoji: string) => void;
-  // Die Dateien, die mit der nächsten Nachricht hinausgehen.
+  // The files that go out with the next message.
   attachments: Attachments;
-  // Leeres und zu Langes geht nicht hinaus, und nichts, solange eine Datei noch hochlädt.
+  // Nothing empty or too long goes out, and nothing while a file is still uploading.
   canSend: boolean;
-  // Ob die Person hier `@channel` und `@here` verwenden darf.
+  // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
-  // Freie Zeichen, sobald die Grenze in Sicht ist; negativ: zu lang.
+  // Characters left, once the limit is in sight; negative: too long.
   remaining: number | null;
   suggestions: OpenSuggestions | null;
   command: {
@@ -73,7 +73,8 @@ interface Composer {
   };
 }
 
-// Das Eingabefeld einer Konversation oder eines Threads darin: der Entwurf (am Gerät, je Account und Feld), die Auswahllisten und das Absenden. Im Feld stehen Namen; hinaus gehen die Kennungen dahinter.
+// The composer of a conversation or of a thread in it: the draft (on the device, per account and field), the suggestion
+// lists and sending. The field holds names; the IDs behind them go out.
 export function useComposer(space: Space, conversation: Conversation, threadRootId: string | null): Composer {
   const account = useSignedInAccount();
   const spaceId = space.id;
@@ -82,13 +83,13 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   const place: DraftPlace = threadRootId === null ? conversationId : { conversationId, threadRootId };
   const [draft, setDraft] = useState<Draft>(() => readDraft(account.id, place));
   const { text, picks } = draft;
-  // Wo die Schreibmarke steht; null, solange etwas markiert ist oder das Feld den Fokus nicht hat.
+  // Where the caret is; null while something is selected or the field does not have focus.
   const [caret, setCaret] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
-  // Der Text, zu dem die Person die Liste mit Escape geschlossen hat: Sie bleibt zu, bis er sich ändert.
+  // The text at which the person closed the list with Escape: it stays closed until the text changes.
   const [dismissedText, setDismissedText] = useState<string | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  // Nach dem Einsetzen steht die Schreibmarke hinter dem Eingesetzten; setzen lässt sie sich erst, wenn der neue Text im Feld steht.
+  // After inserting, the caret sits behind what was inserted; it can be set only once the new text is in the field.
   const pendingCaret = useRef<number | null>(null);
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
@@ -103,22 +104,26 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   };
 
   const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", picks: [] }));
-  // Die Liste sagt, welcher Command Kennungen in seinen Argumenten erwartet; gebraucht wird sie, sobald einer im Feld steht.
+  // The list says which command expects IDs in its arguments; it is needed as soon as one is in the field.
   const listWanted = storedText(text).startsWith("/");
   const commandList = useQuery({ ...commandQueries.list(spaceId), enabled: listWanted });
   const commands = commandList.data?.items;
-  // Ob auf die Liste noch zu warten lohnt: solange sie fehlt und ihr Abruf nicht gescheitert ist. Ohne Netz ruht er; auch dann kommt sie noch.
+  // Whether waiting for the list is still worth it: as long as it is missing and its fetch has not failed. Without a
+  // network the fetch is paused; the list still arrives then too.
   const listPending = listWanted && commandList.isPending && commandList.failureCount === 0;
-  // Ein Command, der abgeschickt wurde, bevor die Liste da war: Er geht hinaus, sobald feststeht, ob seine Argumente Kennungen tragen. Bis dahin gilt er als unterwegs. Wer die Konversation vorher verlässt, findet ihn als Entwurf wieder.
+  // A command that was submitted before the list was there: it goes out as soon as it is clear whether its arguments
+  // carry IDs. Until then it counts as on its way. Whoever leaves the conversation before that finds it again as a
+  // draft.
   const [queued, setQueued] = useState(false);
 
-  // Was der Server bekäme: Daran misst sich, ob der Text hinausgehen darf. Eine Kennung ist länger als der Name, für den sie steht.
+  // What the server would receive: this decides whether the text may go out. An ID is longer than the name it stands
+  // for.
   const body = useMemo(
     () => encodeMentions(storedText(text), usedPicks(text, picks), broadcast),
     [text, picks, broadcast],
   );
   const running = command.running || queued;
-  // Ein Command trägt keine Dateien: Sie bleiben am Feld und halten ihn nicht auf.
+  // A command carries no files: they stay on the field and do not hold it up.
   const isCommand = submissionOf(body).kind === "command";
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
@@ -132,7 +137,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   const keys = items.map(suggestionKey);
   const active = activeKey !== null && keys.includes(activeKey) ? activeKey : (keys[0] ?? null);
 
-  // Wer per Tastatur hierher gewechselt ist, schreibt hier weiter. Gemeint ist das Feld der Konversation, nicht das eines Threads.
+  // Whoever switched here by keyboard keeps writing here. This means the conversation's composer, not a thread's.
   useEffect(() => {
     if (threadRootId !== null) {
       return;
@@ -153,7 +158,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   });
 
   const replace = (range: Pick<Trigger, "start" | "end">, inserted: string, pick: Draft["picks"][number] | null) => {
-    // Was unterwegs ist, ändert auch die Emoji-Auswahl nicht mehr.
+    // What is on its way no longer changes the emoji picker either.
     if (running) {
       return;
     }
@@ -172,7 +177,8 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     }
   };
 
-  // Der Text bleibt stehen, bis der Server den Command angenommen hat. Kam die Liste nicht, entscheidet der Server, was die Argumente bedeuten.
+  // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
+  // arguments mean.
   const runCommand = (encoded: string) => command.run(commandText(storedText(text), encoded, commands ?? []));
 
   const runQueued = useEffectEvent(() => {
@@ -221,7 +227,8 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     text,
     change: (next, at) => {
       setCaret(at);
-      // Die Auswahl bleibt gemerkt, bis der Text hinausgeht oder das Feld leer ist: Wer einen Namen ausschneidet und woanders einfügt, erwähnt weiter. Was davon beim Senden im Text steht, entscheidet `usedPicks`.
+      // The picks are remembered until the text goes out or the field is empty: whoever cuts a name and pastes it
+      // elsewhere still mentions. `usedPicks` decides which of them are in the text when sending.
       store({ text: next, picks: next === "" ? [] : picks });
       if (next !== text) {
         command.forget();
@@ -231,7 +238,8 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     setFocused,
     submit,
     onKeyDown: (event) => {
-      // Solange eine Eingabemethode (IME) ein Zeichen zusammensetzt, gehören ihr alle Tasten, auch die der Auswahlliste.
+      // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
+      // list.
       if (isComposing(event.nativeEvent)) {
         return;
       }
@@ -250,7 +258,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
         const enter = isSubmitKey(event.nativeEvent);
         if ((event.key === "Tab" && !event.shiftKey) || enter) {
           const chosen = items.find((entry) => suggestionKey(entry) === active);
-          // Ein Command, der schon ganz dasteht, läuft mit Enter, statt noch einmal eingesetzt zu werden.
+          // A command that is already complete runs with Enter instead of being inserted once more.
           const typed = chosen?.kind === "command" && trigger?.query.toLowerCase() === chosen.name.toLowerCase();
           if (chosen !== undefined && !(enter && typed)) {
             event.preventDefault();

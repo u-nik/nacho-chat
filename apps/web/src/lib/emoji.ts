@@ -1,12 +1,12 @@
-// Ein Eintrag der Emoji-Daten (emojibase-data), soweit die Auswahl ihn braucht.
+// An entry of the emoji data (emojibase-data), as far as the picker needs it.
 export interface EmojiRecord {
   emoji: string;
   label: string;
   tags?: readonly string[];
-  // Die Gruppe nach Unicode; fehlt bei Zeichen, die für sich kein Emoji sind (regionale Indikatoren).
+  // The group according to Unicode; missing for characters that are not an emoji on their own (regional indicators).
   group?: number;
   order?: number;
-  // Die Emoji-Version, mit der das Zeichen kam.
+  // The emoji version the character came with.
   version: number;
 }
 
@@ -14,22 +14,24 @@ export interface EmojiEntry {
   emoji: string;
   label: string;
   group: EmojiGroup;
-  // Name und Stichwörter in Kleinbuchstaben, wonach die Suche geht.
+  // Name and keywords in lowercase, which the search goes by.
   terms: readonly string[];
 }
 
-// Die Gruppen der Auswahl in ihrer Reihenfolge; Gruppe 2 sind Bausteine (Hautfarben, Haare), die für sich nichts zeigen.
+// The picker's groups in their order; group 2 are building blocks (skin tones, hair) that show nothing on their own.
 export const EMOJI_GROUPS = [0, 1, 3, 4, 5, 6, 7, 8, 9] as const;
 export type EmojiGroup = (typeof EMOJI_GROUPS)[number];
 
-// Der Server erkennt ein Emoji an seinem Aufbau und an den Zeichenklassen seines Unicode-Stands (apps/server/internal/validate). Was neuer ist, lehnte er ab und zeigen die meisten Geräte ohnehin noch nicht.
+// The server recognizes an emoji by its structure and by the character classes of its Unicode version
+// (apps/server/internal/validate). Whatever is newer, the server would reject, and most devices cannot show it yet
+// anyway.
 export const EMOJI_MAX_VERSION = 17;
 
 function isGroup(group: number | undefined): group is EmojiGroup {
   return EMOJI_GROUPS.some((candidate) => candidate === group);
 }
 
-// Was sich auswählen lässt, in der Reihenfolge von Unicode. Varianten der Hautfarbe bietet die Auswahl nicht an.
+// What can be picked, in Unicode order. The picker does not offer skin tone variants.
 export function pickableEmoji(records: readonly EmojiRecord[]): EmojiEntry[] {
   const entries: (EmojiEntry & { order: number })[] = [];
   for (const record of records) {
@@ -49,7 +51,8 @@ export function pickableEmoji(records: readonly EmojiRecord[]): EmojiEntry[] {
     .map(({ emoji, label, group, terms }) => ({ emoji, label, group, terms }));
 }
 
-// Wie gut ein Emoji zu einem Wort passt: der Name beginnt damit, ein Stichwort beginnt damit, irgendwo kommt es vor; null: gar nicht.
+// How well an emoji matches a word: the name starts with it, a keyword starts with it, it occurs somewhere; null: not
+// at all.
 function rank(entry: EmojiEntry, word: string): number | null {
   let best: number | null = null;
   entry.terms.forEach((term, index) => {
@@ -63,7 +66,7 @@ function rank(entry: EmojiEntry, word: string): number | null {
   return best;
 }
 
-// Die Emoji, zu denen jedes Wort der Eingabe passt, die besten zuerst; ohne Eingabe keine.
+// The emoji that every word of the input matches, best first; none without input.
 export function searchEmoji(entries: readonly EmojiEntry[], query: string, limit: number): EmojiEntry[] {
   const words = query.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
   if (words.length === 0) {

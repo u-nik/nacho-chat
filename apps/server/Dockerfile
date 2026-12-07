@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Ein Image für die Rollen api, realtime und worker samt Web-Client. Build-Kontext ist die Wurzel des
-# Repositorys: docker build -f apps/server/Dockerfile --build-arg BUILD=<kennung> .
+# One image for the roles api, realtime and worker, including the web client. The build context is the root
+# of the repository: docker build -f apps/server/Dockerfile --build-arg BUILD=<id> .
 
 FROM node:22-alpine AS web
 WORKDIR /src/apps/web
@@ -14,10 +14,10 @@ WORKDIR /src/apps/server
 COPY apps/server/go.mod apps/server/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY apps/server/ ./
-# Die Kennung des Builds: Der Client vergleicht sie mit seiner eigenen und lädt bei Abweichung neu. Ohne
-# sie meldeten alle Images dieselbe Vorgabe, und kein Tab bemerkte je ein neues Release.
+# The build identifier: the client compares it with its own and reloads when they differ. Without it, all
+# images would report the same default, and no tab would ever notice a new release.
 ARG BUILD
-RUN test -n "${BUILD}" || { echo "BUILD fehlt: docker build --build-arg BUILD=<kennung>" >&2; exit 1; }
+RUN test -n "${BUILD}" || { echo "BUILD is missing: docker build --build-arg BUILD=<id>" >&2; exit 1; }
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath \
     -ldflags "-s -w -X github.com/u-nik/nacho-chat/apps/server/internal/buildinfo.Build=${BUILD}" \

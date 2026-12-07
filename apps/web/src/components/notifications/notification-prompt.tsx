@@ -9,11 +9,14 @@ import { useMessages } from "@/messages";
 import { useNotificationAccess } from "./use-notification-access";
 
 interface NotificationPromptProps {
-  // Was nach der Leiste kommt: Verschwindet sie mit dem Fokus, geht er dort an das erste bedienbare Element, wie mit Tab.
+  // What comes after the bar: if the bar disappears while it has focus, focus goes there to the first operable element,
+  // as with Tab.
   next: RefObject<HTMLElement | null>;
 }
 
-// Die Leiste über dem Inhalt, die zum Erlauben der Benachrichtigungen einlädt (3.14). Sie steht nur da, solange dieser Browser noch nicht gefragt wurde, die Person im Profil Benachrichtigungen im Browser oder per Web Push will und sie die Leiste in diesem Browser nicht ausgeblendet hat. Der Browser fragt erst auf den Klick hin.
+// The bar above the content that invites the person to allow notifications (3.14). It is shown only as long as this
+// browser has not been asked yet, the person wants notifications in the browser or by Web Push in the profile, and they
+// have not hidden the bar in this browser. The browser asks only after the click.
 export function NotificationPrompt({ next }: NotificationPromptProps) {
   const messages = useMessages();
   const texts = messages.notify.prompt;
@@ -39,7 +42,7 @@ export function NotificationPrompt({ next }: NotificationPromptProps) {
   if (!shown) {
     return null;
   }
-  // Ob die Leiste den Fokus hat, bevor sie verschwindet.
+  // Whether the bar has focus before it disappears.
   const leaving = () => {
     handOver.current = bar.current?.contains(document.activeElement) ?? false;
   };

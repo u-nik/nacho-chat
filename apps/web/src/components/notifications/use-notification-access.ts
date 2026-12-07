@@ -6,17 +6,17 @@ import type { NotificationAccess, PushState } from "@/lib/notifications";
 interface NotificationAccessState {
   access: NotificationAccess;
   push: PushState;
-  // Die Referenz des Servers zu einer gescheiterten Anmeldung für Web Push; leer, wenn es keine gibt.
+  // The server's reference for a failed Web Push registration; empty if there is none.
   pushReference: string;
-  // Versucht die Anmeldung für Web Push noch einmal; null, wo es nichts zu versuchen gibt.
+  // Tries the Web Push registration once more; null where there is nothing to try.
   retryPush: (() => void) | null;
-  // Der Browser fragt die Person gerade.
+  // The browser is asking the person right now.
   asking: boolean;
-  // Bittet den Browser um die Erlaubnis; `answered` erfährt, was die Person entschieden hat.
+  // Asks the browser for permission; `answered` learns what the person decided.
   allow: (answered?: (access: NotificationAccess) => void) => void;
 }
 
-// Die Erlaubnis dieses Browsers und der Weg, um sie zu bitten. Der Browser fragt nur auf einen Klick hin und nur einmal.
+// This browser's permission and the way to ask for it. The browser asks only after a click and only once.
 export function useNotificationAccess(): NotificationAccessState {
   const access = useNotificationStore((state) => state.access);
   const push = useNotificationStore((state) => state.push);

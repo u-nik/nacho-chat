@@ -5,7 +5,7 @@ import { LOGIN_FAILED_REASONS, loginHref } from "@/lib/auth";
 import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
 
-// Ein unbekannter Grund gilt als „nicht erreichbar“, damit ein älterer Client neue Gründe von api übersteht.
+// An unknown reason counts as "unavailable", so that an older client survives new reasons from api.
 const searchSchema = z.object({
   reason: z.enum(LOGIN_FAILED_REASONS).catch("unavailable"),
 });

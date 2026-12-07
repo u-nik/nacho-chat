@@ -3,7 +3,7 @@ export type Locale = (typeof LOCALES)[number];
 
 const FALLBACK: Locale = "en";
 
-// Die erste Sprache des Browsers mit Katalog.
+// The browser's first language that has a catalog.
 export function pickLocale(languages: readonly string[]): Locale {
   for (const language of languages) {
     const base = language.toLowerCase().split("-")[0];
@@ -15,7 +15,7 @@ export function pickLocale(languages: readonly string[]): Locale {
   return FALLBACK;
 }
 
-// Die Sprache aus dem Profil geht vor; `auto`, ein fehlender Account und unbekannte Werte folgen dem Browser.
+// The language from the profile takes precedence; `auto`, a missing account and unknown values follow the browser.
 export function resolveLocale(setting: string | undefined, languages: readonly string[]): Locale {
   return LOCALES.find((locale) => locale === setting) ?? pickLocale(languages);
 }

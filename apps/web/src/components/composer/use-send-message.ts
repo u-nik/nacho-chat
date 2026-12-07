@@ -9,21 +9,24 @@ import { threadQueries } from "@/lib/queries/threads";
 const MESSAGES_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages";
 const REPLIES_PATH = `${MESSAGES_PATH}/{messageId}/replies` as const;
 
-// Wen der Text erwähnt, mit den Namen aus dem Eingabefeld: So zeigt die Nachricht sie schon, bevor der Server sie bestätigt.
+// Whom the text mentions, with the names from the composer: this way the message shows them before the server confirms
+// it.
 export interface SendMentions {
   mentions: readonly OutgoingMention[];
   mentionsAll: boolean;
 }
 
 export interface SendMessage {
-  // `attachments`: Dateien, die schon hochgeladen sind und mit der Nachricht hinausgehen.
+  // `attachments`: files that are already uploaded and go out with the message.
   send: (body: string, mentioned?: SendMentions, attachments?: readonly OutgoingAttachment[]) => void;
-  // Derselbe Text unter derselben Kennung: Kam der erste Versuch doch an, antwortet der Server mit der gespeicherten Nachricht.
+  // The same text under the same ID: if the first attempt did arrive after all, the server answers with the stored
+  // message.
   retry: (entry: OutgoingMessage) => void;
   discard: (entry: OutgoingMessage) => void;
 }
 
-// Senden ist optimistisch: Die Nachricht steht sofort mit ihrer Client-ID im Cache, bis Antwort oder Event sie ersetzen; ein Fehlschlag bleibt dort stehen. Mit `threadRootId` geht sie als Antwort in diesen Thread.
+// Sending is optimistic: the message is in the cache at once with its client ID until the response or the event
+// replaces it; a failure stays there. With `threadRootId` it goes into that thread as a reply.
 export function useSendMessage(
   spaceId: string,
   conversationId: string,
@@ -34,10 +37,11 @@ export function useSendMessage(
     threadRootId === null
       ? messageQueries.outbox(spaceId, conversationId).queryKey
       : threadQueries.outbox(spaceId, conversationId, threadRootId).queryKey;
-  // Nachrichten einer Konversation gehen nacheinander hinaus: Die Reihenfolge des Schreibens ist die im Verlauf. Der Lesestand (use-read-state) reiht sich in dieselbe Folge ein.
+  // A conversation's messages go out one after another: the order of writing is the order in the history. The read
+  // state (use-read-state) joins the same queue.
   const scope = { id: `send:${conversationId}` };
 
-  // Antwort und Fehler gehören zu der Konversation des Aufrufs, auch wenn die Ansicht inzwischen eine andere zeigt.
+  // Response and error belong to the conversation of the call, even if the view shows another one by now.
   const message = $api.useMutation("post", MESSAGES_PATH, {
     scope,
     onSuccess: (sent, variables) => applyMessage(queryClient, variables.params.path.spaceId, sent, true),

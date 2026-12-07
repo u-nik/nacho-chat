@@ -21,14 +21,14 @@ import type { MessageActionHandlers } from "./use-message-actions";
 interface MessageRowProps {
   row: MessageRowData;
   space: Space;
-  // In einem archivierten Channel bleibt jede Nachricht, wie sie ist.
+  // In an archived channel every message stays as it is.
   archived: boolean;
-  // Die Nachricht, an der ein Permalink den Verlauf geöffnet hat; hervorgehoben ist sie nur kurz.
+  // The message at which a permalink opened the history; it is highlighted only briefly.
   anchor: boolean;
   highlighted: boolean;
-  // Was im Bearbeitungsfeld dieser Nachricht steht; null, solange sie nicht bearbeitet wird.
+  // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
-  // Derselbe Text, wie der Server ihn speichern würde.
+  // The same text as the server would store it.
   editBody: string | null;
   saving: boolean;
   editError: unknown;
@@ -43,7 +43,8 @@ const ACTIONS = cn(
   "pointer-fine:has-[[data-state=open]]:pointer-events-auto pointer-fine:has-[[data-state=open]]:opacity-100",
 );
 
-// Eine Nachricht im Verlauf oder in einem Thread. Gemerkt, weil der Verlauf bei jedem Rollen neu zeichnet: Eine Zeile ändert sich nur mit ihren Angaben.
+// A message in the history or in a thread. Memoized because the history re-renders on every scroll: a row changes only
+// with its props.
 export const MessageRow = memo(function MessageRow({
   row,
   space,
@@ -66,7 +67,7 @@ export const MessageRow = memo(function MessageRow({
   const menuRef = useRef<HTMLButtonElement>(null);
   const { openThread } = handlers;
 
-  // Nach dem Bearbeiten geht der Fokus dorthin zurück, wo es begann: an das Menü dieser Nachricht.
+  // After editing, focus returns to where it began: to this message's menu.
   const wasEditing = useRef(editing);
   useEffect(() => {
     if (wasEditing.current && !editing) {
@@ -92,14 +93,14 @@ export const MessageRow = memo(function MessageRow({
           <p className="flex min-h-6 items-center text-caption" data-testid="message-deleted">
             {messages.message.deleted}
           </p>
-          {/* Die Antworten auf eine gelöschte Nachricht bleiben erreichbar. */}
+          {/* The replies to a deleted message stay reachable. */}
           {openThread !== null && <ThreadSummary message={message} onOpen={openThread} />}
         </div>
       </div>
     );
   }
 
-  // Eine Nachricht mit Datei kommt ohne Text aus.
+  // A message with a file does without text.
   const body =
     message.body === "" ? null : (
       <MessageBody body={message.body} space={space} mentions={message.mentions} mentionsAll={message.mentionsAll} />
@@ -149,7 +150,7 @@ export const MessageRow = memo(function MessageRow({
         ) : (
           <>
             {message.kind === "action" ? (
-              // Eine Handlung (`/me`): Der Text steht hinter dem Namen.
+              // An action (`/me`): the text follows the name.
               <div className="flex min-w-0 gap-1 italic" data-testid="message-action">
                 <span className="shrink-0">{author}</span>
                 {body}
@@ -169,7 +170,9 @@ export const MessageRow = memo(function MessageRow({
         {openThread !== null && <ThreadSummary message={message} onOpen={openThread} />}
       </div>
       {!editing && (
-        // Mit der Maus erscheint die Leiste beim Überfahren der Zeile, an deren oberem Rand, damit sie den Text nicht verdeckt; unsichtbar fängt sie keine Klicks ab. Mit der Tastatur steht sie in der Reihenfolge der Tab-Taste; offen bleibt sie, solange ihr Menü oder die Emoji-Auswahl es ist. Ohne Maus steht sie immer da, neben dem Text.
+        // With the mouse, the toolbar appears when the pointer is over the row, at its top edge, so that it does not
+        // cover the text; while invisible it catches no clicks. With the keyboard it is in the Tab order; it stays open
+        // as long as its menu or the emoji picker is. Without a mouse it is always shown, next to the text.
         <div className={ACTIONS}>
           {!archived && (
             <EmojiPicker

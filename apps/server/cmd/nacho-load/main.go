@@ -33,24 +33,24 @@ func main() {
 }
 
 func run() error {
-	origin := flag.String("origin", "https://app.nacho.localhost:8443", "Origin der Anwendung")
-	caFile := flag.String("ca", "", "Zertifizierungsstelle des Ingress (PEM), zusätzlich zu denen des Systems")
-	connectTo := flag.String("connect", "", "host:port, unter dem der Ingress statt unter dem Host der Origin erreichbar ist")
-	members := flag.Int("members", 1000, "Mitglieder des Space, jedes mit einer offenen Verbindung")
-	senders := flag.Int("senders", 50, "Mitglieder, die schreiben")
-	rate := flag.Float64("rate", 5, "Nachrichten je Sekunde, alle zusammen")
-	duration := flag.Duration("duration", time.Minute, "Dauer der Last")
-	readers := flag.Int("readers", 20, "Mitglieder, die lesen")
-	readRate := flag.Float64("read-rate", 20, "lesende Aufrufe je Sekunde, alle zusammen")
-	mentionEvery := flag.Duration("mention-every", 0, "so oft schreibt der Owner zusätzlich an @channel und benachrichtigt alle; 0 nie")
-	concurrency := flag.Int("concurrency", 50, "wie viele Mitglieder zugleich angemeldet werden, beitreten und sich verbinden")
-	reportFile := flag.String("report", "", "Bericht zusätzlich als JSON in diese Datei")
-	strict := flag.Bool("strict", false, "auch scheitern, wenn ein Zielwert verfehlt ist")
+	origin := flag.String("origin", "https://app.nacho.localhost:8443", "origin of the application")
+	caFile := flag.String("ca", "", "certificate authority of the ingress (PEM), in addition to those of the system")
+	connectTo := flag.String("connect", "", "host:port at which the ingress is reachable instead of at the host of the origin")
+	members := flag.Int("members", 1000, "members of the Space, each with an open connection")
+	senders := flag.Int("senders", 50, "members who write")
+	rate := flag.Float64("rate", 5, "messages per second, all together")
+	duration := flag.Duration("duration", time.Minute, "duration of the load")
+	readers := flag.Int("readers", 20, "members who read")
+	readRate := flag.Float64("read-rate", 20, "read calls per second, all together")
+	mentionEvery := flag.Duration("mention-every", 0, "how often the owner additionally writes to @channel and notifies everyone; 0 never")
+	concurrency := flag.Int("concurrency", 50, "how many members are signed in, join and connect at the same time")
+	reportFile := flag.String("report", "", "also write the report as JSON to this file")
+	strict := flag.Bool("strict", false, "also fail when a target is missed")
 	flag.Parse()
 
 	target, err := url.Parse(*origin)
 	if err != nil || target.Host == "" {
-		return fmt.Errorf("-origin %q ist keine Adresse", *origin)
+		return fmt.Errorf("-origin %q is not an address", *origin)
 	}
 	tlsConfig, err := tlsWith(*caFile)
 	if err != nil {
@@ -58,7 +58,7 @@ func run() error {
 	}
 	dsn := os.Getenv("NACHO_LOAD_DATABASE_URL")
 	if dsn == "" {
-		return errors.New("NACHO_LOAD_DATABASE_URL fehlt")
+		return errors.New("NACHO_LOAD_DATABASE_URL is missing")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -66,12 +66,12 @@ func run() error {
 	poolConfig, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		// The parse error of pgx can quote the connection string with its password.
-		return errors.New("NACHO_LOAD_DATABASE_URL ist keine gültige Verbindung")
+		return errors.New("NACHO_LOAD_DATABASE_URL is not a valid connection")
 	}
 	poolConfig.MaxConns = int32(min(*concurrency, 50))
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
-		return fmt.Errorf("keine Verbindung zur Datenbank: %w", err)
+		return fmt.Errorf("no connection to the database: %w", err)
 	}
 	defer pool.Close()
 
@@ -126,9 +126,9 @@ func run() error {
 	failed, missed := loadtest.Print(os.Stdout, report)
 	switch {
 	case failed:
-		return errors.New("nicht bestanden: Fehler, abgebrochene Verbindungen oder fehlende Zustellungen")
+		return errors.New("failed: errors, broken connections or missing deliveries")
 	case missed && *strict:
-		return errors.New("nicht bestanden: Zielwerte verfehlt")
+		return errors.New("failed: targets missed")
 	}
 	return nil
 }
@@ -145,7 +145,7 @@ func tlsWith(caFile string) (*tls.Config, error) {
 			return nil, err
 		}
 		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("%s enthält kein Zertifikat", caFile)
+			return nil, fmt.Errorf("%s contains no certificate", caFile)
 		}
 	}
 	return &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}, nil

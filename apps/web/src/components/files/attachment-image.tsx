@@ -4,12 +4,13 @@ import type { FileAttachment } from "@/types";
 
 interface AttachmentImageProps {
   file: FileAttachment;
-  // Die Adresse des Inhalts und das Vorschaubild: Beides hat nur eine freigegebene Datei.
+  // The address of the content and the thumbnail: only a cleared file has both.
   url: string;
   thumbnail: NonNullable<FileAttachment["thumbnail"]>;
 }
 
-// Ein Bild im Verlauf: das Vorschaubild, das der Server gerechnet hat. Ein Klick öffnet das Original in einem neuen Tab; die Adresse führt über die API, die erst prüft, wer fragt.
+// An image in the history: the thumbnail that the server computed. A click opens the original in a new tab; the address
+// leads through the API, which first checks who is asking.
 export function AttachmentImage({ file, url, thumbnail }: AttachmentImageProps) {
   const texts = useMessages();
   const box = previewBox(thumbnail.width, thumbnail.height);
@@ -23,7 +24,7 @@ export function AttachmentImage({ file, url, thumbnail }: AttachmentImageProps) 
       data-testid="attachment-image"
       data-file-id={file.id}
     >
-      {/* Breite und Höhe stehen fest, bevor das Bild geladen ist: Der Verlauf springt nicht. */}
+      {/* Width and height are fixed before the image has loaded: the history does not jump. */}
       <img
         src={thumbnail.url}
         width={box.width}

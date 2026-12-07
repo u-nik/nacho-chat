@@ -8,7 +8,9 @@ interface FocusKeeperProps {
   testId?: string;
 }
 
-// Ein Bereich, der den Fokus nicht an den Anfang des Dokuments fallen lässt, wenn das Element mit ihm verschwindet: die Zeile nach dem Zurückziehen oder Entfernen, die Fehleransicht beim neuen Versuch. Er geht an dieselbe Stelle der nächsten Zeile oder an das, was nach dem Laden dasteht (keepFocusIn).
+// An area that does not let focus fall to the start of the document when the element that has it disappears: the row
+// after withdrawing or removing, the error view on retry. Focus goes to the same spot in the next row or to whatever is
+// there after loading (keepFocusIn).
 export function FocusKeeper({ children, className, testId }: FocusKeeperProps) {
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => {

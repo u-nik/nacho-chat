@@ -1,4 +1,4 @@
-# Betriebssystem und Editoren
+# Operating system and editors
 .DS_Store
 .idea/
 .vscode/
@@ -20,12 +20,12 @@ tests/e2e/test-results/
 tests/e2e/playwright-report/
 tests/e2e/.auth/
 
-# Lokale Entwicklung: Zertifikate und erzeugte Dateien bleiben auf dem Rechner
+# Local development: certificates and generated files stay on the machine
 dev/.local/
 .task/
 
 # Helm
 .infra/charts/*.tgz
 
-# Lokale Einstellungen von Claude Code
+# Local settings of Claude Code
 .claude/settings.local.json

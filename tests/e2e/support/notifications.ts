@@ -1,23 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type Worker } from "@playwright/test";
 
-/** Was ein Test vom Browser der Seite vorgibt. */
+/** What a test sets up for the browser of the page. */
 export interface BrowserSetup {
-  /** Die Erlaubnis für Benachrichtigungen beim Laden der Seite. */
+  /** The permission for notifications when the page loads. */
   access?: "default" | "granted" | "denied";
-  /** Was die Person antwortet, wenn der Browser fragt. Ohne Angabe erlaubt sie es. */
+  /** What the person answers when the browser asks. If not given, they allow it. */
   answer?: "default" | "granted" | "denied";
-  /** Ob jemand vor dem Fenster sitzt. */
+  /** Whether someone sits in front of the window. */
   focused?: boolean;
-  /** Der Tab liegt im Hintergrund: Der Browser nennt das Dokument verborgen. */
+  /** The tab is in the background: the browser calls the document hidden. */
   hidden?: boolean;
-  /** Die Adresse, unter der der Push-Dienst des Browsers ihn weckt. Ohne Angabe eine, die der lokale Cluster annimmt. */
+  /**
+   * The address at which the push service of the browser wakes it. If not given, one that the local cluster accepts.
+   */
   endpoint?: string;
-  /** Der Push-Dienst des Browsers nimmt keine Anmeldung an. */
+  /** The push service of the browser accepts no subscription. */
   pushRefused?: boolean;
 }
 
-/** Eine Benachrichtigung, wie die Anwendung sie dem Browser übergibt. */
+/** A notification as the application hands it to the browser. */
 export interface ShownNotification {
   title: string;
   body: string;
@@ -31,17 +33,18 @@ interface FakeBrowser {
   shown: ShownNotification[];
 }
 
-// Unter diesem Namen legt `fakeBrowser` seinen Stand an der Seite ab.
+// Under this name `fakeBrowser` stores its state on the page.
 const STATE = "nachoE2eBrowser";
-// Wie oft sich der Browser bei seinem Push-Dienst abgemeldet hat. Der Zähler überlebt das Laden einer Seite: Nach der Abmeldung von der Anwendung steht eine andere da.
+// How often the browser has unsubscribed from its push service. The counter survives loading a page: after signing out
+// of the application a different page is shown.
 const UNSUBSCRIBED = "nachoE2eUnsubscribed";
 
 /**
- * Stellt den Browser der Seite ab ihrem nächsten Laden nach, wo der Browser der Tests es nicht selbst kann: Ohne
- * Fenster erlaubt Chromium keine Benachrichtigungen und kennt keinen Push-Dienst, und Playwright gibt jeder Seite
- * den Fokus. Erlaubnis, Fokus, das Anzeigen und die Anmeldung beim Push-Dienst kommen deshalb vom Test. Echt bleiben
- * der Service Worker, die Events und jeder Aufruf der API. Die Adresse des Push-Dienstes liegt unter einem Namen, den
- * die lokalen Values erlauben und unter dem niemand antwortet (dev/values.local.yaml).
+ * From its next load on, imitates the browser of the page where the browser of the tests cannot do it itself: without a
+ * window Chromium allows no notifications and knows no push service, and Playwright gives every page the focus.
+ * Permission, focus, showing notifications and the subscription at the push service therefore come from the test. The
+ * service worker, the events and every API request stay real. The address of the push service uses a host name that
+ * the local values allow and that nobody answers on (dev/values.local.yaml).
  */
 export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise<string> {
   const endpoint = setup.endpoint ?? `https://push.nacho.localhost/${randomUUID()}`;
@@ -71,7 +74,7 @@ export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise
     ServiceWorkerRegistration.prototype.showNotification = async (title: string, options?: NotificationOptions) => {
       state.shown.push({ title, ...options } as ShownNotification);
     };
-    // Was zu einer Nachricht schon dasteht: Danach fragt die Seite, bevor sie nur allgemein Bescheid sagt.
+    // What is already shown for a message: the page asks for it before it only gives a general notice.
     ServiceWorkerRegistration.prototype.getNotifications = async (filter?: GetNotificationOptions) =>
       state.shown.filter((shown) => filter?.tag === undefined || shown.tag === filter.tag) as unknown as Notification[];
     let subscription: PushSubscription | null = null;
@@ -100,8 +103,8 @@ export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise
 }
 
 /**
- * Schreibt mit, zu welchen Nachrichten die Seite den Text einer Benachrichtigung holt. Was sie nicht zeigen will,
- * fragt sie gar nicht erst an: Dass nichts gezeigt wurde, bewiese das allein nicht.
+ * Records for which messages the page fetches the text of a notification. What it does not want to show it does not
+ * even request: the fact that nothing was shown would not prove that on its own.
  */
 export function textRequests(page: Page): string[] {
   const asked: string[] = [];
@@ -114,17 +117,17 @@ export function textRequests(page: Page): string[] {
   return asked;
 }
 
-/** Wie oft sich der Browser der Seite bei seinem Push-Dienst abgemeldet hat. */
+/** How often the browser of the page has unsubscribed from its push service. */
 export function unsubscribedBy(page: Page): Promise<number> {
   return page.evaluate((name) => Number(sessionStorage.getItem(name) ?? "0"), UNSUBSCRIBED);
 }
 
-/** Was die Seite dem Browser bisher zu zeigen gab, in dieser Reihenfolge. */
+/** What the page has given the browser to show so far, in this order. */
 export function shownBy(page: Page): Promise<ShownNotification[]> {
   return page.evaluate((name) => (window as unknown as Record<string, FakeBrowser>)[name]?.shown ?? [], STATE);
 }
 
-/** Setzt jemanden vor das Fenster oder nimmt ihn weg. */
+/** Puts someone in front of the window or takes them away. */
 export async function setFocused(page: Page, focused: boolean): Promise<void> {
   await page.evaluate(
     ({ name, value }) => {
@@ -137,7 +140,8 @@ export async function setFocused(page: Page, focused: boolean): Promise<void> {
   );
 }
 
-// Was der Service Worker der Anwendung an seinem globalen Objekt trägt (apps/web/public/sw.js) und was der Test dort ablegt.
+// What the service worker of the application carries on its global object (apps/web/public/sw.js) and what the test
+// stores there.
 interface WorkerScope {
   registration: { showNotification: (title: string, options?: object) => Promise<void> };
   announce: () => Promise<void>;
@@ -146,7 +150,7 @@ interface WorkerScope {
   nachoE2eShown?: ShownNotification[];
 }
 
-/** Der Service Worker der Anwendung im Browser der Seite, sobald er läuft. */
+/** The service worker of the application in the browser of the page, as soon as it runs. */
 export async function workerOf(page: Page): Promise<Worker> {
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -155,11 +159,13 @@ export async function workerOf(page: Page): Promise<Worker> {
     .context()
     .serviceWorkers()
     .find((candidate) => new URL(candidate.url()).pathname === "/sw.js");
-  expect(worker, "der Service Worker der Anwendung läuft").toBeDefined();
+  expect(worker, "the service worker of the application is running").toBeDefined();
   return worker as Worker;
 }
 
-/** Lässt den Service Worker festhalten, was er zeigen würde: Ohne Erlaubnis des Browsers scheiterte er daran. */
+/**
+ * Makes the service worker record what it would show: without permission from the browser it would fail at showing it.
+ */
 export async function recordIn(worker: Worker): Promise<void> {
   await worker.evaluate(() => {
     const scope = globalThis as unknown as WorkerScope;
@@ -171,46 +177,46 @@ export async function recordIn(worker: Worker): Promise<void> {
   });
 }
 
-/** Was der Service Worker seit `recordIn` zeigte, in dieser Reihenfolge. */
+/** What the service worker has shown since `recordIn`, in this order. */
 export function shownIn(worker: Worker): Promise<ShownNotification[]> {
   return worker.evaluate(() => (globalThis as unknown as WorkerScope).nachoE2eShown ?? []);
 }
 
-/** Weckt den Service Worker, wie es ein Push täte: Er fragt die API, was neu ist, und zeigt es. */
+/** Wakes the service worker as a push would: it asks the API what is new and shows it. */
 export async function wake(worker: Worker): Promise<void> {
   await worker.evaluate(() => (globalThis as unknown as WorkerScope).announce());
 }
 
 /**
- * Der Klick auf eine Benachrichtigung: Der Service Worker bittet ein offenes Fenster, die Nachricht zu öffnen. Das
- * Fenster nach vorn zu holen erlaubt der Browser nur nach einem echten Klick; daran darf der Aufruf hier scheitern.
+ * The click on a notification: the service worker asks an open window to open the message. The browser only allows
+ * bringing the window to the front after a real click; the call here may fail at that.
  */
 export async function clickNotification(worker: Worker, notification: ShownNotification): Promise<void> {
   await worker.evaluate(async (data) => {
     try {
       await (globalThis as unknown as WorkerScope).open(data);
     } catch {
-      // Nur der Fokus fehlt: Gebeten hat der Worker das Fenster schon.
+      // Only the focus is missing: the worker has already asked the window.
     }
   }, notification.data);
 }
 
-/** Die Nachrichten, von deren Benachrichtigungen der Service Worker weiß: Die zeigt ein Push nicht als neu. */
+/** The messages whose notifications the service worker knows about: a push does not show those as new. */
 export async function knownTo(worker: Worker): Promise<string[]> {
   const state = await worker.evaluate(() => (globalThis as unknown as WorkerScope).readState());
   return state.known.map((entry) => entry.id);
 }
 
-/** Der Account, dem gehört, was der Service Worker weiß; null, solange ihm keine Seite einen genannt hat. */
+/** The account that owns what the service worker knows; null as long as no page has named one to it. */
 export async function accountOf(worker: Worker): Promise<string | null> {
   const state = await worker.evaluate(() => (globalThis as unknown as WorkerScope).readState());
   return state.account;
 }
 
 /**
- * Wartet, bis die API der Person der Seite genau diese Nachrichten als Benachrichtigungen nennt, die zuletzt
- * entstandene zuerst. Die Reihenfolge steht nur fest, wenn der Test auf jede Benachrichtigung wartet, bevor er die
- * nächste Nachricht schreibt: Zwei Jobs nebeneinander werden fertig, wie es kommt.
+ * Waits until the API lists exactly these messages as notifications for the person of the page, the most recently
+ * created first. The order is only fixed if the test waits for each notification before it writes the next message: two
+ * jobs side by side finish in whatever order they happen to.
  */
 export async function expectNotified(page: Page, messageIds: string[]): Promise<void> {
   await expect

@@ -1,17 +1,17 @@
 {{- /*
-Der eine Realm für alle Accounts (docs/specification.md 5.3), als Datei für keycloak-config-cli
-(templates/keycloak-config.yaml). `$(env:…)` setzt keycloak-config-cli beim Einspielen aus seiner Umgebung
-ein, damit kein Secret in dieser ConfigMap steht; `${…}` sind Keycloaks eigene Platzhalter für Texte.
+The one realm for all accounts (docs/specification.md 5.3), as a file for keycloak-config-cli
+(templates/keycloak-config.yaml). keycloak-config-cli fills in `$(env:…)` from its environment when importing,
+so that no secret is in this ConfigMap; `${…}` are Keycloak's own placeholders for texts.
 */}}
 {{- $app := include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
 {{- $smtp := .Values.smtp }}
 {{- $captcha := .Values.keycloak.captcha }}
 {{- $idps := .Values.keycloak.identityProviders }}
 {{- if not (has $smtp.security (list "starttls" "tls" "none")) }}
-{{- fail "smtp.security: starttls, tls oder none" }}
+{{- fail "smtp.security: starttls, tls or none" }}
 {{- end }}
 {{- if and $smtp.auth (eq $smtp.security "none") }}
-{{- fail "smtp.auth verlangt TLS: smtp.security auf starttls oder tls setzen" }}
+{{- fail "smtp.auth requires TLS: set smtp.security to starttls or tls" }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -31,10 +31,9 @@ data:
     supportedLocales: [de, en]
     defaultLocale: de
 
-    # Registrierung: Das Formular fragt nur die E-Mail-Adresse ab (userProfile unten); sie ist der
-    # Anmeldename. Das Passwort setzt die Person, nachdem sie die Adresse über den Link in der E-Mail
-    # bestätigt hat. So verhält sich Keycloak, sobald verifyEmail an ist: Niemand kann für eine fremde
-    # Adresse ein Passwort hinterlegen.
+    # Registration: the form asks only for the email address (userProfile below); it is the sign-in name.
+    # The person sets the password after confirming the address through the link in the email. Keycloak
+    # behaves this way as soon as verifyEmail is on: nobody can set a password for someone else's address.
     registrationAllowed: true
     registrationEmailAsUsername: true
     loginWithEmailAllowed: true
@@ -44,12 +43,12 @@ data:
     editUsernameAllowed: false
     rememberMe: false
     passwordPolicy: length(10) and notEmail and notUsername
-    # Links aus E-Mails (Adresse bestätigen, Passwort zurücksetzen) gelten 30 Minuten statt Keycloaks 5:
-    # E-Mails kommen nicht immer sofort an.
+    # Links from emails (confirm address, reset password) are valid for 30 minutes instead of Keycloak's 5:
+    # emails do not always arrive right away.
     actionTokenGeneratedByUserLifespan: 1800
 
-    # Nach zehn Fehlversuchen in Folge sperrt Keycloak den Login für eine Minute, dann je Fehlversuch
-    # länger, höchstens 15 Minuten.
+    # After ten failed attempts in a row, Keycloak locks the login for one minute, then longer with each
+    # failed attempt, at most 15 minutes.
     bruteForceProtected: true
     permanentLockout: false
     failureFactor: 10
@@ -57,19 +56,19 @@ data:
     maxFailureWaitSeconds: 900
     maxDeltaTimeSeconds: 43200
 
-    # Das Access-Token lebt kurz; api erneuert es und gleicht dabei die E-Mail-Adresse ab. Die Sitzung in
-    # Keycloak bestimmt, wie lange das geht, und damit die Lebensdauer einer Session in Nacho.
+    # The access token is short-lived; api renews it and syncs the email address while doing so. The session in
+    # Keycloak determines how long this works, and with it the lifetime of a session in Nacho.
     accessTokenLifespan: 300
     ssoSessionIdleTimeout: {{ .Values.keycloak.session.idleSeconds }}
     ssoSessionMaxLifespan: {{ .Values.keycloak.session.maxSeconds }}
-    # Mehrere Pods von api erneuern dieselbe Session; ein Refresh-Token muss deshalb mehrfach gelten
+    # Several api pods renew the same session; a refresh token must therefore be valid more than once
     # (apps/server/internal/auth/sessions.go).
     revokeRefreshToken: false
 
-    # Keycloak hält 30 Tage fest, wer sich wann von welcher Adresse angemeldet hat und was über die
-    # Admin-Konsole geändert wurde (docs/specification.md 5.3). Ins Log kommt davon nichts: jboss-logging, die
-    # Vorgabe, schriebe jede gescheiterte Anmeldung mit E-Mail- und IP-Adresse dorthin (4.3). Gezählt werden
-    # die Ereignisse ohne Listener, als Metrik (apps/keycloak/Dockerfile).
+    # Keycloak records for 30 days who signed in when and from which address, and what was changed through the
+    # admin console (docs/specification.md 5.3). None of this goes into the log: jboss-logging, the default,
+    # would write every failed sign-in there with email and IP address (4.3). The events are counted without a
+    # listener, as a metric (apps/keycloak/Dockerfile).
     eventsEnabled: true
     eventsExpiration: 2592000
     eventsListeners: []
@@ -77,7 +76,7 @@ data:
     adminEventsDetailsEnabled: false
 
     smtpServer:
-      host: {{ required "smtp.host fehlt" $smtp.host | quote }}
+      host: {{ required "smtp.host is missing" $smtp.host | quote }}
       port: {{ $smtp.port | quote }}
       from: {{ $smtp.from | quote }}
       fromDisplayName: {{ $smtp.fromName | quote }}
@@ -91,13 +90,13 @@ data:
 
     {{- if $captcha.enabled }}
 
-    # Registrierung mit Captcha: Keycloaks eigener Ablauf, in dem ALTCHA an der Stelle von reCAPTCHA steht.
-    # Eingebaute Abläufe lassen sich nicht umbauen, deshalb ist es eine Kopie. Die Erweiterung liest alle
-    # Werte ihrer Konfiguration ungeprüft; fehlt einer, zeigt die Registrierung einen Fehler.
+    # Registration with captcha: Keycloak's own flow, with ALTCHA in place of reCAPTCHA. Built-in flows
+    # cannot be modified, which is why this is a copy. The extension reads all values of its configuration
+    # unchecked; if one is missing, registration shows an error.
     registrationFlow: nacho registration
     authenticationFlows:
       - alias: nacho registration
-        description: Registrierung mit Captcha
+        description: Registration with captcha
         providerId: basic-flow
         topLevel: true
         builtIn: false
@@ -109,7 +108,7 @@ data:
             priority: 10
             userSetupAllowed: false
       - alias: nacho registration form
-        description: Formular der Registrierung
+        description: Registration form
         providerId: form-flow
         topLevel: false
         builtIn: false
@@ -141,7 +140,7 @@ data:
           secret: $(env:CAPTCHA_HMAC_KEY)
           complexity: {{ $captcha.complexity | int64 | quote }}
           expireDelay: {{ $captcha.expireSeconds | int64 | quote }}
-          # Die Aufgabe rechnet los, sobald die Seite steht, und ist fertig, bevor die Adresse getippt ist.
+          # The challenge starts computing as soon as the page is loaded and is done before the address is typed.
           auto: onload
           display: standard
           minDuration: "500"
@@ -152,13 +151,12 @@ data:
 
     {{- if or $idps.google.enabled $idps.microsoft.enabled }}
 
-    # Anmeldung über Google und Microsoft. Keycloak legt beim ersten Mal den Account an; gibt es zur Adresse
-    # schon einen, verbindet es die Anmeldung erst, nachdem die Person ihn bestätigt hat (Ablauf "first
-    # broker login": Link per E-Mail oder Anmeldung mit Passwort). Tokens der Anbieter speichert Keycloak
-    # nicht.
+    # Sign-in through Google and Microsoft. Keycloak creates the account the first time; if one already exists
+    # for the address, it links the sign-in only after the person has confirmed it (flow "first broker login":
+    # link by email or sign-in with password). Keycloak does not store the providers' tokens.
     identityProviders:
       {{- if $idps.google.enabled }}
-      # Google bestätigt die Adressen seiner Konten selbst; Keycloak fragt deshalb nicht noch einmal nach.
+      # Google verifies the addresses of its accounts itself; Keycloak therefore does not ask again.
       - alias: google
         displayName: Google
         providerId: google
@@ -167,14 +165,14 @@ data:
         storeToken: false
         firstBrokerLoginFlowAlias: first broker login
         config:
-          clientId: {{ required "keycloak.identityProviders.google.clientId fehlt" $idps.google.clientId | quote }}
+          clientId: {{ required "keycloak.identityProviders.google.clientId is missing" $idps.google.clientId | quote }}
           clientSecret: $(env:GOOGLE_CLIENT_SECRET)
           defaultScope: openid email profile
           syncMode: IMPORT
       {{- end }}
       {{- if $idps.microsoft.enabled }}
-      # Bei Microsoft legt der Verwalter eines Mandanten die Adresse eines Kontos fest, ohne dass sie jemand
-      # prüft. Keycloak vertraut ihr deshalb nicht und lässt sie wie bei einer Registrierung bestätigen.
+      # At Microsoft, the administrator of a tenant sets the address of an account without anyone verifying it.
+      # Keycloak therefore does not trust it and has it confirmed as in a registration.
       - alias: microsoft
         displayName: Microsoft
         providerId: microsoft
@@ -183,7 +181,7 @@ data:
         storeToken: false
         firstBrokerLoginFlowAlias: first broker login
         config:
-          clientId: {{ required "keycloak.identityProviders.microsoft.clientId fehlt" $idps.microsoft.clientId | quote }}
+          clientId: {{ required "keycloak.identityProviders.microsoft.clientId is missing" $idps.microsoft.clientId | quote }}
           clientSecret: $(env:MICROSOFT_CLIENT_SECRET)
           {{- with $idps.microsoft.tenant }}
           tenantId: {{ . | quote }}
@@ -192,12 +190,12 @@ data:
       {{- end }}
     {{- else }}
 
-    # Ausdrücklich leer: Nur so entfernt keycloak-config-cli einen Anbieter, der abgeschaltet wurde.
+    # Explicitly empty: only this way does keycloak-config-cli remove a provider that was switched off.
     identityProviders: []
     {{- end }}
 
     attributes:
-      # Ohne dieses Attribut übergeht keycloak-config-cli den Abschnitt userProfile.
+      # Without this attribute, keycloak-config-cli skips the userProfile section.
       userProfileEnabled: "true"
       adminEventsExpiration: "2592000"
     userProfile:
@@ -223,14 +221,14 @@ data:
             edit: [admin, user]
 
     clients:
-      # Die Rolle api: vertraulicher Client, Authorization Code mit PKCE. Kein Token erreicht den Browser.
+      # The api role: confidential client, authorization code with PKCE. No token reaches the browser.
       - clientId: {{ .Values.keycloak.clientId }}
         name: Nacho
         enabled: true
         publicClient: false
         clientAuthenticatorType: client-secret
         secret: $(env:NACHO_OIDC_CLIENT_SECRET)
-        # Die Anwendung fragt Keycloak nur, wer jemand ist: Rollen des Realms gehören in kein Token.
+        # The application only asks Keycloak who someone is: realm roles belong in no token.
         fullScopeAllowed: false
         standardFlowEnabled: true
         implicitFlowEnabled: false
@@ -243,16 +241,16 @@ data:
         webOrigins: []
         attributes:
           pkce.code.challenge.method: S256
-          # Meldet sich jemand bei Keycloak ab (Account-Konsole) oder beendet ein Admin die Sitzung, sagt
-          # Keycloak das der Rolle api, und die Session in Nacho endet mit. Läuft eine Sitzung bei Keycloak
-          # nur ab, kommt keine Meldung; das merkt api beim nächsten Erneuern des Tokens. Der Aufruf bleibt
-          # im Cluster: Die Route gibt es nur auf dem internen Port von api (templates/server.yaml).
+          # If someone signs out at Keycloak (account console) or an admin ends the session, Keycloak tells
+          # the api role, and the session in Nacho ends with it. If a session at Keycloak merely expires, no
+          # notice comes; api notices that at the next token renewal. The call stays inside the cluster: the
+          # route exists only on api's internal port (templates/server.yaml).
           backchannel.logout.url: http://nacho-api:9090/auth/backchannel-logout
           backchannel.logout.session.required: "true"
           backchannel.logout.revoke.offline.tokens: "false"
         protocolMappers:
-          # Über welchen Anbieter die Anmeldung lief (google, microsoft); fehlt bei Anmeldung mit Passwort.
-          # api merkt es sich an der Session.
+          # Which provider the sign-in went through (google, microsoft); missing for sign-in with a password.
+          # api stores it with the session.
           - name: identity provider
             protocol: openid-connect
             protocolMapper: oidc-usersessionmodel-note-mapper
@@ -263,10 +261,10 @@ data:
               id.token.claim: "true"
               access.token.claim: "false"
               userinfo.token.claim: "false"
-      # Die Rolle worker liest über die Admin-API die aktuelle Adresse einer Person und löscht Personen, deren
-      # Account gelöscht wird (docs/specification.md 5.3). Nur Client Credentials, kein Browser, keine
-      # Passwörter; der Service-Account darf Nutzer sehen und verwalten und sonst nichts (users und
-      # clientScopeMappings unten).
+      # The worker role reads a person's current address through the admin API and deletes people whose
+      # account is being deleted (docs/specification.md 5.3). Only client credentials, no browser, no
+      # passwords; the service account may view and manage users and nothing else (users and
+      # clientScopeMappings below).
       - clientId: {{ .Values.keycloak.adminClientId }}
         name: Nacho worker
         enabled: true
@@ -277,29 +275,30 @@ data:
         implicitFlowEnabled: false
         directAccessGrantsEnabled: false
         serviceAccountsEnabled: true
-        # Das Token trägt nur die Rollen aus clientScopeMappings.
+        # The token carries only the roles from clientScopeMappings.
         fullScopeAllowed: false
-        # Seit Keycloak 26.8.2 nimmt die Admin-API nur Tokens mit der Scope kc-admin-api an; basic trägt
-        # sub, service_account die Kennung des Clients.
+        # Since Keycloak 26.8.2 the admin API only accepts tokens with the scope kc-admin-api; basic carries
+        # sub, service_account the client's ID.
         defaultClientScopes: [basic, service_account, kc-admin-api]
         optionalClientScopes: []
         redirectUris: []
         webOrigins: []
-      # Keycloak legt admin-cli in jedem Realm an, mit Anmeldung per Passwort am Token-Endpunkt. Hier braucht
-      # ihn niemand, und der Token-Endpunkt hat keine Grenze je IP-Adresse (templates/ingress.yaml): Wer
-      # Passwörter raten will, muss über die Anmeldeseite.
+      # Keycloak creates admin-cli in every realm, with password sign-in at the token endpoint. Nobody needs it
+      # here, and the token endpoint has no limit per IP address (templates/ingress.yaml): whoever wants to
+      # guess passwords has to go through the sign-in page.
       - clientId: admin-cli
         directAccessGrantsEnabled: false
 
-    # Der Service-Account des Clients für worker: Nutzer sehen (die Adresse vor einer E-Mail) und verwalten
-    # (löschen). Keycloak kennt keine engere Rolle; Rollen der Verwaltung, die er selbst nicht hat, kann er
-    # niemandem geben. Die Rollen stehen am Service-Account und, weil fullScopeAllowed aus ist, ebenso als
-    # Scope am Client: Die Admin-API verlangt beides.
+    # The service account of the client for worker: view users (the address before an email) and manage them
+    # (delete). Keycloak has no narrower role; the service account cannot grant anyone administration roles it
+    # does not have itself. The roles are on the service account and, because fullScopeAllowed is off, also as
+    # scope on the client: the admin API requires both.
     clientScopeMappings:
       realm-management:
         - client: {{ .Values.keycloak.adminClientId }}
           roles: [view-users, manage-users]
-      # Keycloaks Vorgabe für die Kontoseiten; steht hier, damit keycloak-config-cli sie nicht als fremd entfernt.
+      # Keycloak's default for the account pages; listed here so that keycloak-config-cli does not remove it as
+      # unknown.
       account:
         - client: account-console
           roles: [manage-account, view-groups]

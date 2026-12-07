@@ -1,4 +1,5 @@
-// Listen, die seitenweise kommen (`cursorQueryOptions`): Die Antwort einer Aktion wird in ihren Cache eingetragen, damit die Ansicht ohne Nachladen stimmt.
+// Lists that come page by page (`cursorQueryOptions`): an action's response is written into their cache, so that the
+// view is correct without reloading.
 interface Identified {
   id: string;
 }
@@ -8,7 +9,8 @@ interface FetchedPage<TItem> {
   nextCursor?: string | null;
 }
 
-// Holt eine Liste, die seitenweise kommt, bis zum Ende: für das Wenige, das die Oberfläche als Ganzes braucht. Liegt die erste Seite schon vor (Start), geht es hinter ihr weiter.
+// Fetches a list that comes page by page up to the end: for the little that the UI needs as a whole. If the first page
+// is already there (startup), it continues after it.
 export async function collectPages<TItem>(
   fetchPage: (cursor: string | null) => Promise<FetchedPage<TItem>>,
   firstPage?: FetchedPage<TItem>,
@@ -39,7 +41,7 @@ function contains<TItem extends Identified>(list: PagedList<{ items: TItem[] }, 
   return list.pages.some((page) => page.items.some((entry) => entry.id === id));
 }
 
-// Ersetzt den Eintrag mit derselben Kennung; eine Liste, die ihn nicht enthält, bleibt, wie sie ist.
+// Replaces the entry with the same ID; a list that does not contain it stays as it is.
 export function replaceListItem<TItem extends Identified, TPage extends { items: TItem[] }, TParam>(
   list: PagedList<TPage, TParam> | undefined,
   item: TItem,
@@ -60,7 +62,7 @@ export function removeListItem<TItem extends Identified, TPage extends { items: 
   return mapItems(list, (items: TItem[]) => items.filter((entry) => entry.id !== id));
 }
 
-// Neues steht am Anfang der ersten Seite; was die Liste schon kennt, wird an seiner Stelle ersetzt.
+// New entries go to the start of the first page; what the list already knows is replaced in place.
 export function prependListItem<TItem extends Identified, TPage extends { items: TItem[] }, TParam>(
   list: PagedList<TPage, TParam> | undefined,
   item: TItem,

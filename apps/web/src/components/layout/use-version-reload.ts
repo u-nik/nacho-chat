@@ -8,11 +8,11 @@ import { useRealtimeStore } from "@/lib/realtime/store";
 import { readSessionNumber, writeSessionNumber } from "@/lib/storage";
 import { differingBuild, shouldReload } from "@/lib/version";
 
-// Ohne WebSocket-Verbindung erfährt der Tab nur hierüber von einem neuen Release.
+// Without a WebSocket connection, this is the only way the tab learns about a new release.
 const VERSION_POLL_MS = 5 * 60 * 1000;
 const RECHECK_MS = 60 * 1000;
 
-// Offene Dialoge und Menüs sowie Formulare mit ungespeicherten Eingaben (`data-unsaved`).
+// Open dialogs and menus as well as forms with unsaved input (`data-unsaved`).
 const WORK_IN_PROGRESS = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-unsaved]';
 
 function isEditing(): boolean {
@@ -26,7 +26,7 @@ function isEditing(): boolean {
   );
 }
 
-// Lädt die Seite neu, sobald der Server einen anderen Build meldet und gerade niemand arbeitet.
+// Reloads the page as soon as the server reports a different build and nobody is working right now.
 export function useVersionReload(): void {
   const queryClient = useQueryClient();
   const socketBuild = useRealtimeStore((state) => state.serverBuild);
@@ -53,7 +53,8 @@ export function useVersionReload(): void {
       }
       checking = true;
       try {
-        // Eine Datei am Eingabefeld, hochgeladen oder unterwegs, wäre nach dem Neuladen weg; es sei denn, es gibt das Feld nicht mehr.
+        // A file on the composer, uploaded or on its way, would be gone after the reload; unless the composer no longer
+        // exists.
         if (hasPendingAttachments()) {
           await dropOrphanedAttachments(queryClient);
         }
@@ -66,7 +67,7 @@ export function useVersionReload(): void {
       }
     };
     void check();
-    // Was gerade nicht passt (jemand tippt, die Sperrzeit läuft), wird nachgeholt.
+    // Whatever does not fit right now (someone is typing, the lock period is running) is caught up on later.
     const timer = window.setInterval(() => void check(), RECHECK_MS);
     return () => {
       stopped = true;

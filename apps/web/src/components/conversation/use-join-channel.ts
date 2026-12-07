@@ -7,16 +7,17 @@ import type { Conversation, Space } from "@/types";
 
 interface JoinChannel {
   join: () => void;
-  // Gesperrt bleibt die Aktion, bis die Ansicht zum Verlauf gewechselt hat.
+  // The action stays disabled until the view has switched to the history.
   busy: boolean;
 }
 
-// Tritt einem öffentlichen Channel bei: mit der eigenen Mitglieds-ID an der Route der Channel-Mitglieder.
+// Joins a public channel: with the person's own member ID on the route of the channel members.
 export function useJoinChannel(space: Space, conversation: Conversation): JoinChannel {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const router = useRouter();
-  // Die Antwort nennt nur das Mitglied; der Channel mit Lesestand kommt neu vom Server, auch nach einem Fehler: Meist hat sich dann an ihm etwas geändert.
+  // The response names only the member; the channel with its read state comes fresh from the server, even after an
+  // error: usually something about it has changed then.
   const reload = () => reloadConversation(queryClient, space.id, conversation.id).catch(() => null);
 
   const mutation = $api.useMutation(
@@ -26,7 +27,8 @@ export function useJoinChannel(space: Space, conversation: Conversation): JoinCh
       meta: { errorToast: messages.conversation.join.failed },
       onSuccess: async () => {
         await reload();
-        // Ob es die Nachricht eines Permalinks gibt, lässt sich erst jetzt prüfen: Vorher durfte die Person den Verlauf nicht lesen.
+        // Whether a permalink's message exists can only be checked now: before, the person was not allowed to read the
+        // history.
         void router.invalidate();
       },
       onError: () => void reload(),

@@ -10,13 +10,13 @@ import type { Invitation } from "@/types";
 
 interface CreatedLinkProps {
   invitation: Invitation;
-  // Solange der Link weder kopiert noch bestätigt ist, lädt die Seite nicht von selbst neu (`data-unsaved`).
+  // As long as the link is neither copied nor confirmed, the page does not reload by itself (`data-unsaved`).
   unconfirmed: boolean;
   onCopied: () => void;
   onDone: () => void;
 }
 
-// Der eben erzeugte Einladungslink. Er steht nur in der Antwort auf das Anlegen und ist danach nicht mehr abrufbar.
+// The invitation link just created. It is only in the response to the creation and cannot be fetched afterwards.
 export function CreatedLink({ invitation, unconfirmed, onCopied, onDone }: CreatedLinkProps) {
   const messages = useMessages();
   const input = useRef<HTMLInputElement>(null);
@@ -32,7 +32,7 @@ export function CreatedLink({ invitation, unconfirmed, onCopied, onDone }: Creat
       onCopied();
       toast.success(texts.copied, { testId: "toast-link-copied" });
     } catch {
-      // Ohne Berechtigung für die Zwischenablage bleibt der Weg von Hand: Der Link ist dafür schon markiert.
+      // Without permission for the clipboard, copying by hand remains: the link is already selected for that.
       input.current?.select();
       toast.error(texts.copyFailed, { testId: "toast-link-copy-failed" });
     }

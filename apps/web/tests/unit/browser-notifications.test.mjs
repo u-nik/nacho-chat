@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { WORKER_RETRY_MS } from "../../src/constants/chat.ts";
 
-test("scheitert die Registrierung des Service Workers, versucht der Tab es nach einer Minute von selbst wieder", async () => {
+test("if registering the service worker fails, the tab retries on its own after a minute", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
-  // Der Browser, wie ihn die Seite sieht: Das erste Laden des Service Workers scheitert, das zweite gelingt.
+  // The browser as the page sees it: the first load of the service worker fails, the second succeeds.
   const registration = { scope: "/" };
   let attempts = 0;
   const serviceWorker = {
@@ -29,17 +29,17 @@ test("scheitert die Registrierung des Service Workers, versucht der Tab es nach 
   assert.equal(notificationAccess(), "unsupported");
   assert.deepEqual(heard, ["unsupported"]);
 
-  // Niemand muss danach fragen: Der Wecker stellt den nächsten Versuch.
+  // Nobody has to ask for it: the timer schedules the next attempt.
   mock.timers.tick(WORKER_RETRY_MS - 1);
   assert.equal(attempts, 1);
   mock.timers.tick(1);
   assert.equal(attempts, 2);
   assert.equal(await workerRegistration(), registration);
   assert.equal(notificationAccess(), "granted");
-  // Wer zusieht (Profil, Anmeldung für Web Push), erfährt, dass es jetzt geht.
+  // Whoever is watching (profile, Web Push subscription) learns that it works now.
   assert.deepEqual(heard, ["unsupported", "granted"]);
 
-  // Gelungen, gibt es keinen weiteren Versuch.
+  // Once it succeeded, there is no further attempt.
   mock.timers.tick(WORKER_RETRY_MS);
   assert.equal(attempts, 2);
   stop();

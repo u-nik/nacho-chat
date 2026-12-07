@@ -11,18 +11,20 @@ import { HOTKEYS, isHotkeyId } from "@/constants/hotkeys";
 import { activates, needsModifier } from "@/lib/shortcuts";
 import { useMessages } from "@/messages";
 
-// Kein Text: das Zeichen, dass die Aufnahme nicht ablehnt, sondern endet.
+// Not a text: the marker that the recording does not reject but ends.
 const CANCELLED = "\u0000cancelled";
 
 interface ShortcutRowProps {
   item: RegisteredAppHotkeyListItem;
-  // Eine andere Zeile nimmt gerade eine Tastenkombination auf.
+  // Another row is recording a key combination right now.
   locked: boolean;
-  // Diese Zeile nimmt auf oder hat damit aufgehört: Solange gehört die Tastatur ihr, auch Escape.
+  // This row is recording or has just stopped: during that time the keyboard belongs to it, Escape included.
   onRecording: (recording: boolean) => void;
 }
 
-// Ein Tastenkürzel im Kürzel-Dialog: sein Name, seine Belegung und der Weg, sie zu ändern. Aufgenommen wird die nächste Tastenkombination; abgelehnt wird, was schon vergeben ist oder beim Schreiben auslöste (`needsModifier`). Auch die Vorgabe kommt nur zurück, wenn sie noch frei ist.
+// A keyboard shortcut in the shortcuts dialog: its name, its binding and the way to change it. The next key combination
+// is recorded; whatever is already taken or would fire while typing (`needsModifier`) is rejected. The default also
+// comes back only if it is still free.
 export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
   const texts = useMessages().hotkeys;
   const format = useFormatForDisplay();
@@ -40,7 +42,7 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
   const recorder = useHotkeyRecorder({
     validate: (recorded, context) => {
       if (needsModifier(context.event)) {
-        // Die Aufnahme fängt jede Taste ab, auch die, mit der jemand „Abbrechen“ bedient.
+        // The recording intercepts every key, including the one with which someone operates "Cancel".
         return activates(context.event) && context.event.target === cancelRef.current ? CANCELLED : texts.needsModifier;
       }
       const [conflict] = findConflicts(id, recorded, context);
@@ -124,7 +126,7 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
           aria-label={texts.resetFor(name)}
           disabled={!item.isCustom || isRecording || locked}
           onClick={() => {
-            // Die Vorgabe kann inzwischen einem anderen Kürzel gehören: Zwei mit derselben Belegung lösten beide aus.
+            // The default may belong to another shortcut by now: two with the same binding would both fire.
             const preset = HOTKEYS[id].hotkey;
             const [conflict] = preset === null ? [] : findConflicts(id, preset);
             setProblem(conflict === undefined ? null : taken(conflict));

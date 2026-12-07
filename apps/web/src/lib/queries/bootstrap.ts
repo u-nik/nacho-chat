@@ -10,7 +10,7 @@ import { fetchSpaces, spaceQueries } from "./spaces";
 import { unreadQueries } from "./unread";
 
 export const bootstrapQueries = {
-  // Der eine Aufruf beim Start. Seine Teile gehen in den Cache ihrer eigenen Routen; die Antwort selbst bleibt nicht liegen.
+  // The single call on startup. Its parts go into the cache of their own routes; the response itself is not kept.
   start: (spaceId: string | null) =>
     queryOptions({
       ...$api.queryOptions("get", "/api/v1/bootstrap", spaceId === null ? {} : { params: { query: { spaceId } } }),
@@ -19,7 +19,8 @@ export const bootstrapQueries = {
     }),
 };
 
-// Ein Teil mit `nextCursor` liest auf seiner eigenen Route weiter. Scheitert das, bleibt der Cache leer: Der Bereich, der die Liste braucht, lädt sie dann selbst und zeigt den Fehler dort.
+// A part with `nextCursor` continues reading on its own route. If that fails, the cache stays empty: the area that
+// needs the list then loads it itself and shows the error there.
 async function seedSpaces(queryClient: QueryClient, firstPage: SpaceList): Promise<void> {
   try {
     queryClient.setQueryData(spaceQueries.list().queryKey, await fetchSpaces(undefined, firstPage));
@@ -41,7 +42,8 @@ async function seedConversations(
   }
 }
 
-// Lädt, was die Oberfläche zuerst braucht, und füllt den Cache unter den Schlüsseln, die die Komponenten verwenden. `spaceId` ist der Space, den die Adresse zeigt, soweit das Gerät ihn kennt; ein falscher Hinweis kostet nur den Teil `conversations`.
+// Loads what the UI needs first and fills the cache under the keys the components use. `spaceId` is the Space the
+// address shows, as far as the device knows it; a wrong hint costs only the `conversations` part.
 export async function loadStart(queryClient: QueryClient, spaceId: string | null): Promise<Account> {
   const known = queryClient.getQueryData(accountQueries.current().queryKey);
   if (known !== undefined) {
@@ -59,7 +61,7 @@ export async function loadStart(queryClient: QueryClient, spaceId: string | null
   return start.account;
 }
 
-// Ob der Cache unter dem Schlüssel seit dem Zeitpunkt etwas gehört hat: ein Event oder einen eigenen Abruf.
+// Whether the cache has heard anything under the key since the given time: an event or a fetch of its own.
 function changedSince(queryClient: QueryClient, queryKey: QueryKey, since: number): boolean {
   return (queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) >= since;
 }
@@ -68,9 +70,12 @@ function reload(queryClient: QueryClient, queryKey: QueryKey): void {
   void queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
-// Was der Start brachte, ist beim ersten Gruß der Echtzeit-Verbindung schon etwas alt, und was dazwischen geschah, hat niemand gehört. Derselbe Aufruf holt Spaces, Zähler und die Konversationen des gezeigten Space einmal nach; ein Teil, der inzwischen Neueres weiß, lädt lieber selbst neu, als sich überschreiben zu lassen. `slug` ist der Kurzname in der Adresse; null, wenn sie keinen Space zeigt.
+// What startup brought is already somewhat old by the first hello of the realtime connection, and nobody heard what
+// happened in between. The same call fetches Spaces, counters and the conversations of the shown Space once more; a
+// part that knows something newer by then reloads itself rather than being overwritten. `slug` is the short name in the
+// address; null if it shows no Space.
 export async function reloadStart(queryClient: QueryClient, slug: string | null): Promise<void> {
-  // Ohne Account ist der Start noch unterwegs: Er antwortet nach dem Gruß und braucht kein Nachladen.
+  // Without an account, startup is still in progress: it answers after the hello and needs no catching up.
   if (queryClient.getQueryData(accountQueries.current().queryKey) === undefined) {
     return;
   }
@@ -80,17 +85,19 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
   const shown = shownSpace(spaces, slug);
   for (const space of spaces) {
     if (space.id !== shown?.id) {
-      // Die Liste eines Space, den gerade niemand zeigt, hört auch niemand ab: Sie fällt weg und lädt frisch, wenn er wieder erscheint.
+      // Nobody listens to the list of a Space that nobody is showing: it is dropped and loads fresh when the Space
+      // appears again.
       const otherKey = conversationQueries.list(space.id).queryKey;
       queryClient.removeQueries({ queryKey: otherKey, exact: true, type: "inactive" });
       reload(queryClient, otherKey);
     }
   }
-  // Verläufe bringt der Start nicht mit: Was gerade zu sehen ist, lädt neu, der Rest fällt weg. Eine Nachricht, die in der Lücke bearbeitet oder gelöscht wurde, stünde sonst weiter da wie zuvor.
+  // Startup does not bring histories: what is visible reloads, the rest is dropped. Otherwise a message that was edited
+  // or deleted in the gap would still show as before.
   const histories = { queryKey: messageKeys.histories() };
   queryClient.removeQueries({ ...histories, type: "inactive" });
   for (const query of queryClient.getQueryCache().findAll(histories)) {
-    // Ein erster Abruf, der noch unterwegs ist, ging vor dem Gruß hinaus.
+    // A first fetch that is still in flight went out before the hello.
     reloadAfterFetch(queryClient, query.queryKey);
   }
   void queryClient.invalidateQueries(histories, { cancelRefetch: false });
@@ -123,7 +130,7 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
       queryClient.setQueryData(listKey, list);
     }
   } catch {
-    // Jeder Teil lädt auf seiner eigenen Route nach und zeigt dort, wenn auch das scheitert.
+    // Each part reloads on its own route and shows the error there if that fails too.
     reload(queryClient, unreadKey);
     reload(queryClient, spacesKey);
     if (listKey !== null) {

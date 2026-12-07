@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { writeAccountValue } from "@/lib/storage";
 
-// Merkt die Konversation als die zuletzt geöffnete des Space, sobald die Person ihr angehört: Dort öffnet der Space das nächste Mal.
+// Remembers the conversation as the last one opened in the Space, as soon as the person belongs to it: the Space opens
+// there the next time.
 export function useLastConversation(spaceId: string, conversationId: string, member: boolean): void {
   const account = useSignedInAccount();
   useEffect(() => {

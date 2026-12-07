@@ -10,11 +10,11 @@ import { trimSpace } from "@/lib/text";
 import type { AccountDeletionCheck } from "@/types";
 
 interface DeleteAccount {
-  // Die Spaces, in denen die Person einziger Owner ist; solange es welche gibt, bleibt das Löschen gesperrt.
+  // The Spaces in which the person is the only Owner; as long as there are any, deletion stays disabled.
   check: UseQueryResult<AccountDeletionCheck, unknown>;
   confirmation: string;
   setConfirmation: (confirmation: string) => void;
-  // Erst die eingetippte E-Mail-Adresse gibt das Löschen frei.
+  // Only the typed email address enables deletion.
   confirmed: boolean;
   submit: (event: FormEvent) => void;
   busy: boolean;
@@ -27,16 +27,17 @@ export function useDeleteAccount(email: string): DeleteAccount {
   const check = useQuery(accountQueries.deletion());
   const [confirmation, setConfirmation] = useState("");
 
-  // Aus derselben Konstante wie der Schlüssel, an dem useRealtime erkennt, dass das Ende der Session vom Löschen kommt.
+  // From the same constant as the key by which useRealtime recognizes that the end of the session comes from the
+  // deletion.
   const [method, path] = ACCOUNT_DELETION_MUTATION;
   const mutation = $api.useMutation(method, path, {
     onSuccess: () => {
-      // Der Server hat alle Sessions beendet: Was der Browser zum Account weiß, geht wie beim Abmelden.
+      // The server has ended all sessions: whatever the browser knows about the account is discarded, as on sign out.
       forgetSession(queryClient);
       void navigate({ to: "/account-deleted", ignoreBlocker: true });
     },
     onError: (error) => {
-      // Inzwischen ist die Person irgendwo einziger Owner: Die Prüfung nennt jetzt die Spaces.
+      // Meanwhile the person has become the only Owner somewhere: the check now names the Spaces.
       if (hasErrorCode(error, "last_owner")) {
         void check.refetch();
       }

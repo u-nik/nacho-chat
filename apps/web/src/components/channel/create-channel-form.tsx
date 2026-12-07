@@ -12,7 +12,7 @@ import type { Space } from "@/types";
 import { useChannelNameInput } from "./use-channel-name-input";
 import { useCreateChannelForm } from "./use-create-channel-form";
 
-// Der Inhalt des Dialogs „Channel anlegen“; er lebt nur, solange der Dialog offen ist.
+// The content of the "Create channel" dialog; it lives only while the dialog is open.
 export function CreateChannelForm({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.channel;
@@ -94,7 +94,7 @@ export function CreateChannelForm({ space }: { space: Space }) {
           testId="channel-description-input"
         >
           {(control) => (
-            // Keine Längengrenze am Feld: Der Server zählt den Text ohne den Leerraum, den er entfernt.
+            // No length limit on the field: the server counts the text without the whitespace it removes.
             <Textarea
               {...control}
               value={draft.description}

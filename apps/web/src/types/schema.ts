@@ -1,4 +1,4 @@
 import type { components } from "@/lib/api/schema";
 
-// Typen für API-Daten kommen aus der API-Beschreibung und werden nicht nachgebaut.
+// Types for API data come from the API description and are not rebuilt by hand.
 export type Schema<Name extends keyof components["schemas"]> = components["schemas"][Name];

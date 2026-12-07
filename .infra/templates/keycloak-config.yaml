@@ -1,7 +1,7 @@
 {{- /*
-Bringt templates/keycloak-realm.yaml über die Admin-API auf den laufenden Keycloak: beim ersten Mal legt
-keycloak-config-cli den Realm an, danach ändert es ihn an Ort und Stelle (Clients behalten ihre IDs,
-Sitzungen bleiben) und überspringt eine unveränderte Datei. Es löscht nur, was es selbst angelegt hat.
+Applies templates/keycloak-realm.yaml to the running Keycloak through the admin API: the first time,
+keycloak-config-cli creates the realm, afterwards it changes it in place (clients keep their IDs, sessions
+remain) and skips an unchanged file. It deletes only what it created itself.
 */}}
 apiVersion: batch/v1
 kind: Job
@@ -10,11 +10,11 @@ metadata:
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak-config") | nindent 4 }}
   annotations:
-    # ArgoCD: nach jedem Sync, sobald alles gesund ist; jedes Mal neu angelegt und nach Erfolg gelöscht.
+    # ArgoCD: after every sync, once everything is healthy; created anew each time and deleted after success.
     argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
-    # helm ohne ArgoCD (lokal): nach Installation und Upgrade, ebenso gelöscht. ArgoCD übergeht helm.sh/hook
-    # neben seiner eigenen Annotation.
+    # helm without ArgoCD (locally): after install and upgrade, deleted the same way. ArgoCD ignores helm.sh/hook
+    # next to its own annotation.
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
@@ -45,14 +45,14 @@ spec:
             - name: KEYCLOAK_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: password }
-            # Wartet auf Keycloak, etwa nach der ersten Installation.
+            # Waits for Keycloak, for example after the first installation.
             - name: KEYCLOAK_AVAILABILITYCHECK_ENABLED
               value: "true"
             - name: KEYCLOAK_AVAILABILITYCHECK_TIMEOUT
               value: 300s
             - name: IMPORT_FILES_LOCATIONS
               value: /config/realm.yaml
-            # Setzt $(env:…) in der Realm-Datei aus den folgenden Variablen ein.
+            # Fills in $(env:…) in the realm file from the following variables.
             - name: IMPORT_VARSUBSTITUTION_ENABLED
               value: "true"
             - name: NACHO_OIDC_CLIENT_SECRET

@@ -56,7 +56,7 @@ type AddMentionsParams struct {
 	MemberIds      []uuid.UUID
 }
 
-// Eine Zeile je erwähntem Mitglied des Space.
+// One row per mentioned member of the Space.
 func (q *Queries) AddMentions(ctx context.Context, arg AddMentionsParams) error {
 	_, err := q.db.Exec(ctx, addMentions,
 		arg.SpaceID,
@@ -108,7 +108,7 @@ type CountReactionEmojiParams struct {
 	MessageID uuid.UUID
 }
 
-// Wie viele verschiedene Emoji die Nachricht trägt.
+// How many different emoji the message carries.
 func (q *Queries) CountReactionEmoji(ctx context.Context, arg CountReactionEmojiParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countReactionEmoji, arg.SpaceID, arg.MessageID)
 	var count int64
@@ -143,8 +143,8 @@ type CountUnreadMentionsRow struct {
 	Mentions       int64
 }
 
-// In wie vielen ungelesenen Nachrichten das Mitglied erwähnt ist, je Konversation: selbst oder mit allen,
-// nie in eigenen Nachrichten und nicht in Threads.
+// In how many unread messages the member is mentioned, per conversation: personally or together with
+// everyone, never in own messages and not in threads.
 func (q *Queries) CountUnreadMentions(ctx context.Context, arg CountUnreadMentionsParams) ([]CountUnreadMentionsRow, error) {
 	rows, err := q.db.Query(ctx, countUnreadMentions, arg.SpaceID, arg.MemberID, arg.ConversationIds)
 	if err != nil {
@@ -183,7 +183,7 @@ type CreateMessageParams struct {
 	ThreadRootID   *uuid.UUID
 }
 
-// Wer eine Nachricht speichert, trägt sie in derselben Transaktion in den Suchindex ein (IndexMessages).
+// Whoever stores a message adds it to the search index in the same transaction (IndexMessages).
 func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, createMessage,
 		arg.SpaceID,
@@ -263,7 +263,7 @@ type DeleteThreadSubscriptionsOfMemberParams struct {
 	MemberID uuid.UUID
 }
 
-// Wer den Space verlässt, folgt keinem Thread mehr darin.
+// Whoever leaves the Space no longer follows any thread in it.
 func (q *Queries) DeleteThreadSubscriptionsOfMember(ctx context.Context, arg DeleteThreadSubscriptionsOfMemberParams) error {
 	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsOfMember, arg.SpaceID, arg.MemberID)
 	return err
@@ -283,7 +283,7 @@ type FollowThreadParams struct {
 	LastReadSeq    int64
 }
 
-// Das Mitglied folgt dem Thread ab last_read_seq; wer ihm schon folgt, behält seinen Lesestand.
+// The member follows the thread from last_read_seq on; whoever already follows it keeps their read state.
 func (q *Queries) FollowThread(ctx context.Context, arg FollowThreadParams) (int64, error) {
 	result, err := q.db.Exec(ctx, followThread,
 		arg.SpaceID,
@@ -317,7 +317,8 @@ type FollowThreadAsMembersParams struct {
 	MemberIds      []uuid.UUID
 }
 
-// Von den genannten folgen dem Thread neu, wer der Konversation angehört und ihm noch nicht folgt.
+// Of the given members, those who belong to the conversation and do not follow the thread yet start following
+// it.
 func (q *Queries) FollowThreadAsMembers(ctx context.Context, arg FollowThreadAsMembersParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, followThreadAsMembers,
 		arg.RootID,
@@ -467,7 +468,7 @@ type HasReactionEmojiParams struct {
 	Emoji     string
 }
 
-// Ob die Nachricht dieses Emoji schon trägt, von wem auch immer.
+// Whether the message already carries this emoji, from whoever.
 func (q *Queries) HasReactionEmoji(ctx context.Context, arg HasReactionEmojiParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasReactionEmoji, arg.SpaceID, arg.MessageID, arg.Emoji)
 	var exists bool
@@ -496,7 +497,7 @@ type ListMemberRefsRow struct {
 	Name     string
 }
 
-// Namen zu Mitglieds-IDs, etwa für die Verfasser einer Seite des Verlaufs.
+// Names for member IDs, for example for the authors of a page of the message history.
 func (q *Queries) ListMemberRefs(ctx context.Context, arg ListMemberRefsParams) ([]ListMemberRefsRow, error) {
 	rows, err := q.db.Query(ctx, listMemberRefs, arg.SpaceID, arg.Ids)
 	if err != nil {
@@ -602,7 +603,8 @@ type ListMessagesBeforeParams struct {
 	MaxRows        int32
 }
 
-// Rückwärts von before; die Anwendung dreht die Seite wieder um. Antworten in Threads stehen nicht im Verlauf.
+// Backward from before; the application turns the page around again. Replies in threads are not in the
+// message history.
 func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBeforeParams) ([]Message, error) {
 	rows, err := q.db.Query(ctx, listMessagesBefore,
 		arg.SpaceID,
@@ -678,7 +680,7 @@ type ListReactionsRow struct {
 	Name      string
 }
 
-// Wer wie reagiert hat, in der Reihenfolge der Reactions.
+// Who reacted how, in the order of the reactions.
 func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([]ListReactionsRow, error) {
 	rows, err := q.db.Query(ctx, listReactions,
 		arg.SpaceID,
@@ -791,7 +793,7 @@ type ListRepliesBeforeParams struct {
 	MaxRows      int32
 }
 
-// Die Antworten eines Threads, rückwärts von before.
+// The replies of a thread, backward from before.
 func (q *Queries) ListRepliesBefore(ctx context.Context, arg ListRepliesBeforeParams) ([]Message, error) {
 	rows, err := q.db.Query(ctx, listRepliesBefore,
 		arg.SpaceID,
@@ -851,8 +853,8 @@ type ListThreadFollowersParams struct {
 	RootID  uuid.UUID
 }
 
-// Wer dem Thread folgt und seiner Konversation noch angehört: Wer sie verlassen hat, behält die Zeile,
-// hört aber nichts mehr von dem, was dort geschieht.
+// Who follows the thread and still belongs to its conversation: whoever has left it keeps the row but hears
+// nothing more of what happens there.
 func (q *Queries) ListThreadFollowers(ctx context.Context, arg ListThreadFollowersParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listThreadFollowers, arg.SpaceID, arg.RootID)
 	if err != nil {
@@ -902,8 +904,8 @@ type ListThreadsOfMemberRow struct {
 	MovedAt     time.Time
 }
 
-// Die Threads, denen das Mitglied folgt, die jüngste Antwort zuerst; nur aus Konversationen, denen es
-// noch angehört. before_at und before_id sind der letzte Eintrag der vorigen Seite.
+// The threads the member follows, the newest reply first; only from conversations it still belongs to.
+// before_at and before_id are the last entry of the previous page.
 func (q *Queries) ListThreadsOfMember(ctx context.Context, arg ListThreadsOfMemberParams) ([]ListThreadsOfMemberRow, error) {
 	rows, err := q.db.Query(ctx, listThreadsOfMember,
 		arg.SpaceID,
@@ -1007,7 +1009,7 @@ type MarkMessageDeletedParams struct {
 	ID      uuid.UUID
 }
 
-// Der Text verschwindet sofort; die Zeile bleibt als Platzhalter in der Sequenz.
+// The text disappears immediately; the row stays as a placeholder in the sequence.
 func (q *Queries) MarkMessageDeleted(ctx context.Context, arg MarkMessageDeletedParams) (Message, error) {
 	row := q.db.QueryRow(ctx, markMessageDeleted, arg.SpaceID, arg.ID)
 	var i Message
@@ -1047,7 +1049,7 @@ type NextMessageSeqParams struct {
 	ID      uuid.UUID
 }
 
-// Vergibt die nächste Sequenznummer; die Zeile der Konversation ist dabei gesperrt, die Folge bleibt lückenlos.
+// Assigns the next sequence number; the row of the conversation is locked meanwhile, the sequence stays gapless.
 func (q *Queries) NextMessageSeq(ctx context.Context, arg NextMessageSeqParams) (int64, error) {
 	row := q.db.QueryRow(ctx, nextMessageSeq, arg.SpaceID, arg.ID)
 	var last_seq int64
@@ -1073,8 +1075,8 @@ type NoteReplyParams struct {
 	ID       uuid.UUID
 }
 
-// Die Ausgangsnachricht vergibt die nächste Sequenznummer ihres Threads und merkt sich, wer zuletzt
-// geantwortet hat: die jüngsten fünf, jede Person einmal. Ihre Zeile ist dabei gesperrt.
+// The root message assigns the next sequence number of its thread and remembers who replied last: the newest
+// five, each person once. Its row is locked meanwhile.
 func (q *Queries) NoteReply(ctx context.Context, arg NoteReplyParams) (Message, error) {
 	row := q.db.QueryRow(ctx, noteReply, arg.AuthorID, arg.SpaceID, arg.ID)
 	var i Message
@@ -1182,8 +1184,8 @@ type SummarizeReactionsRow struct {
 	FirstAt   time.Time
 }
 
-// Je Nachricht und Emoji: wie viele reagiert haben und ob das Mitglied darunter ist; in der Reihenfolge, in
-// der die Emoji an der Nachricht zum ersten Mal erschienen.
+// Per message and emoji: how many reacted and whether the member is among them; in the order in which the
+// emoji first appeared on the message.
 func (q *Queries) SummarizeReactions(ctx context.Context, arg SummarizeReactionsParams) ([]SummarizeReactionsRow, error) {
 	rows, err := q.db.Query(ctx, summarizeReactions, arg.MemberID, arg.SpaceID, arg.MessageIds)
 	if err != nil {
@@ -1223,7 +1225,7 @@ type TouchMessageParams struct {
 	ID      uuid.UUID
 }
 
-// Etwas an der Nachricht hat sich geändert, das nicht in ihrer Zeile steht (eine Reaction).
+// Something about the message has changed that is not in its row (a reaction).
 func (q *Queries) TouchMessage(ctx context.Context, arg TouchMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, touchMessage, arg.SpaceID, arg.ID)
 	var i Message

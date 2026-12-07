@@ -8,9 +8,12 @@ import {
   MARKDOWN_SYNC_LENGTH,
 } from "../constants/chat.ts";
 
-// Welche Syntax von Markdown eine Nachricht kennt (Spezifikation 3.7), ob sich ein Text damit darstellen lässt und was darin Code ist. Wer das wissen muss, fragt hier denselben Parser wie die Darstellung, statt Zäune und Backticks ein zweites Mal zu deuten.
+// Which Markdown syntax a message knows (specification 3.7), whether a text can be rendered with it and what in it is
+// code. Whoever needs to know asks the same parser here as the rendering does, instead of interpreting fences and
+// backticks a second time.
 
-// Was der Parser gar nicht erst liest: HTML, Überschriften, Linien, Bilder, Tabellen, Aufgabenlisten, Fußnoten und Verweis-Definitionen (die ohne Darstellung verschwänden).
+// What the parser does not read at all: HTML, headings, thematic breaks, images, tables, task lists, footnotes and link
+// reference definitions (which would disappear without rendering).
 const DISABLED_CONSTRUCTS = [
   "htmlFlow",
   "htmlText",
@@ -30,7 +33,8 @@ interface SyntaxSettings {
   micromarkExtensions?: unknown[];
 }
 
-// remark-Plugin: schaltet die Syntax ab, die nicht zur Teilmenge gehört. Der Parser liest seine Erweiterungen aus `micromarkExtensions`, wie remark-gfm sie dort einträgt.
+// remark plugin: turns off the syntax that does not belong to the subset. The parser reads its extensions from
+// `micromarkExtensions`, where remark-gfm registers them.
 export function restrictSyntax(this: { data: () => object }): void {
   const settings: SyntaxSettings = this.data();
   const extensions = settings.micromarkExtensions ?? [];
@@ -38,12 +42,13 @@ export function restrictSyntax(this: { data: () => object }): void {
   extensions.push({ disable: { null: [...DISABLED_CONSTRUCTS] } });
 }
 
-// Die Syntax einer Nachricht für jeden, der sie liest: die Darstellung (message-body.tsx) und `readMarkdown`. Eine Liste für beide, damit sie nicht auseinanderlaufen.
+// The syntax of a message for everyone who reads it: the rendering (message-body.tsx) and `readMarkdown`. One list for
+// both, so that they do not drift apart.
 export const SYNTAX_PLUGINS = [remarkGfm, restrictSyntax];
 
 const parser = unified().use(remarkParse).use(SYNTAX_PLUGINS);
 
-// Ein Knoten des gelesenen Textes (mdast); hier zählt nur, was Code ist und wo es steht.
+// A node of the parsed text (mdast); all that matters here is what is code and where it is.
 interface SyntaxNode {
   type: string;
   position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } | undefined;
@@ -52,15 +57,16 @@ interface SyntaxNode {
 
 export type CodeRange = readonly [start: number, end: number];
 
-// Was der Parser aus einem Text liest.
+// What the parser reads from a text.
 export interface Reading {
-  // Ob sich der Text als Markdown darstellen lässt. Sonst steht er da, wie er getippt wurde, und nichts darin ist Code.
+  // Whether the text can be rendered as Markdown. Otherwise it is shown as typed, and nothing in it is code.
   markdown: boolean;
-  // Wo Code steht, von vorn nach hinten, je mit Anfang und Ende (ausschließlich): Codeblöcke samt ihren Zäunen, Code in der Zeile samt seinen Backticks, und was nur seine Einrückung zu Code macht.
+  // Where code is, from front to back, each with start and end (exclusive): code blocks including their fences, inline
+  // code including its backticks, and what only its indentation makes code.
   code: readonly CodeRange[];
 }
 
-// Ein Text, der als Text dasteht: ohne Markdown, ohne Code.
+// A text that is shown as text: without Markdown, without code.
 export const PLAIN: Reading = { markdown: false, code: [] };
 
 function read(text: string): Reading {
@@ -68,13 +74,14 @@ function read(text: string): Reading {
   try {
     root = parser.parse(text);
   } catch {
-    // Der Parser arbeitet stellenweise rekursiv: An Tausenden ineinander gesteckten Listen scheitert er selbst, an der Grenze des Aufrufstapels.
+    // The parser works recursively in places: it fails on thousands of nested lists itself, at the limit of the call
+    // stack.
     return PLAIN;
   }
-  // Ein Zeichen am Anfang, das nur die Bytefolge markiert (U+FEFF), überspringt der Parser und zählt es nicht mit.
+  // A character at the start that only marks the byte order (U+FEFF) is skipped by the parser and not counted.
   const skipped = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const code: [number, number][] = [];
-  // Ohne Rekursion: Wie tief der Baum reicht, bestimmt der Text.
+  // Without recursion: the text determines how deep the tree goes.
   const open: { node: SyntaxNode; depth: number }[] = [{ node: root, depth: 0 }];
   for (let next = open.pop(); next !== undefined; next = open.pop()) {
     const { node, depth } = next;
@@ -93,20 +100,25 @@ function read(text: string): Reading {
   return { markdown: true, code: code.sort((left, right) => left[0] - right[0]) };
 }
 
-// Was die Seite zuletzt selbst gelesen hat (was der Worker sagt, merkt sich src/lib/markdown-reader.ts): Der Verlauf zeichnet beim Rollen dieselben Texte immer wieder, und die Darstellung liest jeden danach noch einmal selbst.
+// What the page last read itself (src/lib/markdown-reader.ts remembers what the worker says): the history draws the
+// same texts again and again while scrolling, and the rendering then reads each one again itself.
 const readings = new Map<string, Reading>();
 
-// Liest einen Text, wie die Darstellung ihn läse, und sagt, ob sie ihn darstellen darf. Nicht als Markdown gilt ein Text, dessen Baum tiefer reicht als erlaubt (ineinander gesteckte Zitate, Listen, Betonungen), an dem der Parser scheitert, oder der weit länger ist, als eine Nachricht sein darf: Die Darstellung dahinter arbeitet rekursiv, und eine einzige solche Nachricht nähme sonst jedem, der die Konversation öffnet, den Verlauf. Ohne Gedächtnis: So liest auch der Worker (src/lib/markdown-worker.ts).
+// Reads a text as the rendering would read it and says whether the rendering may show it. A text does not count as
+// Markdown if its tree goes deeper than allowed (nested quotes, lists, emphasis), if the parser fails on it, or if it
+// is far longer than a message may be: the rendering behind it works recursively, and a single such message would
+// otherwise take the history away from everyone who opens the conversation. Without memory: the worker reads the same
+// way (src/lib/markdown-worker.ts).
 export function parseReading(text: string): Reading {
   return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : read(text);
 }
 
-// Was zu einem Text schon gelesen ist; undefined, wenn noch nichts.
+// What has already been read for a text; undefined if nothing yet.
 export function knownReading(text: string): Reading | undefined {
   return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : readings.get(text);
 }
 
-// Merkt sich in `store`, was zu einem Text gelesen ist; der älteste Eintrag geht, wenn zu viele da sind.
+// Remembers in `store` what has been read for a text; the oldest entry goes when there are too many.
 export function remember(store: Map<string, Reading>, text: string, reading: Reading): void {
   if (store.size >= MARKDOWN_READINGS_MAX && !store.has(text)) {
     for (const oldest of store.keys()) {
@@ -117,12 +129,14 @@ export function remember(store: Map<string, Reading>, text: string, reading: Rea
   store.set(text, reading);
 }
 
-// Merkt sich, was die Seite zu einem Text gelesen hat (readMarkdown).
+// Remembers what the page has read for a text (readMarkdown).
 export function rememberReading(text: string, reading: Reading): void {
   remember(readings, text, reading);
 }
 
-// Liest einen Text sofort, auf der Seite, und merkt sich das Ergebnis (parseReading). Für Texte, die die Person selbst tippt; was andere schrieben, liest bei mehr als MARKDOWN_SYNC_LENGTH Zeichen der Worker mit Zeitgrenze (src/lib/markdown-reader.ts).
+// Reads a text right away, on the page, and remembers the result (parseReading). For texts that the person types; what
+// others wrote is read by the worker with a time limit above MARKDOWN_SYNC_LENGTH characters
+// (src/lib/markdown-reader.ts).
 export function readMarkdown(text: string): Reading {
   const known = knownReading(text);
   if (known !== undefined) {
@@ -133,15 +147,17 @@ export function readMarkdown(text: string): Reading {
   return reading;
 }
 
-// Ohne eines davon gibt es keinen Code: Backticks, ein Zaun aus Tilden, eine Einrückung um vier Stellen. Die meisten Texte haben nichts davon und werden dafür gar nicht erst gelesen.
+// Without one of these there is no code: backticks, a fence of tildes, an indentation of four spaces. Most texts have
+// none of them and are not read for this at all.
 const MAY_HOLD_CODE = /[`\t]|~~~| {4}/u;
 
-// Wo im Text Code steht (Reading.code).
+// Where code is in the text (Reading.code).
 export function codeRanges(text: string): readonly CodeRange[] {
   return MAY_HOLD_CODE.test(text) ? readMarkdown(text).code : [];
 }
 
-// Wo im Text Code steht, soweit das ohne Warten bekannt ist: Ein langer Text, den noch niemand gelesen hat, gilt als ohne Code. Für Zusammenfassungen von Texten anderer, die nichts zurück zum Server schicken.
+// Where code is in the text, as far as that is known without waiting: a long text that nobody has read yet counts as
+// having no code. For summaries of other people's texts that send nothing back to the server.
 export function knownCodeRanges(text: string): readonly CodeRange[] {
   if (!MAY_HOLD_CODE.test(text)) {
     return [];

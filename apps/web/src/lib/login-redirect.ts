@@ -1,4 +1,4 @@
-// Eine zweite 401 kurz nach der Anmeldung heißt: Das Cookie kommt nicht an. Erneut weiterzuleiten wäre eine Schleife.
+// A second 401 shortly after sign-in means: the cookie does not arrive. Redirecting again would be a loop.
 export const LOGIN_REDIRECT_COOLDOWN_MS = 15_000;
 
 export function mayRedirectToLogin(lastRedirectAt: number | null, now: number): boolean {

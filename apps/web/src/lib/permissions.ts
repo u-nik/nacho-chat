@@ -4,7 +4,7 @@ import { isChannel } from "./conversations.ts";
 type Role = components["schemas"]["Role"];
 type MemberStatus = components["schemas"]["MemberStatus"];
 
-// Die Tabelle der Rechte aus der Spezifikation (3.3). Die Oberfläche zeigt danach an, durchgesetzt wird im Server.
+// The permissions table from the specification (3.3). The UI shows what it allows; the server enforces it.
 
 export function canEditSpaceSettings(role: Role): boolean {
   return role === "owner" || role === "admin";
@@ -22,7 +22,8 @@ export function canInvite(role: Role, settings: { membersMayInvite: boolean }): 
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
 }
 
-// `@channel` und `@here`: Owner und Admins immer, Mitglieder nur mit der Einstellung des Space; in einer Direktnachricht, auch einer zu mehreren, jede Person, die ihr angehört.
+// `@channel` and `@here`: owners and admins always, members only with the Space's setting; in a direct message,
+// including one with several people, every person in it.
 export function canMentionChannel(
   role: Role,
   settings: { membersMayMentionChannel: boolean },
@@ -31,12 +32,12 @@ export function canMentionChannel(
   return !isChannel({ kind }) || role === "owner" || role === "admin" || settings.membersMayMentionChannel;
 }
 
-// Rolle vergeben, deaktivieren, entfernen: Owner bei allen, Admins nie bei einem Owner.
+// Assign a role, deactivate, remove: owners for everyone, admins never for an owner.
 export function canManageMember(actor: Role, target: Role): boolean {
   return actor === "owner" || (actor === "admin" && target !== "owner");
 }
 
-// Owner zu ernennen oder herabzustufen bleibt Ownern vorbehalten.
+// Only owners may appoint or demote owners.
 export function assignableRoles(actor: Role, target: Role): Role[] {
   if (actor === "owner") {
     return ["owner", "admin", "member"];
@@ -49,7 +50,7 @@ export function assignableRoles(actor: Role, target: Role): Role[] {
 
 const RANK: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 
-// Wer die eigene Rolle herabstuft, kann sie sich nicht selbst zurückgeben; die Oberfläche fragt deshalb vorher nach.
+// Whoever demotes their own role cannot give it back to themselves; the UI therefore asks for confirmation first.
 export function isDemotion(from: Role, to: Role): boolean {
   return RANK[to] < RANK[from];
 }
@@ -66,16 +67,16 @@ export interface MemberTarget {
 }
 
 export interface MemberActions {
-  // Leer: Die Rolle lässt sich nicht ändern.
+  // Empty: the role cannot be changed.
   roles: Role[];
   setStatus: boolean;
   remove: boolean;
-  // Nur am eigenen Eintrag: Anzeigename für diesen Space und Verlassen.
+  // Only on one's own entry: display name for this Space, and leaving.
   rename: boolean;
   leave: boolean;
 }
 
-// Ob der letzte Owner betroffen ist, weiß nur der Server (`last_owner`): Die Liste kommt seitenweise.
+// Only the server knows whether the last owner is affected (`last_owner`): the list arrives page by page.
 export function memberActions(actor: MemberActor, target: MemberTarget): MemberActions {
   const self = actor.memberId === target.id;
   if (target.status === "removed") {
@@ -95,7 +96,8 @@ export function hasMemberActions(actions: MemberActions): boolean {
   return actions.roles.length > 0 || actions.setStatus || actions.remove || actions.rename || actions.leave;
 }
 
-// Nachrichten (apps/server/internal/authz): bearbeiten nur, wer sie schrieb; löschen außerdem Owner und Admins. Das Mitglied gehört der Konversation an.
+// Messages (apps/server/internal/authz): only the author edits them; owners and admins may also delete them. The member
+// belongs to the conversation.
 export interface MessageActor {
   memberId: string;
   role: Role;
@@ -109,12 +111,12 @@ export function canDeleteMessage(actor: MessageActor, authorId: string): boolean
   return actor.memberId === authorId || actor.role === "owner" || actor.role === "admin";
 }
 
-// Channels (apps/server/internal/authz): anlegen dürfen Owner und Admins immer, Mitglieder nur, wenn der Space es erlaubt.
+// Channels (apps/server/internal/authz): owners and admins may always create them, members only if the Space allows it.
 export function canCreateChannel(role: Role, settings: { membersMayCreateChannels: boolean }): boolean {
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayCreateChannels);
 }
 
-// Archivieren, löschen, zum Standard- oder Haupt-Channel machen und Mitglieder herausnehmen.
+// Archive, delete, make the default or main channel, and remove members.
 export function canManageChannels(role: Role): boolean {
   return role === "owner" || role === "admin";
 }
@@ -124,19 +126,21 @@ export interface ChannelActor {
   role: Role;
 }
 
-// Umbenennen und privat machen: wer den Space verwaltet, und das Mitglied, das den Channel angelegt hat. Ein Channel ohne Urheber gehört nur den Verwaltenden.
+// Rename and make private: whoever manages the Space, and the member who created the channel. A channel without a
+// creator belongs only to those who manage the Space.
 export function canRenameChannel(actor: ChannelActor, createdBy: string | null): boolean {
   return (
     canManageChannels(actor.role) || (actor.role === "member" && createdBy !== null && createdBy === actor.memberId)
   );
 }
 
-// Thema und Beschreibung: wer dem Channel angehört, und wer den Space verwaltet.
+// Topic and description: whoever belongs to the channel, and whoever manages the Space.
 export function canDescribeChannel(role: Role, inChannel: boolean): boolean {
   return inChannel || canManageChannels(role);
 }
 
-// Jemand anderen hinzufügen: die Mitglieder des Channels, bei einem öffentlichen auch wer den Space verwaltet. Den Space zu verwalten öffnet keinen privaten Channel.
+// Add someone else: the channel's members, and for a public channel also whoever manages the Space. Managing the Space
+// does not open a private channel.
 export function canAddToChannel(role: Role, inChannel: boolean, isPublic: boolean): boolean {
   return inChannel || (isPublic && canManageChannels(role));
 }

@@ -15,7 +15,7 @@ import { alertStore, cancelAlerts, settleAlert } from "@/lib/alertdialog";
 import { useMessages } from "@/messages";
 import { Area } from "./area";
 
-// Zeichnet die Rückfragen aus `alert(...)`; steht einmal in den Providern, unter einer eigenen Fehlergrenze.
+// Renders the confirmation prompts from `alert(...)`; placed once in the providers, under its own error boundary.
 export function AlertDialogHost() {
   return (
     <Area fallback={(_error, retry) => <AlertDialogFailure onRecovered={retry} />}>
@@ -24,13 +24,14 @@ export function AlertDialogHost() {
   );
 }
 
-// Kann eine Rückfrage nicht gezeichnet werden, gilt sie als abgebrochen: Nichts läuft ohne Bestätigung, und die nächste Rückfrage findet die Fläche frei.
+// If a confirmation prompt cannot be rendered, it counts as cancelled: nothing runs without confirmation, and the next
+// confirmation prompt finds the surface free.
 function AlertDialogFailure({ onRecovered }: { onRecovered: () => void }) {
   const messages = useMessages();
   const { title, text } = messages.dialogFailed;
   useEffect(() => {
     cancelAlerts();
-    // Die feste Kennung hält die Meldung einzeln, auch wenn der Effekt mehrfach läuft.
+    // The fixed ID keeps the message single, even if the effect runs several times.
     toast.error(title, { id: "dialog-failed", description: text, testId: "toast-dialog-failed" });
     onRecovered();
   }, [title, text, onRecovered]);
@@ -44,7 +45,7 @@ function AlertDialogs() {
     <AlertDialog
       open={request !== undefined}
       onOpenChange={(open) => {
-        // Escape und „Abbrechen“; nach „Bestätigen“ ist die Rückfrage schon beantwortet und der Aufruf wirkungslos.
+        // Escape and "Cancel"; after "Confirm" the confirmation prompt is already answered and the call has no effect.
         if (!open && request !== undefined) {
           settleAlert(request.id, false);
         }

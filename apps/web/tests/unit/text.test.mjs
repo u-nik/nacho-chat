@@ -2,39 +2,40 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { initials, lengthOf, storedText, trimSpace } from "../../src/lib/text.ts";
 
-test("Initialen: erster und letzter Name, groß geschrieben", () => {
+test("initials: first and last name, uppercase", () => {
   assert.equal(initials("ada lovelace"), "AL");
   assert.equal(initials("Ada Maria Lovelace"), "AL");
   assert.equal(initials("Ada"), "A");
   assert.equal(initials("  Team   Rocket  "), "TR");
 });
 
-test("Initialen überspringen Zeichen, die kein Buchstabe und keine Ziffer sind", () => {
+test("initials skip characters that are neither a letter nor a digit", () => {
   assert.equal(initials("🎉 Party Planung"), "PP");
   assert.equal(initials("(Alpha) #2"), "A2");
   assert.equal(initials("Ärzte"), "Ä");
 });
 
-test("ohne Buchstaben gibt es keine Initialen", () => {
+test("without letters there are no initials", () => {
   assert.equal(initials(""), "");
   assert.equal(initials("🎉 !!"), "");
 });
 
-test("Leerraum am Rand fällt weg wie auf dem Server, im Text bleibt er", () => {
+test("whitespace at the edges is dropped as on the server, inside the text it stays", () => {
   assert.equal(trimSpace("  Ada  Lovelace \t\r\n"), "Ada  Lovelace");
   assert.equal(trimSpace("  Ada　 "), "Ada");
   assert.equal(trimSpace("   "), "");
   assert.equal(trimSpace(""), "");
 });
 
-test("am Rand zählt als Leerraum, was der Server dafür hält: U+0085 ja, U+FEFF und U+200B nein", () => {
+test("at the edges, whitespace is what the server takes for it: U+0085 yes, U+FEFF and U+200B no", () => {
   assert.equal(trimSpace("\u0085Ada\u0085"), "Ada");
   assert.equal(trimSpace("﻿Ada"), "﻿Ada");
   assert.equal(trimSpace("Ada​"), "Ada​");
 });
 
-// Dieselben Fälle wie `TestText` des Servers (apps/server/internal/validate/validate_test.go), soweit sie die gespeicherte Form betreffen.
-test("mehrzeiliger Text hat eine gespeicherte Form: die des Servers, für Nachrichten wie für Beschreibungen", () => {
+// The same cases as the server's `TestText` (apps/server/internal/validate/validate_test.go), as far as they concern
+// the stored form.
+test("multi-line text has one stored form: the server's, for messages and descriptions alike", () => {
   const cases = [
     ["hello", "hello"],
     ["one\ntwo\n\nfour", "one\ntwo\n\nfour"],
@@ -44,7 +45,7 @@ test("mehrzeiliger Text hat eine gespeicherte Form: die des Servers, für Nachri
     ["\n    code\nmore", "    code\nmore"],
     ["a  b\tc", "a  b\tc"],
     ["one  \ntwo", "one  \ntwo"],
-    // Leerzeilen davor fallen weg, die Einrückung der ersten Zeile bleibt (ein Codeblock beginnt mit ihr).
+    // Leading blank lines are dropped, the indentation of the first line stays (a code block starts with it).
     ["\n  \n    code\n  mehr", "    code\n  mehr"],
     ["  mitten  drin  ", "  mitten  drin"],
     ["", ""],
@@ -56,7 +57,7 @@ test("mehrzeiliger Text hat eine gespeicherte Form: die des Servers, für Nachri
   }
 });
 
-test("Längen zählen Zeichen, nicht Code-Einheiten", () => {
+test("lengths count characters, not code units", () => {
   assert.equal(lengthOf(""), 0);
   assert.equal(lengthOf("abc"), 3);
   assert.equal(lengthOf("👍"), 1);

@@ -36,14 +36,14 @@ delete from sessions
 where expires_at <= now();
 
 -- name: DeleteSessionsOfProviderSession :many
--- Keycloak hat seine Sitzung beendet; alle Sessions, die daran hängen, enden mit.
+-- Keycloak has ended its session; all sessions that depend on it end with it.
 delete from sessions
 where keycloak_session_id = @keycloak_session_id
   and keycloak_session_id <> ''
 returning id;
 
 -- name: DeleteSessionsOfAccountByProviderID :many
--- Keycloak hat alle Sitzungen einer Person beendet.
+-- Keycloak has ended all sessions of a person.
 delete from sessions s
 using accounts a
 where a.id = s.account_id
@@ -51,7 +51,7 @@ where a.id = s.account_id
 returning s.id;
 
 -- name: DeleteSessionsOfAccount :many
--- Alle Sessions eines Accounts, dessen Löschung beginnt.
+-- All sessions of an account whose deletion begins.
 delete from sessions
 where account_id = @account_id
 returning id;

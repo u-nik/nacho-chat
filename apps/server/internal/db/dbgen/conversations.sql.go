@@ -27,7 +27,7 @@ type AddActiveMembersToConversationParams struct {
 	SpaceID        uuid.UUID
 }
 
-// Alle Mitglieder des Space, die dem Channel noch nicht angehören; sie beginnen mit dem jetzigen Stand als gelesen.
+// All members of the Space who do not belong to the channel yet; they start with the current state as read.
 func (q *Queries) AddActiveMembersToConversation(ctx context.Context, arg AddActiveMembersToConversationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addActiveMembersToConversation, arg.ConversationID, arg.LastReadSeq, arg.SpaceID)
 	if err != nil {
@@ -93,7 +93,7 @@ type CountActiveMembersInParams struct {
 	Ids     []uuid.UUID
 }
 
-// Wie viele der genannten Mitglieder im Space aktiv sind.
+// How many of the given members are active in the Space.
 func (q *Queries) CountActiveMembersIn(ctx context.Context, arg CountActiveMembersInParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countActiveMembersIn, arg.SpaceID, arg.Ids)
 	var count int64
@@ -109,7 +109,7 @@ where space_id = $1
   and deleted_at is null
 `
 
-// Die Channels des Space, die nicht gelöscht sind, auch archivierte: gegen die Obergrenze je Space.
+// The channels of the Space that are not deleted, including archived ones: for the limit per Space.
 func (q *Queries) CountChannels(ctx context.Context, spaceID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countChannels, spaceID)
 	var count int64
@@ -224,7 +224,7 @@ type GetChannelByNameParams struct {
 	Name    string
 }
 
-// Namen von Channels sind je Space eindeutig und klein geschrieben.
+// Channel names are unique per Space and lowercase.
 func (q *Queries) GetChannelByName(ctx context.Context, arg GetChannelByNameParams) (Conversation, error) {
 	row := q.db.QueryRow(ctx, getChannelByName, arg.SpaceID, arg.Name)
 	var i Conversation
@@ -452,7 +452,7 @@ type ListConversationMembersRow struct {
 	SortName string
 }
 
-// Die Mitglieder einer Konversation nach dem Namen, unter dem sie auftreten, mit ihrer Rolle im Space.
+// The members of a conversation by the name they appear under, with their role in the Space.
 func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversationMembersParams) ([]ListConversationMembersRow, error) {
 	rows, err := q.db.Query(ctx, listConversationMembers,
 		arg.SpaceID,
@@ -513,7 +513,8 @@ type ListConversationsOfMemberRow struct {
 	NotificationLevel *string
 }
 
-// Die Konversationen, denen das Mitglied angehört, mit seinem Lesestand; after_id ist der letzte Eintrag der vorigen Seite.
+// The conversations the member belongs to, with their read state; after_id is the last entry of the previous
+// page.
 func (q *Queries) ListConversationsOfMember(ctx context.Context, arg ListConversationsOfMemberParams) ([]ListConversationsOfMemberRow, error) {
 	rows, err := q.db.Query(ctx, listConversationsOfMember,
 		arg.SpaceID,
@@ -574,7 +575,7 @@ type ListDefaultConversationsRow struct {
 	LastSeq int64
 }
 
-// Die Standard-Channels eines Space; es sind wenige, und wer beitritt, kommt in alle.
+// The default channels of a Space; there are few, and whoever joins is added to all of them.
 func (q *Queries) ListDefaultConversations(ctx context.Context, spaceID uuid.UUID) ([]ListDefaultConversationsRow, error) {
 	rows, err := q.db.Query(ctx, listDefaultConversations, spaceID)
 	if err != nil {
@@ -608,8 +609,8 @@ type ListOwnConversationsRow struct {
 	ConversationID *uuid.UUID
 }
 
-// Über alle Spaces des Accounts der Transaktion: Mitgliedschaften und Konversationen (5.5). realtime liest
-// daraus, welche Events eine Verbindung bekommt; max_rows ist die Obergrenze, ab der es warnt.
+// Across all Spaces of the account of the transaction: memberships and conversations (5.5). realtime reads
+// from it which events a connection gets; max_rows is the upper limit from which it warns.
 func (q *Queries) ListOwnConversations(ctx context.Context, maxRows int32) ([]ListOwnConversationsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnConversations, maxRows)
 	if err != nil {
@@ -654,7 +655,7 @@ type ListParticipantsRow struct {
 	Name           string
 }
 
-// Die Teilnehmer von Direktnachrichten: höchstens acht je Konversation.
+// The participants of direct messages: at most eight per conversation.
 func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsParams) ([]ListParticipantsRow, error) {
 	rows, err := q.db.Query(ctx, listParticipants, arg.SpaceID, arg.ConversationIds)
 	if err != nil {
@@ -711,7 +712,8 @@ type ListPublicChannelsRow struct {
 	NotificationLevel *string
 }
 
-// Alle öffentlichen Channels eines Space nach Namen, auch archivierte; mit dem Lesestand, wo das Mitglied dazugehört.
+// All public channels of a Space by name, including archived ones; with the read state where the member
+// belongs.
 func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannelsParams) ([]ListPublicChannelsRow, error) {
 	rows, err := q.db.Query(ctx, listPublicChannels,
 		arg.MemberID,
@@ -777,10 +779,10 @@ type ListUnreadBySpaceRow struct {
 	Muted    int64
 }
 
-// Ungelesenes je Space des Accounts der Transaktion: höchstens so viele Zeilen, wie ein Account Spaces hat.
-// mentions zählt die ungelesenen Nachrichten, die das Mitglied erwähnen, threads die Threads, denen es folgt
-// und in denen es Ungelesenes gibt, muted die Konversationen, die es stumm geschaltet hat: Deren Ungelesenes
-// steckt weder in unread noch in threads.
+// Unread counts per Space of the account of the transaction: at most as many rows as an account has Spaces.
+// mentions counts the unread messages that mention the member, threads the threads it follows that have
+// something unread, muted the conversations it has muted: their unread messages are in neither unread nor
+// threads.
 func (q *Queries) ListUnreadBySpace(ctx context.Context) ([]ListUnreadBySpaceRow, error) {
 	rows, err := q.db.Query(ctx, listUnreadBySpace)
 	if err != nil {
@@ -823,8 +825,8 @@ type LockChannelsOfMemberParams struct {
 	MemberID uuid.UUID
 }
 
-// Die Channels eines Mitglieds, in fester Reihenfolge gesperrt, bevor es sie alle verlässt: Wer dort gerade
-// schreibt, ist vorher fertig.
+// The channels of a member, locked in a fixed order before the member leaves them all: whoever is writing
+// there right now finishes first.
 func (q *Queries) LockChannelsOfMember(ctx context.Context, arg LockChannelsOfMemberParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, lockChannelsOfMember, arg.SpaceID, arg.MemberID)
 	if err != nil {
@@ -899,8 +901,8 @@ type LockMainAndChannelParams struct {
 	ID      uuid.UUID
 }
 
-// Der Haupt-Channel und der Channel, der ihn ablöst, in fester Reihenfolge gesperrt: wie überall, wo eine
-// Transaktion mehr als eine Konversation sperrt.
+// The main channel and the channel that replaces it, locked in a fixed order: as everywhere a transaction
+// locks more than one conversation.
 func (q *Queries) LockMainAndChannel(ctx context.Context, arg LockMainAndChannelParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, lockMainAndChannel, arg.SpaceID, arg.ID)
 	if err != nil {
@@ -951,7 +953,7 @@ type PurgeConversationParams struct {
 	ID      uuid.UUID
 }
 
-// Entfernt einen gelöschten Channel endgültig; Mitgliedschaften und Nachrichten gehen mit.
+// Removes a deleted channel for good; memberships and messages go with it.
 func (q *Queries) PurgeConversation(ctx context.Context, arg PurgeConversationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, purgeConversation, arg.SpaceID, arg.ID)
 	if err != nil {
@@ -997,7 +999,7 @@ type RemoveMemberFromChannelsParams struct {
 	MemberID uuid.UUID
 }
 
-// Wer den Space verlässt, verlässt seine Channels; Direktnachrichten behalten ihre Teilnehmer.
+// Whoever leaves the Space leaves their channels; direct messages keep their participants.
 func (q *Queries) RemoveMemberFromChannels(ctx context.Context, arg RemoveMemberFromChannelsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, removeMemberFromChannels, arg.SpaceID, arg.MemberID)
 	if err != nil {

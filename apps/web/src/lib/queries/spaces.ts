@@ -7,7 +7,8 @@ import { spaceBySlug } from "@/lib/spaces";
 import type { Space, SpaceList } from "@/types";
 import { cursorQuery } from "./cursor";
 
-// Leiste, Navigation und Startseite brauchen alle Spaces des Accounts; der Cache hält deshalb die ganze Liste, nicht ihre Seiten. Der Start bringt ihre erste Seite mit.
+// The Space rail, navigation and start page need all of the account's Spaces; the cache therefore holds the whole list,
+// not its pages. Startup brings its first page.
 export async function fetchSpaces(signal?: AbortSignal, firstPage?: SpaceList): Promise<SpaceList> {
   const items = await collectPages(async (cursor) => {
     const { data } = await api.GET("/api/v1/spaces", {
@@ -15,7 +16,7 @@ export async function fetchSpaces(signal?: AbortSignal, firstPage?: SpaceList): 
       ...(signal === undefined ? {} : { signal }),
     });
     if (data === undefined) {
-      throw clientError("unknown", "Antwort ohne Körper");
+      throw clientError("unknown", "Response without body");
     }
     return data;
   }, firstPage);
@@ -32,13 +33,13 @@ export const spaceQueries = {
     queryOptions($api.queryOptions("get", "/api/v1/spaces/{spaceId}", { params: { path: { spaceId } } })),
 };
 
-// Unter welcher Kennung die Person im Space auftritt; null, solange die Liste der Spaces ihn nicht kennt.
+// The ID under which the person appears in the Space; null as long as the list of Spaces does not know the Space.
 export function ownMemberIdIn(queryClient: QueryClient, spaceId: string): string | null {
   const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
   return spaces?.items.find((space) => space.id === spaceId)?.membership.memberId ?? null;
 }
 
-// Für Loader: der Space zum Slug der Route, auf demselben Weg wie `useActiveSpace`, nur ohne React.
+// For loaders: the Space for the route's slug, the same way as `useActiveSpace`, only without React.
 export async function loadSpaceBySlug(queryClient: QueryClient, slug: string): Promise<Space | null> {
   const spaces = await queryClient.ensureQueryData(spaceQueries.list());
   return spaceBySlug(spaces.items, slug);

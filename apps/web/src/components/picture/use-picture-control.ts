@@ -2,38 +2,39 @@ import { useState } from "react";
 import { type AlertOptions, alert } from "@/lib/alertdialog";
 import { preparePicture } from "@/lib/picture";
 
-// Warum aus der gewählten Datei kein Bild wurde, bevor der Server sie sah.
+// Why the chosen file did not become a picture before the server saw it.
 export type PictureProblem = "unreadable";
 
 export interface PictureControl {
   choose: (file: File) => void;
-  // Fragt nach und entfernt dann; true, wenn die Person es bestätigt hat.
+  // Asks first and then removes; true if the person confirmed it.
   remove: () => Promise<boolean>;
-  // Das Bild wird umgerechnet, gespeichert oder entfernt; bis dahin startet nichts Neues.
+  // The picture is being converted, saved or removed; until then nothing new starts.
   busy: boolean;
   problem: PictureProblem | null;
-  // Der Fehler der letzten Anfrage, sonst null.
+  // The error of the last request, otherwise null.
   error: unknown;
 }
 
-// Was ein Bild (Avatar, Icon eines Space) beim Server ändert: die beiden Anfragen und ihr Zustand.
+// What a picture (avatar, a Space's icon) changes at the server: the two requests and their state.
 interface PictureRequests {
   send: (picture: Blob) => void;
   remove: () => void;
-  // Die Rückfrage vor dem Entfernen: Es gilt sofort, beim Icon eines Space für alle.
+  // The confirmation prompt before removing: it takes effect immediately, for a Space's icon for everyone.
   removal: Pick<AlertOptions, "title" | "description" | "confirm">;
   pending: boolean;
   error: unknown;
   reset: () => void;
 }
 
-// Wählen und Entfernen eines Bildes: Die Datei wird im Browser zum Quadrat, das der Server annimmt, und erst dann geschickt.
+// Choosing and removing a picture: in the browser the file becomes the square that the server accepts, and only then is
+// it sent.
 export function usePictureControl(requests: PictureRequests): PictureControl {
   const [preparing, setPreparing] = useState(false);
   const [problem, setProblem] = useState<PictureProblem | null>(null);
   const busy = preparing || requests.pending;
 
-  // Wer neu wählt oder entfernt, hat die Meldung zum letzten Versuch gesehen.
+  // Whoever chooses again or removes has seen the message about the last attempt.
   const start = () => {
     requests.reset();
     setProblem(null);

@@ -10,7 +10,8 @@ import { useMessages } from "@/messages";
 import { useDeleteAccount } from "./use-delete-account";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// Der Inhalt des Dialogs „Account löschen“: erst die Prüfung auf Spaces ohne weiteren Owner, dann die E-Mail-Adresse zur Bestätigung.
+// The content of the "Delete account" dialog: first the check for Spaces without another Owner, then the email address
+// for confirmation.
 export function DeleteAccountForm() {
   const messages = useMessages();
   const account = useSignedInAccount();

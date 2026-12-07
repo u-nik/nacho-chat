@@ -14,19 +14,19 @@ func Print(w io.Writer, r Report) (failed, missed bool) {
 	verdict := func(p95, target time.Duration) string {
 		if p95 > target {
 			missed = true
-			return "über dem Ziel von " + ms(target)
+			return "above the target of " + ms(target)
 		}
-		return "Ziel " + ms(target) + " gehalten"
+		return "target " + ms(target) + " met"
 	}
-	_, _ = fmt.Fprintf(w, "\nVerbindungen   %d von %d offen, %d unterwegs abgebrochen; Aufbau p95 %s\n",
+	_, _ = fmt.Fprintf(w, "\nConnections    %d of %d open, %d broken on the way; setup p95 %s\n",
 		r.Connected, r.Members, r.ConnectionsLost, ms(r.Connect.P95))
-	_, _ = fmt.Fprintf(w, "Nachrichten    %d gesendet, %d gescheitert; Senden p50 %s, p95 %s\n",
+	_, _ = fmt.Fprintf(w, "Messages       %d sent, %d failed; send p50 %s, p95 %s\n",
 		r.Sent, r.SendFailures, ms(r.Send.P50), ms(r.Send.P95))
-	_, _ = fmt.Fprintf(w, "Zustellung     %d von %d; p50 %s, p95 %s, p99 %s, längste %s: %s\n",
+	_, _ = fmt.Fprintf(w, "Delivery       %d of %d; p50 %s, p95 %s, p99 %s, longest %s: %s\n",
 		r.Delivery.Count, r.Expected, ms(r.Delivery.P50), ms(r.Delivery.P95), ms(r.Delivery.P99), ms(r.Delivery.Max),
 		verdict(r.Delivery.P95, Targets.Delivery))
 	if r.Mentions > 0 {
-		_, _ = fmt.Fprintf(w, "Benachrichtigt %d von %d aus %d Nachrichten an @channel; p50 %s, p95 %s, p99 %s, längste %s\n",
+		_, _ = fmt.Fprintf(w, "Notified       %d of %d from %d messages to @channel; p50 %s, p95 %s, p99 %s, longest %s\n",
 			r.Notification.Count, r.NotificationsExpected, r.Mentions, ms(r.Notification.P50), ms(r.Notification.P95),
 			ms(r.Notification.P99), ms(r.Notification.Max))
 	}
@@ -40,11 +40,11 @@ func Print(w io.Writer, r Report) (failed, missed bool) {
 		if s.Count == 0 {
 			continue
 		}
-		_, _ = fmt.Fprintf(w, "Lesen %-14s %d; p50 %s, p95 %s: %s\n", name, s.Count, ms(s.P50), ms(s.P95), verdict(s.P95, Targets.Read))
+		_, _ = fmt.Fprintf(w, "Read %-15s %d; p50 %s, p95 %s: %s\n", name, s.Count, ms(s.P50), ms(s.P95), verdict(s.P95, Targets.Read))
 	}
-	_, _ = fmt.Fprintf(w, "Lesen gescheitert %d\n", r.ReadFailures)
+	_, _ = fmt.Fprintf(w, "Reads failed %d\n", r.ReadFailures)
 	for _, err := range r.Errors {
-		_, _ = fmt.Fprintf(w, "Erster Fehler  %s\n", err)
+		_, _ = fmt.Fprintf(w, "First error    %s\n", err)
 	}
 	failed = len(r.Errors) > 0 || r.Connected < r.Members || r.ConnectionsLost > 0 || r.SendFailures > 0 ||
 		r.ReadFailures > 0 || r.Delivery.Count < r.Expected || r.Notification.Count < r.NotificationsExpected

@@ -1,4 +1,4 @@
-// Schlägt fehl, wenn src/lib/api/schema.ts oder error-codes.ts nicht mehr zur API-Beschreibung passen.
+// Fails when src/lib/api/schema.ts or error-codes.ts no longer match the API description.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +24,7 @@ try {
   );
   if (stale.length > 0) {
     process.stderr.write(
-      `Nicht aktuell: ${stale.map((name) => `src/lib/api/${name}`).join(", ")}. Bitte \`npm run api:generate\` ausführen.\n`,
+      `Out of date: ${stale.map((name) => `src/lib/api/${name}`).join(", ")}. Run \`npm run api:generate\`.\n`,
     );
     process.exitCode = 1;
   }

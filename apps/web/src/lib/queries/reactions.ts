@@ -6,7 +6,7 @@ const REACTIONS_PATH =
   "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions" satisfies keyof paths;
 
 export const reactionQueries = {
-  // Wer auf eine Nachricht wie reagiert hat, seitenweise. Die Zähler selbst trägt die Nachricht.
+  // Who reacted to a message and how, page by page. The message itself carries the counts.
   members: (spaceId: string, conversationId: string, messageId: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", REACTIONS_PATH, { params: { path: { spaceId, conversationId, messageId } } }).queryKey,
@@ -21,6 +21,6 @@ export const reactionQueries = {
 };
 
 export const reactionKeys = {
-  // Wer reagiert hat, zu jeder Nachricht.
+  // Who reacted, for every message.
   all: () => ["get", REACTIONS_PATH] as const,
 };

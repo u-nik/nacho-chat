@@ -9,7 +9,7 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { SIDEBAR_LINK } from "./sidebar-link";
 
-// Der Weg zu den Threads, denen die Person folgt; der Zähler nennt, in wie vielen es neue Antworten gibt.
+// The way to the threads the person follows; the counter says how many of them have new replies.
 export function ThreadsLink({ space }: { space: Space }) {
   const texts = useMessages().threads;
   const { data: counts } = useQuery(unreadQueries.counts());

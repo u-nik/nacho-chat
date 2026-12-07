@@ -6,9 +6,9 @@ import { forgetSession } from "@/lib/queries/session";
 
 interface SignOut {
   signOut: () => void;
-  // Gesperrt bleibt die Aktion bis zum Verlassen der Ansicht, nicht nur bis zur Antwort.
+  // The action stays disabled until the view is left, not just until the response.
   busy: boolean;
-  // Der Fehler, an dem das Abmelden gescheitert ist; sonst null.
+  // The error on which signing out failed; otherwise null.
   error: unknown;
 }
 
@@ -18,14 +18,14 @@ export function useSignOut(): SignOut {
 
   const leave = () => {
     forgetSession(queryClient);
-    // Wer sich abmeldet, hat sich gegen ungespeicherte Eingaben schon entschieden.
+    // Whoever signs out has already decided against unsaved input.
     void navigate({ to: "/signed-out", ignoreBlocker: true });
   };
 
   const mutation = $api.useMutation("delete", "/api/v1/session", {
     onSuccess: leave,
     onError: (error) => {
-      // Die Session ist schon beendet, etwa aus einem anderen Tab: Das Ziel ist erreicht.
+      // The session has already ended, for example from another tab: the goal is reached.
       if (hasErrorCode(error, "unauthenticated")) {
         leave();
       }

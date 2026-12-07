@@ -2,12 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 import { $api, api } from "@/lib/api/client";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
-// Methode und Pfad, unter denen `$api.useMutation` das Löschen des eigenen Accounts führt (sein Schlüssel ist [method, path], wie beim Zurückziehen von Einladungen); useDeleteAccount ruft damit auf, useRealtime fragt danach.
+// Method and path under which `$api.useMutation` tracks the deletion of one's own account (its key is [method, path],
+// as for withdrawing invitations); useDeleteAccount calls with them, useRealtime checks for it.
 export const ACCOUNT_DELETION_MUTATION = ["put", "/api/v1/account/deletion"] as const;
 
 export const accountQueries = {
   current: () => queryOptions($api.queryOptions("get", "/api/v1/account")),
-  // Wer letzter Owner ist, kann sich bis zum Öffnen des Dialogs geändert haben: Jedes Öffnen fragt neu.
+  // Who is the last Owner may have changed by the time the dialog opens: every opening asks again.
   deletion: () => queryOptions({ ...$api.queryOptions("get", "/api/v1/account/deletion"), staleTime: 0, gcTime: 0 }),
   invitations: () =>
     cursorQueryOptions($api.queryOptions("get", "/api/v1/account/invitations").queryKey, async (cursor, signal) => {

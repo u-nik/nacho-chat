@@ -1,6 +1,7 @@
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-// Leerraum, wie ihn der Server am Rand eines Werts entfernt (Unicode White_Space); `trim()` weicht bei U+0085 und U+FEFF ab.
+// Whitespace as the server removes it at the edges of a value (Unicode White_Space); `trim()` differs for U+0085 and
+// U+FEFF.
 const EDGE_SPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
 
 export function trimSpace(value: string): string {
@@ -11,12 +12,13 @@ const LINE_END = /\r\n?/g;
 const TRAILING_SPACE = /\p{White_Space}+$/u;
 const LEADING_BLANK_LINES = /^(?:\p{White_Space}*\n)+/u;
 
-// Mehrzeiliger Text, wie der Server ihn speichert und zählt (apps/server/internal/validate, Text): Zeilenenden als ein Zeilenvorschub, ohne Leerzeilen davor und ohne Leerraum dahinter. Die Einrückung der ersten Zeile bleibt.
+// Multi-line text as the server stores and counts it (apps/server/internal/validate, Text): line endings as a single
+// line feed, without blank lines before it and without whitespace after it. The indentation of the first line stays.
 export function storedText(value: string): string {
   return value.replace(LINE_END, "\n").replace(TRAILING_SPACE, "").replace(LEADING_BLANK_LINES, "");
 }
 
-// Längen zählen wie im Server in Zeichen (Codepoints), nicht in den Einheiten von `length`.
+// Lengths count in characters (code points) as in the server, not in the units of `length`.
 export function lengthOf(value: string): number {
   return [...value].length;
 }
@@ -30,7 +32,7 @@ function firstLetter(word: string): string {
   return "";
 }
 
-// Anfangsbuchstaben des ersten und letzten Worts; leer, wenn der Name keinen Buchstaben enthält.
+// Initials of the first and last word; empty if the name contains no letter.
 export function initials(name: string): string {
   const words = name.split(/\s+/).filter((word) => LETTER_OR_DIGIT.test(word));
   const first = words[0];

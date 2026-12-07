@@ -10,14 +10,16 @@ import { unreadQueries } from "./unread";
 
 declare module "@tanstack/react-query" {
   interface Register {
-    // `errorToast` meldet den Fehler einer Mutation als Toast mit diesem Titel; `errorTexts` sind Texte je Code, genauer als der Katalog.
+    // `errorToast` reports a mutation's error as a toast with this title; `errorTexts` are texts per code, more
+    // specific than the catalog.
     mutationMeta: { errorToast?: string; errorTexts?: ErrorTexts };
   }
 }
 
 const MAX_RETRIES = 2;
 
-// Meldet den Fehler einer Mutation als Toast: für Mutationen mit `errorToast` und dort, wo nach dem Fehler sonst nichts sagt, dass die Aktion scheiterte.
+// Reports a mutation's error as a toast: for mutations with `errorToast` and wherever nothing else says after the error
+// that the action failed.
 export function reportMutationError(title: string, error: unknown, texts?: ErrorTexts): void {
   const messages = messagesFor(queryClient.getQueryData(accountQueries.current().queryKey)?.locale);
   const description = describeError(error, messages.errors, texts);
@@ -32,7 +34,7 @@ export function reportMutationError(title: string, error: unknown, texts?: Error
   });
 }
 
-// Wiederholt wird nur, was der Fehlerkatalog erlaubt; nachgeladen nach dem Neuaufbau der Verbindung, nicht beim Fokus.
+// Only what the error catalog allows is retried; data reloads after the connection is re-established, not on focus.
 export const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({
     onError: (error, _variables, _context, mutation) => {

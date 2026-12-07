@@ -19,34 +19,34 @@ const REACTION_PATH = `${MESSAGE_PATH}/reactions/{emoji}` as const;
 
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
-  // Null im Thread: Dort rückt der Lesestand nur vor.
+  // Null in the thread: there the read state only moves forward.
   markUnread: ((message: Message) => void) | null;
   startEdit: (message: Message) => void;
-  // Ob das Feld dieser Nachricht den Fokus nehmen soll: einmal je begonnener Bearbeitung.
+  // Whether this message's field should take focus: once per edit that is started.
   takeEditFocus: (message: Message) => boolean;
   changeEdit: (message: Message, text: string) => void;
-  // `body` ist der Text, wie der Server ihn speichern würde.
+  // `body` is the text as the server would store it.
   saveEdit: (message: Message, body: string) => void;
   cancelEdit: () => void;
   remove: (message: Message) => void;
-  // Setzt die eigene Reaction mit diesem Emoji oder nimmt sie zurück.
+  // Sets the person's own reaction with this emoji or takes it back.
   react: (message: Message, emoji: string) => void;
   showReactions: (message: Message) => void;
-  // Öffnet den Thread der Nachricht; null, wo sie schon in ihrem Thread steht.
+  // Opens the message's thread; null where it already sits in its thread.
   openThread: ((message: Message) => void) | null;
 }
 
 interface MessageActions {
   handlers: MessageActionHandlers;
-  // Die Nachricht, die gerade an Ort und Stelle bearbeitet wird, und was in ihrem Feld steht.
+  // The message being edited in place right now, and what is in its field.
   edit: MessageEdit | null;
-  // Der Text der offenen Bearbeitung, wie der Server ihn speichern würde: mit Kennungen statt Namen.
+  // The text of the open edit as the server would store it: with IDs instead of names.
   editBody: string | null;
-  // Die Nachricht, deren Änderung gerade zum Server unterwegs ist.
+  // The message whose change is on its way to the server right now.
   savingId: string | null;
-  // Woran das Speichern der offenen Bearbeitung scheiterte.
+  // What saving the open edit failed on.
   editError: unknown;
-  // Die Nachricht, zu der der Dialog „Reaktionen“ offen ist.
+  // The message for which the "Reactions" dialog is open.
   reactionsOf: string | null;
   closeReactions: () => void;
 }
@@ -55,13 +55,13 @@ interface ActionOptions {
   spaceId: string;
   conversationId: string;
   ownMemberId: string;
-  // Der Thread, dessen Nachrichten die Aktionen gelten; null im Verlauf der Konversation.
+  // The thread whose messages the actions apply to; null in the conversation's history.
   threadRootId: string | null;
-  // Ob die Person hier `@channel` und `@here` verwenden darf.
+  // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
   markUnread: ((message: Message) => void) | null;
   openThread: ((message: Message) => void) | null;
-  // Die Zeile mit dem Menü ist zum Platzhalter geworden: Der Fokus braucht ein neues Ziel.
+  // The row with the menu has become a placeholder: focus needs a new target.
   onDeleted: () => void;
 }
 
@@ -70,21 +70,24 @@ interface MessageTarget {
   conversationId: string;
 }
 
-// Die Aktionen an einer Nachricht. Was erlaubt ist, entscheidet der Server; die Antwort steht sofort im Cache, das Event dazu ändert dann nichts mehr.
+// The actions on a message. The server decides what is allowed; the response is in the cache at once, and the event for
+// it then changes nothing more.
 export function useMessageActions(options: ActionOptions): MessageActions {
   const { spaceId, conversationId, ownMemberId, threadRootId, broadcast, markUnread, openThread, onDeleted } = options;
   const messages = useMessages();
   const queryClient = useQueryClient();
   const [edit, setEdit] = useState<MessageEdit | null>(null);
   const [reactionsOf, setReactionsOf] = useState<string | null>(null);
-  // Welche Bearbeitung offen ist und welche den Fokus noch nicht genommen hat: für Antworten, die später eintreffen, und für das Feld, wenn es erscheint.
+  // Which edit is open and which one has not taken focus yet: for responses that arrive later, and for the field when
+  // it appears.
   const openId = useRef<string | null>(null);
   const unfocusedId = useRef<string | null>(null);
   useEffect(() => {
     openId.current = edit?.messageId ?? null;
   }, [edit]);
 
-  // Nach einem Fehler hat sich meist an der Nachricht oder am Channel etwas geändert: Was die Nachrichten zeigt, lädt neu.
+  // After an error, something about the message or the channel has usually changed: whatever shows the messages
+  // reloads.
   const reload = (path: MessageTarget) => {
     const stale = [
       messageQueries.history(path.spaceId, path.conversationId).queryKey,
@@ -109,14 +112,15 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   } = $api.useMutation("patch", MESSAGE_PATH, {
     onSuccess: (message, variables) => {
       applyMessage(queryClient, variables.params.path.spaceId, message, false);
-      // Nur das Feld dieser Nachricht schließt: Wer inzwischen eine andere bearbeitet, behält seines.
+      // Only this message's field closes: whoever is editing another one by now keeps theirs.
       setEdit((current) => closedEdit(current, variables.params.path.messageId));
     },
-    // Den Fehler zeigt das Bearbeitungsfeld.
+    // The editing field shows the error.
     onError: (error, variables) => {
       const { path } = variables.params;
       if (openId.current !== path.messageId) {
-        // Das Feld ist nicht mehr offen (die Person bearbeitet inzwischen eine andere Nachricht): Dann sagt ein Toast, dass die Änderung nicht ankam.
+        // The field is no longer open (the person is editing another message by now): a toast then says that the change
+        // did not get through.
         reportMutationError(messages.message.editFailed, error);
       }
       reload(path);
@@ -129,7 +133,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     onSuccess: (_nothing, variables) => {
       const { path } = variables.params;
       const message = cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId);
-      // Die Antwort trägt nichts: Der Platzhalter entsteht hier und wird vom Event mit dem Stand des Servers ersetzt.
+      // The response carries nothing: the placeholder is created here and replaced by the event with the server's
+      // state.
       if (message !== null && message.deletedAt === null) {
         applyMessage(queryClient, path.spaceId, { ...message, body: "", deletedAt: new Date().toISOString() }, false);
       }
@@ -152,7 +157,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     onSuccess: (_nothing, variables) => {
       const { path } = variables.params;
       const message = cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId);
-      // Die Antwort trägt nichts. Hat das Event dazu die Nachricht schon ersetzt, ändert sich hier nichts mehr.
+      // The response carries nothing. If the event for it has already replaced the message, nothing changes here
+      // anymore.
       const without = message === null ? null : withoutOwnReaction(message, path.emoji);
       if (without !== null && without !== message) {
         applyMessage(queryClient, path.spaceId, without, false);
@@ -165,7 +171,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     const texts = messages.message;
     const target = (message: Message) => ({ params: { path: { spaceId, conversationId, messageId: message.id } } });
     return {
-      // Die Adresse einer Nachricht baut der Server; der Client setzt sie nicht zusammen.
+      // The server builds a message's address; the client does not assemble it.
       copyLink: (message) => {
         const clipboard: Clipboard | undefined = navigator.clipboard;
         const refused = () =>
@@ -193,7 +199,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       },
       changeEdit: (message, text) => setEdit((current) => typedEdit(current, message.id, text)),
       saveEdit: (message, body) => {
-        // Derselbe Text ist keine Bearbeitung.
+        // The same text is not an edit.
         if (body === message.body) {
           setEdit((current) => closedEdit(current, message.id));
           return;

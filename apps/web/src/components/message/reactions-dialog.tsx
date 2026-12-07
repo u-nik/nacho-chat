@@ -6,7 +6,7 @@ import { ReactionMembers } from "./reaction-members";
 interface ReactionsDialogProps {
   spaceId: string;
   conversationId: string;
-  // Die Nachricht, deren Reactions der Dialog zeigt; null: geschlossen.
+  // The message whose reactions the dialog shows; null: closed.
   messageId: string | null;
   onClose: () => void;
 }

@@ -4,10 +4,11 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { HOTKEYS } from "@/constants/hotkeys";
 import { readCustomHotkeys, writeCustomHotkeys } from "@/lib/hotkeys";
 
-// Was eine Bibliothek wie Radix schon behandelt und unterbunden hat (Pfeiltasten in einem Menü, Enter in einer Liste), löst kein Tastenkürzel mehr aus.
+// Whatever a library such as Radix has already handled and suppressed (arrow keys in a menu, Enter in a list) no longer
+// triggers a keyboard shortcut.
 const DEFAULTS = { hotkey: { ignoreDefaultPrevented: true } };
 
-// Die Tastenkürzel der Anwendung mit den eigenen Belegungen der angemeldeten Person; die liegen am Gerät.
+// The application's keyboard shortcuts with the signed-in person's own bindings; those are stored on the device.
 export function AccountHotkeys({ children }: { children: ReactNode }) {
   const account = useSignedInAccount();
   const [custom, setCustom] = useState<CustomHotkeys>(() => readCustomHotkeys(account.id));

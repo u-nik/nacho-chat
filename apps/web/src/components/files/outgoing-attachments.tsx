@@ -7,7 +7,7 @@ interface OutgoingAttachmentsProps {
   attachments: readonly OutgoingAttachment[];
 }
 
-// Die Dateien einer Nachricht, die unterwegs ist: nur Name und Größe. Wie sie aussehen, weiß erst die Antwort des Servers.
+// The files of a message that is on its way: only name and size. Only the server's response knows what they look like.
 export function OutgoingAttachments({ attachments }: OutgoingAttachmentsProps) {
   const texts = useMessages().files;
   const locale = useLocale();

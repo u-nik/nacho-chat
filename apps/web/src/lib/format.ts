@@ -1,4 +1,4 @@
-// Ein Datum ohne Uhrzeit in der Sprache der Oberfläche; ein unlesbarer Wert bleibt sichtbar, statt zu verschwinden.
+// A date without time in the UI language; an unreadable value stays visible instead of disappearing.
 export function formatDate(locale: string, iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
@@ -7,7 +7,7 @@ export function formatDate(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(date);
 }
 
-// Die Uhrzeit einer Nachricht.
+// The time of a message.
 export function formatTime(locale: string, iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
@@ -16,7 +16,7 @@ export function formatTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(date);
 }
 
-// Datum und Uhrzeit ausgeschrieben, für den Tooltip an der Uhrzeit.
+// Date and time written out, for the tooltip on the time.
 export function formatDateTime(locale: string, iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
@@ -25,7 +25,8 @@ export function formatDateTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium" }).format(date);
 }
 
-// Wann etwas zuletzt geschah: heute nur die Uhrzeit, sonst der Tag davor; das Jahr nur, wenn es nicht das laufende ist.
+// When something last happened: today only the time, otherwise with the day before it; the year only if it is not the
+// current one.
 export function formatRecent(locale: string, iso: string, now: Date): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
@@ -49,7 +50,8 @@ function startOfDay(date: Date): number {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Der Tag über den Nachrichten: „heute“ und „gestern“ in Worten, sonst das Datum mit Wochentag; das Jahr nur, wenn es nicht das laufende ist.
+// The day above the messages: "today" and "yesterday" in words, otherwise the date with weekday; the year only if it is
+// not the current one.
 export function formatDay(locale: string, iso: string, now: Date): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {

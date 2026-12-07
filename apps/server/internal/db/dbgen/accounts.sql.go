@@ -82,7 +82,7 @@ type GetAccountBeingDeletedRow struct {
 	DeletedAt  *time.Time
 }
 
-// Der Account, dessen Löschung begonnen hat; keine Zeile, wenn es ihn nicht mehr gibt.
+// The account whose deletion has begun; no row if it no longer exists.
 func (q *Queries) GetAccountBeingDeleted(ctx context.Context, id uuid.UUID) (GetAccountBeingDeletedRow, error) {
 	row := q.db.QueryRow(ctx, getAccountBeingDeleted, id)
 	var i GetAccountBeingDeletedRow
@@ -99,7 +99,7 @@ order by id
 limit 1
 `
 
-// Die Sprache, in der jemand E-Mails lesen will, soweit ein Account mit dieser Adresse es festlegt.
+// The language in which someone wants to read emails, as far as an account with this address sets it.
 func (q *Queries) GetLocaleByEmail(ctx context.Context, email string) (string, error) {
 	row := q.db.QueryRow(ctx, getLocaleByEmail, email)
 	var locale string
@@ -121,7 +121,7 @@ type GetMailRecipientRow struct {
 	KeycloakID string
 }
 
-// An wen eine E-Mail an den Account ginge. Ein Account, der gelöscht wird, bekommt keine mehr.
+// Where an email to the account would go. An account that is being deleted gets none any more.
 func (q *Queries) GetMailRecipient(ctx context.Context, id uuid.UUID) (GetMailRecipientRow, error) {
 	row := q.db.QueryRow(ctx, getMailRecipient, id)
 	var i GetMailRecipientRow
@@ -142,8 +142,9 @@ where id = any ($1::uuid[])
 order by id
 `
 
-// Welche dieser Accounts es gibt, ohne dass ihre Löschung begonnen hat. Für Accounts, deren Löschung der
-// Objektspeicher kennt, heißt das: Die Datenbank ist auf einen Zeitpunkt davor neu aufgebaut (Spezifikation 7.4).
+// Which of these accounts exist without their deletion having begun. For accounts whose deletion the object
+// storage knows about, this means: the database has been rebuilt to a point in time before it
+// (specification 7.4).
 func (q *Queries) ListAccountsNotBeingDeleted(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listAccountsNotBeingDeleted, ids)
 	if err != nil {
@@ -179,9 +180,9 @@ type LockAccountRow struct {
 	Locale string
 }
 
-// Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten, wiederherstellen), und
-// das Löschen des Accounts dahinter. Ein Account, dessen Löschung begonnen hat, liefert keine Zeile: Eine Anfrage,
-// die vorher an der Anmeldung vorbeikam und auf die Sperre wartete, macht ihn nirgends mehr zum Mitglied.
+// Serializes what changes the number of Spaces of an account (create, join, restore), and the deletion of the
+// account after it. An account whose deletion has begun returns no row: a request that got past the sign-in
+// check before and waited for the lock no longer makes it a member anywhere.
 func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) (LockAccountRow, error) {
 	row := q.db.QueryRow(ctx, lockAccount, id)
 	var i LockAccountRow
@@ -204,8 +205,8 @@ where id = $1
 returning keycloak_id
 `
 
-// Beginnt die Löschung (Spezifikation 3.1): Ab jetzt meldet sich der Account nicht mehr an und zählt nirgends
-// mehr als Owner. Den Rest erledigt der Job account_delete.
+// Begins the deletion (specification 3.1): from now on the account no longer signs in and no longer counts
+// anywhere as Owner. The job account_delete does the rest.
 func (q *Queries) MarkAccountDeleted(ctx context.Context, id uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, markAccountDeleted, id)
 	var keycloak_id string
@@ -269,7 +270,7 @@ type UpdateAccountProfileRow struct {
 	AvatarID      *uuid.UUID
 }
 
-// Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.
+// Returns no row if version is no longer the state that was read.
 func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountProfileParams) (UpdateAccountProfileRow, error) {
 	row := q.db.QueryRow(ctx, updateAccountProfile,
 		arg.Name,
@@ -318,9 +319,9 @@ type UpsertAccountParams struct {
 	Name       string
 }
 
-// Der erste Login legt den Account an; jeder weitere gleicht die Adresse ab. Den Namen aus dem ID-Token
-// übernimmt nur ein Account, der noch keinen hat. Ein Account, dessen Löschung begonnen hat, liefert keine
-// Zeile: Er meldet sich nicht mehr an.
+// The first sign-in creates the account; every later one reconciles the address. Only an account that has no
+// name yet takes the name from the ID token. An account whose deletion has begun returns no row: it no longer
+// signs in.
 func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertAccount,
 		arg.ID,

@@ -6,13 +6,13 @@ import { useMessages } from "@/messages";
 import type { Conversation, NotificationLevel, Space } from "@/types";
 
 interface NotificationLevelChoice {
-  // null: Die Person gehört der Konversation nicht an und hat dort nichts zu wählen.
+  // null: the person does not belong to the conversation and has nothing to choose there.
   level: NotificationLevel | null;
   choose: (level: NotificationLevel) => void;
   pending: boolean;
 }
 
-// Worüber eine Konversation die Person benachrichtigt: Die Wahl gehört zu ihrer Mitgliedschaft und gilt auf allen Geräten.
+// What a conversation notifies the person about: the choice belongs to their membership and applies on all devices.
 export function useNotificationLevel(space: Space, conversation: Conversation): NotificationLevelChoice {
   const messages = useMessages();
   const queryClient = useQueryClient();

@@ -15,14 +15,14 @@ const MEMBER_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/mem
 export interface BrowseActions {
   join: (channel: Conversation) => void;
   leave: (channel: Conversation) => void;
-  // Der Channel, dem die Person gerade beitritt oder den sie gerade verlässt.
+  // The channel that the person is joining or leaving right now.
   joiningId: string | null;
   leavingId: string | null;
-  // Etwas läuft oder wartet auf die Rückfrage: Bis dahin sind alle Zeilen gesperrt.
+  // Something is running or waiting for the confirmation prompt: until then all rows are disabled.
   busy: boolean;
 }
 
-// Beitreten und Verlassen aus „Channels durchstöbern“: Nach dem Beitritt öffnet der Channel, nach dem Verlassen bleibt die Übersicht stehen.
+// Joining and leaving from "Browse channels": after joining, the channel opens; after leaving, the overview stays.
 export function useBrowseActions(space: Space): BrowseActions {
   const messages = useMessages();
   const texts = messages.channel.leave;
@@ -36,12 +36,14 @@ export function useBrowseActions(space: Space): BrowseActions {
     meta: { errorToast: messages.conversation.join.failed },
     onSuccess: async (_member, variables) => {
       const { conversationId } = variables.params.path;
-      // Die Antwort nennt nur das Mitglied; der Channel mit Lesestand kommt neu vom Server und steht dann in der eigenen Liste. Löst das Event zum Beitritt diesen Abruf ab, trägt jener das Ergebnis ein; die Ansicht des Channels wartet darauf.
+      // The response names only the member; the channel with its read state comes fresh from the server and then
+      // appears in the person's list. If the join event supersedes this fetch, the one that replaces it enters the
+      // result; the channel's view waits for it.
       await reloadConversation(queryClient, spaceId, conversationId).catch(() => null);
       void queryClient.invalidateQueries(channels);
       await navigate({ to: "/s/$slug/c/$conversationId", params: { slug: space.slug, conversationId } });
     },
-    // Meist hat sich am Channel inzwischen etwas geändert: Die Liste zeigt dann den Stand des Servers.
+    // Usually something about the channel has changed meanwhile: the list then shows the server's state.
     onError: () => void queryClient.invalidateQueries(channels),
   });
 
@@ -49,7 +51,9 @@ export function useBrowseActions(space: Space): BrowseActions {
     meta: { errorToast: texts.failed },
     onSuccess: async (_nothing, variables) => {
       dropConversation(queryClient, spaceId, variables.params.path.conversationId);
-      // Die Zeile bleibt gesperrt, bis die Übersicht den Channel ohne die Person zeigt. Das Event zum Verlassen löst den Abruf womöglich ab; dann zählt der, der ihm folgt. Gewartet wird nur auf das, was zu sehen ist: Auf alles andere wartet auch der Abruf nicht.
+      // The row stays disabled until the overview shows the channel without the person. The leave event may supersede
+      // the fetch; then the one that follows it counts. Only what is visible is waited for: the fetch does not wait for
+      // anything else either.
       const shown = { ...channels, type: "active" as const };
       do {
         await queryClient.refetchQueries(shown, { cancelRefetch: false });

@@ -15,21 +15,25 @@ import { messagesFor } from "@/messages";
 
 type NotificationEvent = components["schemas"]["NotificationEvent"];
 
-// Der Takt dieses Tabs (lib/notifications.ts). Er gehört zum Tab, nicht zum Account: Was nach einer Abmeldung noch wartet, zeigt `wanted` nicht mehr.
+// This tab's pace (lib/notifications.ts). It belongs to the tab, not to the account: whatever is still waiting after a
+// sign-out, `wanted` no longer shows.
 let pace: Pace<NotificationEvent> = idlePace();
 
-// Ob die Person in diesem Augenblick eine Benachrichtigung will: mit Erlaubnis und Schalter, und nur, wenn sie gerade nicht hinsieht. Ohne Account im Cache (abgemeldet) will sie keine.
+// Whether the person wants a notification at this moment: with permission and the switch on, and only when they are not
+// looking right now. Without an account in the cache (signed out), they want none.
 function wanted(queryClient: QueryClient): boolean {
   const enabled = queryClient.getQueryData(accountQueries.current().queryKey)?.notifications.browser ?? false;
   return showsNotification(notificationAccess(), enabled, document.hasFocus());
 }
 
 async function show(queryClient: QueryClient, event: NotificationEvent): Promise<void> {
-  // Zwischen dem Event und diesem Augenblick kann die Frist einer früheren Benachrichtigung liegen: Wer inzwischen hinsieht oder abgeschaltet hat, bekommt keine mehr.
+  // Between the event and this moment there may be the delay of an earlier notification: whoever is looking by now or
+  // has switched notifications off gets none any more.
   if (!wanted(queryClient)) {
     return;
   }
-  // Den Schalter „Im Browser“ kann ein anderer Tab umgelegt haben; davon hört dieser nichts. Neben dem Text fragt er deshalb jedes Mal den Account neu. Scheitert das, gilt, was er weiß.
+  // Another tab may have flipped the "In the browser" switch; this tab hears nothing of it. Besides the text, it
+  // therefore asks for the account again every time. If that fails, what it knows applies.
   const [text] = await Promise.allSettled([
     queryClient.fetchQuery(notificationQueries.detail(event.spaceId, event.messageId)),
     queryClient.fetchQuery({ ...accountQueries.current(), staleTime: 0, retry: false, networkMode: "always" }),
@@ -42,14 +46,16 @@ async function show(queryClient: QueryClient, event: NotificationEvent): Promise
       await showMessageNotification(text.value);
       return;
     }
-    // Die Nachricht ist inzwischen gelöscht, oder die Person gehört nicht mehr dazu: Dann gibt es nichts zu melden. Scheitert nur der Abruf, sagt die Seite wie der Service Worker wenigstens, dass es Neues gibt.
+    // The message has been deleted in the meantime, or the person no longer belongs to the conversation: then there is
+    // nothing to report. If only the fetch fails, the page, like the service worker, at least says that there is
+    // something new.
     if (hasErrorCode(text.reason, "not_found")) {
       return;
     }
     const texts = messagesFor(queryClient.getQueryData(accountQueries.current().queryKey)?.locale).notify.fallback;
     await showPlainNotification(texts.title, texts.body, event);
   } catch {
-    // Der Browser zeigt sie nicht: Die Zähler der Anwendung zeigen die Nachricht weiter.
+    // The browser does not show it: the app's counters keep showing the message.
   }
 }
 
@@ -62,7 +68,9 @@ function next(queryClient: QueryClient): void {
   void show(queryClient, step.item).finally(() => setTimeout(() => next(queryClient), NOTIFICATION_PACE_MS));
 }
 
-// Eine Nachricht geht die Person etwas an. Der Service Worker erfährt es immer, damit ein späterer Push sie nicht noch einmal zeigt; der Browser meldet sie, wenn die Person es will und gerade nicht hinsieht. In einer belebten Konversation bleibt es bei einer Benachrichtigung je Frist, der neuesten.
+// A message concerns the person. The service worker always learns of it, so that a later push does not show it again;
+// the browser reports it if the person wants that and is not looking right now. In a busy conversation it stays at one
+// notification per interval, the newest.
 export function announce(queryClient: QueryClient, event: NotificationEvent): void {
   void tellWorker({ type: "seen", messageId: event.messageId });
   if (!wanted(queryClient)) {

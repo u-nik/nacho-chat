@@ -1,11 +1,11 @@
 import { type APIRequestContext, request } from "@playwright/test";
 
-// Das lokale Postfach (Mailpit) nimmt jede E-Mail des Clusters an. Die Tests lesen daraus, was eine Person
-// in ihrem Postfach fände.
+// The local mailbox (Mailpit) accepts every email of the cluster. The tests read from it what a person would
+// find in their mailbox.
 const MAIL_ORIGIN = process.env.NACHO_E2E_MAIL_ORIGIN ?? "https://mail.nacho.localhost:8443";
 const POLL_INTERVAL_MS = 250;
 const TIMEOUT_MS = 15_000;
-// So viele der jüngsten E-Mails an eine Adresse sieht sich die Suche nach einem Link an.
+// The search for a link looks at this many of the most recent emails to an address.
 const SEARCH_LIMIT = 10;
 
 let context: APIRequestContext | undefined;
@@ -27,7 +27,7 @@ interface Message {
 async function read<T>(api: APIRequestContext, path: string, params?: Record<string, string | number>): Promise<T> {
   const response = await api.get(path, params === undefined ? {} : { params });
   if (!response.ok()) {
-    throw new Error(`Postfach antwortet mit ${response.status()}`);
+    throw new Error(`Mailbox responds with ${response.status()}`);
   }
   return (await response.json()) as T;
 }
@@ -36,7 +36,7 @@ function findLink(message: Message, prefix: string): string | undefined {
   return message.Text.split(/\s+/).find((word) => word.startsWith(prefix));
 }
 
-/** Die Links auf den angegebenen Anfang aus den jüngsten E-Mails an die Adresse, der jüngste zuerst; wartet nicht. */
+/** The links with the given prefix from the most recent emails to the address, the newest first; does not wait. */
 export async function linksTo(address: string, prefix: string): Promise<string[]> {
   const api = await mailbox();
   const found = await read<{ messages?: Summary[] }>(api, "/api/v1/search", {
@@ -54,8 +54,8 @@ export async function linksTo(address: string, prefix: string): Promise<string[]
 }
 
 /**
- * Wartet, bis mindestens `count` E-Mails an die Adresse mit einem Link auf den angegebenen Anfang vorliegen, und
- * liefert sie, die jüngste zuerst; andere übergeht die Suche.
+ * Waits until at least `count` emails to the address with a link with the given prefix are there, and returns them, the
+ * newest first; the search skips other emails.
  */
 export async function mailsWithLinkTo(address: string, prefix: string, count: number): Promise<Message[]> {
   const api = await mailbox();
@@ -77,23 +77,23 @@ export async function mailsWithLinkTo(address: string, prefix: string, count: nu
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
-  throw new Error(`Keine ${count} E-Mail(s) an ${address} mit einem Link auf ${prefix} nach ${TIMEOUT_MS} ms`);
+  throw new Error(`No ${count} email(s) to ${address} with a link to ${prefix} after ${TIMEOUT_MS} ms`);
 }
 
-/** Wartet auf die jüngste E-Mail an die Adresse mit einem Link auf den angegebenen Anfang; andere übergeht die Suche. */
+/** Waits for the newest email to the address with a link with the given prefix; the search skips other emails. */
 export async function mailWithLinkTo(address: string, prefix: string): Promise<Message> {
   const [latest] = await mailsWithLinkTo(address, prefix, 1);
   if (latest === undefined) {
-    throw new Error(`Keine E-Mail an ${address} mit einem Link auf ${prefix}`);
+    throw new Error(`No email to ${address} with a link to ${prefix}`);
   }
   return latest;
 }
 
-/** Der erste Link einer E-Mail, der auf den angegebenen Anfang passt. */
+/** The first link of an email that matches the given prefix. */
 export function linkIn(message: Message, prefix: string): string {
   const link = findLink(message, prefix);
   if (!link) {
-    throw new Error(`E-Mail „${message.Subject}“ enthält keinen Link auf ${prefix}`);
+    throw new Error(`Email "${message.Subject}" contains no link to ${prefix}`);
   }
   return link;
 }

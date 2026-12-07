@@ -7,7 +7,8 @@ import { withSpace } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
-// Das Bild als Icon eines Space wählen oder entfernen. Der ETag des Space bleibt dabei, wie er ist: Ein offenes Formular der Einstellungen gerät dadurch nicht in Konflikt.
+// Choose or remove the picture as a Space's icon. The Space's ETag stays as it is: an open settings form does not run
+// into a conflict because of it.
 export function useSpaceIconControl(spaceId: string): PictureControl {
   const queryClient = useQueryClient();
   const texts = useMessages().picture;
@@ -16,11 +17,12 @@ export function useSpaceIconControl(spaceId: string): PictureControl {
 
   const changed = (saved: Space, text: string, testId: string) => {
     queryClient.setQueryData(detail.queryKey, saved);
-    // Das Icon steht auch in der Liste der Spaces, an der Leiste und Navigation hängen.
+    // The icon is also in the list of Spaces, which the rail and navigation depend on.
     queryClient.setQueryData(spaceQueries.list().queryKey, (list) => withSpace(list, saved));
     toast.success(text, { testId });
   };
-  // Die eigene Rolle steht in der Liste der Spaces: Fehlt inzwischen das Recht, zeigt die Route das statt der Einstellungen.
+  // The person's own role is in the list of Spaces: if the permission is missing by now, the route shows that instead
+  // of the settings.
   const failed = () => {
     void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
     void queryClient.invalidateQueries({ queryKey: detail.queryKey });

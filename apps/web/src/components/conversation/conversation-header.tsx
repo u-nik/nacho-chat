@@ -18,7 +18,8 @@ interface ConversationHeaderProps {
   actions: ChannelActions;
 }
 
-// Die Kopfzeile einer Konversation: Name, Thema, Zahl der Mitglieder, was an ihr besonders ist, für ihre Mitglieder die Stufe der Benachrichtigungen und bei Channels das Menü. Sie setzt den Titel des Fensters.
+// A conversation's header: name, topic, member count, what is special about it, for its members the notification level,
+// and for channels the menu. It sets the window title.
 export function ConversationHeader({ space, conversation, actions }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;

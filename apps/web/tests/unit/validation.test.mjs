@@ -11,31 +11,31 @@ import { FIELD_ERROR_CODES } from "../../src/lib/api/errors.ts";
 import { trimSpace } from "../../src/lib/text.ts";
 import { displayNameProblem, emailProblem, iconProblem, nameProblem } from "../../src/lib/validation.ts";
 
-test("ein Name darf nicht fehlen und nicht länger sein als erlaubt", () => {
+test("a name must not be missing or longer than allowed", () => {
   assert.equal(nameProblem(""), "required");
   assert.equal(nameProblem("Ada"), null);
   assert.equal(nameProblem("a".repeat(NAME_MAX_LENGTH)), null);
   assert.equal(nameProblem("a".repeat(NAME_MAX_LENGTH + 1)), "too_long");
 });
 
-test("die Länge eines Namens zählt Zeichen wie der Server, nicht die Einheiten des Eingabefelds", () => {
+test("the length of a name counts characters like the server, not the units of the input field", () => {
   const longest = "🌮".repeat(NAME_MAX_LENGTH);
   assert.equal(longest.length, NAME_MAX_LENGTH * 2);
   assert.equal(nameProblem(longest), null);
   assert.equal(displayNameProblem(longest), null);
   assert.equal(nameProblem(`${longest}🌮`), "too_long");
   assert.equal(displayNameProblem(`${longest}a`), "too_long");
-  assert.ok(longest.length <= NAME_INPUT_MAX_LENGTH, "der längste Name passt in das Feld");
+  assert.ok(longest.length <= NAME_INPUT_MAX_LENGTH, "the longest name fits into the field");
 });
 
-test("ein leerer Anzeigename ist erlaubt, ein zu langer nicht", () => {
+test("an empty display name is allowed, a too long one is not", () => {
   assert.equal(displayNameProblem(""), null);
   assert.equal(displayNameProblem("a".repeat(NAME_MAX_LENGTH)), null);
   assert.equal(displayNameProblem("a".repeat(NAME_MAX_LENGTH + 1)), "too_long");
 });
 
-// Dieselben Fälle wie der Test des Servers (`validate_test.go`); Leerraum am Rand entfernt dort wie hier `trimSpace`.
-test("ein Icon ist leer oder ein Emoji, wie der Server es prüft", () => {
+// The same cases as the server's test (`validate_test.go`); there as here `trimSpace` removes whitespace at the edges.
+test("an icon is empty or one emoji, as the server checks it", () => {
   const valid = [
     "",
     "🌮",
@@ -48,7 +48,7 @@ test("ein Icon ist leer oder ein Emoji, wie der Server es prüft", () => {
     "❤️",
     "🏴",
     "🏴\u{e0075}\u{e0073}\u{e0063}\u{e0061}\u{e007f}",
-    // Ein Emoji aus mehreren Bildzeichen: Der Verbinder fügt sie zu einem.
+    // One emoji made of several pictographs: the joiner combines them into one.
     "👨‍👩‍👧‍👦",
     "🧑🏻‍❤️‍💋‍🧑🏽",
     "🏳️‍🌈",
@@ -79,7 +79,7 @@ test("ein Icon ist leer oder ein Emoji, wie der Server es prüft", () => {
     "️",
     "🌮\x00",
     "🌮".repeat(ICON_MAX_LENGTH + 1),
-    // Ein Emoji, nicht mehrere: Ein zweites dahinter ist keins mehr.
+    // One emoji, not several: with a second one after it, it is none anymore.
     "🌮".repeat(ICON_MAX_LENGTH),
     "🌮🚀",
     "🇩🇪🇫🇷",
@@ -90,12 +90,13 @@ test("ein Icon ist leer oder ein Emoji, wie der Server es prüft", () => {
     "\u{200d}🌮",
     "🌮\u{200d}\u{200d}🚀",
     "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}🌮",
-    // Ein Symbol, das nichts zeigt, ist kein Bild.
+    // A symbol that shows nothing is not a picture.
     "\u{2800}",
-    // Eine Region ist höchstens sieben Kennzeichen lang.
+    // A region is at most seven tag characters long.
     "🏴\u{e0069}\u{e0067}\u{e006e}\u{e006f}\u{e0072}\u{e0065}\u{e0061}\u{e006c}\u{e007f}",
     "🌮\u{e0067}\u{e0062}\u{e007f}",
-    // Kennzeichen sind nur als Region hinter der schwarzen Flagge erlaubt: Ziffern und Kleinbuchstaben, mit Abschluss.
+    // Tag characters are only allowed as a region after the black flag: digits and lowercase letters, with a
+    // terminator.
     "🚀\u{e0061}",
     "🏴\u{e0067}\u{e0062}",
     "🏴\u{e007f}",
@@ -117,28 +118,28 @@ test("ein Icon ist leer oder ein Emoji, wie der Server es prüft", () => {
   }
 });
 
-test("die Grenze eines Icons zählt Zeichen, nicht die Einheiten des Eingabefelds", () => {
+test("the limit of an icon counts characters, not the units of the input field", () => {
   const family = "👨‍👩‍👧‍👦";
   assert.equal([...family].length, 7);
   assert.equal(iconProblem(family), null);
-  assert.ok("🌮".repeat(ICON_MAX_LENGTH).length <= ICON_INPUT_MAX_LENGTH, "das längste Icon passt in das Feld");
+  assert.ok("🌮".repeat(ICON_MAX_LENGTH).length <= ICON_INPUT_MAX_LENGTH, "the longest icon fits into the field");
 });
 
-test("was dieser Browser noch nicht kennt, entscheidet der Server", () => {
-  // U+1FAC8 ist seit Unicode 17 ein Emoji; ältere Laufzeiten führen es als nicht vergeben.
+test("what this browser does not know yet, the server decides", () => {
+  // U+1FAC8 is an emoji since Unicode 17; older runtimes list it as unassigned.
   assert.equal(iconProblem("\u{1fac8}"), null);
   assert.equal(iconProblem("\u{1fac8}\u{200d}🌮"), null);
-  // U+10FFFF vergibt Unicode nie: Als Teil einer Domain geht es durch, der Server lehnt es ab.
+  // Unicode never assigns U+10FFFF: as part of a domain it passes, the server rejects it.
   assert.equal(emailProblem("ada@ex\u{10ffff}mple.com"), null);
 });
 
-test("Leerraum am Rand eines Icons fällt weg, bevor es geprüft wird", () => {
+test("whitespace at the edges of an icon is dropped before it is checked", () => {
   assert.equal(iconProblem(trimSpace(" 🌮 ")), null);
   assert.equal(iconProblem(trimSpace("🌮\n")), null);
   assert.equal(iconProblem(" 🌮"), "invalid");
 });
 
-test("eine E-Mail-Adresse ist genau eine Adresse, wie der Server sie prüft", () => {
+test("an email address is exactly one address, as the server checks it", () => {
   const valid = [
     "ada@example.com",
     "ada.lovelace+nacho@mail.example.co.uk",
@@ -197,20 +198,20 @@ test("eine E-Mail-Adresse ist genau eine Adresse, wie der Server sie prüft", ()
   }
 });
 
-test("eine E-Mail-Adresse darf nicht fehlen und nicht länger sein als 255 Bytes", () => {
+test("an email address must not be missing or longer than 255 bytes", () => {
   assert.equal(emailProblem(""), "required");
   assert.equal(emailProblem(`${"a".repeat(250)}@example.com`), "too_long");
   assert.equal(emailProblem(`${"a".repeat(EMAIL_MAX_LENGTH - "@example.com".length)}@example.com`), null);
-  assert.equal(emailProblem(`${"ä".repeat(122)}@example.com`), "too_long", "gezählt werden Bytes, nicht Zeichen");
+  assert.equal(emailProblem(`${"ä".repeat(122)}@example.com`), "too_long", "bytes are counted, not characters");
 });
 
-test("Leerraum am Rand einer E-Mail-Adresse fällt weg, bevor sie geprüft wird", () => {
+test("whitespace at the edges of an email address is dropped before it is checked", () => {
   for (const email of ["  ada@example.com ", "ada@example.com\r\n", "ada@example.com ", "\u0085ada@example.com"]) {
     assert.equal(emailProblem(trimSpace(email)), null, JSON.stringify(email));
   }
 });
 
-test("jedes Ergebnis ist ein Code, für den es einen Text am Feld gibt", () => {
+test("every result is a code that has a text at the field", () => {
   const results = [nameProblem(""), nameProblem("a".repeat(999)), displayNameProblem("a".repeat(999))];
   results.push(iconProblem("xx"), emailProblem(""), emailProblem("x"), emailProblem(`${"a".repeat(999)}@b.c`));
   for (const code of results) {

@@ -6,7 +6,8 @@ import { neighbourConversation } from "@/lib/conversations";
 import { focusSearchField } from "@/lib/search-focus";
 import type { Conversation, Space } from "@/types";
 
-// Die Tastenkürzel, die durch die Seitenleiste gehen: zur vorigen und nächsten Konversation in ihrer Reihenfolge, wahlweise nur zu denen mit Ungelesenem, zu den Threads und zur Suche.
+// The keyboard shortcuts that move through the sidebar: to the previous and next conversation in its order, optionally
+// only to those with unread messages, to the threads and to the search.
 export function useConversationHotkeys(space: Space, ordered: readonly Conversation[]): void {
   const navigate = useNavigate();
   const currentId = useParams({ strict: false, select: (params) => params.conversationId ?? null });
@@ -22,7 +23,7 @@ export function useConversationHotkeys(space: Space, ordered: readonly Conversat
   useHotkey(HOTKEYS["conversation.previousUnread"], () => go(-1, true));
   useHotkey(HOTKEYS["conversation.nextUnread"], () => go(1, true));
   useHotkey(HOTKEYS["threads.open"], () => void navigate({ to: "/s/$slug/threads", params: { slug: space.slug } }));
-  // In der offenen Suche führt das Kürzel ins Suchfeld; Anfrage und Filter bleiben.
+  // In the open search the shortcut leads into the search field; query and filters stay.
   useHotkey(HOTKEYS["search.open"], () => {
     if (!focusSearchField()) {
       void navigate({ to: "/s/$slug/search", params: { slug: space.slug } });

@@ -1,7 +1,8 @@
-// Das Suchfeld der offenen Ansicht „Suche“, solange es steht. Wer dort das Tastenkürzel zur Suche drückt, landet in ihm, statt die Suche leer neu zu öffnen.
+// The search field of the open "Search" view, while it is in place. Whoever presses the search shortcut there lands in
+// it instead of reopening the search empty.
 let shown: { focus: () => void } | null = null;
 
-// Meldet das Suchfeld an; die Rückgabe meldet es ab.
+// Registers the search field; the returned function unregisters it.
 export function registerSearchField(focus: () => void): () => void {
   const entry = { focus };
   shown = entry;
@@ -12,7 +13,7 @@ export function registerSearchField(focus: () => void): () => void {
   };
 }
 
-// Gibt dem Suchfeld den Fokus, wenn es steht. false: Die Suche ist nicht offen.
+// Focuses the search field if it is in place. false: the search is not open.
 export function focusSearchField(): boolean {
   if (shown === null) {
     return false;

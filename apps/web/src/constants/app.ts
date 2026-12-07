@@ -1,5 +1,5 @@
-// Der Name der Anwendung, wie er im Titel des Fensters steht.
+// The application's name as it appears in the window title.
 export const APP_NAME = "Nacho";
 
-// So lange steht ein Hinweis auf einen Fehler, länger als eine Bestätigung: Die Referenz soll sich abschreiben lassen.
+// This is how long a notice about an error stays, longer than a confirmation: the reference should be copyable.
 export const ERROR_TOAST_MS = 10_000;

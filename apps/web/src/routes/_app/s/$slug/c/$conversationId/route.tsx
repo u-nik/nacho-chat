@@ -26,13 +26,15 @@ import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 
-// Der offene Thread steht in der Adresse: Er übersteht Neuladen und lässt sich teilen. `reply` ist die Antwort darin, an der er öffnet. Was dort keine Kennung ist, gilt als nicht angegeben.
+// The open thread is in the URL: it survives a reload and can be shared. `reply` is the reply in it at which it opens.
+// Whatever is not an ID there counts as not given.
 const searchSchema = z.object({
   thread: z.uuid().optional().catch(undefined),
   reply: z.uuid().optional().catch(undefined),
 });
 
-// Eine Konversation: Kopf, Verlauf und Eingabefeld, rechts daneben bei Bedarf ein Thread. Die Unterrouten legen nur fest, wo der Verlauf öffnet.
+// A conversation: header, history and composer, with a thread to the right when needed. The subroutes only determine
+// where the history opens.
 export const Route = createFileRoute("/_app/s/$slug/c/$conversationId")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
@@ -55,10 +57,12 @@ function ConversationRoute() {
   const navigate = Route.useNavigate();
   const wide = useWideLayout();
   const layout = usePanelLayout("conversation", thread === undefined ? WITHOUT_THREAD : WITH_THREAD);
-  // Auch der Thread daneben gehört zur Konversation, die vorn steht. Wer ihr nicht angehört, hört nichts: Das entscheidet der Server.
+  // The thread next to it also belongs to the conversation in front. Whoever does not belong to it hears nothing: the
+  // server decides that.
   useFocusSignal(space.id, conversationId);
 
-  // Der Thread kommt und geht, die Adresse darunter bleibt: Auf einem Permalink fiele sonst die verlinkte Nachricht weg, und der Verlauf öffnete neu an anderer Stelle.
+  // The thread comes and goes, the URL below it stays: on a permalink the linked message would otherwise be dropped,
+  // and the history would reopen at another spot.
   const showThread = useCallback(
     (search: { thread?: string }) =>
       messageId === undefined
@@ -75,7 +79,8 @@ function ConversationRoute() {
       data-testid="conversation"
       data-conversation-id={conversationId}
     >
-      {/* Der Schlüssel trennt die Konversationen: Bearbeitungsmodus, Leseposition und Fehler gehören nicht zur nächsten. Auch wer wartet oder scheitert, setzt den Titel des Fensters. */}
+      {/* The key separates the conversations: editing mode, reading position and errors do not belong to the next one.
+          Waiting and failing views also set the window title. */}
       <Area
         key={conversationId}
         pending={<ConversationPending space={space} />}
@@ -97,7 +102,7 @@ function ConversationRoute() {
   );
 
   if (!wide) {
-    // In einem schmalen Fenster steht der Thread statt der Konversation.
+    // In a narrow window the thread sits in place of the conversation.
     return thread === undefined ? (
       conversation
     ) : (
@@ -144,12 +149,13 @@ function ConversationRoute() {
 interface NarrowThreadProps {
   space: Space;
   conversationId: string;
-  // Die Ansicht der Konversation, an deren Stelle der Thread steht.
+  // The conversation's view that the thread stands in place of.
   conversation: ReactNode;
   children: ReactNode;
 }
 
-// Der Thread allein in einem schmalen Fenster. Wer der Konversation nicht angehört oder sie verloren hat, liest ihre Threads nicht und sieht stattdessen sie: Sie sagt, warum, und führt weiter.
+// The thread alone in a narrow window. Whoever does not belong to the conversation or has lost it does not read its
+// threads and sees the conversation instead: it says why and leads on.
 function NarrowThread({ space, conversationId, conversation, children }: NarrowThreadProps) {
   const state = useConversation(space, conversationId, false);
   if (state.status !== "ready" || state.conversation.membership === null) {
@@ -162,7 +168,8 @@ function NarrowThread({ space, conversationId, conversation, children }: NarrowT
   );
 }
 
-// Was die Ansicht der Konversation nebenbei tut, tut für den Thread ohne sie diese Stelle: den Titel des Fensters setzen und die Konversation als zuletzt geöffnet merken.
+// What the conversation's view does on the side, this place does for the thread without it: set the window title and
+// remember the conversation as last opened.
 function ThreadAlone({
   space,
   conversation,
@@ -195,7 +202,7 @@ function Content({ space, conversationId, anchorId, onOpenThread }: ContentProps
   const gone = state.status === "gone";
   useLastConversation(space.id, conversationId, member);
 
-  // Die offene Konversation gibt es für die Person nicht mehr: zurück zur Übersicht des Space, mit einem Wort dazu.
+  // The open conversation no longer exists for the person: back to the Space's overview, with a word about it.
   useEffect(() => {
     if (gone) {
       toast.info(messages.conversation.gone, { testId: "toast-conversation-gone" });
@@ -218,7 +225,7 @@ function Content({ space, conversationId, anchorId, onOpenThread }: ContentProps
   return (
     <>
       <ConversationHeader space={space} conversation={conversation} actions={actions} />
-      {/* Ein anderer Permalink öffnet den Verlauf neu an seiner Nachricht. */}
+      {/* Another permalink reopens the history at its message. */}
       <Area key={anchorId} pending={<HistoryPending />}>
         <MessageHistory space={space} conversation={conversation} anchorId={anchorId} onOpenThread={onOpenThread} />
       </Area>

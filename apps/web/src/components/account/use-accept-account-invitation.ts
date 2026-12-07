@@ -11,14 +11,14 @@ import type { AccountInvitation } from "@/types";
 
 interface AcceptAccountInvitation {
   accept: (invitation: AccountInvitation) => void;
-  // Solange eine Einladung angenommen wird, sind alle gesperrt.
+  // While an invitation is being accepted, all of them are disabled.
   busy: boolean;
-  // Die Einladung, die gerade angenommen wird oder zuletzt scheiterte.
+  // The invitation that is being accepted right now or that failed last.
   invitationId: string | null;
   error: unknown;
 }
 
-// Nimmt eine Einladung an die eigene Adresse an und führt danach in den Space.
+// Accepts an invitation to the person's own address and then leads into the Space.
 export function useAcceptAccountInvitation(onAccepted?: () => void): AcceptAccountInvitation {
   const messages = useMessages();
   const queryClient = useQueryClient();
@@ -27,7 +27,8 @@ export function useAcceptAccountInvitation(onAccepted?: () => void): AcceptAccou
     onSuccess: async ({ space }, variables) => {
       const spacesKey = spaceQueries.list().queryKey;
       const invitationsKey = accountQueries.invitations().queryKey;
-      // Der neue Space muss in der Liste stehen, bevor seine Route ihn sucht: Die Antwort trägt ihn. Die Einladung ist erledigt.
+      // The new Space must be in the list before its route looks for it: the response carries it. The invitation is
+      // done.
       queryClient.setQueryData(spacesKey, (list) => withSpace(list, space));
       queryClient.setQueryData(invitationsKey, (list) => removeListItem(list, variables.params.path.invitationId));
       void queryClient.invalidateQueries({ queryKey: spacesKey });
@@ -37,7 +38,7 @@ export function useAcceptAccountInvitation(onAccepted?: () => void): AcceptAccou
       onAccepted?.();
     },
     onError: () => {
-      // Abgelaufen oder zurückgezogen: Die Liste zeigt danach, was noch offen ist.
+      // Expired or withdrawn: the list then shows what is still open.
       void queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey });
     },
   });

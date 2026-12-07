@@ -1,5 +1,5 @@
-// Gibt die Ausdrücke des Dashboards als Aufzeichnungsregeln aus, damit promtool sie prüft (task chart:rules).
-// Namespace und Intervall, die Grafana einsetzt, stehen dabei fest. Aufruf: node dashboard-rules.mjs <Dashboard>
+// Prints the dashboard's expressions as recording rules so that promtool checks them (task chart:rules).
+// The namespace and interval that Grafana fills in are fixed here. Usage: node dashboard-rules.mjs <dashboard>
 import { readFileSync } from "node:fs";
 
 const dashboard = JSON.parse(readFileSync(process.argv[2], "utf8"));

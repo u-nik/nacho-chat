@@ -6,19 +6,21 @@ import { trimSpace } from "@/lib/text";
 const route = getRouteApi("/_app/s/$slug/channels");
 
 interface ChannelSearch {
-  // Was im Suchfeld steht.
+  // What is in the search field.
   text: string;
   setText: (text: string) => void;
-  // Die Suche der Adresse; ihr folgt die Liste.
+  // The search in the URL; the list follows it.
   query: string;
 }
 
-// Die Suche unter „Channels durchstöbern“: Das Feld schreibt sie mit etwas Verzug in die Adresse, damit nicht jeder Tastendruck den Server fragt.
+// The search under "Browse channels": the field writes it into the URL with some delay, so that not every keystroke
+// asks the server.
 export function useChannelSearch(): ChannelSearch {
   const { query = "" } = route.useSearch();
   const navigate = route.useNavigate();
   const [text, setText] = useState(query);
-  // Was das Feld zuletzt in die Adresse geschrieben hat. Ändert sie sich anders (zurück, vor, ein Link), folgt ihr das Feld.
+  // What the field last wrote into the URL. If the URL changes in another way (back, forward, a link), the field
+  // follows it.
   const [written, setWritten] = useState(query);
   const [seen, setSeen] = useState(query);
   if (query !== seen) {

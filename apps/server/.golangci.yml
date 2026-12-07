@@ -1,9 +1,9 @@
-# Regeln für `task server:check`. Erzeugter Code (openapi.gen.go, dbgen) ist am Kopfkommentar erkennbar
-# und bleibt außen vor.
+# Rules for `task server:check`. Generated code (openapi.gen.go, dbgen) is recognized by its header comment
+# and is left out.
 version: "2"
 
 run:
-  # Auch die Integrationstests und ihre Hilfspakete.
+  # The integration tests and their helper packages as well.
   build-tags: [integration]
 
 linters:
@@ -17,12 +17,12 @@ linters:
     - unconvert
   settings:
     misspell:
-      # Die Texte der Slash-Commands sind auch deutsch; das Wort hält die Prüfung für ein falsch
-      # geschriebenes englisches.
+      # The slash command texts are also German; the check takes the word for a misspelled English
+      # one.
       ignore-rules: [konversation]
   exclusions:
     rules:
-      # Tests bauen Anfragen ohne Kontext und lesen Antworten aus dem Recorder, der nichts offen hält.
+      # Tests build requests without a context and read responses from the recorder, which holds nothing open.
       - path: _test\.go$
         linters: [bodyclose, noctx]
 

@@ -9,18 +9,18 @@ from spaces
 where id = @id;
 
 -- name: LockSpace :one
--- Reiht alles hintereinander, was Mitglieder, Rollen und Einladungen eines Space ändert. Die Sperre lässt
--- Zeilen zu, die auf den Space verweisen: Wer nur etwas im Space anlegt, wartet nicht auf sie.
+-- Serializes everything that changes members, roles and invitations of a Space. The lock allows rows that
+-- refer to the Space: whoever only creates something in the Space does not wait for it.
 select *
 from spaces
 where id = @id
 for no key update;
 
 -- name: ListSpacesOfAccount :many
--- Ein gelöschter Space erscheint nur noch bei seinen Ownern. Erst die lebenden, dann die gelöschten, jeweils
--- nach Namen; after_deleted, after_name und after_id sind der letzte Eintrag der vorigen Seite. Die Grenze von
--- 50 Mitgliedschaften hält die Liste klein, aber nicht streng: Gelöschte Spaces zählen nicht mit, und andere
--- können den Account in weiteren reaktivieren.
+-- A deleted Space only appears for its Owners. First the live ones, then the deleted ones, each by name;
+-- after_deleted, after_name and after_id are the last entry of the previous page. The limit of 50 memberships
+-- keeps the list small, but not strictly: deleted Spaces do not count, and others can reactivate the account
+-- in further ones.
 select sqlc.embed(s), m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name collate name_order)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
@@ -32,8 +32,8 @@ order by (s.deleted_at is not null), lower(s.name collate name_order), s.id
 limit @max_rows;
 
 -- name: CountOwnActiveMemberships :one
--- In wie vielen Spaces der Account der Transaktion aktives Mitglied ist. Gelöschte Spaces zählen nicht: Für
--- ihre Mitglieder sind sie weg, und verlassen lassen sie sich nicht mehr.
+-- In how many Spaces the account of the transaction is an active member. Deleted Spaces do not count: for
+-- their members they are gone, and they can no longer be left.
 select count(*)::integer
 from memberships m
 join spaces s on s.id = m.space_id
@@ -45,7 +45,7 @@ where m.account_id = nacho_account()
 select nacho_spaces_created_since(@since);
 
 -- name: UpdateSpace :one
--- Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.
+-- Returns no row if version is no longer the state that was read.
 update spaces
 set name                        = coalesce(sqlc.narg('name'), name),
     icon                        = coalesce(sqlc.narg('icon'), icon),
@@ -71,7 +71,7 @@ where id = @id
 returning *;
 
 -- name: RestoreSpace :execrows
--- Nur innerhalb der Frist: Danach gehört der Space dem Job, der ihn endgültig entfernt.
+-- Only within the grace period: after that the Space belongs to the job that removes it for good.
 update spaces
 set deleted_at = null,
     purge_at   = null,
@@ -85,7 +85,8 @@ where id = @id
 select nacho_spaces_due_for_purge(@max_rows)::uuid as id;
 
 -- name: PurgeSpace :execrows
--- Die Frist wird hier noch einmal geprüft: Zwischen Auswahl und Löschen kann ein Owner wiederhergestellt haben.
+-- The grace period is checked here once more: between selection and deletion an Owner may have restored the
+-- Space.
 delete from spaces
 where id = @id
   and purge_at <= now();

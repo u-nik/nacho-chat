@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import { SIDEBAR_LINK } from "./sidebar-link";
 
-// Der Weg zum Schnellwechsler für alle, die sein Tastenkürzel nicht kennen; es steht daneben.
+// The way to the quick switcher for everyone who does not know its keyboard shortcut; the shortcut is shown next to it.
 export function SwitcherButton() {
   const texts = useMessages().switcher;
   const keys = useHotkeyLabel("switcher.open");

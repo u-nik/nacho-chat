@@ -24,10 +24,10 @@ import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
 
-// Wo der Browser eine Datei beim Server anmeldet, bevor er sie hochlädt.
+// Where the browser announces a file to the server before uploading it.
 const ANNOUNCE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/files$/;
 
-test("eine Datei geht mit der Nachricht hinaus, wird freigegeben und lässt sich von den anderen abrufen", async ({
+test("a file goes out with the message, is cleared and can be fetched by the others", async ({
   page,
   newSession,
 }) => {
@@ -45,7 +45,7 @@ test("eine Datei geht mit der Nachricht hinaus, wird freigegeben und lässt sich
   await expect(page.getByTestId("pending-attachment")).toHaveCount(0);
   await expect(sent.getByTestId("message-body")).toHaveText("Hier die Unterlagen");
 
-  // Bei Ben steht dieselbe Nachricht: Die Datei ist freigegeben, das Bild hat sein Vorschaubild.
+  // Ben sees the same message: the file is cleared, the image has its thumbnail.
   const received = messageAt(bensPage, 1);
   await expect(received.getByTestId("message-body")).toHaveText("Hier die Unterlagen");
   const file = card(received, notes.name);
@@ -54,11 +54,11 @@ test("eine Datei geht mit der Nachricht hinaus, wird freigegeben und lässt sich
   await expect(image).toBeVisible();
   await expectImageLoaded(image);
   await expect(image.locator("img")).toHaveAttribute("alt", photo.name);
-  // Auch bei Anna, die gesendet hat, wechselt die Anzeige ohne Neuladen.
+  // For Anna, who sent it, the display changes without reloading too.
   await expect(card(sent, notes.name)).toHaveAttribute("data-status", "released");
   await expectImageLoaded(sent.getByTestId("attachment-image"));
 
-  // Die Adresse an der Karte führt über die API in den Objektspeicher; der liefert die Datei als Download aus.
+  // The address on the card leads through the API into the object storage, which serves the file as a download.
   const href = await file.getByTestId("attachment-download").getAttribute("href");
   expect(href).toMatch(/^\/api\/v1\/spaces\/[^/]+\/files\/[^/]+\/content$/);
   const download = await bensPage.request.get(href ?? "");
@@ -68,35 +68,35 @@ test("eine Datei geht mit der Nachricht hinaus, wird freigegeben und lässt sich
   expect(download.headers()["content-disposition"]).toMatch(/^attachment;/);
   expect(download.headers()["content-type"]).toBe("application/octet-stream");
 
-  // Das Bild selbst zeigt der Browser an Ort und Stelle: als das, was der Server darin erkannt hat.
+  // The browser shows the image itself in place: as what the server detected in it.
   const original = await bensPage.request.get((await image.getAttribute("href")) ?? "");
   expect(original.ok()).toBe(true);
   expect(original.headers()["content-type"]).toBe("image/png");
   expect(original.headers()["content-disposition"]).toMatch(/^inline;/);
   expect((await original.body()).equals(photo.buffer)).toBe(true);
 
-  // Ohne Session führt die Adresse nirgends hin.
+  // Without a session, the address leads nowhere.
   const anonymous = await bensPage.context().browser()?.newContext();
   const refused = await anonymous?.request.get(new URL(href ?? "", bensPage.url()).toString(), { maxRedirects: 0 });
   expect(refused?.status()).toBe(401);
   await anonymous?.close();
 });
 
-test("was der Virenscan findet, geht nicht hinaus, und nur wer es hochgeladen hat, erfährt warum", async ({
+test("what the virus scan finds does not go out, and only whoever uploaded it learns why", async ({
   page,
   newSession,
 }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   const virus = eicarFile("rechnung.com");
   const notes = textFile("Notizen.txt", "Besprechung am Montag\n");
-  // Ein zweiter Tab derselben Person: Die Datei hängt dort nicht am Eingabefeld, ihren Namen lädt er.
+  // A second tab of the same person: the file is not attached to the composer there; the tab loads its name.
   const otherTab = await page.context().newPage();
   await otherTab.goto(page.url());
   await expectConversation(otherTab, main.name);
 
   await attach(page, [virus, notes]);
   await page.getByTestId("composer-input").fill("Die Rechnung");
-  // Der Scan ist schneller als die Person: Am Eingabefeld steht die Datei als blockiert, und ein Hinweis sagt, warum.
+  // The scan is faster than the person: at the composer the file shows as blocked, and a notice says why.
   const blocked = pending(page, virus.name);
   await expect(blocked).toHaveAttribute("data-status", "blocked");
   await expect(blocked.getByTestId("pending-attachment-blocked")).toBeVisible();
@@ -106,24 +106,24 @@ test("was der Virenscan findet, geht nicht hinaus, und nur wer es hochgeladen ha
   await expect(notice).toContainText("Schadsoftware");
   await expect(otherTab.getByTestId("toast-file-blocked")).toContainText(virus.name);
   await expect(pending(page, notes.name)).toHaveAttribute("data-status", "ready");
-  // Mit ihr geht nichts hinaus, ohne sie schon.
+  // With it nothing goes out; without it, it does.
   await expect(page.getByTestId("composer-send")).toBeDisabled();
   await blocked.getByTestId("pending-attachment-remove").click();
   await expect(page.getByTestId("composer-send")).toBeEnabled();
   const sent = await sendMessage(page, "Die Rechnung");
   await expect(sent.getByTestId("attachment-card")).toHaveCount(1);
-  // Die andere Datei hat der Scan geprüft und freigegeben.
+  // The scan checked the other file and cleared it.
   await expect(card(sent, notes.name)).toHaveAttribute("data-status", "released");
   await expect(card(sent, notes.name)).toHaveAttribute("data-unscanned", "false");
 
-  // Ben bekommt nur die geprüfte Datei und keinen Hinweis: Der Grund geht nur die Person an, die hochgeladen hat.
+  // Ben gets only the checked file and no notice: the reason concerns only the person who uploaded it.
   const received = messageAt(bensPage, 1);
   await expect(card(received, notes.name)).toHaveAttribute("data-status", "released");
   await expect(received.getByTestId("attachment-card")).toHaveCount(1);
   await expect(bensPage.getByTestId("toast-file-blocked")).toHaveCount(0);
 });
 
-test("fällt die Sperre einer Datei in einen Abriss der Verbindung, erfährt das Eingabefeld sie beim Neuverbinden", async ({
+test("if a file is blocked while the connection is down, the composer learns of it on reconnecting", async ({
   page,
   newSession,
 }) => {
@@ -135,7 +135,7 @@ test("fällt die Sperre einer Datei in einen Abriss der Verbindung, erfährt das
   await line.cut();
   await expect(page.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
 
-  // Der Scan blockiert die Datei, während die Seite nichts hört: Am Eingabefeld gilt sie weiter als bereit.
+  // The scan blocks the file while the page hears nothing: at the composer it still counts as ready.
   const virus = eicarFile("rechnung.com");
   await attach(page, [virus]);
   const blocked = pending(page, virus.name);
@@ -149,7 +149,7 @@ test("fällt die Sperre einer Datei in einen Abriss der Verbindung, erfährt das
     .toBe("blocked");
   await expect(blocked).toHaveAttribute("data-status", "ready");
 
-  // Steht die Verbindung wieder, fragt die Datei ihren Stand nach: blockiert, mit dem Hinweis, warum.
+  // Once the connection is back, the file asks for its state: blocked, with the notice saying why.
   line.restore();
   await expect(blocked).toHaveAttribute("data-status", "blocked");
   await expect(page.getByTestId("toast-file-blocked")).toContainText(virus.name);
@@ -157,7 +157,7 @@ test("fällt die Sperre einer Datei in einen Abriss der Verbindung, erfährt das
   await expect(page.getByTestId("composer-send")).toBeDisabled();
 });
 
-test("eine Nachricht kommt mit einer Datei ohne Text aus, und was entfernt wurde, bleibt da", async ({
+test("a message works with a file and no text, and what was removed stays out", async ({
   page,
   newSession,
 }) => {
@@ -165,10 +165,10 @@ test("eine Nachricht kommt mit einer Datei ohne Text aus, und was entfernt wurde
   const kept = textFile("bleibt.txt", "eins");
   const dropped = textFile("geht.txt", "zwei");
 
-  // Ohne Text und ohne Datei gibt es nichts zu senden.
+  // Without text and without a file, there is nothing to send.
   await expect(page.getByTestId("composer-send")).toBeDisabled();
   await attach(page, [kept, dropped, textFile("leer.txt", "")]);
-  // Eine leere Datei nimmt das Feld nicht an und sagt, warum.
+  // The field does not accept an empty file and says why.
   await expect(page.getByTestId("refused-files")).toContainText("leer.txt");
   await expect(page.getByTestId("pending-attachment")).toHaveCount(2);
   await page.getByTestId("refused-files-dismiss").click();
@@ -193,7 +193,7 @@ test("eine Nachricht kommt mit einer Datei ohne Text aus, und was entfernt wurde
   await expect(received.getByTestId("attachment-card")).toHaveCount(1);
 });
 
-test("Senden wartet, bis jede Datei hochgeladen ist", async ({ page, newSession }) => {
+test("sending waits until every file is uploaded", async ({ page, newSession }) => {
   await spaceWithTwo(page, newSession);
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
@@ -212,7 +212,7 @@ test("Senden wartet, bis jede Datei hochgeladen ist", async ({ page, newSession 
   await expect(pending(page, file.name).getByRole("progressbar")).toBeVisible();
   await page.getByTestId("composer-input").fill("Mit Anhang");
   await expect(page.getByTestId("composer-send")).toBeDisabled();
-  // Auch Enter sendet jetzt nichts: Der Text bleibt stehen.
+  // Enter does not send anything now either: the text stays.
   await page.getByTestId("composer-input").press("Enter");
   await expect(page.getByTestId("composer-input")).toHaveValue("Mit Anhang");
   await expect(history(page)).toHaveAttribute("data-last-seq", "0");
@@ -226,13 +226,13 @@ test("Senden wartet, bis jede Datei hochgeladen ist", async ({ page, newSession 
   await expect(card(sent, file.name)).toHaveAttribute("data-status", "released");
 });
 
-test("ein gescheiterter Upload bleibt mit seinem Grund stehen und lässt sich wiederholen", async ({
+test("a failed upload stays with its reason and can be retried", async ({
   page,
   newSession,
   guard,
 }) => {
   await spaceWithTwo(page, newSession);
-  // Der Browser meldet den abgebrochenen Aufruf in der Konsole.
+  // The browser reports the aborted request in the console.
   guard.allowConsole(/net::ERR_FAILED/);
   let failures = 1;
   await page.route(`${FILES_ORIGIN}/**`, async (route) => {
@@ -249,7 +249,7 @@ test("ein gescheiterter Upload bleibt mit seinem Grund stehen und lässt sich wi
   const entry = pending(page, file.name);
   await expect(entry).toHaveAttribute("data-status", "failed");
   await expect(entry.getByRole("alert")).toHaveAttribute("data-code", "network");
-  // Eine gescheiterte Datei hält die Nachricht auf.
+  // A failed file holds the message back.
   await page.getByTestId("composer-input").fill("Anlauf");
   await expect(page.getByTestId("composer-send")).toBeDisabled();
 
@@ -260,7 +260,7 @@ test("ein gescheiterter Upload bleibt mit seinem Grund stehen und lässt sich wi
   await expect(card(messageAt(page, 1), file.name)).toHaveAttribute("data-status", "released");
 });
 
-test("scheitert eine Datei am Server, steht die Referenz seiner Antwort daneben", async ({ page, guard }) => {
+test("if a file fails at the server, the reference of its response shows next to it", async ({ page, guard }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -279,7 +279,7 @@ test("scheitert eine Datei am Server, steht die Referenz seiner Antwort daneben"
   await expect(entry.getByTestId("pending-attachment-reference")).toContainText("e2e-internal");
 });
 
-test("ist die Grenze der Dateien je Stunde erreicht, nennt der Entwurf sie, und ein späterer Versuch geht durch", async ({
+test("once the limit of files per hour is reached, the draft names it, and a later attempt goes through", async ({
   page,
   guard,
 }) => {
@@ -287,7 +287,7 @@ test("ist die Grenze der Dateien je Stunde erreicht, nennt der Entwurf sie, und 
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   await openConversation(page, main.name);
-  // Der Server antwortet, als hätte die Person in der letzten Stunde schon 200 Dateien angemeldet.
+  // The server answers as if the person had already announced 200 files in the last hour.
   guard.allowStatus(429, ANNOUNCE_PATH);
   let limited = true;
   await page.route(
@@ -310,13 +310,13 @@ test("ist die Grenze der Dateien je Stunde erreicht, nennt der Entwurf sie, und 
   await expect(alert).toContainText("200 Dateien");
   await expect(alert).toContainText("letzten Stunde");
 
-  // Anders als beim vollen Speicher hilft Warten.
+  // Unlike with full storage, waiting helps.
   limited = false;
   await entry.getByTestId("pending-attachment-retry").click();
   await expect(entry).toHaveAttribute("data-status", "ready");
 });
 
-test("Dateien kommen auch durch Ablegen auf dem Feld und durch Einfügen aus der Zwischenablage dazu", async ({
+test("files can also be added by dropping them on the field and by pasting from the clipboard", async ({
   page,
   newSession,
 }) => {
@@ -334,7 +334,7 @@ test("Dateien kommen auch durch Ablegen auf dem Feld und durch Einfügen aus der
   await expect(page.getByTestId("composer")).toHaveAttribute("data-dragging", "false");
   await expect(pending(page, "abgelegt.txt")).toHaveAttribute("data-status", "ready");
 
-  // Eine Datei neben dem Feld loszulassen, öffnet sie nicht anstelle der Anwendung.
+  // Dropping a file beside the field does not open it in place of the application.
   const beside = await history(page).evaluate((element) => {
     const transfer = new DataTransfer();
     transfer.items.add(new File(["daneben"], "daneben.txt", { type: "text/plain" }));
@@ -352,7 +352,7 @@ test("Dateien kommen auch durch Ablegen auf dem Feld und durch Einfügen aus der
     element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
   });
   await expect(pending(page, "eingefügt.txt")).toHaveAttribute("data-status", "ready");
-  // Eingefügt wurde die Datei, nicht ihr Name als Text.
+  // The file was pasted, not its name as text.
   await expect(page.getByTestId("composer-input")).toHaveValue("");
 
   await page.getByTestId("composer-send").click();
@@ -361,14 +361,14 @@ test("Dateien kommen auch durch Ablegen auf dem Feld und durch Einfügen aus der
   await expect(card(sent, "eingefügt.txt")).toHaveAttribute("data-status", "released");
 });
 
-test("eine Datei an einem Channel, der inzwischen archiviert ist, hält das Neuladen auf einen neuen Build nicht auf", async ({
+test("a file at a channel that has since been archived does not hold back the reload to a new build", async ({
   page,
 }) => {
   const person = newPerson();
   await signUp(page, person);
   const space = await createSpace(page);
   const channel = await createChannel(page, space, `ablage-${unique()}`);
-  // Mit der Uhr des Tests laufen die Abfrage des Builds und die Wiederholung der Prüfung auf Zuruf.
+  // With the test's clock, the build query and the repeated check run on demand.
   await page.clock.install();
   await page.reload();
   await expectShell(page, person);
@@ -382,7 +382,7 @@ test("eine Datei an einem Channel, der inzwischen archiviert ist, hält das Neul
     loads += 1;
   });
 
-  // Der Server meldet einen neueren Build. Die Datei am Eingabefeld wäre nach dem Neuladen weg: Die Seite wartet.
+  // The server reports a newer build. The file at the composer would be gone after the reload: the page waits.
   await page.route("**/api/version", (route) => route.fulfill({ json: { build: "e2e-neuer-build" } }));
   const answered = page.waitForResponse("**/api/version");
   await page.clock.fastForward("05:00");
@@ -391,7 +391,7 @@ test("eine Datei an einem Channel, der inzwischen archiviert ist, hält das Neul
   await expect(pending(page, file.name)).toBeVisible();
   expect(loads).toBe(0);
 
-  // Archiviert hat der Channel kein Eingabefeld mehr; die Datei dort vermisst niemand, und die nächste Prüfung lädt neu.
+  // Once archived, the channel has no composer anymore; nobody misses the file there, and the next check reloads.
   await archiveChannel(page, channel);
   await expect(page.getByTestId("archived-notice")).toBeVisible();
   const reloaded = page.waitForEvent("load");

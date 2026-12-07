@@ -17,13 +17,13 @@ export interface MemberActionHandlers {
   setStatus: (member: Member, status: "active" | "deactivated") => void;
   remove: (member: Member) => void;
   leave: (member: Member) => void;
-  // Solange eine Aktion läuft, sind alle Zeilen gesperrt.
+  // While an action is running, all rows are disabled.
   busy: boolean;
 }
 
 const MEMBER_PATH = "/api/v1/spaces/{spaceId}/members/{memberId}";
 
-// Die Aktionen an den Zeilen der Mitgliederliste. Was erlaubt ist, entscheidet der Server; Fehler erscheinen als Toast.
+// The actions on the rows of the member list. The server decides what is allowed; errors appear as a toast.
 export function useMemberActions(space: Space): MemberActionHandlers {
   const messages = useMessages();
   const queryClient = useQueryClient();
@@ -35,13 +35,14 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   const membersKey = memberQueries.list(space.id).queryKey;
   const spacesKey = spaceQueries.list().queryKey;
 
-  // Gleicht ab, was eine Antwort nicht trägt (etwa Adressen, die nur Admins sehen), und zeigt nach einem Fehler den Stand des Servers.
+  // Reconciles what a response does not carry (such as addresses that only admins see), and after an error shows the
+  // server's state.
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: membersKey });
     void queryClient.invalidateQueries({ queryKey: spacesKey });
   };
 
-  // Die Antwort ist der neue Stand der Zeile; am eigenen Eintrag ändert sie auch die Rolle in der Liste der Spaces.
+  // The response is the new state of the row; on the person's own entry it also changes the role in the list of Spaces.
   const adopt = (member: Member) => {
     queryClient.setQueryData(membersKey, (list) => replaceListItem(list, member));
     if (member.id === space.membership.memberId) {
@@ -87,7 +88,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   const departure = $api.useMutation("delete", MEMBER_PATH, {
     meta: { errorToast: texts.leaveFailed },
     onSuccess: async () => {
-      // Erst aus der Liste, dann zur Startseite: Sie entscheidet anhand der Liste, wohin es geht.
+      // First out of the list, then to the start page: it decides from the list where to go.
       queryClient.setQueryData(spacesKey, (list) => withoutSpace(list, space.id));
       await navigate({ to: "/" });
       toast.success(texts.left(space.name), { testId: "toast-space-left" });
@@ -103,7 +104,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
       if (busy || next === member.role) {
         return;
       }
-      // Wer sich selbst herabstuft, kann das nicht selbst zurücknehmen.
+      // Whoever demotes themselves cannot undo that themselves.
       if (member.id === space.membership.memberId && isDemotion(member.role, next)) {
         const confirmed = await alert({
           title: texts.confirmDemote.title(messages.roles[next]),

@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_app/s/$slug/members")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     if (space !== null && space.deletion == null) {
-      // Die Liste zeigt Lade- und Fehlerzustand selbst; der Loader verkürzt nur den Weg zur ersten Seite.
+      // The list shows its loading and error states itself; the loader only shortens the way to the first page.
       await context.queryClient.prefetchInfiniteQuery(memberQueries.list(space.id));
     }
   },

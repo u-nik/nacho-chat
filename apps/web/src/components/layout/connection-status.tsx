@@ -16,7 +16,7 @@ const TONES = {
 };
 
 interface ConnectionStatusProps {
-  // Nur das Icon, der Text bleibt für Screenreader und als Tooltip: für die schmale Space-Leiste.
+  // Only the icon, the text stays for screen readers and as a tooltip: for the narrow Space rail.
   compact?: boolean;
 }
 

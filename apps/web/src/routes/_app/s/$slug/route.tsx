@@ -14,16 +14,16 @@ import { writeAccountValue } from "@/lib/storage";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
-// Rahmen aller Ansichten eines Space: seine Seitenleiste und daneben der Inhalt.
+// Frame of all views of a Space: its sidebar and the content next to it.
 export const Route = createFileRoute("/_app/s/$slug")({
   loader: ({ context }) => context.queryClient.ensureQueryData(spaceQueries.list()),
   component: SpaceLayout,
 });
 
-// Die Bibliothek setzt die Kennung einer Spalte auch als `data-testid`: Sie darf keiner eigenen gleichen.
+// The library also sets a column's ID as `data-testid`: it must not equal one of the app's own.
 const COLUMNS = ["sidebar-column", "content-column"];
 
-// Seitenleiste und Inhalt nebeneinander, mit verstellbarer Breite; in einem schmalen Fenster steht die Seitenleiste über dem Inhalt.
+// Sidebar and content side by side, with adjustable width; in a narrow window the sidebar sits above the content.
 function SpaceColumns({ space }: { space: Space }) {
   const messages = useMessages();
   const wide = useWideLayout();
@@ -74,7 +74,7 @@ function SpaceLayout() {
 
   const slug = space?.slug;
 
-  // Die Startseite führt beim nächsten Besuch wieder hierher, und der Start kennt dann die Kennung zum Kurznamen der Adresse.
+  // On the next visit the start page leads here again, and the startup then knows the ID for the URL's slug.
   useEffect(() => {
     if (usableSpaceId !== null && slug !== undefined) {
       writeAccountValue(account.id, "last-space", usableSpaceId);
@@ -83,14 +83,15 @@ function SpaceLayout() {
   }, [account.id, usableSpaceId, slug]);
 
   if (space === null) {
-    // Wer den Space eben verlassen hat, ist schon unterwegs zur Startseite und soll kein „nicht gefunden“ aufblitzen sehen.
+    // Whoever has just left the Space is already on the way to the start page and should not see a "not found" flash
+    // up.
     return navigating ? null : <SpaceNotFound />;
   }
   if (space.deletion != null) {
-    // Der Schlüssel trennt die gelöschten Spaces: Der Fehler eines Versuchs gehört nicht zum nächsten.
+    // The key separates the deleted Spaces: the error of one attempt does not belong to the next.
     return <DeletedSpace key={space.id} space={space} deletion={space.deletion} />;
   }
-  // Der Schlüssel setzt beim Wechsel des Space zurück, was die Ansicht hält: Eingaben, offene Dialoge, einen eben erzeugten Link.
+  // On a change of Space the key resets what the view holds: input, open dialogs, a link just created.
   return (
     <Fragment key={space.id}>
       <SpaceColumns space={space} />

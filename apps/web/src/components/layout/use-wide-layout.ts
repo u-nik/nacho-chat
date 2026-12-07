@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// Der Breakpoint `md` von Tailwind: Ab hier stehen die Spalten nebeneinander.
+// Tailwind's `md` breakpoint: from here on the columns sit side by side.
 const WIDE = "(min-width: 48rem)";
 
 function subscribe(onChange: () => void): () => void {
@@ -9,7 +9,7 @@ function subscribe(onChange: () => void): () => void {
   return () => media.removeEventListener("change", onChange);
 }
 
-// Ob das Fenster breit genug für Spalten nebeneinander ist; darunter steht eine über oder statt der anderen.
+// Whether the window is wide enough for columns side by side; below that, one sits above or instead of the other.
 export function useWideLayout(): boolean {
   return useSyncExternalStore(subscribe, () => window.matchMedia(WIDE).matches);
 }

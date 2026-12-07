@@ -13,17 +13,18 @@ const COMMANDS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/c
 interface RunCommand {
   run: (text: string) => void;
   running: boolean;
-  // Woran der letzte Aufruf scheiterte; der Text bleibt dann im Feld stehen.
+  // What the last call failed on; the text then stays in the field.
   error: unknown;
-  // Was der Command nur der Person selbst antwortet.
+  // What the command answers only to the person themselves.
   reply: CommandReply | null;
-  // Räumt Antwort und Fehler weg: Die Person schreibt weiter.
+  // Clears reply and error: the person keeps writing.
   clear: () => void;
-  // Der Text im Feld ist ein anderer geworden: Was als Nächstes hinausgeht, ist ein neuer Command, auch mit demselben Wortlaut.
+  // The text in the field has changed: what goes out next is a new command, even with the same wording.
   forget: () => void;
 }
 
-// Führt einen Slash-Command aus. Was er bedeutet, weiß nur der Server; der Client reicht den Text weiter und zeigt, was zurückkommt: eine Nachricht, eine Antwort nur für die Person, den Weg in eine andere Konversation oder in die Suche.
+// Runs a slash command. Only the server knows what it means; the client passes the text on and shows what comes back: a
+// message, a reply only for the person, the way into another conversation or into the search.
 export function useRunCommand(
   space: Space,
   conversationId: string,
@@ -33,10 +34,10 @@ export function useRunCommand(
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [reply, setReply] = useState<CommandReply | null>(null);
-  // Der letzte Versuch, solange er nicht gelang und der Text im Feld stehen blieb (nextAttempt).
+  // The last attempt, as long as it did not succeed and the text stayed in the field (nextAttempt).
   const attempt = useRef<CommandAttempt | null>(null);
   const { mutate, isPending, error, reset } = $api.useMutation("post", COMMANDS_PATH, {
-    // In der Reihe der Nachrichten dieser Konversation (use-send-message): `/me` steht im Verlauf, wo es getippt wurde.
+    // In the queue of this conversation's messages (use-send-message): `/me` appears in the history where it was typed.
     scope: { id: `send:${conversationId}` },
     onSuccess: async (result, variables) => {
       const { path } = variables.params;
@@ -51,7 +52,8 @@ export function useRunCommand(
       if (result.search !== undefined) {
         const address = searchAddress({ q: result.search });
         await navigate({ to: "/s/$slug/search", params: { slug: space.slug }, search: address });
-        // Wie jedes Absenden im Suchfeld eine neue Suche, auch dieselbe noch einmal: Die Treffer von vorhin kennen neue Nachrichten nicht.
+        // Like every submit in the search field, a new search, even the same one again: the earlier matches do not know
+        // about new messages.
         const request = searchRequest(address);
         if (request !== null) {
           void queryClient.invalidateQueries({
@@ -60,7 +62,8 @@ export function useRunCommand(
           });
         }
       } else if (result.left === true) {
-        // Erst weg von der Ansicht, dann aus der Liste: Sonst meldete sie, die Konversation gebe es nicht mehr.
+        // First away from the view, then out of the list: otherwise the view would report that the conversation no
+        // longer exists.
         await navigate({ to: "/s/$slug", params: { slug: space.slug }, replace: true });
         dropConversation(queryClient, path.spaceId, path.conversationId);
       } else if (result.conversationId !== undefined && result.conversationId !== path.conversationId) {

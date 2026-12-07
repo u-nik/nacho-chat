@@ -19,7 +19,7 @@ const SPACE = {
   },
 };
 
-test("das Formular zeigt jede Einstellung: die Schalter und die Suchsprache", () => {
+test("the form shows every setting: the switches and the search language", () => {
   assert.deepEqual([...SETTING_SWITCHES, "searchLanguage"].sort(), Object.keys(SPACE.settings).sort());
   assert.deepEqual(Object.keys(settingsDraft(SPACE)).sort(), [
     "icon",
@@ -32,7 +32,7 @@ test("das Formular zeigt jede Einstellung: die Schalter und die Suchsprache", ()
   ]);
 });
 
-test("ändert sich alles, geht alles an den Server", () => {
+test("if everything changes, everything goes to the server", () => {
   const draft = {
     name: "Neu",
     icon: "🚀",
@@ -56,28 +56,28 @@ test("ändert sich alles, geht alles an den Server", () => {
   });
 });
 
-test("die Suchsprache geht allein an den Server, wenn nur sie sich ändert", () => {
+test("the search language goes to the server alone if only it changes", () => {
   const draft = { ...settingsDraft(SPACE), searchLanguage: "en" };
   assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
     settings: { searchLanguage: "en" },
   });
 });
 
-test("der Schalter für @channel geht allein an den Server, wenn nur er sich ändert", () => {
+test("the switch for @channel goes to the server alone if only it changes", () => {
   const draft = { ...settingsDraft(SPACE), membersMayMentionChannel: false };
   assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
     settings: { membersMayMentionChannel: false },
   });
 });
 
-test("der Schalter für Channels geht allein an den Server, wenn nur er sich ändert", () => {
+test("the switch for channels goes to the server alone if only it changes", () => {
   const draft = { ...settingsDraft(SPACE), membersMayCreateChannels: false };
   assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
     settings: { membersMayCreateChannels: false },
   });
 });
 
-test("gesendet wird nur, was sich geändert hat, ohne Leerraum am Rand", () => {
+test("only what changed is sent, without whitespace at the edges", () => {
   const draft = { ...settingsDraft(SPACE), name: "  Team Nacho\u0085 " };
   assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), { name: "Team Nacho" });
   assert.deepEqual(settingsUpdate({ icon: " " }), { icon: "" });

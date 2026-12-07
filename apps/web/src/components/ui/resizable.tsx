@@ -9,7 +9,8 @@ export function ResizablePanel(props: PanelProps) {
   return <Panel data-slot="resizable-panel" {...props} />;
 }
 
-// Die Linie zwischen zwei Spalten: mit der Maus zu ziehen, mit der Tastatur über die Pfeiltasten zu verstellen. Getroffen wird ein breiterer Streifen, als zu sehen ist.
+// The line between two columns: dragged with the mouse, adjusted with the arrow keys on the keyboard. The hit area is a
+// wider strip than what is visible.
 export function ResizableHandle({ className, ...props }: SeparatorProps) {
   return (
     <Separator

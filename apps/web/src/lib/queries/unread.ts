@@ -2,6 +2,6 @@ import { queryOptions } from "@tanstack/react-query";
 import { $api } from "@/lib/api/client";
 
 export const unreadQueries = {
-  // Ungelesenes je Space, für die Zähler in der Space-Leiste.
+  // Unread messages per Space, for the counters in the Space rail.
   counts: () => queryOptions($api.queryOptions("get", "/api/v1/account/unread")),
 };

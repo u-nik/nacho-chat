@@ -22,12 +22,13 @@ interface ProfileForm {
   error: unknown;
 }
 
-// Name, Sprache und die Wege, auf denen Nacho die Person erreicht, als ein Formular mit If-Match; die Sprache gilt ab der Antwort für die ganze Oberfläche.
+// Name, language and the ways in which Nacho reaches the person, as one form with If-Match; from the response on, the
+// language applies to the whole interface.
 export function useProfileForm(): ProfileForm {
   const queryClient = useQueryClient();
   const account = useSignedInAccount();
   const form = useRecordForm(account, profileDraft);
-  // Der Fehler am Feld erscheint erst nach dem ersten Versuch zu speichern.
+  // The error at the field appears only after the first attempt to save.
   const [checked, setChecked] = useState(false);
   useUnsavedGuard(form.dirty);
   const accountKey = accountQueries.current().queryKey;
@@ -37,13 +38,13 @@ export function useProfileForm(): ProfileForm {
       form.adopt(saved);
       setChecked(false);
       queryClient.setQueryData(accountKey, saved);
-      // Die Bestätigung erscheint schon in der eben gewählten Sprache.
+      // The confirmation already appears in the language just chosen.
       toast.success(messagesFor(saved.locale).profile.saved, { testId: "toast-profile-saved" });
-      // Der Name aus dem Profil steht in den Mitgliederlisten aller Spaces; das Formular wartet nicht auf sie.
+      // The name from the profile appears in the member lists of all Spaces; the form does not wait for them.
       void queryClient.invalidateQueries({ queryKey: memberKeys.lists() });
     },
     onError: async (error) => {
-      // Der neuere Stand wird geholt, die Eingaben bleiben stehen: Das Formular zeigt den Konflikt und lässt wählen.
+      // The newer state is fetched and the inputs stay: the form shows the conflict and lets the person choose.
       if (hasErrorCode(error, "precondition_failed")) {
         await queryClient.invalidateQueries({ queryKey: accountKey });
       }
@@ -55,7 +56,7 @@ export function useProfileForm(): ProfileForm {
   const fieldOnly = serverError !== null && !hasOtherFieldErrors(mutation.error, ["name"]);
   const conflictShown = hasErrorCode(mutation.error, "precondition_failed") && form.outdated;
 
-  // Wer weiterarbeitet oder den Konflikt auflöst, hat die Meldung zum letzten Versuch gesehen.
+  // Whoever keeps working or resolves the conflict has seen the message about the last attempt.
   const clearError = () => {
     if (mutation.isError) {
       mutation.reset();

@@ -16,7 +16,7 @@ import { Avatar } from "./avatar";
 import { useSignOut } from "./use-sign-out";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// Das Konto-Menü am Fuß der Space-Leiste: Profil, Tastenkürzel und Abmelden.
+// The account menu at the foot of the Space rail: profile, keyboard shortcuts and sign out.
 export function AccountMenu() {
   const messages = useMessages();
   const account = useSignedInAccount();
@@ -57,7 +57,7 @@ export function AccountMenu() {
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={busy}
-          // Das Menü bleibt offen: Es zeigt den Fortschritt und, wenn das Abmelden scheitert, den Fehler.
+          // The menu stays open: it shows the progress and, if signing out fails, the error.
           onSelect={(event) => {
             event.preventDefault();
             signOut();

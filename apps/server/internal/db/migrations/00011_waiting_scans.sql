@@ -1,11 +1,12 @@
 -- +goose Up
 
--- Dateien, deren Prüfung aussteht. Hat die Warteschlange den Job einer Datei aufgegeben, weil clamd stundenlang
--- fehlte, trägt worker ihn beim stündlichen Aufräumen neu ein (Spezifikation 5.10). Es sind meist wenige; der
--- Index hält nur sie, in der Reihenfolge, in der worker sie seitenweise liest.
+-- Files whose scan is pending. If the queue has given up the job of a file because clamd was missing for hours,
+-- worker enqueues it again during the hourly cleanup (specification 5.10). There are usually few; the index
+-- only holds them, in the order in which worker reads them page by page.
 create index files_scanning_idx on files (created_at, id) where status = 'scanning' and deleted_at is null;
 
--- Über alle Spaces: die Dateien, deren Prüfung seit vor created_before aussteht, nach (after_created, after_id).
+-- Across all Spaces: the files whose scan has been pending since before created_before, after
+-- (after_created, after_id).
 -- +goose StatementBegin
 create function nacho_files_waiting_for_scan(created_before timestamptz, after_created timestamptz, after_id uuid, max_rows integer)
     returns table (space_id uuid, id uuid, created_at timestamptz)

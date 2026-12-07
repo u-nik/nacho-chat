@@ -22,7 +22,7 @@ import {
 
 const file = (name, size = 10) => ({ name, size });
 
-test("das Eingabefeld eines Threads hält seine Dateien getrennt von dem der Konversation", () => {
+test("the composer of a thread keeps its files separate from that of the conversation", () => {
   assert.deepEqual(attachmentPlace("s1", "c1", null), { key: "c1", spaceId: "s1", conversationId: "c1" });
   assert.deepEqual(attachmentPlace("s1", "c1", "m1"), { key: "c1:m1", spaceId: "s1", conversationId: "c1" });
 });
@@ -32,7 +32,7 @@ const placed = (spaceId, conversationId, threadRootId, names) => {
   return [place.key, { ...place, items: names.map((name, index) => started(`${place.key}-${index}`, file(name))) }];
 };
 
-test("jede Konversation mit Dateien zählt einmal, auch wenn sie an ihren Threads hängen", () => {
+test("every conversation with files counts once, even if they belong to its threads", () => {
   const places = Object.fromEntries([
     placed("s1", "c1", null, ["a.txt"]),
     placed("s1", "c1", "m1", ["b.txt"]),
@@ -45,7 +45,7 @@ test("jede Konversation mit Dateien zählt einmal, auch wenn sie an ihren Thread
   assert.deepEqual(conversationsWithAttachments({}), []);
 });
 
-test("mit einer Konversation fallen die Dateien an ihr und an ihren Threads weg, die übrigen bleiben", () => {
+test("with a conversation, the files on it and on its threads are dropped, the others stay", () => {
   const places = Object.fromEntries([
     placed("s1", "c1", null, ["a.txt", "b.txt"]),
     placed("s1", "c1", "m1", ["c.txt"]),
@@ -60,17 +60,17 @@ test("mit einer Konversation fallen die Dateien an ihr und an ihren Threads weg,
   assert.deepEqual(placesWithout(places, "c9"), { places, dropped: [] });
 });
 
-test("ein Eingabefeld hat nur eine Konversation, der die Person angehört und die nicht archiviert ist", () => {
+test("only a conversation the person belongs to and that is not archived has a composer", () => {
   const membership = { lastReadSeq: 0 };
   assert.equal(takesAttachments({ membership, archivedAt: null }), true);
   assert.equal(takesAttachments({ membership, archivedAt: "2026-12-01T10:00:00Z" }), false);
-  // Ein öffentlicher Channel, den die Person nur ansieht.
+  // A public channel the person is only viewing.
   assert.equal(takesAttachments({ membership: null, archivedAt: null }), false);
-  // Nicht mehr in der eigenen Liste: gelöscht, verlassen oder entfernt.
+  // No longer in the own list: deleted, left or removed.
   assert.equal(takesAttachments(undefined), false);
 });
 
-test("angenommen wird, was der Server annähme: nichts Leeres, nichts zu Großes", () => {
+test("accepted is what the server would accept: nothing empty, nothing too large", () => {
   const offer = sortOffer(0, [
     file("a.txt"),
     file("leer.txt", 0),
@@ -87,7 +87,7 @@ test("angenommen wird, was der Server annähme: nichts Leeres, nichts zu Großes
   ]);
 });
 
-test("über die Höchstzahl je Nachricht hinaus nimmt das Feld nichts mehr an", () => {
+test("beyond the maximum per message the field accepts nothing more", () => {
   const many = Array.from({ length: 4 }, (_, index) => file(`${index}.txt`));
   const offer = sortOffer(LIMITS.attachmentsPerMessage - 2, many);
   assert.deepEqual(
@@ -98,7 +98,7 @@ test("über die Höchstzahl je Nachricht hinaus nimmt das Feld nichts mehr an", 
     { name: "2.txt", reason: "too_many" },
     { name: "3.txt", reason: "too_many" },
   ]);
-  // Eine abgelehnte Datei nimmt keiner brauchbaren den Platz.
+  // A refused file does not take the place of a usable one.
   const mixed = sortOffer(LIMITS.attachmentsPerMessage - 1, [file("leer.txt", 0), file("gut.txt")]);
   assert.deepEqual(
     mixed.accepted.map((entry) => entry.name),
@@ -106,7 +106,7 @@ test("über die Höchstzahl je Nachricht hinaus nimmt das Feld nichts mehr an", 
   );
 });
 
-test("ein Upload läuft von angemeldet über hochgeladen bis bereit", () => {
+test("an upload goes from registered via uploaded to ready", () => {
   let list = [started("l1", file("a.txt", 100))];
   assert.deepEqual(list[0], {
     localId: "l1",
@@ -127,23 +127,23 @@ test("ein Upload läuft von angemeldet über hochgeladen bis bereit", () => {
   assert.deepEqual(outgoingAttachments(list), [{ id: "f1", name: "a.txt", size: 100 }]);
 });
 
-test("der Fortschritt läuft nur vorwärts, bleibt zwischen 0 und 1 und ändert nach dem Ende nichts mehr", () => {
+test("progress only moves forward, stays between 0 and 1 and changes nothing after the end", () => {
   let list = withProgress([started("l1", file("a.txt"))], "l1", 0.6);
   assert.equal(withProgress(list, "l1", 0.2)[0].progress, 0.6);
   assert.equal(withProgress(list, "l1", 7)[0].progress, 1);
   assert.equal(withProgress(list, "l1", -1)[0].progress, 0.6);
-  list = withFailure(list, "l1", new Error("weg"));
+  list = withFailure(list, "l1", new Error("gone"));
   assert.equal(withProgress(list, "l1", 0.9)[0].progress, 0.6);
 });
 
-test("eine gescheiterte Datei hält die Nachricht auf, bis sie wiederholt oder entfernt ist", () => {
-  const error = new Error("keine Verbindung");
+test("a failed file holds the message back until it is retried or removed", () => {
+  const error = new Error("no connection");
   let list = [started("l1", file("a.txt")), started("l2", file("b.txt"))];
   list = withReady(withFileId(list, "l1", "f1"), "l1");
   list = withFailure(withFileId(list, "l2", "f2"), "l2", error);
   assert.deepEqual([list[1].status, list[1].error], ["failed", error]);
   assert.equal(allReady(list), false);
-  // Hinaus ginge nur, was hochgeladen ist.
+  // Only what is uploaded would go out.
   assert.deepEqual(outgoingAttachments(list), [{ id: "f1", name: "a.txt", size: 10 }]);
 
   const retried = withRetry(list, "l2");
@@ -154,7 +154,7 @@ test("eine gescheiterte Datei hält die Nachricht auf, bis sie wiederholt oder e
   assert.equal(allReady(withoutAttachment(list, "l2")), true);
 });
 
-test("eine blockierte Datei geht nicht mit hinaus und hält die Nachricht auf, bis sie entfernt ist", () => {
+test("a blocked file does not go out and holds the message back until it is removed", () => {
   const place = attachmentPlace("s1", "c1", null);
   let list = [started("l1", file("a.txt")), started("l2", file("virus.com"))];
   list = withReady(withFileId(list, "l1", "f1"), "l1");
@@ -170,13 +170,13 @@ test("eine blockierte Datei geht nicht mit hinaus und hält die Nachricht auf, b
   );
   assert.equal(allReady(items), false);
   assert.deepEqual(outgoingAttachments(items), [{ id: "f1", name: "a.txt", size: 10 }]);
-  // Die übrigen Felder bleiben, wie sie sind, und ohne die Datei bleibt alles beim Alten.
+  // The other fields stay as they are, and without the file everything stays as before.
   assert.equal(blocked[other[0]], places[other[0]]);
   assert.equal(placesWithBlocked(places, "anders"), places);
   assert.equal(allReady(withoutAttachment(items, "l2")), true);
 });
 
-test("nach einem Abriss fragen nur die hochgeladenen Dateien nach, die noch als bereit gelten", () => {
+test("after a disconnect only the uploaded files that still count as ready check back", () => {
   const place = attachmentPlace("s1", "c1", null);
   let list = [started("l1", file("a.txt")), started("l2", file("virus.com")), started("l3", file("läuft.txt"))];
   list = withReady(withFileId(list, "l1", "f1"), "l1");
@@ -196,7 +196,7 @@ test("nach einem Abriss fragen nur die hochgeladenen Dateien nach, die noch als 
   ]);
 });
 
-test("kommt die Sperre vor der Antwort auf die Bestätigung, bleibt die Datei blockiert", () => {
+test("if the block arrives before the response to the confirmation, the file stays blocked", () => {
   const place = attachmentPlace("s1", "c1", null);
   const places = { [place.key]: { ...place, items: withFileId([started("l1", file("virus.com"))], "l1", "f1") } };
   const items = withReady(placesWithBlocked(places, "f1")[place.key].items, "l1");
@@ -204,7 +204,7 @@ test("kommt die Sperre vor der Antwort auf die Bestätigung, bleibt die Datei bl
   assert.deepEqual(outgoingAttachments(items), []);
 });
 
-test("ohne Dateien steht dem Senden nichts im Weg, und eine Änderung an einer unbekannten Datei ändert nichts", () => {
+test("without files nothing stands in the way of sending, and a change to an unknown file changes nothing", () => {
   assert.equal(allReady([]), true);
   const list = [started("l1", file("a.txt"))];
   assert.deepEqual(withReady(list, "anders"), list);

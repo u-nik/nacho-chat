@@ -1,12 +1,15 @@
-// Wer per Tastatur zu einer Konversation wechselt (Tastenkürzel, Schnellwechsler), schreibt dort weiter: Ihr Eingabefeld nimmt den Fokus, sobald es steht und ihn bekommen kann. Die Bitte verfällt, wenn das nicht bald geschieht, etwa in einem archivierten Channel.
+// Whoever switches to a conversation by keyboard (keyboard shortcut, quick switcher) keeps writing there: its composer
+// takes focus as soon as it is in place and can get it. The request expires if that does not happen soon, for example
+// in an archived channel.
 const FOCUS_REQUEST_MS = 5000;
 
-// `conversationId` null: die Konversation, die als Nächste erscheint, nur nicht `except`, die gerade noch steht.
+// `conversationId` null: the conversation that appears next, just not `except`, which is still in place.
 let wanted: { conversationId: string | null; except: string | null; at: number } | null = null;
-// Das Eingabefeld der gezeigten Konversation, solange es steht. `focus` sagt, ob es den Fokus bekam.
+// The composer of the shown conversation, as long as it is in place. `focus` says whether it got focus.
 let shown: { conversationId: string; focus: () => boolean } | null = null;
 
-// Bittet für das Eingabefeld dieser Konversation. Ohne Kennung gilt die Bitte der Konversation, in der ein anderer Space gleich öffnet: Welche das ist, entscheidet erst dessen Route.
+// Requests focus for this conversation's composer. Without an ID, the request applies to the conversation in which
+// another Space is about to open: only that Space's route decides which one it is.
 export function requestComposerFocus(conversationId: string | null, now = Date.now()): void {
   wanted = { conversationId, except: conversationId === null ? (shown?.conversationId ?? null) : null, at: now };
 }
@@ -17,7 +20,8 @@ function meant(conversationId: string): boolean {
   );
 }
 
-// Erfüllt die Bitte, wenn das Eingabefeld ihrer Konversation steht. Hält ein Dialog den Fokus fest, gelingt das nicht: Die Bitte bleibt, bis er schließt und es erneut versucht. true: Das Feld hat den Fokus.
+// Fulfills the request once the composer of its conversation is in place. If a dialog holds focus, this fails: the
+// request stays until the dialog closes and tries again. true: the composer has focus.
 export function grantComposerFocus(now = Date.now()): boolean {
   if (wanted === null) {
     return false;
@@ -33,7 +37,8 @@ export function grantComposerFocus(now = Date.now()): boolean {
   return true;
 }
 
-// Meldet das Eingabefeld einer Konversation an und erfüllt eine Bitte, die schon auf es wartet. Die Rückgabe meldet es ab.
+// Registers a conversation's composer and fulfills a request that is already waiting for it. The return value
+// unregisters it.
 export function registerComposer(conversationId: string, focus: () => boolean, now = Date.now()): () => void {
   const entry = { conversationId, focus };
   shown = entry;

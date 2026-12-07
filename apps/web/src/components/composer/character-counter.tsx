@@ -3,12 +3,13 @@ import { useMessages } from "@/messages";
 
 interface CharacterCounterProps {
   id?: string;
-  // Freie Zeichen; negativ: so viele sind zu viel.
+  // Characters left; negative: this many are too many.
   remaining: number;
   testId: string;
 }
 
-// Der Zähler unter einem Textfeld für Nachrichten, sobald die Grenze in Sicht ist: was noch frei ist, und in der Farbe des Fehlers, was zu viel ist.
+// The counter below a text field for messages, once the limit is in sight: what is left, and, in the error color, what
+// is too much.
 export function CharacterCounter({ id, remaining, testId }: CharacterCounterProps) {
   const texts = useMessages().composer;
   return (

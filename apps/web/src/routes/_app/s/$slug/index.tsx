@@ -6,12 +6,13 @@ import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { readAccountValue } from "@/lib/storage";
 import type { Conversation } from "@/types";
 
-// Ein Space öffnet in der zuletzt geöffneten Konversation, sonst im Haupt-Channel; ohne beides bleibt die Mitgliederliste.
+// A Space opens in the last opened conversation, otherwise in the main channel; without either, the member list
+// remains.
 export const Route = createFileRoute("/_app/s/$slug/")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     if (space === null || space.deletion != null) {
-      // Der Rahmen des Space zeigt, dass es ihn nicht gibt oder dass er gelöscht ist.
+      // The Space's frame shows that it does not exist or that it is deleted.
       return;
     }
     let target: Conversation | null = null;
@@ -22,7 +23,8 @@ export const Route = createFileRoute("/_app/s/$slug/")({
       ]);
       target = startConversation(conversations.items, readAccountValue(account.id, `last-conversation:${space.id}`));
     } catch {
-      // Ohne die Liste der Konversationen bleibt die Mitgliederliste; den Fehler zeigt die Seitenleiste, die sie auch braucht.
+      // Without the list of conversations the member list remains; the sidebar, which needs the list too, shows the
+      // error.
       target = null;
     }
     if (target === null) {

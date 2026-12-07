@@ -8,34 +8,35 @@ import { registerSearchField } from "@/lib/search-focus";
 const route = getRouteApi("/_app/s/$slug/search");
 
 interface SearchForm {
-  // Was im Suchfeld steht; gesucht wird erst mit dem Absenden.
+  // What is in the search field; the search runs only on submit.
   text: string;
   setText: (text: string) => void;
   problem: "too_long" | null;
   submit: (event: FormEvent) => void;
-  // Die Suche der Adresse; ihr folgen die Treffer.
+  // The search in the URL; the matches follow it.
   address: SearchAddress;
-  // Ein Filter wirkt sofort: Er engt die Suche ein, die schon dasteht.
+  // A filter takes effect immediately: it narrows the search that is already there.
   setFilter: (change: SearchAddressDraft) => void;
   resetFilters: () => void;
   inputRef: RefObject<HTMLInputElement | null>;
 }
 
-// Die Suche eines Space: Der Text geht mit dem Absenden in die Adresse, ein Filter sofort. So übersteht eine Suche das Neuladen, lässt sich teilen, und „zurück“ führt zur vorigen.
+// A Space's search: the text goes into the URL on submit, a filter immediately. That way a search survives a reload,
+// can be shared, and "back" leads to the previous one.
 export function useSearchForm(spaceId: string): SearchForm {
   const queryClient = useQueryClient();
   const address = route.useSearch();
   const navigate = route.useNavigate();
   const query = address.q ?? "";
   const [text, setText] = useState(query);
-  // Ändert sich die Suche der Adresse (zurück, vor, ein Link, /search), folgt ihr das Feld.
+  // If the search in the URL changes (back, forward, a link, /search), the field follows it.
   const [seen, setSeen] = useState(query);
   if (query !== seen) {
     setSeen(query);
     setText(query);
   }
   const inputRef = useRef<HTMLInputElement>(null);
-  // Das Tastenkürzel zur Suche führt hier ins Feld, mit markiertem Text: Anfrage und Filter bleiben stehen.
+  // Here the keyboard shortcut for the search leads into the field, with the text selected: query and filters stay.
   useEffect(
     () =>
       registerSearchField(() => {
@@ -56,7 +57,7 @@ export function useSearchForm(spaceId: string): SearchForm {
       }
       const next = searchAddress({ ...address, q: text });
       void navigate({ search: next });
-      // Jedes Absenden ist eine neue Suche, auch dasselbe noch einmal: Die Treffer von vorhin kennen neue Nachrichten nicht.
+      // Every submit is a new search, even the same one again: the earlier matches do not know about new messages.
       const request = searchRequest(next);
       if (request !== null) {
         void queryClient.invalidateQueries({ queryKey: searchQueries.results(spaceId, request).queryKey, exact: true });

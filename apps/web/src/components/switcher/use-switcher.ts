@@ -16,15 +16,16 @@ import { useLocale, useMessages } from "@/messages";
 interface Switcher {
   groups: SwitcherGroups;
   pick: (item: SwitcherItem) => void;
-  // Die Direktnachricht mit einer gewählten Person entsteht gerade.
+  // The direct message with a chosen person is being created right now.
   busy: boolean;
-  // Der Server sucht noch nach Personen und Channels zum Getippten.
+  // The server is still searching for people and channels matching what was typed.
   searching: boolean;
-  // Woran diese Suche scheiterte: Was dasteht, ist dann nicht alles.
+  // What this search failed on: whatever is shown is then not everything.
   error: unknown;
 }
 
-// Die Ziele des Schnellwechslers zu dem, was getippt ist, und der Weg dorthin. Eigene Konversationen und Spaces kennt der Cache; Personen und weitere Channels sucht der Server im gezeigten Space. Außerhalb eines Space bleiben die Spaces.
+// The quick switcher's targets for what is typed, and the way there. The cache knows the person's conversations and
+// Spaces; the server searches people and further channels in the Space shown. Outside a Space, the Spaces remain.
 export function useSwitcher(query: string, onDone: () => void): Switcher {
   const messages = useMessages();
   const locale = useLocale();
@@ -33,17 +34,17 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
   const slug = useParams({ strict: false, select: (params) => params.slug });
   const spaces = useQuery(spaceQueries.list()).data?.items;
   const space = slug === undefined || spaces === undefined ? null : spaceBySlug(spaces, slug);
-  // Ohne Space gibt es nichts zu fragen: Die Abfragen ruhen, ihre Kennung ist dann leer.
+  // Without a Space there is nothing to ask: the queries are paused, and their ID is empty then.
   const spaceId = space?.id ?? "";
   const wanted = query.trim();
   const searching = space !== null && wanted !== "";
 
-  // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste.
+  // Read only: the sidebar holds the list of the person's conversations.
   const own = useQuery({ ...conversationQueries.list(spaceId), enabled: false }).data?.items;
   const memberSearch = useQuery({
     ...memberQueries.search(spaceId, wanted),
     enabled: searching,
-    // Beim Weitertippen bleiben die bisherigen Treffer stehen, bis die neuen da sind.
+    // While typing continues, the previous matches stay until the new ones are there.
     placeholderData: keepPreviousData,
   });
   const channelSearch = useInfiniteQuery({
@@ -83,9 +84,10 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
 
   const direct = $api.useMutation("post", "/api/v1/spaces/{spaceId}/direct-conversations", {
     meta: { errorToast: messages.switcher.directFailed },
-    // Die Ansicht der Unterhaltung sucht sie in der eigenen Liste: Die Antwort trägt sie, auch wenn inzwischen niemand mehr dorthin will.
+    // The conversation's view looks for it in the person's list: the response carries it, even if nobody wants to go
+    // there anymore.
     onSuccess: (conversation, variables) => adoptConversation(queryClient, variables.params.path.spaceId, conversation),
-    // Meist ist die Person inzwischen nicht mehr aktiv: Die Suche zeigt dann den Stand des Servers.
+    // Usually the person is no longer active by now: the search then shows the server's state.
     onError: (_error, variables) =>
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(variables.params.path.spaceId) }),
   });
@@ -97,7 +99,7 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
     error: searching ? (memberSearch.error ?? channelSearch.error) : null,
     pick: (item) => {
       if (item.kind === "space") {
-        // In welcher Konversation der Space öffnet, entscheidet seine Route; dort geht es mit der Tastatur weiter.
+        // The Space's route decides in which conversation the Space opens; keyboard work continues there.
         requestComposerFocus(null);
         void navigate({ to: "/s/$slug", params: { slug: item.slug } }).then(onDone);
       } else if (space === null || direct.isPending) {
@@ -106,7 +108,8 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
         const { slug: spaceSlug } = space;
         direct.mutate(
           { params: { path: { spaceId: space.id } }, body: { memberIds: [item.id] } },
-          // Gewechselt wird nur, solange der Schnellwechsler offen ist: Wer ihn inzwischen geschlossen hat, bleibt, wo er ist.
+          // The switch happens only while the quick switcher is open: whoever has closed it in the meantime stays where
+          // they are.
           { onSuccess: (conversation) => void open(spaceSlug, conversation.id) },
         );
       } else {

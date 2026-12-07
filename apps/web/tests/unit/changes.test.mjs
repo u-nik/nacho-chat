@@ -16,7 +16,7 @@ function client() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
-// Eine Antwort, die erst kommt, wenn der Test sie gibt.
+// A response that only arrives when the test gives it.
 function pending() {
   let answer = () => {};
   const promise = new Promise((resolve) => {
@@ -25,12 +25,12 @@ function pending() {
   return { promise, answer };
 }
 
-// Lässt alles laufen, was schon ansteht.
+// Lets everything run that is already queued.
 function turn() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-// Zeigt die Abfrage wie eine Ansicht; gibt zurück, womit sie wieder verschwindet.
+// Shows the query like a view does; returns what hides it again.
 function show(queryClient, queryFn, enabled = true) {
   const observer = new QueryObserver(queryClient, {
     queryKey: KEY,
@@ -41,7 +41,7 @@ function show(queryClient, queryFn, enabled = true) {
   return observer.subscribe(() => {});
 }
 
-test("der Stand rückt mit jedem Eintrag vor, auch mit zweien im selben Augenblick", (t) => {
+test("the stamp advances with every write, even with two in the same instant", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
   const queryClient = client();
   const empty = cacheStamp(queryClient, KEY);
@@ -51,10 +51,10 @@ test("der Stand rückt mit jedem Eintrag vor, auch mit zweien im selben Augenbli
   const second = cacheStamp(queryClient, KEY);
   assert.notEqual(first, empty);
   assert.notEqual(second, first);
-  assert.equal(cacheStamp(queryClient, KEY), second, "ohne Eintrag bleibt der Stand");
+  assert.equal(cacheStamp(queryClient, KEY), second, "without a write the stamp stays");
 });
 
-test("was eintrifft, wo noch nichts liegt, rückt den Stand vor, ohne dort etwas einzutragen", (t) => {
+test("what arrives where nothing is cached yet advances the stamp without writing anything there", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
   const queryClient = client();
   const empty = cacheStamp(queryClient, KEY);
@@ -65,34 +65,34 @@ test("was eintrifft, wo noch nichts liegt, rückt den Stand vor, ohne dort etwas
   assert.notEqual(once, empty);
   assert.notEqual(twice, once);
   assert.equal(queryClient.getQueryData(KEY), undefined);
-  assert.equal(cacheStamp(queryClient, ["get", "/other"]), empty, "ein anderer Schlüssel hört davon nichts");
+  assert.equal(cacheStamp(queryClient, ["get", "/other"]), empty, "another key hears nothing of it");
 });
 
-test("ein Vermerk, der verfallen ist und von vorn zählt, gleicht dem alten nicht", (t) => {
+test("a note that expired and counts from the start again does not equal the old one", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
   const queryClient = client();
   noteChange(queryClient, KEY);
   const before = cacheStamp(queryClient, KEY);
-  // Nach langer Ruhe räumt der Cache den Vermerk weg; der nächste beginnt wieder bei eins.
+  // After a long idle time the cache removes the note; the next one starts at one again.
   queryClient.removeQueries({ predicate: (query) => query.queryKey[0] === "heard" });
   t.mock.timers.setTime(400_000);
   noteChange(queryClient, KEY);
   assert.notEqual(cacheStamp(queryClient, KEY), before);
 });
 
-test("eine Abfrage, die wegfiel und frisch lud, gleicht der alten nicht", (t) => {
+test("a query that was dropped and loaded fresh does not equal the old one", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
   const queryClient = client();
   queryClient.setQueryData(KEY, { n: 1 });
   const before = cacheStamp(queryClient, KEY);
-  // Beide Male ist es der erste Eintrag; nur sein Zeitpunkt unterscheidet sie.
+  // Both times it is the first write; only its time tells them apart.
   queryClient.removeQueries({ queryKey: KEY, exact: true });
   t.mock.timers.setTime(2_000);
   queryClient.setQueryData(KEY, { n: 1 });
   assert.notEqual(cacheStamp(queryClient, KEY), before);
 });
 
-test("gezeigt ist eine Abfrage nur, wenn jemand sie eingeschaltet hält", () => {
+test("a query is shown only if someone keeps it enabled", () => {
   const queryClient = client();
   assert.equal(isObserved(queryClient, KEY), false);
   queryClient.setQueryData(KEY, { n: 0 });
@@ -106,7 +106,7 @@ test("gezeigt ist eine Abfrage nur, wenn jemand sie eingeschaltet hält", () => 
   assert.equal(isObserved(queryClient, KEY), false);
 });
 
-test("auf einen ersten Abruf, den niemand zeigt, wird gewartet, bis er da ist; danach gilt er als veraltet", async () => {
+test("a first fetch that nobody shows is awaited until it is there; afterwards it counts as stale", async () => {
   const queryClient = client();
   const response = pending();
   const loader = queryClient.fetchQuery({ queryKey: KEY, queryFn: () => response.promise });
@@ -114,10 +114,10 @@ test("auf einen ersten Abruf, den niemand zeigt, wird gewartet, bis er da ist; d
   const waiting = fetchSettled(queryClient, KEY).then(() => {
     settled = true;
   });
-  // Während des Abrufs trifft etwas ein, das seine Antwort womöglich nicht kennt.
+  // During the fetch something arrives that its response may not know about.
   reloadAfterFetch(queryClient, KEY);
   await turn();
-  assert.equal(settled, false, "der Abruf läuft noch");
+  assert.equal(settled, false, "the fetch is still running");
   response.answer({ n: 1 });
   await loader;
   await waiting;
@@ -128,7 +128,7 @@ test("auf einen ersten Abruf, den niemand zeigt, wird gewartet, bis er da ist; d
   assert.equal(state?.isInvalidated, true);
 });
 
-test("auch nach einem gescheiterten Abruf gilt die Abfrage als veraltet", async () => {
+test("after a failed fetch the query counts as stale too", async () => {
   const queryClient = client();
   queryClient.setQueryData(KEY, { n: 0 });
   let fail = () => {};
@@ -137,7 +137,7 @@ test("auch nach einem gescheiterten Abruf gilt die Abfrage als veraltet", async 
   });
   const loader = queryClient.fetchQuery({ queryKey: KEY, queryFn: () => failing, staleTime: 0 }).catch(() => {});
   reloadAfterFetch(queryClient, KEY);
-  fail(new Error("der Server antwortet nicht"));
+  fail(new Error("the server does not respond"));
   await loader;
   await fetchSettled(queryClient, KEY);
   await turn();
@@ -146,7 +146,7 @@ test("auch nach einem gescheiterten Abruf gilt die Abfrage als veraltet", async 
   assert.equal(state?.isInvalidated, true);
 });
 
-test("löst ein zweiter Abruf den ersten ab, zählt der zweite", async () => {
+test("if a second fetch replaces the first, the second counts", async () => {
   const queryClient = client();
   const responses = [];
   queryClient.setQueryData(KEY, { n: 0 });
@@ -166,7 +166,7 @@ test("löst ein zweiter Abruf den ersten ab, zählt der zweite", async () => {
   assert.equal(responses.length, 2);
   responses[0]?.answer({ n: 1 });
   await turn();
-  assert.equal(settled, false, "die Antwort des abgelösten Abrufs zählt nicht");
+  assert.equal(settled, false, "the response of the replaced fetch does not count");
   responses[1]?.answer({ n: 2 });
   await waiting;
   assert.deepEqual(queryClient.getQueryData(KEY), { n: 2 });
@@ -174,7 +174,7 @@ test("löst ein zweiter Abruf den ersten ab, zählt der zweite", async () => {
   hide();
 });
 
-test("wo nichts unterwegs ist, gibt es nichts abzuwarten und nichts nachzumarkieren", async () => {
+test("where nothing is in flight, there is nothing to await and nothing to mark afterwards", async () => {
   const queryClient = client();
   await fetchSettled(queryClient, KEY);
   queryClient.setQueryData(KEY, { n: 0 });
@@ -184,7 +184,7 @@ test("wo nichts unterwegs ist, gibt es nichts abzuwarten und nichts nachzumarkie
   assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, false);
 });
 
-test("ein abgebrochener erster Abruf hält niemanden auf", async () => {
+test("a canceled first fetch holds nobody up", async () => {
   const queryClient = client();
   const response = pending();
   queryClient.fetchQuery({ queryKey: KEY, queryFn: () => response.promise }).catch(() => {});
@@ -194,7 +194,7 @@ test("ein abgebrochener erster Abruf hält niemanden auf", async () => {
   assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "idle");
 });
 
-test("unter einem Präfix fällt weg, was niemand zeigt, und lädt neu, was zu sehen ist; ein Loader behält seinen Abruf", async () => {
+test("under a prefix, what nobody shows is dropped and what is visible reloads; a loader keeps its fetch", async () => {
   const queryClient = client();
   const people = (spaceId) => ["get", "/people", { params: { path: { spaceId } } }];
   const spaces = ["get", "/spaces"];
@@ -216,17 +216,17 @@ test("unter einem Präfix fällt weg, was niemand zeigt, und lädt neu, was zu s
 
   reloadUnder(queryClient, [["get", "/people"]]);
   await turn();
-  assert.equal(fetches, 2, "was zu sehen ist, lädt neu");
-  assert.equal(queryClient.getQueryState(people("verborgen")), undefined, "was niemand zeigt, fällt weg");
+  assert.equal(fetches, 2, "what is visible reloads");
+  assert.equal(queryClient.getQueryState(people("verborgen")), undefined, "what nobody shows is dropped");
   assert.deepEqual(queryClient.getQueryData(spaces), { n: 0 });
-  assert.equal(queryClient.getQueryState(spaces)?.isInvalidated, false, "außerhalb des Präfixes bleibt alles");
+  assert.equal(queryClient.getQueryState(spaces)?.isInvalidated, false, "everything outside the prefix stays");
   response.answer({ n: 1 });
   assert.deepEqual(await loader, { n: 1 });
   await turn();
   assert.equal(
     queryClient.getQueryState(people("geladen"))?.isInvalidated,
     true,
-    "nach dem Abruf des Loaders gilt er als veraltet",
+    "after the loader's fetch it counts as stale",
   );
   hide();
 });

@@ -13,11 +13,11 @@ interface NameForm {
   submit: (event: FormEvent) => void;
   busy: boolean;
   nameError: FieldErrorCode | null;
-  // Ein Fehler, der nicht am Feld hängt; sonst null.
+  // An error that is not attached to the field; otherwise null.
   error: unknown;
 }
 
-// Der Name beim ersten Login; gespeichert wird gegen genau den Stand, den die Abfrage des Accounts geliefert hat.
+// The name at the first sign-in; it is saved against exactly the state that the account query returned.
 export function useNameForm(account: Account): NameForm {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
@@ -29,7 +29,7 @@ export function useNameForm(account: Account): NameForm {
       queryClient.setQueryData(accountKey, saved);
     },
     onError: async (error) => {
-      // Ein anderer Tab war schneller: Der neue Stand trägt den Namen schon, und die Frage erledigt sich.
+      // Another tab was faster: the new state already carries the name, and the question resolves itself.
       if (hasErrorCode(error, "precondition_failed")) {
         await queryClient.invalidateQueries({ queryKey: accountKey });
       }

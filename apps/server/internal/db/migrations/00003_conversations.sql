@@ -1,10 +1,10 @@
 -- +goose Up
 
--- Eine Konversation: Channel (öffentlich oder privat) oder Direktnachricht (zu zweit oder als Gruppe).
--- Channels tragen einen Namen, Direktnachrichten den Schlüssel ihrer Teilnehmer: Zwischen denselben gibt es
--- je Space genau eine. last_seq ist die Sequenznummer der jüngsten Nachricht, member_count die Zahl der
--- Zeilen in conversation_members; beide pflegt die Anwendung in der Transaktion der Änderung. version ist das
--- ETag. Ein gelöschter Channel trägt deleted_at, bis ein Job ihn samt Nachrichten entfernt.
+-- A conversation: channel (public or private) or direct message (between two or as a group).
+-- Channels carry a name, direct messages the key of their participants: between the same participants there
+-- is exactly one per Space. last_seq is the sequence number of the newest message, member_count the number of
+-- rows in conversation_members; the application maintains both in the transaction of the change. version is
+-- the ETag. A deleted channel carries deleted_at until a job removes it together with its messages.
 create table conversations (
     space_id     uuid        not null references spaces (id) on delete cascade,
     id           uuid        not null,
@@ -15,7 +15,7 @@ create table conversations (
     is_default   boolean     not null default false,
     is_main      boolean     not null default false,
     dm_key       text,
-    -- Mitglieds-ID; leer beim Haupt-Channel eines Space, den die Migration angelegt hat.
+    -- Member ID; empty for the main channel of a Space that the migration created.
     created_by   uuid,
     version      integer     not null default 1,
     last_seq     bigint      not null default 0,
@@ -28,7 +28,7 @@ create table conversations (
     foreign key (space_id, created_by) references memberships (space_id, id),
     check ((kind in ('public', 'private')) = (name is not null)),
     check ((kind in ('dm', 'group_dm')) = (dm_key is not null)),
-    -- Standard-Channels sind öffentlich und weder archiviert noch gelöscht; der Haupt-Channel ist einer von ihnen.
+    -- Default channels are public and neither archived nor deleted; the main channel is one of them.
     check (not is_default or (kind = 'public' and archived_at is null and deleted_at is null)),
     check (not is_main or is_default)
 );
@@ -37,10 +37,10 @@ create unique index conversations_name_key on conversations (space_id, name) whe
 create unique index conversations_dm_key on conversations (space_id, dm_key) where dm_key is not null;
 create unique index conversations_main_key on conversations (space_id) where is_main;
 
--- Ein Mitglied in einer Konversation. last_read_seq ist der Lesestand: die Sequenznummer der letzten
--- gelesenen Nachricht. Der Verweis auf den Space steht eigens da, obwohl der auf die Konversation ihn
--- einschließt: Wird ein Space endgültig entfernt, gehen so alle seine Zeilen im selben Schritt, bevor
--- PostgreSQL prüft, ob noch etwas auf seine Mitglieder zeigt.
+-- A member in a conversation. last_read_seq is the read state: the sequence number of the last read
+-- message. The reference to the Space is there separately, although the one to the conversation includes
+-- it: when a Space is removed for good, all its rows go in the same step, before PostgreSQL checks whether
+-- anything still points to its members.
 create table conversation_members (
     space_id        uuid        not null references spaces (id) on delete cascade,
     conversation_id uuid        not null,
@@ -54,9 +54,9 @@ create table conversation_members (
 
 create index conversation_members_member_idx on conversation_members (space_id, member_id);
 
--- Eine Nachricht. id ist eine UUIDv7, seq je Konversation lückenlos. client_id vergibt der Client: Dieselbe
--- Nachricht ein zweites Mal zu senden legt keine zweite an. Eine gelöschte Nachricht bleibt als Zeile ohne
--- Text stehen, damit die Sequenz lückenlos bleibt.
+-- A message. id is a UUIDv7, seq is gapless per conversation. The client assigns client_id: sending the
+-- same message a second time does not create a second one. A deleted message stays as a row without text,
+-- so that the sequence stays gapless.
 create table messages (
     space_id        uuid        not null references spaces (id) on delete cascade,
     id              uuid        not null,
@@ -75,8 +75,8 @@ create table messages (
     foreign key (space_id, author_id) references memberships (space_id, id)
 );
 
--- Jeder bestehende Space bekommt seinen Haupt-Channel, dem alle Mitglieder angehören. Neue Spaces legt die
--- Anwendung mit einem an.
+-- Every existing Space gets its main channel, to which all members belong. The application creates new
+-- Spaces with one.
 insert into conversations (space_id, id, kind, name, is_default, is_main, member_count)
 select s.id, gen_random_uuid(), 'public', 'general', true, true,
        (select count(*) from memberships m where m.space_id = s.id and m.status in ('active', 'deactivated'))
@@ -98,7 +98,7 @@ create policy conversations_insert on conversations for insert
     with check (space_id = nacho_space());
 create policy conversations_update on conversations for update
     using (space_id = nacho_space()) with check (space_id = nacho_space());
--- Endgültig entfernen lässt sich nur, was als gelöscht markiert ist.
+-- Only what is marked as deleted can be removed for good.
 create policy conversations_delete on conversations for delete
     using (space_id = nacho_space() and deleted_at is not null);
 
@@ -118,12 +118,12 @@ create policy messages_insert on messages for insert
 create policy messages_update on messages for update
     using (space_id = nacho_space()) with check (space_id = nacho_space());
 
--- Über alle Spaces hinweg: in welchen Konversationen der Account der Transaktion Mitglied ist und wie viel er
--- dort nicht gelesen hat. Daraus entstehen die Zähler im Space-Switcher, und realtime erfährt, welche Events
--- eine Verbindung bekommt. Die Sicht liest mit den Rechten ihres Eigentümers an den Regeln oben vorbei, gibt
--- nur IDs und Zahlen heraus und zeigt nur Zeilen des Accounts der Transaktion; security_barrier hält
--- Bedingungen des Aufrufers von den übrigen Zeilen fern. Ein Space ohne Konversation erscheint mit leerer
--- conversation_id; gelöschte Spaces und beendete oder deaktivierte Mitgliedschaften erscheinen nicht.
+-- Across all Spaces: in which conversations the account of the transaction is a member and how much it has not
+-- read there. The counters in the Space switcher come from this, and realtime learns which events a connection
+-- gets. The view reads past the policies above with the privileges of its owner, only returns IDs and counts
+-- and only shows rows of the account of the transaction; security_barrier keeps conditions of the caller away
+-- from the other rows. A Space without a conversation appears with an empty conversation_id; deleted Spaces
+-- and ended or deactivated memberships do not appear.
 create view own_conversations with (security_barrier = true, security_invoker = false) as
     select m.space_id, m.id as member_id, mine.conversation_id, coalesce(mine.unread, 0)::bigint as unread
     from memberships m

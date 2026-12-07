@@ -4,7 +4,7 @@ import { clientError } from "./api/errors.ts";
 
 export type FileProblem = "empty" | "too_large";
 
-// Was der Server schon beim Anmelden ablehnte, an der Größe allein. Den Namen prüft nur er.
+// What the server would already reject on registration, by size alone. Only the server checks the name.
 export function fileProblem(size: number): FileProblem | null {
   if (size < 1) {
     return "empty";
@@ -14,7 +14,8 @@ export function fileProblem(size: number): FileProblem | null {
 
 const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
 
-// Eine Größe in der Einheit, in der sie sich lesen lässt. Gerechnet wird in Schritten von 1024, wie die Grenze des Servers: 100 MB sind dort 100 × 1024 × 1024 Byte.
+// A size in the unit in which it reads well. Computed in steps of 1024, like the server's limit: 100 MB there are 100 ×
+// 1024 × 1024 bytes.
 export function formatFileSize(locale: string, bytes: number): string {
   let value = Math.max(bytes, 0);
   let unit = 0;
@@ -30,7 +31,7 @@ export function formatFileSize(locale: string, bytes: number): string {
   }).format(value);
 }
 
-// Die Endung eines Dateinamens als Kürzel für die Art der Datei („PDF“); null, wenn der Name keine hat.
+// The extension of a file name as a short label for the kind of file ("PDF"); null if the name has none.
 export function fileExtension(name: string): string | null {
   const dot = name.lastIndexOf(".");
   if (dot <= 0) {
@@ -40,7 +41,8 @@ export function fileExtension(name: string): string | null {
   return /^[\p{L}\p{N}]{1,8}$/u.test(extension) ? extension.toUpperCase() : null;
 }
 
-// Ob das Einfügen aus der Zwischenablage Dateien meint. Eine Tabellenkalkulation legt neben den Text ihrer Zellen auch deren Bild: Dann ist der Text gemeint. Ein Bildschirmfoto oder eine kopierte Datei kommt ohne Text oder ohne HTML.
+// Whether pasting from the clipboard means files. A spreadsheet puts an image of its cells next to their text: then the
+// text is meant. A screenshot or a copied file comes without text or without HTML.
 export function pasteCarriesFiles(fileCount: number, plainText: string, hasHtml: boolean): boolean {
   return fileCount > 0 && (plainText === "" || !hasHtml);
 }
@@ -50,7 +52,8 @@ export interface Box {
   height: number;
 }
 
-// Wie groß ein Vorschaubild im Verlauf steht: nie größer als es ist und nie größer als der Kasten. Die Maße stehen fest, bevor es geladen ist, damit der Verlauf nicht springt.
+// How large a preview image appears in the history: never larger than it is and never larger than the box. The
+// dimensions are fixed before it loads, so that the history does not jump.
 export function previewBox(width: number, height: number): Box {
   if (width < 1 || height < 1) {
     return { width: PREVIEW_BOX.width, height: PREVIEW_BOX.height };
@@ -64,7 +67,8 @@ interface Target {
   headers: Record<string, string>;
 }
 
-// Der eine Aufruf, der nicht an die eigene API geht: das PUT an die signierte Adresse des Objektspeichers. XMLHttpRequest statt fetch, weil nur es meldet, wie viel schon angekommen ist. `onProgress` bekommt den Anteil von 0 bis 1.
+// The one call that does not go to the app's own API: the PUT to the signed URL of the object storage. XMLHttpRequest
+// instead of fetch, because only it reports how much has arrived. `onProgress` gets the share from 0 to 1.
 export function uploadFile(
   target: Target,
   content: Blob,
@@ -78,7 +82,7 @@ export function uploadFile(
     }
     const request = new XMLHttpRequest();
     request.open("PUT", target.url);
-    // Die Header gehören zur Signatur: Mit anderen lehnt der Objektspeicher ab.
+    // The headers are part of the signature: with others, the object storage rejects the request.
     for (const [name, value] of Object.entries(target.headers)) {
       request.setRequestHeader(name, value);
     }

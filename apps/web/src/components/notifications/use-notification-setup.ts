@@ -7,7 +7,9 @@ import { useNotificationStore } from "@/lib/notification-store";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { usePushRegistration } from "./use-push-registration";
 
-// Was die Anwendung für Benachrichtigungen einmal je Tab einrichtet: den Service Worker, den Blick auf die Erlaubnis des Browsers, das Öffnen einer Nachricht nach dem Klick auf ihre Benachrichtigung und die Anmeldung für Web Push. Der Service Worker erfährt, wer angemeldet ist: Was er von einem anderen Account wusste und noch zeigt, vergisst er.
+// What the application sets up for notifications once per tab: the service worker, watching the browser's permission,
+// opening a message after a click on its notification, and the Web Push registration. The service worker learns who is
+// signed in: whatever it knew about another account and still shows, it forgets.
 export function useNotificationSetup(): void {
   const account = useSignedInAccount();
   const queryClient = useQueryClient();
@@ -27,7 +29,7 @@ export function useNotificationSetup(): void {
   useEffect(
     () =>
       onWorkerRequest((request) => {
-        // Die Adresse einer Nachricht nennt den Kurznamen ihres Space; den kennt die Liste der eigenen Spaces.
+        // A message's address names the slug of its Space; the list of the person's Spaces knows it.
         const space = queryClient
           .getQueryData(spaceQueries.list().queryKey)
           ?.items.find((entry) => entry.id === request.spaceId);

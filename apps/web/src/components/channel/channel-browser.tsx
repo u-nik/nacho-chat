@@ -13,12 +13,13 @@ import { ChannelRow } from "./channel-row";
 import { useBrowseActions } from "./use-browse-actions";
 import { useChannelSearch } from "./use-channel-search";
 
-// „Channels durchstöbern“: alle öffentlichen Channels des Space über alle Seiten der API, mit Suche nach einem Teil des Namens. Während eine neue Suche lädt, bleibt die alte Liste stehen.
+// "Browse channels": all public channels of the Space across all pages of the API, with a search for part of the name.
+// While a new search loads, the old list stays.
 export function ChannelBrowser({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.channel.browse;
   const { text, setText, query } = useChannelSearch();
-  // null: Zu dieser Eingabe kann es keinen Channel geben; gefragt wird dann nicht.
+  // null: there can be no channel for this input; no request is made then.
   const search = channelSearch(query);
   const list = useInfiniteQuery({
     ...conversationQueries.channels(space.id, search ?? ""),
@@ -27,7 +28,7 @@ export function ChannelBrowser({ space }: { space: Space }) {
   });
   const actions = useBrowseActions(space);
   const channels = list.data?.pages.flatMap((page) => page.items) ?? [];
-  // Die Liste gehört noch zur vorigen Suche.
+  // The list still belongs to the previous search.
   const stale = search !== null && list.isPlaceholderData;
 
   const noMatch = (
@@ -66,7 +67,8 @@ export function ChannelBrowser({ space }: { space: Space }) {
       ) : (
         <>
           {list.isError && <ErrorNote error={list.error} testId="channels-error" />}
-          {/* Die vorige Suche fand nichts, die neue ist unterwegs: Noch weiß niemand, ob es Treffer gibt. */}
+          {/* The previous search found nothing and the new one is on its way: nobody knows yet whether there are
+              matches. */}
           {channels.length === 0 && stale ? (
             pending
           ) : channels.length === 0 ? (

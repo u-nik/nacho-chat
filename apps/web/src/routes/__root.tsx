@@ -18,7 +18,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function Root() {
   const locale = useLocale();
-  // Screenreader und Silbentrennung richten sich nach der Sprache des Dokuments; sie folgt der Oberfläche.
+  // Screen readers and hyphenation follow the document's language; it follows the interface.
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);

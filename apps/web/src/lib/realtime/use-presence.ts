@@ -4,7 +4,8 @@ import type { PresenceStatus } from "@/types";
 import { usePresenceStore } from "./presence-store";
 import { signals } from "./signals";
 
-// Der Status eines Mitglieds, solange ihn jemand zeigt: Der Tab fragt den Server nur nach denen, die zu sehen sind. null: noch unbekannt.
+// A member's status while someone shows it: the tab asks the server only about the members that are visible. null: not
+// known yet.
 export function usePresence(spaceId: string, memberId: string | null): PresenceStatus | null {
   useEffect(() => (memberId === null ? undefined : signals.watch(spaceId, memberId)), [spaceId, memberId]);
   return usePresenceStore((state) =>

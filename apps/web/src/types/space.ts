@@ -8,7 +8,7 @@ export type InvitedSpace = Schema<"InvitedSpace">;
 export type Role = Schema<"Role">;
 export type SearchLanguage = Schema<"SearchLanguage">;
 
-// Der Entwurf im Formular „Einstellungen“: Name, Icon, die Schalter und die Suchsprache nebeneinander.
+// The draft in the "Settings" form: name, icon, the switches and the search language side by side.
 export interface SpaceSettingsDraft extends Pick<SpaceSettings, SettingSwitch>, Record<string, unknown> {
   name: string;
   icon: string;

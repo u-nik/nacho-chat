@@ -5,19 +5,19 @@ import { ErrorPanel } from "./error-panel";
 
 interface AreaProps {
   children: ReactNode;
-  // Steht, solange der Bereich auf Daten wartet.
+  // Shown while the area is waiting for data.
   pending?: ReactNode;
-  // Ersetzt die Fehleransicht, wo der Bereich für sie zu schmal ist.
+  // Replaces the error view where the area is too narrow for it.
   fallback?: (error: unknown, retry: () => void) => ReactNode;
 }
 
-// Ein Bereich der Oberfläche mit eigener Fehlergrenze: Scheitert er, bleiben die anderen stehen.
+// An area of the interface with its own error boundary: if it fails, the others stay.
 export function Area({ children, pending = null, fallback }: AreaProps) {
   const { reset } = useQueryErrorResetBoundary();
   return (
     <ErrorBoundary
       fallback={(error, resetBoundary) => {
-        // Ohne das Zurücksetzen liefert React Query beim nächsten Versuch denselben Fehler aus dem Cache.
+        // Without the reset, React Query returns the same error from the cache on the next attempt.
         const retry = () => {
           reset();
           resetBoundary();

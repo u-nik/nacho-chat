@@ -1,6 +1,7 @@
 import { LIMITS } from "../constants/limits.ts";
 
-// Der mittige quadratische Ausschnitt eines Bildes (left, top, edge) und die Kantenlänge, auf die er kommt: höchstens die, die der Server behält, und nie mehr als das Bild hergibt.
+// The centered square crop of an image (left, top, edge) and the edge length it is scaled to: at most the one the
+// server keeps, and never more than the image provides.
 export interface SquareCrop {
   left: number;
   top: number;
@@ -8,7 +9,7 @@ export interface SquareCrop {
   size: number;
 }
 
-// null: Das Bild hat keine Fläche.
+// null: the image has no area.
 export function squareCrop(width: number, height: number): SquareCrop | null {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
     return null;
@@ -22,7 +23,7 @@ export function squareCrop(width: number, height: number): SquareCrop | null {
   };
 }
 
-// Ob jedes Pixel deckt; pixels sind die Werte eines Canvas, vier je Pixel (Rot, Grün, Blau, Deckkraft).
+// Whether every pixel is opaque; pixels are the values of a canvas, four per pixel (red, green, blue, alpha).
 export function isOpaque(pixels: ArrayLike<number>): boolean {
   for (let index = 3; index < pixels.length; index += 4) {
     if (pixels[index] !== 255) {
@@ -32,10 +33,10 @@ export function isOpaque(pixels: ArrayLike<number>): boolean {
   return true;
 }
 
-// Warum aus einer gewählten Datei kein Bild wird: Der Browser kann sie nicht als Bild lesen.
+// Why a chosen file does not become a picture: the browser cannot read it as an image.
 export class PictureError extends Error {
   constructor() {
-    super("Die Datei lässt sich nicht als Bild lesen");
+    super("The file cannot be read as an image");
     this.name = "PictureError";
   }
 }
@@ -46,7 +47,9 @@ function encoded(canvas: HTMLCanvasElement, type: string, quality?: number): Pro
   });
 }
 
-// Macht aus einer gewählten Datei das Bild, das der Server annimmt: den mittigen quadratischen Ausschnitt, verkleinert, als JPEG oder, mit durchsichtigen Stellen, als PNG. Was der Browser als Bild lesen kann, kann er so umrechnen; der Server rechnet danach noch einmal selbst.
+// Turns a chosen file into the picture the server accepts: the centered square crop, scaled down, as JPEG or, with
+// transparent areas, as PNG. Whatever the browser can read as an image it can convert this way; the server converts it
+// once more itself afterwards.
 export async function preparePicture(file: Blob): Promise<Blob> {
   let bitmap: ImageBitmap;
   try {

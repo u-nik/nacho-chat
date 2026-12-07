@@ -3,19 +3,21 @@ import type { OutgoingAttachment } from "./attachments.ts";
 
 type Message = components["schemas"]["Message"];
 
-// Eine Nachricht, die der Server noch nicht bestätigt hat. Ihre `clientId` bleibt über alle Versuche dieselbe, damit keine zweite entsteht.
+// A message the server has not confirmed yet. Its `clientId` stays the same across all attempts so that no second one
+// is created.
 export interface OutgoingMessage {
   clientId: string;
   body: string;
   createdAt: string;
   status: "sending" | "failed";
-  // Wen der Text erwähnt, mit dem Namen aus dem Eingabefeld: Bis der Server bestätigt, kennt nur der Client die Namen hinter den Kennungen.
+  // Whom the text mentions, with the name from the composer: until the server confirms, only the client knows the names
+  // behind the IDs.
   mentions: OutgoingMention[];
-  // Der Text richtet sich an alle (`@channel`, `@here`).
+  // The text addresses everyone (`@channel`, `@here`).
   mentionsAll: boolean;
-  // Die Dateien, die mit hinausgehen: schon hochgeladen, mit der Kennung des Servers.
+  // The files that go out with it: already uploaded, with the server's ID.
   attachments: OutgoingAttachment[];
-  // Woran der letzte Versuch scheiterte; null, solange er läuft.
+  // What the last attempt failed on; null while it is running.
   error: unknown;
 }
 
@@ -67,17 +69,18 @@ export function retried(outbox: readonly OutgoingMessage[], clientId: string): O
   return changed(outbox, clientId, (entry) => ({ ...entry, status: "sending", error: null }));
 }
 
-// Bestätigt oder verworfen: Die Nachricht wartet nicht mehr.
+// Confirmed or discarded: the message is no longer waiting.
 export function settled(outbox: readonly OutgoingMessage[], clientId: string): OutgoingMessage[] {
   return outbox.filter((entry) => entry.clientId !== clientId);
 }
 
-// Ob gerade etwas zum Server unterwegs ist; Gescheitertes wartet nur auf die Person.
+// Whether anything is on its way to the server; whatever failed only waits for the person.
 export function isSending(outbox: readonly OutgoingMessage[]): boolean {
   return outbox.some((entry) => entry.status === "sending");
 }
 
-// Was noch als ungesendet zu zeigen ist: Steht die Nachricht schon im Verlauf, hat Antwort oder Event sie ersetzt.
+// What is still to be shown as unsent: if the message is already in the history, the response or the event has replaced
+// it.
 export function pendingOutgoing(
   outbox: readonly OutgoingMessage[],
   messages: readonly Message[],

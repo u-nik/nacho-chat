@@ -27,12 +27,13 @@ interface ThreadContentProps {
   space: Space;
   conversation: Conversation;
   rootId: string;
-  // Die Antwort, an der ein Permalink den Thread öffnet.
+  // The reply at which a permalink opens the thread.
   anchorId: string | null;
   onClose: () => void;
 }
 
-// Ein Thread in seiner Spalte: die Ausgangsnachricht, darunter die Antworten und das Eingabefeld für die nächste. Ein Thread ist selten lang; seine Zeilen stehen alle im Dokument.
+// A thread in its column: the root message, below it the replies and the composer for the next one. A thread is rarely
+// long; all its rows are in the document.
 export function ThreadContent({ space, conversation, rootId, anchorId, onClose }: ThreadContentProps) {
   const messages = useMessages();
   const texts = messages.thread;
@@ -65,7 +66,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     broadcast: canMentionChannel(space.membership.role, space.settings, conversation.kind),
     markUnread: null,
     openThread: null,
-    // Mit der Nachricht ist auch ihr Menü weg: Der Fokus bleibt im Thread, statt ins Leere zu fallen.
+    // With the message its menu is gone too: focus stays in the thread instead of falling into nothing.
     onDeleted: () => scrollerRef.current?.focus({ preventScroll: true }),
   });
   const outgoing = useSendMessage(space.id, conversation.id, rootId);

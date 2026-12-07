@@ -1,8 +1,8 @@
 {{- if .Values.objectStore.enabled }}
 {{- /*
-Objektspeicher für Dateien (RustFS, S3-Schnittstelle): ein Pod mit einem Volume oder, mit objectStore.replicas ab
-4, ein Verbund, der den Ausfall eines Pods übersteht (docs/specification.md 10, Frage 2). Dessen Pods laufen auf
-verschiedenen Knoten: separateNodes required verlangt das, preferred versucht es nur.
+Object storage for files (RustFS, S3 interface): one pod with one volume or, with objectStore.replicas of 4 or
+more, a distributed setup that survives the failure of a pod (docs/specification.md 10, question 2). Its pods run
+on different nodes: separateNodes required enforces that, preferred only attempts it.
 */}}
 {{- $values := .Values.objectStore }}
 {{- $affinity := dict }}

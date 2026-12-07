@@ -1,13 +1,14 @@
 import type { MentionPick } from "./mentions.ts";
 import { readAccountValue, removeAccountValue, writeAccountValue } from "./storage.ts";
 
-// Was im Eingabefeld steht, und wen oder welchen Channel die Person darin aus einer Auswahlliste eingesetzt hat: Ohne die Auswahl wäre ein Name nach dem Neuladen nur noch Text.
+// What is in the composer, and which people or channels the person inserted there from a suggestion list: without the
+// pick, a name would be plain text after a reload.
 export interface Draft {
   text: string;
   picks: MentionPick[];
 }
 
-// Wo ein Entwurf hingehört: in das Eingabefeld einer Konversation oder eines Threads darin.
+// Where a draft belongs: in the composer of a conversation or of a thread in it.
 export type DraftPlace = string | { conversationId: string; threadRootId: string };
 
 function draftKey(place: DraftPlace): `draft:${string}` {
@@ -24,7 +25,8 @@ function isPick(value: unknown): value is MentionPick {
   return (kind === "member" || kind === "channel") && typeof id === "string" && typeof name === "string";
 }
 
-// Ein Entwurf je Eingabefeld, am Gerät und je Account; er übersteht den Wechsel der Konversation und das Neuladen. Bis M2 lag hier der reine Text; so ein Eintrag gilt weiter.
+// One draft per composer, on the device and per account; it survives switching conversations and reloading. Up to M2
+// this held the plain text; such an entry is still accepted.
 export function readDraft(accountId: string, place: DraftPlace): Draft {
   const stored = readAccountValue(accountId, draftKey(place));
   if (stored === null) {
@@ -39,12 +41,12 @@ export function readDraft(accountId: string, place: DraftPlace): Draft {
       }
     }
   } catch {
-    // Kein JSON: der reine Text eines älteren Stands.
+    // Not JSON: the plain text of an older version.
   }
   return { text: stored, picks: [] };
 }
 
-// Ein leeres Feld hinterlässt keinen Eintrag.
+// An empty field leaves no entry.
 export function writeDraft(accountId: string, place: DraftPlace, draft: Draft): void {
   if (draft.text === "") {
     removeAccountValue(accountId, draftKey(place));

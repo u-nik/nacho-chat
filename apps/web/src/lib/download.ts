@@ -1,6 +1,7 @@
-// Dateien, die die API als Anhang schickt (Export), und wie der Browser sie speichert.
+// Files that the API sends as an attachment (export), and how the browser saves them.
 
-// Der Name aus `Content-Disposition`, sonst fallback. Ein Name mit Pfad oder Steuerzeichen gilt nicht: Der Browser bekäme sonst vorgeschrieben, wohin er speichert.
+// The name from `Content-Disposition`, otherwise fallback. A name with a path or control characters does not count:
+// otherwise the browser would be told where to save.
 export function attachmentName(disposition: string | null, fallback: string): string {
   if (disposition === null) {
     return fallback;
@@ -13,10 +14,10 @@ export function attachmentName(disposition: string | null, fallback: string): st
   return name === "" || unsafe ? fallback : name;
 }
 
-// Wie lange die Adresse des Blobs gilt: Manche Browser lesen sie erst, nachdem der Klick zurückgekehrt ist.
+// How long the blob's address stays valid: some browsers read it only after the click has returned.
 const OBJECT_URL_LIFETIME_MS = 60_000;
 
-// Gibt einen Blob dem Browser zum Speichern, wie ein Link mit `download`.
+// Hands a blob to the browser for saving, like a link with `download`.
 export function saveFile(blob: Blob, name: string): void {
   const address = URL.createObjectURL(blob);
   const link = document.createElement("a");

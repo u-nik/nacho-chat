@@ -3,36 +3,36 @@ import test from "node:test";
 import { SLUG_MAX_LENGTH } from "../../src/constants/limits.ts";
 import { slugFromName, slugProblem } from "../../src/lib/slug.ts";
 
-test("aus einem Namen wird ein Vorschlag aus Kleinbuchstaben, Ziffern und Bindestrichen", () => {
+test("a name becomes a suggestion of lowercase letters, digits and hyphens", () => {
   assert.equal(slugFromName("Team Rocket 2"), "team-rocket-2");
   assert.equal(slugFromName("  Hallo,   Welt!  "), "hallo-welt");
 });
 
-test("Umlaute werden ausgeschrieben, Akzente fallen weg", () => {
+test("umlauts are spelled out, accents are dropped", () => {
   assert.equal(slugFromName("Größe & Überfluss"), "groesse-ueberfluss");
   assert.equal(slugFromName("Café Olé"), "cafe-ole");
   assert.equal(slugFromName("ÄÖÜ"), "aeoeue");
 });
 
-test("ein Name ohne verwertbare Zeichen ergibt keinen Vorschlag", () => {
+test("a name without usable characters yields no suggestion", () => {
   assert.equal(slugFromName("🎉 !!!"), "");
   assert.equal(slugFromName("日本語"), "");
 });
 
-test("der Vorschlag ist nie länger als erlaubt und endet nicht auf einem Bindestrich", () => {
+test("the suggestion is never longer than allowed and does not end with a hyphen", () => {
   const long = slugFromName(`${"a".repeat(SLUG_MAX_LENGTH - 1)} b c`);
   assert.equal(long, "a".repeat(SLUG_MAX_LENGTH - 1));
   assert.equal(slugProblem(long), null);
 });
 
-test("jeder Vorschlag besteht die eigene Prüfung oder ist zu kurz", () => {
+test("every suggestion passes the own check or is too short", () => {
   for (const name of ["Nacho", "a", "Ärzte ohne Grenzen", "x--y", "-rand-", "R2-D2"]) {
     const slug = slugFromName(name);
     assert.ok([null, "too_short", "required"].includes(slugProblem(slug)), `${name} → ${slug}`);
   }
 });
 
-test("die Prüfung nennt, was am Kurznamen nicht stimmt", () => {
+test("the check names what is wrong with the slug", () => {
   assert.equal(slugProblem(""), "required");
   assert.equal(slugProblem("a"), "too_short");
   assert.equal(slugProblem("a".repeat(SLUG_MAX_LENGTH + 1)), "too_long");

@@ -4,13 +4,13 @@ export type ConnectionStatus = "connecting" | "open" | "closed";
 
 interface RealtimeState {
   status: ConnectionStatus;
-  // Der Build, den realtime beim letzten Verbindungsaufbau gemeldet hat.
+  // The build realtime reported on the last connection setup.
   serverBuild: string | null;
   setStatus: (status: ConnectionStatus) => void;
   setServerBuild: (build: string) => void;
 }
 
-// Flüchtiger Zustand der WebSocket-Verbindung; Serverdaten stehen im Query-Cache.
+// Ephemeral state of the WebSocket connection; server data is in the query cache.
 export const useRealtimeStore = create<RealtimeState>((set) => ({
   status: "connecting",
   serverBuild: null,

@@ -2,5 +2,5 @@ import type { Schema } from "./schema";
 
 export type NotificationLevel = Schema<"NotificationLevel">;
 export type NotificationChannels = Schema<"NotificationChannels">;
-// Was eine Benachrichtigung zeigt; `Notification` selbst ist der Typ des Browsers.
+// What a notification shows; `Notification` itself is the browser's type.
 export type MessageNotification = Schema<"Notification">;

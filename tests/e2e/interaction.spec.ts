@@ -47,14 +47,14 @@ import {
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
 
-// Der Aufruf, der einen Slash-Command ausführt.
+// The request that runs a slash command.
 const COMMAND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/commands$/;
-// Die Liste der Commands eines Space.
+// The list of a Space's commands.
 const COMMAND_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/commands$/;
-// Die Mitglieder eines Space: ihre Liste und die Suche darin.
+// The members of a Space: their list and the search in it.
 const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 
-/** Der Eintrag ist in der Auswahlliste gewählt, und das Eingabefeld nennt ihn Hilfstechnik als den aktiven. */
+/** The entry is selected in the suggestion list, and the input names it as the active one to assistive technology. */
 async function expectActiveSuggestion(input: Locator, entry: Locator): Promise<void> {
   await expect(entry).toHaveAttribute("aria-selected", "true");
   const id = await entry.getAttribute("id");
@@ -66,11 +66,11 @@ async function widthOf(locator: Locator): Promise<number> {
   return (await locator.boundingBox())?.width ?? 0;
 }
 
-/** Zieht einen Griff zwischen zwei Spalten mit der Maus um so viele Pixel nach rechts (negativ: nach links). */
+/** Drags a handle between two columns with the mouse by this many pixels to the right (negative: to the left). */
 async function drag(page: Page, handle: Locator, by: number): Promise<void> {
   const box = await handle.boundingBox();
   if (box === null) {
-    throw new Error("der Griff ist nicht zu sehen");
+    throw new Error("the handle is not visible");
   }
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
@@ -80,7 +80,7 @@ async function drag(page: Page, handle: Locator, by: number): Promise<void> {
   await page.mouse.up();
 }
 
-test("eine Reaction steht sofort bei beiden, lässt sich zurücknehmen und zeigt, wer reagiert hat", async ({
+test("a reaction appears for both at once, can be taken back, and shows who reacted", async ({
   page,
   newSession,
 }) => {
@@ -89,13 +89,13 @@ test("eine Reaction steht sofort bei beiden, lässt sich zurücknehmen und zeigt
   const bens = messageAt(bensPage, 1);
   await expect(bodyAt(bensPage, 1)).toHaveText("Wer ist dabei?");
 
-  // Ben reagiert über die Auswahl an der Nachricht; gesucht wird in der Sprache der Oberfläche.
+  // Ben reacts through the picker on the message; the search uses the language of the UI.
   await react(bensPage, bens, "rakete", "🚀");
   await expect(reaction(bens, "🚀")).toHaveAttribute("data-count", "1");
   await expect(reaction(bens, "🚀")).toHaveAttribute("aria-pressed", "true");
-  // Die eigene trägt einen Haken: Die Farbe allein sagte es nicht.
+  // One's own carries a check mark: the color alone would not say so.
   await expect(reaction(bens, "🚀").getByTestId("reaction-own")).toBeVisible();
-  // Anna sieht sie ohne Neuladen und schließt sich mit einem Klick an.
+  // Anna sees it without reloading and joins in with one click.
   await expect(reaction(annas, "🚀")).toHaveAttribute("aria-pressed", "false");
   await expect(reaction(annas, "🚀").getByTestId("reaction-own")).toHaveCount(0);
   await reaction(annas, "🚀").click();
@@ -104,14 +104,14 @@ test("eine Reaction steht sofort bei beiden, lässt sich zurücknehmen und zeigt
   await expect(reaction(annas, "🚀").getByTestId("reaction-own")).toBeVisible();
   await expect(reaction(bens, "🚀")).toHaveAttribute("data-count", "2");
 
-  // Neben den vorhandenen steht die Auswahl für ein weiteres Emoji.
+  // Next to the existing ones is the picker for another emoji.
   await annas.getByTestId("reaction-add").click();
   await pickEmoji(page, "daumen", "👍");
   await expect(reaction(bens, "👍")).toHaveAttribute("data-count", "1");
   await reaction(annas, "👍").click();
   await expect(reaction(bens, "👍")).toHaveCount(0);
 
-  // Wer reagiert hat, steht im Dialog.
+  // The dialog lists who reacted.
   await openMessageMenu(page, annas);
   await page.getByTestId("message-show-reactions").click();
   const dialog = page.getByTestId("reactions-dialog");
@@ -121,7 +121,7 @@ test("eine Reaction steht sofort bei beiden, lässt sich zurücknehmen und zeigt
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  // Ben nimmt seine zurück: Annas bleibt. Mit der letzten verschwindet die Zeile.
+  // Ben takes his back: Anna's stays. With the last one the row disappears.
   await reaction(bens, "🚀").click();
   await expect(reaction(bens, "🚀")).toHaveAttribute("data-count", "1");
   await expect(reaction(bens, "🚀")).toHaveAttribute("aria-pressed", "false");
@@ -131,7 +131,7 @@ test("eine Reaction steht sofort bei beiden, lässt sich zurücknehmen und zeigt
   await expect(bens.getByTestId("reactions")).toHaveCount(0);
 });
 
-test("Antworten stehen im Thread, zählen bei denen, die ihm folgen, und fallen mit dem Lesen", async ({
+test("replies appear in the thread, count for those who follow it, and drop when read", async ({
   page,
   newSession,
 }) => {
@@ -141,26 +141,27 @@ test("Antworten stehen im Thread, zählen bei denen, die ihm folgen, und fallen 
   await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
 
-  // Ben antwortet im Thread. Im Verlauf steht die Antwort nicht, nur ihre Zahl an der Ausgangsnachricht.
+  // Ben replies in the thread. The history does not show the reply, only the reply count on the root message.
   await openThread(bensPage, messageAt(bensPage, 1));
   await expect(thread(bensPage).getByTestId("thread-replies-count")).toHaveAttribute("data-count", "0");
   await replyInThread(bensPage, "Um zehn");
   await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "1");
   await expect(history(bensPage).getByTestId("message")).toHaveCount(1);
   await expect(messageAt(page, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "1");
-  // Wer geantwortet hat, steht an der Zusammenfassung, auch für die, die keine Kreise mit Initialen sehen.
+  // The summary names who replied, also for those who do not see the circles with initials.
   await expect(messageAt(page, 1).getByTestId("thread-participants")).toHaveAttribute("data-names", ben.name);
 
-  // Anna schrieb die Ausgangsnachricht: Mit der ersten Antwort folgt sie dem Thread, und er zählt als ungelesen. Der Channel selbst zählt Antworten nicht.
+  // Anna wrote the root message: with the first reply she follows the thread, and it counts as unread. The channel
+  // itself does not count replies.
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
   await expect(page.getByTestId("threads-unread")).toHaveText("1");
   await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
-  // Die Space-Leiste zählt ihn mit: Sonst zeigte sie nichts an, obwohl im Space etwas wartet.
+  // The Space rail counts it too: otherwise it would show nothing although something is waiting in the Space.
   await expect(rail).toHaveAttribute("data-threads", "1");
   await expect(rail).toHaveAttribute("data-unread", "0");
   await expect(railUnread(rail)).toHaveText("1");
 
-  // Die Ansicht „Threads“ führt ihn; von dort öffnet er sich neben seiner Konversation.
+  // The "Threads" view lists it; from there it opens next to its conversation.
   await page.getByTestId("nav-threads").click();
   const link = page.getByTestId("thread-link");
   await expect(link).toHaveCount(1);
@@ -169,23 +170,23 @@ test("Antworten stehen im Thread, zählen bei denen, die ihm folgen, und fallen 
   await expectConversation(page, main.name);
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Um zehn");
   await expect(thread(page).getByTestId("thread-follow")).toHaveAttribute("data-following", "true");
-  // Gelesen: Der Zähler fällt.
+  // Read: the counter drops.
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
   await expect(rail).toHaveAttribute("data-threads", "0");
   await expect(railUnread(rail)).toHaveCount(0);
 
-  // Annas Antwort steht bei Ben sofort im offenen Thread.
+  // Anna's reply appears at once in Ben's open thread.
   await replyInThread(page, "Passt");
   await expect(replyAt(bensPage, 2).getByTestId("message-body")).toHaveText("Passt");
   await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "2");
 
-  // Der offene Thread steht in der Adresse und übersteht das Neuladen.
+  // The open thread is in the URL and survives a reload.
   await expect(page).toHaveURL(/[?&]thread=/);
   await page.reload();
   await expectConversation(page, main.name);
   await expect(replyAt(page, 2).getByTestId("message-body")).toHaveText("Passt");
 
-  // Wer das Folgen abschaltet, bei dem zählt eine neue Antwort nicht mehr.
+  // For whoever stops following, a new reply no longer counts.
   await thread(page).getByTestId("thread-follow").click();
   await expect(thread(page).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
   await thread(page).getByTestId("thread-close").click();
@@ -193,7 +194,7 @@ test("Antworten stehen im Thread, zählen bei denen, die ihm folgen, und fallen 
   await expect(page).not.toHaveURL(/[?&]thread=/);
   await replyInThread(bensPage, "Bis dann");
   await expect(messageAt(page, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "3");
-  // Frisch vom Server gefragt: Unter „Threads“ steht keiner mehr, und gezählt wird nichts.
+  // Asked fresh from the server: "Threads" lists none any more, and nothing is counted.
   await page.reload();
   await expectConversation(page, main.name);
   await page.getByTestId("nav-threads").click();
@@ -202,7 +203,7 @@ test("Antworten stehen im Thread, zählen bei denen, die ihm folgen, und fallen 
   await expect(rail).toHaveAttribute("data-threads", "0");
 });
 
-test("wer aus einem Channel genommen wird, bei dem zählt dessen Thread sofort nicht mehr", async ({
+test("for whoever is removed from a channel, its thread stops counting at once", async ({
   page,
   newSession,
 }) => {
@@ -212,7 +213,8 @@ test("wer aus einem Channel genommen wird, bei dem zählt dessen Thread sofort n
   await joinChannel(bensPage, space, side);
   const rail = railItem(bensPage, space.slug);
 
-  // Ben fragt im Channel, Anna antwortet im Thread: Ben folgt ihm und hat dort Ungelesenes, während er woanders liest.
+  // Ben asks in the channel, Anna replies in the thread: Ben follows it and has something unread there while he reads
+  // elsewhere.
   await openConversation(bensPage, side.name);
   await sendMessage(bensPage, "Wer bringt Kuchen mit?");
   await openConversation(bensPage, main.name);
@@ -222,13 +224,15 @@ test("wer aus einem Channel genommen wird, bei dem zählt dessen Thread sofort n
   await replyInThread(page, "Ich");
   await expect(bensPage.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
   await expect(rail).toHaveAttribute("data-threads", "1");
-  // Er sieht ihn in der Ansicht „Threads“ und liest woanders weiter: Die Liste ist geladen und bliebe so stehen, wenn nichts sie erneuerte.
+  // He sees it in the "Threads" view and reads on elsewhere: the list is loaded and would stay as it is if nothing
+  // refreshed it.
   await bensPage.getByTestId("nav-threads").click();
   await expect(bensPage.getByTestId("thread-list").getByRole("listitem")).toHaveCount(1);
   await openConversation(bensPage, main.name);
   await expect(bensPage.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
 
-  // Anna nimmt ihn aus dem Channel. Ohne Neuladen zählt der Thread nicht mehr, und die Ansicht „Threads“ führt ihn nicht: Ein Thread zählt nur, solange man seiner Konversation angehört.
+  // Anna removes him from the channel. Without a reload the thread no longer counts, and the "Threads" view does not
+  // list it: a thread only counts while one belongs to its conversation.
   await removeFromChannel(page, side, bensId);
   await expect(conversationLink(bensPage, side.name)).toHaveCount(0);
   await expect(bensPage.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
@@ -237,7 +241,7 @@ test("wer aus einem Channel genommen wird, bei dem zählt dessen Thread sofort n
   await expect(bensPage.getByTestId("threads-empty")).toBeVisible();
 });
 
-test("ein wieder geöffneter Thread zeigt den Trenner „Neu“ vor dem, was seit dem letzten Lesen dazukam", async ({
+test("a reopened thread shows the new-messages divider before what was added since the last read", async ({
   page,
   newSession,
 }) => {
@@ -250,7 +254,7 @@ test("ein wieder geöffneter Thread zeigt den Trenner „Neu“ vor dem, was sei
     .getByRole("listitem")
     .filter({ has: page.getByTestId("unread-divider") });
 
-  // Anna liest die erste Antwort und schließt den Thread.
+  // Anna reads the first reply and closes the thread.
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
   await messageAt(page, 1).getByTestId("thread-summary").click();
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("eins");
@@ -259,7 +263,7 @@ test("ein wieder geöffneter Thread zeigt den Trenner „Neu“ vor dem, was sei
   await thread(page).getByTestId("thread-close").click();
   await expect(thread(page)).toHaveCount(0);
 
-  // Ben antwortet weiter. Der Stand von eben gilt nicht mehr: Beim Öffnen steht der Trenner vor der neuen Antwort.
+  // Ben replies again. The read state from before no longer applies: on opening, the divider is before the new reply.
   await replyInThread(bensPage, "zwei");
   await expect(messageAt(page, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "2");
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
@@ -269,7 +273,7 @@ test("ein wieder geöffneter Thread zeigt den Trenner „Neu“ vor dem, was sei
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
 });
 
-test("in einem schmalen Fenster steht der Thread statt der Konversation", async ({ page }) => {
+test("in a narrow window the thread is shown instead of the conversation", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -280,14 +284,14 @@ test("in einem schmalen Fenster steht der Thread statt der Konversation", async 
   await expect(page.getByTestId("conversation")).toBeVisible();
   await expect(page).toHaveTitle(`#${main.name} · ${space.name} · Nacho`);
 
-  // Unter der Breite für Spalten bleibt nur der Thread; er nennt sich im Titel des Fensters.
+  // Below the width for columns only the thread remains; it names itself in the window title.
   await page.setViewportSize({ width: 600, height: 900 });
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
   await expect(thread(page).getByTestId("thread-context")).toHaveText(main.name);
   await expect(page.getByTestId("conversation")).toHaveCount(0);
   await expect(page).toHaveTitle(`Thread in ${main.name} · ${space.name} · Nacho`);
 
-  // Schließen führt zur Konversation zurück, die Zusammenfassung wieder in den Thread.
+  // Closing leads back to the conversation, the summary back into the thread.
   await thread(page).getByTestId("thread-close").click();
   await expectConversation(page, main.name);
   await expect(thread(page)).toHaveCount(0);
@@ -296,13 +300,13 @@ test("in einem schmalen Fenster steht der Thread statt der Konversation", async 
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
   await expect(page.getByTestId("conversation")).toHaveCount(0);
 
-  // Wird das Fenster wieder breit, stehen beide nebeneinander.
+  // When the window is wide again, both are side by side.
   await page.setViewportSize({ width: 1280, height: 900 });
   await expectConversation(page, main.name);
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
 });
 
-test("der Permalink einer Antwort öffnet ihren Thread und hebt sie hervor", async ({
+test("the permalink of a reply opens its thread and highlights it", async ({
   page,
   newSession,
   context,
@@ -326,7 +330,7 @@ test("der Permalink einer Antwort öffnet ihren Thread und hebt sie hervor", asy
   const permalink = await page.evaluate(() => navigator.clipboard.readText());
   expect(permalink).toContain(`/m/${replyId}`);
 
-  // Ben folgt dem Link: Die Adresse nennt danach den Thread, und die Antwort ist hervorgehoben.
+  // Ben follows the link: the URL then names the thread, and the reply is highlighted.
   await bensPage.goto(permalink);
   await expectConversation(bensPage, main.name);
   await expect(thread(bensPage)).toHaveAttribute("data-root-id", rootId ?? "");
@@ -334,7 +338,8 @@ test("der Permalink einer Antwort öffnet ihren Thread und hebt sie hervor", asy
   await expect(replyAt(bensPage, 2).getByTestId("message-body")).toHaveText("zweite Antwort");
   await expect(bensPage).toHaveURL(new RegExp(`[?&]thread=${rootId}`));
 
-  // Der Thread geht zu und wieder auf, die verlinkte Nachricht bleibt in der Adresse: Der Verlauf öffnet nicht neu an anderer Stelle.
+  // The thread closes and opens again, and the linked message stays in the URL: the history does not reopen at a
+  // different place.
   await thread(bensPage).getByTestId("thread-close").click();
   await expect(thread(bensPage)).toHaveCount(0);
   await expect(bensPage).toHaveURL(new RegExp(`/m/${rootId}$`));
@@ -344,18 +349,18 @@ test("der Permalink einer Antwort öffnet ihren Thread und hebt sie hervor", asy
   await expect(bensPage).toHaveURL(new RegExp(`/m/${rootId}\\?thread=${rootId}$`));
 });
 
-test("eine Erwähnung aus der Auswahlliste geht als Kennung hinaus, hebt hervor und zählt eigens", async ({
+test("a mention from the suggestion list goes out as an ID, is highlighted, and counts separately", async ({
   page,
   newSession,
 }) => {
   const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
-  // Ben ist im Space, aber nicht in der Konversation.
+  // Ben is in the Space, but not in the conversation.
   await openView(bensPage, "members");
   const link = conversationLink(bensPage, main.name);
   await expect(link).toHaveAttribute("data-mentions", "0");
 
-  // Anna tippt den Namen an und nimmt ihn mit Enter aus der Liste: Enter sendet hier nicht.
+  // Anna starts typing the name and takes it from the list with Enter: Enter does not send here.
   const input = page.getByTestId("composer-input");
   await input.pressSequentially(`@${ben.name}`);
   await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
@@ -367,25 +372,25 @@ test("eine Erwähnung aus der Auswahlliste geht als Kennung hinaus, hebt hervor 
   await input.pressSequentially("schau mal");
   await input.press("Enter");
 
-  // Im Feld stand der Name, gespeichert ist die Kennung; angezeigt wird wieder der Name.
+  // The field showed the name, the ID is stored; the name is shown again.
   await expect(bodyAt(page, 1)).toHaveText(`@${ben.name} schau mal`);
   const annasMention = bodyAt(page, 1).getByTestId("mention");
   await expect(annasMention).toHaveAttribute("data-member-id", bensId);
   await expect(annasMention).toHaveAttribute("data-own", "false");
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`<@${bensId}> schau mal`]);
 
-  // Bei Ben zählt die Erwähnung eigens: am Channel und am Space.
+  // For Ben the mention counts separately: on the channel and on the Space.
   await expect(link).toHaveAttribute("data-mentions", "1");
   await expect(link.getByTestId("mention-count")).toHaveText("@1");
   await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "1");
 
-  // Er öffnet den Channel: Seine Erwähnung ist hervorgehoben, der Zähler fällt.
+  // He opens the channel: his mention is highlighted, the counter drops.
   await openConversation(bensPage, main.name);
   await expect(bodyAt(bensPage, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
   await expect(link).toHaveAttribute("data-mentions", "0");
   await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "0");
 
-  // Beim Bearbeiten steht wieder der Name im Feld, und die Erwähnung bleibt eine.
+  // When editing, the field shows the name again, and the mention stays a mention.
   await openMessageMenu(page, messageAt(page, 1));
   await page.getByTestId("message-edit").click();
   const editor = page.getByTestId("message-editor-input");
@@ -396,7 +401,8 @@ test("eine Erwähnung aus der Auswahlliste geht als Kennung hinaus, hebt hervor 
   await expect(bodyAt(bensPage, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`<@${bensId}> schau mal bitte`]);
 
-  // Die Auswahl bleibt gemerkt, solange das Feld nicht leer war: Wer den Namen löscht und von Hand wieder hinschreibt, erwähnt weiter. Die Liste, die sich dabei öffnet, schließt Escape; Enter sendet dann.
+  // The choice stays remembered as long as the field was not empty: whoever deletes the name and types it again by
+  // hand still mentions. Escape closes the list that opens on the way; Enter then sends.
   await input.pressSequentially(`@${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
@@ -414,7 +420,7 @@ test("eine Erwähnung aus der Auswahlliste geht als Kennung hinaus, hebt hervor 
   ]);
 });
 
-test("ein Verweis auf einen Channel kommt aus der Auswahlliste, geht als Kennung hinaus und führt dorthin", async ({
+test("a channel reference comes from the suggestion list, goes out as an ID, and leads there", async ({
   page,
   newSession,
   guard,
@@ -426,7 +432,7 @@ test("ein Verweis auf einen Channel kommt aus der Auswahlliste, geht als Kennung
   await expect(conversationLink(page, secret.name)).toBeVisible();
   const input = page.getByTestId("composer-input");
 
-  // Ein `#` öffnet die Liste der Channels; Enter setzt den gewählten ein und sendet nicht.
+  // A `#` opens the list of channels; Enter inserts the selected one and does not send.
   await input.pressSequentially(`Steht in #${target.name}`);
   await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "channel");
   await expect(suggestion(page, `channel:${target.id}`)).toHaveAttribute("aria-selected", "true");
@@ -437,13 +443,14 @@ test("ein Verweis auf einen Channel kommt aus der Auswahlliste, geht als Kennung
   await expect(bodyAt(page, 1)).toHaveText(`Steht in #${target.name}`);
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`Steht in <#${target.id}>`]);
 
-  // Ben gehört dem Channel nicht an: Den Namen eines öffentlichen fragt sein Browser einzeln ab, und der Verweis führt hin.
+  // Ben does not belong to the channel: his browser fetches the name of a public one separately, and the reference
+  // leads there.
   const reference = bodyAt(bensPage, 1).getByTestId("mention");
   await expect(reference).toHaveAttribute("data-mention", "conversation");
   await expect(reference).toHaveAttribute("data-known", "true");
   await expect(reference).toHaveText(`#${target.name}`);
 
-  // Ein privater Channel bleibt dem, der ihm nicht angehört, unbekannt: Sein Name steht nicht da.
+  // A private channel stays unknown to whoever does not belong to it: its name is not shown.
   guard.allowStatus(404, new RegExp(`/conversations/${secret.id}$`));
   await input.pressSequentially(`und in #${secret.name}`);
   await expect(suggestion(page, `channel:${secret.id}`)).toHaveAttribute("aria-selected", "true");
@@ -460,13 +467,13 @@ test("ein Verweis auf einen Channel kommt aus der Auswahlliste, geht als Kennung
   await expect(bensPage.getByTestId("join-channel")).toBeVisible();
 });
 
-test("`@channel` erreicht alle, solange der Space es Mitgliedern erlaubt", async ({ page, newSession }) => {
+test("`@channel` reaches everyone as long as the Space allows it for members", async ({ page, newSession }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   const composer = bensPage.getByTestId("composer");
   const input = bensPage.getByTestId("composer-input");
   await expect(composer).toHaveAttribute("data-broadcast", "true");
 
-  // Ben darf: Die Auswahlliste bietet es an, und bei Anna ist es eine Erwähnung.
+  // Ben may: the suggestion list offers it, and for Anna it is a mention.
   await input.pressSequentially("@chan");
   await suggestion(bensPage, "broadcast:channel").click();
   await expect(input).toHaveValue("@channel ");
@@ -476,14 +483,14 @@ test("`@channel` erreicht alle, solange der Space es Mitgliedern erlaubt", async
   await expect(bodyAt(page, 1).getByTestId("mention")).toHaveAttribute("data-mention", "channel");
   await expect(bodyAt(page, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
 
-  // Anna nimmt Mitgliedern das Recht; bei Ben gilt das ohne Neuladen.
+  // Anna takes the right away from members; for Ben this applies without a reload.
   await openView(page, "settings");
   await page.getByTestId("setting-membersMayMentionChannel").click();
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
   await expect(composer).toHaveAttribute("data-broadcast", "false");
 
-  // Die Liste bietet es ihm nicht mehr an, und getippt bleibt es Text.
+  // The list no longer offers it to him, and typed out it stays text.
   await input.pressSequentially("@");
   await expect(bensPage.locator('[data-testid="suggestion"][data-kind="member"]').first()).toBeVisible();
   await expect(bensPage.locator('[data-testid="suggestion"][data-kind="broadcast"]')).toHaveCount(0);
@@ -497,7 +504,7 @@ test("`@channel` erreicht alle, solange der Space es Mitgliedern erlaubt", async
   ]);
 });
 
-test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Antwort sieht nur, wer fragt", async ({
+test("slash commands: the list inserts, the server runs, and some replies only the asker sees", async ({
   page,
   newSession,
   guard,
@@ -506,7 +513,8 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   const bensId = await ownMemberId(bensPage, space);
   const input = page.getByTestId("composer-input");
 
-  // Ein `/` am Anfang öffnet die Liste der Commands. Das Feld nennt Hilfstechnik den Eintrag, der gerade gewählt ist, nicht den davor: nach dem Öffnen, nach einem Pfeil und wenn unter dem Getippten andere Einträge stehen.
+  // A `/` at the start opens the list of commands. The field names to assistive technology the entry that is selected
+  // now, not the one before: after opening, after an arrow key, and when other entries match what was typed.
   await input.pressSequentially("/");
   await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "command");
   const entries = page.getByTestId("suggestion");
@@ -515,7 +523,7 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await expectActiveSuggestion(input, entries.nth(1));
   await input.pressSequentially("sh");
   await expectActiveSuggestion(input, suggestion(page, "command:shrug"));
-  // Tab setzt den gewählten ein.
+  // Tab inserts the selected one.
   await input.press("Tab");
   await expect(input).toHaveValue("/shrug ");
   await input.pressSequentially("passt schon");
@@ -524,25 +532,25 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await expect(bodyAt(bensPage, 1)).toContainText("ツ");
   await expect(input).toHaveValue("");
 
-  // `/me` ist eine Nachricht eigener Art.
+  // `/me` is a message of its own kind.
   await input.fill("/me winkt");
   await input.press("Enter");
   await expect(messageAt(bensPage, 2)).toHaveAttribute("data-kind", "action");
   await expect(messageAt(bensPage, 2).getByTestId("message-action")).toContainText("winkt");
 
-  // `/help` steht schon ganz da: Enter führt es aus, statt es noch einmal einzusetzen. Die Antwort sieht nur Anna.
+  // `/help` is already typed out in full: Enter runs it instead of inserting it again. Only Anna sees the reply.
   await input.pressSequentially("/help");
   await expect(suggestion(page, "command:help")).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   const reply = page.getByTestId("command-reply");
   await expect(reply).toContainText("/shrug");
   await expect(input).toHaveValue("");
-  // Eine lange Antwort rollt auch mit der Tastatur: Ihr Bereich nimmt den Fokus.
+  // A long reply scrolls with the keyboard too: its area takes focus.
   await reply.getByTestId("command-reply-body").focus();
   await expect(reply.getByTestId("command-reply-body")).toBeFocused();
   await reply.getByTestId("command-reply-dismiss").click();
   await expect(reply).toHaveCount(0);
-  // Groß geschrieben ist es derselbe Command: Auch er läuft mit einem Enter.
+  // In upper case it is the same command: it also runs with one Enter.
   await input.pressSequentially("/HELP");
   await expect(suggestion(page, "command:help")).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
@@ -551,27 +559,27 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await reply.getByTestId("command-reply-dismiss").click();
   await expect(reply).toHaveCount(0);
 
-  // Einen Command, den es nicht gibt, lehnt der Server ab: Der Text bleibt im Feld, gesendet ist nichts.
+  // The server rejects a command that does not exist: the text stays in the field, nothing is sent.
   guard.allowStatus(400, COMMAND_PATH);
   await input.fill("/gibtsnicht jetzt");
   await input.press("Enter");
   await expect(page.getByTestId("composer-command-error")).toBeVisible();
   await expect(input).toHaveValue("/gibtsnicht jetzt");
 
-  // `//` leitet einen Text ein, der mit `/` beginnt.
+  // `//` starts a text that begins with `/`.
   await input.fill("//gibtsnicht ist kein Command");
   await input.press("Enter");
   await expect(bodyAt(bensPage, 3)).toHaveText("/gibtsnicht ist kein Command");
   await expect(page.getByTestId("composer-command-error")).toHaveCount(0);
-  // Was nur Anna sah, steht bei Ben nicht.
+  // What only Anna saw does not appear for Ben.
   await expect(bensPage.getByTestId("message")).toHaveCount(3);
 
-  // Commands ändern, was sonst Menüs ändern: das Thema des Channels und den eigenen Status.
+  // Commands change what menus otherwise change: the channel topic and one's own status.
   await input.fill("/topic Kuchenplanung");
   await input.press("Enter");
   await expect(bensPage.getByTestId("conversation-topic")).toHaveText("Kuchenplanung");
   await expect(input).toHaveValue("");
-  // Das Thema kennt keine Mentions: Ein Name aus der Auswahlliste steht dort als Name, nicht als Kennung.
+  // The topic knows no mentions: a name from the suggestion list stays a name there, not an ID.
   await input.pressSequentially(`/topic Frag @${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
@@ -586,7 +594,8 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await input.press("Enter");
   await expect(page.getByTestId("own-status")).toHaveAttribute("data-away", "false");
 
-  // Auch hinter einer Leerzeile ist es ein Command: Der Server kürzt sie weg. Die Liste der Commands lädt dann ebenso, und der Name im Thema bleibt ein Name, statt als Kennung hinauszugehen.
+  // It is a command even after a blank line: the server trims it. The list of commands loads in that case too, and the
+  // name in the topic stays a name instead of going out as an ID.
   await page.reload();
   await expect(input).toBeEditable();
   const lists = await holdResponses(page, COMMAND_LIST_PATH);
@@ -596,7 +605,8 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
-  // Abgeschickt, bevor die Liste da ist: Der Command wartet auf sie und gilt so lange als unterwegs. Wer schneller tippt, als sie lädt, setzte sonst ein Thema mit einer Kennung darin.
+  // Sent before the list has arrived: the command waits for it and counts as in flight until then. Otherwise whoever
+  // types faster than it loads would set a topic with an ID in it.
   await expect.poll(() => lists.waiting()).toBeGreaterThan(0);
   await expect(send).toBeEnabled();
   await input.press("Enter");
@@ -609,7 +619,7 @@ test("Slash-Commands: Die Liste setzt ein, der Server führt aus, und manche Ant
   await expect(input).toBeEditable();
 });
 
-test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht auf eine, die ausbleibt", async ({
+test("a command waits for the list of commands, even offline, but not for one that never arrives", async ({
   page,
   guard,
 }) => {
@@ -619,7 +629,8 @@ test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht 
   await openConversation(page, main.name);
   const input = page.getByTestId("composer-input");
 
-  // Der Abruf der Liste scheitert, aber erst nach dem Absenden: Bis dahin ist der Command vorgemerkt, mit dem ersten Fehlschlag geht er hinaus. Was seine Argumente bedeuten, entscheidet dann der Server.
+  // Fetching the list fails, but only after sending: until then the command is queued, and with the first failure it
+  // goes out. The server then decides what its arguments mean.
   guard.allowStatus(500, COMMAND_LIST_PATH);
   let asked = 0;
   let fail = () => {};
@@ -630,7 +641,7 @@ test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht 
   const finished = new Promise<void>((resolve) => {
     finish = resolve;
   });
-  // Nur der erste Abruf scheitert gleich; seine Wiederholungen bleiben unterwegs, bis der Command draußen ist.
+  // Only the first fetch fails right away; its retries stay pending until the command is out.
   const failing = async (route: Route) => {
     asked += 1;
     await (asked === 1 ? failed : finished);
@@ -643,7 +654,7 @@ test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht 
   await expect(input).toHaveAttribute("readonly", "");
   await expect.poll(() => asked).toBe(1);
   await expect(page.getByTestId("message")).toHaveCount(0);
-  // Was vorgemerkt ist, ändert auch die Emoji-Auswahl nicht mehr.
+  // The emoji picker can no longer change what is queued either.
   await expect(page.getByTestId("composer-emoji")).toBeDisabled();
   fail();
   await expect(bodyAt(page, 1)).toContainText("egal");
@@ -653,7 +664,8 @@ test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht 
   finish();
   await page.unroute(isList, failing);
 
-  // Meldet der Browser, dass das Netz fehlt, ruht der Abruf. Der Command wartet auch dann, statt mit einer Kennung im Thema hinauszugehen.
+  // When the browser reports that the network is gone, the fetch pauses. The command waits then too, instead of going
+  // out with an ID in the topic.
   await page.reload();
   await expect(input).toBeEditable();
   let listed = 0;
@@ -671,7 +683,7 @@ test("ein Command wartet auf die Liste der Commands, auch ohne Netz, aber nicht 
   await expect(input).toHaveValue("");
 });
 
-test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine zweite Nachricht an", async ({
+test("a command whose response is lost does not create a second message on the second attempt", async ({
   page,
   guard,
 }) => {
@@ -682,7 +694,7 @@ test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine
   const input = page.getByTestId("composer-input");
   const error = page.getByTestId("composer-command-error");
 
-  // Der Server führt aus, die Antwort erreicht die Seite nicht.
+  // The server runs it, but the response does not reach the page.
   guard.allowConsole(/net::ERR_FAILED/);
   const sent: string[] = [];
   let lose = 1;
@@ -706,7 +718,7 @@ test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine
   await expect(input).toHaveValue("/me winkt");
   expect(await storedMessages(page, main)).toHaveLength(1);
 
-  // Derselbe Text noch einmal trägt dieselbe Kennung: Der Server antwortet mit der Nachricht, die er schon hat.
+  // The same text again carries the same ID: the server responds with the message it already has.
   await input.press("Enter");
   await expect(input).toHaveValue("");
   await expect(messageAt(page, 1)).toHaveAttribute("data-kind", "action");
@@ -715,7 +727,8 @@ test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine
   expect(sent[1]).toBe(sent[0]);
   expect(await storedMessages(page, main)).toHaveLength(1);
 
-  // Wer das Feld nach einem Fehlschlag leert und denselben Text neu schreibt, meint einen neuen Command: Er geht unter einer neuen Kennung hinaus und wird nicht als der alte verschluckt.
+  // Whoever clears the field after a failure and writes the same text again means a new command: it goes out under a
+  // new ID and is not swallowed as the old one.
   lose = 1;
   await input.fill("/me winkt");
   await input.press("Enter");
@@ -732,7 +745,7 @@ test("ein Command, dessen Antwort verloren geht, legt beim zweiten Versuch keine
   expect(await storedMessages(page, main)).toHaveLength(3);
 });
 
-test("wer tippt, steht beim anderen unter dem Verlauf, bis er sendet oder das Feld leert", async ({
+test("whoever types is shown to the other below the history until they send or clear the field", async ({
   page,
   newSession,
 }) => {
@@ -744,14 +757,14 @@ test("wer tippt, steht beim anderen unter dem Verlauf, bis er sendet oder das Fe
   await input.pressSequentially("Ich schreibe");
   await expect(notice).toHaveAttribute("data-typing", "true");
   await expect(notice).toContainText(anna.name);
-  // Wer selbst tippt, liest das nicht über sich.
+  // Whoever types does not see this about themselves.
   await expect(page.getByTestId("typing-notice")).toHaveAttribute("data-typing", "false");
 
-  // Ein geleertes Feld nimmt die Anzeige zurück, ohne dass ihre Frist abläuft.
+  // A cleared field withdraws the indicator without waiting for its timeout.
   await input.fill("");
   await expect(notice).toHaveAttribute("data-typing", "false");
 
-  // Mit der Nachricht endet sie ebenfalls.
+  // Sending the message ends it as well.
   await input.pressSequentially("Fertig");
   await expect(notice).toHaveAttribute("data-typing", "true");
   await input.press("Enter");
@@ -759,19 +772,19 @@ test("wer tippt, steht beim anderen unter dem Verlauf, bis er sendet oder das Fe
   await expect(notice).toHaveAttribute("data-typing", "false");
 });
 
-test("ob jemand da ist, steht an Mitgliedern und Direktnachrichten und folgt dem, was die Person einstellt", async ({
+test("presence shows on members and direct messages and follows what the person sets", async ({
   page,
   newSession,
 }) => {
   const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
 
-  // In der Mitgliederliste steht Ben als online.
+  // The member list shows Ben as online.
   await openView(page, "members");
   const listed = presence(memberRow(page, ben), bensId);
   await expect(listed).toHaveAttribute("data-status", "online");
 
-  // Ben stellt sich auf „abwesend“ und wieder zurück: Anna sieht beides ohne Neuladen.
+  // Ben sets himself to "away" and back: Anna sees both without reloading.
   await bensPage.getByTestId("own-status").click();
   await bensPage.getByTestId("own-status-away").click();
   await expect(bensPage.getByTestId("own-status")).toHaveAttribute("data-away", "true");
@@ -781,7 +794,7 @@ test("ob jemand da ist, steht an Mitgliedern und Direktnachrichten und folgt dem
   await expect(bensPage.getByTestId("own-status")).toHaveAttribute("data-away", "false");
   await expect(listed).toHaveAttribute("data-status", "online");
 
-  // Die Direktnachricht mit ihm zeigt es in der Seitenleiste und im Kopf.
+  // The direct message with him shows it in the sidebar and in the header.
   await openDirect(page, space, [bensId]);
   const link = conversationLink(page, ben.name);
   await expect(presence(link, bensId)).toHaveAttribute("data-status", "online");
@@ -789,13 +802,13 @@ test("ob jemand da ist, steht an Mitgliedern und Direktnachrichten und folgt dem
   const header = page.getByTestId("conversation-header");
   await expect(presence(header, bensId)).toHaveAttribute("data-status", "online");
 
-  // Schließt Ben sein Fenster, gilt er nach einer kurzen Frist als offline.
+  // When Ben closes his window, he counts as offline after a short delay.
   await bensPage.close();
   await expect(presence(link, bensId)).toHaveAttribute("data-status", "offline", { timeout: 20_000 });
   await expect(presence(header, bensId)).toHaveAttribute("data-status", "offline");
 });
 
-test("die Breiten der Spalten lassen sich ziehen und bleiben am Gerät gemerkt", async ({ page }) => {
+test("column widths can be dragged and are remembered on the device", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -814,7 +827,7 @@ test("die Breiten der Spalten lassen sich ziehen und bleiben am Gerät gemerkt",
   await expect.poll(() => widthOf(thread(page))).toBeGreaterThan(threadBefore + 80);
   const threadAfter = await widthOf(thread(page));
 
-  // Nach dem Neuladen stehen beide Spalten, wie sie gezogen wurden.
+  // After a reload both columns are as they were dragged.
   await page.reload();
   await expectConversation(page, main.name);
   await expect(thread(page).getByTestId("thread-scroller")).toBeVisible();
@@ -822,7 +835,7 @@ test("die Breiten der Spalten lassen sich ziehen und bleiben am Gerät gemerkt",
   await expect.poll(async () => Math.abs((await widthOf(thread(page))) - threadAfter)).toBeLessThan(2);
 });
 
-test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Spaces", async ({
+test("the quick switcher leads to conversations, people, channels, and Spaces", async ({
   page,
   newSession,
   guard,
@@ -834,7 +847,7 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   const dialog = page.getByTestId("quick-switcher");
   const search = page.getByTestId("switcher-input");
 
-  // Mit dem Kürzel öffnen, tippen, Enter: Die Konversation steht da, und das Eingabefeld hat den Fokus.
+  // Open with the shortcut, type, Enter: the conversation is shown, and the composer has focus.
   await page.keyboard.press("ControlOrMeta+k");
   await expect(search).toBeFocused();
   await search.fill(own.name);
@@ -844,7 +857,7 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await expectConversation(page, own.name);
   await expect(page.getByTestId("composer-input")).toBeFocused();
 
-  // Eine Person: Die Direktnachricht mit ihr entsteht und öffnet sich.
+  // A person: the direct message with them is created and opens.
   await page.getByTestId("switcher-open").click();
   await search.fill(ben.name);
   await switcherItem(page, "member", ben.name).click();
@@ -853,7 +866,7 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await expect(conversationLink(page, ben.name)).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("composer-input")).toBeFocused();
 
-  // Strg+N gehört dem Browser und dem Schreiben, nicht der Liste: Die Auswahl bewegen nur die Pfeile.
+  // Ctrl+N belongs to the browser and to writing, not to the list: only the arrow keys move the selection.
   await page.keyboard.press("ControlOrMeta+k");
   const items = page.getByTestId("switcher-item");
   await expect(items.nth(2)).toBeVisible();
@@ -865,14 +878,14 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  // Ein öffentlicher Channel, dem Anna nicht angehört.
+  // A public channel Anna does not belong to.
   await page.keyboard.press("ControlOrMeta+k");
   await search.fill(foreign.name);
   await switcherItem(page, "channel", foreign.name).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("conversation-name")).toHaveText(foreign.name);
 
-  // Ein anderer Space.
+  // Another Space.
   await createSpace(page);
   await page.keyboard.press("ControlOrMeta+k");
   await search.fill(space.name);
@@ -880,7 +893,7 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await expect(dialog).toBeHidden();
   await expectInSpace(page, space);
 
-  // Wozu es nichts gibt, das sagt die Liste erst, wenn die Suche beim Server fertig ist.
+  // The list only says that nothing matches once the search on the server is done.
   await page.keyboard.press("ControlOrMeta+k");
   await search.fill(`nichts-${unique()}`);
   await expect(page.getByTestId("switcher-list")).toHaveAttribute("aria-busy", "false");
@@ -889,7 +902,7 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  // Scheitert die Suche beim Server, steht das da: Was aus dem Cache zu sehen ist, ist dann nicht alles.
+  // If the search on the server fails, the list says so: what the cache shows is then not everything.
   guard.allowStatus(403, MEMBERS_PATH);
   const failing = (url: URL) => MEMBERS_PATH.test(url.pathname) && url.searchParams.has("query");
   await page.route(failing, (route) => route.fulfill(apiError(403, "forbidden")));
@@ -901,7 +914,8 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  // Über einem offenen Menü gilt das Kürzel nicht: Der Schnellwechsler legte sich sonst darüber, und Escape schlösse das falsche. Die Tastatur bleibt beim Menü.
+  // Over an open menu the shortcut does not apply: otherwise the quick switcher would cover it, and Escape would close
+  // the wrong one. The keyboard stays with the menu.
   await page.getByTestId("account-menu").click();
   const menu = page.getByTestId("account-menu-content");
   await expect(menu).toBeVisible();
@@ -912,7 +926,7 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
-  // Dasselbe Kürzel schließt ihn wieder, Escape ebenso.
+  // The same shortcut closes it again, and so does Escape.
   await page.keyboard.press("ControlOrMeta+k");
   await expect(dialog).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
@@ -923,7 +937,7 @@ test("der Schnellwechsler führt zu Konversationen, Personen, Channels und Space
   await expect(dialog).toBeHidden();
 });
 
-test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am Gerät und lässt sich zurücksetzen", async ({
+test("keyboard shortcuts can be rebound: the binding applies at once, stays on the device, and can be reset", async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -939,20 +953,20 @@ test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am
   await expect(row).toHaveAttribute("data-custom", "false");
   const preset = await row.getByTestId("shortcut-keys").textContent();
 
-  // Eine Kombination, die schon vergeben ist, nimmt die Aufnahme nicht an und sagt, wem sie gehört.
+  // Recording rejects a combination that is already taken and says whom it belongs to.
   await row.getByTestId("shortcut-change").click();
   await expect(row.getByTestId("shortcut-recording")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+/");
   await expect(row.getByTestId("shortcut-problem")).toBeVisible();
   await expect(row).toHaveAttribute("data-recording", "true");
-  // Escape bricht nur die Aufnahme ab; der Dialog bleibt offen.
+  // Escape only cancels the recording; the dialog stays open.
   await page.keyboard.press("Escape");
   await expect(row).toHaveAttribute("data-recording", "false");
   await expect(dialog).toBeVisible();
   await expect(row).toHaveAttribute("data-custom", "false");
   await expect(row.getByTestId("shortcut-problem")).toHaveCount(0);
 
-  // Alt mit einem Buchstaben schreibt auf manchen Tastaturen ein Zeichen: Die Aufnahme nimmt es nicht an.
+  // Alt with a letter types a character on some keyboards: recording rejects it.
   await row.getByTestId("shortcut-change").click();
   await expect(row.getByTestId("shortcut-recording")).toBeVisible();
   await page.keyboard.press("Alt+l");
@@ -962,13 +976,13 @@ test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am
   await expect(row).toHaveAttribute("data-recording", "false");
   await expect(row).toHaveAttribute("data-custom", "false");
 
-  // Eine Taste ohne Strg oder Befehlstaste löste beim Schreiben aus: Die Aufnahme nimmt sie nicht an.
+  // A key without Ctrl or Command would fire while writing: recording rejects it.
   await row.getByTestId("shortcut-change").click();
   await expect(row.getByTestId("shortcut-recording")).toBeVisible();
   await page.keyboard.press("j");
   await expect(row.getByTestId("shortcut-problem")).toBeVisible();
   await expect(row).toHaveAttribute("data-recording", "true");
-  // „Abbrechen“ gehorcht auch der Tastatur, obwohl die Aufnahme jede Taste abfängt: mit Enter und mit der Leertaste.
+  // "Cancel" also obeys the keyboard, although recording catches every key: with Enter and with the space bar.
   await row.getByTestId("shortcut-cancel").focus();
   await page.keyboard.press("Enter");
   await expect(row).toHaveAttribute("data-recording", "false");
@@ -981,7 +995,7 @@ test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am
   await expect(row).toHaveAttribute("data-custom", "false");
   await expect(dialog).toBeVisible();
 
-  // Eine freie Kombination gilt sofort.
+  // A free combination applies at once.
   await row.getByTestId("shortcut-change").click();
   await expect(row.getByTestId("shortcut-recording")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+j");
@@ -995,7 +1009,7 @@ test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am
   await page.keyboard.press("Escape");
   await expect(switcher).toBeHidden();
 
-  // Sie bleibt nach dem Neuladen, und die Schaltfläche in der Seitenleiste nennt sie.
+  // It stays after a reload, and the button in the sidebar shows it.
   await page.reload();
   await expectConversation(page, main.name);
   await expect(page.getByTestId("switcher-keys")).not.toHaveText(preset ?? "");
@@ -1004,11 +1018,12 @@ test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am
   await page.keyboard.press("Escape");
   await expect(switcher).toBeHidden();
 
-  // Zurücksetzen stellt die Vorgabe wieder her; der Dialog steht auch im Menü des Kontos.
+  // Resetting restores the default; the dialog is also in the account menu.
   await page.getByTestId("account-menu").click();
   await page.getByTestId("account-shortcuts").click();
   await expect(dialog).toBeVisible();
-  // Die Vorgabe gehört inzwischen einem anderen Kürzel: Zurücksetzen lehnt ab und sagt, wem. Zwei mit derselben Belegung lösten sonst beide aus.
+  // The default now belongs to another shortcut: resetting refuses and says to which. Otherwise two with the same
+  // binding would both fire.
   const other = shortcut(page, "threads.open");
   await other.getByTestId("shortcut-change").click();
   await expect(other.getByTestId("shortcut-recording")).toBeVisible();
@@ -1018,7 +1033,7 @@ test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am
   await row.getByTestId("shortcut-reset").click();
   await expect(row.getByTestId("shortcut-problem")).toBeVisible();
   await expect(row).toHaveAttribute("data-custom", "true");
-  // Die Rücktaste nimmt einem Kürzel die Belegung; danach ist die Vorgabe des ersten wieder frei.
+  // Backspace removes a shortcut's binding; after that the first one's default is free again.
   await other.getByTestId("shortcut-change").click();
   await expect(other.getByTestId("shortcut-recording")).toBeVisible();
   await page.keyboard.press("Backspace");
@@ -1037,7 +1052,7 @@ test("Tastenkürzel lassen sich neu belegen: Die Belegung gilt sofort, bleibt am
   await expect(switcher).toBeVisible();
 });
 
-test("Alt mit den Pfeiltasten geht durch die Konversationen der Seitenleiste, mit Umschalt nur zu Ungelesenem", async ({
+test("Alt with the arrow keys moves through the sidebar's conversations, with Shift only to unread ones", async ({
   page,
   newSession,
 }) => {
@@ -1055,17 +1070,17 @@ test("Alt mit den Pfeiltasten geht durch die Konversationen der Seitenleiste, mi
   const next = order[(start + 1) % 3] ?? "";
   const previous = order[(start + 2) % 3] ?? "";
 
-  // Nach unten zur nächsten; das Eingabefeld dort hat den Fokus, und von dort geht es weiter.
+  // Down to the next one; the composer there has focus, and navigation continues from there.
   await page.keyboard.press("Alt+ArrowDown");
   await expectConversation(page, next);
   await expect(page.getByTestId("composer-input")).toBeFocused();
   await page.keyboard.press("Alt+ArrowUp");
   await expectConversation(page, main.name);
-  // Über den Rand hinaus beginnt die Liste am anderen Ende.
+  // Past the edge the list starts again at the other end.
   await page.keyboard.press("Alt+ArrowUp");
   await expectConversation(page, previous);
 
-  // Mit Umschalt nur dorthin, wo Ungelesenes steht.
+  // With Shift only to where something is unread.
   await openConversation(page, main.name);
   await postMessages(bensPage, third, ["Neu hier"]);
   await expect(conversationLink(page, third.name)).toHaveAttribute("data-unread", "1");
@@ -1073,21 +1088,21 @@ test("Alt mit den Pfeiltasten geht durch die Konversationen der Seitenleiste, mi
   await expectConversation(page, third.name);
   await expect(bodyAt(page, 1)).toHaveText("Neu hier");
 
-  // Ein eigenes Kürzel führt zu den Threads, auch aus dem Eingabefeld heraus.
+  // A dedicated shortcut leads to the threads, even from within the composer.
   await expect(page.getByTestId("composer-input")).toBeFocused();
   await page.keyboard.press("ControlOrMeta+Shift+y");
   await expect(page.getByTestId("threads")).toBeVisible();
   await expect(page.getByTestId("threads-empty")).toBeVisible();
 });
 
-test("ein Codeblock mit Sprache wird hervorgehoben, einer ohne bleibt schlicht", async ({ page }) => {
+test("a code block with a language is highlighted, one without stays plain", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   await openConversation(page, main.name);
   const input = page.getByTestId("composer-input");
 
-  // Die Farben setzt der Client am Element: Der Wächter des Tests ließe eine Verletzung der CSP nicht durch.
+  // The client sets the colors on the element: the test's guard would not let a CSP violation pass.
   await input.fill("```ts\nconst answer: number = 42;\n```");
   await input.press("Enter");
   const block = messageAt(page, 1).getByTestId("code-block");
@@ -1107,7 +1122,7 @@ test("ein Codeblock mit Sprache wird hervorgehoben, einer ohne bleibt schlicht",
   await expect(plain).toHaveAttribute("data-highlighted", "false");
 });
 
-test("Emoji kommen über das Stichwort hinter einem Doppelpunkt und über die Auswahl ins Eingabefeld", async ({
+test("emoji reach the composer through a keyword after a colon and through the picker", async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -1122,7 +1137,7 @@ test("Emoji kommen über das Stichwort hinter einem Doppelpunkt und über die Au
   await input.press("Enter");
   await expect(input).toHaveValue("Start 🚀 ");
 
-  // Die Auswahl setzt an der Schreibmarke ein und gibt den Fokus ans Feld zurück.
+  // The picker inserts at the cursor and gives focus back to the field.
   await page.getByTestId("composer-emoji").click();
   await pickEmoji(page, "daumen", "👍");
   await expect(input).toHaveValue("Start 🚀 👍 ");
@@ -1131,7 +1146,7 @@ test("Emoji kommen über das Stichwort hinter einem Doppelpunkt und über die Au
   await expect(bodyAt(page, 1)).toHaveText("Start 🚀 👍");
 });
 
-test("während einer Komposition (IME) wählt Enter kein Emoji, und Escape verwirft keine Bearbeitung", async ({
+test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -1139,10 +1154,10 @@ test("während einer Komposition (IME) wählt Enter kein Emoji, und Escape verwi
   const main = await mainChannel(page, space);
   await openConversation(page, main.name);
   const input = page.getByTestId("composer-input");
-  // So meldet der Browser die Taste, mit der eine Eingabemethode ihre Auswahl bestätigt oder verwirft.
+  // This is how the browser reports the key with which an input method confirms or discards its choice.
   const composing = { isComposing: true };
 
-  // In der Suche der Emoji-Auswahl bestätigt Enter die Komposition und wählt nichts.
+  // In the emoji picker's search, Enter confirms the composition and picks nothing.
   await page.getByTestId("composer-emoji").click();
   const picker = page.getByTestId("emoji-picker");
   const search = picker.getByTestId("emoji-search");
@@ -1151,14 +1166,14 @@ test("während einer Komposition (IME) wählt Enter kein Emoji, und Escape verwi
   await search.dispatchEvent("keydown", { key: "Enter", ...composing });
   await expect(picker).toBeVisible();
   await expect(input).toHaveValue("");
-  // Ohne Komposition nimmt Enter den ersten Treffer.
+  // Without a composition, Enter takes the first match.
   await search.press("Enter");
   await expect(picker).toBeHidden();
   await expect(input).not.toHaveValue("");
   await input.press("Enter");
   await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
 
-  // Beim Bearbeiten verwirft Escape nur die Auswahl der Eingabemethode, und Enter speichert nicht.
+  // When editing, Escape only discards the input method's choice, and Enter does not save.
   await openMessageMenu(page, messageAt(page, 1));
   await page.getByTestId("message-edit").click();
   const editor = page.getByTestId("message-editor-input");

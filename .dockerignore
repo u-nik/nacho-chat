@@ -1,4 +1,4 @@
-# Der Build-Kontext von apps/server/Dockerfile braucht nur apps/server und apps/web.
+# The build context of apps/server/Dockerfile only needs apps/server and apps/web.
 *
 !apps/server
 !apps/web

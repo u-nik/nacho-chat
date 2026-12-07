@@ -14,7 +14,7 @@ import { useMessages } from "@/messages";
 import { SpacePicture } from "./space-picture";
 import { useSpaceSettingsForm } from "./use-space-settings-form";
 
-// Name, Icon, die Schalter und die Suchsprache eines Space, gespeichert als ein Formular.
+// A Space's name, icon, switches and search language, saved as one form.
 export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: string }) {
   const messages = useMessages();
   const { form, submit, busy, nameError, iconError, previewIcon, error } = useSpaceSettingsForm(spaceId);
@@ -107,7 +107,7 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
                   {...control}
                   value={form.draft.searchLanguage}
                   onChange={(event) => {
-                    // Der Wert kommt als Text zurück; nur eine der angebotenen Sprachen wird übernommen.
+                    // The value comes back as text; only one of the offered languages is accepted.
                     const next = SEARCH_LANGUAGES.find((language) => language === event.target.value);
                     if (next !== undefined) {
                       form.setField("searchLanguage", next);
@@ -127,7 +127,8 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
         </Section>
       </fieldset>
       <div className="flex flex-col gap-4">
-        {/* Der Konflikt zeigt sich nach dem Klick auf „Speichern“; der Hinweis steht deshalb dort und nicht am Anfang des Formulars. */}
+        {/* The conflict shows after the click on "Save"; the notice therefore sits there and not at the top of the
+            form. */}
         {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
         {error !== null && <ErrorNote error={error} testId="settings-error" />}
         <div className="flex flex-wrap items-center gap-4">

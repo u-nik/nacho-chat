@@ -1,19 +1,22 @@
-// Der Service Worker von Nacho (docs/specification.md 3.14): Er zeigt Benachrichtigungen und öffnet die Anwendung. Er puffert nichts und beantwortet keinen Abruf der Seite. Ein Push trägt keine Nutzlast, er weckt nur: Was neu ist, fragt der Worker bei der API, mit der Session des Browsers.
+// Nacho's service worker (docs/specification.md 3.14): it shows notifications and opens the app. It buffers nothing
+// and answers no fetch from the page. A push carries no payload, it only wakes the worker: the worker asks the API
+// what is new, with the browser's session.
 
 const DATABASE = "nacho-notifications";
 const STORE = "state";
 const STATE = "state";
-// So viele Benachrichtigungen liest ein Push von der API: die neuesten, eine Seite.
+// How many notifications a push reads from the API: the newest, one page.
 const PAGE = 20;
-// So viele davon zeigt er höchstens: die neuesten.
+// At most this many of them are shown: the newest.
 const BATCH = 5;
-// Von so vielen Benachrichtigungen weiß der Worker, dass dieses Gerät sie kennt.
+// How many notifications the worker remembers as known to this device.
 const KNOWN = 100;
-// So lange hat ein offenes Fenster Zeit zu sagen, ob es die Nachricht öffnen kann. Nach einem Klick lässt der Browser den Worker nur kurz ein Fenster öffnen oder nach vorn holen (Firefox: eine Sekunde); die Frist bleibt darunter.
+// How long an open window has to say whether it can open the message. After a click, the browser lets the worker
+// open a window or bring one to the front only briefly (Firefox: one second); the deadline stays below that.
 const ANSWER_MS = 500;
-// So lange wartet der Worker auf eine Antwort der API: Ein Push gibt ihm nur begrenzt Zeit.
+// How long the worker waits for an answer from the API: a push gives it only limited time.
 const FETCH_MS = 5000;
-// Die Kennung einer Nachricht oder eines Accounts. Nur so etwas merkt sich der Worker.
+// The ID of a message or an account. The worker remembers only such values.
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function isId(value) {
@@ -25,7 +28,7 @@ function isMoment(value) {
 }
 
 self.addEventListener("install", () => {
-  // Eine neue Fassung löst die alte sofort ab: Sie hält keinen Zustand, auf den eine Seite baut.
+  // A new version replaces the old one immediately: it holds no state that a page relies on.
   self.skipWaiting();
 });
 
@@ -33,12 +36,16 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-// Was dieses Gerät weiß. `known`: die Benachrichtigungen, die es gezeigt oder von einer offenen Seite gemeldet bekommen hat, die älteste zuerst, jede mit dem Augenblick ihres Entstehens, soweit bekannt. `floor`: Was nicht später entstand, ist alt und wird nicht mehr gezeigt. `started`: Ein Push hat hier schon einmal gelesen, was es gibt. `account`: wem das alles gehört. Die Benachrichtigungen entstehen nicht in der Reihenfolge ihrer Nachrichten; ein einzelner Stand („bis hierher“) überginge deshalb, was zu einer älteren Nachricht später kommt.
+// What this device knows. `known`: the notifications it has shown or that an open page has reported to it, oldest
+// first, each with the moment it was created, if known. `floor`: whatever was not created later than this is old and
+// is no longer shown. `started`: a push has already read here once what there is. `account`: whom all of this belongs
+// to. Notifications do not arise in the order of their messages; a single marker ("up to here") would therefore skip
+// whatever arrives later for an older message.
 function fresh() {
   return { account: null, started: false, floor: null, known: [] };
 }
 
-// Was im Speicher steht, hat niemand geprüft: Gelesen wird nur, was die Gestalt hat.
+// Nobody has checked what is in storage: only what has the right shape is read.
 function stateOf(value) {
   const given = value !== null && typeof value === "object" ? value : {};
   const known = [];
@@ -59,7 +66,8 @@ function isAfter(moment, floor) {
   return floor === null || Date.parse(moment) > Date.parse(floor);
 }
 
-// Merkt sich, wovon das Gerät jetzt weiß. Was dafür aus der Menge fällt, ist alt: Die Grenze rückt bis zu ihm, damit es nicht als neu wiederkommt.
+// Remembers what the device now knows about. Whatever drops out of the set for this is old: the floor moves up to it
+// so that it does not come back as new.
 function remember(state, entries) {
   for (const entry of entries) {
     const found = state.known.find((known) => known.id === entry.id);
@@ -86,7 +94,7 @@ function openState() {
   });
 }
 
-// Ohne Speicher weiß das Gerät von nichts: Jeder Push ist dann sein erster.
+// Without storage, the device knows nothing: every push is then its first.
 async function readState() {
   try {
     const database = await openState();
@@ -104,7 +112,8 @@ async function readState() {
   }
 }
 
-// Ändert den Zustand in einer Transaktion: gelesen, geändert, geschrieben. `change` gibt zurück, was danach gilt; null löscht ihn.
+// Changes the state in one transaction: read, changed, written. `change` returns what applies afterwards; null
+// deletes it.
 async function changeState(change) {
   try {
     const database = await openState();
@@ -129,11 +138,12 @@ async function changeState(change) {
       database.close();
     }
   } catch {
-    // Ohne Speicher bleibt nichts zu merken.
+    // Without storage, there is nothing to remember.
   }
 }
 
-// Was der Worker tut, tut er nacheinander: Zwei Pushes kurz hintereinander läsen sonst denselben Zustand und zeigten dasselbe, und eine Abmeldung überholte den Push, der noch zeigt.
+// The worker does one thing after another: otherwise two pushes in quick succession would read the same state and
+// show the same thing, and a sign-out would overtake the push that is still showing.
 let turn = Promise.resolve();
 
 function inTurn(run) {
@@ -148,13 +158,14 @@ async function closeAll() {
   }
 }
 
-// Die Person hat sich abgemeldet: Was dieses Gerät zu ihrem Account wusste und noch zeigt, verschwindet.
+// The person has signed out: whatever this device knew about their account and still shows disappears.
 async function forget() {
   await changeState(() => null);
   await closeAll();
 }
 
-// Eine Seite sagt, wer angemeldet ist. Ist es jemand anderes als zuletzt (die Session lief ab, ohne Abmeldung), gehört nichts von dem, was das Gerät weiß und zeigt, zu diesem Account.
+// A page says who is signed in. If it is someone other than last time (the session expired without a sign-out),
+// nothing the device knows and shows belongs to this account.
 async function meet(accountId) {
   let other = false;
   await changeState((state) => {
@@ -185,7 +196,7 @@ async function getJSON(path) {
   return response.json();
 }
 
-// Dieselbe Gestalt gibt die Seite einer Benachrichtigung, die sie selbst zeigt (src/lib/notifications.ts): Der Klick liest `data`.
+// The page gives a notification it shows itself the same shape (src/lib/notifications.ts): the click reads `data`.
 function show(notification) {
   return self.registration.showNotification(notification.title, {
     body: notification.body,
@@ -199,7 +210,9 @@ function show(notification) {
   });
 }
 
-// Wo der Worker nicht erfährt, was neu ist (kein Netz, Session abgelaufen), sagt er nur, dass es etwas gibt: Ein Push ohne Benachrichtigung kostet den Browser das Vertrauen in die Anwendung. Weiß er, um welche Nachricht es geht, und nur ihr Text fehlt, öffnet der Klick sie in einem offenen Fenster.
+// Where the worker cannot learn what is new (no network, session expired), it only says that there is something: a
+// push without a notification costs the app the browser's trust. If it knows which message it is about and only its
+// text is missing, the click opens it in an open window.
 function showUnknown(about) {
   const german = (self.navigator.language || "").toLowerCase().startsWith("de");
   return self.registration.showNotification("Nacho", {
@@ -232,20 +245,23 @@ async function announce() {
     await showUnknown(null);
     return;
   }
-  // Die API nennt die neueste Benachrichtigung zuerst.
+  // The API lists the newest notification first.
   const refs = list !== null && typeof list === "object" && Array.isArray(list.items) ? list.items.filter(isRef) : [];
   if (refs.length === 0) {
-    // Inzwischen ist alles gelesen.
+    // Everything has been read in the meantime.
     return;
   }
   const more = typeof list.nextCursor === "string";
   const oldest = refs[refs.length - 1];
   const known = new Set(state.known.map((entry) => entry.id));
   const news = refs.filter((ref) => !known.has(ref.messageId) && isAfter(ref.createdAt, state.floor));
-  // Der erste Push eines Geräts zeigt nur die neueste: Sonst zeigte es alles Ungelesene der letzten Wochen auf einmal. Danach zeigt jeder, was das Gerät noch nicht kennt, in der Reihenfolge des Entstehens.
+  // A device's first push shows only the newest: otherwise it would show everything unread from the last weeks at
+  // once. After that, each push shows what the device does not know yet, in the order of creation.
   let picked = state.started ? news.slice(0, BATCH).reverse() : [];
   if (picked.length === 0) {
-    // Nichts Neues: Der Push kam hinter einem her, der es schon gezeigt hat, oder eine offene Seite wusste davon. Der Browser will zu jedem Push eine Benachrichtigung sehen; die neueste steht deshalb noch einmal da, an ihrer alten Stelle und ohne neues Signal.
+    // Nothing new: the push came after one that already showed it, or an open page knew about it. The browser wants
+    // to see a notification for every push; the newest is therefore shown once more, in its old place and without a
+    // new alert.
     picked = [refs[0]];
   }
   const texts = await Promise.allSettled(
@@ -262,28 +278,29 @@ async function announce() {
         failed = picked[index];
       }
     } else if (!(text.reason instanceof Refused && text.reason.status === 404)) {
-      // 404: Die Nachricht ist inzwischen gelöscht, oder die Person gehört nicht mehr dazu. Alles andere ist ein Abruf, der scheiterte.
+      // 404: the message has been deleted in the meantime, or the person is no longer a member. Everything else is a
+      // fetch that failed.
       failed = picked[index];
     }
   }
   if (failed !== null) {
-    // Eine für alle, deren Text fehlte, mit der neuesten von ihnen.
+    // One for all whose text was missing, with the newest of them.
     await showUnknown(failed);
   }
   const entries = (found) => found.map((ref) => ({ id: ref.messageId, at: ref.createdAt }));
   await changeState((next) => {
     if (!next.started) {
-      // Was der erste Push vorfand, kennt das Gerät; was nicht mehr auf die Seite passte, ist alt.
+      // The device knows what the first push found; whatever no longer fit on the page is old.
       next.started = true;
       next.floor = more ? oldest.createdAt : null;
       remember(next, entries(refs.toReversed()));
       return next;
     }
-    // Wovon bisher nur eine Seite wusste, hat jetzt seinen Augenblick.
+    // Whatever only a page knew about so far now gets its moment.
     remember(next, entries(refs.filter((ref) => next.known.some((entry) => entry.id === ref.messageId))));
     remember(next, entries([...news.toReversed(), ...picked]));
     if (more && news.includes(oldest) && isAfter(oldest.createdAt, next.floor)) {
-      // Das Neue reicht über die Seite hinaus: Was dahinter liegt, zeigt das Gerät nicht mehr.
+      // The new ones extend beyond the page: the device no longer shows whatever lies behind it.
       next.floor = oldest.createdAt;
     }
     return next;
@@ -294,7 +311,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(inTurn(announce));
 });
 
-// Eine offene Seite hört jede Benachrichtigung über ihre Verbindung und meldet sie: Ein späterer Push zeigt sie nicht als neu. Sie sagt auch, wer angemeldet ist und wann sich die Person abmeldet.
+// An open page hears every notification over its connection and reports it: a later push does not show it as new.
+// It also says who is signed in and when the person signs out.
 self.addEventListener("message", (event) => {
   const data = event.data;
   if (data === null || typeof data !== "object") {
@@ -316,7 +334,9 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// Fragt ein Fenster, ob es die Nachricht öffnen kann. Eine Seite der Anwendung sagt sofort ja oder nein; eine, die nicht antwortet (ohne Anmeldung, noch am Laden), gilt nach der Frist als nein. Wer ja sagt, wartet auf dem Kanal, den die Antwort hier zurückgibt, auf das Wort, es zu tun.
+// Asks a window whether it can open the message. A page of the app says yes or no at once; one that does not answer
+// (not signed in, still loading) counts as no after the deadline. Whoever says yes waits on the channel that the
+// answer returns here for the word to do it.
 function ask(client, request) {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
@@ -333,10 +353,10 @@ async function open(data) {
   const given = data !== null && typeof data === "object" ? data : {};
   const url = typeof given.url === "string" ? given.url : "/";
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  // Das Fenster, vor dem jemand sitzt, zuerst.
+  // The window someone is sitting in front of comes first.
   const ordered = [...windows.filter((client) => client.focused), ...windows.filter((client) => !client.focused)];
   if (typeof given.messageId !== "string") {
-    // Ohne Nachricht (showUnknown) gibt es nichts zu öffnen: Ein Fenster kommt nur nach vorn.
+    // Without a message (showUnknown) there is nothing to open: a window only comes to the front.
     if (ordered.length > 0) {
       await ordered[0].focus();
       return;
@@ -350,7 +370,8 @@ async function open(data) {
     conversationId: given.conversationId,
     messageId: given.messageId,
   };
-  // Alle zugleich gefragt: Ein Fenster, das nicht antwortet, hält die anderen nicht auf. Gebeten wird das erste, das kann.
+  // All are asked at once: a window that does not answer does not hold up the others. The first one that can is asked
+  // to do it.
   const answers = ordered.map((client) => ask(client, request));
   for (const [index, answer] of answers.entries()) {
     const port = await answer;
