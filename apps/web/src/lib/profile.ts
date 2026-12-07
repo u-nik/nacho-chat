@@ -11,7 +11,7 @@ export function profileDraft(account: Account): ProfileDraft {
   };
 }
 
-// Nur was sich geändert hat, geht an den Server.
+// Only what has changed goes to the server.
 export function profileUpdate(changes: Partial<ProfileDraft>): Schema<"AccountUpdate"> {
   const notifications = {
     ...(changes.notifyBrowser === undefined ? {} : { browser: changes.notifyBrowser }),

@@ -2,33 +2,32 @@ import { expect, type Page } from "@playwright/test";
 import { linkIn, linksTo, mailWithLinkTo } from "./mailbox.ts";
 import { unique } from "./unique.ts";
 
-// Die Seiten von Keycloak gehören nicht zum Web-Client und tragen keine data-testid. Ihre Formularfelder
-// haben feste IDs, die Themes und Erweiterungen voraussetzen; nur darüber greifen die Tests zu, und nur in
-// dieser Datei.
+// The pages of Keycloak are not part of the web client and carry no data-testid. Their form fields have fixed
+// IDs that themes and extensions rely on; the tests access them only through these, and only in this file.
 const AUTH_ORIGIN = process.env.NACHO_E2E_AUTH_ORIGIN ?? "https://auth.nacho.localhost:8443";
 const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443";
-// Realm und Client des lokalen Clusters (.infra/values.yaml).
+// Realm and client of the local cluster (.infra/values.yaml).
 const REALM = "nacho";
 const CLIENT_ID = "nacho-web";
-// So beginnt jeder Link, den Keycloak in einer E-Mail verschickt.
+// Every link that Keycloak sends in an email starts like this.
 const KEYCLOAK_LINK = `${AUTH_ORIGIN}/`;
 
 export interface Person {
   email: string;
   password: string;
-  /** Der Name, den die Person beim ersten Login angibt; je Person eindeutig, damit Tests sie in Listen finden. */
+  /** The name the person enters at the first sign-in; unique per person, so that tests find them in lists. */
   name: string;
 }
 
-/** Eine Person, die es noch nicht gibt. */
+/** A person who does not exist yet. */
 export function newPerson(): Person {
   const id = unique();
   return { email: `e2e-${id}@example.com`, password: `nacho-e2e-${id}`, name: `E2E ${id}` };
 }
 
 /**
- * Registriert die Person so, wie sie es selbst täte: Adresse angeben, Link aus der E-Mail öffnen, Passwort
- * festlegen. Danach ist sie angemeldet und zurück in der Anwendung, die zuerst nach dem Namen fragt.
+ * Registers the person the way they would do it themselves: enter the address, open the link from the email, set a
+ * password. Afterwards they are signed in and back in the application, which first asks for the name.
  */
 export async function register(page: Page, person: Person): Promise<void> {
   await page.goto("/auth/register");
@@ -36,8 +35,8 @@ export async function register(page: Page, person: Person): Promise<void> {
 }
 
 /**
- * Füllt die Registrierung von Keycloak aus, auf der die Seite bereits steht, etwa nach dem Link aus einer
- * Einladung. Mit `prefilled` muss die Adresse der Person dort schon eingetragen sein.
+ * Fills in the registration of Keycloak that the page is already on, for example after the link from an invitation.
+ * With `prefilled`, the address of the person must already be filled in there.
  */
 export async function completeRegistration(
   page: Page,
@@ -50,27 +49,27 @@ export async function completeRegistration(
   } else {
     await page.locator("#email").fill(person.email);
   }
-  // Das Captcha rechnet im Browser, sobald die Seite steht; das Feld mit der Lösung legt das Widget erst
-  // danach an. Ohne Lösung weist Keycloak die Registrierung ab.
+  // The captcha computes in the browser as soon as the page is loaded; the widget creates the field with the
+  // solution only afterwards. Without a solution Keycloak rejects the registration.
   await expect(page.locator('#kc-register-form input[name="altcha"]')).toHaveValue(/.+/, { timeout: 30_000 });
   await page.locator("#kc-register-form input[type=submit]").click();
   await confirmAddress(page, person);
 
-  // Das Passwort gibt es erst nach der Bestätigung: Niemand kann eines für eine fremde Adresse setzen.
+  // The password comes only after the confirmation: nobody can set one for someone else's address.
   await page.locator("#password-new").fill(person.password);
   await page.locator("#password-confirm").fill(person.password);
   await page.locator("#kc-submit").click();
 }
 
-/** Keycloak verlangt die Bestätigung der Adresse: öffnet den Link aus der E-Mail, die es dafür schickt. */
+/** Keycloak requires the confirmation of the address: opens the link from the email it sends for that. */
 export async function confirmAddress(page: Page, person: Person): Promise<void> {
   await expect(page).toHaveURL(/execution=VERIFY_EMAIL/);
-  // Im Postfach kann schon eine andere E-Mail an die Adresse liegen, etwa die Einladung.
+  // The mailbox may already hold another email to the address, such as the invitation.
   const mail = await mailWithLinkTo(person.email, KEYCLOAK_LINK);
   await page.goto(linkIn(mail, KEYCLOAK_LINK));
 }
 
-/** Füllt die Anmeldeseite von Keycloak aus, auf der die Seite bereits steht. */
+/** Fills in the sign-in page of Keycloak that the page is already on. */
 export async function signIn(page: Page, person: Person): Promise<void> {
   await page.locator("#username").fill(person.email);
   await page.locator("#password").fill(person.password);
@@ -78,8 +77,8 @@ export async function signIn(page: Page, person: Person): Promise<void> {
 }
 
 /**
- * Wählt auf der Anmeldeseite von Nacho einen fremden Anbieter (Alias) und meldet die Person bei ihm an. Seine
- * Anmeldeseite ist die eines anderen Realms von Keycloak mit denselben Feldern.
+ * Chooses an external provider (alias) on the sign-in page of Nacho and signs the person in there. Its sign-in page is
+ * that of another Keycloak realm with the same fields.
  */
 export async function signInThrough(page: Page, alias: string, providerRealm: string, person: Person): Promise<void> {
   await page.locator(`#social-${alias}`).click();
@@ -87,17 +86,19 @@ export async function signInThrough(page: Page, alias: string, providerRealm: st
   await signIn(page, person);
 }
 
-/** Wartet auf Keycloaks Frage, was mit dem Account geschehen soll, den es zur Adresse des Anbieters schon gibt. */
+/**
+ * Waits for the question of Keycloak about what should happen with the account that already exists for the address from
+ * the provider.
+ */
 export async function expectAccountExists(page: Page): Promise<void> {
   await expect(page.locator("#linkAccount")).toBeVisible();
 }
 
 /**
- * Antwortet auf diese Frage mit „verbinden“ und öffnet den Link, den Keycloak daraufhin an die Adresse des
- * bestehenden Accounts schickt.
+ * Answers this question with "link" and opens the link that Keycloak then sends to the address of the existing account.
  */
 export async function linkExistingAccount(page: Page, person: Person): Promise<void> {
-  // Im Postfach liegen ältere E-Mails von Keycloak, etwa die der Registrierung; gesucht ist die neue.
+  // The mailbox holds older emails from Keycloak, such as the one from the registration; the new one is wanted.
   const earlier = await linksTo(person.email, KEYCLOAK_LINK);
   await page.locator("#linkAccount").click();
   let link: string | undefined;
@@ -107,15 +108,15 @@ export async function linkExistingAccount(page: Page, person: Person): Promise<v
         link = (await linksTo(person.email, KEYCLOAK_LINK)).find((candidate) => !earlier.includes(candidate));
         return link;
       },
-      { message: "Keycloak schickt keinen Link zum Verbinden", timeout: 15_000 },
+      { message: "Keycloak sends no link for linking the account", timeout: 15_000 },
     )
     .toBeDefined();
   await page.goto(link ?? "");
 }
 
 /**
- * Meldet die Person bei Keycloak ab, an Nacho vorbei: so, wie es die Kontoverwaltung von Keycloak tut oder
- * ein Admin. Keycloak fragt nach und zeigt danach seine eigene Seite.
+ * Signs the person out at Keycloak, bypassing Nacho: the way the account console of Keycloak or an admin does it.
+ * Keycloak asks for confirmation and then shows its own page.
  */
 export async function signOutAtKeycloak(page: Page): Promise<void> {
   await page.goto(`${AUTH_ORIGIN}/realms/${REALM}/protocol/openid-connect/logout`);
@@ -123,22 +124,22 @@ export async function signOutAtKeycloak(page: Page): Promise<void> {
   await expect(page.locator("#kc-logout")).toBeHidden();
 }
 
-/** Wartet, bis Keycloak die Anmeldung ablehnt: Es kennt die Adresse nicht oder nicht mit diesem Passwort. */
+/** Waits until Keycloak refuses the sign-in: it does not know the address, or not with this password. */
 export async function expectSignInRefused(page: Page): Promise<void> {
   await expect(page.locator("#input-error-username")).toBeVisible();
   await expect(page.locator("#kc-login")).toBeVisible();
 }
 
-/** Wartet, bis die Anmeldeseite von Keycloak zu sehen ist. */
+/** Waits until the sign-in page of Keycloak is visible. */
 export async function expectSignInPage(page: Page): Promise<void> {
   await expect(page).toHaveURL(new RegExp(`^${AUTH_ORIGIN.replaceAll(".", "\\.")}/`));
   await expect(page.locator("#kc-login")).toBeVisible();
 }
 
 /**
- * Wartet, bis Keycloak die Sitzung dieses Browsers beendet hat. Nach dem Abmelden erledigt das ein Job,
- * also kurz danach und nicht im selben Augenblick. Gefragt wird mit `prompt=none`: Keycloak zeigt dann
- * keine Seite, sondern antwortet ohne Sitzung mit `login_required`.
+ * Waits until Keycloak has ended the session of this browser. After signing out a job does that, so shortly afterwards
+ * and not at the same moment. The probe uses `prompt=none`: Keycloak then shows no page but responds with
+ * `login_required` when there is no session.
  */
 export async function expectSignedOutAtKeycloak(page: Page): Promise<void> {
   const probe = new URL(`${AUTH_ORIGIN}/realms/${REALM}/protocol/openid-connect/auth`);
@@ -148,7 +149,7 @@ export async function expectSignedOutAtKeycloak(page: Page): Promise<void> {
     response_type: "code",
     scope: "openid",
     prompt: "none",
-    // Der Client verlangt PKCE; eingelöst wird hier nichts.
+    // The client requires PKCE; nothing is redeemed here.
     code_challenge: "e2e-probe-e2e-probe-e2e-probe-e2e-probe-e2e",
     code_challenge_method: "S256",
   }).toString();
@@ -160,7 +161,7 @@ export async function expectSignedOutAtKeycloak(page: Page): Promise<void> {
         const location = response.headers().location;
         return location ? new URL(location).searchParams.get("error") : `HTTP ${response.status()}`;
       },
-      { message: "Keycloak hält die Sitzung nach dem Abmelden weiter", timeout: 30_000 },
+      { message: "Keycloak keeps the session after signing out", timeout: 30_000 },
     )
     .toBe("login_required");
 }

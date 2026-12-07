@@ -1,11 +1,11 @@
 -- name: LockFileQuota :exec
--- Stellt das Anmelden von Dateien eines Space in eine Reihe, damit zwei gleichzeitige Anmeldungen das
--- Kontingent nicht gemeinsam überschreiten. Die Sperre gehört zu nichts anderem und endet mit der Transaktion.
+-- Serializes the registration of files of a Space, so that two concurrent registrations do not exceed the
+-- quota together. The lock belongs to nothing else and ends with the transaction.
 select pg_advisory_xact_lock(hashtextextended('nacho.files:' || @space::text, 0));
 
 -- name: SumFileSizes :one
--- Was die Dateien des Space belegen. Eine angemeldete, aber nicht hochgeladene Datei zählt eine Stunde lang:
--- So lange kann ihr Upload noch laufen.
+-- What the files of the Space take up. A file that is registered but not uploaded counts for one hour: its
+-- upload can still be running that long.
 select coalesce(sum(size), 0)::bigint as total
 from files
 where space_id = @space_id
@@ -13,9 +13,9 @@ where space_id = @space_id
   and (status <> 'uploading' or created_at > @uploading_since);
 
 -- name: NthNewestUploadSince :one
--- Wann das Mitglied seine n-neueste Datei seit since angemeldet hat (skip = n - 1), auch zurückgenommene und
--- blockierte: Sonst ginge die Grenze je Stunde mit jedem Zurücknehmen wieder auf. Hat es seither weniger
--- angemeldet, gibt es keine Zeile. Der Index files_uploader_idx liefert die Dateien schon in dieser Folge.
+-- When the member registered its n-th newest file since since (skip = n - 1), including withdrawn and blocked
+-- ones: otherwise the hourly limit would open up again with every withdrawal. If it has registered fewer since
+-- then, there is no row. The index files_uploader_idx already returns the files in this order.
 select created_at
 from files
 where space_id = @space_id
@@ -37,8 +37,8 @@ where space_id = @space_id
   and deleted_at is null;
 
 -- name: MarkFileUploaded :one
--- Der Upload ist bestätigt: Die Datei wartet auf ihre Prüfung. Eine Anmeldung, die nicht mehr zum Kontingent
--- zählt (SumFileSizes), ist verfallen und lässt sich nicht mehr bestätigen.
+-- The upload is confirmed: the file waits for its scan. A registration that no longer counts toward the quota
+-- (SumFileSizes) has lapsed and can no longer be confirmed.
 update files
 set status     = 'scanning',
     media_type = @media_type
@@ -60,8 +60,8 @@ where space_id = @space_id
 returning *;
 
 -- name: BlockFile :one
--- Der Virenscan hat Schadsoftware gefunden: Die Datei ist für niemanden mehr abrufbar. Ihr Objekt geht wie jedes
--- andere erst 30 Tage, nachdem die Datei gelöscht ist.
+-- The virus scan found malware: the file can no longer be retrieved by anyone. Like every other object, its
+-- object only goes 30 days after the file is deleted.
 update files
 set status = 'blocked'
 where space_id = @space_id
@@ -71,9 +71,9 @@ where space_id = @space_id
 returning *;
 
 -- name: SetFileImage :one
--- Was der Vorschaubild-Job am Bild gelesen und daraus gemacht hat; einmal je Datei. Auch an einer Datei, die
--- während des Jobs gelöscht wurde: Ihr Vorschaubild liegt dann schon im Objektspeicher, und das Aufräumen
--- findet es nur über diese Zeile.
+-- What the thumbnail job read from the image and made of it; once per file. Also on a file that was deleted
+-- during the job: its thumbnail is then already in object storage, and the cleanup only finds it through this
+-- row.
 update files
 set width            = @width,
     height           = @height,
@@ -86,9 +86,9 @@ where space_id = @space_id
 returning *;
 
 -- name: AttachFiles :many
--- Hängt Dateien an eine Nachricht, in der Reihenfolge von file_ids. Es zählt nur, was das Mitglied selbst für
--- diese Konversation hochgeladen und bestätigt hat, was noch an keiner Nachricht hängt und worin der Virenscan
--- nichts gefunden hat, auch wenn ein Tab das Event dazu verpasst hat.
+-- Attaches files to a message, in the order of file_ids. Only what the member itself uploaded and confirmed
+-- for this conversation counts, what is not yet attached to any message and in which the virus scan found
+-- nothing, even if a tab missed the event for it.
 update files
 set message_id = @message_id,
     position   = array_position(@file_ids::uuid[], id)
@@ -117,7 +117,7 @@ where space_id = @space_id
   and deleted_at is null;
 
 -- name: MarkFileDeleted :execrows
--- Eine Datei zurücknehmen, die noch an keiner Nachricht hängt.
+-- Withdraws a file that is not attached to any message yet.
 update files
 set deleted_at = now()
 where space_id = @space_id
@@ -134,7 +134,7 @@ where space_id = @space_id
   and deleted_at is null;
 
 -- name: MarkFilesOfConversationDeleted :exec
--- Die Dateien eines gelöschten Channels, bevor er endgültig entfernt wird.
+-- The files of a deleted channel, before it is removed for good.
 update files f
 set deleted_at = now()
 where f.space_id = @space_id

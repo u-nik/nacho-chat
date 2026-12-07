@@ -16,7 +16,8 @@ export function PopoverAnchor(props: ComponentProps<typeof PopoverPrimitive.Anch
 }
 
 interface PopoverContentProps extends ComponentProps<typeof PopoverPrimitive.Content> {
-  // Ein Popover, das den Fokus nimmt, hält die Tastenkürzel der Seite auf wie ein Dialog. Eine Liste, die neben einem Textfeld nur mitläuft, tut das nicht: Dort schreibt die Person weiter.
+  // A popover that takes focus holds back the page's keyboard shortcuts like a dialog. A list that merely runs
+  // alongside a text field does not: there the person keeps typing.
   keepsHotkeys?: boolean;
 }
 

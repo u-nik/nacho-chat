@@ -4,14 +4,14 @@ import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
 
 interface ThreadHeaderProps {
-  // Worin der Thread steht: der Name der Konversation.
+  // What the thread is in: the name of the conversation.
   context: string | null;
   onClose: () => void;
-  // Rechts vor dem Schließen: das Folgen.
+  // On the right, before closing: following.
   children?: ReactNode;
 }
 
-// Die Kopfzeile der Thread-Spalte; sie steht auch, solange der Thread lädt oder nicht geladen werden konnte.
+// The header of the thread column; it is shown also while the thread is loading or could not be loaded.
 export function ThreadHeader({ context, onClose, children }: ThreadHeaderProps) {
   const texts = useMessages().thread;
   return (

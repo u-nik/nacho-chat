@@ -1,5 +1,5 @@
 -- name: SetAccountAvatar :exec
--- Je Account ein Bild; ein neues ersetzt das alte.
+-- One image per account; a new one replaces the old one.
 insert into account_avatars (account_id, id, media_type, data)
 values (@account_id, @id, @media_type, @data)
 on conflict (account_id) do update
@@ -13,8 +13,8 @@ delete from account_avatars
 where account_id = @account_id;
 
 -- name: NoteAccountAvatar :one
--- Nennt am Account, welches Bild gilt, oder dass keines gilt. Die Version des Profils zählt nicht weiter:
--- Sie gilt dem, was das Formular des Profils speichert.
+-- Records on the account which image applies, or that none does. The version of the profile does not count
+-- up: it belongs to what the profile form saves.
 update accounts
 set avatar_id  = sqlc.narg('avatar_id'),
     updated_at = now()
@@ -27,7 +27,7 @@ from account_avatars
 where account_id = @account_id;
 
 -- name: GetMemberAvatar :one
--- Das Bild des Accounts hinter einem Mitglied des Space, auch eines früheren: Nachrichten zeigen weiter auf es.
+-- The image of the account behind a member of the Space, including a former one: messages still point to it.
 select v.id, v.media_type, v.data
 from memberships m
 join account_avatars v on v.account_id = m.account_id
@@ -48,7 +48,7 @@ delete from space_icons
 where space_id = @space_id;
 
 -- name: NoteSpaceIcon :one
--- Wie NoteAccountAvatar, für den Space.
+-- Like NoteAccountAvatar, for the Space.
 update spaces
 set icon_image_id = sqlc.narg('icon_image_id'),
     updated_at    = now()

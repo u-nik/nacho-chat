@@ -4,9 +4,9 @@ import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { unique } from "./unique.ts";
 
 const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443";
-// So beginnt der Link in der E-Mail zu einer Einladung und der, den „Link erzeugen“ anzeigt.
+// The link in the email for an invitation starts like this, and so does the one that "Create link" shows.
 const INVITATION_PREFIX = `${APP_ORIGIN}/invitations/`;
-// Der Start der Anwendung: Account, Spaces und die Konversationen des gezeigten Space in einem Abruf.
+// The start of the application: account, spaces and the conversations of the displayed space in one request.
 const BOOTSTRAP_PATH = /^\/api\/v1\/bootstrap$/;
 
 export interface SpaceSeed {
@@ -16,20 +16,20 @@ export interface SpaceSeed {
 
 export type SpaceView = "members" | "invitations" | "settings" | "channels" | "search";
 
-/** Ein Space, den es noch nicht gibt. */
+/** A space that does not exist yet. */
 export function newSpace(): SpaceSeed {
   const id = unique();
   return { name: `Space ${id}`, slug: `e2e-${id}` };
 }
 
-/** Das Grundgerüst der angemeldeten Person, mit stehender Echtzeit-Verbindung. */
+/** The shell of the signed-in person, with the real-time connection up. */
 export async function expectShell(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("app-shell")).toBeVisible();
   await expect(page.getByTestId("account-menu")).toHaveAttribute("data-email", person.email);
   await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
 }
 
-/** Beantwortet die Frage nach dem Namen, die vor dem ersten Schritt in der Anwendung steht. */
+/** Answers the question for the name that comes before the first step in the application. */
 export async function answerName(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("name-gate")).toBeVisible();
   await page.getByTestId("name-input").fill(person.name);
@@ -37,7 +37,7 @@ export async function answerName(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("name-gate")).toBeHidden();
 }
 
-/** Registriert die Person und gibt ihren Namen an. Danach steht sie auf der Startseite, noch ohne Space. */
+/** Registers the person and enters their name. Afterwards they are on the start page, still without a space. */
 export async function signUp(page: Page, person: Person): Promise<void> {
   await register(page, person);
   await answerName(page, person);
@@ -45,32 +45,32 @@ export async function signUp(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("start")).toBeVisible();
 }
 
-/** Öffnet über das Konto-Menü das Profil. */
+/** Opens the profile through the account menu. */
 export async function openProfile(page: Page): Promise<void> {
   await page.getByTestId("account-menu").click();
   await page.getByTestId("account-profile").click();
   await expect(page.getByTestId("profile")).toBeVisible();
 }
 
-/** Meldet über das Konto-Menü ab. */
+/** Signs out through the account menu. */
 export async function signOut(page: Page): Promise<void> {
   await page.getByTestId("account-menu").click();
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("signed-out")).toBeVisible();
 }
 
-/** Der Eintrag eines Space in der Space-Leiste. */
+/** The entry of a space in the space rail. */
 export function railItem(page: Page, slug: string): Locator {
   return page.locator(`[data-testid="space-rail-item"][data-slug="${slug}"]`);
 }
 
-/** Wartet, bis die Ansicht des Space steht: Er ist in der Leiste markiert, seine Seitenleiste trägt seinen Namen. */
+/** Waits until the view of the space is in place: it is marked in the rail, and its sidebar carries its name. */
 export async function expectInSpace(page: Page, space: SpaceSeed): Promise<void> {
   await expect(page.getByTestId("space-name")).toHaveText(space.name);
   await expect(railItem(page, space.slug)).toHaveAttribute("aria-current", "page");
 }
 
-/** Füllt den Dialog „Space anlegen“ aus, der schon offen ist, und schickt ihn ab. */
+/** Fills in the "Create a space" dialog, which is already open, and submits it. */
 export async function submitSpace(page: Page, space: SpaceSeed): Promise<void> {
   await expect(page.getByTestId("create-space-dialog")).toBeVisible();
   await page.getByTestId("space-name-input").fill(space.name);
@@ -78,7 +78,7 @@ export async function submitSpace(page: Page, space: SpaceSeed): Promise<void> {
   await page.getByTestId("create-space-submit").click();
 }
 
-/** Legt über die Space-Leiste einen Space an; danach steht die Seite in ihm. */
+/** Creates a space through the space rail; afterwards the page is in it. */
 export async function createSpace(page: Page, space: SpaceSeed = newSpace()): Promise<SpaceSeed> {
   await page.getByTestId("create-space").click();
   await submitSpace(page, space);
@@ -87,70 +87,73 @@ export async function createSpace(page: Page, space: SpaceSeed = newSpace()): Pr
   return space;
 }
 
-/** Die Adresse einer Ansicht eines Space; die einzige Stelle der Tests, die sie zusammensetzt. */
+/** The URL of a view of a space; the only place in the tests that builds it. */
 export function spacePath(slug: string, view: SpaceView = "members"): string {
   return `/s/${slug}/${view}`;
 }
 
-/** Die Adresse einer Konversation in einem Space; ohne Kennung passt jede. Die Anwendung baut sie selbst, der Test erkennt sie daran. */
+/**
+ * The URL of a conversation in a space; without an ID any conversation matches. The application builds the URL itself,
+ * and the test recognizes it by this.
+ */
 export function conversationUrl(slug: string, conversationId = "[0-9a-f-]{36}"): RegExp {
   return new RegExp(`/s/${slug}/c/${conversationId}$`);
 }
 
-/** Wechselt über die Seitenleiste des Space in eine seiner Ansichten. */
+/** Switches to one of the views of the space through its sidebar. */
 export async function openView(page: Page, view: SpaceView): Promise<void> {
   await page.getByTestId(`nav-${view}`).click();
   await expect(page.getByTestId(view)).toBeVisible();
 }
 
-/** Die Zeile einer Person in der Mitgliederliste, gefunden über den eindeutigen Namen, unter dem sie dort steht. */
+/** The row of a person in the member list, found by the unique name they are listed under there. */
 export function memberRow(page: Page, person: Pick<Person, "name">): Locator {
   return page.locator(`[data-testid="member-row"][data-name=${JSON.stringify(person.name)}]`);
 }
 
-/** Die eigene Zeile in der Mitgliederliste. */
+/** The row of the signed-in person in the member list. */
 export function ownMemberRow(page: Page): Locator {
   return page.locator('[data-testid="member-row"][data-self="true"]');
 }
 
-/** Die Rolle im Menü einer Zeile der Mitgliederliste, das schon offen ist. */
+/** The role in the menu of a row of the member list, which is already open. */
 export function roleOption(page: Page, role: "owner" | "admin" | "member"): Locator {
   return page.locator(`[data-testid="member-role-option"][data-role="${role}"]`);
 }
 
-/** Die Zeile einer offenen Einladung per E-Mail in der Liste des Space. */
+/** The row of a pending email invitation in the list of the space. */
 export function invitationRow(page: Page, email: string): Locator {
   return page.locator(`[data-testid="invitation-row"][data-email="${email}"]`);
 }
 
-/** Die Zeile eines offenen Einladungslinks in der Liste des Space. */
+/** The row of a pending invitation link in the list of the space. */
 export function linkRow(page: Page): Locator {
   return page.locator('[data-testid="invitation-row"][data-kind="link"]');
 }
 
-/** Lädt in der Ansicht „Einladungen“ eine Adresse ein und liefert den Link aus der E-Mail. */
+/** Invites an address in the "Invitations" view and returns the link from the email. */
 export async function inviteByEmail(page: Page, email: string): Promise<string> {
   await page.getByTestId("invite-email").fill(email);
   await page.getByTestId("invite-email-submit").click();
-  // Die Bestätigung nennt die Adresse, das Feld ist wieder frei, und die Einladung steht in der Liste.
+  // The confirmation names the address, the field is empty again, and the invitation is in the list.
   await expect(page.getByTestId("toast-invitation-sent")).toContainText(email);
   await expect(page.getByTestId("invite-email")).toHaveValue("");
   await expect(invitationRow(page, email)).toHaveAttribute("data-kind", "email");
   return linkIn(await mailWithLinkTo(email, INVITATION_PREFIX), INVITATION_PREFIX);
 }
 
-/** Die Links aus den Einladungen, die an die Adresse gingen, die jüngste zuerst; wartet, bis es `count` sind. */
+/** The links from the invitations sent to the address, the newest first; waits until there are `count` of them. */
 export async function invitationLinksTo(email: string, count: number): Promise<string[]> {
   const mails = await mailsWithLinkTo(email, INVITATION_PREFIX, count);
   return mails.map((mail) => linkIn(mail, INVITATION_PREFIX));
 }
 
-/** Prüft, dass der Text ein Einladungslink dieser Anwendung ist. */
+/** Checks that the text is an invitation link of this application. */
 export function expectInvitationLink(link: string): void {
-  expect(link.startsWith(INVITATION_PREFIX), `${link} beginnt nicht mit ${INVITATION_PREFIX}`).toBe(true);
+  expect(link.startsWith(INVITATION_PREFIX), `${link} does not start with ${INVITATION_PREFIX}`).toBe(true);
 }
 
-/** Schickt das Formular „Einladungslink“ ab und liefert den Link, den die Seite danach einmal anzeigt. */
+/** Submits the "Invitation link" form and returns the link that the page then shows once. */
 export async function submitInvitationLink(page: Page): Promise<string> {
   await page.getByTestId("invite-link-submit").click();
   await expect(page.getByTestId("created-link")).toBeVisible();
@@ -159,7 +162,7 @@ export async function submitInvitationLink(page: Page): Promise<string> {
   return link;
 }
 
-/** Erzeugt in der Ansicht „Einladungen“ einen Einladungslink, bestätigt ihn mit „Fertig“ und liefert ihn. */
+/** Creates an invitation link in the "Invitations" view, confirms it with "Done" and returns it. */
 export async function createInvitationLink(page: Page): Promise<string> {
   const link = await submitInvitationLink(page);
   await page.getByTestId("created-link-done").click();
@@ -167,7 +170,7 @@ export async function createInvitationLink(page: Page): Promise<string> {
   return link;
 }
 
-/** Öffnet einen Einladungslink als angemeldete Person und tritt bei. */
+/** Opens an invitation link as a signed-in person and joins. */
 export async function acceptInvitation(page: Page, link: string, space: SpaceSeed): Promise<void> {
   await page.goto(link);
   await expect(page.getByTestId("invitation")).toBeVisible();
@@ -175,7 +178,7 @@ export async function acceptInvitation(page: Page, link: string, space: SpaceSee
   await expectInSpace(page, space);
 }
 
-/** Holt die zweite Person über einen Einladungslink in den Space, in dessen Ansicht die erste gerade steht. */
+/** Brings the second person through an invitation link into the space whose view the first person is on. */
 export async function addMember(owner: Page, member: Page, space: SpaceSeed): Promise<void> {
   await openView(owner, "invitations");
   const link = await createInvitationLink(owner);
@@ -183,11 +186,11 @@ export async function addMember(owner: Page, member: Page, space: SpaceSeed): Pr
 }
 
 /**
- * Lässt die Seite ab ihrem nächsten Laden keine Events mehr hören: Die Verbindung steht, aber außer dem Gruß kommt
- * nichts an. So bleibt ihr Stand veraltet, bis sie selbst nachlädt, wie nach einem verlorenen Event.
+ * From its next load on, the page hears no more events: the connection is up, but nothing except the greeting arrives.
+ * So its state stays outdated until it reloads by itself, as after a lost event.
  *
- * Nach dem Gruß lädt die Seite ihren Start einmal nach. Die Rückgabe wartet, bis das erledigt ist: Wer vorher etwas
- * am Server ändert, bekommt es mit einer dieser Antworten doch noch zu sehen.
+ * After the greeting the page reloads its start once. The returned function waits until that is done: whoever changes
+ * something on the server before that still gets to see it with one of these responses.
  */
 export async function muteEvents(page: Page): Promise<() => Promise<void>> {
   const asked = new Set<Request>();
@@ -218,14 +221,14 @@ export async function muteEvents(page: Page): Promise<() => Promise<void>> {
   });
   return async () => {
     await expect
-      .poll(() => reloaded && asked.size === 0, { message: "die Seite hat nach dem Gruß nachgeladen" })
+      .poll(() => reloaded && asked.size === 0, { message: "the page has reloaded after the greeting" })
       .toBe(true);
   };
 }
 
 /**
- * Lässt der Seite ab ihrem nächsten Laden die Events der genannten Art entgehen, alle anderen kommen an: wie bei einer
- * Verbindung, die dem Subject noch nicht folgte, als dort etwas geschah.
+ * From its next load on, the page misses the events of the given type, while all others arrive: as with a connection
+ * that did not follow the subject yet when something happened there.
  */
 export async function loseEvents(page: Page, type: string): Promise<void> {
   await page.routeWebSocket(/\/ws$/, (socket) => {
@@ -238,20 +241,23 @@ export async function loseEvents(page: Page, type: string): Promise<void> {
   });
 }
 
-/** Die Echtzeit-Verbindung einer Seite in der Hand des Tests. */
+/** The real-time connection of a page in the hands of the test. */
 export interface EventLine {
-  /** Kappt die Verbindung; neue Versuche der Seite scheitern, bis `restore` sie wieder zulässt. */
+  /** Cuts the connection; new attempts of the page fail until `restore` allows them again. */
   cut: () => Promise<void>;
   restore: () => void;
 }
 
-/** Führt die Echtzeit-Verbindung der Seite ab ihrem nächsten Laden über den Test, der sie kappen und wieder zulassen kann. */
+/**
+ * From its next load on, routes the real-time connection of the page through the test, which can cut it and allow it
+ * again.
+ */
 export async function controlEvents(page: Page): Promise<EventLine> {
   let online = true;
   const open = new Set<{ socket: WebSocketRoute; server: WebSocketRoute }>();
   await page.routeWebSocket(/\/ws$/, async (socket) => {
     if (!online) {
-      await socket.close({ code: 1013, reason: "e2e: getrennt" });
+      await socket.close({ code: 1013, reason: "e2e: disconnected" });
       return;
     }
     open.add({ socket, server: socket.connectToServer() });
@@ -263,7 +269,7 @@ export async function controlEvents(page: Page): Promise<EventLine> {
       open.clear();
       for (const { socket, server } of closing) {
         await server.close();
-        await socket.close({ code: 1012, reason: "e2e: getrennt" });
+        await socket.close({ code: 1012, reason: "e2e: disconnected" });
       }
     },
     restore: () => {
@@ -272,26 +278,26 @@ export async function controlEvents(page: Page): Promise<EventLine> {
   };
 }
 
-/** Bestätigt die Rückfrage, die gerade offen ist. */
+/** Confirms the confirmation prompt that is open right now. */
 export async function confirmAlert(page: Page): Promise<void> {
   await expect(page.getByTestId("alert-dialog")).toBeVisible();
   await page.getByTestId("alert-confirm").click();
   await expect(page.getByTestId("alert-dialog")).toBeHidden();
 }
 
-/** Lehnt die Rückfrage ab, die gerade offen ist. */
+/** Declines the confirmation prompt that is open right now. */
 export async function cancelAlert(page: Page): Promise<void> {
   await expect(page.getByTestId("alert-dialog")).toBeVisible();
   await page.getByTestId("alert-cancel").click();
   await expect(page.getByTestId("alert-dialog")).toBeHidden();
 }
 
-/** Der Toast, der den Fehler einer Aktion meldet; mit `code` der zu genau diesem Fehlercode. */
+/** The toast that reports the error of an action; with `code`, the one for exactly this error code. */
 export function errorToast(page: Page, code?: string): Locator {
   return code === undefined ? page.locator('[data-testid^="toast-error-"]') : page.getByTestId(`toast-error-${code}`);
 }
 
-/** Löscht in der Ansicht „Einstellungen“ den Space; danach steht die Seite auf dem gelöschten Space. */
+/** Deletes the space in the "Settings" view; afterwards the page shows the deleted space. */
 export async function deleteSpace(page: Page, space: SpaceSeed): Promise<void> {
   await page.getByTestId("delete-space").click();
   await expect(page.getByTestId("delete-space-dialog")).toBeVisible();
@@ -301,9 +307,9 @@ export async function deleteSpace(page: Page, space: SpaceSeed): Promise<void> {
 }
 
 /**
- * Hält lesende Aufrufe an, deren Pfad passt (und für die `only` gilt), bis der Test sie freigibt: Sie erreichen den
- * Server erst dann. So zeigt er, was die Seite schon aus der Antwort auf eine Änderung weiß, ohne auf das Nachladen
- * zu warten.
+ * Holds back read requests whose path matches (and for which `only` holds) until the test releases them: only then do
+ * they reach the server. That way the test shows what the page already knows from the response to a change, without
+ * waiting for the reload.
  */
 export async function holdReads(
   page: Page,
@@ -334,16 +340,17 @@ export async function holdReads(
   };
 }
 
-/** Antworten auf lesende Aufrufe, die der Server schon gegeben hat und die der Test noch zurückhält. */
+/** Responses to read requests that the server has already given and that the test still holds back. */
 export interface HeldResponses {
-  /** So viele Antworten liegen vor und haben die Seite noch nicht erreicht. */
+  /** This many responses are there and have not reached the page yet. */
   waiting: () => number;
   release: () => Promise<void>;
 }
 
 /**
- * Hält die Antworten auf lesende Aufrufe zurück, deren Pfad passt: Der Server antwortet sofort, die Seite erfährt es
- * erst mit der Freigabe. So erreicht sie eine Antwort, die älter ist als das, was sie inzwischen selbst getan hat.
+ * Holds back the responses to read requests whose path matches: the server responds immediately, the page learns about
+ * it only on release. That way a response reaches the page that is older than what the page has done itself in the
+ * meantime.
  */
 export async function holdResponses(page: Page, path: RegExp): Promise<HeldResponses> {
   let open = () => {};
@@ -356,7 +363,8 @@ export async function holdResponses(page: Page, path: RegExp): Promise<HeldRespo
   const matches = (url: URL) => path.test(url.pathname);
   const handler = (route: Route) => {
     const answered = (async () => {
-      // Was nach der Freigabe beginnt, hält niemand mehr an: Es läuft nicht durch den Test, der womöglich vorher endet.
+      // Nothing that starts after the release is held back any more: it does not go through the test, which may end
+      // before.
       if (released || route.request().method() !== "GET") {
         await route.fallback();
         return;
@@ -364,7 +372,7 @@ export async function holdResponses(page: Page, path: RegExp): Promise<HeldRespo
       const response = await route.fetch();
       waiting += 1;
       await held;
-      // Einen Aufruf, den die Seite inzwischen verworfen hat, beantwortet niemand mehr.
+      // A request that the page has dropped in the meantime is no longer answered.
       await route.fulfill({ response }).catch(() => {});
     })();
     running.push(answered);
@@ -382,7 +390,7 @@ export async function holdResponses(page: Page, path: RegExp): Promise<HeldRespo
   };
 }
 
-/** Eine Fehlerantwort der API im einheitlichen Format, für Tests, die sie dem Client vorspielen (`route.fulfill`). */
+/** An error response of the API in the uniform format, for tests that play it to the client (`route.fulfill`). */
 export function apiError(
   status: number,
   code: string,

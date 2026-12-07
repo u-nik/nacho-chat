@@ -13,7 +13,8 @@ import type { components } from "../api/schema";
 
 type Schemas = components["schemas"];
 
-// Was der Tab über die Verbindung sagt (die Schemas mit dem Suffix `Signal`): nur Flüchtiges, das niemand speichert.
+// What the tab says over the connection (the schemas with the suffix `Signal`): only ephemeral state that nobody
+// stores.
 export type Signal =
   | Schemas["ActivitySignal"]
   | Schemas["FocusSignal"]
@@ -27,14 +28,14 @@ export interface FocusTarget {
   conversationId: string;
 }
 
-// Wo jemand tippt: im Eingabefeld einer Konversation oder eines Threads darin.
+// Where someone is typing: in the composer of a conversation or of a thread in it.
 export interface TypingPlace extends FocusTarget {
   threadRootId: string | null;
 }
 
 export interface SignalTimers {
   now: () => number;
-  // Ruft `run` einmal nach `ms`; die Rückgabe sagt es ab.
+  // Calls `run` once after `ms`; the return value cancels it.
   after: (ms: number, run: () => void) => () => void;
 }
 
@@ -47,17 +48,18 @@ const BROWSER_TIMERS: SignalTimers = {
 };
 
 export interface Signals {
-  // Die Verbindung steht (wieder): Der Server weiß von dieser nichts und erfährt alles neu.
+  // The connection is up (again): the server knows nothing about this connection and learns everything anew.
   connected: (send: Send) => void;
   disconnected: () => void;
-  // Die Person hat in diesem Tab etwas getan.
+  // The person did something in this tab.
   active: () => void;
-  // Welche Konversation vorn steht; null: keine.
+  // Which conversation is in front; null: none.
   focus: (target: FocusTarget | null) => void;
-  // Der Server hört für diesen Tab jetzt vielleicht andere Konversationen (ein Beitritt, ein Austritt, ein neuer Abgleich): Was vorn steht, erfährt er noch einmal, denn von einer Konversation, die er dem Tab noch nicht zurechnete, nahm er es nicht an.
+  // The server may now follow different conversations for this tab (a join, a leave, a new resync): it learns once more
+  // what is in front, because it did not accept that for a conversation it did not yet attribute to the tab.
   regrouped: () => void;
   typing: (place: TypingPlace, stopped: boolean) => void;
-  // Der Status dieses Mitglieds wird gezeigt; die Rückgabe meldet es wieder ab.
+  // This member's status is being shown; the return value unregisters it again.
   watch: (spaceId: string, memberId: string) => () => void;
 }
 
@@ -65,22 +67,25 @@ function sameTarget(left: FocusTarget | null, right: FocusTarget | null): boolea
   return left?.spaceId === right?.spaceId && left?.conversationId === right?.conversationId;
 }
 
-// Hält, was der Server über diesen Tab wissen soll, und sagt es ihm: sofort, wenn die Verbindung steht, sonst sobald sie steht. Wie oft etwas hinausgeht, begrenzt diese Stelle; der Server trennt, wer mehr sendet, als ein Mensch auslösen kann.
+// Holds what the server should know about this tab and tells it: immediately if the connection is up, otherwise as soon
+// as it is. This place limits how often something goes out; the server disconnects whoever sends more than a human can
+// trigger.
 export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
   let send: Send | null = null;
   let activeAt: number | null = null;
   let activitySentAt: number | null = null;
   let focused: FocusTarget | null = null;
-  // Was der Server über diese Verbindung zuletzt erfahren hat; undefined: Er soll es noch einmal hören.
+  // What the server last learned over this connection; undefined: it should hear it once more.
   let toldFocus: FocusTarget | null | undefined = null;
   let focusSentAt: number | null = null;
   let cancelFocus: (() => void) | null = null;
   let typed: { key: string; at: number } | null = null;
-  // Je Space, wie oft jedes Mitglied gerade gezeigt wird. Der Server führt je Verbindung einen Space: den zuletzt gemeldeten.
+  // Per Space, how often each member is currently shown. The server keeps one Space per connection: the last one
+  // reported.
   const watched = new Map<string, Map<string, number>>();
   let watchedSpace: string | null = null;
   let watchSentAt: number | null = null;
-  // Wann die nächste Liste hinausgeht; null: Es ist keine geplant.
+  // When the next list goes out; null: none is planned.
   let watchDueAt: number | null = null;
   let cancelWatch: (() => void) | null = null;
 
@@ -92,7 +97,9 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
     if (activitySentAt !== null && now - activitySentAt < ACTIVITY_SIGNAL_INTERVAL_MS) {
       return;
     }
-    // Eine neue Verbindung erfährt, wie lange die letzte Handlung her ist: Sonst zählte der Server die zehn Minuten von vorn. Was danach getan wird, erfährt er sofort und nicht erst nach der Pause zwischen zwei Meldungen: Bis dahin zählte er vom alten Zeitpunkt, und wer gerade tippt, gälte als abwesend.
+    // A new connection learns how long ago the last action was: otherwise the server would count the ten minutes from
+    // the start. What is done afterwards it learns at once, not only after the pause between two reports: until then it
+    // would count from the old time, and someone typing right now would count as away.
     const idleSeconds = Math.floor((now - activeAt) / 1000);
     activitySentAt = idleSeconds > 0 ? null : now;
     send(idleSeconds > 0 ? { type: "activity", idleSeconds } : { type: "activity" });
@@ -108,7 +115,7 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
     send(focused === null ? { type: "focus" } : { type: "focus", ...focused });
   };
 
-  // Was sich in einem Augenblick mehrfach ändert (ein Wechsel räumt erst ab und setzt dann neu), geht als ein Signal hinaus.
+  // What changes several times in one moment (a switch first clears and then sets again) goes out as one signal.
   const planFocus = () => {
     if (send === null || cancelFocus !== null) {
       return;
@@ -135,7 +142,8 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
     cancelWatch = timers.after(PRESENCE_WATCH_INTERVAL_MS, sendWatch);
   };
 
-  // Was im selben Augenblick erscheint (eine Liste von Mitgliedern), geht als eine Meldung hinaus; wer durch eine lange Liste rollt, meldet höchstens eine je Sekunde, und die wartet nicht, bis das Rollen endet.
+  // What appears in the same moment (a list of members) goes out as one report; whoever scrolls through a long list
+  // reports at most one per second, and that one does not wait until the scrolling ends.
   const planWatch = () => {
     const now = timers.now();
     const since = watchSentAt === null ? Number.POSITIVE_INFINITY : now - watchSentAt;
@@ -153,7 +161,7 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
       send = next;
       activitySentAt = null;
       typed = null;
-      // Die neue Verbindung hat keine Konversation vorn und beobachtet niemanden.
+      // The new connection has no conversation in front and watches nobody.
       toldFocus = null;
       focusSentAt = null;
       watchSentAt = null;
@@ -194,7 +202,7 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
       const key = `${place.spaceId}:${place.conversationId}:${place.threadRootId ?? ""}`;
       const now = timers.now();
       if (stopped) {
-        // Wer nichts angekündigt hat, nimmt auch nichts zurück.
+        // Whoever announced nothing takes nothing back.
         if (typed?.key !== key) {
           return;
         }
@@ -229,7 +237,7 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
         }
         released = true;
         const left = (members.get(memberId) ?? 1) - 1;
-        // Wer nicht mehr gezeigt wird, fehlt in der nächsten regelmäßigen Meldung; eigens gemeldet wird das nicht.
+        // A member who is no longer shown is missing from the next regular report; that is not reported separately.
         if (left > 0) {
           members.set(memberId, left);
         } else {
@@ -240,5 +248,5 @@ export function createSignals(timers: SignalTimers = BROWSER_TIMERS): Signals {
   };
 }
 
-// Die Signale dieses Tabs: Es gibt eine Verbindung, also eine Stelle, die über sie spricht.
+// This tab's signals: there is one connection, so one place that talks over it.
 export const signals = createSignals();

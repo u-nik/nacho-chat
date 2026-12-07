@@ -1,24 +1,24 @@
 -- +goose Up
 
--- Wie laut eine Konversation für ein Mitglied ist (Spezifikation 3.14): alles, nur Mentions, stumm. Leer
--- heißt Voreinstellung: in Direktnachrichten alles, in Channels nur Mentions.
+-- How loud a conversation is for a member (specification 3.14): everything, mentions only, muted. Empty
+-- means the default: everything in direct messages, mentions only in channels.
 alter table conversation_members
     add column notification_level text check (notification_level in ('all', 'mentions', 'muted'));
 
--- Über welche Kanäle ein Account benachrichtigt werden will: im Browser, per Web Push, per E-Mail.
+-- Through which delivery channels an account wants to be notified: in the browser, by Web Push, by email.
 alter table accounts
     add column notify_browser boolean not null default true,
     add column notify_push    boolean not null default true,
     add column notify_email   boolean not null default true;
 
--- Worüber ein Mitglied benachrichtigt wurde: je Mitglied und Nachricht höchstens eine Zeile, mit dem Grund.
--- seq und thread_root_id sagen, woran sich „gelesen“ misst: am Lesestand der Konversation oder dem des
--- Threads. mail_pending: Die Zeile gehört noch in eine E-Mail, weil das Mitglied in dem Augenblick an keinem
--- Browser war und E-Mails will; die E-Mail über Ungelesenes nimmt das Zeichen wieder weg. mail_claim: der
--- Job, der die E-Mail schreibt und die Zeile dafür vorgemerkt hat, mail_claimed_at: wann zuletzt. Nur was
--- ein Job vorgemerkt hat, liest er, und nur das gilt danach als gesagt; ein zweiter Job desselben Mitglieds
--- bekommt die Zeile erst, wenn der erste sie lange nicht mehr angefasst hat.
--- Die Zeilen sind flüchtig: Sie gehen mit der Nachricht und werden nach 30 Tagen entfernt.
+-- What a member was notified about: at most one row per member and message, with the reason.
+-- seq and thread_root_id say what "read" is measured against: the read state of the conversation or that of
+-- the thread. mail_pending: the row still belongs in an email, because the member was at no browser at that
+-- moment and wants emails; the email about unread messages clears the flag again. mail_claim: the job that
+-- writes the email and has reserved the row for it, mail_claimed_at: when it last did. A job only reads what
+-- it has reserved, and only that counts as told afterwards; a second job for the same member only gets the
+-- row once the first has not touched it for a long time.
+-- The rows are transient: they go with the message and are removed after 30 days.
 create table notifications (
     space_id        uuid        not null references spaces (id) on delete cascade,
     member_id       uuid        not null,
@@ -54,10 +54,10 @@ create policy notifications_delete on notifications for delete
 
 grant select, insert, update, delete on notifications to nacho_app;
 
--- Wohin Web Push geht: die Adresse, die der Push-Dienst eines Browsers für ihn vergeben hat. Sie gehört zur
--- Session dieses Browsers, höchstens eine je Session, und endet mit ihr: Wer abgemeldet ist, bekommt nichts
--- mehr. Eine Nutzlast schickt der Server nicht; die Schlüssel des Browsers dafür speichert er deshalb nicht
--- (Spezifikation 3.14).
+-- Where Web Push goes: the address that the push service of a browser has assigned to it. It belongs to the
+-- session of this browser, at most one per session, and ends with it: whoever has signed out gets nothing
+-- more. The server sends no payload; it therefore does not store the browser's keys for one
+-- (specification 3.14).
 create table push_subscriptions (
     session_id uuid primary key references sessions (id) on delete cascade,
     account_id uuid        not null references accounts (id) on delete cascade,
@@ -69,9 +69,9 @@ create index push_subscriptions_account_idx on push_subscriptions (account_id);
 
 grant select, insert, update, delete on push_subscriptions to nacho_app;
 
--- Eine stumme Konversation zählt nicht mehr zum Ungelesenen des Space; Mentions dort zählen weiter. muted
--- sagt, dass die Zeile eine stumme Konversation ist: Ein Client, der die Zähler eines Space fortschreibt,
--- ohne dessen Konversationen zu kennen, erfährt so, dass er das dort nicht kann.
+-- A muted conversation no longer counts toward the unread count of the Space; mentions there still count.
+-- muted says that the row is a muted conversation: a client that updates the counters of a Space without
+-- knowing its conversations learns this way that it cannot do that there.
 create or replace view own_conversations with (security_barrier = true, security_invoker = false) as
     select m.space_id, m.id as member_id, mine.conversation_id, coalesce(mine.unread, 0)::bigint as unread,
            coalesce(mine.mentions, 0)::bigint as mentions, coalesce(mine.muted, false) as muted
@@ -96,11 +96,11 @@ create or replace view own_conversations with (security_barrier = true, security
     where m.account_id = nacho_account()
       and m.status = 'active';
 
--- Über alle Spaces hinweg: worüber der Account der Transaktion benachrichtigt wurde und was er davon noch
--- nicht gelesen hat. Der Service Worker eines Browsers fragt danach, wenn ihn ein Push weckt. Wie
--- own_conversations liest die Sicht mit den Rechten ihres Eigentümers, zeigt nur Zeilen des Accounts der
--- Transaktion und gibt nur IDs heraus. Eine Benachrichtigung zählt nur, solange es die Nachricht gibt, das
--- Mitglied der Konversation angehört, sie nicht stumm gestellt hat und, bei einer Antwort, dem Thread folgt.
+-- Across all Spaces: what the account of the transaction was notified about and which of it it has not read
+-- yet. The service worker of a browser asks for this when a push wakes it. Like own_conversations, the view
+-- reads with the privileges of its owner, only shows rows of the account of the transaction and only returns
+-- IDs. A notification only counts while the message exists, the member belongs to the conversation, has not
+-- muted it and, for a reply, follows the thread.
 create view own_notifications with (security_barrier = true, security_invoker = false) as
     select n.space_id, n.member_id, n.conversation_id, n.message_id, n.kind, n.created_at
     from memberships m
@@ -120,9 +120,8 @@ create view own_notifications with (security_barrier = true, security_invoker = 
 
 grant select on own_notifications to nacho_app;
 
--- Entfernt über alle Spaces hinweg Benachrichtigungen, die älter sind als created_before, höchstens max_rows
--- je Aufruf, und gibt zurück, wie viele es waren. Die Funktion sperrt keinen Space; Zeilen, die jemand hält,
--- übergeht sie.
+-- Removes notifications older than created_before across all Spaces, at most max_rows per call, and returns
+-- how many there were. The function locks no Space; it skips rows that someone holds.
 -- +goose StatementBegin
 create function nacho_remove_old_notifications(created_before timestamptz, max_rows integer) returns integer
     language sql security definer
@@ -149,7 +148,7 @@ grant execute on function nacho_remove_old_notifications(timestamptz, integer) t
 -- +goose Down
 drop function nacho_remove_old_notifications(timestamptz, integer);
 drop view own_notifications;
--- Eine Sicht verliert mit `create or replace` keine Spalte: Sie wird neu angelegt.
+-- A view does not lose a column with `create or replace`: it is created anew.
 drop view own_conversations;
 create view own_conversations with (security_barrier = true, security_invoker = false) as
     select m.space_id, m.id as member_id, mine.conversation_id, coalesce(mine.unread, 0)::bigint as unread,

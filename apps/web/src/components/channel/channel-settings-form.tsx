@@ -20,7 +20,7 @@ interface ChannelSettingsFormProps {
   conversation: Conversation;
 }
 
-// Der Inhalt des Dialogs zu einem Channel: seine Angaben und Eigenschaften. Wer nichts ändern darf, sieht sie nur.
+// The content of a channel's dialog: its details and properties. Whoever may not change anything only sees them.
 export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;
@@ -29,13 +29,13 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     useChannelSettingsForm(space, conversation);
   const { draft } = form;
   const onNameChange = useChannelNameInput((name) => setField("name", name));
-  // Fehlt nur das Recht für alles, sagt es ein Satz am Anfang statt einer je Feld.
+  // If only the permission for everything is missing, one sentence at the top says so instead of one per field.
   const lockOf = (field: ChannelField) => {
     const lock = locks[field];
     return lock === null || (readOnly && lock === "right") ? null : settings.lock(field, lock);
   };
   const hintOf = (field: ChannelField, hint: string) => lockOf(field) ?? (locks[field] === null ? hint : undefined);
-  // Der Haupt-Channel ist von selbst Standard-Channel.
+  // The main channel is a default channel by itself.
   const standard = draft.default || draft.main;
   return (
     <form
@@ -115,7 +115,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           testId="channel-settings-description"
         >
           {(control) => (
-            // Keine Längengrenze am Feld: Der Server zählt den Text ohne den Leerraum, den er entfernt.
+            // No length limit on the field: the server counts the text without the whitespace it removes.
             <Textarea
               {...control}
               value={draft.description}
@@ -148,7 +148,8 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
             onCheckedChange={(next) => setField("default", next)}
             testId="channel-setting-default"
           />
-          {/* Beim Schritt zum Standard-Channel, und solange der Wunsch steht, auch wenn der Channel es inzwischen ohne eigenes Zutun ist. */}
+          {/* When the channel is being made a default channel, and as long as that choice stands, even if the channel
+              has meanwhile become one without the person's doing. */}
           {draft.default && !draft.main && (form.changes.default === true || draft.addExistingMembers) && (
             <SettingSwitch
               label={settings.addExistingMembers}
@@ -181,7 +182,8 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
         </ul>
       </fieldset>
       <div className="flex flex-col gap-4">
-        {/* Der Konflikt zeigt sich, sobald der neuere Stand eintrifft, spätestens nach dem Klick auf „Speichern“; der Hinweis steht deshalb dort. */}
+        {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice
+            therefore sits there. */}
         {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
         {error !== null && <ErrorNote error={error} testId="channel-settings-error" />}
         <DialogFooter>

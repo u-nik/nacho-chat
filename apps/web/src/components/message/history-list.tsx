@@ -26,12 +26,14 @@ const STATUS_PILL =
 interface HistoryListProps {
   space: Space;
   conversation: Conversation;
-  // Die Nachricht, an der ein Permalink den Verlauf öffnet.
+  // The message at which a permalink opens the history.
   anchorId: string | null;
   onOpenThread: (message: Message) => void;
 }
 
-// Die Nachrichten einer Konversation. Im Dokument stehen nur die Zeilen um den sichtbaren Ausschnitt; Datum, Trenner „Neu“ und der Anfang der Unterhaltung gehören zur Zeile der Nachricht, vor der sie stehen, damit das Nachladen nach oben die Leseposition nicht verschiebt.
+// A conversation's messages. Only the rows around the visible range are in the document; date, "New" divider and the
+// start of the conversation belong to the row of the message they stand before, so that loading more at the top does
+// not shift the reading position.
 export function HistoryList({ space, conversation, anchorId, onOpenThread }: HistoryListProps) {
   const messages = useMessages();
   const texts = messages.history;
@@ -69,13 +71,13 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
     broadcast: canMentionChannel(space.membership.role, space.settings, conversation.kind),
     markUnread,
     openThread: onOpenThread,
-    // Mit der Nachricht ist auch ihr Menü weg: Der Fokus bleibt im Verlauf, statt ins Leere zu fallen.
+    // With the message its menu is gone too: focus stays in the history instead of falling into nothing.
     onDeleted: () => scrollerRef.current?.focus({ preventScroll: true }),
   });
   const outgoing = useSendMessage(space.id, conversation.id);
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
 
-  // Wer sendet, liest am Ende weiter: Die Ansicht springt dorthin, auch aus älterem Verlauf.
+  // Whoever sends keeps reading at the end: the view jumps there, even from older history.
   const onSent = useEffectEvent(() => {
     history.readOn();
     scroll.jumpToEnd();

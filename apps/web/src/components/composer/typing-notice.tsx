@@ -7,7 +7,8 @@ interface TypingNoticeProps {
   ownMemberId: string;
 }
 
-// Wer hier gerade tippt, in einer Zeile über dem Eingabefeld. Die Zeile steht immer da, auch leer: Sonst spränge das Feld, sobald jemand zu tippen beginnt.
+// Who is typing here right now, in a line above the composer. The line is always there, even when empty: otherwise the
+// field would jump as soon as someone starts typing.
 export function TypingNotice({ place, ownMemberId }: TypingNoticeProps) {
   const texts = useMessages().composer.typing;
   const notice = useTypingNotice(place, ownMemberId);

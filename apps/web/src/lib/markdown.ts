@@ -2,9 +2,10 @@ import { type CodeLanguage, codeLanguage } from "./code-language.ts";
 import { type MentionPart, splitMentions } from "./mentions.ts";
 import { matchPattern, splitMatches } from "./search.ts";
 
-// Was aus dem gelesenen Markdown einer Nachricht wird (Spezifikation 3.7). Welche Syntax der Parser dafür überhaupt liest, steht in markdown-syntax.ts.
+// What the parsed Markdown of a message becomes (specification 3.7). Which syntax the parser reads in the first place
+// is defined in markdown-syntax.ts.
 
-// Die Elemente, die aus einer Nachricht entstehen dürfen; was sonst entstünde, wird zu seinem Inhalt.
+// The elements that may arise from a message; anything else that would arise becomes its content.
 export const MARKDOWN_ELEMENTS = [
   "p",
   "br",
@@ -18,9 +19,9 @@ export const MARKDOWN_ELEMENTS = [
   "ol",
   "li",
   "a",
-  // Nur für Mentions (markMentions): HTML liest der Parser nicht, aus dem Text einer Nachricht entsteht also kein `span`.
+  // Only for mentions (markMentions): the parser does not read HTML, so no `span` arises from the text of a message.
   "span",
-  // Nur für Treffer der Suche (matchMarker), aus demselben Grund.
+  // Only for search matches (matchMarker), for the same reason.
   "mark",
 ] as const;
 
@@ -28,7 +29,7 @@ interface MarkdownNode {
   type: string;
   value?: string;
   children?: MarkdownNode[];
-  // Wie der Knoten als Element erscheint (mdast-util-to-hast).
+  // How the node appears as an element (mdast-util-to-hast).
   data?: { hName: string; hProperties: Record<string, string> };
 }
 
@@ -58,7 +59,7 @@ function breakLinesIn(node: MarkdownNode): void {
   }
 }
 
-// remark-Plugin: Ein Zeilenumbruch im Text ist einer in der Darstellung; Markdown allein machte daraus ein Leerzeichen.
+// remark plugin: a line break in the text is one in the rendering; Markdown alone would turn it into a space.
 export function breakLines(): (tree: MarkdownNode) => void {
   return breakLinesIn;
 }
@@ -85,7 +86,7 @@ function splitTokens(node: MarkdownNode): MarkdownNode[] {
       at += part.text.length;
       return { type: "text", value: part.text };
     }
-    // Die Kennung selbst bleibt als Inhalt stehen: Sie erscheint, wo niemand einen Namen dafür kennt.
+    // The ID itself stays as content: it appears where nobody knows a name for it.
     const end = source.indexOf(">", at) + 1;
     const token = source.slice(at, end);
     at = end;
@@ -109,7 +110,9 @@ function markMentionsIn(node: MarkdownNode): void {
   }
 }
 
-// remark-Plugin: Kennungen von Mentions und Channels im Text (src/lib/mentions.ts) werden zu eigenen Elementen, die die Darstellung durch Namen ersetzt. In Code bleibt eine Kennung, was getippt wurde: Dort steht der Text als Wert des Knotens, nicht als Textknoten.
+// remark plugin: IDs of mentions and channels in the text (src/lib/mentions.ts) become elements of their own, which the
+// rendering replaces with names. In code, an ID stays what was typed: there the text is the node's value, not a text
+// node.
 export function markMentions(): (tree: MarkdownNode) => void {
   return markMentionsIn;
 }
@@ -134,14 +137,15 @@ function markMatchesIn(node: MarkdownNode, pattern: RegExp): void {
     );
   });
   for (const child of node.children) {
-    // Eine Kennung ist kein Text, den jemand geschrieben hat; ein Treffer ist schon markiert.
+    // An ID is not text that someone wrote; a match is already marked.
     if (child.type !== "mention" && child.type !== "match") {
       markMatchesIn(child, pattern);
     }
   }
 }
 
-// remark-Plugin zu den Wörtern, die zur Suche gepasst haben: Wo sie im Text stehen, werden sie zu eigenen Elementen, die die Darstellung hervorhebt. Code bleibt, wie er ist: Dort steht der Text als Wert des Knotens. Läuft nach markMentions.
+// remark plugin for the words that matched the search: where they are in the text, they become elements of their own,
+// which the rendering highlights. Code stays as it is: there the text is the node's value. Runs after markMentions.
 export function matchMarker(words: readonly string[]): () => (tree: MarkdownNode) => void {
   const pattern = matchPattern(words);
   return () => (tree) => {
@@ -153,18 +157,20 @@ export function matchMarker(words: readonly string[]): () => (tree: MarkdownNode
 
 const SAFE_LINK = /^(?:https?:\/\/|mailto:)/i;
 
-// Nur Adressen, die im Web oder im Mailprogramm landen; alles andere (javascript:, data:, relative Pfade) ist kein Link.
+// Only addresses that end up on the web or in the mail client; everything else (javascript:, data:, relative paths) is
+// not a link.
 export function safeLinkTarget(url: string): string | null {
   const target = url.trim();
   return SAFE_LINK.test(target) ? target : null;
 }
 
-// Für `urlTransform` von react-markdown: Eine leere Adresse zeigt die Darstellung als Text.
+// For `urlTransform` of react-markdown: the rendering shows an empty address as text.
 export function linkTarget(url: string): string {
   return safeLinkTarget(url) ?? "";
 }
 
-// Ein Knoten des Dokuments, wie die Darstellung ihn einer Komponente mitgibt (hast); hier zählt nur, was ein Codeblock davon braucht.
+// A node of the document as the rendering passes it to a component (hast); all that matters here is what a code block
+// needs of it.
 interface MarkupNode {
   type: string;
   tagName?: string;
@@ -177,7 +183,8 @@ function textOf(node: MarkupNode): string {
   return node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(textOf).join("");
 }
 
-// Text und Sprache eines Codeblocks aus seinem `pre`: Der Code steht in einem `code` darin, die Sprache als dessen Klasse `language-…`. Der Zeilenvorschub am Ende gehört zur Schreibweise, nicht zum Code.
+// Text and language of a code block from its `pre`: the code is in a `code` inside it, the language is its class
+// `language-…`. The line feed at the end belongs to the notation, not to the code.
 export function codeBlock(pre: MarkupNode | undefined): { text: string; language: CodeLanguage | null } {
   const code = pre?.children?.find((child) => child.type === "element" && child.tagName === "code");
   if (pre === undefined || code === undefined) {

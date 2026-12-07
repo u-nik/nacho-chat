@@ -15,7 +15,8 @@ interface AddChannelMembersProps {
   busy: boolean;
 }
 
-// „Hinzufügen“ im Dialog „Mitglieder“: die aktiven Mitglieder des Space, die dem Channel noch nicht angehören. Wer das ist, weiß der Server; keine der beiden Listen wird ganz geladen.
+// "Add" in the "Members" dialog: the active members of the Space who do not belong to the channel yet. The server knows
+// who they are; neither of the two lists is loaded in full.
 export function AddChannelMembers({
   space,
   conversation,

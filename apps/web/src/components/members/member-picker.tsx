@@ -15,19 +15,21 @@ import { RoleBadge } from "./role-badge";
 
 interface MemberPickerProps {
   space: Space;
-  // Nur wer dieser Konversation noch nicht angehört.
+  // Only those who do not belong to this conversation yet.
   outside?: string;
   selected: readonly Member[];
   onToggle: (member: Member) => void;
-  // Die Höchstzahl ist erreicht: Niemand lässt sich mehr dazuwählen.
+  // The maximum is reached: nobody more can be added to the selection.
   full?: boolean;
   disabled?: boolean;
-  // Was dasteht, wenn ohne Suche niemand zur Wahl steht.
+  // What appears when, without a search, nobody is available to choose.
   none: string;
   noneTestId: string;
 }
 
-// Eine Auswahl aus den aktiven Mitgliedern des Space, ohne die eigene Person. Gesucht wird auf dem Server, die Liste blättert auf Wunsch weiter: Ein großer Space wird nie ganz geladen. Wer gewählt ist, steht oben, auch wenn die Suche ihn nicht mehr findet.
+// A selection from the active members of the Space, without the person themselves. The search runs on the server, and
+// the list pages further on request: a large Space is never loaded in full. Whoever is selected appears at the top,
+// even if the search no longer finds them.
 export function MemberPicker({
   space,
   outside,
@@ -45,13 +47,13 @@ export function MemberPicker({
   const id = useId();
   const found = useInfiniteQuery({
     ...memberQueries.choices(space.id, query, outside),
-    // Beim Weitertippen bleiben die bisherigen Treffer stehen, soweit sie noch passen, bis die neuen da sind.
+    // While typing continues, the previous matches stay, as far as they still match, until the new ones are there.
     placeholderData: keepPreviousData,
   });
   const loaded = found.data?.pages.flatMap((page) => page.items) ?? [];
   const current = found.isPlaceholderData ? stillMatching(loaded, query) : loaded;
   const shown = [...selected, ...offeredMembers(current, space.membership.memberId, selected)];
-  // Die Antwort zur jetzigen Suche ist da.
+  // The response to the current search is there.
   const settled = found.isSuccess && !found.isPlaceholderData;
 
   const field = (
@@ -59,7 +61,8 @@ export function MemberPicker({
       type="search"
       value={search}
       onChange={(event) => setSearch(event.target.value)}
-      // Enter gehört hier der Suche: Das Formular um die Auswahl sendet erst sein eigener Knopf ab. Einer Eingabemethode (IME) bleibt ihr Enter.
+      // Enter belongs to the search here: only the form's own button submits the form around the selection. An input
+      // method (IME) keeps its Enter.
       onKeyDown={(event) => {
         if (event.key === "Enter" && !isComposing(event.nativeEvent)) {
           event.preventDefault();

@@ -2,10 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 import { $api } from "@/lib/api/client";
 
 export const notificationQueries = {
-  // Der öffentliche Schlüssel des Servers für Web Push; er ändert sich nur mit der Umgebung.
+  // The server's public key for Web Push; it changes only with the environment.
   pushConfiguration: () =>
     queryOptions({ ...$api.queryOptions("get", "/api/v1/push-configuration"), staleTime: Number.POSITIVE_INFINITY }),
-  // Was die Benachrichtigung zu einer Nachricht zeigt. Der Text gilt für den Augenblick: Er wird jedes Mal geholt und nicht aufgehoben. Gefragt wird aus einem Tab, vor dem niemand sitzt: Dort ruht jede Wiederholung, bis er wieder vorn ist, und ein Abruf ohne Netz begänne gar nicht. Also ein Versuch, sofort; was scheitert, sagt die Seite allgemein.
+  // What the notification for a message shows. The text holds for the moment: it is fetched every time and not kept.
+  // The request comes from a tab nobody is sitting in front of: there every retry pauses until the tab is in front
+  // again, and a fetch without network would not even start. So one attempt, immediately; whatever fails, the page
+  // reports in general terms.
   detail: (spaceId: string, messageId: string) =>
     queryOptions({
       ...$api.queryOptions("get", "/api/v1/spaces/{spaceId}/notifications/{messageId}", {

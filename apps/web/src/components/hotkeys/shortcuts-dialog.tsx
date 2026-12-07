@@ -13,7 +13,8 @@ interface ShortcutListProps {
   onClose: () => void;
 }
 
-// Steht im Dialog, weil dessen Tastenkürzel nur dort gelten: Dasselbe Kürzel, das ihn geöffnet hat, schließt ihn wieder.
+// Placed inside the dialog because its keyboard shortcuts apply only there: the same shortcut that opened it closes it
+// again.
 function ShortcutList({ recording, onRecording, onClose }: ShortcutListProps) {
   const texts = useMessages().hotkeys;
   const items = useAppHotkeyList();
@@ -46,7 +47,7 @@ interface ShortcutsDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-// Der Kürzel-Dialog: alle Tastenkürzel der Anwendung nach Gruppen, jedes mit eigener Belegung.
+// The shortcuts dialog: all of the application's keyboard shortcuts by group, each with its own binding.
 export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
   const messages = useMessages();
   const texts = messages.hotkeys;
@@ -62,7 +63,7 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
       <DialogContent
         closeLabel={messages.common.close}
         className="max-w-xl"
-        // Während eine Zeile aufnimmt, bricht Escape die Aufnahme ab und schließt nicht den Dialog.
+        // While a row is recording, Escape cancels the recording and does not close the dialog.
         onEscapeKeyDown={(event) => {
           if (recording !== null) {
             event.preventDefault();

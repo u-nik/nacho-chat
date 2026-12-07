@@ -11,12 +11,13 @@ const TONES = {
 
 interface PresenceIconProps {
   status: PresenceStatus;
-  // Wessen Status das Zeichen zeigt.
+  // Whose presence the icon shows.
   memberId: string;
   className?: string;
 }
 
-// Das Zeichen für den Status eines Mitglieds. Form und Farbe unterscheiden: ein gefüllter Punkt für online, ein Mond für abwesend, ein leerer Kreis für offline. Das Wort dazu steht für Screenreader daneben und als Tooltip daran.
+// The icon for a member's presence. Shape and color differ: a filled dot for online, a moon for away, an empty circle
+// for offline. The word for it sits next to it for screen readers and on it as a tooltip.
 export function PresenceIcon({ status, memberId, className }: PresenceIconProps) {
   const text = useMessages().presence.status[status];
   const Icon = status === "away" ? Moon : Circle;

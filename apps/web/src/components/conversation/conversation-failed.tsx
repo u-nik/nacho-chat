@@ -10,7 +10,8 @@ interface ConversationFailedProps {
   onRetry: () => void;
 }
 
-// Die Konversation zur Adresse ließ sich nicht laden. Der Fehler steht an ihrer Stelle und im Titel des Fensters, nicht mehr der Titel der Ansicht davor.
+// The conversation for the URL could not be loaded. The error appears in its place and in the window title, instead of
+// the title of the previous view.
 export function ConversationFailed({ space, error, onRetry }: ConversationFailedProps) {
   const messages = useMessages();
   usePageTitle(describeError(error, messages.errors).title, space.name);

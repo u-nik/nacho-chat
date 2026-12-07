@@ -10,7 +10,7 @@ import {
   writeDeviceAccount,
 } from "../../src/lib/storage.ts";
 
-// Gerade so viel Web Storage, wie storage.ts verwendet.
+// Just as much Web Storage as storage.ts uses.
 function fakeStorage() {
   const entries = new Map();
   return {
@@ -32,13 +32,13 @@ afterEach(() => {
   delete globalThis.window;
 });
 
-test("ein Wert gehört zu dem Account, für den er gemerkt wurde", () => {
+test("a value belongs to the account it was stored for", () => {
   writeAccountValue("a1", "last-space", "s1");
   assert.equal(readAccountValue("a1", "last-space"), "s1");
   assert.equal(readAccountValue("a2", "last-space"), null);
 });
 
-test("Abmelden löscht alles zum Account und nichts von anderen", () => {
+test("signing out deletes everything of the account and nothing of others", () => {
   writeAccountValue("a1", "last-space", "s1");
   writeAccountValue("a2", "last-space", "s2");
   window.localStorage.setItem("fremd", "bleibt");
@@ -48,7 +48,7 @@ test("Abmelden löscht alles zum Account und nichts von anderen", () => {
   assert.equal(window.localStorage.getItem("fremd"), "bleibt");
 });
 
-test("verweigert der Browser den Speicher, fehlt der Wert, und nichts scheitert", () => {
+test("if the browser denies storage, the value is missing, and nothing fails", () => {
   globalThis.window = {
     get localStorage() {
       throw new DOMException("denied", "SecurityError");
@@ -59,7 +59,7 @@ test("verweigert der Browser den Speicher, fehlt der Wert, und nichts scheitert"
   clearAccountStorage("a1");
 });
 
-test("ein voller Speicher lässt das Merken still ausfallen", () => {
+test("a full storage makes storing fail silently", () => {
   const storage = fakeStorage();
   storage.setItem = () => {
     throw new DOMException("full", "QuotaExceededError");
@@ -69,7 +69,7 @@ test("ein voller Speicher lässt das Merken still ausfallen", () => {
   assert.equal(readAccountValue("a1", "last-space"), null);
 });
 
-test("ein einzelner Wert lässt sich wieder entfernen", () => {
+test("a single value can be removed again", () => {
   writeAccountValue("a1", "draft:c1", "halb");
   writeAccountValue("a1", "draft:c2", "bleibt");
   removeAccountValue("a1", "draft:c1");
@@ -78,7 +78,7 @@ test("ein einzelner Wert lässt sich wieder entfernen", () => {
   removeAccountValue("a1", "draft:gab-es-nie");
 });
 
-test("Werte zu Spaces und Konversationen stehen je Kennung getrennt", () => {
+test("values for Spaces and conversations are kept separate per ID", () => {
   writeAccountValue("a1", "last-conversation:s1", "c1");
   writeAccountValue("a1", "last-conversation:s2", "c2");
   writeAccountValue("a1", "space-id:mein-space", "s1");
@@ -88,18 +88,18 @@ test("Werte zu Spaces und Konversationen stehen je Kennung getrennt", () => {
   assert.equal(readAccountValue("a1", "space-id:anderer"), null);
 });
 
-test("das Gerät merkt sich den zuletzt angemeldeten Account, bis er sich abmeldet", () => {
+test("the device remembers the last signed-in account until it signs out", () => {
   assert.equal(readDeviceAccount(), null);
   writeDeviceAccount("a1");
   assert.equal(readDeviceAccount(), "a1");
-  // Das Abmelden eines anderen Accounts lässt den Hinweis stehen.
+  // Signing out another account leaves the hint in place.
   clearAccountStorage("a2");
   assert.equal(readDeviceAccount(), "a1");
   clearAccountStorage("a1");
   assert.equal(readDeviceAccount(), null);
 });
 
-test("ohne Speicher kennt das Gerät keinen Account, und nichts scheitert", () => {
+test("without storage the device knows no account, and nothing fails", () => {
   globalThis.window = {
     get localStorage() {
       throw new DOMException("denied", "SecurityError");
@@ -110,7 +110,7 @@ test("ohne Speicher kennt das Gerät keinen Account, und nichts scheitert", () =
   assert.equal(readDeviceAccount(), null);
 });
 
-test("gemerkte Spaltenbreiten gelten nur als Objekt aus Zahlen; alles andere ist, als läge nichts da", () => {
+test("stored column widths are only valid as an object of numbers; anything else is as if nothing were there", () => {
   const storage = panelStorage("acc-1");
   storage.setItem("space", '{"sidebar-column":22.5,"content-column":77.5}');
   assert.equal(storage.getItem("space"), '{"sidebar-column":22.5,"content-column":77.5}');
@@ -119,7 +119,7 @@ test("gemerkte Spaltenbreiten gelten nur als Objekt aus Zahlen; alles andere ist
     storage.setItem("space", broken);
     assert.equal(storage.getItem("space"), null, broken);
   }
-  // Die Werte liegen beim Account: Ein anderer liest sie nicht.
+  // The values belong to the account: another one does not read them.
   storage.setItem("space", '{"a":50,"b":50}');
   assert.equal(panelStorage("acc-2").getItem("space"), null);
 });

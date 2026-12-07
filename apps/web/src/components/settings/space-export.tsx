@@ -2,7 +2,7 @@ import { ExportButton } from "@/components/export/export-button";
 import { Section } from "@/components/layout/section";
 import { useMessages } from "@/messages";
 
-// Für Owner: was im Space steht und sie lesen können, als Datei.
+// For Owners: what is in the Space and they can read, as a file.
 export function SpaceExport({ spaceId }: { spaceId: string }) {
   const messages = useMessages();
   const texts = messages.settings.export;

@@ -13,7 +13,8 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useSetAway } from "./use-set-away";
 
-// Der eigene Status in diesem Space und der Weg, sich von Hand abwesend zu melden. Gezeigt wird die eigene Angabe, nicht der Status, den der Server gerade führt: Wer hier klickt, ist da.
+// The person's own presence in this Space and the way to set themselves away by hand. What is shown is the person's own
+// setting, not the presence the server currently holds: whoever clicks here is present.
 export function OwnStatus({ space }: { space: Space }) {
   const texts = useMessages().presence;
   const { setAway, pending } = useSetAway(space);

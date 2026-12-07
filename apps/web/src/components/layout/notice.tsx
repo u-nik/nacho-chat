@@ -16,14 +16,14 @@ interface NoticeProps {
   tone?: keyof typeof TONES;
   title?: string;
   children: ReactNode;
-  // Schaltflächen unter dem Text.
+  // Buttons below the text.
   actions?: ReactNode;
-  // `alert` unterbricht Screenreader; `status` sagt die Meldung an, sobald Ruhe ist.
+  // `alert` interrupts screen readers; `status` announces the message as soon as things are quiet.
   role?: "alert" | "status";
   testId?: string;
 }
 
-// Ein Hinweis im Fluss der Seite: Zustand, der Aufmerksamkeit braucht, aber kein Fehler einer Aktion ist.
+// A notice in the flow of the page: a state that needs attention but is not an action's error.
 export function Notice({ tone = "info", title, children, actions, role, testId }: NoticeProps) {
   const Icon = ICONS[tone];
   return (

@@ -1,6 +1,6 @@
 import { useMessages } from "@/messages";
 
-// Steht, solange der Verlauf auf seine Nachrichten wartet.
+// Shown while the history is waiting for its messages.
 export function HistoryPending() {
   const messages = useMessages();
   return (

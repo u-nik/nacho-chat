@@ -5,7 +5,7 @@ import { useSpace } from "@/components/space/use-active-space";
 import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
 
-// Die Suche steht in der Adresse: Sie übersteht Neuladen und lässt sich teilen. Was dort kein Text ist, gilt als keine Suche.
+// The search is in the URL: it survives a reload and can be shared. Whatever is not text there counts as no search.
 const searchSchema = z.object({
   query: z.string().optional().catch(undefined),
 });

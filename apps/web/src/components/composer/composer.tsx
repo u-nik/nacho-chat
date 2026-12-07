@@ -21,7 +21,7 @@ import { useComposer } from "./use-composer";
 interface ComposerProps {
   space: Space;
   conversation: Conversation;
-  // Der Thread, in den das Feld antwortet; ohne Angabe schreibt es in die Konversation.
+  // The thread that the composer replies in; without it, the composer writes into the conversation.
   threadRootId?: string | null;
 }
 
@@ -29,7 +29,9 @@ function carriesFiles(event: DragEvent): boolean {
   return event.dataTransfer.types.includes("Files");
 }
 
-// Das Eingabefeld unter dem Verlauf oder unter einem Thread: ein Textfeld mit Markdown. `@`, `#`, `:` und ein `/` am Anfang öffnen Auswahllisten. Dateien kommen über die Büroklammer, durch Ablegen auf dem Feld oder durch Einfügen dazu. Es bleibt auch ohne Verbindung bedienbar; was dann gesendet wird, steht im Verlauf als ausstehend oder fehlgeschlagen.
+// The composer below the history or below a thread: a text field with Markdown. `@`, `#`, `:` and a `/` at the start
+// open suggestion lists. Files are added through the paper clip, by dropping them on the field or by pasting. It stays
+// usable without a connection; whatever is sent then appears in the history as pending or failed.
 export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
@@ -41,7 +43,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const composer = useComposer(space, conversation, threadRootId);
   const { remaining, suggestions, command, attachments } = composer;
   const tooLong = remaining !== null && remaining < 0;
-  // Eine Datei schwebt über dem Feld.
+  // A file is hovering over the field.
   const [dragging, setDragging] = useState(false);
   const [listIds, setListIds] = useState<{ list: string | null; active: string | null }>({ list: null, active: null });
   const onIds = useCallback(
@@ -66,7 +68,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         }
       }}
       onDragLeave={(event) => {
-        // Der Zeiger verlässt das Feld, nicht nur eines seiner Teile.
+        // The pointer leaves the field, not just one of its parts.
         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
           setDragging(false);
         }
@@ -123,7 +125,8 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             {label}
           </label>
           <PopoverAnchor asChild>
-            {/* Keine Längengrenze am Feld: Der Server zählt den Text ohne Leerraum am Rand, das Feld zählte ihn mit. */}
+            {/* No length limit on the field: the server counts the text without whitespace at the edges, the field
+                would count it. */}
             <Textarea
               ref={composer.inputRef}
               id={id}
@@ -163,10 +166,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           <EmojiPicker
             label={texts.emoji}
             size="iconLg"
-            // Was unterwegs ist, ändert sich nicht mehr: Das Feld ist dann gesperrt, die Auswahl auch.
+            // What is on its way no longer changes: the field is then disabled, and so is the picker.
             disabled={command.running}
             onPick={composer.insertEmoji}
-            // Das Emoji steht im Feld: Dort geht es weiter, nicht an der Schaltfläche.
+            // The emoji is in the field: work continues there, not at the button.
             onClosed={(event) => {
               event.preventDefault();
               composer.inputRef.current?.focus();
@@ -192,7 +195,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             align="start"
             className="w-80 p-0"
             keepsHotkeys={false}
-            // Der Fokus bleibt im Textfeld, auch bei einem Klick in die Liste.
+            // Focus stays in the text field, even on a click into the list.
             onOpenAutoFocus={(event) => event.preventDefault()}
             onCloseAutoFocus={(event) => event.preventDefault()}
             onMouseDown={(event) => event.preventDefault()}

@@ -12,7 +12,7 @@ const router = createRouter({
   routeTree,
   context: { queryClient },
   defaultPreload: "intent",
-  // Der Query-Cache entscheidet, wann Daten neu geladen werden, nicht der Router.
+  // The query cache decides when data is reloaded, not the router.
   defaultPreloadStaleTime: 0,
   defaultPendingComponent: PendingView,
   defaultPendingMs: 300,
@@ -26,11 +26,11 @@ declare module "@tanstack/react-router" {
 }
 
 declare global {
-  // Aus dieser Variable nehmen die Bausteine von Radix die Nonce für <style>-Elemente, die sie selbst einfügen.
+  // Radix primitives take the nonce for the <style> elements they insert themselves from this variable.
   var __webpack_nonce__: string | undefined;
 }
 
-// api gibt jedem Dokument eine Nonce (CSP); Vite hinterlegt sie in diesem Meta-Element (vite.config.ts, html.cspNonce).
+// api gives every document a nonce (CSP); Vite stores it in this meta element (vite.config.ts, html.cspNonce).
 const nonce = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce;
 if (nonce) {
   globalThis.__webpack_nonce__ = nonce;
@@ -38,7 +38,7 @@ if (nonce) {
 
 const root = document.getElementById("root");
 if (!root) {
-  throw new Error("#root fehlt im Dokument");
+  throw new Error("#root is missing from the document");
 }
 
 createRoot(root).render(

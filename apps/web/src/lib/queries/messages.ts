@@ -30,12 +30,14 @@ export async function fetchHistoryPage(
     ...(signal === undefined ? {} : { signal }),
   });
   if (data === undefined) {
-    throw clientError("unknown", "Antwort ohne Körper");
+    throw clientError("unknown", "Response without body");
   }
   return data;
 }
 
-// Was eine Seite des Verlaufs enthält, wartet nicht mehr auf seine Bestätigung. Auch eine Nachricht, deren Senden hier als gescheitert gilt, kann angekommen sein; ihr Eintrag verschwindet dann, statt wieder aufzutauchen, sobald der Ausschnitt die Nachricht nicht mehr zeigt.
+// What a page of the history contains no longer waits for its confirmation. Even a message whose sending counts as
+// failed here may have arrived; its entry then disappears instead of reappearing as soon as the slice no longer shows
+// the message.
 function settleStored(queryClient: QueryClient, spaceId: string, conversationId: string, page: MessageList): void {
   const outboxKey = messageQueries.outbox(spaceId, conversationId).queryKey;
   const outbox = queryClient.getQueryData(outboxKey);
@@ -50,7 +52,7 @@ function settleStored(queryClient: QueryClient, spaceId: string, conversationId:
 }
 
 export const messageQueries = {
-  // Der Verlauf einer Konversation: ein Ausschnitt, der nach beiden Seiten wächst. `start` zählt nur, solange nichts geladen ist.
+  // A conversation's history: a slice that grows in both directions. `start` counts only while nothing is loaded.
   history: (spaceId: string, conversationId: string, start: HistoryParam = {}) =>
     infiniteQueryOptions({
       queryKey: $api.queryOptions("get", MESSAGES_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
@@ -62,7 +64,7 @@ export const messageQueries = {
       initialPageParam: start,
       getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
       getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
-      // Events halten den Ausschnitt aktuell; neu geladen wird er nach einer Lücke oder Unterbrechung (src/lib/realtime), nicht nach Zeit.
+      // Events keep the slice current; it reloads after a gap or an interruption (src/lib/realtime), not after a time.
       staleTime: Number.POSITIVE_INFINITY,
     }),
   detail: (spaceId: string, conversationId: string, messageId: string) =>
@@ -71,7 +73,8 @@ export const messageQueries = {
         params: { path: { spaceId, conversationId, messageId } },
       }),
     ),
-  // Was gesendet, aber noch nicht bestätigt ist. Kein Abruf: Der Eintrag lebt nur im Cache, bis Antwort oder Event ihn ersetzen.
+  // What has been sent but not yet confirmed. No fetch: the entry lives only in the cache until the response or the
+  // event replaces it.
   outbox: (spaceId: string, conversationId: string) =>
     queryOptions({
       queryKey: ["outbox", spaceId, conversationId] as const,
@@ -83,13 +86,14 @@ export const messageQueries = {
 };
 
 export const messageKeys = {
-  // Die Verläufe aller Konversationen.
+  // The histories of all conversations.
   histories: () => ["get", MESSAGES_PATH] as const,
-  // Die Verläufe der Konversationen eines Space.
+  // The histories of a Space's conversations.
   historiesOf: (spaceId: string) => ["get", MESSAGES_PATH, { params: { path: { spaceId } } }] as const,
 };
 
-// Stellt den Ausschnitt des Verlaufs auf die Seite um eine Stelle, wenn er sie nicht enthält: beim Öffnen und beim Sprung ans Ende.
+// Moves the history's slice to the page around a position if the slice does not contain it: on opening and on jumping
+// to the end.
 export async function showHistoryAt(
   queryClient: QueryClient,
   spaceId: string,
@@ -106,14 +110,16 @@ export async function showHistoryAt(
   const before = cacheStamp(queryClient, historyKey);
   const page = await fetchHistoryPage(spaceId, conversationId, param);
   settleStored(queryClient, spaceId, conversationId, page);
-  // Ein Abruf des alten Ausschnitts, der inzwischen begann, stellte ihn nach dem Umstellen wieder her: Er wird verworfen.
+  // A fetch of the old slice that started in the meantime would restore it after the switch: it is discarded.
   const refetching = queryClient.isFetching(history) > 0;
   if (refetching) {
     void queryClient.cancelQueries(history);
   }
-  // Was während des Abrufs zum Verlauf eintraf (eine Bearbeitung aus einem Event, auch außerhalb des alten Ausschnitts), kennt die Seite womöglich nicht: einmal neu laden.
+  // What arrived for the history during the fetch (an edit from an event, even outside the old slice) may be unknown to
+  // the page: reload once.
   const heard = cacheStamp(queryClient, historyKey) !== before;
-  // Eine Marke „veraltet“ (etwa von conversations.changed) nähme die Seite von Hand weg; sie bleibt, geladen wird beim Erscheinen oder nach der Liste.
+  // Writing the page by hand would remove a "stale" mark (for example from conversations.changed); it stays, and
+  // loading happens when the history appears or after the list.
   const stale = queryClient.getQueryState(historyKey)?.isInvalidated ?? false;
   queryClient.setQueryData(historyKey, { pages: [page], pageParams: [param] });
   if (heard || refetching) {
@@ -123,7 +129,8 @@ export async function showHistoryAt(
   }
 }
 
-// Wo die verlinkte Nachricht im Verlauf steht; null, wenn es sie für die Person nicht gibt. Eine Antwort trägt die Nummer ihres Threads: Im Verlauf steht ihre Ausgangsnachricht.
+// Where the linked message is in the history; null if it does not exist for the person. A reply takes the number of its
+// thread: its root message is what is in the history.
 async function linkedSeq(
   queryClient: QueryClient,
   spaceId: string,
@@ -145,7 +152,8 @@ async function linkedSeq(
   }
 }
 
-// Ob der Ausschnitt im Cache schon die Stelle enthält, an der der Verlauf öffnet: die verlinkte Nachricht, sonst die erste ungelesene, sonst das Ende.
+// Whether the slice in the cache already contains the position where the history opens: the linked message, otherwise
+// the first unread one, otherwise the end.
 export function historyOpensAt(
   queryClient: QueryClient,
   spaceId: string,
@@ -159,7 +167,8 @@ export function historyOpensAt(
   return coversSeq(history, openingSeq(conversation));
 }
 
-// Holt den Ausschnitt, an dem der Verlauf öffnet. Eine verlinkte Nachricht, die es nicht mehr gibt, öffnet ihn wie ohne Link.
+// Fetches the slice at which the history opens. A linked message that no longer exists opens it as if there were no
+// link.
 export async function openHistory(
   queryClient: QueryClient,
   spaceId: string,
@@ -176,7 +185,8 @@ export async function openHistory(
   );
 }
 
-// Für den Loader eines Permalinks: der Thread, in dem die verlinkte Nachricht als Antwort steht. null: Sie steht im Verlauf, oder es gibt sie nicht; das klärt danach `preloadHistory`.
+// For a permalink's loader: the thread in which the linked message is a reply. null: it is in the history, or it does
+// not exist; `preloadHistory` settles that afterwards.
 export async function linkedThreadRoot(
   queryClient: QueryClient,
   spaceId: string,
@@ -194,7 +204,8 @@ export async function linkedThreadRoot(
   }
 }
 
-// Für die Loader: wärmt den Verlauf vor und sagt, ob es die verlinkte Nachricht gibt. Wo der Verlauf öffnet, entscheidet die Ansicht, wenn sie erscheint.
+// For the loaders: warms up the history and says whether the linked message exists. The view decides where the history
+// opens when it appears.
 export async function preloadHistory(
   queryClient: QueryClient,
   spaceId: string,
@@ -202,7 +213,7 @@ export async function preloadHistory(
   messageId: string | null,
 ): Promise<boolean> {
   if (conversation.membership === null) {
-    // Den Verlauf darf erst lesen, wer beigetreten ist.
+    // Only someone who has joined may read the history.
     return true;
   }
   let anchorSeq: number | null = null;
@@ -210,7 +221,7 @@ export async function preloadHistory(
     try {
       anchorSeq = await linkedSeq(queryClient, spaceId, conversation.id, messageId);
     } catch {
-      // Den Fehler zeigt der Verlauf, der die Nachricht selbst noch einmal sucht.
+      // The history shows the error; it looks up the message once more itself.
       return true;
     }
     if (anchorSeq === null) {

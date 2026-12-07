@@ -4,7 +4,7 @@ import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// E-Mail-Adresse, Passwort und zweite Faktoren hält nur Keycloak; von hier führt ein Link zu seinen Kontoseiten.
+// Only Keycloak holds the email address, password and second factors; from here a link leads to its account pages.
 export function AccountSecurity() {
   const messages = useMessages();
   const account = useSignedInAccount();

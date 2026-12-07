@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
 import { DeleteAccountForm } from "./delete-account-form";
 
-// Den eigenen Account löschen. Die Rückfrage verlangt die E-Mail-Adresse.
+// Deletes the person's own account. The confirmation prompt asks for the email address.
 export function AccountDeletion() {
   const messages = useMessages();
   const [open, setOpen] = useState(false);

@@ -20,7 +20,7 @@ interface EmailInvitationForm {
   error: unknown;
 }
 
-// Einladung per E-Mail: prüft die Adresse vor dem Senden und leert das Feld nach dem Erfolg.
+// Invitation by email: checks the address before sending and empties the field after success.
 export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
@@ -30,14 +30,14 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/invitations", {
     onSuccess: (invitation, variables) => {
       const listKey = invitationQueries.list(space.id).queryKey;
-      // Die Antwort ist die neue Zeile der Liste; nachgeladen wird im Hintergrund.
+      // The response is the new row of the list; the list reloads in the background.
       queryClient.setQueryData(listKey, (list) => prependListItem(list, invitation));
       void queryClient.invalidateQueries({ queryKey: listKey });
       toast.success(messages.invitations.email.sent(variables.body.email ?? ""), { testId: "toast-invitation-sent" });
       setEmail("");
       setChecked(false);
     },
-    // Nach einem Fehler gilt der Stand des Servers: wer einladen darf und was schon verschickt ist.
+    // After an error the server's state applies: who may invite and what has already been sent.
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
       void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });

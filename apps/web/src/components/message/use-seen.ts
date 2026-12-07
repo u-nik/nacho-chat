@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useState } from "react";
 
-// Ob ein Element schon einmal im sichtbaren Ausschnitt lag. Danach bleibt es dabei: Was dafür geladen wurde, wird nicht wieder verworfen.
+// Whether an element has been in the visible range at least once. It stays that way afterwards: whatever was loaded for
+// it is not discarded again.
 export function useSeen(ref: RefObject<Element | null>, enabled: boolean): boolean {
   const [seen, setSeen] = useState(false);
   useEffect(() => {

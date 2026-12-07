@@ -9,7 +9,8 @@ interface AttachmentCardProps {
   file: FileAttachment;
 }
 
-// Eine Datei an einer Nachricht: Name, Art und Größe. Abrufen lässt sie sich erst, wenn sie freigegeben ist; bis dahin und bei einer blockierten sagt die Karte in Worten, woran es liegt.
+// A file on a message: name, kind and size. It can be fetched only once it is cleared; until then, and for a blocked
+// one, the card says in words what the reason is.
 export function AttachmentCard({ file }: AttachmentCardProps) {
   const texts = useMessages();
   const locale = useLocale();
@@ -61,7 +62,7 @@ export function AttachmentCard({ file }: AttachmentCardProps) {
         </span>
       </div>
       {file.url !== null && (
-        // Ein neuer Tab: Antwortet die API mit einem Fehler statt der Datei, bleibt die Anwendung stehen.
+        // A new tab: if the API answers with an error instead of the file, the application stays where it is.
         <a
           href={file.url}
           target="_blank"

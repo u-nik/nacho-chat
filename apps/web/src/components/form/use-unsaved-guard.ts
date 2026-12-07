@@ -9,7 +9,7 @@ interface LeaveTexts {
   cancel: string;
 }
 
-// Fragt nach, bevor ein Seitenwechsel oder das Schließen des Tabs etwas verwirft: ungespeicherte Eingaben oder das, was `texts` nennt.
+// Asks first before a page change or closing the tab discards something: unsaved input or whatever `texts` names.
 export function useUnsavedGuard(dirty: boolean, texts?: LeaveTexts): void {
   const messages = useMessages();
   const { title, text, confirm, cancel } = texts ?? messages.leavePage;

@@ -21,12 +21,16 @@ const selectCounts = (list: ConversationList) => ({
   mentions: mentionTotal(list.items),
 });
 
-// Ein Space in der Space-Leiste; der aktive trägt eine Marke am Rand, ein gelöschter ein Zeichen, Ungelesenes einen Zähler, der bei Erwähnungen diese nennt. Gezählt werden ungelesene Nachrichten und gefolgte Threads mit neuen Antworten.
+// A Space in the Space rail; the active one carries a mark at the edge, a deleted one an icon, unread messages a
+// counter that names the mentions when there are any. Unread messages and followed threads with new replies are
+// counted.
 export function SpaceRailItem({ space }: { space: Space }) {
   const messages = useMessages();
   const deleted = space.deletion != null;
   const shown = useParams({ strict: false, select: (params) => params.slug === space.slug });
-  // Nur lesen, und nur für den gezeigten Space: Seine Liste halten Events und Abrufe vollständig, ihre Summe ist genauer als der Zähler aller Spaces. Die Listen der anderen beobachtet hier niemand; sie blieben sonst im Cache liegen, ohne dass jemand sie nachlädt.
+  // Read only, and only for the Space shown: events and fetches keep its list complete, and the list's sum is more
+  // precise than the counter of all Spaces. Nobody observes the other Spaces' lists here; otherwise they would stay in
+  // the cache without anyone reloading them.
   const list = useQuery({
     ...conversationQueries.list(space.id),
     enabled: false,
@@ -81,7 +85,7 @@ export function SpaceRailItem({ space }: { space: Space }) {
           className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-caption text-accent-foreground"
           data-testid="space-unread"
         >
-          {/* Mit Erwähnungen nennt der Zähler sie: In ihnen ist die Person gemeint. */}
+          {/* With mentions, the counter names them: they are addressed to the person. */}
           {mentions > 0 ? `@${unreadBadge(mentions)}` : unreadBadge(total)}
         </span>
       )}

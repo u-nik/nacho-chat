@@ -1,4 +1,4 @@
-// Grenzen aus ../server/openapi/openapi.yaml (x-limits und Schemas); tests/unit/limits.test.mjs hält beide gleich.
+// Limits from ../server/openapi/openapi.yaml (x-limits and schemas); tests/unit/limits.test.mjs keeps both in sync.
 export const LIMITS = {
   spacesPerAccount: 50,
   spacesCreatedPerDay: 5,
@@ -25,7 +25,7 @@ export const LIMITS = {
   searchQueryLength: 200,
 } as const;
 
-// Längen zählt der Vertrag in Zeichen (Codepoints); ein Zeichen belegt im Eingabefeld bis zu zwei Einheiten.
+// The contract counts lengths in characters (code points); a character takes up to two units in the composer.
 export const NAME_MAX_LENGTH = 80;
 export const NAME_INPUT_MAX_LENGTH = NAME_MAX_LENGTH * 2;
 export const SLUG_MIN_LENGTH = 2;
@@ -36,11 +36,11 @@ export const EMAIL_MAX_LENGTH = 255;
 export const INVITATION_TOKEN_LENGTH = 43;
 export const CHANNEL_NAME_INPUT_MAX_LENGTH = LIMITS.channelNameLength * 2;
 export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;
-// Eine Direktnachricht hat mit der eigenen Person höchstens so viele Teilnehmer; wählen lassen sich die anderen.
+// A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 
 export const INVITATION_LINK_DAYS = { min: 1, max: 30, default: 7 } as const;
 export const INVITATION_LINK_USES = { min: 1, max: 1000 } as const;
 
-// Steht im Vertrag nur als Text an PUT /spaces/{spaceId}/deletion; die tatsächliche Frist nennt `purgeAt`.
+// Stated in the contract only as text on PUT /spaces/{spaceId}/deletion; `purgeAt` names the actual deadline.
 export const SPACE_RESTORE_DAYS = 30;

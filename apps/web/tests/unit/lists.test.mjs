@@ -16,17 +16,17 @@ function ids(data) {
   return data.pages.map((page) => page.items.map((entry) => entry.id));
 }
 
-test("die Antwort einer Aktion ersetzt den Eintrag auf seiner Seite", () => {
+test("the response of an action replaces the entry on its page", () => {
   const before = list();
   const after = replaceListItem(before, { id: "b", name: "Benjamin" });
   assert.deepEqual(ids(after), [["a"], ["b"]]);
   assert.equal(after.pages[1].items[0].name, "Benjamin");
   assert.equal(after.pages[1].nextCursor, null);
   assert.deepEqual(after.pageParams, [null, "c1"]);
-  assert.equal(before.pages[1].items[0].name, "Ben", "der alte Stand bleibt unberührt");
+  assert.equal(before.pages[1].items[0].name, "Ben", "the old state stays untouched");
 });
 
-test("ein unbekannter Eintrag ändert die Liste nicht, eine fehlende Liste bleibt fehlend", () => {
+test("an unknown entry does not change the list, a missing list stays missing", () => {
   const before = list();
   assert.equal(replaceListItem(before, { id: "x", name: "Fremd" }), before);
   assert.equal(removeListItem(before, "x"), before);
@@ -35,24 +35,24 @@ test("ein unbekannter Eintrag ändert die Liste nicht, eine fehlende Liste bleib
   assert.equal(prependListItem(undefined, { id: "a" }), undefined);
 });
 
-test("ein entfernter Eintrag verschwindet, die Seiten bleiben", () => {
+test("a removed entry disappears, the pages stay", () => {
   const after = removeListItem(list(), "a");
   assert.deepEqual(ids(after), [[], ["b"]]);
   assert.equal(after.pages[0].nextCursor, "c1");
 });
 
-test("ein neuer Eintrag steht am Anfang der ersten Seite", () => {
+test("a new entry goes at the start of the first page", () => {
   const after = prependListItem(list(), { id: "n", name: "Neu" });
   assert.deepEqual(ids(after), [["n", "a"], ["b"]]);
 });
 
-test("ein schon bekannter Eintrag wird ersetzt statt verdoppelt", () => {
+test("an already known entry is replaced instead of duplicated", () => {
   const after = prependListItem(list(), { id: "b", name: "Benjamin" });
   assert.deepEqual(ids(after), [["a"], ["b"]]);
   assert.equal(after.pages[1].items[0].name, "Benjamin");
 });
 
-test("eine Liste, die als Ganzes gebraucht wird, folgt dem Cursor bis zum Ende", async () => {
+test("a list needed as a whole follows the cursor to the end", async () => {
   const pages = new Map([
     [null, { items: ["a", "b"], nextCursor: "c1" }],
     ["c1", { items: [], nextCursor: "c2" }],
@@ -67,7 +67,7 @@ test("eine Liste, die als Ganzes gebraucht wird, folgt dem Cursor bis zum Ende",
   assert.deepEqual(asked, [null, "c1", "c2"]);
 });
 
-test("eine Antwort ohne Cursor beendet die Liste", async () => {
+test("a response without a cursor ends the list", async () => {
   let calls = 0;
   const items = await collectPages(async () => {
     calls += 1;
@@ -77,8 +77,8 @@ test("eine Antwort ohne Cursor beendet die Liste", async () => {
   assert.equal(calls, 1);
 });
 
-test("scheitert eine Seite, scheitert die Liste", async () => {
-  const failure = new Error("Seite fehlt");
+test("if a page fails, the list fails", async () => {
+  const failure = new Error("page missing");
   await assert.rejects(
     collectPages(async (cursor) => {
       if (cursor !== null) {
@@ -90,7 +90,7 @@ test("scheitert eine Seite, scheitert die Liste", async () => {
   );
 });
 
-test("eine mitgebrachte erste Seite wird nicht noch einmal geholt, die Liste von ihr aus weitergelesen", async () => {
+test("a supplied first page is not fetched again, the list is read on from it", async () => {
   const asked = [];
   const items = await collectPages(
     async (cursor) => {
@@ -104,7 +104,7 @@ test("eine mitgebrachte erste Seite wird nicht noch einmal geholt, die Liste von
 
   const complete = await collectPages(
     async () => {
-      throw new Error("nicht nötig");
+      throw new Error("not needed");
     },
     { items: ["a"], nextCursor: null },
   );

@@ -13,18 +13,19 @@ import { MessageBody } from "./message-body";
 interface OutgoingMessageProps {
   row: OutgoingRow;
   space: Space;
-  // Der Name, unter dem die Person im Space auftritt.
+  // The name under which the person appears in the Space.
   author: string;
   onRetry: (entry: OutgoingEntry) => void;
   onDiscard: (entry: OutgoingEntry) => void;
 }
 
-// Eine Nachricht, die der Server noch nicht bestätigt hat. Scheitert das Senden, bleibt sie stehen: mit dem Grund, einem neuen Versuch und dem Verwerfen.
+// A message that the server has not confirmed yet. If sending fails, it stays: with the reason, a retry and the option
+// to discard it.
 export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: OutgoingMessageProps) {
   const messages = useMessages();
   const texts = messages.message;
   const { entry, grouped } = row;
-  // Das eigene Bild kommt vom Account: Die Nachricht hat noch keinen Verfasser vom Server.
+  // The person's own picture comes from the account: the message has no author from the server yet.
   const account = useSignedInAccount();
   const failure = entry.status === "failed" ? describeError(entry.error, messages.errors) : null;
   return (
@@ -51,7 +52,7 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
           </p>
         ) : (
           <div role="alert" className="flex flex-wrap items-center gap-2" data-code={failure.code}>
-            {/* Der Grund nimmt in einem schmalen Fenster die Zeile für sich; die Schaltflächen stehen dann zusammen darunter. */}
+            {/* In a narrow window the reason takes the line for itself; the buttons then sit together below it. */}
             <p className="flex min-w-48 flex-1 items-center gap-1 text-caption">
               <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
               {texts.notSent(failure.title)}

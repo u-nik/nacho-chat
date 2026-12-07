@@ -15,7 +15,8 @@ export function DropdownMenuTrigger(props: ComponentProps<typeof DropdownMenuPri
   return <DropdownMenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
 }
 
-// Ein offenes Menü hält die Tastenkürzel der Seite auf: Sonst öffnete Mod+K den Schnellwechsler darüber, und das Menü bliebe danach stehen.
+// An open menu holds back the page's keyboard shortcuts: otherwise Mod+K would open the quick switcher on top of it,
+// and the menu would stay open afterwards.
 export function DropdownMenuContent({
   className,
   sideOffset = 4,

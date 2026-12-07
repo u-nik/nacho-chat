@@ -45,11 +45,11 @@
           "options": {
             "paths": {
               "zod": {
-                "message": "Immer `import * as z from \"@/lib/schema\"`: Das Modul stellt zod auf die CSP ein."
+                "message": "Always `import * as z from \"@/lib/schema\"`: the module sets zod up for the CSP."
               },
               "@/lib/schema": {
                 "importNames": ["z"],
-                "message": "Immer `import * as z from \"@/lib/schema\"`."
+                "message": "Always `import * as z from \"@/lib/schema\"`."
               }
             }
           }
@@ -69,7 +69,7 @@
                 "paths": {
                   "zod": {
                     "importNames": ["z"],
-                    "message": "Immer `import * as z from \"zod\"`."
+                    "message": "Always `import * as z from \"zod\"`."
                   }
                 }
               }

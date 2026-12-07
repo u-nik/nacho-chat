@@ -3,22 +3,23 @@ import { parseEvent, type RealtimeEvent } from "./events.ts";
 import type { Signal } from "./signals.ts";
 import type { ConnectionStatus } from "./store.ts";
 
-// Close-Code von realtime für eine beendete Session (apps/server/internal/realtime); neu verbinden wäre zwecklos.
+// realtime's close code for an ended session (apps/server/internal/realtime); reconnecting would be pointless.
 const CLOSE_SESSION_ENDED = 4401;
 
 export interface RealtimeHandlers {
   onStatus: (status: ConnectionStatus) => void;
   onEvent: (event: RealtimeEvent) => void;
-  // Der Server hat gegrüßt: Über `send` hört er ab jetzt, was der Tab ihm sagt. Mit dem Ende der Verbindung (`onStatus`) gilt `send` nicht mehr.
+  // The server has said hello: from now on it hears through `send` what the tab tells it. When the connection ends
+  // (`onStatus`), `send` is no longer valid.
   onGreeted: (send: (signal: Signal) => void) => void;
-  // Die Verbindung steht nach einem Abriss wieder: Was in der Zwischenzeit geschah, fehlt.
+  // The connection is back after a drop: what happened in the meantime is missing.
   onReconnected: () => void;
-  // Abgelehnt vor dem ersten Frame; den Grund verrät der Browser nicht, der Aufrufer prüft die Session.
+  // Rejected before the first frame; the browser does not reveal the reason, the caller checks the session.
   onRejected: () => void;
   onSessionEnded: () => void;
 }
 
-// Die eine Verbindung des Tabs; nach einem Abriss baut sie sich mit wachsendem Abstand neu auf. Die Rückgabe beendet sie.
+// The tab's single connection; after a drop it rebuilds itself at growing intervals. The return value ends it.
 export function connectRealtime(url: string, handlers: RealtimeHandlers): () => void {
   let socket: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;

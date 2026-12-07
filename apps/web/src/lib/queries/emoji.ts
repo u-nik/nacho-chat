@@ -2,7 +2,8 @@ import { queryOptions } from "@tanstack/react-query";
 import { type EmojiEntry, pickableEmoji } from "@/lib/emoji";
 import type { Locale } from "@/lib/locale";
 
-// Namen und Stichwörter der Emoji in der Sprache der Oberfläche. Jede Sprache ist eine eigene Datei des Builds und wird erst geholt, wenn jemand ein Emoji sucht.
+// Names and keywords of the emoji in the UI language. Each language is a separate file of the build and is fetched only
+// when someone searches for an emoji.
 async function loadEmoji(locale: Locale): Promise<EmojiEntry[]> {
   const records =
     locale === "de" ? await import("emojibase-data/de/data.json") : await import("emojibase-data/en/data.json");
@@ -10,7 +11,7 @@ async function loadEmoji(locale: Locale): Promise<EmojiEntry[]> {
 }
 
 export const emojiKeys = {
-  // Die Emoji jeder Sprache: Dateien des Builds, nicht vom Server geholt.
+  // The emoji of every language: files of the build, not fetched from the server.
   all: () => ["emoji"] as const,
 };
 

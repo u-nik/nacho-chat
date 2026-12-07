@@ -1,6 +1,6 @@
 {{- /*
-Keycloak hält Logins, Passwörter, zweite Faktoren und seine Sitzungen in einer eigenen Datenbank auf demselben
-PostgreSQL. Den Realm spielt templates/keycloak-config.yaml ein; ohne ihn startet Keycloak trotzdem.
+Keycloak keeps logins, passwords, second factors and its sessions in a database of its own on the same
+PostgreSQL. templates/keycloak-config.yaml imports the realm; Keycloak starts without it all the same.
 */}}
 apiVersion: apps/v1
 kind: Deployment
@@ -10,8 +10,8 @@ metadata:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
 spec:
   replicas: {{ .Values.keycloak.replicas }}
-  # Der neue Pod startet, bevor ein alter geht. Beide nutzen dieselbe Datenbank und finden sich darüber zu
-  # einem Infinispan-Cluster (jdbc-ping), deshalb überstehen Anmeldungen und Sitzungen einen Rollout.
+  # The new pod starts before an old one goes. Both use the same database and find each other through it to
+  # form an Infinispan cluster (jdbc-ping), which is why sign-ins and sessions survive a rollout.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -44,20 +44,20 @@ spec:
         - name: keycloak
           image: {{ include "nacho.keycloakImage" . | quote }}
           imagePullPolicy: {{ .Values.image.keycloak.pullPolicy }}
-          # Das Image startet mit `start --optimized` (apps/keycloak/Dockerfile). Was dort als Build-Option
-          # gesetzt ist (Datenbanktyp, Health, Metriken), lässt sich hier nicht ändern.
+          # The image starts with `start --optimized` (apps/keycloak/Dockerfile). What is set there as a build
+          # option (database type, health, metrics) cannot be changed here.
           ports:
             - name: http
               containerPort: 8080
-            # Health und Metriken; nicht über den Ingress erreichbar.
+            # Health and metrics; not reachable through the Ingress.
             - name: management
               containerPort: 9000
           env:
-            # Der eine Name, unter dem Browser und Pods Keycloak erreichen. Er steht als Aussteller in jedem
-            # Token; die Rolle api vergleicht ihn (docs/specification.md 7.2).
+            # The one name under which browsers and pods reach Keycloak. It is the issuer in every token; the
+            # api role compares it (docs/specification.md 7.2).
             - name: KC_HOSTNAME
               value: {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.auth) | quote }}
-            # TLS endet am Ingress.
+            # TLS ends at the Ingress.
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: KC_PROXY_HEADERS
@@ -66,7 +66,7 @@ spec:
               {{- if .Values.postgres.enabled }}
               value: jdbc:postgresql://nacho-postgres-rw:5432/keycloak?sslmode={{ .Values.postgres.sslmode }}
               {{- else }}
-              value: {{ required "keycloak.database.url fehlt (postgres.enabled=false)" .Values.keycloak.database.url | quote }}
+              value: {{ required "keycloak.database.url is missing (postgres.enabled=false)" .Values.keycloak.database.url | quote }}
               {{- end }}
             - name: KC_DB_USERNAME
               valueFrom:
@@ -76,20 +76,20 @@ spec:
                 secretKeyRef: { name: {{ .Values.secrets.dbKeycloak }}, key: password }
             - name: KC_DB_POOL_MAX_SIZE
               value: "20"
-            # Legt beim ersten Start den Admin des Realms master an; mit ihm arbeitet keycloak-config-cli.
+            # Creates the admin of the master realm at the first start; keycloak-config-cli works with it.
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               valueFrom:
                 secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: username }
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: password }
-            # Der Verbund der Pods läuft über die Pod-IP statt über die erste gefundene Adresse.
+            # The pods form their cluster over the pod IP instead of the first address found.
             - name: KC_CACHE_EMBEDDED_NETWORK_BIND_ADDRESS
               valueFrom:
                 fieldRef: { fieldPath: status.podIP }
             - name: KC_LOG_CONSOLE_OUTPUT
               value: json
-          # Bedient weiter, bis der Ingress den Pod aus seinen Zielen genommen hat.
+          # Keeps serving until the Ingress has removed the pod from its targets.
           lifecycle:
             preStop:
               sleep:
@@ -111,7 +111,7 @@ spec:
           resources:
             {{- toYaml .Values.keycloak.resources | nindent 12 }}
           volumeMounts:
-            # Keycloak schreibt nur hierhin; der Rest des Dateisystems ist schreibgeschützt.
+            # Keycloak writes only here; the rest of the file system is read-only.
             - name: data
               mountPath: /opt/keycloak/data
             - name: tmp

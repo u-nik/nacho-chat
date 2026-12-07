@@ -7,7 +7,7 @@ import { reloadAvatars } from "@/lib/queries/avatars";
 import { useMessages } from "@/messages";
 import type { Account } from "@/types";
 
-// Das Bild des eigenen Accounts wählen oder entfernen; die Antwort ist das Profil mit der neuen Adresse.
+// Choose or remove the picture of the person's own account; the response is the profile with the new address.
 export function useAvatarControl(): PictureControl {
   const queryClient = useQueryClient();
   const texts = useMessages().picture;
@@ -15,11 +15,12 @@ export function useAvatarControl(): PictureControl {
 
   const changed = (saved: Account, text: string, testId: string) => {
     queryClient.setQueryData(accountKey, saved);
-    // Das Bild steht in Mitgliederlisten, Verläufen, Threads und Reaktionen aller Spaces: Neu lädt, was davon zu sehen ist, und der Rest beim nächsten Öffnen.
+    // The picture appears in member lists, histories, threads and reactions of all Spaces: whatever of it is visible
+    // reloads now, and the rest the next time it opens.
     reloadAvatars(queryClient);
     toast.success(text, { testId });
   };
-  // Hat sich das Profil inzwischen anders geändert, zeigt die Seite den Stand des Servers.
+  // If the profile has meanwhile changed in another way, the page shows the server's state.
   const failed = () => void queryClient.invalidateQueries({ queryKey: accountKey });
 
   const upload = $api.useMutation("put", "/api/v1/account/avatar", {

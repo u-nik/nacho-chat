@@ -9,7 +9,7 @@ interface JoinChannelProps {
   conversation: Conversation;
 }
 
-// Ein öffentlicher Channel, dem man nicht angehört: Sichtbar sind Name und Beschreibung, der Verlauf erst nach dem Beitritt.
+// A public channel the person does not belong to: name and description are visible, the history only after joining.
 export function JoinChannel({ space, conversation }: JoinChannelProps) {
   const messages = useMessages();
   const texts = messages.conversation;

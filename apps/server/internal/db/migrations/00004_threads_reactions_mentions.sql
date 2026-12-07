@@ -1,11 +1,11 @@
 -- +goose Up
 
--- Threads: Eine Antwort ist eine Nachricht derselben Konversation, die auf ihre Ausgangsnachricht zeigt. Sie
--- zählt in einer eigenen Folge je Thread (seq ab 1), nicht in der der Konversation: Deren Sequenz bleibt
--- lückenlos, und der Zähler für Ungelesenes kennt keine Antworten. Die Ausgangsnachricht führt mit, was der
--- Verlauf neben ihr zeigt: Zahl der Antworten, die jüngste und wer zuletzt geantwortet hat (höchstens fünf).
--- revision zählt jede Änderung an der Zeile: Der Client erkennt daran, welche von zwei Fassungen die neuere
--- ist. kind 'action' ist eine Nachricht in der Form von /me.
+-- Threads: a reply is a message of the same conversation that points to its root message. It counts in its
+-- own sequence per thread (seq from 1), not in the conversation's: that sequence stays gapless, and the
+-- unread counter knows no replies. The root message keeps what the message history shows next to it: the
+-- number of replies, the newest one and who replied last (at most five).
+-- revision counts every change to the row: the client uses it to tell which of two versions is the newer
+-- one. kind 'action' is a message in the form of /me.
 alter table messages
     add column thread_root_id uuid,
     add column kind           text        not null default 'text' check (kind in ('text', 'action')),
@@ -17,12 +17,13 @@ alter table messages
     add constraint messages_thread_root_fkey
         foreign key (space_id, thread_root_id) references messages (space_id, id) on delete cascade;
 
--- Die Sequenz ist je Folge eindeutig: je Konversation für alles ohne Thread, je Thread für seine Antworten.
+-- The sequence is unique per series: per conversation for everything outside a thread, per thread for its
+-- replies.
 alter table messages drop constraint messages_space_id_conversation_id_seq_key;
 create unique index messages_seq_key on messages (space_id, conversation_id, seq) where thread_root_id is null;
 create unique index messages_thread_seq_key on messages (space_id, thread_root_id, seq) where thread_root_id is not null;
 
--- Eine Reaction: je Mitglied und Emoji einmal an einer Nachricht.
+-- A reaction: once per member and emoji on a message.
 create table reactions (
     space_id   uuid        not null references spaces (id) on delete cascade,
     message_id uuid        not null,
@@ -34,10 +35,10 @@ create table reactions (
     foreign key (space_id, member_id) references memberships (space_id, id)
 );
 
--- Wen eine Nachricht erwähnt: je Mitglied eine Zeile, und eine ohne Mitglied für @channel und @here, die
--- allen in der Konversation gelten. Die Tabelle ist abgeleitet aus dem Text der Nachricht und dient dem
--- Zählen: conversation_id, thread_root_id, seq und author_id stehen deshalb noch einmal hier. Wird die
--- Nachricht bearbeitet, entstehen ihre Zeilen neu; wird sie gelöscht, entfallen sie.
+-- Whom a message mentions: one row per member, and one without a member for @channel and @here, which apply
+-- to everyone in the conversation. The table is derived from the text of the message and serves counting:
+-- conversation_id, thread_root_id, seq and author_id are therefore repeated here. When the message is
+-- edited, its rows are created anew; when it is deleted, they are dropped.
 create table mentions (
     space_id        uuid   not null references spaces (id) on delete cascade,
     id              bigint generated always as identity,
@@ -55,10 +56,10 @@ create table mentions (
 );
 
 create index mentions_message_idx on mentions (space_id, message_id);
--- Gezählt wird je Konversation ab dem Lesestand; Antworten in Threads zählen dort nicht.
+-- Counting is per conversation from the read state on; replies in threads do not count there.
 create index mentions_conversation_idx on mentions (space_id, conversation_id, seq) where thread_root_id is null;
 
--- Wer einem Thread folgt, mit seinem Lesestand dort: der Sequenznummer der letzten gelesenen Antwort.
+-- Who follows a thread, with their read state there: the sequence number of the last read reply.
 create table thread_subscriptions (
     space_id        uuid        not null references spaces (id) on delete cascade,
     root_id         uuid        not null,
@@ -74,7 +75,7 @@ create table thread_subscriptions (
 
 create index thread_subscriptions_member_idx on thread_subscriptions (space_id, member_id);
 
--- Von Hand abwesend: Das Mitglied gilt als abwesend, bis es sich wieder aktiv meldet (3.13).
+-- Away by hand: the member counts as away until they report as active again (3.13).
 alter table memberships add column away boolean not null default false;
 
 alter table reactions enable row level security;
@@ -108,8 +109,8 @@ grant select, insert, delete on reactions to nacho_app;
 grant select, insert, delete on mentions to nacho_app;
 grant select, insert, update, delete on thread_subscriptions to nacho_app;
 
--- Die Sicht zählt jetzt auch, in wie vielen ungelesenen Nachrichten einer Konversation das Mitglied erwähnt
--- ist, selbst oder mit allen; eigene Nachrichten zählen nicht.
+-- The view now also counts in how many unread messages of a conversation the member is mentioned,
+-- personally or together with everyone; own messages do not count.
 create or replace view own_conversations with (security_barrier = true, security_invoker = false) as
     select m.space_id, m.id as member_id, mine.conversation_id, coalesce(mine.unread, 0)::bigint as unread,
            coalesce(mine.mentions, 0)::bigint as mentions
@@ -132,10 +133,10 @@ create or replace view own_conversations with (security_barrier = true, security
     where m.account_id = nacho_account()
       and m.status = 'active';
 
--- Über alle Spaces hinweg: wie vielen Threads der Account der Transaktion folgt, in denen es Antworten nach
--- seinem Lesestand gibt. Wie own_conversations liest die Sicht mit den Rechten ihres Eigentümers, zeigt nur
--- Zeilen des Accounts der Transaktion und gibt nur IDs und Zahlen heraus. Ein Thread zählt nur, solange das
--- Mitglied seiner Konversation angehört.
+-- Across all Spaces: how many threads the account of the transaction follows that have replies after its
+-- read state. Like own_conversations, the view reads with the privileges of its owner, only shows rows of the
+-- account of the transaction and only returns IDs and counts. A thread only counts while the member belongs
+-- to its conversation.
 create view own_threads with (security_barrier = true, security_invoker = false) as
     select m.space_id, m.id as member_id, count(*)::bigint as unread
     from memberships m

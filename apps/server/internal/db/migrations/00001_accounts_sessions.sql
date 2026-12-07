@@ -1,7 +1,7 @@
 -- +goose Up
 
--- Globale Identität einer Person. E-Mail-Adresse, Passwort und zweite Faktoren hält Keycloak; hier steht
--- nur die Kopie der Adresse, die api bei jeder Token-Erneuerung abgleicht.
+-- Global identity of a person. Keycloak holds the email address, password and second factors; this table
+-- only keeps the copy of the address that api reconciles on every token refresh.
 create table accounts (
     id          uuid primary key,
     keycloak_id text        not null unique,
@@ -10,8 +10,8 @@ create table accounts (
     updated_at  timestamptz not null default now()
 );
 
--- Web-Session eines Browsers. token_hash ist der SHA-256 des Cookie-Werts, refresh_token ist verschlüsselt.
--- token_expires_at: ab dann erneuert api das Token bei Keycloak. expires_at: ab dann ist die Session tot.
+-- Web session of a browser. token_hash is the SHA-256 of the cookie value, refresh_token is encrypted.
+-- token_expires_at: from then on api refreshes the token at Keycloak. expires_at: from then on the session is dead.
 create table sessions (
     id               uuid primary key,
     token_hash       bytea       not null unique,

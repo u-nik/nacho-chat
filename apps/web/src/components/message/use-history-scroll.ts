@@ -11,38 +11,39 @@ import { type HistoryRow, openingRow, type Prepend, prependOf } from "@/lib/mess
 
 interface ScrollOptions {
   rows: readonly HistoryRow[];
-  // Die Nachricht, an der ein Permalink den Verlauf öffnet.
+  // The message at which a permalink opens the history.
   anchorId: string | null;
   hasOlder: boolean;
   atEnd: boolean;
   idle: boolean;
-  // Wie oft der Ausschnitt vom Ende angekommen ist, den `showLatest` bestellt hat.
+  // How many times the range from the end that `showLatest` requested has arrived.
   landed: number;
   loadOlder: () => void;
   loadNewer: () => void;
   showLatest: () => void;
-  // Die Person hat den Verlauf selbst bewegt.
+  // The person has moved the history themselves.
   onUserScroll: () => void;
 }
 
 interface HistoryScroll {
   scrollerRef: RefObject<HTMLDivElement | null>;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
-  // Der Verlauf steht, wo er beim Öffnen stehen soll; vorher lädt das Rollen nichts nach und liest niemand.
+  // The history is where it should be on opening; before that, scrolling loads nothing more and nobody reads.
   positioned: boolean;
-  // Das untere Ende des Geladenen ist zu sehen.
+  // The bottom end of what is loaded is visible.
   atBottom: boolean;
-  // Die verlinkte Nachricht ist noch hervorgehoben.
+  // The linked message is still highlighted.
   highlighted: boolean;
-  // Ans Ende der Konversation: Endet das Geladene vorher, kommt erst der Ausschnitt vom Ende.
+  // To the end of the conversation: if what is loaded ends earlier, the range from the end comes first.
   jumpToEnd: () => void;
   onScroll: () => void;
 }
 
-// Die Tasten, mit denen jemand den Verlauf rollt; Tab und die Tasten der Menüs gehören nicht dazu.
+// The keys with which someone scrolls the history; Tab and the keys of the menus are not among them.
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
-// Die Lage des Verlaufs: Er öffnet an seiner Stelle, behält sie, wenn oben nachgeladen wird, und folgt am unteren Ende neuen Nachrichten. Das Rechnen übernimmt der Virtualizer (`anchorTo`, `followOnAppend`).
+// The position of the history: it opens at its spot, keeps it when more is loaded at the top, and follows new messages
+// at the bottom end. The virtualizer does the calculating (`anchorTo`, `followOnAppend`).
 export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const { rows, anchorId, hasOlder, atEnd, idle, landed, loadOlder, loadNewer, showLatest, onUserScroll } = options;
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -51,19 +52,23 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const [positioned, setPositioned] = useState(false);
   const [atBottom, setAtBottom] = useState(false);
   const [highlighted, setHighlighted] = useState(opening?.align === "center");
-  // Ob die Ansicht am Ende hing, als zuletzt gerollt wurde: Ändert sich ihre Höhe (das Eingabefeld wächst), bleibt sie dort.
+  // Whether the view was pinned to the end at the last scroll: if its height changes (the composer grows), it stays
+  // there.
   const pinned = useRef(false);
-  // Bis zu welchem bestellten Ausschnitt vom Ende die Ansicht schon gefolgt ist.
+  // Up to which requested range from the end the view has already followed.
   const followed = useRef(landed);
-  // Der Ausschnitt vom Ende ist da, die Ansicht steht aber noch am alten Platz: Bis sie unten ankommt, lädt das Rollen nichts nach. Vom alten Platz aus hielte es den Anfang des neuen Ausschnitts für erreicht und holte Älteres.
+  // The range from the end is there, but the view is still at its old place: until it arrives at the bottom, scrolling
+  // loads nothing more. From the old place, scrolling would consider the start of the new range reached and fetch older
+  // messages.
   const settling = useRef(false);
   const lastUserInput = useRef(Number.NEGATIVE_INFINITY);
-  // Die Zeilen, deren Höhe schon einmal gemessen wurde.
+  // The rows whose height has been measured at least once.
   const measured = useRef(new Set<VirtualItem["key"]>());
-  // Die erste Zeile und was beim letzten Nachladen vor sie getreten ist.
+  // The first row and whatever was put in front of it at the last load.
   const edge = useRef<{ first: HistoryRow | null; prepend: Prepend | null }>({ first: null, prepend: null });
 
-  // Vor dem Einhängen der Zeilen: Der Virtualizer misst neue schon, während React sie ins Dokument setzt, also vor jedem anderen Effekt.
+  // Before the rows are mounted: the virtualizer already measures new ones while React puts them into the document,
+  // that is, before any other effect.
   useInsertionEffect(() => {
     const first = rows[0] ?? null;
     if (first?.key !== edge.current.first?.key) {
@@ -89,7 +94,9 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       return;
     }
     opened.current = true;
-    // Wird oben nachgeladen, bleibt stehen, was die Person vor sich hat: Die neuen Zeilen bekommen ihre gemessene Höhe, und die bisher erste verliert Datum und Kopf, ohne dass darunter etwas rückt. Sonst gilt, was der Virtualizer von sich aus täte.
+    // When more is loaded at the top, whatever the person has in front of them stays put: the new rows get their
+    // measured height, and the previous first row loses its date and header without anything below it moving.
+    // Otherwise, whatever the virtualizer would do by itself applies.
     virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
       const fresh = !measured.current.has(item.key);
       measured.current.add(item.key);
@@ -116,7 +123,9 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const lastIndex = items.at(-1)?.index ?? -1;
   const openingShown = opening === null || items.some((item) => item.index === opening.index);
 
-  // Ohne Abhängigkeiten: Der Virtualizer führt seine Lage außerhalb von React, und sie steht erst nach dem Rollen und Messen fest. Als Abhängigkeit eines Effekts ginge eine Änderung verloren, sobald React ein Zeichnen ohne geänderten Zustand verwirft; deshalb liest dieser Effekt sie nach jedem Zeichnen neu.
+  // Without dependencies: the virtualizer keeps its position outside of React, and the position is settled only after
+  // scrolling and measuring. As an effect dependency, a change would be lost as soon as React discards a render without
+  // changed state; this effect therefore reads it again after every render.
   useEffect(() => {
     const bottom = count === 0 || virtualizer.isAtEnd();
     if (!positioned) {
@@ -129,7 +138,7 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     }
     setAtBottom(bottom);
     if (landed !== followed.current) {
-      // Der Effekt darunter rollt gleich ans Ende.
+      // The effect below scrolls to the end right away.
       return;
     }
     if (settling.current) {
@@ -138,7 +147,7 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       }
       settling.current = false;
     }
-    // Ein Abruf nach dem anderen: Der zweite bräche den ersten ab.
+    // One fetch after the other: the second would abort the first.
     if (idle && hasOlder && firstIndex <= HISTORY_LOAD_MARGIN_ROWS) {
       loadOlder();
     } else if (idle && !atEnd && lastIndex >= count - 1 - HISTORY_LOAD_MARGIN_ROWS) {
@@ -146,7 +155,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     }
   });
 
-  // Der bestellte Ausschnitt vom Ende steht da: jetzt ans Ende. Scheitert sein Abruf, bleibt nichts zurück, das später springt.
+  // The requested range from the end is in place: now to the end. If its fetch fails, nothing is left behind that jumps
+  // later.
   useEffect(() => {
     if (landed !== followed.current) {
       followed.current = landed;
@@ -166,7 +176,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       }
     });
     observer.observe(scroller);
-    // Rad, Finger, Rolltaste oder Griff zum Rollbalken: Was kurz darauf rollt, hat die Person bewegt und nicht die Ansicht selbst.
+    // Wheel, finger, scroll key or grabbing the scrollbar: whatever scrolls shortly afterwards was moved by the person
+    // and not by the view itself.
     const onUserInput = () => {
       lastUserInput.current = performance.now();
     };
@@ -176,7 +187,7 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       }
     };
     const onPointerDown = (event: PointerEvent) => {
-      // Der Rollbalken gehört zum Verlauf selbst; ein Klick auf eine Nachricht rollt nichts.
+      // The scrollbar belongs to the history itself; a click on a message scrolls nothing.
       if (event.target === scroller) {
         onUserInput();
       }
@@ -214,9 +225,9 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     pinned.current = virtualizer.isAtEnd();
     const now = performance.now();
     if (now - lastUserInput.current < USER_SCROLL_WINDOW_MS) {
-      // Wer zieht, rollt länger, als die Eingabe zurückliegt: Jede Bewegung verlängert die Frist.
+      // A drag scrolls for longer than the window after the input: every movement extends the window.
       lastUserInput.current = now;
-      // Wer selbst rollt, bestimmt den Platz: Auf das Ende wartet niemand mehr.
+      // Whoever scrolls themselves decides the position: nobody waits for the end anymore.
       settling.current = false;
       onUserScroll();
     }

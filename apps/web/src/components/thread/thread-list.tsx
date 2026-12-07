@@ -17,13 +17,14 @@ import { threadQueries } from "@/lib/queries/threads";
 import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
 
-// Die Threads, denen die Person im Space folgt, über die Seiten der API. Jeder führt in seine Konversation, mit dem Thread daneben geöffnet.
+// The threads the person follows in the Space, across the pages of the API. Each leads into its conversation, with the
+// thread opened next to it.
 export function ThreadList({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.threads;
   const locale = useLocale();
   const query = useInfiniteQuery(threadQueries.list(space.id));
-  // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste; hier gibt sie den Threads ihre Namen.
+  // Read only: the sidebar holds the list of the person's conversations; here it gives the threads their names.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
   const nameOf = useConversationName(space);
 
@@ -60,7 +61,7 @@ export function ThreadList({ space }: { space: Space }) {
           const { root } = thread;
           const conversation = conversations?.items.find((entry) => entry.id === root.conversationId);
           const summary = root.thread;
-          // Eine Ausgangsnachricht ohne Text trägt Dateien.
+          // A root message without text carries files.
           const text =
             root.deletedAt !== null
               ? messages.message.deleted

@@ -5,16 +5,17 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
-// api ersetzt beide Marker je Auslieferung (apps/server/internal/web); als JSON-String bleibt index.html gültig.
+// api replaces both markers on every delivery (apps/server/internal/web); as a JSON string, index.html stays valid.
 const NONCE_PLACEHOLDER = "__NACHO_CSP_NONCE__";
 const CONFIG_PLACEHOLDER = '"__NACHO_PUBLIC_CONFIG__"';
 
-// Nur `task web`: Hostname wie im Cluster, damit das Session-Cookie gilt; API, Anmeldung und WebSocket werden durchgereicht.
+// Only `task web`: hostname as in the cluster so that the session cookie applies; API, sign-in and WebSocket are
+// passed through.
 const DEV_HOST = "app.nacho.localhost";
 const CLUSTER_ORIGIN = process.env.NACHO_DEV_CLUSTER_ORIGIN ?? `https://${DEV_HOST}:8443`;
 const CERT_DIR = fileURLToPath(new URL("../../dev/.local/certs/", import.meta.url));
 
-// Nur `task web`: die Kontoseiten von Keycloak im lokalen Cluster; sonst liefert api den Wert.
+// Only `task web`: Keycloak's account pages in the local cluster; otherwise api provides the value.
 const DEV_ACCOUNT_CONSOLE_URL = "https://auth.nacho.localhost:8443/realms/nacho/account";
 
 function devPublicConfig(): Plugin {
@@ -26,7 +27,8 @@ function devPublicConfig(): Plugin {
   };
 }
 
-// sonner fügt sein CSS als <style> ohne Nonce ein, was die CSP von api ablehnt; der Build streicht den Aufruf, das CSS kommt als Datei (ui/sonner.tsx).
+// sonner inserts its CSS as <style> without a nonce, which api's CSP rejects; the build removes the call, and the CSS
+// comes as a file (ui/sonner.tsx).
 const SONNER_MODULE = /node_modules\/sonner\/dist\/index\.mjs$/;
 const SONNER_INLINE_CSS = /\n__insertCSS\("(?:[^"\\]|\\.)*"\);?/;
 
@@ -40,7 +42,7 @@ function sonnerWithoutInlineCss(): Plugin {
         return null;
       }
       if (!SONNER_INLINE_CSS.test(code)) {
-        this.error("sonner: Der Aufruf von __insertCSS wurde nicht gefunden; das Plugin in vite.config.ts anpassen.");
+        this.error("sonner: the call to __insertCSS was not found; adjust the plugin in vite.config.ts.");
       }
       return { code: code.replace(SONNER_INLINE_CSS, "\n"), map: null };
     },
@@ -58,9 +60,9 @@ function devHttps() {
 
 function clusterProxy(ws = false) {
   return {
-    // Der Hostname löst im Browser auf 127.0.0.1 auf, in Node nicht überall; deshalb die Adresse direkt.
+    // The hostname resolves to 127.0.0.1 in the browser, but not everywhere in Node; hence the address directly.
     target: `https://127.0.0.1:${new URL(CLUSTER_ORIGIN).port}`,
-    // Das lokale Zertifikat gilt für den Hostnamen, nicht für die Adresse.
+    // The local certificate is valid for the hostname, not for the address.
     secure: false,
     ws,
     headers: { host: new URL(CLUSTER_ORIGIN).host, origin: CLUSTER_ORIGIN },
@@ -80,7 +82,9 @@ export default defineConfig(({ command }) => {
     resolve: {
       alias: {
         "@": fileURLToPath(new URL("./src", import.meta.url)),
-        // micromark löst benannte Zeichen (`&amp;`) im Browser über `document` auf, das es im Worker für lange Texte nicht gibt (src/lib/markdown-worker.ts): Er bräche beim Laden ab. Die Fassung mit eigener Tabelle läuft überall, auf der Seite wie im Worker.
+        // micromark resolves named character references (`&amp;`) in the browser through `document`, which does not
+        // exist in the worker for long texts (src/lib/markdown-worker.ts): the worker would fail while loading. The
+        // version with its own table runs everywhere, on the page as well as in the worker.
         "decode-named-character-reference": fileURLToPath(
           new URL("./node_modules/decode-named-character-reference/index.js", import.meta.url),
         ),

@@ -1,6 +1,6 @@
 /*
- * Farben von Nacho auf den Login-Seiten. Die Werte entsprechen den Tokens des Web-Clients
- * (apps/web/src/globals.css); Keycloak liefert seine Seiten selbst aus und kann sie nicht mitbenutzen.
+ * Nacho's colors on the login pages. The values match the tokens of the web client
+ * (apps/web/src/globals.css); Keycloak serves its pages itself and cannot share them.
  */
 :root {
   --nacho-background: #faf8f3;
@@ -28,7 +28,7 @@ html.login-pf,
   box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 8%);
 }
 
-/* Der Name über der Karte. Keycloak setzt ihn weiß und in Großbuchstaben, mit !important. */
+/* The name above the card. Keycloak sets it white and in capitals, with !important. */
 #kc-header-wrapper {
   color: var(--nacho-foreground) !important;
   font-weight: 700;
@@ -36,7 +36,7 @@ html.login-pf,
   text-transform: none;
 }
 
-/* Die Linie am oberen Rand der Karte. */
+/* The line at the top edge of the card. */
 .pf-v5-c-login__main-header {
   border-top-color: var(--nacho-accent);
   border-radius: 14px 14px 0 0;
@@ -64,7 +64,7 @@ a,
   color: var(--nacho-focus);
 }
 
-/* Das Captcha der Registrierung (ALTCHA) in den Farben der Karte und so breit wie die Felder. */
+/* The registration captcha (ALTCHA) in the card's colors and as wide as the fields. */
 .nacho-captcha altcha-widget {
   --altcha-color-base: var(--nacho-surface);
   --altcha-color-base-content: var(--nacho-foreground);

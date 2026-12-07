@@ -196,8 +196,8 @@ type ListConversationsForExportRow struct {
 	NotificationLevel *string
 }
 
-// Jede Konversation des Space, die nicht gelöscht ist, mit der Mitgliedschaft von @member_id darin, falls
-// es eine gibt.
+// Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
+// one.
 func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConversationsForExportParams) ([]ListConversationsForExportRow, error) {
 	rows, err := q.db.Query(ctx, listConversationsForExport, arg.MemberID, arg.SpaceID)
 	if err != nil {
@@ -259,8 +259,8 @@ type ListMembersForExportRow struct {
 	Email       *string
 }
 
-// Eine Seite aller Mitglieder, auch der deaktivierten und früheren. Ein Account, der gerade gelöscht wird,
-// nennt keinen Namen und keine Adresse mehr.
+// One page of all members, including deactivated and former ones. An account that is being deleted no longer
+// gives a name or an address.
 func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForExportParams) ([]ListMembersForExportRow, error) {
 	rows, err := q.db.Query(ctx, listMembersForExport, arg.SpaceID, arg.After, arg.MaxRows)
 	if err != nil {
@@ -321,8 +321,8 @@ type ListMessagesForExportRow struct {
 	EditedAt       *time.Time
 }
 
-// Eine Seite der Nachrichten und Antworten in den Konversationen @conversation_ids, die nicht gelöscht sind;
-// mit @author_id nur die dieses Mitglieds.
+// One page of the messages and replies in the conversations @conversation_ids that are not deleted; with
+// @author_id only those of this member.
 func (q *Queries) ListMessagesForExport(ctx context.Context, arg ListMessagesForExportParams) ([]ListMessagesForExportRow, error) {
 	rows, err := q.db.Query(ctx, listMessagesForExport,
 		arg.SpaceID,
@@ -388,8 +388,8 @@ type ListOwnReactionsForExportRow struct {
 	CreatedAt      time.Time
 }
 
-// Eine Seite der Reactions von @member_id an Nachrichten in den Konversationen @conversation_ids, die nicht
-// gelöscht sind.
+// One page of the reactions of @member_id to messages in the conversations @conversation_ids that are not
+// deleted.
 func (q *Queries) ListOwnReactionsForExport(ctx context.Context, arg ListOwnReactionsForExportParams) ([]ListOwnReactionsForExportRow, error) {
 	rows, err := q.db.Query(ctx, listOwnReactionsForExport,
 		arg.SpaceID,
@@ -473,7 +473,7 @@ type ListReactionsForExportRow struct {
 	MemberID  uuid.UUID
 }
 
-// Wer an den Nachrichten @message_ids wie reagiert hat, in der Reihenfolge der Reactions.
+// Who reacted how to the messages @message_ids, in the order of the reactions.
 func (q *Queries) ListReactionsForExport(ctx context.Context, arg ListReactionsForExportParams) ([]ListReactionsForExportRow, error) {
 	rows, err := q.db.Query(ctx, listReactionsForExport, arg.SpaceID, arg.MessageIds)
 	if err != nil {
@@ -544,8 +544,8 @@ type ListSpacesForExportRow struct {
 	DeletedAt *time.Time
 }
 
-// Die Spaces, in denen der Account der Transaktion aktives Mitglied ist, nach Namen; auch gelöschte, die
-// sich noch wiederherstellen lassen. Endgültig entfernte gibt es nicht mehr.
+// The Spaces in which the account of the transaction is an active member, by name; including deleted ones
+// that can still be restored. Those removed for good no longer exist.
 func (q *Queries) ListSpacesForExport(ctx context.Context) ([]ListSpacesForExportRow, error) {
 	rows, err := q.db.Query(ctx, listSpacesForExport)
 	if err != nil {

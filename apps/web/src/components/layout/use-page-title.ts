@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { pageTitle } from "@/lib/title";
 
-// Setzt den Titel des Fensters für die Ansicht, die gerade steht: erst die Ansicht, dann ihr Rahmen, etwa der Space.
+// Sets the window title for the view currently shown: first the view, then its frame, such as the Space.
 export function usePageTitle(...parts: (string | null | undefined)[]): void {
   const title = pageTitle(parts);
   useEffect(() => {

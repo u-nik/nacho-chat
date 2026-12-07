@@ -17,7 +17,7 @@ const STEPS: Record<string, number> = {
 
 interface EmojiButtonsProps {
   entries: readonly EmojiEntry[];
-  // Das eine Emoji der Auswahl, das in der Reihenfolge der Tab-Taste steht.
+  // The one emoji of the picker that is in the Tab order.
   tabStop: string | null;
   onPick: (emoji: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
@@ -46,7 +46,8 @@ function EmojiButtons({ entries, tabStop, onPick, onKeyDown }: EmojiButtonsProps
   );
 }
 
-// Die Emoji zum Auswählen: oben die Suche über Namen und Stichwörter, darunter alle nach Gruppen. Die Pfeiltasten gehen durch das Raster; in der Reihenfolge der Tab-Taste steht nur ein Emoji.
+// The emoji to choose from: at the top the search across names and keywords, below it all of them by group. The arrow
+// keys move through the grid; only one emoji is in the Tab order.
 export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
   const texts = useMessages().emoji;
   const locale = useLocale();
@@ -87,13 +88,13 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
           placeholder={texts.search}
           onChange={(event) => setSearch(event.target.value)}
           onKeyDown={(event) => {
-            // Enter bestätigt während einer Komposition (IME) deren Auswahl und wählt kein Emoji.
+            // During a composition (IME), Enter confirms its selection and does not choose an emoji.
             if (isComposing(event.nativeEvent)) {
               return;
             }
             if (event.key === "Enter") {
               event.preventDefault();
-              // Enter nimmt den ersten Treffer; ohne Suche wählt es nichts aus Versehen.
+              // Enter takes the first match; without a search it does not choose anything by accident.
               if (searching && first !== undefined) {
                 onPick(first.emoji);
               }

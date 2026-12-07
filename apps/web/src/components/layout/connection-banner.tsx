@@ -2,7 +2,7 @@ import { CircleOff } from "lucide-react";
 import { useRealtimeStore } from "@/lib/realtime/store";
 import { useMessages } from "@/messages";
 
-// Sichtbarer Hinweis über dem Inhalt, solange die Verbindung fehlt; angesagt wird der Wechsel von ConnectionStatus.
+// Visible notice above the content while the connection is missing; ConnectionStatus announces the change.
 export function ConnectionBanner() {
   const closed = useRealtimeStore((state) => state.status === "closed");
   const messages = useMessages();

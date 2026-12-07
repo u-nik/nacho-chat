@@ -10,7 +10,7 @@ export type UnreadCounts = Schema<"UnreadCounts">;
 
 export type ConversationMember = Schema<"ConversationMember">;
 
-// Der Entwurf im Dialog „Channel anlegen“.
+// The draft in the "Create channel" dialog.
 export interface ChannelCreateDraft {
   name: string;
   private: boolean;
@@ -18,7 +18,8 @@ export interface ChannelCreateDraft {
   description: string;
 }
 
-// Der Entwurf im Formular eines Channels: seine Angaben und Eigenschaften nebeneinander. `addExistingMembers` gehört zu keinem gespeicherten Feld; es begleitet nur den Schritt zum Standard-Channel.
+// The draft in a channel's form: its details and properties side by side. `addExistingMembers` belongs to no stored
+// field; it only accompanies the step to default channel.
 export interface ChannelDraft extends Record<string, unknown> {
   name: string;
   topic: string;

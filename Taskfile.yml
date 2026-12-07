@@ -1,4 +1,4 @@
-# Aufgaben für Entwicklung und Prüfung. `task --list` zeigt sie.
+# Tasks for development and checks. `task --list` shows them.
 version: "3"
 
 set: [errexit, nounset, pipefail]
@@ -7,23 +7,23 @@ vars:
   CLUSTER: nacho
   NAMESPACE: nacho
   LOCAL: "{{.ROOT_DIR}}/dev/.local"
-  # Kein Aufruf aus diesem Taskfile trifft einen anderen Cluster als den lokalen (AGENTS.md): kubectl und
-  # helm bekommen Datei und Kontext bei jedem Aufruf als Argument. Eine Umgebungsvariable reichte nicht,
-  # denn ein KUBECONFIG aus der Shell hätte Vorrang vor allem, was hier steht.
+  # No call from this Taskfile hits a cluster other than the local one (AGENTS.md): kubectl and helm get
+  # file and context as arguments on every call. An environment variable would not be enough, because a
+  # KUBECONFIG from the shell would take precedence over everything set here.
   KUBECONFIG_FILE: "{{.LOCAL}}/kubeconfig"
   CONTEXT: "kind-{{.CLUSTER}}"
   KUBECTL: kubectl --kubeconfig {{.KUBECONFIG_FILE}} --context {{.CONTEXT}}
-  # Eigene Liste der Chart-Repositories: unabhängig von dem, was auf dem Rechner sonst eingerichtet ist.
+  # A separate list of chart repositories: independent of whatever else is set up on the machine.
   HELM: >-
     helm --kubeconfig {{.KUBECONFIG_FILE}} --kube-context {{.CONTEXT}}
     --repository-config {{.LOCAL}}/helm/repositories.yaml --repository-cache {{.LOCAL}}/helm/cache
   ORIGIN: https://app.nacho.localhost:8443
-  # secrets.keycloakAdmin aus .infra/values.yaml
+  # secrets.keycloakAdmin from .infra/values.yaml
   KEYCLOAK_ADMIN_SECRET: nacho-keycloak-admin
   OAPI_CODEGEN: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   SQLC: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
   GOLANGCI_LINT: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-  # Das Image von Prometheus, wegen promtool für die Alarmregeln (chart:rules).
+  # The Prometheus image, for promtool to check the alert rules (chart:rules).
   PROMETHEUS_IMAGE: prom/prometheus:v3.16.0
 
 
@@ -33,10 +33,10 @@ tasks:
     cmds:
       - task --list
 
-  # --- Lokaler Cluster -------------------------------------------------------------------------------
+  # --- Local cluster ---------------------------------------------------------------------------------
 
   up:
-    desc: Lokalen Cluster anlegen und alles ausrollen
+    desc: Create the local cluster and roll out everything
     cmds:
       - task: cluster
       - task: platform
@@ -44,12 +44,12 @@ tasks:
       - task: urls
 
   down:
-    desc: Lokalen Cluster samt seinen Daten löschen
+    desc: Delete the local cluster including its data
     cmds:
       - kind delete cluster --name {{.CLUSTER}}
 
   deploy:
-    desc: Images bauen, in den Cluster laden und den Chart ausrollen
+    desc: Build the images, load them into the cluster and roll out the chart
     vars:
       SERVER_BUILD:
         sh: dev/scripts/build-id.sh apps/server apps/web .dockerignore
@@ -66,7 +66,7 @@ tasks:
         --wait --timeout 15m
 
   urls:
-    desc: Adressen des lokalen Clusters zeigen
+    desc: Show the addresses of the local cluster
     silent: true
     cmds:
       - |
@@ -74,23 +74,23 @@ tasks:
 
         Nacho      {{.ORIGIN}}
         Keycloak   https://auth.nacho.localhost:8443/admin/   (Login: dev/values.local.yaml, devSecrets.keycloakAdmin)
-        Postfach   https://mail.nacho.localhost:8443
+        Mailbox    https://mail.nacho.localhost:8443
         TEXT
 
   status:
-    desc: Pods und Ingress des lokalen Clusters zeigen
+    desc: Show pods and Ingress of the local cluster
     cmds:
       - >-
         {{.KUBECTL}} --namespace {{.NAMESPACE}} get pods,ingress,clusters.postgresql.cnpg.io
 
   logs:
-    desc: "Logs einer Rolle verfolgen: task logs -- api"
+    desc: "Follow the logs of a role: task logs -- api"
     cmds:
       - >-
         {{.KUBECTL}} --namespace {{.NAMESPACE}} logs --follow --tail 200 --selector app.kubernetes.io/component={{.CLI_ARGS | default "api"}}
 
   web:
-    desc: Vite-Server mit Hot Reload gegen den laufenden Cluster (https://app.nacho.localhost:5173)
+    desc: Vite server with hot reload against the running cluster (https://app.nacho.localhost:5173)
     dir: apps/web
     deps: [web:install]
     cmds:
@@ -103,17 +103,17 @@ tasks:
       - >-
         kind get clusters 2>/dev/null | grep -qx {{.CLUSTER}}
         || kind create cluster --config dev/kind-config.yaml --kubeconfig {{.KUBECONFIG_FILE}} --wait 180s
-      # Auch wenn der Cluster schon stand und dev/.local fehlt.
+      # Also when the cluster already existed and dev/.local is missing.
       - kind export kubeconfig --name {{.CLUSTER}} --kubeconfig {{.KUBECONFIG_FILE}}
 
-  # Was der Chart voraussetzt (docs/specification.md 7.1), in schlanker Form: Ingress-Controller, Operator
-  # für PostgreSQL, Zertifikat, Name von Keycloak im Cluster.
+  # What the chart requires (docs/specification.md 7.1), in a lean form: ingress controller, operator for
+  # PostgreSQL, certificate, Keycloak's name inside the cluster.
   platform:
     internal: true
     cmds:
       - dev/scripts/certs.sh {{.LOCAL}}/certs
       - for ns in traefik {{.NAMESPACE}}; do {{.KUBECTL}} create namespace $ns --dry-run=client -o yaml | {{.KUBECTL}} apply -f -; done
-      # Pod Security „restricted“ für den Namespace der Anwendung, wie in Produktion (docs/specification.md 7.1).
+      # Pod Security "restricted" for the application's namespace, as in production (docs/specification.md 7.1).
       - >-
         {{.KUBECTL}} label namespace {{.NAMESPACE}} --overwrite
         pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted
@@ -129,7 +129,7 @@ tasks:
       - >-
         {{.HELM}} upgrade --install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts --version 0.29.2
         --namespace cnpg-system --create-namespace --wait --timeout 5m
-      # Die Sicherung der Datenbank: das Plugin Barman Cloud, das Zertifikate von cert-manager braucht.
+      # The database backup: the Barman Cloud plugin, which needs certificates from cert-manager.
       - >-
         {{.HELM}} upgrade --install cert-manager cert-manager --repo https://charts.jetstack.io --version v1.21.3
         --namespace cert-manager --create-namespace --set crds.enabled=true --wait --timeout 5m
@@ -138,10 +138,10 @@ tasks:
         --version 0.9.0 --namespace cnpg-system --wait --timeout 5m
       - dev/scripts/dns.sh auth.nacho.localhost {{.KUBECONFIG_FILE}} {{.CONTEXT}}
 
-  # --- Prüfung ---------------------------------------------------------------------------------------
+  # --- Checks -----------------------------------------------------------------------------------------
 
   check:
-    desc: "Alles ohne laufenden Cluster: Formatierung, Linting, Typen, Unit-Tests, generierter Code, Chart, Alarmregeln (Docker)"
+    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker)"
     cmds:
       - task: server:check
       - task: web:check
@@ -149,33 +149,33 @@ tasks:
       - task: chart:check
 
   server:generate:
-    desc: Go-Code aus der API-Beschreibung und den SQL-Abfragen erzeugen
+    desc: Generate Go code from the API description and the SQL queries
     dir: apps/server
     cmds:
       - "{{.OAPI_CODEGEN}} -config oapi-codegen.yaml openapi/openapi.yaml"
       - "{{.SQLC}} generate"
 
   server:check:
-    desc: Server prüfen
+    desc: Check the server
     dir: apps/server
     cmds:
       - |
         unformatted=$(gofmt -l .)
-        test -z "$unformatted" || { echo "$unformatted"; echo "Nicht formatiert, gofmt -w hilft" >&2; exit 1; }
+        test -z "$unformatted" || { echo "$unformatted"; echo "Not formatted, gofmt -w helps" >&2; exit 1; }
       - go vet ./...
       - "{{.GOLANGCI_LINT}} run ./..."
       - go test ./...
-      # Der erzeugte Code passt zu API-Beschreibung und Abfragen. Weicht er ab, liegt danach der neue Stand
-      # im Arbeitsverzeichnis.
+      # The generated code matches the API description and the queries. If it differs, the new version is in
+      # the working directory afterwards.
       - |
         before=$(mktemp)
         trap 'rm -f "$before"' EXIT
         cp internal/api/openapi/openapi.gen.go "$before"
         {{.OAPI_CODEGEN}} -config oapi-codegen.yaml openapi/openapi.yaml
         diff -q "$before" internal/api/openapi/openapi.gen.go >/dev/null \
-          || { echo "openapi.gen.go war veraltet und ist neu erzeugt; bitte mit committen" >&2; exit 1; }
+          || { echo "openapi.gen.go was outdated and has been regenerated; please commit it as well" >&2; exit 1; }
       - |
-        {{.SQLC}} diff || { echo "internal/db/dbgen ist veraltet, task server:generate hilft" >&2; exit 1; }
+        {{.SQLC}} diff || { echo "internal/db/dbgen is outdated, task server:generate helps" >&2; exit 1; }
 
   web:install:
     internal: true
@@ -186,7 +186,7 @@ tasks:
       - npm ci
 
   web:check:
-    desc: Web-Client prüfen
+    desc: Check the web client
     dir: apps/web
     deps: [web:install]
     cmds:
@@ -197,13 +197,13 @@ tasks:
       - npm run build
 
   chart:check:
-    desc: Helm-Chart prüfen
+    desc: Check the Helm chart
     deps: [chart:deps]
     cmds:
-      # Einmal mit den Vorgaben, einmal mit dem Beispiel einer Produktionsumgebung, einmal mit den lokalen Werten,
-      # einmal mit allem, was die Autoskalierung an Vorlagen hat, einmal mit Sicherung außerhalb des Charts und dem
-      # Neuaufbau der Datenbank daraus, einmal mit allem für den Observability-Stack: Ausgeschaltet, wie in der
-      # Vorgabe, sähe die Prüfung sie nie.
+      # Once with the defaults, once with the example of a production environment, once with the local values,
+      # once with every template autoscaling has, once with the backup outside the chart and the rebuild of the
+      # database from it, once with everything for the observability stack: switched off, as by default, the
+      # check would never see them.
       - >-
         {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
       - >-
@@ -230,7 +230,7 @@ tasks:
       - task: chart:rules
 
   chart:rules:
-    desc: Alarmregeln und Dashboard mit promtool prüfen und die Fälle der Regeln durchspielen (braucht Docker)
+    desc: Check alert rules and dashboard with promtool and run through the rule cases (needs Docker)
     dir: .infra/files
     vars:
       PROMTOOL: >-
@@ -239,65 +239,65 @@ tasks:
     cmds:
       - "{{.PROMTOOL}} check rules --lint=all --lint-fatal prometheus-rules.yaml"
       - "{{.PROMTOOL}} test rules prometheus-rules.test.yaml"
-      # Die Ausdrücke des Dashboards, als Aufzeichnungsregeln.
+      # The dashboard's expressions, as recording rules.
       - node {{.ROOT_DIR}}/dev/scripts/dashboard-rules.mjs grafana-dashboard.json | {{.PROMTOOL}} check rules
 
-  # Lädt die Subcharts (NATS), sobald sie fehlen oder sich Chart.yaml ändert.
+  # Loads the subcharts (NATS) as soon as they are missing or Chart.yaml changes.
   chart:deps:
     internal: true
     sources: [.infra/Chart.yaml, .infra/Chart.lock]
     generates: [.infra/charts/*.tgz]
     cmds:
-      # `helm dependency build` verlangt das Repository aus Chart.yaml in der Liste.
+      # `helm dependency build` requires the repository from Chart.yaml in the list.
       - >-
         {{.HELM}} repo add nats https://nats-io.github.io/k8s/helm/charts/ --force-update
       - >-
         {{.HELM}} dependency build .infra
 
   test:integration:
-    desc: "Integrationstests des Servers gegen echtes PostgreSQL, NATS, RustFS und clamd (Docker); Auswahl: -- -run Name ./internal/auth/"
+    desc: "Integration tests of the server against real PostgreSQL, NATS, RustFS and clamd (Docker); selection: -- -run Name ./internal/auth/"
     cmds:
       - dev/scripts/integration.sh {{.CLI_ARGS}}
 
   test:network:
-    desc: Prüft die NetworkPolicies im laufenden lokalen Cluster mit kurzlebigen Pods je Rolle
+    desc: Checks the NetworkPolicies in the running local cluster with short-lived pods per role
     cmds:
       - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
   test:load:
-    desc: "Lasttest gegen den laufenden lokalen Cluster, mit Docker Desktop; Optionen nach --, etwa -- -members 5000 (siehe nacho-load -h)"
+    desc: "Load test against the running local cluster, with Docker Desktop; options after --, for example -- -members 5000 (see nacho-load -h)"
     cmds:
       - dev/scripts/load.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.ORIGIN}} {{.LOCAL}}/certs/ca.pem {{.CLI_ARGS}}
 
   test:restore:
-    desc: Probt im laufenden lokalen Cluster Sicherung und Wiederherstellung mit den Jobs des Charts
+    desc: Rehearses backup and restore in the running local cluster with the chart's jobs
     cmds:
       - dev/scripts/restore.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
   test:object-store-failover:
-    desc: Ausfalltest für RustFS als Verbund aus vier Knoten, in Wegwerf-Containern (braucht Docker, einige Minuten)
+    desc: Failure test of RustFS as a four-node distributed setup in throwaway containers (needs Docker, a few minutes)
     cmds:
       - dev/scripts/object-store-failover.sh
 
   test:e2e:
-    desc: Browser-Tests gegen den laufenden lokalen Cluster
+    desc: Browser tests against the running local cluster
     dir: tests/e2e
     deps: [e2e:install]
     env:
       NACHO_E2E_ORIGIN: "{{.ORIGIN}}"
-      # Node kennt die lokale Zertifizierungsstelle nicht von selbst; der Browser nimmt sie aus dem System.
+      # Node does not know the local certificate authority by itself; the browser takes it from the system.
       NODE_EXTRA_CA_CERTS: "{{.LOCAL}}/certs/ca.pem"
-      # Der Test der Anmeldung über einen fremden Anbieter (tests/e2e/broker.spec.ts) richtet sich diesen über
-      # die Admin-API von Keycloak selbst ein. Den Zugang holt die Aufgabe aus dem Cluster, nicht aus einer Datei.
+      # The test of sign-in through an external provider (tests/e2e/broker.spec.ts) sets that provider up itself
+      # through Keycloak's admin API. The task fetches the credentials from the cluster, not from a file.
       NACHO_E2E_KEYCLOAK_ADMIN_USERNAME:
         sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.username}' | base64 --decode"
       NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD:
         sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.password}' | base64 --decode"
     cmds:
-      # Ohne den Zugang überspränge Playwright die Tests in broker.spec.ts, und der Lauf bliebe grün.
+      # Without the credentials, Playwright would skip the tests in broker.spec.ts, and the run would stay green.
       - cmd: |
           if [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; then
-            echo "Das Secret {{.KEYCLOAK_ADMIN_SECRET}} im Namespace {{.NAMESPACE}} liefert keinen Zugang zur Admin-API von Keycloak." >&2
+            echo "The Secret {{.KEYCLOAK_ADMIN_SECRET}} in the namespace {{.NAMESPACE}} provides no credentials for Keycloak's admin API." >&2
             exit 1
           fi
         silent: true
@@ -313,7 +313,7 @@ tasks:
       - npm ci
 
   e2e:check:
-    desc: Typen der Browser-Tests prüfen
+    desc: Check the types of the browser tests
     dir: tests/e2e
     deps: [e2e:install]
     cmds:

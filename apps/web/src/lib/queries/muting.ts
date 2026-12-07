@@ -4,9 +4,13 @@ import { isMuted } from "../conversations.ts";
 
 type ConversationList = components["schemas"]["ConversationList"];
 
-// Gefolgte Threads einer stummen Konversation zählen am Space nicht, und das rechnet nur der Server. Der Wächter sieht jeden neuen Stand einer Liste der Konversationen, gleich auf welchem Weg er kommt (eigene Wahl, Event, Abruf der Liste, in jeder Reihenfolge): Ist dort eine Konversation stumm geworden oder nicht mehr, laden die Zähler (`counts`) neu.
+// Followed threads of a muted conversation do not count on the Space, and only the server computes that. The watcher
+// sees every new state of a conversation list, whichever way it arrives (the person's own choice, an event, a fetch of
+// the list, in any order): if a conversation there has become muted or is no longer muted, the counters (`counts`)
+// reload.
 export function watchMuting(queryClient: QueryClient, lists: readonly string[], counts: QueryKey): () => void {
-  // Je Liste, welche ihrer Konversationen beim letzten Stand stumm waren. Eine verworfene Liste behält ihren Eintrag: Ihr nächster Abruf vergleicht damit.
+  // Per list, which of its conversations were muted in the last state. A discarded list keeps its entry: its next fetch
+  // compares against it.
   const seen = new Map<string, Map<string, boolean>>();
   return queryClient.getQueryCache().subscribe((event) => {
     if (

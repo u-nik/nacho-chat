@@ -20,11 +20,11 @@ function json(status, body, headers = {}) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
 }
 
-test("jeder Code der API und des Clients hat einen Eintrag im Katalog", () => {
+test("every code of the API and the client has an entry in the catalog", () => {
   assert.deepEqual(Object.keys(ERROR_POLICIES).sort(), [...ERROR_CODES, ...CLIENT_ERROR_CODES].sort());
 });
 
-test("eine Fehlerantwort im einheitlichen Format wird vollständig übernommen", async () => {
+test("an error response in the uniform format is taken over completely", async () => {
   const error = await toApiError(
     json(401, { code: "unauthenticated", error: "sign-in required", requestId: "req-1", fields: [] }),
   );
@@ -36,7 +36,7 @@ test("eine Fehlerantwort im einheitlichen Format wird vollständig übernommen",
   assert.equal(isRetryable(error), false);
 });
 
-test("gegen die Bremse hilft Warten, gegen eine Grenze nicht: nur das eine darf ein Abruf wiederholen", async () => {
+test("waiting helps against the rate limit, not against a limit: a fetch may retry only the former", async () => {
   const braked = await toApiError(
     json(429, { code: "rate_limited", error: "too many requests", requestId: "req-2" }, { "Retry-After": "2" }),
   );
@@ -46,7 +46,7 @@ test("gegen die Bremse hilft Warten, gegen eine Grenze nicht: nur das eine darf 
   assert.equal(isRetryable(reached), false);
 });
 
-test("Feldfehler werden übernommen, kaputte Einträge verworfen", async () => {
+test("field errors are taken over, broken entries discarded", async () => {
   const error = await toApiError(
     json(400, {
       code: "invalid_request",
@@ -58,13 +58,13 @@ test("Feldfehler werden übernommen, kaputte Einträge verworfen", async () => {
   assert.deepEqual(error.fields, [{ field: "name", code: "too_long" }]);
 });
 
-test("ein unbekannter Code wird zu unknown, nicht zu einem geratenen", async () => {
+test("an unknown code becomes unknown, not a guessed one", async () => {
   const error = await toApiError(json(418, { code: "teapot", error: "x", requestId: "r" }));
   assert.equal(error.code, "unknown");
   assert.equal(error.status, 418);
 });
 
-test("eine Antwort ohne JSON (Fehlerseite eines Proxys) wird zu unknown mit der Kennung aus dem Header", async () => {
+test("a response without JSON (a proxy's error page) becomes unknown with the ID from the header", async () => {
   const error = await toApiError(
     new Response("<html>Bad Gateway</html>", { status: 502, headers: { "X-Request-Id": "edge-7" } }),
   );
@@ -72,7 +72,7 @@ test("eine Antwort ohne JSON (Fehlerseite eines Proxys) wird zu unknown mit der 
   assert.equal(error.requestId, "edge-7");
 });
 
-test("ein fremder Fehler ist nie wiederholbar und bekommt den Titel von unknown", () => {
+test("a foreign error is never retryable and gets the title of unknown", () => {
   const titles = Object.fromEntries(Object.keys(ERROR_POLICIES).map((code) => [code, `Titel ${code}`]));
   const description = describeError(new TypeError("boom"), titles);
   assert.equal(description.code, "unknown");
@@ -85,7 +85,7 @@ function invalid(fields) {
   return new ApiError({ code: "invalid_request", message: "x", status: 400, requestId: "r", fields });
 }
 
-test("der Fehler zu einem Feld kommt aus fields; ein unbekannter Code gilt als invalid", () => {
+test("the error for a field comes from fields; an unknown code counts as invalid", () => {
   const error = invalid([
     { field: "slug", code: "reserved" },
     { field: "name", code: "brandneu" },
@@ -99,7 +99,7 @@ test("der Fehler zu einem Feld kommt aus fields; ein unbekannter Code gilt als i
   }
 });
 
-test("nennt der Server ein Feld, das das Formular nicht zeigt, gehört der Fehler über das Formular", () => {
+test("if the server names a field the form does not show, the error belongs above the form", () => {
   const error = invalid([{ field: "slug", code: "invalid" }]);
   assert.equal(hasOtherFieldErrors(error, ["name", "slug"]), false);
   assert.equal(hasOtherFieldErrors(error, ["name"]), true);
@@ -107,12 +107,12 @@ test("nennt der Server ein Feld, das das Formular nicht zeigt, gehört der Fehle
   assert.equal(hasOtherFieldErrors(new TypeError("boom"), []), false);
 });
 
-test("der Code eines Fehlers, auch eines fremden", () => {
+test("the code of an error, a foreign one too", () => {
   assert.equal(errorCode(clientError("network", "x")), "network");
   assert.equal(errorCode("irgendwas"), "unknown");
 });
 
-test("ein genauerer Text einer Stelle ersetzt den Titel aus dem Katalog, aber nur für seinen Code", () => {
+test("a more specific text from a call site replaces the title from the catalog, but only for its code", () => {
   const titles = Object.fromEntries(Object.keys(ERROR_POLICIES).map((code) => [code, `Titel ${code}`]));
   const limit = new ApiError({ code: "limit_reached", message: "x", status: 409, requestId: "r-9", fields: [] });
   const description = describeError(limit, titles, { limit_reached: "Genauer" });

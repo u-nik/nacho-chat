@@ -12,15 +12,15 @@ import type { Conversation, MemberRef, Space } from "@/types";
 
 export interface ChannelMemberActions {
   remove: (member: MemberRef) => void;
-  // Fügt die Mitglieder nacheinander hinzu und nennt, wer noch hinzukommen soll: niemand, wenn es bei allen gelang.
+  // Adds the members one after another and names who is still to be added: nobody, if it succeeded for all of them.
   add: (memberIds: readonly string[]) => Promise<readonly string[]>;
-  // Solange eine Aktion läuft, sind alle Zeilen gesperrt.
+  // While an action is running, all rows are disabled.
   busy: boolean;
 }
 
 const MEMBER_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}";
 
-// Hinzufügen und Herausnehmen im Dialog „Mitglieder“ eines Channels. Was erlaubt ist, entscheidet der Server; Fehler erscheinen als Toast.
+// Adding and removing in a channel's "Members" dialog. The server decides what is allowed; errors appear as a toast.
 export function useChannelMemberActions(space: Space, conversation: Conversation): ChannelMemberActions {
   const messages = useMessages();
   const texts = messages.channel.members;
@@ -30,7 +30,8 @@ export function useChannelMemberActions(space: Space, conversation: Conversation
   const conversationId = conversation.id;
   const membersKey = conversationQueries.members(spaceId, conversationId).queryKey;
 
-  // Holt den Channel mit seiner Zahl der Mitglieder neu und damit auch ihre Liste; nach einem Fehler zeigt beides den Stand des Servers.
+  // Fetches the channel with its member count again, and with it their list; after an error both show the server's
+  // state.
   const reload = () => {
     reloadConversation(queryClient, spaceId, conversationId).catch(() => null);
   };
@@ -58,7 +59,7 @@ export function useChannelMemberActions(space: Space, conversation: Conversation
   const addition = $api.useMutation("put", MEMBER_PATH, {
     meta: { errorToast: texts.adding.failed },
     onSuccess: (added) => {
-      // Wer neu dabei ist, steht sofort oben; seinen Platz nach dem Namen bekommt er mit dem Nachladen.
+      // Whoever is newly added appears at the top at once; they get their place by name with the reload.
       queryClient.setQueryData(membersKey, (list) => {
         const known = list?.pages.some((page) => page.items.some((entry) => entry.member.id === added.member.id));
         if (list === undefined || known !== false) {
@@ -108,7 +109,9 @@ export function useChannelMemberActions(space: Space, conversation: Conversation
         toast.success(texts.adding.added(memberIds.length), { testId: "toast-channel-members-added" });
         return [];
       } catch (error) {
-        // Den Fehler meldet der Toast der Mutation; wer schon hinzugefügt ist, steht nach dem Neuladen in der Liste. Wen der Server nicht kennt, weil er inzwischen nicht mehr aktiv ist, fällt aus der Auswahl: Jeder neue Versuch scheiterte sonst an ihm.
+        // The mutation's toast reports the error; whoever is already added appears in the list after the reload.
+        // Whoever the server does not know, because they are no longer active, drops out of the selection: otherwise
+        // every new attempt would fail on them.
         return hasErrorCode(error, "not_found") ? left.slice(1) : left;
       } finally {
         reload();

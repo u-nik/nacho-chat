@@ -10,7 +10,7 @@ interface ErrorBoundaryState {
   error: unknown;
 }
 
-// Fängt Renderfehler seines Bereichs ab, damit der Rest der Oberfläche bedienbar bleibt.
+// Catches render errors in its area so that the rest of the interface stays usable.
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   override state: ErrorBoundaryState = { failed: false, error: null };
 

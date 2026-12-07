@@ -13,11 +13,12 @@ import type { Conversation, Space } from "@/types";
 export interface ChannelActions {
   leave: (conversation: Conversation) => void;
   remove: (conversation: Conversation) => void;
-  // Die Person verlässt oder löscht den Channel gerade oder hat es eben getan: Bis die Ansicht gewechselt hat, ist alles gesperrt, und niemand fragt mehr nach ihm.
+  // The person is leaving or deleting the channel right now or has just done so: until the view has switched,
+  // everything is disabled and no more requests are made for it.
   departing: boolean;
 }
 
-// Verlassen und Löschen eines Channels, von der Ansicht der Konversation aus. Danach geht es in den Haupt-Channel.
+// Leaving and deleting a channel, from the conversation's view. Afterwards the main channel opens.
 export function useChannelActions(space: Space): ChannelActions {
   const texts = useMessages().channel;
   const queryClient = useQueryClient();
@@ -34,7 +35,7 @@ export function useChannelActions(space: Space): ChannelActions {
     return { name: known?.name ?? "" };
   };
 
-  // Erst die Ansicht wechseln, dann vergessen: Solange die alte Ansicht steht, soll nichts an ihr nachladen.
+  // First switch the view, then forget: as long as the old view is there, nothing in it should reload.
   const depart = async (conversationId: string) => {
     setDeparted(true);
     const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
@@ -48,7 +49,7 @@ export function useChannelActions(space: Space): ChannelActions {
     dropConversation(queryClient, spaceId, conversationId);
   };
 
-  // Nach einem Fehler zeigt die Ansicht den Stand des Servers: Meist hat jemand anderes den Channel inzwischen geändert.
+  // After an error the view shows the server's state: usually someone else has changed the channel meanwhile.
   const reload = (conversationId: string) => {
     reloadConversation(queryClient, spaceId, conversationId).catch(() => null);
   };

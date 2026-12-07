@@ -14,7 +14,8 @@ import { startSpace } from "@/lib/spaces";
 import { readAccountValue } from "@/lib/storage";
 import { useMessages } from "@/messages";
 
-// Die Startseite führt in den zuletzt geöffneten Space, sonst in den ersten; ohne Space bietet sie Anlegen und Einladungen an.
+// The start page leads into the last opened Space, otherwise into the first; without a Space it offers creating one and
+// invitations.
 export const Route = createFileRoute("/_app/")({
   loader: async ({ context }) => {
     const [account, spaces] = await Promise.all([
@@ -34,7 +35,7 @@ function Start() {
   const account = useSignedInAccount();
   const { data: spaces } = useSuspenseQuery(spaceQueries.list());
   const [creating, setCreating] = useState(false);
-  // Die Liste kann sich ändern, während die Seite offen ist, etwa durch einen Beitritt in einem anderen Tab.
+  // The list can change while the page is open, for example through joining in another tab.
   const target = startSpace(spaces.items, readAccountValue(account.id, "last-space"));
   if (target !== null) {
     return <Navigate to="/s/$slug" params={{ slug: target.slug }} replace />;

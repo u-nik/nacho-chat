@@ -25,32 +25,32 @@ async function fetchRepliesPage(
     signal,
   });
   if (data === undefined) {
-    throw clientError("unknown", "Antwort ohne Körper");
+    throw clientError("unknown", "Response without body");
   }
   return data;
 }
 
 export const threadQueries = {
-  // Der Thread einer Nachricht, wie die Person ihn sieht: die Ausgangsnachricht, ob sie folgt und bis wohin sie gelesen hat.
+  // A message's thread as the person sees it: the root message, whether they follow it and how far they have read it.
   detail: (spaceId: string, conversationId: string, messageId: string) =>
     queryOptions({
       ...$api.queryOptions("get", THREAD_PATH, { params: { path: { spaceId, conversationId, messageId } } }),
-      // Events halten ihn aktuell (src/lib/realtime); neu geladen wird nach einer Unterbrechung, nicht nach Zeit.
+      // Events keep it current (src/lib/realtime); it reloads after an interruption, not after a time.
       staleTime: Number.POSITIVE_INFINITY,
     }),
-  // Die Antworten eines Threads: Der Ausschnitt beginnt am Ende und wächst nach oben; neue Antworten setzen Events an.
+  // A thread's replies: the slice starts at the end and grows upward; events append new replies.
   replies: (spaceId: string, conversationId: string, messageId: string) =>
     infiniteQueryOptions({
       queryKey: $api.queryOptions("get", REPLIES_PATH, { params: { path: { spaceId, conversationId, messageId } } })
         .queryKey,
       queryFn: ({ pageParam, signal }) => fetchRepliesPage(spaceId, conversationId, messageId, pageParam, signal),
       initialPageParam: {} as HistoryParam,
-      // Nur für das Neuladen: Es holt die Seiten von der ältesten an und schließt jede an die davor an.
+      // Only for reloading: it fetches the pages from the oldest on and attaches each to the one before.
       getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
       getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
       staleTime: Number.POSITIVE_INFINITY,
     }),
-  // Die Threads, denen die Person im Space folgt, die jüngste Antwort zuerst.
+  // The threads the person follows in the Space, newest reply first.
   list: (spaceId: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", THREADS_PATH, { params: { path: { spaceId } } }).queryKey,
@@ -62,7 +62,7 @@ export const threadQueries = {
         return data;
       },
     ),
-  // Antworten, die gesendet, aber noch nicht bestätigt sind; wie der Ausgang einer Konversation (messageQueries.outbox).
+  // Replies that have been sent but not yet confirmed; like a conversation's outbox (messageQueries.outbox).
   outbox: (spaceId: string, conversationId: string, messageId: string) =>
     queryOptions({
       queryKey: ["thread-outbox", spaceId, conversationId, messageId] as const,
@@ -74,8 +74,8 @@ export const threadQueries = {
 };
 
 export const threadKeys = {
-  // Die Antworten aller Threads.
+  // The replies of all threads.
   replies: () => ["get", REPLIES_PATH] as const,
-  // Jeder einzeln geladene Thread.
+  // Every thread loaded individually.
   details: () => ["get", THREAD_PATH] as const,
 };

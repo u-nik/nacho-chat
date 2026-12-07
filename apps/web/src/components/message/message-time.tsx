@@ -1,7 +1,7 @@
 import { formatDateTime, formatTime } from "@/lib/format";
 import { useLocale } from "@/messages";
 
-// Die Uhrzeit einer Nachricht; Datum und Sekunden stehen im Tooltip und maschinenlesbar am Element.
+// A message's time of day; date and seconds are in the tooltip and machine-readable on the element.
 export function MessageTime({ at, className }: { at: string; className?: string }) {
   const locale = useLocale();
   return (

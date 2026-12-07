@@ -19,7 +19,8 @@ const ICONS = {
   muted: BellOff,
 } satisfies Record<NotificationLevel, typeof Bell>;
 
-// Die Stufe einer Konversation in ihrer Kopfzeile: worüber sie die Person benachrichtigt. Das Zeichen zeigt die Wahl, der Name der Schaltfläche nennt sie.
+// A conversation's level in its header: what it notifies the person about. The icon shows the choice, the button's name
+// states it.
 export function NotificationLevelMenu({ space, conversation }: { space: Space; conversation: Conversation }) {
   const texts = useMessages().notify.level;
   const { level, choose, pending } = useNotificationLevel(space, conversation);
@@ -44,7 +45,7 @@ export function NotificationLevelMenu({ space, conversation }: { space: Space; c
         <DropdownMenuRadioGroup
           value={level}
           onValueChange={(value) => {
-            // Der Wert kommt als Text zurück; nur eine der angebotenen Stufen wird übernommen.
+            // The value comes back as text; only one of the offered levels is accepted.
             const next = NOTIFICATION_LEVELS.find((entry) => entry === value);
             if (next !== undefined) {
               choose(next);

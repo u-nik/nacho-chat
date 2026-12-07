@@ -11,14 +11,16 @@ import {
 } from "@/lib/attachments";
 
 interface AttachmentStore {
-  // Je Eingabefeld (`AttachmentPlace.key`), was dort hängt. Ein Feld ohne Dateien hat keinen Eintrag.
+  // Per composer (`AttachmentPlace.key`), what is attached there. A composer without files has no entry.
   places: Record<string, PlacedAttachments>;
   update: (place: AttachmentPlace, change: (list: PendingAttachment[]) => PendingAttachment[]) => void;
 }
 
 const NONE: PendingAttachment[] = [];
 
-// Dateien an den Eingabefeldern: flüchtig und im Speicher des Tabs, denn ein Upload läuft weiter, während die Person eine andere Konversation ansieht. Das Neuladen der Seite überstehen sie nicht; was dann beim Server liegt, räumt er nach einem Tag ab.
+// Files on the composers: ephemeral and in the tab's memory, because an upload keeps running while the person looks at
+// another conversation. They do not survive a page reload; whatever is on the server by then, the server cleans up
+// after a day.
 export const useAttachmentStore = create<AttachmentStore>((set) => ({
   places: {},
   update: (place, change) =>
@@ -36,17 +38,17 @@ export function attachmentsAt(place: AttachmentPlace): PendingAttachment[] {
   return useAttachmentStore.getState().places[place.key]?.items ?? NONE;
 }
 
-// Ob irgendwo eine Datei hängt: Ein Neuladen der Seite nähme sie weg.
+// Whether a file is attached anywhere: reloading the page would discard it.
 export function hasPendingAttachments(): boolean {
   return Object.keys(useAttachmentStore.getState().places).length > 0;
 }
 
-// Die Konversationen, an denen gerade Dateien hängen.
+// The conversations that currently have files attached.
 export function attachmentConversations(): AttachmentConversation[] {
   return conversationsWithAttachments(useAttachmentStore.getState().places);
 }
 
-// Die Datei an einem Eingabefeld dieses Tabs, die der Server unter dieser Kennung kennt.
+// The file on a composer of this tab that the server knows under this ID.
 export function pendingAttachment(fileId: string): PendingAttachment | undefined {
   for (const place of Object.values(useAttachmentStore.getState().places)) {
     const found = place.items.find((item) => item.fileId === fileId);
@@ -57,7 +59,7 @@ export function pendingAttachment(fileId: string): PendingAttachment | undefined
   return undefined;
 }
 
-// Markiert eine Datei am Eingabefeld als blockiert, wenn sie dort noch hängt.
+// Marks a file on the composer as blocked if it is still attached there.
 export function markBlocked(fileId: string): void {
   const { places } = useAttachmentStore.getState();
   const next = placesWithBlocked(places, fileId);
@@ -66,12 +68,13 @@ export function markBlocked(fileId: string): void {
   }
 }
 
-// Die hochgeladenen Dateien an den Eingabefeldern, die noch als bereit gelten.
+// The uploaded files on the composers that still count as ready.
 export function pendingReadyFiles(): { spaceId: string; fileId: string }[] {
   return readyFiles(useAttachmentStore.getState().places);
 }
 
-// Verwirft die Dateien einer Konversation und ihrer Threads und bricht ihre Uploads ab: Ein Eingabefeld, an dem sie hingen, gibt es dort nicht mehr.
+// Discards the files of a conversation and its threads and aborts their uploads: the composer they were attached to no
+// longer exists there.
 export function discardAttachments(conversationId: string): void {
   const { places, dropped } = placesWithout(useAttachmentStore.getState().places, conversationId);
   for (const entry of dropped) {
@@ -86,5 +89,5 @@ interface Running {
   abort: AbortController;
 }
 
-// Der Inhalt einer Datei und der Abbruch ihres Uploads, je Kennung im Client: nichts, was React zeichnet.
+// A file's content and the abort of its upload, per client ID: nothing that React draws.
 export const runningUploads = new Map<string, Running>();

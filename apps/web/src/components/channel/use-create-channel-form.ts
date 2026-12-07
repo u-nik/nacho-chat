@@ -20,27 +20,27 @@ interface CreateChannelForm {
   setField: <K extends keyof ChannelCreateDraft>(field: K, value: ChannelCreateDraft[K]) => void;
   submit: (event: FormEvent) => void;
   busy: boolean;
-  // `taken`: Der Server meldet den Namen als vergeben (`channel_name_taken`).
+  // `taken`: the server reports the name as taken (`channel_name_taken`).
   nameError: FieldErrorCode | "taken" | null;
   topicError: FieldErrorCode | null;
   descriptionError: FieldErrorCode | null;
-  // Ein Fehler, der an keinem der Felder hängt; sonst null.
+  // An error that is not attached to any of the fields; otherwise null.
   error: unknown;
 }
 
-// Zustand und Ablauf von „Channel anlegen“. Danach öffnet der neue Channel.
+// State and flow of "Create channel". Afterwards the new channel opens.
 export function useCreateChannelForm(space: Space): CreateChannelForm {
   const texts = useMessages().channel.create;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const closeDialog = useCloseFormDialog();
   const [draft, setDraft] = useState(EMPTY);
-  // Fehler an den Feldern erscheinen erst nach dem ersten Versuch anzulegen.
+  // Errors at the fields appear only after the first attempt to create.
   const [checked, setChecked] = useState(false);
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/channels", {
     onSuccess: async (channel) => {
-      // Die Ansicht des neuen Channels sucht ihn in der eigenen Liste: Die Antwort trägt ihn.
+      // The new channel's view looks for it in the person's list: the response carries it.
       adoptConversation(queryClient, space.id, channel);
       await navigate({ to: "/s/$slug/c/$conversationId", params: { slug: space.slug, conversationId: channel.id } });
       toast.success(texts.created(channel.name), { testId: "toast-channel-created" });
@@ -49,7 +49,7 @@ export function useCreateChannelForm(space: Space): CreateChannelForm {
   });
 
   const dirty = draft.name !== "" || draft.topic !== "" || draft.description !== "" || draft.private;
-  // Auch nach dem Erfolg gesperrt: Bis der Dialog schließt, darf kein zweiter Channel entstehen.
+  // Disabled even after success: no second channel may be created until the dialog closes.
   const busy = mutation.isPending || mutation.isSuccess;
   useFormDialogGuard({ dirty, busy });
 
@@ -71,7 +71,7 @@ export function useCreateChannelForm(space: Space): CreateChannelForm {
   return {
     draft,
     setField: (field, value) => {
-      // Wer weiterschreibt, hat die Meldung zum letzten Versuch gesehen.
+      // Whoever keeps typing has seen the message about the last attempt.
       if (mutation.isError) {
         mutation.reset();
       }

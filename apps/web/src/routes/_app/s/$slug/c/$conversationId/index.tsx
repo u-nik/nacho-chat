@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { loadConversation } from "@/lib/queries/conversations";
 import { preloadHistory } from "@/lib/queries/messages";
 
-// Die Konversation ohne Permalink: Der Verlauf öffnet an der ersten ungelesenen Nachricht, sonst am Ende.
+// The conversation without a permalink: the history opens at the first unread message, otherwise at the end.
 export const Route = createFileRoute("/_app/s/$slug/c/$conversationId/")({
   loader: async ({ context, params }) => {
     const loaded = await loadConversation(context.queryClient, params.slug, params.conversationId);

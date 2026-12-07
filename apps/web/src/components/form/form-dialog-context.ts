@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect } from "react";
 
 export interface FormDialogGuard {
-  // Ungespeicherte Eingaben: Schließen fragt nach.
+  // Unsaved input: closing asks first.
   dirty: boolean;
-  // Es wird gespeichert: Schließen wartet.
+  // Saving is in progress: closing waits.
   busy: boolean;
 }
 
@@ -17,17 +17,17 @@ export const FormDialogContext = createContext<FormDialogControls | null>(null);
 function useControls(): FormDialogControls {
   const controls = useContext(FormDialogContext);
   if (controls === null) {
-    throw new Error("Der Inhalt eines FormDialog braucht einen FormDialog als Vorfahren");
+    throw new Error("The content of a FormDialog needs a FormDialog as an ancestor");
   }
   return controls;
 }
 
-// Schließt den umgebenden FormDialog ohne Rückfrage, etwa nach dem Speichern.
+// Closes the surrounding FormDialog without a confirmation prompt, for example after saving.
 export function useCloseFormDialog(): () => void {
   return useControls().close;
 }
 
-// Meldet dem umgebenden FormDialog, ob Eingaben offen sind oder gerade gespeichert wird.
+// Tells the surrounding FormDialog whether input is pending or saving is in progress.
 export function useFormDialogGuard({ dirty, busy }: FormDialogGuard): void {
   const { report } = useControls();
   useEffect(() => {

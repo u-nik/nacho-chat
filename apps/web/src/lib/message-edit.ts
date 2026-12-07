@@ -1,11 +1,12 @@
 import { decodeMentions, encodeMentions, type MentionPick, usedPicks } from "./mentions.ts";
 import { storedText } from "./text.ts";
 
-// Die Bearbeitung einer Nachricht an Ort und Stelle: welche Nachricht, und was in ihrem Feld steht. Sie gehört dem Verlauf und nicht der Zeile, denn der Verlauf baut Zeilen ab, sobald sie aus dem sichtbaren Ausschnitt rollen.
+// Editing a message in place: which message, and what is in its field. It belongs to the history, not to the row,
+// because the history removes rows as soon as they scroll out of the visible range.
 export interface MessageEdit {
   messageId: string;
   text: string;
-  // Wen und welche Channels der Text nennt: Im Feld stehen Namen, gespeichert werden die Kennungen dahinter.
+  // Which people and channels the text names: the field holds names, the IDs behind them are stored.
   picks: MentionPick[];
 }
 
@@ -15,22 +16,25 @@ interface Editable {
   mentions: readonly { id: string; name: string }[];
 }
 
-// Eine Bearbeitung beginnt mit dem Text der Nachricht, wie die Person ihn getippt hat: mit Namen statt Kennungen. `channelName` nennt den Namen eines Channels, soweit er bekannt ist.
+// An edit starts with the message's text as the person typed it: with names instead of IDs. `channelName` gives a
+// channel's name if it is known.
 export function startedEdit(message: Editable, channelName: (id: string) => string | null): MessageEdit {
   return { messageId: message.id, ...decodeMentions(message.body, message.mentions, channelName) };
 }
 
-// Eine Eingabe gilt nur der Bearbeitung, die offen ist. Wen der Text nannte, bleibt gemerkt, bis gespeichert wird: Wer einen Namen ausschneidet und woanders einfügt, erwähnt weiter.
+// Input applies only to the edit that is open. Whoever the text named stays remembered until it is saved: whoever cuts
+// a name and pastes it elsewhere still mentions that person.
 export function typedEdit(edit: MessageEdit | null, messageId: string, text: string): MessageEdit | null {
   return edit !== null && edit.messageId === messageId ? { ...edit, text } : edit;
 }
 
-// Die Antwort auf das Speichern schließt nur die Bearbeitung der Nachricht, der sie gilt: Wer inzwischen eine andere bearbeitet, behält sein Feld.
+// The response to saving closes only the edit of the message it belongs to: whoever is editing another one by then
+// keeps their field.
 export function closedEdit(edit: MessageEdit | null, messageId: string): MessageEdit | null {
   return edit !== null && edit.messageId === messageId ? null : edit;
 }
 
-// Der Text, wie der Server ihn speichern würde. `broadcast`: Die Person darf hier `@channel` und `@here` verwenden.
+// The text as the server would store it. `broadcast`: the person may use `@channel` and `@here` here.
 export function editedBody(edit: MessageEdit, broadcast: boolean): string {
   return encodeMentions(storedText(edit.text), usedPicks(edit.text, edit.picks), broadcast);
 }

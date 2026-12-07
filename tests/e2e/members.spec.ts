@@ -20,7 +20,7 @@ import {
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, type Person } from "./support/keycloak.ts";
 
-// Die Aufrufe an einem einzelnen Mitglied, die Liste der Mitglieder eines Space und die seiner Konversationen.
+// The calls on a single member, the member list of a Space, and the list of its conversations.
 const MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
 const MEMBER_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
@@ -32,7 +32,7 @@ interface Pair {
   bensPage: Page;
 }
 
-/** Anna legt einen Space an, Ben tritt bei; Anna steht danach in der Mitgliederliste, die Ben schon zeigt. */
+/** Anna creates a Space, Ben joins; afterwards Anna is on the member list, which Ben already shows. */
 async function spaceWithMember(page: Page, newSession: () => Promise<Page>): Promise<Pair> {
   const anna = newPerson();
   const ben = newPerson();
@@ -48,52 +48,52 @@ async function spaceWithMember(page: Page, newSession: () => Promise<Page>): Pro
   return { anna, ben, space, bensPage };
 }
 
-test("Rollen: Zum Admin ernannt, sieht ein Mitglied die Einstellungen", async ({ page, newSession }) => {
+test("roles: once appointed Admin, a member sees the settings", async ({ page, newSession }) => {
   const { anna, ben, bensPage } = await spaceWithMember(page, newSession);
 
-  // Als einfaches Mitglied: keine Einstellungen, keine Einladungen, keine Aktionen an anderen.
+  // As a plain member: no settings, no invitations, no actions on others.
   await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
   await expect(bensPage.getByTestId("nav-members")).toBeVisible();
   await expect(bensPage.getByTestId("nav-settings")).toHaveCount(0);
   await expect(bensPage.getByTestId("nav-invitations")).toHaveCount(0);
-  // Annas Zeile steht fertig da, bevor geprüft wird, was an ihr fehlt.
+  // Anna's row is complete before the test checks what is missing from it.
   await expect(memberRow(bensPage, anna).getByTestId("member-role")).toHaveAttribute("data-role", "owner");
   await expect(memberRow(bensPage, anna).getByTestId("member-menu")).toHaveCount(0);
-  // Die Adressen anderer sieht ein einfaches Mitglied nicht, die eigene schon.
+  // A plain member does not see the addresses of others, only their own.
   await expect(ownMemberRow(bensPage).getByTestId("member-email")).toHaveText(ben.email);
   await expect(memberRow(bensPage, anna).getByTestId("member-email")).toHaveCount(0);
-  // Die Ownerin sieht beide.
+  // The Owner sees both.
   await expect(memberRow(page, ben).getByTestId("member-email")).toHaveText(ben.email);
 
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "admin").click();
   await expect(page.getByTestId("toast-role-changed")).toBeVisible();
   await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "admin");
-  // Wer andere befördert, wird nicht gefragt.
+  // Whoever promotes others is not asked for confirmation.
   await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
 
   await bensPage.reload();
   await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "admin");
   await openView(bensPage, "settings");
   await expect(bensPage.getByTestId("space-settings-form")).toBeVisible();
-  // Löschen bleibt Ownern vorbehalten, ebenso jede Aktion an einem Owner.
+  // Deleting stays reserved for Owners, as does every action on an Owner.
   await expect(bensPage.getByTestId("danger-zone")).toHaveCount(0);
   await openView(bensPage, "members");
-  // Als Admin sieht Ben Annas Adresse; daran ist ihre Zeile fertig, und ein Menü hat sie trotzdem nicht.
+  // As Admin, Ben sees Anna's address; that shows her row is complete, and it still has no menu.
   await expect(memberRow(bensPage, anna).getByTestId("member-email")).toHaveText(anna.email);
   await expect(ownMemberRow(bensPage).getByTestId("member-menu")).toBeVisible();
   await expect(memberRow(bensPage, anna).getByTestId("member-menu")).toHaveCount(0);
 });
 
-test("die Antwort auf eine Aktion steht sofort in der Liste, auch wenn das Nachladen hängt", async ({
+test("the response to an action shows in the list immediately, even if the reload hangs", async ({
   page,
   newSession,
   guard,
 }) => {
   const { ben } = await spaceWithMember(page, newSession);
   const release = await holdReads(page, MEMBER_LIST_PATH);
-  // Bens Tab lädt nach jeder Änderung der Mitglieder seine Konversationen verteilt nach. Fällt das in den Augenblick, in dem er
-  // deaktiviert ist, aber seine Liste der Spaces noch nicht neu hat, antwortet der Server mit 404.
+  // After every change to the members, Ben's tab reloads its conversations, spread out over time. If that falls into
+  // the moment in which he is deactivated but does not yet have his new list of Spaces, the server answers with 404.
   guard.allowStatus(404, CONVERSATION_LIST_PATH);
 
   await memberRow(page, ben).getByTestId("member-menu").click();
@@ -111,21 +111,21 @@ test("die Antwort auf eine Aktion steht sofort in der Liste, auch wenn das Nachl
   await confirmAlert(page);
   await expect(page.getByTestId("toast-member-removed")).toBeVisible();
   await expect(memberRow(page, ben)).toHaveCount(0);
-  // Mit Bens Zeile ging das Menü, zu dem der Fokus zurückkehren sollte: Er steht am Menü der Zeile, die jetzt dort steht.
+  // The menu that focus should return to went with Ben's row: focus is on the menu of the row that is now there.
   await expect(ownMemberRow(page).getByTestId("member-menu")).toBeFocused();
 
   await release();
   await expect(page.getByTestId("member-row")).toHaveCount(1);
 });
 
-test("der einzige Owner kann sich weder herabstufen noch den Space verlassen", async ({ page, guard }) => {
+test("the only Owner can neither demote themselves nor leave the Space", async ({ page, guard }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "members");
   const own = ownMemberRow(page);
   guard.allowStatus(409, MEMBER_PATH);
 
-  // Die Rückfrage ist bestätigt, der Server lehnt ab: Die Meldung nennt den Grund, die Rolle bleibt.
+  // The confirmation prompt is confirmed, the server refuses: the message names the reason, the role stays.
   await own.getByTestId("member-menu").click();
   await roleOption(page, "member").click();
   await confirmAlert(page);
@@ -134,7 +134,7 @@ test("der einzige Owner kann sich weder herabstufen noch den Space verlassen", a
   await expect(own.getByTestId("member-role")).toHaveAttribute("data-role", "owner");
   await expect(page.getByTestId("space-sidebar")).toHaveAttribute("data-role", "owner");
 
-  // Auch der Server hat nichts geändert. Das Neuladen räumt zugleich die Meldung des ersten Versuchs weg.
+  // The server has not changed anything either. The reload also clears away the message of the first attempt.
   await page.reload();
   await expect(own.getByTestId("member-role")).toHaveAttribute("data-role", "owner");
   await expect(errorToast(page)).toHaveCount(0);
@@ -146,7 +146,7 @@ test("der einzige Owner kann sich weder herabstufen noch den Space verlassen", a
   );
   await confirmAlert(page);
   expect(((await (await refused).json()) as { code: string }).code).toBe("last_owner");
-  // Erst wenn die Seite die Ablehnung verarbeitet hat, zählt, dass sie noch im Space steht.
+  // Only once the page has processed the refusal does it count that it is still in the Space.
   await expect(errorToast(page, "last_owner")).toBeVisible();
   await expect(page.getByTestId("member-list")).toHaveAttribute("aria-busy", "false");
   await expectInSpace(page, space);
@@ -158,11 +158,11 @@ test("der einzige Owner kann sich weder herabstufen noch den Space verlassen", a
   await expect(page.getByTestId("space-sidebar")).toHaveAttribute("data-role", "owner");
 });
 
-test("wer die eigene Rolle herabstuft, wird vorher gefragt", async ({ page, newSession }) => {
+test("whoever demotes their own role is asked first", async ({ page, newSession }) => {
   const { ben } = await spaceWithMember(page, newSession);
   const own = ownMemberRow(page);
-  // Mit einer zweiten Ownerin darf die erste gehen. Das Neuladen räumt die Meldung dazu weg: Die nächste gilt dann
-  // der eigenen Rolle.
+  // With a second Owner, the first may go. The reload clears away the message about it: the next one then concerns
+  // one's own role.
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "owner").click();
   await expect(page.getByTestId("toast-role-changed")).toBeVisible();
@@ -176,7 +176,7 @@ test("wer die eigene Rolle herabstuft, wird vorher gefragt", async ({ page, newS
     }
   });
 
-  // „Abbrechen“ ändert nichts und schickt nichts; der Fokus liegt wieder auf dem Menü der Zeile.
+  // "Cancel" changes nothing and sends nothing; focus is back on the row's menu.
   await own.getByTestId("member-menu").click();
   await roleOption(page, "admin").click();
   await cancelAlert(page);
@@ -190,7 +190,7 @@ test("wer die eigene Rolle herabstuft, wird vorher gefragt", async ({ page, newS
   await expect(page.getByTestId("toast-role-changed")).toBeVisible();
   await expect(own.getByTestId("member-role")).toHaveAttribute("data-role", "admin");
   expect(changes).toBe(1);
-  // Die eigene Rolle gilt ohne Neuladen in der ganzen Oberfläche: Die Zeile der Ownerin hat für sie kein Menü mehr.
+  // One's own role applies across the whole interface without reloading: the Owner's row no longer has a menu for her.
   await expect(page.getByTestId("space-sidebar")).toHaveAttribute("data-role", "admin");
   await expect(own.getByTestId("member-menu")).toBeVisible();
   await expect(memberRow(page, ben).getByTestId("member-menu")).toHaveCount(0);
@@ -199,17 +199,17 @@ test("wer die eigene Rolle herabstuft, wird vorher gefragt", async ({ page, newS
   await expect(page.getByTestId("space-sidebar")).toHaveAttribute("data-role", "admin");
 });
 
-test("ein Mitglied verlässt den Space", async ({ page, newSession }) => {
+test("a member leaves the Space", async ({ page, newSession }) => {
   const { ben, space, bensPage } = await spaceWithMember(page, newSession);
   const own = ownMemberRow(bensPage);
-  // Anna war an Bens Menü und hat den Fokus dann abgegeben, wie mit einem Klick ins Leere.
+  // Anna was at Ben's menu and then gave up focus, as with a click into empty space.
   await openView(page, "members");
   await memberRow(page, ben).getByTestId("member-menu").click();
   await page.keyboard.press("Escape");
   await expect(memberRow(page, ben).getByTestId("member-menu")).toBeFocused();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-  // „Abbrechen“ lässt alles, wie es ist; der Fokus liegt wieder auf dem Menü, aus dem die Rückfrage kam.
+  // "Cancel" leaves everything as it is; focus is back on the menu the confirmation prompt came from.
   await own.getByTestId("member-menu").click();
   await bensPage.getByTestId("member-leave").click();
   await cancelAlert(bensPage);
@@ -220,11 +220,11 @@ test("ein Mitglied verlässt den Space", async ({ page, newSession }) => {
   await bensPage.getByTestId("member-leave").click();
   await confirmAlert(bensPage);
   await expect(bensPage.getByTestId("toast-space-left")).toBeVisible();
-  // Die Startseite steht, der Space ist aus der Leiste verschwunden, und „nicht gefunden“ blitzt nicht auf.
+  // The start page is shown, the Space has disappeared from the rail, and "not found" does not flash up.
   await expect(bensPage.getByTestId("start")).toBeVisible();
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
   await expect(bensPage.getByTestId("space-not-found")).toHaveCount(0);
-  // Bens Zeile verschwindet bei Anna, ohne dass ihr der Fokus ungefragt an die nächste Zeile springt.
+  // Ben's row disappears for Anna without her focus jumping to the next row unasked.
   await expect(memberRow(page, ben)).toHaveCount(0);
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
 
@@ -238,7 +238,7 @@ test("ein Mitglied verlässt den Space", async ({ page, newSession }) => {
   await expect(page.getByTestId("member-row")).toHaveCount(1);
 });
 
-test("der Anzeigename gilt nur in diesem Space", async ({ page, newSession }) => {
+test("the display name applies only in this Space", async ({ page, newSession }) => {
   const { ben, bensPage } = await spaceWithMember(page, newSession);
   const own = ownMemberRow(bensPage);
   const alias = { name: `${ben.name} im Space` };
@@ -253,10 +253,10 @@ test("der Anzeigename gilt nur in diesem Space", async ({ page, newSession }) =>
   await expect(bensPage.getByTestId("toast-display-name-saved")).toBeVisible();
   await expect(bensPage.getByTestId("display-name-dialog")).toBeHidden();
   await expect(memberRow(bensPage, alias)).toHaveAttribute("data-self", "true");
-  // Der Dialog kam aus dem Menü der Zeile; dorthin kehrt der Fokus zurück.
+  // The dialog came from the row's menu; focus returns there.
   await expect(own.getByTestId("member-menu")).toBeFocused();
 
-  // Andere sehen den Anzeigenamen, das Profil behält den eigentlichen Namen.
+  // Others see the display name; the profile keeps the actual name.
   await page.reload();
   await expect(memberRow(page, alias)).toBeVisible();
   await expect(memberRow(page, ben)).toHaveCount(0);
@@ -266,7 +266,7 @@ test("der Anzeigename gilt nur in diesem Space", async ({ page, newSession }) =>
   await expect(bensPage.getByTestId("account-name")).toHaveText(ben.name);
   await bensPage.keyboard.press("Escape");
 
-  // Leer gilt wieder der Name aus dem Profil.
+  // When empty, the name from the profile applies again.
   await own.getByTestId("member-menu").click();
   await bensPage.getByTestId("member-rename").click();
   await expect(bensPage.getByTestId("display-name-input")).toHaveValue(alias.name);
@@ -276,7 +276,7 @@ test("der Anzeigename gilt nur in diesem Space", async ({ page, newSession }) =>
   await expect(memberRow(bensPage, ben)).toHaveAttribute("data-self", "true");
 });
 
-test("ungespeicherte Eingaben im Dialog „Anzeigename“: Schließen fragt nach", async ({ page }) => {
+test('unsaved input in the "Display name" dialog: closing asks for confirmation', async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   await createSpace(page);
@@ -287,7 +287,7 @@ test("ungespeicherte Eingaben im Dialog „Anzeigename“: Schließen fragt nach
   await page.getByTestId("member-rename").click();
   await expect(page.getByTestId("display-name-dialog")).toBeVisible();
 
-  // Ohne Eingabe schließt der Dialog ohne Rückfrage.
+  // Without input, the dialog closes without a confirmation prompt.
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("display-name-dialog")).toBeHidden();
   await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
@@ -297,13 +297,13 @@ test("ungespeicherte Eingaben im Dialog „Anzeigename“: Schließen fragt nach
   await page.getByTestId("member-rename").click();
   await page.getByTestId("display-name-input").fill("Entwurf");
 
-  // „Abbrechen“ der Rückfrage lässt den Dialog mit der Eingabe stehen.
+  // "Cancel" in the confirmation prompt leaves the dialog open with the input.
   await page.keyboard.press("Escape");
   await cancelAlert(page);
   await expect(page.getByTestId("display-name-dialog")).toBeVisible();
   await expect(page.getByTestId("display-name-input")).toHaveValue("Entwurf");
 
-  // Bestätigt, schließt er; gespeichert wurde nichts, und der Fokus liegt wieder auf dem Menü der Zeile.
+  // Once confirmed, it closes; nothing was saved, and focus is back on the row's menu.
   await page.keyboard.press("Escape");
   await confirmAlert(page);
   await expect(page.getByTestId("display-name-dialog")).toBeHidden();
@@ -312,12 +312,12 @@ test("ungespeicherte Eingaben im Dialog „Anzeigename“: Schließen fragt nach
   await expect(page.getByTestId("toast-display-name-saved")).toHaveCount(0);
 });
 
-test("kann der Dialog „Anzeigename“ nicht gezeichnet werden, bleibt die Seite bedienbar", async ({ page, guard }) => {
+test('if the "Display name" dialog cannot be rendered, the page stays usable', async ({ page, guard }) => {
   const person = newPerson();
   await signUp(page, person);
   await createSpace(page);
   await openView(page, "members");
-  // Die Liste liefert einen Eintrag, den das Formular nicht verarbeiten kann: Im Vertrag ist der Anzeigename nie null.
+  // The list delivers an entry the form cannot process: in the contract, the display name is never null.
   await page.route(
     (url) => MEMBER_LIST_PATH.test(url.pathname),
     async (route) => {
@@ -334,14 +334,14 @@ test("kann der Dialog „Anzeigename“ nicht gezeichnet werden, bleibt die Seit
 
   await own.getByTestId("member-menu").click();
   await page.getByTestId("member-rename").click();
-  // Der Fehler bleibt im Dialog: Er zeigt ihn an, die Liste dahinter steht weiter.
+  // The error stays in the dialog: the dialog shows it, and the list behind it stays in place.
   const dialog = page.getByTestId("display-name-dialog");
   await expect(dialog.getByTestId("error-panel")).toBeVisible();
   await expect(dialog.getByTestId("display-name-input")).toHaveCount(0);
   await expect(page.getByTestId("member-list")).toBeVisible();
   await expect(page.getByTestId("app-shell")).toBeVisible();
 
-  // Schließen geht ohne Rückfrage, und die Zeile ist danach wieder bedienbar.
+  // Closing works without a confirmation prompt, and the row is usable again afterwards.
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
@@ -349,7 +349,7 @@ test("kann der Dialog „Anzeigename“ nicht gezeichnet werden, bleibt die Seit
   await expect(page.getByTestId("member-leave")).toBeVisible();
 });
 
-test("ein entferntes Mitglied sieht den Space nach dem Neuladen nicht mehr", async ({ page, newSession }) => {
+test("a removed member no longer sees the Space after reloading", async ({ page, newSession }) => {
   const { ben, space, bensPage } = await spaceWithMember(page, newSession);
 
   await memberRow(page, ben).getByTestId("member-menu").click();
@@ -363,30 +363,30 @@ test("ein entferntes Mitglied sieht den Space nach dem Neuladen nicht mehr", asy
   await expect(bensPage.getByTestId("space-not-found")).toBeVisible();
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
   await expect(bensPage.getByTestId("member-row")).toHaveCount(0);
-  // Die Startseite führt nicht mehr dorthin.
+  // The start page no longer leads there.
   await bensPage.getByTestId("space-not-found-home").click();
   await expect(bensPage.getByTestId("start")).toBeVisible();
 });
 
-test("scheitert eine Aktion an einem veralteten Stand, zeigt die Liste danach den des Servers", async ({
+test("if an action fails on an outdated version, the list then shows the server's version", async ({
   page,
   newSession,
   guard,
 }) => {
   const { ben, bensPage } = await spaceWithMember(page, newSession);
-  // Annas Seite hört keine Events: Was Ben gleich tut, erfährt sie erst, wenn sie selbst nachlädt.
+  // Anna's page hears no events: she learns what Ben is about to do only when she reloads herself.
   await muteEvents(page);
   await page.reload();
   await expect(memberRow(page, ben)).toBeVisible();
 
-  // Ben geht; Annas Liste weiß davon nichts.
+  // Ben leaves; Anna's list knows nothing about it.
   await ownMemberRow(bensPage).getByTestId("member-menu").click();
   await bensPage.getByTestId("member-leave").click();
   await confirmAlert(bensPage);
   await expect(bensPage.getByTestId("start")).toBeVisible();
   await expect(memberRow(page, ben)).toBeVisible();
 
-  // Annas Aktion an Bens Zeile scheitert. Die Meldung allein ließe die Zeile stehen; die Liste lädt neu.
+  // Anna's action on Ben's row fails. The message alone would leave the row in place; the list reloads.
   guard.allowStatus(404, MEMBER_PATH);
   await memberRow(page, ben).getByTestId("member-menu").click();
   await page.getByTestId("member-deactivate").click();
@@ -396,7 +396,7 @@ test("scheitert eine Aktion an einem veralteten Stand, zeigt die Liste danach de
   await expect(page.getByTestId("toast-status-changed")).toHaveCount(0);
 });
 
-test("ein deaktiviertes Mitglied verliert den Zugang und bekommt ihn mit dem Aktivieren zurück", async ({
+test("a deactivated member loses access and gets it back on activation", async ({
   page,
   newSession,
 }) => {
@@ -418,7 +418,7 @@ test("ein deaktiviertes Mitglied verliert den Zugang und bekommt ihn mit dem Akt
   await expectInSpace(bensPage, space);
 });
 
-test("„Erneut versuchen“ lässt den Fokus nicht fallen, auch wenn die Ansicht dafür der Ladeanzeige weicht", async ({
+test('"Try again" does not drop focus, even when the view gives way to the loading indicator for it', async ({
   page,
   guard,
 }) => {
@@ -441,14 +441,14 @@ test("„Erneut versuchen“ lässt den Fokus nicht fallen, auch wenn die Ansich
   const retry = region.getByTestId("error-panel").getByRole("button");
   await expect(retry).toBeVisible({ timeout: 20_000 });
 
-  // Scheitert auch der neue Versuch, steht der Fokus wieder an „Erneut versuchen“.
+  // If the new attempt fails too, focus is back on "Try again".
   await retry.focus();
   await page.keyboard.press("Enter");
   await expect(region.getByTestId("members-pending")).toBeVisible();
   await expect(region).toBeFocused();
   await expect(retry).toBeFocused({ timeout: 20_000 });
 
-  // Gelingt er, steht der Fokus am ersten bedienbaren Element der Liste.
+  // If it succeeds, focus is on the first interactive element of the list.
   failing = false;
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("member-row")).toHaveCount(1);

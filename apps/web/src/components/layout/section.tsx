@@ -7,7 +7,7 @@ interface SectionProps {
   testId?: string;
 }
 
-// Ein Abschnitt innerhalb einer Ansicht, mit eigener Überschrift.
+// A section within a view, with its own heading.
 export function Section({ title, description, children, testId }: SectionProps) {
   const headingId = useId();
   return (

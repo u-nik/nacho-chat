@@ -10,13 +10,14 @@ import type { Conversation, SearchResult, Space } from "@/types";
 interface SearchHitProps {
   space: Space;
   hit: SearchResult;
-  // Die Konversation des Treffers, soweit die eigene Liste sie kennt, und ihr Name.
+  // The match's conversation, as far as the person's list knows it, and its name.
   conversation: Conversation | undefined;
   conversationName: string | null;
   now: Date;
 }
 
-// Ein Treffer der Suche: wo und von wem, darunter die Nachricht mit den Wörtern, die gepasst haben. Die Kopfzeile führt zur Nachricht in ihrer Konversation.
+// A search match: where and by whom, below it the message with the words that matched. The header leads to the message
+// in its conversation.
 export function SearchHit({ space, hit, conversation, conversationName, now }: SearchHitProps) {
   const messages = useMessages();
   const texts = messages.search;
@@ -63,7 +64,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
             mentions={message.mentions}
             mentionsAll={message.mentionsAll}
             matches={matches}
-            // Ein langer Text zeigt seinen Anfang; ganz steht er in der Konversation.
+            // A long text shows its beginning; it appears in full in the conversation.
             className="max-h-48 overflow-hidden"
           />
         )}

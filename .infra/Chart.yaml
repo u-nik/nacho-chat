@@ -1,9 +1,9 @@
 apiVersion: v2
 name: nacho
-description: Nacho – mandantenfähige Chat-Plattform (api, realtime, worker, Keycloak, Datenspeicher)
+description: Nacho – multi-tenant chat platform (api, realtime, worker, Keycloak, data stores)
 type: application
 version: 0.1.0
-# Wird beim Release gesetzt; der Tag des Server-Image folgt ihm, solange image.server.tag leer ist.
+# Set at release; the tag of the server image follows it as long as image.server.tag is empty.
 appVersion: "0.1.0"
 dependencies:
   - name: nats

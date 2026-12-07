@@ -7,10 +7,13 @@ interface DayField {
   onBlur: () => void;
 }
 
-// Ein Datumsfeld der Suche. Was es meldet, während jemand den Tag tippt (das Jahr 0002 auf dem Weg zu 2026), bleibt als Entwurf im Feld; erst ein Tag geht in die Adresse. Die Adresse leerte das Feld sonst mitten in der Eingabe.
+// A date field of the search. What it reports while someone types the day (the year 0002 on the way to 2026) stays in
+// the field as a draft; only a complete day goes into the URL. The URL would otherwise empty the field in the middle of
+// typing.
 export function useDayField(day: string | undefined, onDay: (day: string) => void): DayField {
   const [draft, setDraft] = useState<string | null>(null);
-  // Ändert sich der Tag der Adresse (die eigene Eingabe, zurück, Filter zurücksetzen), gilt er statt des Entwurfs.
+  // If the day in the URL changes (the person's own input, back, resetting the filters), it applies instead of the
+  // draft.
   const [seen, setSeen] = useState(day);
   if (day !== seen) {
     setSeen(day);
@@ -25,7 +28,7 @@ export function useDayField(day: string | undefined, onDay: (day: string) => voi
         onDay(value);
       }
     },
-    // Wer das Feld verlässt, sieht wieder den Tag, nach dem gesucht wird: Ein halber bleibt nicht stehen.
+    // Whoever leaves the field sees the day that is searched for again: a half-typed one does not stay.
     onBlur: () => setDraft(null),
   };
 }

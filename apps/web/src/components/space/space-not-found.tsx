@@ -3,7 +3,8 @@ import { CenteredPage } from "@/components/layout/centered-page";
 import { buttonVariants } from "@/components/ui/button";
 import { useMessages } from "@/messages";
 
-// Unbekannter oder fremder Slug: Die Ansicht verrät nicht, ob es den Space für andere gibt.
+// Unknown slug, or one of a Space the person does not belong to: the view does not reveal whether the Space exists for
+// others.
 export function SpaceNotFound() {
   const messages = useMessages();
   return (

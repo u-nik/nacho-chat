@@ -36,16 +36,16 @@ const SOURCES = {
 
 const names = (items) => items.map((item) => item.name);
 
-test("ohne Eingabe: die eigenen Konversationen, Ungelesenes zuerst, und die anderen Spaces", () => {
+test("without input: the own conversations, unread first, and the other Spaces", () => {
   const groups = switcherGroups(SOURCES, "", "de", 6);
   assert.deepEqual(names(groups.conversations), ["bau", "allgemein", "Ben", "neubau"]);
   assert.deepEqual(groups.people, []);
   assert.deepEqual(groups.channels, []);
-  // Der gezeigte Space und einer, der gelöscht wird, sind kein Ziel.
+  // The shown Space and one being deleted are not targets.
   assert.deepEqual(names(groups.spaces), ["Bauhof"]);
 });
 
-test("eine stumme Konversation rückt nur mit einer Erwähnung nach vorn", () => {
+test("a muted conversation moves forward only with a mention", () => {
   const muted = (id, name, mentionCount) => ({
     ...conversation(id, "public", name, 7),
     membership: { unreadCount: 7, mentionCount, notificationLevel: "muted" },
@@ -59,36 +59,36 @@ test("eine stumme Konversation rückt nur mit einer Erwähnung nach vorn", () =>
   const unread = Object.fromEntries(groups.conversations.map((item) => [item.name, item.unread]));
   assert.equal(unread.lärm, 0);
   assert.equal(unread.ruf, 2);
-  // Die Zahl einer stummen Konversation nennt Erwähnungen, nicht Ungelesenes: Der Schnellwechsler zeigt sie so.
+  // The count of a muted conversation names mentions, not unread messages: the quick switcher shows it that way.
   const mentionsOnly = Object.fromEntries(groups.conversations.map((item) => [item.name, item.mentionsOnly]));
   assert.equal(mentionsOnly.ruf, true);
   assert.equal(mentionsOnly.lärm, true);
   assert.equal(mentionsOnly.bau, false);
 });
 
-test("mit Eingabe: was damit beginnt, steht vor dem, was es nur enthält", () => {
+test("with input: what starts with it comes before what only contains it", () => {
   const groups = switcherGroups(SOURCES, " BAU ", "de", 6);
   assert.deepEqual(names(groups.conversations), ["bau", "neubau"]);
-  // Eigene und archivierte Channels stehen nicht noch einmal bei den öffentlichen.
+  // Own and archived channels are not listed again among the public ones.
   assert.deepEqual(names(groups.channels), ["baustelle"]);
   assert.deepEqual(names(groups.spaces), ["Bauhof"]);
   assert.equal(groups.spaces[0].iconUrl, "/bild-vom-bauhof");
 });
 
-test("Personen: aktive mit Namen, nicht man selbst und nicht, wer schon eine Direktnachricht hat", () => {
+test("people: active ones with a name, not oneself and not whoever already has a direct message", () => {
   const groups = switcherGroups(SOURCES, "b", "de", 6);
   assert.deepEqual(names(groups.conversations), ["bau", "Ben", "neubau"]);
-  // Das Ziel trägt die Adresse des Bildes mit, damit die Liste es zeigt.
+  // The target carries the image URL so that the list shows it.
   assert.deepEqual(groups.people, [{ kind: "member", id: "m-bea", name: "Bea", avatarUrl: "/bild-von-bea" }]);
   assert.deepEqual(switcherGroups(SOURCES, "cy", "de", 6).people, []);
   assert.deepEqual(switcherGroups(SOURCES, "ada", "de", 6).people, []);
 });
 
-test("jede Gruppe zeigt höchstens so viele Ziele wie vorgegeben", () => {
+test("every group shows at most as many targets as given", () => {
   assert.deepEqual(names(switcherGroups(SOURCES, "", "de", 2).conversations), ["bau", "allgemein"]);
 });
 
-test("ein Ziel ist an Art und Kennung wiederzuerkennen", () => {
+test("a target can be recognized by kind and ID", () => {
   assert.equal(switcherKey({ kind: "member", id: "m-bea", name: "Bea" }), "member:m-bea");
   assert.equal(switcherKey({ kind: "space", id: "s2", slug: "bauhof", name: "Bauhof", icon: "B" }), "space:s2");
 });

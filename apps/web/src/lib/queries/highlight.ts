@@ -3,12 +3,13 @@ import type { CodeLanguage } from "@/lib/code-language";
 import { highlightCode } from "@/lib/highlight";
 
 export const highlightKeys = {
-  // Alle Syntaxfarben: im Browser gerechnet, nicht vom Server geholt.
+  // All syntax colors: computed in the browser, not fetched from the server.
   all: () => ["highlight"] as const,
 };
 
 export const highlightQueries = {
-  // Die farbigen Zeilen eines Codeblocks. Im Cache, weil der Verlauf Zeilen abbaut und wieder aufbaut: Ein Block, der schon Farben hatte, zeigt sie sofort wieder.
+  // The colored lines of a code block. In the cache because the history tears rows down and builds them up again: a
+  // block that already had colors shows them again at once.
   code: (language: CodeLanguage, code: string) =>
     queryOptions({
       queryKey: [...highlightKeys.all(), language, code] as const,

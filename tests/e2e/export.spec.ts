@@ -25,7 +25,7 @@ interface SpaceExport {
 
 const ACCOUNT_EXPORT_PATH = /^\/api\/v1\/account\/export$/;
 
-/** Klickt den Knopf, wartet auf den Download und gibt Namen und Inhalt der gespeicherten Datei. */
+/** Clicks the button, waits for the download and returns the name and content of the saved file. */
 async function downloadFrom<T>(page: Page, testId: string): Promise<{ name: string; content: T }> {
   const started = page.waitForEvent("download");
   await page.getByTestId(testId).click();
@@ -34,7 +34,7 @@ async function downloadFrom<T>(page: Page, testId: string): Promise<{ name: stri
   return { name: download.suggestedFilename(), content: JSON.parse(await readFile(path, "utf8")) as T };
 }
 
-test("die Auskunft über den eigenen Account kommt als Datei mit Profil und Geschriebenem", async ({ page }) => {
+test("the data export of one's own account comes as a file with profile and written messages", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   const space = await createSpace(page);
@@ -56,7 +56,7 @@ test("die Auskunft über den eigenen Account kommt als Datei mit Profil und Gesc
   await expect(page.getByTestId("account-export-button-error")).toHaveCount(0);
 });
 
-test("ein Owner exportiert seinen Space, auch nachdem er ihn gelöscht hat", async ({ page }) => {
+test("an Owner exports their Space, even after deleting it", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   const space = await createSpace(page);
@@ -73,21 +73,21 @@ test("ein Owner exportiert seinen Space, auch nachdem er ihn gelöscht hat", asy
   expect(content.messages.map((message) => message.body)).toEqual(["Protokoll der Sitzung"]);
   expect(content.auditEvents.map((event) => event.action)).toContain("space.exported");
 
-  // Bis er endgültig entfernt ist, lässt sich ein gelöschter Space noch mitnehmen.
+  // Until it is removed for good, a deleted Space can still be taken along.
   await deleteSpace(page, space);
   const deleted = await downloadFrom<SpaceExport>(page, "deleted-space-export");
   expect(deleted.content.space.deletedAt).not.toBeNull();
   expect(deleted.content.messages.map((message) => message.body)).toEqual(["Protokoll der Sitzung"]);
 });
 
-test("bremst der Server die Exporte, sagt der Knopf, dass erst in ein paar Minuten wieder einer geht", async ({
+test("if the server rate-limits exports, the button says the next one works only in a few minutes", async ({
   page,
   guard,
 }) => {
   await signUp(page, newPerson());
   await createSpace(page);
   await openProfile(page);
-  // Der Server antwortet, als wären in den letzten Minuten schon fünf Exporte gelaufen.
+  // The server answers as if five exports had already run in the last few minutes.
   guard.allowStatus(429, ACCOUNT_EXPORT_PATH);
   let limited = true;
   await page.route(
@@ -106,7 +106,7 @@ test("bremst der Server die Exporte, sagt der Knopf, dass erst in ein paar Minut
   await expect(alert).toHaveAttribute("data-code", "rate_limited");
   await expect(alert).toContainText("ein paar Minuten");
 
-  // Später geht der Export durch, und der Hinweis verschwindet.
+  // Later the export goes through, and the notice disappears.
   limited = false;
   const { content } = await downloadFrom<AccountExport>(page, "account-export-button");
   expect(content.format).toBe("nacho.account-export");

@@ -7,7 +7,9 @@ type OpeningState = { status: "ready" } | { status: "pending" } | { status: "fai
 
 export type HistoryOpening = OpeningState & { retry: () => void };
 
-// Sorgt beim Öffnen dafür, dass der Ausschnitt des Verlaufs die Stelle enthält, an der er stehen soll: die verlinkte Nachricht, sonst die erste ungelesene, sonst das Ende. Meist liegt er schon so im Cache; sonst wird er einmal geholt.
+// On opening, makes sure that the history's range contains the spot where it should be: the linked message, otherwise
+// the first unread one, otherwise the end. Usually the range is already in the cache like that; otherwise it is fetched
+// once.
 export function useHistoryOpening(
   spaceId: string,
   conversation: Conversation,
@@ -17,7 +19,7 @@ export function useHistoryOpening(
   const [state, setState] = useState<OpeningState>(() => ({
     status: historyOpensAt(queryClient, spaceId, conversation, anchorId) ? "ready" : "pending",
   }));
-  // Die Stelle gilt, wie sie beim Öffnen war; der Lesestand ändert sich danach, ohne dass der Verlauf springt.
+  // The spot applies as it was on opening; the read state changes afterwards without the history jumping.
   const open = useEffectEvent(() => openHistory(queryClient, spaceId, conversation, anchorId));
   const pending = state.status === "pending";
 

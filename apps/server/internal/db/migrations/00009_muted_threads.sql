@@ -1,8 +1,8 @@
 -- +goose Up
 
--- Gefolgte Threads einer stummen Konversation zählen nicht mehr zum Ungelesenen des Space, wie ihre
--- Nachrichten (Spezifikation 3.14). Spalten und Rechte der Sicht bleiben: Pods des vorigen Release lesen
--- sie unverändert und zählen schon jetzt wie die neuen.
+-- Followed threads of a muted conversation no longer count toward the unread count of the Space, like its
+-- messages (specification 3.14). The columns and privileges of the view stay: pods of the previous release
+-- read it unchanged and already count like the new ones.
 create or replace view own_threads with (security_barrier = true, security_invoker = false) as
     select m.space_id, m.id as member_id, count(*)::bigint as unread
     from memberships m

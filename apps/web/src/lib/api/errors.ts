@@ -1,7 +1,7 @@
 import { ERROR_CODES, type ErrorCode } from "./error-codes.ts";
 import type { components } from "./schema";
 
-// Fehler, die im Browser entstehen, bevor oder ohne dass der Server antwortet.
+// Errors that arise in the browser, before the server answers or without it answering.
 export const CLIENT_ERROR_CODES = ["network", "timeout", "unknown"] as const;
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 export type KnownErrorCode = ErrorCode | ClientErrorCode;
@@ -11,11 +11,11 @@ export type ErrorTone = "info" | "warning" | "error";
 
 interface ErrorPolicy {
   tone: ErrorTone;
-  // Wiederholbar heißt: Derselbe Aufruf kann ohne Zutun der Person gelingen.
+  // Retryable means: the same call can succeed without the person doing anything.
   retryable: boolean;
 }
 
-// Ein Code ohne Eintrag lässt `typecheck` scheitern; die Titel stehen unter `errors` in den Textkatalogen.
+// A code without an entry makes `typecheck` fail; the titles are under `errors` in the text catalogs.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   channel_name_taken: { tone: "warning", retryable: false },
   conversation_archived: { tone: "warning", retryable: false },
@@ -35,7 +35,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   origin_rejected: { tone: "error", retryable: false },
   precondition_failed: { tone: "warning", retryable: false },
   precondition_required: { tone: "error", retryable: false },
-  // Die Bremse gibt nach Sekunden wieder frei: Ein Abruf darf es nach seiner Pause noch einmal versuchen.
+  // The rate limit releases again after seconds: a fetch may try again after its pause.
   rate_limited: { tone: "warning", retryable: true },
   slug_taken: { tone: "warning", retryable: false },
   unauthenticated: { tone: "info", retryable: false },
@@ -62,7 +62,7 @@ interface ApiErrorInit {
 
 export class ApiError extends Error {
   readonly code: KnownErrorCode;
-  // 0, wenn keine Antwort des Servers vorliegt.
+  // 0 if there is no response from the server.
   readonly status: number;
   readonly requestId: string;
   readonly fields: readonly FieldError[];
@@ -91,7 +91,7 @@ function readFields(value: unknown): FieldError[] {
   );
 }
 
-// Ein unbekannter Code oder ein fremder Körper (Fehlerseite eines Proxys) wird zu `unknown`, nie zu einem geratenen Code.
+// An unknown code or a foreign body (a proxy's error page) becomes `unknown`, never a guessed code.
 export async function toApiError(response: Response): Promise<ApiError> {
   const requestId = response.headers.get("X-Request-Id") ?? "";
   let body: unknown;
@@ -133,12 +133,12 @@ export function errorCode(error: unknown): KnownErrorCode {
   return asApiError(error).code;
 }
 
-// Die Referenz, unter der der Server den Fehler kennt; leer, wenn er nicht geantwortet hat.
+// The reference under which the server knows the error; empty if the server did not answer.
 export function requestIdOf(error: unknown): string {
   return asApiError(error).requestId;
 }
 
-// Was an einem Feld nicht stimmt (Schema `FieldError`); `invalid_request` nennt die Felder in `fields`.
+// What is wrong with a field (schema `FieldError`); `invalid_request` names the fields in `fields`.
 export const FIELD_ERROR_CODES = ["required", "too_short", "too_long", "invalid", "reserved", "not_allowed"] as const;
 export type FieldErrorCode = (typeof FIELD_ERROR_CODES)[number];
 
@@ -148,7 +148,7 @@ function isFieldErrorCode(code: string): code is FieldErrorCode {
   return KNOWN_FIELD_CODES.has(code);
 }
 
-// Der Fehler des Servers zu einem Feld; einen unbekannten Code behandelt der Client wie `invalid`.
+// The server's error for a field; the client treats an unknown code like `invalid`.
 export function fieldErrorCode(error: unknown, field: string): FieldErrorCode | null {
   if (!(error instanceof ApiError)) {
     return null;
@@ -160,7 +160,7 @@ export function fieldErrorCode(error: unknown, field: string): FieldErrorCode | 
   return isFieldErrorCode(entry.code) ? entry.code : "invalid";
 }
 
-// Wahr, wenn der Server Felder nennt, die das Formular nicht zeigt: Dann gehört der Fehler über das ganze Formular.
+// True if the server names fields that the form does not show: then the error belongs above the whole form.
 export function hasOtherFieldErrors(error: unknown, shown: readonly string[]): boolean {
   return error instanceof ApiError && error.fields.some((entry) => !shown.includes(entry.field));
 }
@@ -174,11 +174,11 @@ export interface ErrorDescription {
   title: string;
   tone: ErrorTone;
   retryable: boolean;
-  // Leer, wenn der Server nicht geantwortet hat.
+  // Empty if the server did not answer.
   requestId: string;
 }
 
-// Texte, die an einer Stelle genauer sind als der allgemeine Titel eines Codes.
+// Texts that are more specific in one place than the general title of a code.
 export type ErrorTexts = Partial<Record<KnownErrorCode, string>>;
 
 export function describeError(

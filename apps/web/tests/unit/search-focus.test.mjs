@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { focusSearchField, registerSearchField } from "../../src/lib/search-focus.ts";
 
-test("ohne offene Suche nimmt kein Suchfeld den Fokus", () => {
+test("without an open search no search field takes focus", () => {
   assert.equal(focusSearchField(), false);
 });
 
-test("steht das Suchfeld, nimmt es den Fokus, bis es abgemeldet ist", () => {
+test("once the search field is there, it takes focus until it is unregistered", () => {
   let focused = 0;
   const unregister = registerSearchField(() => {
     focused += 1;
@@ -18,7 +18,7 @@ test("steht das Suchfeld, nimmt es den Fokus, bis es abgemeldet ist", () => {
   assert.equal(focused, 1);
 });
 
-test("meldet sich das alte Feld erst nach dem neuen ab, bleibt das neue angemeldet", () => {
+test("if the old field unregisters only after the new one registered, the new one stays registered", () => {
   const calls = [];
   const unregisterOld = registerSearchField(() => calls.push("alt"));
   const unregisterNew = registerSearchField(() => calls.push("neu"));

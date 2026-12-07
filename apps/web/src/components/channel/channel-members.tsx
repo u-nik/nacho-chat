@@ -23,20 +23,21 @@ interface ChannelMembersProps {
   conversation: Conversation;
 }
 
-// Der Inhalt des Dialogs „Mitglieder“ eines Channels: die Liste über alle Seiten der API, dazu Hinzufügen und Herausnehmen, soweit die Person es darf.
+// The content of a channel's "Members" dialog: the list across all pages of the API, plus adding and removing, as far
+// as the person may.
 export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const messages = useMessages();
   const texts = messages.channel.members;
   const query = useInfiniteQuery(conversationQueries.members(space.id, conversation.id));
   const actions = useChannelMemberActions(space, conversation);
-  // null: die Liste. Sonst die Auswahl derer, die hinzukommen sollen.
+  // null: the list. Otherwise the selection of those who are to be added.
   const [selected, setSelected] = useState<Member[] | null>(null);
   const id = useId();
   useFormDialogGuard({ dirty: selected !== null && selected.length > 0, busy: actions.busy });
 
   const rights = channelRights(space.membership, conversation);
   const ownId = space.membership.memberId;
-  // Dem Haupt-Channel gehören alle an: Dort kommt niemand dazu und niemand heraus.
+  // Everyone belongs to the main channel: nobody is added there and nobody is removed.
   const mayAdd = rights.add && conversation.archivedAt === null && !conversation.isMain;
   const mayRemove = rights.manage && !conversation.isMain;
 

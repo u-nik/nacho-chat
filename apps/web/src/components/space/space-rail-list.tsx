@@ -2,7 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { SpaceRailItem } from "./space-rail-item";
 
-// Die Spaces des Accounts in der Space-Leiste.
+// The account's Spaces in the Space rail.
 export function SpaceRailList() {
   const { data } = useSuspenseQuery(spaceQueries.list());
   return (

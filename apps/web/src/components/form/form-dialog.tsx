@@ -12,19 +12,19 @@ interface FormDialogProps {
   title: string;
   description: string;
   testId: string;
-  // Wird erst mit dem Öffnen eingehängt: Jeder neue Dialog beginnt mit leerem Zustand.
+  // Mounted only on opening: every new dialog starts with an empty state.
   children: ReactNode;
 }
 
 const IDLE: FormDialogGuard = { dirty: false, busy: false };
 
-// Steht statt eines Inhalts, der nicht gezeichnet werden kann. Seine Eingaben sind verloren: Schließen fragt nicht mehr nach.
+// Stands in place of content that cannot be rendered. Its input is lost: closing no longer asks first.
 function FormDialogFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   useFormDialogGuard(IDLE);
   return <ErrorPanel error={error} onRetry={onRetry} />;
 }
 
-// Dialog mit einem Formular: Schließen mit ungespeicherten Eingaben fragt nach, während des Speicherns bleibt er offen.
+// Dialog with a form: closing with unsaved input asks first; while saving, it stays open.
 export function FormDialog({ open, onOpenChange, title, description, testId, children }: FormDialogProps) {
   const messages = useMessages();
   const guard = useRef(IDLE);
@@ -69,7 +69,7 @@ export function FormDialog({ open, onOpenChange, title, description, testId, chi
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <FormDialogContext value={controls}>
-          {/* Scheitert der Inhalt, bleiben der Dialog und die Seite dahinter bedienbar. */}
+          {/* If the content fails, the dialog and the page behind it stay usable. */}
           <Area fallback={(error, retry) => <FormDialogFailure error={error} onRetry={retry} />}>{children}</Area>
         </FormDialogContext>
       </DialogContent>

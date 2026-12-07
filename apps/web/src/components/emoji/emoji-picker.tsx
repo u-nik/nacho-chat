@@ -8,21 +8,21 @@ import { useMessages } from "@/messages";
 import { EmojiGrid } from "./emoji-grid";
 
 interface EmojiPickerProps {
-  // Wozu das Emoji dient; beschriftet die Schaltfläche.
+  // What the emoji is for; labels the button.
   label: string;
   onPick: (emoji: string) => void;
-  // Das Icon der Schaltfläche.
+  // The button's icon.
   children: ReactNode;
   className?: string;
   variant?: "ghost" | "secondary";
   size?: "icon" | "iconLg";
   disabled?: boolean;
-  // Wohin der Fokus nach dem Schließen geht, wenn nicht zurück zur Schaltfläche: ins Eingabefeld, in das das Emoji kam.
+  // Where focus goes after closing, if not back to the button: into the field that the emoji went into.
   onClosed?: (event: Event) => void;
   testId: string;
 }
 
-// Die Emoji-Auswahl hinter einer Schaltfläche. Die Daten dazu lädt erst, wer sie öffnet.
+// The emoji picker behind a button. Its data is loaded only by whoever opens it.
 export function EmojiPicker({
   label,
   onPick,

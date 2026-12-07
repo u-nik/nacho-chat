@@ -3,7 +3,9 @@ import { tellWorker, unsubscribeFromPush } from "@/lib/browser-notifications";
 import { clearAccountStorage } from "@/lib/storage";
 import { accountQueries } from "./account";
 
-// Ende der Session in diesem Tab: Was am Gerät zum Account gemerkt war und alle geladenen Daten verschwinden. Der Service Worker vergisst, was er gezeigt hat, und der Browser meldet sich bei seinem Push-Dienst ab: Die Adresse gehörte zur Session, die es nicht mehr gibt.
+// End of the session in this tab: what the device remembered for the account and all loaded data disappear. The service
+// worker forgets what it has shown, and the browser unsubscribes from its push service: the address belonged to the
+// session, which no longer exists.
 export function forgetSession(queryClient: QueryClient): void {
   const account = queryClient.getQueryData(accountQueries.current().queryKey);
   if (account !== undefined) {

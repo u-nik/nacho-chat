@@ -17,7 +17,7 @@ import { AuthorFilter } from "./author-filter";
 import { useDayField } from "./use-day-field";
 import { useSearchForm } from "./use-search-form";
 
-// Das Suchfeld eines Space mit seinen Filtern: Konversation, Verfasser, Zeitraum und „hat Datei“.
+// A Space's search field with its filters: conversation, author, period and "has file".
 export function SearchForm({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.search;
@@ -25,7 +25,7 @@ export function SearchForm({ space }: { space: Space }) {
   const since = useDayField(address.since, (day) => setFilter({ since: day }));
   const until = useDayField(address.until, (day) => setFilter({ until: day }));
   const id = useId();
-  // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste.
+  // Read only: the sidebar holds the list of the person's conversations.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
   const nameOf = useConversationName(space);
   const own = conversations?.items ?? [];
@@ -45,7 +45,7 @@ export function SearchForm({ space }: { space: Space }) {
             placeholder={texts.placeholder}
             maxLength={LIMITS.searchQueryLength * 2}
             autoComplete="off"
-            // Wer die Suche öffnet, will schreiben.
+            // Whoever opens the search wants to type.
             autoFocus
             aria-invalid={problem === null ? undefined : true}
             aria-describedby={`${id}-hint`}
@@ -79,7 +79,7 @@ export function SearchForm({ space }: { space: Space }) {
               data-testid="search-conversation"
             >
               <option value="">{texts.filters.anyConversation}</option>
-              {/* Was die Adresse nennt, bleibt gewählt, auch wenn die Liste es nicht kennt. */}
+              {/* Whatever the URL names stays selected, even if the list does not know it. */}
               {conversationId !== "" && !own.some((entry) => entry.id === conversationId) && (
                 <option value={conversationId}>{texts.filters.unknownConversation}</option>
               )}

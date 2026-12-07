@@ -14,15 +14,16 @@ interface ThreadReading {
   rootId: string;
   following: boolean;
   lastReadSeq: number;
-  // Die höchste geladene Sequenznummer im Thread: bis dahin hat gelesen, wer das Ende sieht.
+  // The highest loaded sequence number in the thread: whoever sees the end has read up to there.
   lastSeq: number;
-  // Das Geladene reicht bis zur jüngsten Antwort, und ihr Ende ist zu sehen.
+  // What is loaded reaches the latest reply, and its end is visible.
   atBottom: boolean;
-  // Eine eigene Antwort ist unterwegs: Mit ihr rückt der Lesestand ohnehin ans Ende.
+  // One of the person's own replies is on its way: with it the read state moves to the end anyway.
   sending: boolean;
 }
 
-// Meldet, bis wohin die Person einen Thread gelesen hat, dem sie folgt: sobald sein Ende zu sehen ist und das Fenster sichtbar und im Fokus. Wer nicht folgt, hat keinen Lesestand.
+// Reports how far the person has read a thread they follow: as soon as its end is visible and the window is visible and
+// focused. Whoever does not follow has no read state.
 export function useThreadReadState(reading: ThreadReading): void {
   const { spaceId, conversationId, rootId, following, lastReadSeq, lastSeq, atBottom, sending } = reading;
   const queryClient = useQueryClient();
@@ -31,7 +32,7 @@ export function useThreadReadState(reading: ThreadReading): void {
 
   const { mutate: report, isPending: reporting } = $api.useMutation("put", READ_STATE_PATH, {
     onSuccess: (thread, variables) => adoptThread(queryClient, variables.params.path.spaceId, thread),
-    // Still: Der Stand wird wieder gemeldet, sobald sich etwas ändert oder die Person neu hinsieht.
+    // Silently: the state is reported again as soon as something changes or the person looks again.
     onError: (_error, variables) => setFailedSeq(variables.body.lastReadSeq),
   });
 

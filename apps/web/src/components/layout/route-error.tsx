@@ -2,7 +2,7 @@ import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { type ErrorComponentProps, useRouter } from "@tanstack/react-router";
 import { ErrorView } from "./error-view";
 
-// Fehleransicht jeder Route unterhalb der Wurzel: Sie ersetzt nur den Inhalt, das Grundgerüst bleibt stehen.
+// Error view of every route below the root: it replaces only the content, the app shell stays.
 export function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const { reset: resetQueries } = useQueryErrorResetBoundary();

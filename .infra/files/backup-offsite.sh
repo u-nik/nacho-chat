@@ -1,23 +1,23 @@
 #!/bin/sh
-# Kopiert die Sicherungen aus dem Cluster an ein Ziel außerhalb, verschlüsselt mit rclone crypt
-# (docs/specification.md 7.4): Inhalte und Namen sind dort ohne CRYPT_PASSWORD und CRYPT_SALT nicht lesbar.
-# Das Ziel ist ein Spiegel: Was im Cluster nach RETENTION_DAYS Tagen geht, geht auch dort. Die Remotes
-# backup: und offsite: kommen aus der Umgebung (RCLONE_CONFIG_*), ebenso BUCKETS.
+# Copies the backups from the cluster to a target outside it, encrypted with rclone crypt
+# (docs/specification.md 7.4): contents and names there are unreadable without CRYPT_PASSWORD and CRYPT_SALT.
+# The target is a mirror: what goes in the cluster after RETENTION_DAYS days goes there as well. The remotes
+# backup: and offsite: come from the environment (RCLONE_CONFIG_*), as does BUCKETS.
 set -eu
 
-# rclone erwartet die Passwörter in seiner eigenen Verschleierung, nicht im Klartext.
+# rclone expects the passwords in its own obfuscation, not in plain text.
 RCLONE_CONFIG_OFFSITE_PASSWORD=$(rclone obscure "$CRYPT_PASSWORD")
 RCLONE_CONFIG_OFFSITE_PASSWORD2=$(rclone obscure "$CRYPT_SALT")
 export RCLONE_CONFIG_OFFSITE_PASSWORD RCLONE_CONFIG_OFFSITE_PASSWORD2
 
 for bucket in $BUCKETS; do
-  # Geprüft wird nur, was vor dem Abgleich da war: Das WAL wächst rund um die Uhr, und was während des Abgleichs
-  # dazukommt, holt erst der nächste Lauf. Fünf Minuten Abstand gleichen Uhren aus, die nicht ganz gleich gehen.
+  # Only what was there before the sync is checked: the WAL grows around the clock, and what arrives during the
+  # sync is picked up by the next run. A margin of five minutes evens out clocks that are not quite in step.
   before=$(date -u -d "@$(($(date +%s) - 300))" +%Y-%m-%dT%H:%M:%S)
-  # WAL, Vollsicherungen und Dateien ändern sich nicht mehr, wenn sie einmal da sind.
+  # WAL, full backups and files do not change anymore once they exist.
   rclone sync "backup:$bucket" "offsite:$bucket" --size-only --stats-one-line --stats 1m
-  # Verschlüsselt gibt es keine gemeinsame Prüfsumme; rclone meldet das als ERROR und vergleicht nach Größe.
-  # Ob etwas fehlt oder abweicht, sagt der Rückgabewert.
+  # With encryption there is no common checksum; rclone reports this as an ERROR and compares by size.
+  # The exit code says whether something is missing or differs.
   rclone check "backup:$bucket" "offsite:$bucket" --size-only --one-way --min-age "$before"
 done
-echo "Sicherungen außerhalb abgeglichen: $BUCKETS"
+echo "Backups synced offsite: $BUCKETS"

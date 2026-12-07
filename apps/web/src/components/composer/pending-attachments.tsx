@@ -8,13 +8,13 @@ import { useLocale, useMessages } from "@/messages";
 
 interface PendingAttachmentsProps {
   items: readonly PendingAttachment[];
-  // Was unterwegs ist, ändert sich nicht mehr.
+  // What is on its way no longer changes.
   locked: boolean;
   onRetry: (localId: string) => void;
   onRemove: (localId: string) => void;
 }
 
-// Die Dateien, die mit der nächsten Nachricht hinausgehen: je Datei Name, Größe und wie weit ihr Upload ist.
+// The files that go out with the next message: per file its name, size and how far its upload has got.
 export function PendingAttachments({ items, locked, onRetry, onRemove }: PendingAttachmentsProps) {
   const messages = useMessages();
   const locale = useLocale();

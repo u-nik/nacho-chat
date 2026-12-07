@@ -8,7 +8,7 @@ interface ErrorPanelProps {
   onRetry: () => void;
 }
 
-// Fehler eines Bereichs an Ort und Stelle, mit der Referenz für den Support und einem neuen Versuch.
+// Error of an area in place, with the reference for support and a retry.
 export function ErrorPanel({ error, onRetry }: ErrorPanelProps) {
   const messages = useMessages();
   const description = describeError(error, messages.errors);

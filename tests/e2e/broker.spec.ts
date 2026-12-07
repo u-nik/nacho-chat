@@ -17,14 +17,15 @@ import {
   setUpProvider,
 } from "./support/keycloak-admin.ts";
 
-// Google und Microsoft lassen sich ohne Zugangsdaten nicht ansprechen. Den Weg durch Keycloak und die
-// Anwendung prüft ein Stellvertreter: ein Anbieter, den dieser Lauf selbst einrichtet (docs/specification.md 5.3).
-// Der Anbieter gehört allen Tests dieser Datei, deshalb laufen sie nacheinander in einem Prozess.
+// Google and Microsoft cannot be reached without credentials. A stand-in checks the path through Keycloak and the
+// application: a provider that this run sets up itself (docs/specification.md 5.3).
+// The provider belongs to all tests in this file, so they run one after another in one process.
 test.describe.configure({ mode: "serial" });
-// Wer Playwright ohne die Aufgabe startet, hat keinen Zugang; `task test:e2e` reicht ihn durch und bricht ohne ihn ab.
-test.skip(!adminAccess, "ohne Zugang zur Admin-API von Keycloak");
+// Whoever starts Playwright without the task has no access; `task test:e2e` passes it through and aborts without it.
+test.skip(!adminAccess, "no access to the Keycloak Admin API");
 
-// Die Namen stehen fest, bevor etwas angelegt ist: So räumt `afterAll` auch ab, was ein gescheitertes Einrichten hinterlässt.
+// The names are fixed before anything is created: this way `afterAll` also cleans up what a failed setup leaves
+// behind.
 const provider = newProvider();
 
 test.beforeAll(async () => {
@@ -40,7 +41,7 @@ async function expectName(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("account-name")).toHaveText(person.name);
 }
 
-test("über einen Anbieter, dessen Adressen als bestätigt gelten, geht es ohne Umweg in die Anwendung", async ({
+test("through a provider whose addresses count as confirmed, the way leads straight into the application", async ({
   page,
 }) => {
   const person = newPerson();
@@ -49,12 +50,12 @@ test("über einen Anbieter, dessen Adressen als bestätigt gelten, geht es ohne 
   await page.goto("/auth/login");
   await signInThrough(page, provider.trusted, provider.realm, person);
 
-  // Den Namen bringt der Anbieter mit; die Anwendung fragt nicht noch einmal danach.
+  // The provider brings the name along; the application does not ask for it again.
   await expectShell(page, person);
   await expectName(page, person);
 });
 
-test("bürgt der Anbieter nicht für die Adresse, bestätigt die Person sie über den Link aus der E-Mail", async ({
+test("if the provider does not vouch for the address, the person confirms it via the link from the email", async ({
   page,
 }) => {
   const person = newPerson();
@@ -68,7 +69,7 @@ test("bürgt der Anbieter nicht für die Adresse, bestätigt die Person sie übe
   await expectName(page, person);
 });
 
-test("meldet ein vertrauter Anbieter die Adresse als unbestätigt, lässt Keycloak sie trotzdem bestätigen", async ({
+test("if a trusted provider reports the address as unconfirmed, Keycloak still has it confirmed", async ({
   page,
 }) => {
   const person = newPerson();
@@ -81,31 +82,32 @@ test("meldet ein vertrauter Anbieter die Adresse als unbestätigt, lässt Keyclo
   await expectShell(page, person);
 });
 
-// Ob Keycloak der Adresse des Anbieters traut, ändert hier nichts: Einen bestehenden Account gibt es nie auf sein Wort hin.
+// Whether Keycloak trusts the provider's address changes nothing here: an existing account is never handed over on
+// the provider's word alone.
 for (const [level, alias] of [
-  ["vertraut", provider.trusted],
-  ["nicht vertraut", provider.untrusted],
+  ["trusted", provider.trusted],
+  ["not trusted", provider.untrusted],
 ] as const) {
-  test(`gibt es zur Adresse schon einen Account, verbindet erst der Link an diese Adresse die Anmeldung mit ihm (Anbieter ${level})`, async ({
+  test(`if an account already exists for the address, only the link sent to that address connects the sign-in with it (provider ${level})`, async ({
     page,
     newSession,
   }) => {
     const person = newPerson();
     await signUp(page, person);
-    // Beim Anbieter heißt dieselbe Person anders; ihr Name in Nacho bleibt der, den sie dort angegeben hat.
+    // At the provider the same person has a different name; their name in Nacho stays the one they gave there.
     await createProviderAccount(provider, { ...person, name: "Anders Benannt" });
 
     const other = await newSession();
     await other.goto("/auth/login");
     await signInThrough(other, alias, provider.realm, person);
-    // Dem Anbieter allein glaubt Keycloak nicht, dass der Account dieser Person gehört.
+    // Keycloak does not take the provider's word alone that the account belongs to this person.
     await expectAccountExists(other);
     await linkExistingAccount(other, person);
 
     await expectShell(other, person);
     await expectName(other, person);
 
-    // Verbunden ist es für die Dauer: Ein weiterer Browser kommt über den Anbieter ohne Rückfrage hinein.
+    // The connection lasts: another browser gets in through the provider without a confirmation prompt.
     const later = await newSession();
     await later.goto("/auth/login");
     await signInThrough(later, alias, provider.realm, person);

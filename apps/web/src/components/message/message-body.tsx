@@ -11,7 +11,7 @@ import { Mention } from "./mention";
 import { useMarkdownReading } from "./use-markdown-reading";
 import { type MentionScope, MentionScopeContext } from "./use-mention-scope";
 
-// Eine Adresse, die `linkTarget` nicht durchlässt, kommt leer an: Dann bleibt der Text, ohne Link.
+// An address that `linkTarget` does not let through arrives empty: then the text stays, without a link.
 function MessageLink({ href, children }: ComponentProps<"a">) {
   const messages = useMessages();
   if (href === undefined || href === "") {
@@ -31,7 +31,7 @@ const ELEMENTS = [...MARKDOWN_ELEMENTS];
 const COMPONENTS: Components = {
   a: MessageLink,
   span: Mention,
-  // Ein Treffer der Suche: unterstrichen und kräftiger, damit ihn nicht nur die Farbe trägt.
+  // A search match: underlined and bolder, so that color is not the only thing marking it.
   mark: ({ children }) => (
     <mark
       className="rounded-control bg-warning/10 px-0.5 font-semibold text-foreground underline decoration-warning underline-offset-2"
@@ -58,7 +58,8 @@ const COMPONENTS: Components = {
 const NO_MENTIONS: MentionScope["mentions"] = [];
 const NO_MATCHES: readonly string[] = [];
 
-// Ein Text, der sich nicht als Markdown darstellen lässt oder noch gelesen wird (useMarkdownReading): Er steht da, wie er getippt wurde, mit seinen Zeilen. Kennungen darin bleiben Mentions.
+// A text that cannot be rendered as Markdown or is still being read (useMarkdownReading): it appears as it was typed,
+// with its lines. IDs in it stay mentions.
 function PlainText({ body }: { body: string }) {
   return (
     <p className="whitespace-pre-wrap">
@@ -66,7 +67,7 @@ function PlainText({ body }: { body: string }) {
         if (part.kind === "text") {
           return part.text;
         }
-        // Die Stücke eines Textes stehen fest: Ihre Stelle benennt sie.
+        // The pieces of a text are fixed: their position names them.
         const key = `${index}`;
         return part.kind === "all" ? (
           <Mention key={key} data-mention={part.scope}>
@@ -85,15 +86,16 @@ function PlainText({ body }: { body: string }) {
 interface MessageBodyProps {
   body: string;
   space: Space;
-  // Wen der Text erwähnt (Message.mentions); bei einer Nachricht, die noch unterwegs ist, die Auswahl aus dem Eingabefeld.
+  // Whom the text mentions (Message.mentions); for a message that is still on its way, the picks from the composer.
   mentions?: MentionScope["mentions"];
   mentionsAll?: boolean;
-  // Wörter, die die Darstellung hervorhebt: die Treffer einer Suche (SearchResult.matches).
+  // Words that the rendering highlights: the matches of a search (SearchResult.matches).
   matches?: readonly string[];
   className?: string;
 }
 
-// Der Text einer Nachricht als Markdown in der erlaubten Teilmenge (src/lib/markdown.ts); HTML darin bleibt Text. Gemerkt je Text: Der Verlauf zeichnet beim Rollen ständig neu.
+// A message's text as Markdown in the allowed subset (src/lib/markdown.ts); HTML in it stays text. Memoized per text:
+// the history re-renders constantly while scrolling.
 export const MessageBody = memo(function MessageBody({
   body,
   space,
@@ -113,7 +115,8 @@ export const MessageBody = memo(function MessageBody({
     () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),
     [matches],
   );
-  // Erst lesen, dann darstellen: Die Darstellung arbeitet rekursiv und scheiterte an einem Text, der zu tief verschachtelt; einen langen liest ein Worker mit Zeitgrenze. Bis dahin steht er als Text da.
+  // Read first, then render: rendering works recursively and would fail on a text nested too deeply; a long one is read
+  // by a worker with a time limit. Until then it appears as text.
   const markdown = useMarkdownReading(body);
   return (
     <div

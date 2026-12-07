@@ -41,7 +41,8 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
           {self && <Badge variant="accent">{texts.you}</Badge>}
           {member.status === "active" && <MemberPresence spaceId={space.id} memberId={member.id} />}
         </p>
-        {/* Für Mitglieder ohne Admin-Rolle ist die Adresse anderer null: Dann steht hier nichts, auch kein „unbekannt“. */}
+        {/* For members without an admin role, other members' address is null: then nothing appears here, not even
+            "unknown". */}
         {member.email != null && (
           <p className="truncate text-caption text-muted" data-testid="member-email">
             {member.email}

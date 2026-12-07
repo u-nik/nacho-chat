@@ -1,5 +1,5 @@
 -- name: UpsertEmailInvitation :one
--- Je Space und Adresse gibt es eine offene Einladung; wer erneut einlädt, erneuert Token und Frist.
+-- There is one open invitation per Space and address; inviting again renews token and expiry.
 insert into invitations (space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses)
 values (@space_id, @id, 'email', @email, @token_hash, @created_by, @invited_by_name, @expires_at, 1)
 on conflict (space_id, lower(email)) where kind = 'email' and revoked_at is null and uses = 0
@@ -27,7 +27,7 @@ where space_id = @space_id
   and (max_uses is null or uses < max_uses);
 
 -- name: GetInvitationForDelivery :one
--- Was worker für die E-Mail braucht; eine inzwischen zurückgezogene oder angenommene Einladung liefert nichts.
+-- What worker needs for the email; an invitation revoked or accepted in the meantime returns nothing.
 select i.email, i.token_hash, i.invited_by_name, i.expires_at, s.name as space_name
 from invitations i
 join spaces s on s.id = i.space_id
@@ -40,8 +40,8 @@ where i.space_id = @space_id
   and s.deleted_at is null;
 
 -- name: GetInvitationByTokenHash :one
--- Ohne Sperre: Solange die Transaktion nicht im Space der Einladung steht, lässt Row-Level Security sie
--- zwar lesen, aber nicht sperren. Der Zustand zählt erst nach LockInvitation.
+-- Without a lock: as long as the transaction is not in the Space of the invitation, Row-Level Security lets
+-- it read the invitation but not lock it. The state only counts after LockInvitation.
 select *
 from invitations
 where token_hash = @token_hash;
@@ -61,7 +61,7 @@ where space_id = @space_id
 for update;
 
 -- name: ListOpenInvitations :many
--- Die neueste zuerst; before_created_at und before_id sind der letzte Eintrag der vorigen Seite.
+-- The newest first; before_created_at and before_id are the last entry of the previous page.
 select *
 from invitations
 where space_id = @space_id
@@ -73,8 +73,8 @@ order by created_at desc, id desc
 limit @max_rows;
 
 -- name: ListInvitationsForEmail :many
--- Offene Einladungen an die Adresse eines Accounts über alle Spaces, die zuerst ablaufende zuerst. Spaces, in
--- denen der Account schon Mitglied ist, fehlen: Dort gibt es nichts mehr anzunehmen.
+-- Open invitations to the address of an account across all Spaces, the one that expires first first. Spaces
+-- in which the account is already a member are missing: there is nothing left to accept there.
 select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as space_icon
 from invitations i
 join spaces s on s.id = i.space_id
@@ -119,8 +119,8 @@ where space_id = @space_id
   and id = @id;
 
 -- name: InvitationIsFor :one
--- Ob eine Einladung per E-Mail an diese Adresse geht. Groß- und Kleinschreibung vergleicht überall die
--- Datenbank, damit es genau eine Auslegung gibt.
+-- Whether an email invitation goes to this address. The database compares case everywhere, so that there is
+-- exactly one interpretation.
 select exists (select 1
                from invitations
                where space_id = @space_id
@@ -129,7 +129,7 @@ select exists (select 1
                  and lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8"));
 
 -- name: ForgetInviterName :exec
--- Wer eingeladen hat, hat seinen Account gelöscht: Die Einladung nennt ihn nicht mehr.
+-- The inviter has deleted their account: the invitation no longer names them.
 update invitations
 set invited_by_name = ''
 where space_id = @space_id

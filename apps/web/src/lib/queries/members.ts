@@ -5,16 +5,16 @@ import type { paths } from "@/lib/api/schema";
 import { nameQuery } from "@/lib/members";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
-// So viele Treffer zeigt eine Auswahlliste; wer mehr braucht, tippt weiter.
+// A selection list shows this many matches; whoever needs more keeps typing.
 const MEMBER_SEARCH_SIZE = 8;
-// So viele bietet eine Auswahl von Personen je Seite an, so viele der Filter „Geschrieben von“.
+// A selection of people offers this many per page, the "Written by" filter this many.
 const MEMBER_CHOICE_SIZE = 50;
 const AUTHOR_CHOICE_SIZE = 20;
 
 type MemberListQuery = NonNullable<paths["/api/v1/spaces/{spaceId}/members"]["get"]["parameters"]["query"]>;
 
 export const memberQueries = {
-  // Die ganze Liste in den größten Seiten: Jede Seite zählt bei der Bremse des Servers.
+  // The whole list in the largest pages: every page counts against the server's rate limit.
   list: (spaceId: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", { params: { path: { spaceId } } }).queryKey,
@@ -26,7 +26,8 @@ export const memberQueries = {
         return data;
       },
     ),
-  // Wen eine Auswahl anbietet: aktive Mitglieder, deren Name `query` enthält, mit `outside` nur die, die dieser Konversation nicht angehören. Gesucht wird auf dem Server, weitere Seiten auf Wunsch.
+  // Whom a selection offers: active members whose name contains `query`, with `outside` only those who do not belong to
+  // this conversation. The search runs on the server, further pages on request.
   choices: (spaceId: string, text: string, outside?: string) => {
     const query = nameQuery(text);
     const filter: MemberListQuery = {
@@ -47,7 +48,7 @@ export const memberQueries = {
       },
     );
   },
-  // Wen der Filter „Geschrieben von“ anbietet: auch Deaktivierte, denn ihre Nachrichten bleiben.
+  // Whom the "Written by" filter offers: deactivated members too, because their messages remain.
   authors: (spaceId: string, text: string) => {
     const query = nameQuery(text);
     return queryOptions({
@@ -57,12 +58,12 @@ export const memberQueries = {
       staleTime: 30 * 1000,
     });
   },
-  // Ein Mitglied, auch ein entferntes: für einen Namen, den keine geladene Liste kennt.
+  // A member, even a removed one: for a name that no loaded list knows.
   one: (spaceId: string, memberId: string) =>
     $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members/{memberId}", {
       params: { path: { spaceId, memberId } },
     }),
-  // Die ersten Mitglieder, deren Name `query` enthält: für Auswahllisten, die nicht blättern.
+  // The first members whose name contains `query`: for selection lists that do not page.
   search: (spaceId: string, text: string) =>
     queryOptions({
       ...$api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", {
@@ -75,11 +76,12 @@ export const memberQueries = {
 const MEMBERS_PATH = "/api/v1/spaces/{spaceId}/members" satisfies keyof paths;
 
 export const memberKeys = {
-  // Die Mitgliederlisten aller Spaces: Der Name aus dem Profil erscheint in jeder.
+  // The member lists of all Spaces: the name from the profile appears in each.
   lists: () => ["get", MEMBERS_PATH] as const,
-  // Alles, was aus den Mitgliedern eines Space geladen ist: die Liste und jede Suche darin.
+  // Everything loaded from a Space's members: the list and every search in it.
   ofSpace: (spaceId: string) => ["get", MEMBERS_PATH, { params: { path: { spaceId } } }] as const,
-  // Die Auswahlen, die anbieten, wer einer Konversation noch nicht angehört: Sie gelten nur bis zur nächsten Änderung ihrer Mitglieder.
+  // The selections that offer who does not belong to a conversation yet: they hold only until the next change of its
+  // members.
   outside: (spaceId: string, conversationId: string) =>
     ["get", MEMBERS_PATH, { params: { path: { spaceId }, query: { outside: conversationId } } }] as const,
 };

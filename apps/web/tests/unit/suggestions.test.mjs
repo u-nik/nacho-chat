@@ -13,7 +13,7 @@ import {
 
 const channel = (id, name, kind = "public", archivedAt = null) => ({ id, name, kind, archivedAt });
 
-test("@channel und @here erscheinen, solange das Getippte zu ihnen passt", () => {
+test("@channel and @here appear as long as the typed text matches them", () => {
   assert.deepEqual(
     broadcastSuggestions("").map((entry) => entry.scope),
     ["channel", "here"],
@@ -25,7 +25,7 @@ test("@channel und @here erscheinen, solange das Getippte zu ihnen passt", () =>
   assert.deepEqual(broadcastSuggestions("anna"), []);
 });
 
-test("erwähnen lässt sich nur, wer aktiv ist und einen Namen hat", () => {
+test("only whoever is active and has a name can be mentioned", () => {
   const members = [
     { id: "1", name: "Ada", status: "active", avatarUrl: "/bild-von-ada" },
     { id: "2", name: "Ben", status: "deactivated", avatarUrl: null },
@@ -34,7 +34,7 @@ test("erwähnen lässt sich nur, wer aktiv ist und einen Namen hat", () => {
   assert.deepEqual(memberSuggestions(members), [{ kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada" }]);
 });
 
-test("Channels: eigene vor fremden, Treffer am Anfang zuerst, ohne Direktnachrichten und Archiviertes", () => {
+test("channels: own before others, matches at the start first, without direct messages and archived ones", () => {
   const own = [
     channel("1", "allgemein"),
     channel("2", "team-general", "private"),
@@ -48,14 +48,14 @@ test("Channels: eigene vor fremden, Treffer am Anfang zuerst, ohne Direktnachric
     { kind: "channel", id: "2", name: "team-general", private: true },
   ]);
   assert.equal(channelSuggestions(own, browsed, "", 1).length, 1);
-  // Eine Direktnachricht hat keinen Namen und ist kein Channel, auch nicht zu mehreren.
+  // A direct message has no name and is not a channel, not even with several participants.
   assert.deepEqual(
     channelSuggestions(own, browsed, "", 8).map((entry) => entry.id),
     ["1", "2", "5"],
   );
 });
 
-test("Commands erscheinen nach dem Anfang ihres Namens", () => {
+test("commands appear by the start of their name", () => {
   const commands = [
     { name: "topic", usage: "/topic Text", description: "Thema setzen" },
     { name: "me", usage: "/me Text", description: "Handlung" },
@@ -68,7 +68,7 @@ test("Commands erscheinen nach dem Anfang ihres Namens", () => {
   assert.deepEqual(commandSuggestions(commands, "x"), []);
 });
 
-test("was eine Auswahl ins Feld setzt und was sie sich dazu merkt", () => {
+test("what a pick inserts into the field and what it remembers with it", () => {
   assert.deepEqual(insertOf({ kind: "member", id: "1", name: "Ada Lovelace" }), {
     text: "@Ada Lovelace",
     pick: { kind: "member", id: "1", name: "Ada Lovelace" },
@@ -85,7 +85,7 @@ test("was eine Auswahl ins Feld setzt und was sie sich dazu merkt", () => {
   });
 });
 
-test("jeder Eintrag einer Liste hat einen eigenen Schlüssel", () => {
+test("every entry of a list has its own key", () => {
   const keys = [
     { kind: "member", id: "1", name: "Ada" },
     { kind: "channel", id: "1", name: "ada", private: false },
@@ -96,18 +96,18 @@ test("jeder Eintrag einer Liste hat einen eigenen Schlüssel", () => {
   assert.equal(new Set(keys).size, keys.length);
 });
 
-test("die Pfeiltasten gehen durch die Liste und am Ende wieder von vorn", () => {
+test("the arrow keys move through the list and wrap around at the end", () => {
   const keys = ["a", "b", "c"];
   assert.equal(steppedKey(keys, "a", 1), "b");
   assert.equal(steppedKey(keys, "c", 1), "a");
   assert.equal(steppedKey(keys, "a", -1), "c");
-  // Ohne Auswahl, oder mit einer, die es nicht mehr gibt, beginnt es am Rand.
+  // Without a selection, or with one that no longer exists, it starts at the edge.
   assert.equal(steppedKey(keys, null, 1), "a");
   assert.equal(steppedKey(keys, "x", -1), "c");
   assert.equal(steppedKey([], "a", 1), null);
 });
 
-test("von den Treffern von eben bleibt, wessen Name das jetzt Getippte enthält", () => {
+test("of the previous matches, those whose name contains what is typed now remain", () => {
   const members = [
     { id: "1", name: "Anna Schmidt" },
     { id: "2", name: "Ben" },
@@ -115,6 +115,6 @@ test("von den Treffern von eben bleibt, wessen Name das jetzt Getippte enthält"
   assert.deepEqual(stillMatching(members, ""), members);
   assert.deepEqual(stillMatching(members, "ann"), [members[0]]);
   assert.deepEqual(stillMatching(members, "SCHM"), [members[0]]);
-  // Wer nach `@channel` gleich weiterschreibt, bekommt keinen Namen eingesetzt, der vorher in der Liste stand.
+  // Whoever keeps typing right after `@channel` does not get a name inserted that was in the list before.
   assert.deepEqual(stillMatching(members, "channel nochmal"), []);
 });

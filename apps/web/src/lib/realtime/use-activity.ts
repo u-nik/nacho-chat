@@ -3,7 +3,8 @@ import { signals } from "./signals";
 
 const ACTIONS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"] as const;
 
-// Meldet, dass die Person in diesem Tab etwas tut: Daraus macht der Server „online“ oder nach zehn Minuten ohne alles „abwesend“. Ein Fenster im Hintergrund zählt nicht.
+// Reports that the person is doing something in this tab: from this the server derives "online", or "away" after ten
+// minutes without any activity. A window in the background does not count.
 export function useActivitySignal(): void {
   useEffect(() => {
     const active = () => {
@@ -11,7 +12,7 @@ export function useActivitySignal(): void {
         signals.active();
       }
     };
-    // Die Seite in einem sichtbaren Fenster zu öffnen, ist schon etwas getan.
+    // Opening the page in a visible window already counts as doing something.
     active();
     const options = { capture: true, passive: true };
     for (const action of ACTIONS) {

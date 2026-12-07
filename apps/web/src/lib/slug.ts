@@ -1,9 +1,9 @@
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH } from "../constants/limits.ts";
 
-// Ein DNS-Name wie im Vertrag: Kleinbuchstaben, Ziffern, Bindestrich, nicht am Rand.
+// A DNS name as in the API contract: lowercase letters, digits, hyphen, not at the edges.
 const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const TRANSLITERATIONS: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", ß: "ss" };
-// Zeichen, die NFKD von ihrem Grundbuchstaben abspaltet (Akzente).
+// Characters that NFKD splits off from their base letter (accents).
 const COMBINING_MARKS = /[̀-ͯ]/g;
 
 export function slugFromName(name: string): string {
@@ -20,7 +20,7 @@ export function slugFromName(name: string): string {
 
 export type SlugProblem = "required" | "too_short" | "too_long" | "invalid";
 
-// Reservierte und vergebene Namen kennt nur der Server.
+// Only the server knows reserved and taken names.
 export function slugProblem(slug: string): SlugProblem | null {
   if (slug === "") {
     return "required";

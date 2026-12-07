@@ -18,7 +18,7 @@ sql:
               import: github.com/google/uuid
               type: UUID
               pointer: true
-          # Die Sicht verbindet nach außen: Ein Space ohne Konversation hat hier keinen Wert.
+          # The view uses an outer join: a Space without a conversation has no value here.
           - column: own_conversations.conversation_id
             go_type:
               import: github.com/google/uuid

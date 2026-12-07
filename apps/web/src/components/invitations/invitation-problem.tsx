@@ -11,11 +11,11 @@ export type InvitationProblemKind = "gone" | "notForYou" | "deactivated" | "notF
 
 interface InvitationProblemProps {
   kind: InvitationProblemKind;
-  // Die Ablehnung der API; fehlt, wenn schon der Link im Browser als unbrauchbar auffällt.
+  // The API's refusal; missing if the link already stands out as unusable in the browser.
   error?: unknown;
 }
 
-// Warum eine Einladung nicht angenommen werden kann, mit dem Ausweg, den es jeweils gibt, und der Referenz für den Support.
+// Why an invitation cannot be accepted, with whatever way out there is in each case and the reference for support.
 export function InvitationProblem({ kind, error }: InvitationProblemProps) {
   const messages = useMessages();
   const requestId = error === undefined ? "" : describeError(error, messages.errors).requestId;
@@ -38,7 +38,7 @@ export function InvitationProblem({ kind, error }: InvitationProblemProps) {
           {messages.errorView.reference(requestId)}
         </p>
       )}
-      {/* Mit der falschen Adresse angemeldet: Abmelden ist der Weg zur richtigen. */}
+      {/* Signed in with the wrong address: signing out is the way to the right one. */}
       {kind === "notForYou" ? (
         <SignOutButton />
       ) : (

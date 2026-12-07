@@ -4,7 +4,7 @@ import type { OutgoingMessage } from "./outbox.ts";
 
 type Message = components["schemas"]["Message"];
 
-// Woher eine Seite des Verlaufs kommt: die Nachrichten vor oder nach einer Sequenznummer, ohne Angabe die jüngsten.
+// Where a page of the history comes from: the messages before or after a sequence number, or the latest without either.
 export interface HistoryParam {
   before?: number;
   after?: number;
@@ -14,10 +14,10 @@ interface HistoryPage {
   items: Message[];
 }
 
-// Der geladene Ausschnitt des Verlaufs: Seiten in aufsteigender Reihenfolge, lückenlos aneinander.
+// The loaded section of the history: pages in ascending order, adjacent without gaps.
 export interface History {
   pages: HistoryPage[];
-  // Womit jede Seite geholt wurde; hier nur durchgereicht.
+  // What each page was fetched with; only passed through here.
   pageParams: unknown[];
 }
 
@@ -39,7 +39,7 @@ export function historyBounds(pages: readonly HistoryPage[]): HistoryBounds | nu
   return bounds;
 }
 
-// Alle geladenen Nachrichten streng nach `seq`; überlappen sich Seiten nach einem Neuladen, zählt jede Nachricht einmal.
+// All loaded messages strictly by `seq`; if pages overlap after a reload, each message counts once.
 export function historyMessages(history: History | undefined): Message[] {
   if (history === undefined) {
     return [];
@@ -53,7 +53,7 @@ export function historyMessages(history: History | undefined): Message[] {
   return [...bySeq.values()].sort((left, right) => left.seq - right.seq);
 }
 
-// Der Ausschnitt um eine Nachricht: Sie steht in der Mitte der Seite, davor und danach ist Zusammenhang.
+// The section around a message: it sits in the middle of the page, with context before and after it.
 export function aroundParam(seq: number, lastSeq: number): HistoryParam {
   const before = seq + Math.floor(HISTORY_PAGE_SIZE / 2) + 1;
   return before > lastSeq ? {} : { before };
@@ -64,7 +64,7 @@ interface ReadPosition {
   membership: { lastReadSeq: number; unreadCount: number } | null;
 }
 
-// Wo der Verlauf beginnt: an der verlinkten Nachricht, sonst an der ersten ungelesenen, sonst am Ende.
+// Where the history starts: at the linked message, otherwise at the first unread one, otherwise at the end.
 export function startParam(conversation: ReadPosition, anchorSeq: number | null): HistoryParam {
   if (anchorSeq !== null) {
     return aroundParam(anchorSeq, conversation.lastSeq);
@@ -76,24 +76,25 @@ export function startParam(conversation: ReadPosition, anchorSeq: number | null)
   return {};
 }
 
-// Die Stelle, an der der Verlauf ohne Permalink öffnet: die erste ungelesene Nachricht, sonst das Ende.
+// The point where the history opens without a permalink: the first unread message, otherwise the end.
 export function openingSeq(conversation: ReadPosition): number {
   const membership = conversation.membership;
   return membership !== null && membership.unreadCount > 0 ? membership.lastReadSeq + 1 : conversation.lastSeq;
 }
 
-// Die Sequenz beginnt bei 1: Davor gibt es nichts zu laden.
+// The sequence starts at 1: there is nothing to load before it.
 export function olderParam(pages: readonly HistoryPage[]): HistoryParam | undefined {
   const bounds = historyBounds(pages);
   return bounds !== null && bounds.first > 1 ? { before: bounds.first } : undefined;
 }
 
-// Ob danach etwas kommt, steht in `lastSeq` der Konversation, nicht in der Seite; gefragt wird immer nach dem Ende des Geladenen.
+// Whether more follows is in the conversation's `lastSeq`, not in the page; the request always starts at the end of
+// what is loaded.
 export function newerParam(pages: readonly HistoryPage[]): HistoryParam {
   return { after: historyBounds(pages)?.last ?? 0 };
 }
 
-// Ob der Ausschnitt eine Sequenznummer enthält oder, bei leerem Verlauf, gar nichts fehlt.
+// Whether the section contains a sequence number or, for an empty history, nothing is missing at all.
 export function coversSeq(history: History | undefined, seq: number): boolean {
   if (history === undefined) {
     return false;
@@ -112,7 +113,7 @@ export function findMessage(history: History | undefined, messageId: string): Me
   return null;
 }
 
-// Der Name, unter dem ein Mitglied zuletzt im Ausschnitt geschrieben hat; null, wenn dort nichts von ihm steht.
+// The name under which a member last wrote in the section; null if nothing from them is there.
 export function authorName(messages: readonly Message[], memberId: string): string | null {
   return messages.findLast((message) => message.author.id === memberId)?.author.name ?? null;
 }
@@ -122,7 +123,8 @@ function timeOf(iso: string | null): number {
   return Number.isNaN(time) ? 0 : time;
 }
 
-// Ob man selbst reagiert hat, sagt nur eine Antwort des Servers; ein Event geht an alle und lässt es offen. Was offen ist, gilt weiter wie bisher.
+// Only a response from the server says whether the person reacted themselves; an event goes to everyone and leaves this
+// open. Whatever is open keeps its previous value.
 function keepOwnReactions(current: Message, next: Message): Message {
   if (next.reactions.every((reaction) => reaction.reacted !== undefined)) {
     return next;
@@ -136,7 +138,8 @@ function keepOwnReactions(current: Message, next: Message): Message {
   };
 }
 
-// Antwort und Event derselben Änderung treffen in beliebiger Reihenfolge ein: Es gilt die höhere Fassung. Bei gleicher (ein Server vor M3 zählt sie nicht) bleibt gelöscht gelöscht, und die spätere Bearbeitung gilt.
+// The response and the event for the same change arrive in any order: the higher revision wins. With equal revisions (a
+// server before M3 does not count them), deleted stays deleted, and the later edit wins.
 export function newerMessage(current: Message, next: Message): Message {
   if (next.revision < current.revision) {
     return current;
@@ -154,7 +157,7 @@ export function newerMessage(current: Message, next: Message): Message {
 
 export interface Placement {
   history: History | undefined;
-  // Dem Ausschnitt fehlt etwas, das nur der Server nachliefern kann.
+  // The section is missing something only the server can supply.
   reload: boolean;
 }
 
@@ -162,7 +165,8 @@ function mapPages(history: History, change: (items: Message[], index: number) =>
   return { ...history, pages: history.pages.map((page, index) => ({ ...page, items: change(page.items, index) })) };
 }
 
-// Trägt eine Nachricht aus Antwort oder Event in den Ausschnitt ein. `knownLastSeq` ist, wie weit die Konversation vor dieser Nachricht reichte (null: unbekannt).
+// Enters a message from a response or an event into the section. `knownLastSeq` is how far the conversation reached
+// before this message (null: unknown).
 export function placeMessage(history: History | undefined, message: Message, knownLastSeq: number | null): Placement {
   if (history === undefined || history.pages.length === 0) {
     return { history, reload: false };
@@ -171,7 +175,7 @@ export function placeMessage(history: History | undefined, message: Message, kno
   const lastPage = history.pages.length - 1;
   const append = () => mapPages(history, (items, index) => (index === lastPage ? [...items, message] : items));
   if (bounds === null) {
-    // Der Verlauf war leer: Nur die erste Nachricht schließt an.
+    // The history was empty: only the first message connects to it.
     return message.seq === 1 ? { history: append(), reload: false } : { history, reload: true };
   }
   if (history.pages.some((page) => page.items.some((entry) => entry.id === message.id))) {
@@ -187,10 +191,11 @@ export function placeMessage(history: History | undefined, message: Message, kno
     return { history, reload: false };
   }
   if (message.seq <= bounds.last) {
-    // Im Ausschnitt, aber unter anderer Kennung: Der Ausschnitt stimmt nicht mehr.
+    // Within the section, but under a different ID: the section is no longer accurate.
     return { history, reload: true };
   }
-  // Dahinter mit Lücke. Endete der Ausschnitt schon vorher nicht am Ende der Konversation, lädt das Blättern nach; sonst fehlt etwas.
+  // After it, with a gap. If the section already did not end at the end of the conversation, paging loads the rest;
+  // otherwise something is missing.
   const endedBefore = knownLastSeq !== null && bounds.last < knownLastSeq;
   return { history, reload: !endedBefore };
 }
@@ -201,18 +206,18 @@ function dayOf(iso: string): number {
 }
 
 interface RowBase {
-  // Eigene Zeilen heißen nach ihrer Client-ID: Wird aus der ausstehenden Nachricht die bestätigte, bleibt es dieselbe Zeile.
+  // Own rows are keyed by their client ID: when the pending message becomes the confirmed one, it stays the same row.
   key: string;
-  // Steht ohne eigenen Kopf unter der Nachricht davor.
+  // Sits under the previous message without a header of its own.
   grouped: boolean;
-  // Erste Zeile ihres Tages im Ausschnitt: Darüber steht das Datum.
+  // First row of its day in the section: the date sits above it.
   startsDay: boolean;
 }
 
 export interface MessageRow extends RowBase {
   kind: "message";
   message: Message;
-  // Die erste ungelesene Nachricht: Darüber steht der Trenner „Neu“.
+  // The first unread message: the "New" divider sits above it.
   startsUnread: boolean;
 }
 
@@ -224,7 +229,7 @@ export interface OutgoingRow extends RowBase {
 export type HistoryRow = MessageRow | OutgoingRow;
 
 interface RowOptions {
-  // Der Lesestand, hinter dem der Trenner „Neu“ steht; null ohne Trenner.
+  // The read state after which the "New" divider sits; null without a divider.
   unreadAfterSeq: number | null;
   ownMemberId: string;
 }
@@ -247,7 +252,8 @@ function ownKey(clientId: string): string {
   return `own:${clientId}`;
 }
 
-// Die Zeilen des Verlaufs: jede Nachricht mit dem, was über ihr steht (Datum, Trenner „Neu“, Kopf), am Ende das noch nicht Gesendete.
+// The rows of the history: each message with what sits above it (date, "New" divider, header), and at the end what has
+// not been sent yet.
 export function historyRows(
   messages: readonly Message[],
   outgoing: readonly OutgoingMessage[],
@@ -293,7 +299,7 @@ export interface OpeningRow {
   align: "start" | "center";
 }
 
-// Wo der Verlauf beim Öffnen steht: an der verlinkten Nachricht, sonst am Trenner „Neu“; null heißt am Ende.
+// Where the history opens: at the linked message, otherwise at the "New" divider; null means at the end.
 export function openingRow(rows: readonly HistoryRow[], anchorId: string | null): OpeningRow | null {
   const anchor =
     anchorId === null ? -1 : rows.findIndex((row) => row.kind === "message" && row.message.id === anchorId);
@@ -305,13 +311,13 @@ export function openingRow(rows: readonly HistoryRow[], anchorId: string | null)
 }
 
 export interface Prepend {
-  // So viele Zeilen stehen jetzt vor der bisher ersten.
+  // This many rows now sit before the former first one.
   count: number;
-  // Die bisher erste Zeile, wenn sie dabei Datum oder Kopf verliert oder bekommt und deshalb ihre Höhe ändert; sonst null.
+  // The former first row if it gains or loses a date or header and so changes its height; otherwise null.
   resized: string | null;
 }
 
-// Was oben dazugekommen ist, seit `former` die erste Zeile war; null, wenn sie es noch ist oder es sie nicht mehr gibt.
+// What was added at the top since `former` was the first row; null if it still is or no longer exists.
 export function prependOf(former: HistoryRow | null, rows: readonly HistoryRow[]): Prepend | null {
   if (former === null) {
     return null;
@@ -325,14 +331,14 @@ export function prependOf(former: HistoryRow | null, rows: readonly HistoryRow[]
   return { count: index, resized: resized ? former.key : null };
 }
 
-// Die Nachrichten anderer, die seit `sinceSeq` am Ende dazugekommen sind: was Screenreadern anzusagen ist.
+// Other people's messages added at the end since `sinceSeq`: what to announce to screen readers.
 export function arrivedSince(messages: readonly Message[], sinceSeq: number, ownMemberId: string): Message[] {
   return messages.filter(
     (message) => message.seq > sinceSeq && message.author.id !== ownMemberId && message.deletedAt === null,
   );
 }
 
-// Eine Zeile für die Ansage: Leerraum zusammengezogen, nach `limit` Zeichen abgeschnitten.
+// One line for the announcement: whitespace collapsed, cut off after `limit` characters.
 export function summarize(body: string, limit: number): string {
   const line = [...body.replace(/\s+/gu, " ").trim()];
   return line.length > limit ? `${line.slice(0, limit).join("")}…` : line.join("");

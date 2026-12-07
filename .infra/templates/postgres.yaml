@@ -1,18 +1,18 @@
 {{- if .Values.postgres.enabled }}
 {{- /*
-PostgreSQL für alles Dauerhafte (CloudNativePG). Drei Logins, getrennt nach Aufgabe:
-  nacho_migrate  Eigentümer der Datenbank nacho; ändert das Schema, nur im Init-Container
-  nacho_app      Login der drei Rollen; kann Row-Level Security nicht umgehen
-  keycloak       Eigentümer der Datenbank keycloak
-Laufende Sicherung und geprobte Wiederherstellung: templates/backup.yaml (docs/specification.md 7.4).
+PostgreSQL for everything persistent (CloudNativePG). Three logins, separated by task:
+  nacho_migrate  owner of the database nacho; changes the schema, only in the init container
+  nacho_app      login of the three roles; cannot bypass row-level security
+  keycloak       owner of the database keycloak
+Continuous backup and rehearsed restore: templates/backup.yaml (docs/specification.md 7.4).
 */}}
 {{- $recovery := .Values.postgres.recovery }}
 {{- if $recovery.enabled }}
 {{- if not .Values.backup.enabled }}
-{{- fail "postgres.recovery braucht backup.enabled: Die Sicherung, aus der der Cluster entsteht, beschreibt templates/backup.yaml" }}
+{{- fail "postgres.recovery needs backup.enabled: templates/backup.yaml describes the backup the cluster is created from" }}
 {{- end }}
 {{- if eq $recovery.serverName .Values.backup.serverName }}
-{{- fail "postgres.recovery.serverName und backup.serverName müssen sich unterscheiden: In einen Ordner der Sicherung schreibt nur ein Cluster" }}
+{{- fail "postgres.recovery.serverName and backup.serverName must differ: only one cluster writes into a folder of the backup" }}
 {{- end }}
 {{- end }}
 apiVersion: postgresql.cnpg.io/v1
@@ -36,8 +36,8 @@ spec:
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}
   {{- if .Values.backup.enabled }}
-  # Das Write-Ahead-Log geht laufend in die Sicherung (templates/backup.yaml), spätestens nach fünf Minuten
-  # ein Abschnitt: archive_timeout von CloudNativePG.
+  # The write-ahead log goes into the backup continuously (templates/backup.yaml), one segment after five
+  # minutes at the latest: CloudNativePG's archive_timeout.
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
@@ -47,9 +47,9 @@ spec:
   {{- end }}
   bootstrap:
     {{- if $recovery.enabled }}
-    # Aus der Sicherung eines verlorenen Clusters (docs/operations.md): Datenbanken, Rollen und Daten wie zum
-    # Zeitpunkt. Das Passwort von nacho_migrate setzt CloudNativePG danach aus dem Secret, die der übrigen
-    # Logins setzt er ohnehin (managed).
+    # From the backup of a lost cluster (docs/operations.md): databases, roles and data as at the point in
+    # time. CloudNativePG then sets the password of nacho_migrate from the Secret; it sets those of the other
+    # logins anyway (managed).
     recovery:
       source: origin
       database: nacho

@@ -17,13 +17,13 @@ import { useMessages } from "@/messages";
 import { SpaceIcon } from "./space-icon";
 import { useCreateSpaceForm } from "./use-create-space-form";
 
-// Der Inhalt des Dialogs „Space anlegen“; er lebt nur, solange der Dialog offen ist.
+// The content of the "Create space" dialog; it lives only while the dialog is open.
 export function CreateSpaceForm() {
   const messages = useMessages();
   const router = useRouter();
   const form = useCreateSpaceForm();
   const texts = messages.createSpace;
-  // Die Adresse baut der Router; der Platzhalter für den leeren Slug käme sonst kodiert zurück.
+  // The router builds the URL; the placeholder for the empty slug would otherwise come back encoded.
   const path = decodeURI(
     router.buildLocation({ to: "/s/$slug", params: { slug: form.slug === "" ? "…" : form.slug } }).pathname,
   );

@@ -1,10 +1,10 @@
 #!/bin/sh
-# Pods erreichen einen öffentlichen Hostnamen unter demselben Namen wie der Browser: CoreDNS beantwortet
-# ihn mit der Adresse des Ingress-Controllers. Nötig für Keycloak, dessen Name als Aussteller in jedem Token
-# steht (docs/specification.md 7.2).
+# Pods reach a public host name under the same name as the browser: CoreDNS answers it with the address
+# of the ingress controller. Needed for Keycloak, whose name is the issuer in every token
+# (docs/specification.md 7.2).
 #
-# Aufruf: dns.sh <hostname> <kubeconfig> <kontext>. Datei und Kontext sind Pflicht, damit das Skript nie
-# den Cluster trifft, auf den die Shell gerade zeigt.
+# Usage: dns.sh <hostname> <kubeconfig> <context>. File and context are mandatory, so that the script never
+# hits the cluster the shell happens to point at.
 set -eu
 
 host="$1"
@@ -24,7 +24,7 @@ esac
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 printf '%s\n' "$corefile" | awk -v rule="    $rule" '/^ *kubernetes / && !done { print rule; done = 1 } { print }' > "$tmp"
-grep -qF "$rule" "$tmp" || { echo "dns.sh: Corefile hat keine Zeile 'kubernetes …'" >&2; exit 1; }
+grep -qF "$rule" "$tmp" || { echo "dns.sh: Corefile has no line 'kubernetes …'" >&2; exit 1; }
 
 kubectl -n kube-system create configmap coredns --from-file=Corefile="$tmp" --dry-run=client -o yaml \
   | kubectl -n kube-system replace -f -

@@ -20,15 +20,17 @@ const spaceIconVariants = cva(
 
 interface SpaceIconProps extends VariantProps<typeof spaceIconVariants> {
   name: string;
-  // Ein Emoji oder leer; dann stehen die Initialen des Namens. Zeichnet die Schrift es als mehrere Bilder, bleibt es beim Platz von einem.
+  // An emoji or empty; then the initials of the name appear. If the font draws it as several glyphs, it still takes the
+  // space of one.
   icon: string;
-  // Die Adresse des Bildes (`iconUrl`); es hat Vorrang vor dem Emoji. Lässt es sich nicht laden, gilt, was ohne es gälte.
+  // The address of the picture (`iconUrl`); it takes precedence over the emoji. If it does not load, whatever would
+  // apply without it applies.
   src?: string | null;
   className?: string;
 }
 
 export function SpaceIcon({ name, icon, src, size, className }: SpaceIconProps) {
-  // Welche Adresse sich nicht laden ließ: Eine neue bekommt ihren eigenen Versuch.
+  // Which address failed to load: a new one gets its own attempt.
   const [failed, setFailed] = useState<string | null>(null);
   const letters = initials(name);
   const picture = src !== undefined && src !== null && src !== failed ? src : null;

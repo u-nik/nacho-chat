@@ -10,14 +10,15 @@ interface SetAway {
   pending: boolean;
 }
 
-// Von Hand abwesend oder wieder da: Die Angabe gehört zur eigenen Mitgliedschaft in diesem Space. Andere sehen sie am Status.
+// Away by hand or back again: the setting belongs to the person's own membership in this Space. Others see it in the
+// presence.
 export function useSetAway(space: Space): SetAway {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const spacesKey = spaceQueries.list().queryKey;
   const { mutate, isPending } = $api.useMutation("patch", "/api/v1/spaces/{spaceId}/members/{memberId}", {
     meta: { errorToast: messages.presence.own.failed },
-    // Die Antwort ist das Mitglied, wie andere es sehen; die Angabe selbst steht an der eigenen Mitgliedschaft.
+    // The response is the member as others see it; the setting itself is on the person's own membership.
     onSuccess: (_member, variables) => {
       const { away } = variables.body;
       if (away !== undefined) {

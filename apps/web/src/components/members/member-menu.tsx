@@ -17,14 +17,14 @@ import type { MemberActionHandlers } from "./use-member-actions";
 
 interface MemberMenuProps {
   member: Member;
-  // Der angezeigte Name, für die Beschriftung der Schaltfläche.
+  // The displayed name, for the button's label.
   name: string;
   allowed: MemberActions;
   handlers: MemberActionHandlers;
   onRename: () => void;
 }
 
-// Das Menü einer Zeile der Mitgliederliste; es zeigt nur, was `memberActions` für dieses Paar erlaubt.
+// The menu of a row in the member list; it shows only what `memberActions` allows for this pair.
 export function MemberMenu({ member, name, allowed, handlers, onRename }: MemberMenuProps) {
   const messages = useMessages();
   const texts = messages.members;
@@ -46,7 +46,7 @@ export function MemberMenu({ member, name, allowed, handlers, onRename }: Member
             <DropdownMenuLabel>{texts.role}</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={member.role}
-              // Die Auswahl kommt als Text zurück; nur eine der angebotenen Rollen wird weitergegeben.
+              // The selection comes back as text; only one of the offered roles is passed on.
               onValueChange={(value) => {
                 const role = allowed.roles.find((candidate) => candidate === value);
                 if (role !== undefined) {

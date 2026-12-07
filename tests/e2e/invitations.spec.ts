@@ -27,7 +27,7 @@ import {
 import { expect, test } from "./support/fixtures.ts";
 import { completeRegistration, newPerson } from "./support/keycloak.ts";
 
-// Die Einladungen eines Space, das erneute Senden, die Vorschau hinter einem Link und ihre Annahme.
+// The invitations of a Space, resending them, the preview behind a link, and accepting them.
 const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;
 const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
 const INVITATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations\/[^/]+$/;
@@ -37,7 +37,7 @@ const ACCEPTANCE_PATH = /^\/api\/v1\/invitations\/[^/]+\/acceptance$/;
 const ACCOUNT_INVITATIONS_PATH = "/api/v1/account/invitations";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Sammelt die Referenzen der Fehlerantworten auf Aufrufe, deren Pfad passt. */
+/** Collects the references of the error responses to calls whose path matches. */
 function collectRequestIds(page: Page, path: RegExp): () => Promise<string[]> {
   const answers: Promise<{ requestId: string }>[] = [];
   page.on("response", (response) => {
@@ -48,7 +48,7 @@ function collectRequestIds(page: Page, path: RegExp): () => Promise<string[]> {
   return async () => (await Promise.all(answers)).map((answer) => answer.requestId);
 }
 
-test("Einladung per E-Mail: Die eingeladene Person tritt über den Link bei", async ({ page, newSession }) => {
+test("Invitation by email: the invited person joins via the link", async ({ page, newSession }) => {
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -59,7 +59,7 @@ test("Einladung per E-Mail: Die eingeladene Person tritt über den Link bei", as
   await openView(page, "invitations");
   await expect(page.getByTestId("invitations-empty")).toBeVisible();
   const link = await inviteByEmail(page, ben.email);
-  // Die Einladung ist gespeichert, nicht nur angezeigt.
+  // The invitation is stored, not just displayed.
   await page.reload();
   await expect(invitationRow(page, ben.email)).toBeVisible();
   await expect(page.getByTestId("invitation-row")).toHaveCount(1);
@@ -71,27 +71,27 @@ test("Einladung per E-Mail: Die eingeladene Person tritt über den Link bei", as
   await expectInSpace(bensPage, space);
   await expect(bensPage.getByTestId("toast-joined")).toBeVisible();
   await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
-  // Der Space bleibt in Bens Leiste.
+  // The Space stays in Ben's rail.
   await bensPage.reload();
   await expect(railItem(bensPage, space.slug)).toBeVisible();
 
-  // Anna sieht Ben nach dem Neuladen in der Mitgliederliste; die Einladung ist erledigt.
+  // After reloading, Anna sees Ben in the member list; the invitation is done.
   await openView(page, "members");
   await page.reload();
   await expect(memberRow(page, ben)).toHaveAttribute("data-status", "active");
   await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "member");
   await expect(page.getByTestId("member-row")).toHaveCount(2);
   await openView(page, "invitations");
-  // Die Liste ist geladen und leer; erst damit zählt, dass Bens Zeile fehlt.
+  // The list is loaded and empty; only then does the missing row for Ben count.
   await expect(page.getByTestId("invitations-empty")).toBeVisible();
   await expect(invitationRow(page, ben.email)).toHaveCount(0);
 
-  // Derselbe Link führt Ben weiter in den Space, statt einen Fehler zu zeigen.
+  // The same link takes Ben on into the Space instead of showing an error.
   await bensPage.goto(link);
   await expectInSpace(bensPage, space);
 });
 
-test("Einladung per E-Mail an jemanden ohne Account: Die Registrierung führt zur Einladung zurück", async ({
+test("Invitation by email to someone without an account: registration leads back to the invitation", async ({
   page,
   newSession,
   guard,
@@ -103,8 +103,8 @@ test("Einladung per E-Mail an jemanden ohne Account: Die Registrierung führt zu
   await openView(page, "invitations");
   const link = await inviteByEmail(page, ben.email);
 
-  // Ben kennt Nacho nicht: Der Link führt ihn zur Registrierung, danach zur Frage nach dem Namen, dann zur Einladung.
-  // Seine Adresse steht dort schon, weil die Einladung an sie ging.
+  // Ben does not know Nacho: the link takes him to registration, then to the question for his name, then to the
+  // invitation. His address is already filled in there because the invitation went to it.
   guard.allowSignedOut();
   const bensPage = await newSession();
   await bensPage.goto(link);
@@ -120,7 +120,7 @@ test("Einladung per E-Mail an jemanden ohne Account: Die Registrierung führt zu
   await expect(memberRow(page, ben)).toBeVisible();
 });
 
-test("eine ungültige Adresse steht erst nach dem Absenden als Fehler am Feld", async ({ page }) => {
+test("an invalid address shows as an error at the field only after submitting", async ({ page }) => {
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "invitations");
@@ -140,7 +140,7 @@ test("eine ungültige Adresse steht erst nach dem Absenden als Fehler am Feld", 
   expect(sent).toBe(0);
   await expect(page.getByTestId("invitations-empty")).toBeVisible();
 
-  // Was der Server annimmt, lehnt der Client nicht vorher ab: Sonderzeichen vor dem @ sind erlaubt.
+  // The client does not reject in advance what the server accepts: special characters before the @ are allowed.
   const address = `o'neil+e2e-${Date.now().toString(36)}@example.com`;
   await page.getByTestId("invite-email").fill(address);
   await page.getByTestId("invite-email-submit").click();
@@ -149,7 +149,7 @@ test("eine ungültige Adresse steht erst nach dem Absenden als Fehler am Feld", 
   expect(sent).toBe(1);
 });
 
-test("„Erneut senden“ schickt die Einladung noch einmal", async ({ page, newSession }) => {
+test('"Resend" sends the invitation again', async ({ page, newSession }) => {
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -162,11 +162,11 @@ test("„Erneut senden“ schickt die Einladung noch einmal", async ({ page, new
 
   await row.getByTestId("invitation-resend").click();
   await expect(page.getByTestId("toast-invitation-resent")).toBeVisible();
-  // Es bleibt eine Einladung, und sie ist weiter bedienbar.
+  // There is still one invitation, and it can still be used.
   await expect(page.getByTestId("invitation-row")).toHaveCount(1);
   await expect(row.getByTestId("invitation-resend")).toBeEnabled();
 
-  // Im Postfach liegen zwei E-Mails; der Link aus der jüngeren führt in den Space.
+  // The mailbox holds two emails; the link from the newer one leads into the Space.
   const [latest] = await invitationLinksTo(ben.email, 2);
   expect(latest).toBeDefined();
   await acceptInvitation(bensPage, latest ?? "", space);
@@ -175,7 +175,7 @@ test("„Erneut senden“ schickt die Einladung noch einmal", async ({ page, new
   await expect(page.getByTestId("invitations-empty")).toBeVisible();
 });
 
-test("die Grenze für Einladungen nennt beim Einladen und beim erneuten Senden die Zahl und den Zeitraum", async ({
+test("the invitation limit states the number and the period when inviting and when resending", async ({
   page,
   guard,
 }) => {
@@ -184,7 +184,7 @@ test("die Grenze für Einladungen nennt beim Einladen und beim erneuten Senden d
   await openView(page, "invitations");
   const invited = newPerson();
   await inviteByEmail(page, invited.email);
-  // Ab hier antwortet der Server, als wären heute schon 200 Einladungen verschickt.
+  // From here on the server answers as if 200 invitations had already been sent today.
   guard.allowStatus(429, INVITATION_LIST_PATH);
   guard.allowStatus(429, DELIVERY_PATH);
   await page.route(
@@ -205,7 +205,7 @@ test("die Grenze für Einladungen nennt beim Einladen und beim erneuten Senden d
   await expect(formError).toHaveAttribute("data-code", "limit_reached");
   await expect(formError).toContainText("200");
   await expect(formError).toContainText("24 Stunden");
-  // Die Adresse bleibt stehen, eingeladen ist niemand.
+  // The address stays in the field; nobody is invited.
   await expect(page.getByTestId("invite-email")).toHaveValue(address);
   await expect(invitationRow(page, address)).toHaveCount(0);
 
@@ -222,7 +222,7 @@ test("die Grenze für Einladungen nennt beim Einladen und beim erneuten Senden d
   await expect(page.getByTestId("toast-invitation-resent")).toHaveCount(0);
 });
 
-test("nach dem Zurückziehen steht der Fokus am „Zurückziehen“ der nächsten Einladung, nach der letzten an der Liste", async ({
+test('after revoking, focus moves to the "Revoke" button of the next invitation, after the last one to the list', async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -233,7 +233,7 @@ test("nach dem Zurückziehen steht der Fokus am „Zurückziehen“ der nächste
   await createInvitationLink(page);
   await expect(page.getByTestId("invitation-row")).toHaveCount(2);
 
-  // Über die Tastatur: Die Rückfrage gibt den Fokus an die Schaltfläche zurück, deren Zeile dann verschwindet.
+  // Via the keyboard: the confirmation prompt returns focus to the button whose row then disappears.
   await invitationRow(page, invited.email).getByTestId("invitation-revoke").focus();
   await page.keyboard.press("Enter");
   await confirmAlert(page);
@@ -247,7 +247,7 @@ test("nach dem Zurückziehen steht der Fokus am „Zurückziehen“ der nächste
   await expect(page.getByTestId("invitations-region")).toBeFocused();
 });
 
-test("neue und zurückgezogene Einladungen stehen sofort in der Liste, auch wenn das Nachladen hängt", async ({
+test("new and revoked invitations show in the list immediately, even while reloading hangs", async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -273,7 +273,7 @@ test("neue und zurückgezogene Einladungen stehen sofort in der Liste, auch wenn
   await expect(page.getByTestId("invitation-row")).toHaveCount(1);
 });
 
-test("eine Einladung an eine andere Adresse lässt sich nicht annehmen", async ({ page, newSession, guard }) => {
+test("an invitation to a different address cannot be accepted", async ({ page, newSession, guard }) => {
   const anna = newPerson();
   const invited = newPerson();
   const carla = newPerson();
@@ -288,12 +288,12 @@ test("eine Einladung an eine andere Adresse lässt sich nicht annehmen", async (
   const requestIds = collectRequestIds(carlasPage, PREVIEW_PATH);
   await carlasPage.goto(link);
 
-  // Die Seite nennt die Adresse, mit der Carla angemeldet ist, und bietet das Abmelden an; vom Space zeigt sie nichts.
+  // The page names the address Carla is signed in with and offers to sign out; it shows nothing of the Space.
   await expect(carlasPage.getByTestId("invitation-problem-kind")).toHaveAttribute("data-kind", "notForYou");
   await expect(carlasPage.getByTestId("invitation-problem")).toContainText(carla.email);
   await expect(carlasPage.getByTestId("invitation-accept")).toHaveCount(0);
   await expect(railItem(carlasPage, space.slug)).toHaveCount(0);
-  // Die Referenz der Ablehnung steht dabei, für die Nachfrage beim Support.
+  // The reference of the rejection is shown alongside, for asking support.
   const reference = await carlasPage.getByTestId("invitation-problem-reference").getAttribute("data-request-id");
   expect(await requestIds()).toContain(reference);
   await expect(carlasPage.getByTestId("invitation-problem-reference")).toContainText(reference ?? "");
@@ -302,7 +302,7 @@ test("eine Einladung an eine andere Adresse lässt sich nicht annehmen", async (
   await carlasPage.getByTestId("invitation-problem").getByTestId("sign-out").click();
   await expect(carlasPage.getByTestId("signed-out")).toBeVisible();
 
-  // Die Einladung ist dadurch nicht verbraucht.
+  // This does not use up the invitation.
   await page.reload();
   await expect(invitationRow(page, invited.email)).toBeVisible();
   await openView(page, "members");
@@ -310,7 +310,7 @@ test("eine Einladung an eine andere Adresse lässt sich nicht annehmen", async (
   await expect(page.getByTestId("member-row")).toHaveCount(1);
 });
 
-test("eine offene Einladung an die eigene Adresse lässt sich aus der Space-Leiste annehmen", async ({
+test("an open invitation to one's own address can be accepted from the Space rail", async ({
   page,
   newSession,
 }) => {
@@ -327,7 +327,7 @@ test("eine offene Einladung an die eigene Adresse lässt sich aus der Space-Leis
   await openView(page, "invitations");
   await inviteByEmail(page, ben.email);
 
-  // Ohne neues Echtzeit-Event in M1 sieht Ben die Einladung nach dem Neuladen: auf der Startseite und am Zähler.
+  // Without a new real-time event in M1, Ben sees the invitation after reloading: on the start page and on the counter.
   await bensPage.reload();
   await expect(button).toHaveAttribute("data-count", "1");
   await button.click();
@@ -341,7 +341,7 @@ test("eine offene Einladung an die eigene Adresse lässt sich aus der Space-Leis
   await expect(button).toHaveAttribute("data-count", "0");
 });
 
-test("lassen sich die offenen Einladungen nicht laden, zeigt der Zähler einen Fehler statt null", async ({
+test("if the open invitations fail to load, the counter shows an error instead of zero", async ({
   page,
   guard,
 }) => {
@@ -353,12 +353,12 @@ test("lassen sich die offenen Einladungen nicht laden, zeigt der Zähler einen F
   await page.reload();
   await expectShell(page, person);
 
-  // Der Client versucht es bei diesem Fehler mehrmals; so lange ist der Stand „lädt“, nicht „keine“.
+  // The client retries several times on this error; until then the state is "loading", not "none".
   const button = page.getByTestId("account-invitations-button");
   await expect(button).toHaveAttribute("data-state", "error", { timeout: 20_000 });
   await expect(button).not.toHaveAttribute("data-count");
 
-  // Der Dialog nennt den Fehler mit seiner Referenz; nach einem neuen Versuch stimmt auch der Zähler wieder.
+  // The dialog names the error with its reference; after a retry the counter is correct again as well.
   await button.click();
   const dialog = page.getByTestId("account-invitations-dialog");
   await expect(dialog.getByTestId("error-panel")).toContainText("e2e-internal");
@@ -369,7 +369,7 @@ test("lassen sich die offenen Einladungen nicht laden, zeigt der Zähler einen F
   await expect(button).toHaveAttribute("data-count", "0");
 });
 
-test("Einladungslink: Wer ihn hat, tritt bei", async ({ page, newSession }) => {
+test("Invitation link: whoever has it joins", async ({ page, newSession }) => {
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -379,7 +379,7 @@ test("Einladungslink: Wer ihn hat, tritt bei", async ({ page, newSession }) => {
 
   await openView(page, "invitations");
   const link = await createInvitationLink(page);
-  // Die Liste führt den Link, zeigt ihn aber nicht noch einmal.
+  // The list includes the link but does not show it again.
   await expect(linkRow(page)).toHaveCount(1);
   await expect(page.getByTestId("created-link-url")).toHaveCount(0);
 
@@ -390,7 +390,7 @@ test("Einladungslink: Wer ihn hat, tritt bei", async ({ page, newSession }) => {
   await expect(memberRow(page, ben)).toBeVisible();
 });
 
-test("Einladungslink mit Gültigkeit und Obergrenze: kopieren, verwenden, zählen", async ({
+test("Invitation link with validity period and usage limit: copy, use, count", async ({
   context,
   page,
   newSession,
@@ -409,7 +409,7 @@ test("Einladungslink mit Gültigkeit und Obergrenze: kopieren, verwenden, zähle
   await openView(page, "invitations");
   await expect(page.getByTestId("invitations-empty")).toBeVisible();
 
-  // Unlesbares ist ein Fehler am Feld, aber erst nach dem Absenden.
+  // Unreadable input is an error at the field, but only after submitting.
   await page.getByTestId("invite-link-days").fill("bald");
   await page.getByTestId("invite-link-uses").fill("0");
   await expect(page.getByTestId("invite-link-uses")).toHaveValue("0");
@@ -427,12 +427,12 @@ test("Einladungslink mit Gültigkeit und Obergrenze: kopieren, verwenden, zähle
   const link = await submitInvitationLink(page);
   const after = Date.now();
 
-  // Die Liste führt den Link mit seiner Frist und seiner Obergrenze, noch unbenutzt.
+  // The list includes the link with its expiry and its usage limit, still unused.
   const row = linkRow(page);
   await expect(row).toHaveAttribute("data-max-uses", "2");
   await expect(row).toHaveAttribute("data-uses", "0");
   const expiresAt = Date.parse((await row.getAttribute("data-expires-at")) ?? "");
-  // Eine Minute Spielraum für die Uhren von Test und Server.
+  // One minute of tolerance for the clocks of test and server.
   expect(expiresAt).toBeGreaterThanOrEqual(before + 3 * DAY_MS - 60_000);
   expect(expiresAt).toBeLessThanOrEqual(after + 3 * DAY_MS + 60_000);
 
@@ -446,7 +446,7 @@ test("Einladungslink mit Gültigkeit und Obergrenze: kopieren, verwenden, zähle
   await expect(linkRow(page)).toHaveAttribute("data-max-uses", "2");
 });
 
-test("ein eben erzeugter Link wird nicht überschrieben und geht nicht unbemerkt verloren", async ({
+test("a link just created is not overwritten and does not get lost unnoticed", async ({
   context,
   page,
   baseURL,
@@ -460,18 +460,18 @@ test("ein eben erzeugter Link wird nicht überschrieben und geht nicht unbemerkt
   await openView(page, "invitations");
   const first = await submitInvitationLink(page);
 
-  // Solange der Link weder kopiert noch bestätigt ist, lässt sich kein zweiter erzeugen; die Seite sagt, warum.
+  // As long as the link is neither copied nor confirmed, no second one can be created; the page says why.
   await expect(page.getByTestId("invite-link-submit")).toBeDisabled();
   await expect(page.getByTestId("invite-link-pending")).toBeVisible();
   await expect(page.getByTestId("created-link-body")).toHaveAttribute("data-unsaved", "");
 
-  // Die Ansicht zu verlassen, fragt nach. „Bleiben“ lässt den Link stehen.
+  // Leaving the view asks first. "Stay" keeps the link.
   await page.getByTestId("nav-members").click();
   await cancelAlert(page);
   await expect(page.getByTestId("invitations")).toBeVisible();
   await expect(page.getByTestId("created-link-url")).toHaveValue(first);
 
-  // Kopiert ist der Link gesichert: Er bleibt sichtbar, und der nächste darf entstehen.
+  // Once copied, the link is saved: it stays visible, and the next one may be created.
   await page.getByTestId("created-link-copy").click();
   await expect(page.getByTestId("toast-link-copied")).toBeVisible();
   await expect(page.getByTestId("created-link-url")).toHaveValue(first);
@@ -479,13 +479,13 @@ test("ein eben erzeugter Link wird nicht überschrieben und geht nicht unbemerkt
   await expect(page.getByTestId("created-link-body")).not.toHaveAttribute("data-unsaved");
   await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
 
-  // Der erste Link steht noch da, bis die Antwort den zweiten bringt.
+  // The first link stays until the response brings the second.
   await page.getByTestId("invite-link-submit").click();
   await expect(page.getByTestId("created-link-url")).not.toHaveValue(first);
   await expect(linkRow(page)).toHaveCount(2);
   await expect(page.getByTestId("invite-link-submit")).toBeDisabled();
 
-  // „Fertig“ bestätigt den Link ebenfalls; danach führt der Wechsel der Ansicht ohne Rückfrage weiter.
+  // "Done" confirms the link as well; after that, switching the view proceeds without a confirmation prompt.
   await page.getByTestId("created-link-done").click();
   await expect(page.getByTestId("created-link")).toBeHidden();
   await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
@@ -494,7 +494,7 @@ test("ein eben erzeugter Link wird nicht überschrieben und geht nicht unbemerkt
   await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
 });
 
-test("ein eben erzeugter Link verschwindet, sobald seine Einladung zurückgezogen ist", async ({ page }) => {
+test("a link just created disappears as soon as its invitation is revoked", async ({ page }) => {
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "invitations");
@@ -504,7 +504,7 @@ test("ein eben erzeugter Link verschwindet, sobald seine Einladung zurückgezoge
   await linkRow(page).getByTestId("invitation-revoke").click();
   await confirmAlert(page);
   await expect(page.getByTestId("toast-invitation-revoked")).toBeVisible();
-  // Es gibt nichts mehr zu sichern: kein toter Link zum Kopieren, keine Sperre und keine Rückfrage beim Verlassen.
+  // There is nothing left to save: no dead link to copy, no lock, and no confirmation prompt when leaving.
   await expect(page.getByTestId("created-link")).toHaveCount(0);
   await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
   await page.getByTestId("nav-members").click();
@@ -512,7 +512,7 @@ test("ein eben erzeugter Link verschwindet, sobald seine Einladung zurückgezoge
   await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
 });
 
-test("ein eben erzeugter Link verschwindet auch, wenn ein anderer Tab seine Einladung schon zurückgezogen hat", async ({
+test("a link just created also disappears when another tab has already revoked its invitation", async ({
   context,
   page,
   guard,
@@ -528,7 +528,7 @@ test("ein eben erzeugter Link verschwindet auch, wenn ein anderer Tab seine Einl
   await confirmAlert(secondTab);
   await expect(secondTab.getByTestId("toast-invitation-revoked")).toBeVisible();
 
-  // Der erste Tab findet die Einladung nicht mehr vor: Die Zeile verschwindet, und mit ihr der Link, den es nicht mehr gibt.
+  // The first tab no longer finds the invitation: the row disappears, and with it the link that no longer exists.
   guard.allowStatus(404, INVITATION_PATH);
   await linkRow(page).getByTestId("invitation-revoke").click();
   await confirmAlert(page);
@@ -538,12 +538,12 @@ test("ein eben erzeugter Link verschwindet auch, wenn ein anderer Tab seine Einl
   await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
 });
 
-test("wer die Ansicht verlässt, während der Link noch erzeugt wird, wird vorher gefragt", async ({ page }) => {
+test("whoever leaves the view while the link is still being created is asked first", async ({ page }) => {
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "invitations");
 
-  // Die Antwort mit dem Link steht noch aus; nur sie nennt seine Adresse.
+  // The response with the link is still pending; only it contains the link's address.
   let answer = () => {};
   const held = new Promise<void>((resolve) => {
     answer = resolve;
@@ -567,20 +567,20 @@ test("wer die Ansicht verlässt, während der Link noch erzeugt wird, wird vorhe
   await expect(linkRow(page)).toHaveCount(1);
 });
 
-test("sind Einladungslinks inzwischen abgeschaltet, zeigt die Seite das nach dem gescheiterten Versuch", async ({
+test("if invitation links have been switched off in the meantime, the page shows it after the failed attempt", async ({
   context,
   page,
   guard,
 }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
-  // Der erste Tab hört keine Events: Was der zweite ändert, erfährt er erst aus der Antwort auf seinen eigenen Versuch.
+  // The first tab hears no events: it learns what the second one changes only from the response to its own attempt.
   await muteEvents(page);
   await page.reload();
   await openView(page, "invitations");
   await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
 
-  // Ein zweiter Tab schaltet die Links ab; der erste weiß davon nichts.
+  // A second tab switches the links off; the first one knows nothing about it.
   const secondTab = await context.newPage();
   await secondTab.goto(spacePath(space.slug, "settings"));
   await secondTab.getByTestId("setting-invitationLinksEnabled").click();
@@ -589,14 +589,15 @@ test("sind Einladungslinks inzwischen abgeschaltet, zeigt die Seite das nach dem
 
   guard.allowStatus(403, INVITATION_LIST_PATH);
   await page.getByTestId("invite-link-submit").click();
-  // Nach der Ablehnung lädt die Seite den Stand des Space: Statt des Formulars steht der Hinweis mit dem Weg in die Einstellungen.
+  // After the rejection the page loads the state of the Space: instead of the form it shows the notice with the way
+  // to the settings.
   await expect(page.getByTestId("invitation-links-disabled")).toBeVisible();
   await expect(page.getByTestId("invite-link-submit")).toHaveCount(0);
   await expect(page.getByTestId("created-link")).toHaveCount(0);
   await expect(linkRow(page)).toHaveCount(0);
 });
 
-test("lässt sich die Vorschau einer Einladung nicht laden, trägt das Fenster den Titel des Fehlers", async ({
+test("if the preview of an invitation fails to load, the window carries the title of the error", async ({
   page,
   guard,
 }) => {
@@ -606,7 +607,7 @@ test("lässt sich die Vorschau einer Einladung nicht laden, trägt das Fenster d
   const link = await createInvitationLink(page);
   await expect(page).toHaveTitle(`Einladungen · ${space.name} · Nacho`);
 
-  // Ein Fehler, den die Seite nicht als Zustand der Einladung kennt und nicht von selbst wiederholt.
+  // An error that the page does not know as a state of the invitation and does not retry on its own.
   guard.allowStatus(403, PREVIEW_PATH);
   await page.route(
     (url) => PREVIEW_PATH.test(url.pathname),
@@ -617,7 +618,7 @@ test("lässt sich die Vorschau einer Einladung nicht laden, trägt das Fenster d
   await expect(page).toHaveTitle(/^(?!Einladungen).+ · Nacho$/);
 });
 
-test("wer die Ansicht mit einem unkopierten Link trotzdem verlässt, hat das bestätigt", async ({ page }) => {
+test("whoever leaves the view with an uncopied link anyway has confirmed it", async ({ page }) => {
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "invitations");
@@ -626,17 +627,17 @@ test("wer die Ansicht mit einem unkopierten Link trotzdem verlässt, hat das bes
   await page.getByTestId("nav-members").click();
   await confirmAlert(page);
   await expect(page.getByTestId("members")).toBeVisible();
-  // Der Link ist weg, die Einladung dahinter steht weiter in der Liste und lässt sich zurückziehen.
+  // The link is gone; the invitation behind it stays in the list and can be revoked.
   await openView(page, "invitations");
   await expect(linkRow(page)).toHaveCount(1);
   await expect(page.getByTestId("created-link")).toHaveCount(0);
 });
 
-test("ein neuer Build lädt die Seite nicht neu, solange ein unkopierter Link dasteht", async ({ page }) => {
+test("a new build does not reload the page while an uncopied link is shown", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   await createSpace(page);
-  // Mit der Uhr des Tests laufen die Abfrage des Builds und die Wiederholung der Prüfung auf Zuruf.
+  // With the test's clock, the build query and the repeated check run on demand.
   await page.clock.install();
   await page.reload();
   await expectShell(page, person);
@@ -647,19 +648,19 @@ test("ein neuer Build lädt die Seite nicht neu, solange ein unkopierter Link da
     loads += 1;
   });
 
-  // Der Server meldet einen neueren Build. Die Seite fragt alle fünf Minuten nach; die Uhr springt dorthin, die
-  // Antwort selbst braucht echte Zeit.
+  // The server reports a newer build. The page asks every five minutes; the clock jumps there, the response itself
+  // takes real time.
   await page.route("**/api/version", (route) => route.fulfill({ json: { build: "e2e-neuer-build" } }));
   const answered = page.waitForResponse("**/api/version");
   await page.clock.fastForward("05:00");
   await answered;
-  // Sie prüft sofort und dann jede Minute erneut, ob gerade jemand arbeitet: Der unkopierte Link zählt dazu.
+  // It checks immediately and then again every minute whether someone is working right now: the uncopied link counts.
   await page.clock.fastForward("01:00");
   await page.clock.fastForward("01:00");
   await expect(page.getByTestId("created-link-url")).toHaveValue(link);
   expect(loads).toBe(0);
 
-  // Gegenprobe: Ist der Link bestätigt, lädt die Seite mit der nächsten Prüfung neu.
+  // Counter-check: once the link is confirmed, the page reloads with the next check.
   await page.getByTestId("created-link-done").click();
   await expect(page.getByTestId("created-link")).toBeHidden();
   const reloaded = page.waitForEvent("load");
@@ -670,7 +671,7 @@ test("ein neuer Build lädt die Seite nicht neu, solange ein unkopierter Link da
   await expect(page.getByTestId("created-link")).toHaveCount(0);
 });
 
-test("ein zurückgezogener Einladungslink ist erledigt", async ({ page, newSession, guard }) => {
+test("a revoked invitation link is done", async ({ page, newSession, guard }) => {
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -682,7 +683,7 @@ test("ein zurückgezogener Einladungslink ist erledigt", async ({ page, newSessi
   const link = await createInvitationLink(page);
   const row = linkRow(page);
 
-  // „Abbrechen“ lässt die Einladung stehen; der Fokus liegt wieder auf der Schaltfläche, die gefragt hat.
+  // "Cancel" keeps the invitation; focus is back on the button that asked.
   await row.getByTestId("invitation-revoke").click();
   await cancelAlert(page);
   await expect(row.getByTestId("invitation-revoke")).toBeFocused();
@@ -699,7 +700,7 @@ test("ein zurückgezogener Einladungslink ist erledigt", async ({ page, newSessi
   await bensPage.goto(link);
   await expect(bensPage.getByTestId("invitation-problem-kind")).toHaveAttribute("data-kind", "gone");
   await expect(bensPage.getByTestId("invitation-accept")).toHaveCount(0);
-  // Die Referenz der Ablehnung steht dabei.
+  // The reference of the rejection is shown alongside.
   const reference = await bensPage.getByTestId("invitation-problem-reference").getAttribute("data-request-id");
   expect(await requestIds()).toContain(reference);
   await bensPage.getByTestId("invitation-home").click();
@@ -707,7 +708,7 @@ test("ein zurückgezogener Einladungslink ist erledigt", async ({ page, newSessi
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
 });
 
-test("ein verfälschter Einladungslink zeigt „nicht gefunden“, ohne die API zu fragen", async ({ page }) => {
+test('a tampered invitation link shows "not found" without asking the API', async ({ page }) => {
   await signUp(page, newPerson());
   let asked = false;
   await page.route("**/api/v1/invitations/**", async (route) => {
@@ -718,12 +719,12 @@ test("ein verfälschter Einladungslink zeigt „nicht gefunden“, ohne die API 
   await page.goto("/invitations/abgeschnitten");
   await expect(page.getByTestId("invitation-problem-kind")).toHaveAttribute("data-kind", "notFound");
   expect(asked).toBe(false);
-  // Ohne Antwort der API gibt es keine Referenz.
+  // Without a response from the API there is no reference.
   await expect(page.getByTestId("invitation-problem-reference")).toHaveCount(0);
   await expect(page).toHaveTitle("Einladung nicht gefunden · Nacho");
 });
 
-test("fehlt dem Account der Name, sagt die Annahme einer Einladung genau das", async ({ page, newSession, guard }) => {
+test("if the account has no name, accepting an invitation says exactly that", async ({ page, newSession, guard }) => {
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -734,7 +735,7 @@ test("fehlt dem Account der Name, sagt die Annahme einer Einladung genau das", a
   const link = await createInvitationLink(page);
   await inviteByEmail(page, ben.email);
 
-  // So antwortet der Server, wenn der Name inzwischen fehlt: 409 mit dem Code `name_required`.
+  // This is how the server answers when the name is missing by now: 409 with the code `name_required`.
   guard.allowStatus(409, ACCEPTANCE_PATH);
   guard.allowStatus(409, /^\/api\/v1\/account\/invitations\/[^/]+\/acceptance$/);
   const refuse = async (target: Page) => {
@@ -742,7 +743,7 @@ test("fehlt dem Account der Name, sagt die Annahme einer Einladung genau das", a
   };
   await refuse(bensPage);
 
-  // Über den Link.
+  // Via the link.
   await bensPage.goto(link);
   await expect(bensPage.getByTestId("invitation")).toBeVisible();
   await bensPage.getByTestId("invitation-accept").click();
@@ -752,7 +753,7 @@ test("fehlt dem Account der Name, sagt die Annahme einer Einladung genau das", a
   await expect(panel).toContainText("e2e-name_required");
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
 
-  // Über die offenen Einladungen in der Space-Leiste.
+  // Via the open invitations in the Space rail.
   await bensPage.getByTestId("account-invitations-button").click();
   const dialog = bensPage.getByTestId("account-invitations-dialog");
   await dialog.getByTestId("account-invitation-accept").click();
@@ -762,7 +763,7 @@ test("fehlt dem Account der Name, sagt die Annahme einer Einladung genau das", a
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
 });
 
-test("„Kein Zugriff“: Ein Mitglied lädt erst ein, wenn der Space es erlaubt", async ({ page, newSession }) => {
+test('"No access": a member can invite only once the Space allows it', async ({ page, newSession }) => {
   const anna = newPerson();
   const ben = newPerson();
   const carla = newPerson();
@@ -772,7 +773,7 @@ test("„Kein Zugriff“: Ein Mitglied lädt erst ein, wenn der Space es erlaubt
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
 
-  // Die Navigation bietet Ben die Ansichten nicht an; ihre Adressen zeigen den Rahmen und den Hinweis, sonst nichts.
+  // The navigation does not offer Ben these views; their addresses show the frame and the notice, nothing else.
   await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
   await bensPage.goto(spacePath(space.slug, "invitations"));
   await expect(bensPage.getByTestId("invitations").getByTestId("no-access")).toBeVisible();
@@ -785,13 +786,13 @@ test("„Kein Zugriff“: Ein Mitglied lädt erst ein, wenn der Space es erlaubt
   await expect(bensPage.getByTestId("space-settings-form")).toHaveCount(0);
   await expect(bensPage.getByTestId("danger-zone")).toHaveCount(0);
 
-  // Anna erlaubt Mitgliedern das Einladen.
+  // Anna allows members to invite.
   await openView(page, "settings");
   await page.getByTestId("setting-membersMayInvite").click();
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
-  // Ben sieht die Ansicht nach dem Neuladen und lädt Carla ein; die Einstellungen bleiben ihm verschlossen.
+  // After reloading, Ben sees the view and invites Carla; the settings stay closed to him.
   await bensPage.reload();
   await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
   await expect(bensPage.getByTestId("settings").getByTestId("no-access")).toBeVisible();
@@ -805,7 +806,7 @@ test("„Kein Zugriff“: Ein Mitglied lädt erst ein, wenn der Space es erlaubt
   await expect(carlasPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
 });
 
-test("fehlt beim erneuten Senden inzwischen das Recht einzuladen, zeigt die Seite das nach dem gescheiterten Versuch", async ({
+test("if the right to invite is gone by the time of resending, the page shows it after the failed attempt", async ({
   page,
   newSession,
   guard,
@@ -821,13 +822,13 @@ test("fehlt beim erneuten Senden inzwischen das Recht einzuladen, zeigt die Seit
   await page.getByTestId("setting-membersMayInvite").click();
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
-  // Bens Seite hört keine Events: Dass er nicht mehr einladen darf, erfährt er erst aus seinem eigenen Versuch.
+  // Ben's page hears no events: he learns that he may no longer invite only from his own attempt.
   await muteEvents(bensPage);
   await bensPage.reload();
   await openView(bensPage, "invitations");
   await inviteByEmail(bensPage, carla.email);
 
-  // Die Einladung steht in Bens Liste, als der Space Mitgliedern das Einladen wieder nimmt.
+  // The invitation is in Ben's list when the Space takes the right to invite away from members again.
   const saved = page.waitForResponse(
     (response) => response.request().method() === "PATCH" && SPACE_PATH.test(new URL(response.url()).pathname),
   );
@@ -838,7 +839,7 @@ test("fehlt beim erneuten Senden inzwischen das Recht einzuladen, zeigt die Seit
   guard.allowStatus(403, DELIVERY_PATH);
   guard.allowStatus(403, INVITATION_LIST_PATH);
   await invitationRow(bensPage, carla.email).getByTestId("invitation-resend").click();
-  // Der Toast nennt den Grund; die Seite lädt Bens Rechte nach und bietet die Ansicht nicht länger an.
+  // The toast names the reason; the page reloads Ben's permissions and no longer offers the view.
   await expect(errorToast(bensPage, "forbidden")).toBeVisible();
   await expect(bensPage.getByTestId("invitations").getByTestId("no-access")).toBeVisible();
   await expect(bensPage.getByTestId("invite-email")).toHaveCount(0);

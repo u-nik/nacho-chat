@@ -20,7 +20,8 @@ import { useActivitySignal } from "@/lib/realtime/use-activity";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { readAccountValue, readDeviceAccount, writeDeviceAccount } from "@/lib/storage";
 
-// Welchen Space die Adresse zeigt, weiß vor der ersten Antwort nur das Gerät: Es merkt sich je Account die Kennung zum Kurznamen und den zuletzt geöffneten Space.
+// Before the first response, only the device knows which Space the URL shows: it remembers, per account, the ID for
+// each slug and the last opened Space.
 function shownSpaceId(slug: string | undefined, atStart: boolean): string | null {
   const accountId = readDeviceAccount();
   if (accountId === null) {
@@ -32,7 +33,7 @@ function shownSpaceId(slug: string | undefined, atStart: boolean): string | null
   return atStart ? readAccountValue(accountId, "last-space") : null;
 }
 
-// Alles unterhalb dieser Route setzt eine angemeldete Person voraus.
+// Everything below this route requires a signed-in person.
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location, preload, matches }) => {
     try {
@@ -40,12 +41,12 @@ export const Route = createFileRoute("/_app")({
       const account = await loadStart(context.queryClient, shownSpaceId(slug, location.pathname === "/"));
       writeDeviceAccount(account.id);
     } catch (error) {
-      // Vorladen beim Überfahren eines Links darf niemanden zur Anmeldung schicken.
+      // Preloading while hovering over a link must not send anyone to sign-in.
       if (preload || !hasErrorCode(error, "unauthenticated")) {
         throw error;
       }
       if (redirectToLogin(location.href)) {
-        // Der Browser verlässt die Seite; bis dahin bleibt die Navigation stehen.
+        // The browser is leaving the page; until then the navigation stays where it is.
         await new Promise<never>(() => {});
       }
       throw redirect({ to: "/login-failed", search: { reason: "incomplete" } });
@@ -53,7 +54,8 @@ export const Route = createFileRoute("/_app")({
     loginSucceeded();
   },
   loader: async ({ context }) => {
-    // Was das Grundgerüst zuerst zeigt; Spaces und Zähler hat der Start schon gebracht. Ein Fehler erscheint in dem Bereich, der die Daten braucht, nicht statt der ganzen Anwendung.
+    // What the app shell shows first; the startup has already brought Spaces and counters. An error appears in the area
+    // that needs the data, not in place of the whole application.
     void context.queryClient.prefetchInfiniteQuery(accountQueries.invitations());
     await context.queryClient.prefetchQuery(spaceQueries.list());
   },
@@ -68,7 +70,8 @@ function AppLayout() {
   useNotificationSetup();
   const account = useSignedInAccount();
   const content = useRef<HTMLDivElement>(null);
-  // Vor allem anderen: Ohne Namen kann die Person in keinem Space auftreten. Die Adresse bleibt, danach geht es dort weiter.
+  // Before everything else: without a name the person cannot appear in any Space. The URL stays, and things continue
+  // there afterwards.
   if (account.name === "") {
     return <NameGate account={account} />;
   }
@@ -79,7 +82,7 @@ function AppLayout() {
         <div className="flex min-w-0 flex-1 flex-col">
           <ConnectionBanner />
           <NotificationPrompt next={content} />
-          {/* In einem schmalen Fenster steht die Seitenleiste eines Space über dem Inhalt statt daneben. */}
+          {/* In a narrow window a Space's sidebar sits above the content instead of next to it. */}
           <div ref={content} className="flex min-h-0 flex-1 flex-col md:flex-row">
             <Outlet />
           </div>

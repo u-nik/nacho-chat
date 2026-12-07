@@ -5,17 +5,20 @@ import { codeBlock } from "@/lib/markdown";
 import { highlightQueries } from "@/lib/queries/highlight";
 import { useSeen } from "./use-seen";
 
-// Ein Codeblock im Text einer Nachricht. Nennt er hinter den Backticks eine Sprache, bekommt er Farben; das Werkzeug dafür lädt erst, wenn der Block sichtbar ist. Bis dahin, ohne Sprache und wenn das Laden scheitert, steht der Code einfarbig da.
+// A code block in a message's text. If it names a language after the backticks, it gets colors; the tool for that loads
+// only once the block is visible. Until then, without a language and if loading fails, the code appears in a single
+// color.
 export function CodeBlock({ node }: ComponentProps<"pre"> & ExtraProps) {
   const ref = useRef<HTMLPreElement>(null);
   const { text, language } = codeBlock(node);
   const seen = useSeen(ref, language !== null);
   const { data } = useQuery({
-    // Ohne Sprache ruht die Abfrage; ihr Schlüssel braucht trotzdem eine.
+    // Without a language the query is paused; its key still needs one.
     ...highlightQueries.code(language ?? "bash", text),
     enabled: seen && language !== null,
   });
-  // Auch eine ruhende Abfrage liest den Cache: Ohne Sprache bekäme der Block sonst die Farben eines gleichlautenden in dieser.
+  // A paused query reads the cache too: without a language, the block would otherwise get the colors of an identical
+  // block in that language.
   const lines = language === null ? undefined : data;
   return (
     <pre

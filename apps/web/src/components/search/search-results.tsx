@@ -14,19 +14,19 @@ import { SearchHit } from "./search-hit";
 
 const route = getRouteApi("/_app/s/$slug/search");
 
-// Die Treffer zur Suche der Adresse, über die Seiten der API. Während eine neue Suche lädt, bleiben die alten Treffer stehen.
+// The matches for the search in the URL, across the pages of the API. While a new search loads, the old matches stay.
 export function SearchResults({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.search;
   const address = route.useSearch();
-  // null: In der Adresse steht nichts, wonach sich suchen ließe; gefragt wird dann nicht.
+  // null: the URL contains nothing that could be searched for; no request is made then.
   const request = searchRequest(address);
   const list = useInfiniteQuery({
     ...searchQueries.results(space.id, request ?? { query: "" }),
     enabled: request !== null,
     placeholderData: keepPreviousData,
   });
-  // Nur lesen: Die Liste der eigenen Konversationen hält die Seitenleiste; hier gibt sie den Treffern ihre Namen.
+  // Read only: the sidebar holds the list of the person's conversations; here it gives the matches their names.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
   const nameOf = useConversationName(space);
 
@@ -50,10 +50,10 @@ export function SearchResults({ space }: { space: Space }) {
     return <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />;
   }
   const hits = list.data.pages.flatMap((page) => page.items);
-  // Die Treffer gehören noch zur vorigen Suche, oder dieselbe Suche fragt eben neu.
+  // The matches still belong to the previous search, or the same search is asking again right now.
   const stale = list.isPlaceholderData || list.isRefetching;
   if (hits.length === 0) {
-    // Die vorige Suche fand nichts, die neue ist unterwegs: Noch weiß niemand, ob es Treffer gibt.
+    // The previous search found nothing and the new one is on its way: nobody knows yet whether there are matches.
     if (stale) {
       return pending;
     }

@@ -1,7 +1,7 @@
 import { formatDay } from "@/lib/format";
 import { useLocale } from "@/messages";
 
-// Der Tag über der ersten Nachricht eines Tages.
+// The day above the first message of a day.
 export function DayDivider({ date }: { date: string }) {
   const locale = useLocale();
   return (

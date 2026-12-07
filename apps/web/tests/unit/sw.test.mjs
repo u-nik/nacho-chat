@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-// Der Service Worker ist kein Modul und liegt nicht in src/lib: Er läuft hier in einem eigenen Kontext, mit Stand-ins für alles, was ihm der Browser gibt.
+// The service worker is not a module and does not live in src/lib: it runs here in its own context, with stand-ins
+// for everything the browser gives it.
 const SOURCE = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-// Was im Kontext des Workers entstand, hat dessen Prototypen: Verglichen wird die Kopie.
+// What was created in the worker's context has its prototypes: the copy is compared.
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 function storage(state, broken) {
@@ -56,17 +57,17 @@ function storage(state, broken) {
   };
 }
 
-// Die Kennungen von Nachrichten, in der Reihenfolge, in der sie geschrieben wurden: n(1) vor n(2).
+// Message IDs in the order the messages were written: n(1) before n(2).
 const n = (index) => `00000000-0000-7000-8000-${String(index).padStart(12, "0")}`;
 const SPACE = "00000000-0000-7000-8000-0000000000a1";
 const CONVERSATION = "00000000-0000-7000-8000-0000000000c1";
 const ADA = "00000000-0000-7000-8000-0000000000ad";
 const BOB = "00000000-0000-7000-8000-0000000000b0";
 const LIST = "/api/v1/notifications?limit=20";
-// Der Augenblick, in dem eine Benachrichtigung entstand: at(1) vor at(2).
+// The moment a notification was created: at(1) before at(2).
 const at = (second) => new Date(Date.UTC(2030, 2, 5, 12, 0, 0) + second * 1000).toISOString();
 
-// Eine Benachrichtigung zur Nachricht n(index), entstanden at(second): ohne Angabe in der Reihenfolge der Nachrichten.
+// A notification for message n(index), created at(second): by default in message order.
 function note(index, second = index) {
   const id = n(index);
   return {
@@ -81,7 +82,7 @@ function note(index, second = index) {
   };
 }
 
-// Was ein Gerät weiß, das schon einen Push gelesen hat.
+// What a device knows that has already read a push.
 function knowing(indexes, overrides = {}) {
   return {
     account: null,
@@ -92,7 +93,8 @@ function knowing(indexes, overrides = {}) {
   };
 }
 
-// Die Welt eines Workers: `routes` nennt je Pfad, was die API antwortet (ein Status oder ein Körper); was fehlt, scheitert wie ein Abruf ohne Netz.
+// A worker's world: `routes` names per path what the API answers (a status or a body); anything missing fails like
+// a fetch without network.
 function world({ state = null, routes = {}, windows = [], language = "de-DE", broken = false } = {}) {
   const stored = new Map(state === null ? [] : [["state", state]]);
   const listeners = {};
@@ -109,7 +111,7 @@ function world({ state = null, routes = {}, windows = [], language = "de-DE", br
       showNotification: async (title, options) => {
         made.shown.push(plain({ title, ...options }));
       },
-      // Was noch auf dem Bildschirm steht: alles, was gezeigt und nicht geschlossen wurde.
+      // What is still on screen: everything shown and not closed.
       getNotifications: async () =>
         made.shown
           .filter((shown) => !made.closed.includes(shown.tag))
@@ -131,7 +133,7 @@ function world({ state = null, routes = {}, windows = [], language = "de-DE", br
     fetch: async (path, options) => {
       made.fetched.push(path);
       assert.equal(options.credentials, "same-origin");
-      assert.equal(options.signal.ms, 5000, "jeder Abruf hat eine Frist");
+      assert.equal(options.signal.ms, 5000, "every fetch has a timeout");
       const answer = routes[path];
       if (answer === undefined) {
         throw new TypeError("network");
@@ -163,7 +165,7 @@ function world({ state = null, routes = {}, windows = [], language = "de-DE", br
     listeners[type]({ ...fields, waitUntil: (promise) => waits.push(promise) });
     await Promise.all(waits);
   }
-  // Lässt die Frist verstreichen, die der Worker einem Fenster gibt.
+  // Lets the timeout pass that the worker gives a window.
   async function elapse() {
     while (!made.timers.some((timer) => timer !== null)) {
       await tick();
@@ -173,7 +175,7 @@ function world({ state = null, routes = {}, windows = [], language = "de-DE", br
     }
   }
   const read = () => (stored.has("state") ? plain(stored.get("state")) : null);
-  // Die Nachrichten, von denen das Gerät weiß, die älteste zuerst.
+  // The messages the device knows about, oldest first.
   const known = () => (read()?.known ?? []).map((entry) => entry.id);
   return { made, dispatch, elapse, state: read, known };
 }
@@ -184,7 +186,8 @@ function detail(index) {
 
 const tags = (worker) => worker.made.shown.map((shown) => shown.tag);
 
-// Ein Fenster, wie der Worker es sieht. `able`: Die Seite sagt, ob sie die Nachricht öffnen kann; null: Sie antwortet nicht (ohne Anmeldung, noch am Laden). `went` zählt, wie oft der Worker sie dann gebeten hat.
+// A window as the worker sees it. `able`: the page says whether it can open the message; null: it does not answer
+// (not signed in, still loading). `went` counts how often the worker then asked it to go.
 function windowClient(overrides = {}) {
   const client = {
     focused: false,
@@ -221,7 +224,7 @@ function click(data) {
   return notification;
 }
 
-test("eine neue Fassung löst die alte sofort ab und übernimmt die offenen Seiten", async () => {
+test("a new version replaces the old one at once and takes over the open pages", async () => {
   const worker = world();
   await worker.dispatch("install");
   await worker.dispatch("activate");
@@ -229,7 +232,7 @@ test("eine neue Fassung löst die alte sofort ab und übernimmt die offenen Seit
   assert.equal(worker.made.claimed, 1);
 });
 
-test("der erste Push eines Geräts zeigt nur die neueste Benachrichtigung und merkt sich, was er vorfand", async () => {
+test("a device's first push shows only the newest notification and remembers what it found", async () => {
   const worker = world({
     routes: { [LIST]: { items: [note(5), note(4), note(3)], nextCursor: null }, [detail(5)]: note(5) },
   });
@@ -250,7 +253,8 @@ test("der erste Push eines Geräts zeigt nur die neueste Benachrichtigung und me
   ]);
   assert.deepEqual(worker.state(), knowing([3, 4, 5]));
 
-  // Gibt es mehr Ungelesenes, als der Push liest, ist alles dahinter alt: Es kommt später nicht als neu wieder.
+  // If there are more unread notifications than the push reads, everything beyond is old: it does not come back
+  // as new later.
   const full = world({
     routes: { [LIST]: { items: [note(5), note(4), note(3)], nextCursor: "x" }, [detail(5)]: note(5) },
   });
@@ -258,8 +262,8 @@ test("der erste Push eines Geräts zeigt nur die neueste Benachrichtigung und me
   assert.deepEqual(full.state(), knowing([3, 4, 5], { floor: at(3) }));
 });
 
-test("danach zeigt ein Push, was das Gerät noch nicht kennt, in der Reihenfolge des Entstehens", async () => {
-  // Die Benachrichtigung zur älteren Nachricht 2 entstand zuletzt: Ihr Job kam später an die Reihe.
+test("after that a push shows what the device does not know yet, in order of creation", async () => {
+  // The notification for the older message 2 was created last: its job ran later.
   const late = note(2, 7);
   const worker = world({
     state: knowing([5]),
@@ -274,7 +278,7 @@ test("danach zeigt ein Push, was das Gerät noch nicht kennt, in der Reihenfolge
   assert.deepEqual(worker.known(), [n(5), n(6), n(2)]);
 });
 
-test("von vielen Neuen zeigt ein Push die neuesten fünf; die übrigen kommen nicht nach", async () => {
+test("of many new ones a push shows the newest five; the rest do not follow", async () => {
   const items = [9, 8, 7, 6, 5, 4, 3, 2].map((index) => note(index));
   const routes = { [LIST]: { items, nextCursor: null } };
   for (const index of [5, 6, 7, 8, 9]) {
@@ -286,8 +290,8 @@ test("von vielen Neuen zeigt ein Push die neuesten fünf; die übrigen kommen ni
   assert.deepEqual(worker.known(), [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n));
 });
 
-test("was alt ist, zeigt kein Push als neu", async () => {
-  // Nachricht 2 ist ungelesen, aber von vor der Grenze: Sie rückte nur nach, weil Neueres gelesen wurde.
+test("no push shows what is old as new", async () => {
+  // Message 2 is unread but from before the floor: it only moved up because newer ones were read.
   const worker = world({
     state: knowing([5], { floor: at(4) }),
     routes: { [LIST]: { items: [note(6), note(5), note(4), note(2)], nextCursor: null }, [detail(6)]: note(6) },
@@ -297,7 +301,7 @@ test("was alt ist, zeigt kein Push als neu", async () => {
   assert.deepEqual(worker.known(), [n(5), n(6)]);
 });
 
-test("reicht das Neue über das hinaus, was ein Push liest, ist alles dahinter alt", async () => {
+test("if the new ones go beyond what a push reads, everything beyond is old", async () => {
   const items = [9, 8, 7, 6, 5, 4].map((index) => note(index));
   const routes = { [LIST]: { items, nextCursor: "x" } };
   for (const index of [5, 6, 7, 8, 9]) {
@@ -307,7 +311,7 @@ test("reicht das Neue über das hinaus, was ein Push liest, ist alles dahinter a
   await worker.dispatch("push");
   assert.equal(worker.state().floor, at(4));
 
-  // Kennt das Gerät das Ende dessen, was es las, bleibt die Grenze, wo sie war.
+  // If the device knows the end of what it read, the floor stays where it was.
   const overlapping = world({
     state: knowing([4], { floor: at(1) }),
     routes: { [LIST]: { items: [note(5), note(4)], nextCursor: "x" }, [detail(5)]: note(5) },
@@ -316,7 +320,7 @@ test("reicht das Neue über das hinaus, was ein Push liest, ist alles dahinter a
   assert.equal(overlapping.state().floor, at(1));
 });
 
-test("das Gerät merkt sich eine begrenzte Menge; was herausfällt, ist alt", async () => {
+test("the device remembers a limited amount; what drops out is old", async () => {
   const indexes = Array.from({ length: 100 }, (_, index) => index + 1);
   const routes = {
     [LIST]: { items: [note(102), note(101)], nextCursor: null },
@@ -328,20 +332,20 @@ test("das Gerät merkt sich eine begrenzte Menge; was herausfällt, ist alt", as
   assert.equal(worker.known().length, 100);
   assert.deepEqual(worker.known().slice(-2), [n(101), n(102)]);
   assert.equal(worker.known()[0], n(3));
-  // Die Grenze rückt bis zur jüngsten, die herausfiel: Bleibt sie ungelesen, kommt sie nicht als neu wieder.
+  // The floor moves up to the newest one that dropped out: if it stays unread, it does not come back as new.
   assert.equal(worker.state().floor, at(2));
 
-  // Die ersten beiden kennt das Gerät nur von einer offenen Seite: Wann sie entstanden, weiß es nicht.
+  // The device knows the first two only from an open page: it does not know when they were created.
   const state = knowing(indexes);
   state.known[0].at = null;
   state.known[1].at = null;
   const told = world({ state, routes });
   await told.dispatch("push");
   assert.equal(told.known()[0], n(3));
-  assert.equal(told.state().floor, null, "was ohne Augenblick herausfällt, verschiebt die Grenze nicht");
+  assert.equal(told.state().floor, null, "what drops out without a timestamp does not move the floor");
 });
 
-test("was inzwischen gelöscht ist, zeigt der Push nicht", async () => {
+test("the push does not show what was deleted meanwhile", async () => {
   const worker = world({
     state: knowing([1]),
     routes: { [LIST]: { items: [note(3), note(2), note(1)] }, [detail(2)]: note(2), [detail(3)]: 404 },
@@ -351,8 +355,8 @@ test("was inzwischen gelöscht ist, zeigt der Push nicht", async () => {
   assert.deepEqual(worker.known(), [n(1), n(2), n(3)]);
 });
 
-test("ein Push ohne Neues zeigt die neueste Benachrichtigung noch einmal; ist alles gelesen, zeigt er nichts", async () => {
-  // Der Push kam hinter einem her, der schon alles gezeigt hat.
+test("a push with nothing new shows the newest notification again; if all is read, it shows nothing", async () => {
+  // The push came after one that already showed everything.
   const worker = world({
     state: knowing([1, 2]),
     routes: { [LIST]: { items: [note(2), note(1)] }, [detail(2)]: note(2) },
@@ -367,19 +371,19 @@ test("ein Push ohne Neues zeigt die neueste Benachrichtigung noch einmal; ist al
   assert.deepEqual(read.state(), knowing([1, 2]));
 });
 
-test("zwei Pushes kurz nacheinander laufen nacheinander", async () => {
+test("two pushes in quick succession run one after the other", async () => {
   const worker = world({
     state: knowing([1]),
     routes: { [LIST]: { items: [note(2), note(1)] }, [detail(2)]: note(2) },
   });
   await Promise.all([worker.dispatch("push"), worker.dispatch("push")]);
-  // Der zweite liest erst, wenn der erste gezeigt und sich gemerkt hat: Er findet nichts Neues.
+  // The second reads only once the first has shown and remembered: it finds nothing new.
   assert.deepEqual(worker.made.fetched, [LIST, detail(2), LIST, detail(2)]);
   assert.deepEqual(tags(worker), [n(2), n(2)]);
   assert.deepEqual(worker.known(), [n(1), n(2)]);
 });
 
-test("erfährt der Worker nicht, was neu ist, sagt er nur, dass es etwas gibt", async () => {
+test("if the worker does not learn what is new, it only says that there is something", async () => {
   const unknown = { title: "Nacho", body: "Es gibt Neues für dich.", tag: "nacho-new", data: { url: "/" } };
   const offline = world({ state: knowing([1]) });
   await offline.dispatch("push");
@@ -395,7 +399,7 @@ test("erfährt der Worker nicht, was neu ist, sagt er nur, dass es etwas gibt", 
   assert.equal(english.made.shown[0].body, "There is something new for you.");
 });
 
-test("fehlt nur der Text, sagt der Worker es zur Nachricht: Der Klick findet sie", async () => {
+test("if only the text is missing, the worker says so for the message: the click finds it", async () => {
   const about = (index) => ({
     title: "Nacho",
     body: "Es gibt Neues für dich.",
@@ -408,10 +412,10 @@ test("fehlt nur der Text, sagt der Worker es zur Nachricht: Der Klick findet sie
   });
   await half.dispatch("push");
   assert.deepEqual(half.made.shown, [about(2)]);
-  // Gesagt ist gesagt: Der nächste Push zeigt sie nicht als neu.
+  // Said is said: the next push does not show it as new.
   assert.deepEqual(half.known(), [n(1), n(2)]);
 
-  // Was zu holen war, steht da; für alles, dessen Text fehlte, steht eine, mit der neuesten davon.
+  // What could be fetched is shown; for everything whose text was missing there is one, with the newest of them.
   const mixed = world({
     state: knowing([1]),
     routes: {
@@ -426,7 +430,7 @@ test("fehlt nur der Text, sagt der Worker es zur Nachricht: Der Klick findet sie
   assert.deepEqual(mixed.known(), [1, 2, 3, 4, 5].map(n));
 });
 
-test("ohne Speicher ist jeder Push der erste: Er zeigt die neueste Benachrichtigung", async () => {
+test("without storage every push is the first: it shows the newest notification", async () => {
   const worker = world({
     broken: true,
     routes: { [LIST]: { items: [note(5), note(4)] }, [detail(5)]: note(5) },
@@ -438,7 +442,7 @@ test("ohne Speicher ist jeder Push der erste: Er zeigt die neueste Benachrichtig
   assert.equal(worker.state(), null);
 });
 
-test("die Seite meldet, was sie gehört hat: Ein Push zeigt es nicht als neu", async () => {
+test("the page reports what it heard: a push does not show it as new", async () => {
   const worker = world({
     routes: { [LIST]: { items: [note(7), note(4)] }, [detail(7)]: note(7) },
   });
@@ -459,7 +463,7 @@ test("die Seite meldet, was sie gehört hat: Ein Push zeigt es nicht als neu", a
     "seen",
     { type: "seen" },
     { type: "seen", messageId: 9 },
-    // Nur die Kennung einer Nachricht merkt sich der Worker.
+    // The worker remembers only a message ID.
     { type: "seen", messageId: "zzz" },
     { type: "seen", messageId: `${n(9)} ` },
     { type: "open", messageId: n(9) },
@@ -471,7 +475,7 @@ test("die Seite meldet, was sie gehört hat: Ein Push zeigt es nicht als neu", a
   assert.deepEqual(worker.known(), [n(4), n(2)]);
   assert.equal(worker.state().account, null);
 
-  // Ein Gerät, das schon Pushes las, zeigt nur, wovon keine Seite wusste.
+  // A device that already read pushes shows only what no page knew about.
   const told = world({
     state: knowing([1]),
     routes: { [LIST]: { items: [note(3), note(2), note(1)] }, [detail(3)]: note(3) },
@@ -479,17 +483,17 @@ test("die Seite meldet, was sie gehört hat: Ein Push zeigt es nicht als neu", a
   await told.dispatch("message", { data: { type: "seen", messageId: n(2) } });
   await told.dispatch("push");
   assert.deepEqual(tags(told), [n(3)]);
-  // Wann die gemeldete entstand, weiß das Gerät seit dem Push.
+  // Since the push, the device knows when the reported one was created.
   assert.deepEqual(told.state(), knowing([1, 2, 3]));
 });
 
-test("was im Speicher steht und keine Gestalt hat, zählt nicht", async () => {
+test("what is in storage without a valid shape does not count", async () => {
   const worker = world({
     state: { account: 7, started: "yes", floor: "gestern", known: [null, { id: "x" }, { id: n(1), at: "nie" }, 4] },
     routes: { [LIST]: { items: [note(2), note(1)] }, [detail(2)]: note(2) },
   });
   await worker.dispatch("push");
-  // Kein Push hat hier je gelesen: Es ist der erste.
+  // No push has ever read here: it is the first.
   assert.deepEqual(tags(worker), [n(2)]);
   assert.deepEqual(worker.state(), knowing([1, 2]));
 
@@ -501,7 +505,7 @@ test("was im Speicher steht und keine Gestalt hat, zählt nicht", async () => {
   assert.deepEqual(tags(garbled), [n(1)]);
 });
 
-test("nach der Abmeldung weiß der Worker von nichts mehr und zeigt nichts mehr", async () => {
+test("after sign-out the worker knows nothing anymore and shows nothing anymore", async () => {
   const worker = world({
     state: knowing([1], { account: ADA }),
     routes: { [LIST]: { items: [note(2), note(1)] }, [detail(2)]: note(2) },
@@ -511,18 +515,18 @@ test("nach der Abmeldung weiß der Worker von nichts mehr und zeigt nichts mehr"
   await worker.dispatch("message", { data: { type: "forget" } });
   assert.equal(worker.state(), null);
   assert.deepEqual(worker.made.closed, [n(2)]);
-  // Ohne Speicher bleibt nur, was zu schließen ist.
+  // Without storage only closing remains.
   const bare = world({ broken: true });
   await bare.dispatch("message", { data: { type: "forget" } });
   assert.deepEqual(bare.made.closed, []);
 });
 
-test("meldet sich jemand anderes an, gehört ihm nichts von dem, was das Gerät wusste und zeigt", async () => {
+test("if someone else signs in, nothing the device knew and shows belongs to them", async () => {
   const worker = world({
     state: knowing([1]),
     routes: { [LIST]: { items: [note(2), note(1)] }, [detail(2)]: note(2) },
   });
-  // Die Seite sagt, wer angemeldet ist; was das Gerät bis dahin wusste, bleibt.
+  // The page says who is signed in; what the device knew until then stays.
   await worker.dispatch("message", { data: { type: "account", accountId: ADA } });
   assert.deepEqual(worker.state(), knowing([1], { account: ADA }));
   await worker.dispatch("push");
@@ -530,7 +534,7 @@ test("meldet sich jemand anderes an, gehört ihm nichts von dem, was das Gerät 
   assert.deepEqual(worker.state(), knowing([1, 2], { account: ADA }));
   assert.deepEqual(worker.made.closed, []);
 
-  // Die Session lief ab, ohne Abmeldung; jetzt sitzt Bob am Gerät.
+  // The session expired without a sign-out; now Bob is at the device.
   await worker.dispatch("message", { data: { type: "account", accountId: BOB } });
   assert.deepEqual(worker.state(), { account: BOB, started: false, floor: null, known: [] });
   assert.deepEqual(worker.made.closed, [n(2)]);
@@ -544,7 +548,7 @@ const CLICKED = {
 };
 const REQUEST = { type: "open", spaceId: SPACE, conversationId: CONVERSATION, messageId: n(1) };
 
-test("ein Klick fragt alle Fenster und bittet das mit Fokus, die Nachricht zu öffnen", async () => {
+test("a click asks all windows and asks the focused one to open the message", async () => {
   const back = windowClient();
   const front = windowClient({ focused: true });
   const worker = world({ windows: [back, front] });
@@ -553,15 +557,15 @@ test("ein Klick fragt alle Fenster und bittet das mit Fokus, die Nachricht zu ö
   assert.equal(notification.closed, 1);
   assert.deepEqual(front.asked, [REQUEST]);
   assert.deepEqual(back.asked, [REQUEST]);
-  // Gefragt sind beide; die Nachricht öffnet nur eines, und nur das kommt nach vorn.
+  // Both are asked; only one opens the message, and only that one comes to the front.
   await tick();
   assert.deepEqual([front.went, front.focuses], [1, 1]);
   assert.deepEqual([back.went, back.focuses], [0, 0]);
   assert.deepEqual(worker.made.opened, []);
 });
 
-test("kann das erste Fenster die Nachricht nicht öffnen, bittet der Klick das nächste", async () => {
-  // Das Fenster mit Fokus sagt sofort nein (es kennt den Space nicht): Darauf wartet der Worker keine Frist.
+test("if the first window cannot open the message, the click asks the next one", async () => {
+  // The focused window says no at once (it does not know the Space): the worker does not wait out a timeout for it.
   const front = windowClient({ focused: true, able: false });
   const back = windowClient();
   const worker = world({ windows: [back, front] });
@@ -571,13 +575,13 @@ test("kann das erste Fenster die Nachricht nicht öffnen, bittet der Klick das n
   assert.deepEqual([back.went, back.focuses], [1, 1]);
   assert.deepEqual(worker.made.opened, []);
 
-  // Ein stummes Fenster hält die anderen nicht auf: Seine Frist läuft, während sie antworten.
+  // A silent window does not hold up the others: its timeout runs while they answer.
   const silent = windowClient({ focused: true, able: null });
   const other = windowClient();
   const waiting = world({ windows: [silent, other] });
   const done = waiting.dispatch("notificationclick", { notification: click(CLICKED) });
   await tick();
-  assert.equal(other.went, 0, "solange das Fenster mit Fokus noch antworten kann, ist kein anderes gebeten");
+  assert.equal(other.went, 0, "as long as the focused window can still answer, no other one is asked");
   await waiting.elapse();
   await done;
   await tick();
@@ -586,11 +590,11 @@ test("kann das erste Fenster die Nachricht nicht öffnen, bittet der Klick das n
   assert.deepEqual(waiting.made.opened, []);
   assert.ok(
     waiting.made.frames.every((ms) => ms < 1000),
-    "die Frist bleibt unter der Sekunde, die der Browser dem Worker nach einem Klick lässt",
+    "the timeout stays below the second the browser gives the worker after a click",
   );
 });
 
-test("kann kein Fenster die Nachricht öffnen, öffnet der Klick den Permalink", async () => {
+test("if no window can open the message, the click opens the permalink", async () => {
   const silent = windowClient({ able: null });
   const stranger = windowClient({ able: false });
   const worker = world({ windows: [silent, stranger] });
@@ -606,7 +610,7 @@ test("kann kein Fenster die Nachricht öffnen, öffnet der Klick den Permalink",
   assert.deepEqual(alone.made.opened, [CLICKED.url]);
 });
 
-test("die Benachrichtigung ohne Nachricht holt nur ein Fenster nach vorn oder öffnet die Anwendung", async () => {
+test("the notification without a message only brings a window to the front or opens the application", async () => {
   const back = windowClient();
   const front = windowClient({ focused: true });
   const worker = world({ windows: [back, front] });

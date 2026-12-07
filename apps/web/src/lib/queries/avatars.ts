@@ -6,7 +6,9 @@ import { messageKeys } from "./messages";
 import { reactionKeys } from "./reactions";
 import { threadKeys } from "./threads";
 
-// Was Personen mit ihrem Bild zeigt (`avatarUrl` an Member und MemberRef): Verläufe, Antworten und Ausgangsnachrichten von Threads, wer reagiert hat, die Mitglieder von Space und Channel samt Suche darin, die Konversationslisten mit den Teilnehmern der Direktnachrichten.
+// What shows people with their picture (`avatarUrl` on Member and MemberRef): histories, replies and root messages of
+// threads, who reacted, the members of Space and channel including searches in them, the conversation lists with the
+// participants of direct messages.
 const WITH_AVATARS = [
   messageKeys.histories(),
   threadKeys.replies(),
@@ -17,7 +19,7 @@ const WITH_AVATARS = [
   conversationKeys.lists(),
 ];
 
-// Ein Bild hat sich geändert, und kein Event sagt es. Account, Spaces und Zähler bleiben, wie sie sind.
+// A picture has changed, and no event says so. Account, Spaces and counters stay as they are.
 export function reloadAvatars(queryClient: QueryClient): void {
   reloadUnder(queryClient, WITH_AVATARS);
 }

@@ -15,7 +15,9 @@ interface ConversationLinkProps {
   name: string;
 }
 
-// Eine Konversation in der Seitenleiste. Ungelesenes zeigt der Name und zusätzlich der Zähler, Erwähnungen ein eigener davor; archivierte Channels, Direktnachrichten ohne aktives Gegenüber und stumme Konversationen tragen ein Zeichen. Eine stumme meldet Ungelesenes nicht, Erwähnungen schon.
+// A conversation in the sidebar. Unread messages show in the name and additionally in the counter, mentions in a
+// separate counter before it; archived channels, direct messages without an active counterpart and muted conversations
+// carry an icon. A muted one does not signal unread messages, but it does signal mentions.
 export function ConversationLink({ space, conversation, name }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
@@ -40,7 +42,7 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
       data-inactive={inactive.length > 0}
       data-muted={muted}
     >
-      {/* Bei einer Direktnachricht mit einem aktiven Gegenüber steht dessen Status an der Stelle des Zeichens. */}
+      {/* In a direct message with an active counterpart, their presence sits in place of the icon. */}
       {peer === undefined ? (
         <ConversationIcon kind={conversation.kind} />
       ) : (
@@ -51,7 +53,7 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
         />
       )}
       {conversation.kind === "private" && <span className="sr-only">{messages.conversation.kinds.private}</span>}
-      {/* Eine stumme Konversation bleibt lesbar wie jede andere: Sie trägt ihr Zeichen und hebt sich nie als ungelesen hervor. */}
+      {/* A muted conversation stays as readable as any other: it carries its icon and never stands out as unread. */}
       <span className={cn("truncate", (archived || inactive.length > 0) && "opacity-50")}>{name}</span>
       {muted && (
         <>
@@ -73,7 +75,7 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
           </span>
         </>
       )}
-      {/* Erwähnungen stehen eigens vor dem Zähler: In ihnen ist die Person gemeint. */}
+      {/* Mentions sit separately before the counter: they are addressed to the person. */}
       {mentions > 0 && (
         <Badge
           variant="warning"

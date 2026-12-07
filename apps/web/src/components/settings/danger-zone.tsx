@@ -8,7 +8,7 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { DeleteSpaceForm } from "./delete-space-form";
 
-// Für Owner: den Space löschen. Die Rückfrage verlangt seine Adresse.
+// For Owners: delete the Space. The confirmation prompt asks for its address.
 export function DangerZone({ space }: { space: Space }) {
   const messages = useMessages();
   const [open, setOpen] = useState(false);

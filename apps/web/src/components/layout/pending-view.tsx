@@ -1,10 +1,10 @@
 import { useMessages } from "@/messages";
 import { usePageTitle } from "./use-page-title";
 
-// Steht, solange eine Route auf ihre Daten wartet, etwa beim Start auf den Account.
+// Shown while a route is waiting for its data, for example for the account on startup.
 export function PendingView() {
   const messages = useMessages();
-  // Solange nichts steht, trägt das Fenster nur den Namen der Anwendung, nicht den Titel der vorigen Ansicht.
+  // As long as nothing is shown, the window carries only the application's name, not the title of the previous view.
   usePageTitle();
   return (
     <main className="flex min-w-0 flex-1 items-center justify-center p-6">

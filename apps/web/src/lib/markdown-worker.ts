@@ -1,7 +1,9 @@
 import { parseReadRequest, type ReadReply } from "./markdown-protocol.ts";
 import { parseReading } from "./markdown-syntax.ts";
 
-// Der Worker, der lange Texte liest (src/lib/markdown-reader.ts). Er misst, wie lange er für jeden braucht, und sagt es mit dem Ergebnis; ob das zu lange war, entscheidet die Seite. Steckt er in einem Text fest, beendet sie ihn: Die Seite selbst wartet nie auf ihn.
+// The worker that reads long texts (src/lib/markdown-reader.ts). It measures how long it takes for each one and says so
+// with the result; the page decides whether that was too long. If it gets stuck on a text, the page terminates it: the
+// page itself never waits for it.
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<unknown>) => void) | null;
@@ -10,9 +12,10 @@ interface WorkerScope {
 
 const scope = globalThis as unknown as WorkerScope;
 
-// Das erste Lesen ist langsamer, bis der Code übersetzt ist; das soll keinen echten Text die Zeitgrenze kosten. Ein Text mit allem, was eine Nachricht haben kann.
+// The first reading is slower until the code is compiled; that should not cost any real text the time limit. A text
+// with everything a message can have.
 const WARMUP =
-  "**fett** _kursiv_ ~~weg~~ `code` [Link](https://example.com) <https://example.com>\n\n> Zitat\n\n- eins\n  - zwei\n1. drei\n\n```js\nconst x = 1;\n```\n";
+  "**bold** _italic_ ~~gone~~ `code` [Link](https://example.com) <https://example.com>\n\n> Quote\n\n- one\n  - two\n1. three\n\n```js\nconst x = 1;\n```\n";
 
 for (let round = 0; round < 20; round += 1) {
   parseReading(WARMUP.repeat(round + 1));

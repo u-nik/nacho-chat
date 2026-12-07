@@ -2,26 +2,26 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { pickLocale, resolveLocale } from "../../src/lib/locale.ts";
 
-test("nimmt die erste Sprache des Browsers, für die es einen Katalog gibt", () => {
+test("takes the first browser language that has a catalog", () => {
   assert.equal(pickLocale(["fr-FR", "de-AT", "en"]), "de");
   assert.equal(pickLocale(["en-US", "de"]), "en");
 });
 
-test("Region und Schreibweise spielen keine Rolle", () => {
+test("region and case do not matter", () => {
   assert.equal(pickLocale(["DE-ch"]), "de");
 });
 
-test("ohne passende Sprache gilt Englisch", () => {
+test("without a matching language English applies", () => {
   assert.equal(pickLocale(["fr", "it"]), "en");
   assert.equal(pickLocale([]), "en");
 });
 
-test("die Sprache aus dem Profil geht vor der des Browsers", () => {
+test("the language from the profile takes precedence over the browser's", () => {
   assert.equal(resolveLocale("en", ["de-DE"]), "en");
   assert.equal(resolveLocale("de", ["en-US"]), "de");
 });
 
-test("auto, ein fehlender Account und ein unbekannter Wert folgen dem Browser", () => {
+test("auto, a missing account and an unknown value follow the browser", () => {
   assert.equal(resolveLocale("auto", ["de-DE", "en"]), "de");
   assert.equal(resolveLocale(undefined, ["de-DE"]), "de");
   assert.equal(resolveLocale("fr", ["en-GB"]), "en");

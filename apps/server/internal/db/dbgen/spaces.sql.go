@@ -21,8 +21,8 @@ where m.account_id = nacho_account()
   and s.deleted_at is null
 `
 
-// In wie vielen Spaces der Account der Transaktion aktives Mitglied ist. Gelöschte Spaces zählen nicht: Für
-// ihre Mitglieder sind sie weg, und verlassen lassen sie sich nicht mehr.
+// In how many Spaces the account of the transaction is an active member. Deleted Spaces do not count: for
+// their members they are gone, and they can no longer be left.
 func (q *Queries) CountOwnActiveMemberships(ctx context.Context) (int32, error) {
 	row := q.db.QueryRow(ctx, countOwnActiveMemberships)
 	var column_1 int32
@@ -140,10 +140,10 @@ type ListSpacesOfAccountRow struct {
 	SortName   string
 }
 
-// Ein gelöschter Space erscheint nur noch bei seinen Ownern. Erst die lebenden, dann die gelöschten, jeweils
-// nach Namen; after_deleted, after_name und after_id sind der letzte Eintrag der vorigen Seite. Die Grenze von
-// 50 Mitgliedschaften hält die Liste klein, aber nicht streng: Gelöschte Spaces zählen nicht mit, und andere
-// können den Account in weiteren reaktivieren.
+// A deleted Space only appears for its Owners. First the live ones, then the deleted ones, each by name;
+// after_deleted, after_name and after_id are the last entry of the previous page. The limit of 50 memberships
+// keeps the list small, but not strictly: deleted Spaces do not count, and others can reactivate the account
+// in further ones.
 func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccountParams) ([]ListSpacesOfAccountRow, error) {
 	rows, err := q.db.Query(ctx, listSpacesOfAccount,
 		arg.AccountID,
@@ -201,8 +201,8 @@ where id = $1
 for no key update
 `
 
-// Reiht alles hintereinander, was Mitglieder, Rollen und Einladungen eines Space ändert. Die Sperre lässt
-// Zeilen zu, die auf den Space verweisen: Wer nur etwas im Space anlegt, wartet nicht auf sie.
+// Serializes everything that changes members, roles and invitations of a Space. The lock allows rows that
+// refer to the Space: whoever only creates something in the Space does not wait for it.
 func (q *Queries) LockSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 	row := q.db.QueryRow(ctx, lockSpace, id)
 	var i Space
@@ -291,7 +291,8 @@ where id = $1
   and purge_at <= now()
 `
 
-// Die Frist wird hier noch einmal geprüft: Zwischen Auswahl und Löschen kann ein Owner wiederhergestellt haben.
+// The grace period is checked here once more: between selection and deletion an Owner may have restored the
+// Space.
 func (q *Queries) PurgeSpace(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, purgeSpace, id)
 	if err != nil {
@@ -311,7 +312,7 @@ where id = $1
   and purge_at > now()
 `
 
-// Nur innerhalb der Frist: Danach gehört der Space dem Job, der ihn endgültig entfernt.
+// Only within the grace period: after that the Space belongs to the job that removes it for good.
 func (q *Queries) RestoreSpace(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, restoreSpace, id)
 	if err != nil {
@@ -372,7 +373,7 @@ type UpdateSpaceParams struct {
 	Version                  int32
 }
 
-// Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.
+// Returns no row if version is no longer the state that was read.
 func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) (Space, error) {
 	row := q.db.QueryRow(ctx, updateSpace,
 		arg.Name,

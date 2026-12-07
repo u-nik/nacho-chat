@@ -1,6 +1,6 @@
 #!/bin/sh
-# Zertifikat für die lokalen Hostnamen aus der Zertifizierungsstelle von mkcert, dazu deren Zertifikat für
-# die Pods. Einmal vorab `mkcert -install`, damit der Browser ihr vertraut.
+# Certificate for the local host names from the mkcert certificate authority, plus the authority's
+# certificate for the pods. Run `mkcert -install` once beforehand so that the browser trusts it.
 set -eu
 
 dir="$1"

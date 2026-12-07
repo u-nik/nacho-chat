@@ -15,20 +15,20 @@ import {
 const GENERAL = "0198c0de-0000-7000-8000-000000000001";
 const ADA = "0198c0de-0000-7000-8000-000000000002";
 
-test("ein Tag beginnt um Mitternacht im Kalender der Person", () => {
+test("a day starts at midnight in the person's calendar", () => {
   assert.equal(dayStart("2026-12-05")?.getTime(), new Date(2026, 11, 5).getTime());
   assert.equal(dayStart("2026-12-31", 1)?.getTime(), new Date(2027, 0, 1).getTime());
   assert.equal(dayStart("2024-02-29")?.getTime(), new Date(2024, 1, 29).getTime());
 });
 
-test("ein Tag, den es nicht gibt, ist keiner", () => {
+test("a day that does not exist is none", () => {
   for (const day of ["", "2026-02-31", "2026-13-01", "2026-00-10", "0050-01-01", "05.12.2026", "2026-12-5", "heute"]) {
     assert.equal(dayStart(day), null, day);
   }
 });
 
-test("solange jemand das Jahr Ziffer für Ziffer tippt, geht der Tag nicht in die Suche", () => {
-  // So meldet Chrome das Feld auf dem Weg zu 2026, wenn Tag und Monat schon stehen.
+test("while someone types the year digit by digit, the day does not go into the search", () => {
+  // This is how Chrome reports the field on the way to 2026 when day and month are already set.
   for (const typing of ["0002-01-15", "0020-01-15", "0202-01-15"]) {
     assert.equal(isEnteredDay(typing), false, typing);
     assert.equal(dayStart(typing), null, typing);
@@ -36,29 +36,29 @@ test("solange jemand das Jahr Ziffer für Ziffer tippt, geht der Tag nicht in di
   }
   assert.equal(isEnteredDay("2026-01-15"), true);
   assert.equal(isEnteredDay("1999-12-31"), true);
-  // Ein leeres Feld hebt die Grenze auf; ein Tag, den es nicht gibt, bleibt im Feld stehen.
+  // An empty field removes the bound; a day that does not exist stays in the field.
   assert.equal(isEnteredDay(""), true);
   assert.equal(isEnteredDay("2026-02-31"), false);
 });
 
-test("eine Suche ist so lang, wie der Server sie nimmt, ohne den Leerraum am Rand", () => {
+test("a search may be as long as the server accepts, without the whitespace at the edges", () => {
   const longest = "a".repeat(LIMITS.searchQueryLength);
   assert.equal(queryProblem(""), null);
   assert.equal(queryProblem(longest), null);
   assert.equal(queryProblem(`  ${longest}  `), null);
   assert.equal(queryProblem(`${longest}a`), "too_long");
-  // Der Server zählt Zeichen, nicht UTF-16-Einheiten.
+  // The server counts characters, not UTF-16 units.
   assert.equal(queryProblem("🌮".repeat(LIMITS.searchQueryLength)), null);
 });
 
-test("ohne Text gibt es nichts zu fragen", () => {
+test("without text there is nothing to ask", () => {
   assert.equal(searchRequest({}), null);
   assert.equal(searchRequest({ q: "   " }), null);
   assert.equal(searchRequest({ in: GENERAL, files: true }), null);
   assert.equal(searchRequest({ q: "a".repeat(LIMITS.searchQueryLength + 1) }), null);
 });
 
-test("die Anfrage nennt, was die Adresse einengt, und nur das", () => {
+test("the request names what the URL narrows down, and only that", () => {
   assert.deepEqual(searchRequest({ q: "  der Plan " }), { query: "der Plan" });
   assert.deepEqual(searchRequest({ q: "Plan", in: GENERAL, by: ADA, files: true }), {
     query: "Plan",
@@ -68,11 +68,11 @@ test("die Anfrage nennt, was die Adresse einengt, und nur das", () => {
   });
 });
 
-test("„von“ und „bis“ schließen beide Tage ein", () => {
+test("both the from and the until day are included", () => {
   assert.deepEqual(searchRequest({ q: "Plan", since: "2026-12-01", until: "2026-12-05" }), {
     query: "Plan",
     since: new Date(2026, 11, 1).toISOString(),
-    // Der Server nimmt „bis“ ausschließlich: Die Grenze ist der Beginn des Folgetags.
+    // The server treats "until" as exclusive: the bound is the start of the following day.
     until: new Date(2026, 11, 6).toISOString(),
   });
   assert.deepEqual(searchRequest({ q: "Plan", since: "2026-12-05", until: "2026-12-05" }), {
@@ -82,11 +82,11 @@ test("„von“ und „bis“ schließen beide Tage ein", () => {
   });
 });
 
-test("ein Tag, den es nicht gibt, engt nicht ein", () => {
+test("a day that does not exist does not narrow down", () => {
   assert.deepEqual(searchRequest({ q: "Plan", since: "2026-02-31", until: "morgen" }), { query: "Plan" });
 });
 
-test("in der Adresse steht nur, was etwas sagt", () => {
+test("the URL contains only what means something", () => {
   assert.deepEqual(searchAddress({ q: "  Plan ", in: "", by: "", since: "", until: "", files: false }), { q: "Plan" });
   assert.deepEqual(searchAddress({ q: "", in: GENERAL }), { in: GENERAL });
   assert.deepEqual(searchAddress({ q: "Plan", since: "2026-02-31", until: "2026-12-05", files: true }), {
@@ -97,7 +97,7 @@ test("in der Adresse steht nur, was etwas sagt", () => {
   assert.deepEqual(searchAddress({}), {});
 });
 
-test("gezählt werden die Filter, nicht der Suchtext", () => {
+test("the filters are counted, not the search text", () => {
   assert.equal(filterCount({ q: "Plan" }), 0);
   assert.equal(filterCount({}), 0);
   assert.equal(filterCount({ q: "Plan", in: GENERAL, files: true }), 2);
@@ -110,12 +110,12 @@ const marked = (text, words) => {
   return pattern === null ? null : splitMatches(text, pattern);
 };
 
-test("ohne Wörter gibt es nichts hervorzuheben", () => {
+test("without words there is nothing to highlight", () => {
   assert.equal(matchPattern([]), null);
   assert.equal(matchPattern(["", ""]), null);
 });
 
-test("hervorgehoben werden ganze Wörter, gleich wie sie geschrieben sind", () => {
+test("whole words are highlighted, regardless of case", () => {
   assert.deepEqual(marked("Der Bericht und die Berichte, BERICHT!", ["Bericht"]), [
     { text: "Der ", match: false },
     { text: "Bericht", match: true },
@@ -123,14 +123,14 @@ test("hervorgehoben werden ganze Wörter, gleich wie sie geschrieben sind", () =
     { text: "BERICHT", match: true },
     { text: "!", match: false },
   ]);
-  // Ein Wort in einem längeren ist kein Treffer, auch nicht neben Umlauten oder Ziffern.
+  // A word inside a longer one is not a match, not even next to umlauts or digits.
   assert.deepEqual(marked("Übersicht, Sicht2 und sicht", ["sicht"]), [
     { text: "Übersicht, Sicht2 und ", match: false },
     { text: "sicht", match: true },
   ]);
 });
 
-test("von zwei Wörtern, die am selben Ort beginnen, gewinnt das längere", () => {
+test("of two words that start at the same place, the longer one wins", () => {
   assert.deepEqual(marked("plan-b und plan", ["plan", "plan-b"]), [
     { text: "plan-b", match: true },
     { text: " und ", match: false },
@@ -138,7 +138,7 @@ test("von zwei Wörtern, die am selben Ort beginnen, gewinnt das längere", () =
   ]);
 });
 
-test("ein Wort mit Zeichen eines Musters steht für sich selbst", () => {
+test("a word with pattern characters stands for itself", () => {
   assert.deepEqual(marked("c++ (v1.2) kostet $5 [sic]", ["c++", "v1.2", "$5", "[sic]"]), [
     { text: "c++", match: true },
     { text: " (", match: false },
@@ -151,12 +151,12 @@ test("ein Wort mit Zeichen eines Musters steht für sich selbst", () => {
   assert.deepEqual(marked("v1x2", ["v1.2"]), [{ text: "v1x2", match: false }]);
 });
 
-test("ein Text ohne Treffer bleibt ein Stück, ein leerer keines", () => {
+test("a text without matches stays one piece, an empty one none", () => {
   assert.deepEqual(marked("nichts davon", ["Bericht"]), [{ text: "nichts davon", match: false }]);
   assert.deepEqual(marked("", ["Bericht"]), []);
 });
 
-test("das Muster lässt sich für jeden Text neu verwenden", () => {
+test("the pattern can be reused for every text", () => {
   const pattern = matchPattern(["Plan"]);
   assert.equal(splitMatches("Plan A", pattern).filter((part) => part.match).length, 1);
   assert.equal(splitMatches("Plan B", pattern).filter((part) => part.match).length, 1);

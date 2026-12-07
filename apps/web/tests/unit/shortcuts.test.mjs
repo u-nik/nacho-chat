@@ -5,7 +5,7 @@ import { activates, needsModifier } from "../../src/lib/shortcuts.ts";
 const press = (key, modifiers = {}) => ({ key, ctrlKey: false, altKey: false, metaKey: false, ...modifiers });
 const altGraph = { getModifierState: (key) => key === "AltGraph" };
 
-test("ein Tastenkürzel braucht Strg oder Meta; Umschalt allein reicht nicht", () => {
+test("a keyboard shortcut needs Ctrl or Meta; Shift alone is not enough", () => {
   for (const key of ["j", "J", "Enter", " ", "ArrowDown", "/"]) {
     assert.equal(needsModifier(press(key)), true, key);
   }
@@ -15,16 +15,16 @@ test("ein Tastenkürzel braucht Strg oder Meta; Umschalt allein reicht nicht", (
   assert.equal(needsModifier(press("K", { ctrlKey: true, shiftKey: true })), false);
 });
 
-test("Alt genügt nur mit einer Taste, die nichts schreibt", () => {
+test("Alt is enough only with a key that types nothing", () => {
   for (const key of ["ArrowDown", "ArrowUp", "Enter", "Tab", "Home", "PageDown"]) {
     assert.equal(needsModifier(press(key, { altKey: true })), false, key);
   }
-  // Auf dem Mac schreibt Wahl mit einem Buchstaben ein Zeichen; der Browser meldet dann dieses.
+  // On the Mac, Option with a letter types a character; the browser then reports that character.
   for (const key of ["l", "@", "å", "∆", " ", "7"]) {
     assert.equal(needsModifier(press(key, { altKey: true })), true, key);
   }
   assert.equal(needsModifier(press("L", { altKey: true, shiftKey: true })), true);
-  // Eine Tottaste meldet kein Zeichen und schreibt doch: Wahl+E beginnt auf dem Mac einen Akzent.
+  // A dead key reports no character and still types: Option+E starts an accent on the Mac.
   for (const key of ["Dead", "Process", "Unidentified"]) {
     assert.equal(needsModifier(press(key, { altKey: true })), true, key);
   }
@@ -32,23 +32,23 @@ test("Alt genügt nur mit einer Taste, die nichts schreibt", () => {
   assert.equal(needsModifier(press("l", { altKey: true, metaKey: true })), false);
 });
 
-test("AltGr meldet sich unter Windows als Strg+Alt und schreibt doch", () => {
+test("AltGr reports itself as Ctrl+Alt on Windows and still types", () => {
   assert.equal(needsModifier(press("@", { ctrlKey: true, altKey: true, ...altGraph })), true);
   assert.equal(needsModifier(press("€", { ctrlKey: true, altKey: true, ...altGraph })), true);
   assert.equal(needsModifier(press("ArrowDown", { ctrlKey: true, altKey: true, ...altGraph })), false);
   assert.equal(needsModifier(press("q", { ctrlKey: true, altKey: true, getModifierState: () => false })), false);
-  // Mit der Befehlstaste schreibt nichts, auch wo der Browser die Wahltaste als AltGr meldet.
+  // Nothing types with the Command key, even where the browser reports the Option key as AltGr.
   assert.equal(needsModifier(press("k", { metaKey: true, altKey: true, ...altGraph })), false);
 });
 
-test("Funktionstasten schreiben und bedienen nichts", () => {
+test("function keys neither type nor operate anything", () => {
   assert.equal(needsModifier(press("F1")), false);
   assert.equal(needsModifier(press("F12")), false);
   assert.equal(needsModifier(press("F")), true);
   assert.equal(needsModifier(press("Fn")), true);
 });
 
-test("Enter und Leertaste lösen eine Schaltfläche aus, solange keine Zusatztaste gedrückt ist", () => {
+test("Enter and Space activate a button as long as no modifier key is pressed", () => {
   assert.equal(activates(press("Enter")), true);
   assert.equal(activates(press(" ")), true);
   assert.equal(activates(press("Enter", { ctrlKey: true })), false);

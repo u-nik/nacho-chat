@@ -3,7 +3,7 @@ import { api, streamedRequest } from "@/lib/api/client";
 import { clientError } from "@/lib/api/errors";
 import { attachmentName, saveFile } from "@/lib/download";
 
-// Was exportiert wird: die Auskunft über den eigenen Account oder ein Space.
+// What is exported: the information about the person's own account or a Space.
 export type ExportTarget = { kind: "account" } | { kind: "space"; spaceId: string };
 
 interface ExportFile {
@@ -21,7 +21,7 @@ async function loadExport(target: ExportTarget): Promise<ExportFile> {
           fetch: streamedRequest,
         });
   if (data === undefined) {
-    throw clientError("unknown", "Antwort ohne Körper");
+    throw clientError("unknown", "Response without body");
   }
   return { blob: data, name: attachmentName(response.headers.get("Content-Disposition"), "nacho-export.json") };
 }
@@ -32,7 +32,8 @@ interface ExportDownload {
   error: unknown;
 }
 
-// Lädt den Export und gibt ihn dem Browser zum Speichern. Ein Fehler, bevor die Datei kommt, zeigt seine Referenz; bricht sie unterwegs ab, speichert der Browser nichts.
+// Loads the export and hands it to the browser for saving. An error before the file arrives shows its reference; if the
+// file breaks off on the way, the browser saves nothing.
 export function useExportDownload(target: ExportTarget): ExportDownload {
   const mutation = useMutation({
     mutationFn: () => loadExport(target),

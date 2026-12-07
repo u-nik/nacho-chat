@@ -5,7 +5,8 @@ import { HOTKEYS } from "@/constants/hotkeys";
 import { closeOverlay, type Overlay, overlayStore, showOverlay } from "@/lib/overlays";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 
-// Was sich von überall öffnen lässt: der Schnellwechsler und der Kürzel-Dialog, mit ihren Tastenkürzeln. Steht einmal im Grundgerüst.
+// What can be opened from anywhere: the quick switcher and the shortcuts dialog, with their keyboard shortcuts. Placed
+// once in the app shell.
 export function AppOverlays() {
   const open = useStore(overlayStore, (state) => state.open);
   useHotkey(HOTKEYS["switcher.open"], () => showOverlay("switcher"));

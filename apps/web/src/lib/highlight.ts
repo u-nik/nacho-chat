@@ -1,7 +1,8 @@
 import type { HighlighterCore, LanguageRegistration } from "shiki/core";
 import type { CodeLanguage } from "./code-language.ts";
 
-// Die Syntaxhervorhebung (shiki). Nichts davon gehört zum ersten Laden: Der Kern und jede Sprache sind eigene Dateien des Builds und kommen erst, wenn ein Codeblock sie braucht.
+// Syntax highlighting (shiki). None of it is part of the first load: the core and each language are separate files of
+// the build and come only when a code block needs them.
 const LOADERS: Record<CodeLanguage, () => Promise<{ default: LanguageRegistration[] }>> = {
   bash: () => import("shiki/langs/bash.mjs"),
   c: () => import("shiki/langs/c.mjs"),
@@ -47,11 +48,11 @@ const LOADERS: Record<CodeLanguage, () => Promise<{ default: LanguageRegistratio
 
 const THEME = "nacho";
 
-// Ein Stück einer Zeile in einer Farbe. `start` ist seine Stelle im Text: Daran erkennt die Darstellung es wieder.
+// A piece of a line in one color. `start` is its position in the text: the rendering recognizes it by that.
 export interface CodeToken {
   start: number;
   text: string;
-  // Ein Verweis auf eine Farbe des Themes (`var(--code-token-…)`, globals.css); null: die Schriftfarbe des Blocks.
+  // A reference to a color of the theme (`var(--code-token-…)`, globals.css); null: the block's text color.
   color: string | null;
 }
 
@@ -62,7 +63,8 @@ export interface CodeLine {
 
 let core: Promise<HighlighterCore> | null = null;
 
-// Die Regeln der Sprachen laufen als reguläre Ausdrücke des Browsers, ohne WebAssembly: Das ließe die Content Security Policy nicht zu. Die Farben stehen nicht im Ergebnis, sondern als Variablen im Theme, hell und dunkel.
+// The languages' rules run as the browser's regular expressions, without WebAssembly: the Content Security Policy would
+// not allow that. The colors are not in the result but are variables in the theme, light and dark.
 function highlighter(): Promise<HighlighterCore> {
   core ??= Promise.all([import("shiki/core"), import("shiki/engine/javascript")]).then(([shiki, engine]) =>
     shiki.createHighlighterCore({
@@ -71,14 +73,14 @@ function highlighter(): Promise<HighlighterCore> {
       engine: engine.createJavaScriptRegexEngine({ forgiving: true }),
     }),
   );
-  // Ein gescheitertes Laden (Netz) soll der nächste Block neu versuchen.
+  // A failed load (network) should be retried by the next block.
   core.catch(() => {
     core = null;
   });
   return core;
 }
 
-// Zerlegt Code in Zeilen und farbige Stücke.
+// Splits code into lines and colored pieces.
 export async function highlightCode(code: string, language: CodeLanguage): Promise<CodeLine[]> {
   const shiki = await highlighter();
   if (!shiki.getLoadedLanguages().includes(language)) {
@@ -90,7 +92,7 @@ export async function highlightCode(code: string, language: CodeLanguage): Promi
   return tokens.map((line) => {
     const lineStart = line[0]?.offset ?? start;
     const last = line.at(-1);
-    // Die nächste Zeile beginnt hinter dem Zeilenende; eine leere hat keine Stücke, an denen es abzulesen wäre.
+    // The next line starts after the line end; an empty one has no pieces to read that from.
     start = (last === undefined ? lineStart : last.offset + last.content.length) + 1;
     return {
       start: lineStart,

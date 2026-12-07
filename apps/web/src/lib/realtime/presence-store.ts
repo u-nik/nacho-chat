@@ -4,16 +4,17 @@ import type { components } from "@/lib/api/schema";
 import { nextStale, type PresenceState, withHeard, withoutStale } from "@/lib/presence";
 
 interface PresenceStore {
-  // Der zuletzt gemeldete Status je Mitglied eines Space. Wer fehlt, nach dem hat der Tab nicht gefragt, noch keine Antwort oder zu lange keine mehr.
+  // The last reported status per member of a Space. A member who is missing has not been asked about by the tab, has
+  // had no answer yet, or none for too long.
   statuses: PresenceState;
   heard: (spaceId: string, members: readonly components["schemas"]["MemberPresence"][]) => void;
-  // Ohne Verbindung gilt nichts mehr; die nächste fragt neu.
+  // Without a connection nothing is valid any more; the next one asks again.
   clear: () => void;
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-// Ein Status verfällt von selbst: Der Wecker steht immer auf dem, der als nächster zu alt wird.
+// A status expires on its own: the timer is always set for the one that goes stale next.
 function schedule(state: PresenceState, expire: () => void): void {
   clearTimeout(timer);
   const next = nextStale(state, PRESENCE_STALE_MS);
@@ -22,7 +23,7 @@ function schedule(state: PresenceState, expire: () => void): void {
   }
 }
 
-// Wer online, abwesend oder offline ist: flüchtig, nur aus Events der Verbindung.
+// Who is online, away or offline: ephemeral, only from the connection's events.
 export const usePresenceStore = create<PresenceStore>((set, get) => {
   const update = (change: (state: PresenceState) => PresenceState) => {
     const statuses = change(get().statuses);

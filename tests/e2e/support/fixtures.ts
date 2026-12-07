@@ -2,11 +2,11 @@ import { type BrowserContext, test as base, expect, type Page } from "@playwrigh
 import { PageGuard } from "./guard.ts";
 
 interface Fixtures {
-  /** Ein weiterer Browser mit eigener Session: eine zweite Person neben der aus `page`. */
+  /** Another browser with its own session: a second person next to the one from `page`. */
   newSession: () => Promise<Page>;
   /**
-   * Der Wächter jedes Tests: Meldet die Anwendung eine CSP-Verletzung, einen Fehler in der Konsole oder eine
-   * unbehandelte Ausnahme, scheitert der Test. Was er erwartet, gibt der Test hier vorher frei.
+   * The guard of every test: if the application reports a CSP violation, an error in the console or an unhandled
+   * exception, the test fails. The test allows here beforehand what it expects.
    */
   guard: PageGuard;
 }
@@ -18,12 +18,12 @@ export const test = base.extend<Fixtures>({
       await guard.watch(context);
       await use(guard);
       if (testInfo.status !== "skipped") {
-        expect(guard.unexpected(), "Die Anwendung hat Fehler gemeldet, die der Test nicht erwartet").toEqual([]);
+        expect(guard.unexpected(), "The application reported errors that the test does not expect").toEqual([]);
       }
     },
     { auto: true },
   ],
-  // Ein von Hand geöffneter Kontext erbt die Einstellungen aus playwright.config.ts nicht; die Fixture reicht sie durch.
+  // A context opened by hand does not inherit the settings from playwright.config.ts; the fixture passes them on.
   newSession: async ({ browser, baseURL, locale, guard }, use) => {
     const contexts: BrowserContext[] = [];
     await use(async () => {

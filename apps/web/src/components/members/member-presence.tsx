@@ -5,12 +5,12 @@ import { PresenceIcon } from "./presence-icon";
 interface MemberPresenceProps {
   spaceId: string;
   memberId: string;
-  // Was steht, solange der Status unbekannt ist: ohne Verbindung und vor der ersten Antwort des Servers.
+  // What is shown while the presence is unknown: without a connection and before the server's first response.
   fallback?: ReactNode;
   className?: string;
 }
 
-// Der Status eines Mitglieds, solange es hier zu sehen ist: Nur nach denen fragt der Tab den Server.
+// A member's presence, as long as it is visible here: the tab asks the server only about those.
 export function MemberPresence({ spaceId, memberId, fallback = null, className }: MemberPresenceProps) {
   const status = usePresence(spaceId, memberId);
   if (status === null) {

@@ -1,10 +1,10 @@
-# Values für den lokalen kind-Cluster, über .infra/values.yaml gelegt (`task up`). Die Werte unter
-# devSecrets sind feste Entwicklungswerte: Sie gelten nur hier und schützen nichts.
+# Values for the local kind cluster, layered over .infra/values.yaml (`task up`). The values under
+# devSecrets are fixed development values: they apply only here and protect nothing.
 hosts:
   app: app.nacho.localhost
   auth: auth.nacho.localhost
   files: files.nacho.localhost
-# Passend zu dev/kind-config.yaml und dev/traefik-values.yaml.
+# Matching dev/kind-config.yaml and dev/traefik-values.yaml.
 publicPort: "8443"
 
 image:
@@ -12,7 +12,7 @@ image:
     repository: nacho/server
   keycloak:
     repository: nacho/keycloak
-  # Ohne die Signaturen von ClamAV, die hier nicht gebraucht werden (clamav.signatures).
+  # Without the ClamAV signatures, which are not needed here (clamav.signatures).
   clamav:
     tag: 1.5.5_base
 
@@ -20,7 +20,7 @@ logLevel: debug
 
 api:
   replicas: 1
-  # Die Browser-Tests füllen lange Verläufe in Sekunden.
+  # The browser tests fill long histories within seconds.
   rateLimitFactor: 20
 realtime:
   replicas: 1
@@ -39,7 +39,7 @@ keycloak:
   replicas: 1
   exposeAdmin: true
 
-# Das lokale Postfach (Mailpit) nimmt alles ohne TLS und ohne Anmeldung.
+# The local mailbox (Mailpit) accepts everything without TLS and without authentication.
 smtp:
   host: nacho-mailpit
   port: 1025
@@ -48,16 +48,16 @@ smtp:
   auth: false
 
 push:
-  # Für die Browser-Tests: Unter diesem Namen antwortet niemand. So meldet ein Test einen Browser für Web
-  # Push an, ohne dass der Cluster je einen echten Push-Dienst anruft.
+  # For the browser tests: nobody answers under this name. This way a test subscribes a browser to Web
+  # Push without the cluster ever calling a real push service.
   extraHosts:
     - push.nacho.localhost
 
 objectStore:
-  # `task web`: Der Vite-Server liefert den Client unter Port 5173 aus, hochgeladen wird in den Cluster.
+  # `task web`: the Vite server serves the client on port 5173; uploads go into the cluster.
   extraUploadOrigins:
     - https://app.nacho.localhost:5173
-  # Ein Knoten: Ein Verbund (replicas: 4) liefe nur mit allen Pods auf ihm.
+  # One node: a distributed setup (replicas: 4) would only run with all pods on it.
   separateNodes: preferred
   storage:
     size: 2Gi
@@ -67,13 +67,13 @@ nats:
     cluster:
       enabled: false
 
-# Alle Browser-Tests kommen von derselben Adresse, vier zugleich.
+# All browser tests come from the same address, four at a time.
 ingress:
   signInRateLimit:
     average: 100
     burst: 400
 
-# Nur die Testsignatur EICAR: Die Signaturen von ClamAV brauchten Gigabytes und eine Verbindung nach außen.
+# Only the EICAR test signature: the ClamAV signatures would need gigabytes and a connection to the outside.
 clamav:
   replicas: 1
   signatures: test
@@ -85,8 +85,8 @@ mailpit:
   enabled: true
   host: mail.nacho.localhost
 
-# Ein Knoten: Der Speicher der Sicherungen steht neben Datenbank und Dateien. „Außerhalb“ ist hier ein eigener
-# Bucket in ihm, damit die Verschlüsselung der Kopie mitgeprobt wird (task test:restore).
+# One node: the backup storage runs next to the database and the files. "Offsite" is a separate bucket in it
+# here, so that the encryption of the copy is rehearsed as well (task test:restore).
 backup:
   store:
     separateNodes: preferred
@@ -123,9 +123,9 @@ devSecrets:
     cryptSalt: nacho-dev-offsite-salt
   captchaHmacKey: nacho-dev-captcha-hmac-key-nacho-dev-captcha
   pushVapidPrivateKey: jiQlDfkZFTVw3b2rTAUAmGXQGOyeNE8StirgUlWooa0
-  # Platzhalter, damit sich Google und Microsoft lokal einschalten lassen (keycloak.identityProviders): Die
-  # Knöpfe erscheinen und leiten weiter. Echte Werte gehören in eine eigene Values-Datei außerhalb des
-  # Repositorys.
+  # Placeholders so that Google and Microsoft can be enabled locally (keycloak.identityProviders): the
+  # buttons appear and redirect. Real values belong in a separate values file outside the
+  # repository.
   identityProviders:
     googleClientSecret: nacho-dev-placeholder
     microsoftClientSecret: nacho-dev-placeholder

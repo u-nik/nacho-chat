@@ -76,7 +76,7 @@ where account_id = $1
 returning id
 `
 
-// Alle Sessions eines Accounts, dessen Löschung beginnt.
+// All sessions of an account whose deletion begins.
 func (q *Queries) DeleteSessionsOfAccount(ctx context.Context, accountID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, deleteSessionsOfAccount, accountID)
 	if err != nil {
@@ -105,7 +105,7 @@ where a.id = s.account_id
 returning s.id
 `
 
-// Keycloak hat alle Sitzungen einer Person beendet.
+// Keycloak has ended all sessions of a person.
 func (q *Queries) DeleteSessionsOfAccountByProviderID(ctx context.Context, keycloakID string) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, deleteSessionsOfAccountByProviderID, keycloakID)
 	if err != nil {
@@ -133,7 +133,7 @@ where keycloak_session_id = $1
 returning id
 `
 
-// Keycloak hat seine Sitzung beendet; alle Sessions, die daran hängen, enden mit.
+// Keycloak has ended its session; all sessions that depend on it end with it.
 func (q *Queries) DeleteSessionsOfProviderSession(ctx context.Context, keycloakSessionID string) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, deleteSessionsOfProviderSession, keycloakSessionID)
 	if err != nil {

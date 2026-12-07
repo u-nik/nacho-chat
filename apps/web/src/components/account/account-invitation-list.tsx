@@ -10,11 +10,11 @@ import { useLocale, useMessages } from "@/messages";
 import { useAcceptAccountInvitation } from "./use-accept-account-invitation";
 
 interface AccountInvitationListProps {
-  // Nach dem Beitritt, etwa um den umgebenden Dialog zu schließen.
+  // After joining, for example to close the surrounding dialog.
   onAccepted?: () => void;
 }
 
-// Offene Einladungen an die eigene Adresse, über alle Seiten, jede mit „Beitreten“.
+// Open invitations to the person's own address, across all pages, each with "Join".
 export function AccountInvitationList({ onAccepted }: AccountInvitationListProps) {
   const messages = useMessages();
   const locale = useLocale();

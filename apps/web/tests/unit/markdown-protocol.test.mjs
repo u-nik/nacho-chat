@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseReadReply, parseReadRequest } from "../../src/lib/markdown-protocol.ts";
 
-test("der Worker nimmt nur Bitten mit Nummer und Text an", () => {
+test("the worker only accepts requests with a number and a text", () => {
   assert.deepEqual(parseReadRequest({ id: 3, text: "**a**" }), { id: 3, text: "**a**" });
   for (const data of [null, "text", { id: "3", text: "a" }, { id: 3 }, { text: "a" }]) {
     assert.equal(parseReadRequest(data), null);
   }
 });
 
-test("die Seite nimmt vom Worker nur, was ein Ergebnis oder die Bereitschaft ist", () => {
+test("the page only accepts from the worker what is a result or the ready signal", () => {
   assert.deepEqual(parseReadReply({ type: "ready" }), { type: "ready" });
   const reply = { type: "read", id: 1, ms: 4.2, reading: { markdown: true, code: [[0, 3]] } };
   assert.deepEqual(parseReadReply(reply), reply);

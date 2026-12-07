@@ -18,20 +18,20 @@ import {
 const spec = parse(readFileSync(new URL("../../../server/openapi/openapi.yaml", import.meta.url), "utf8"));
 const schemas = spec.components.schemas;
 
-test("die Grenzen in den Texten sind die aus x-limits des Vertrags", () => {
+test("the limits in the texts are those from x-limits of the contract", () => {
   for (const [name, value] of Object.entries(LIMITS)) {
     assert.equal(value, spec["x-limits"][name], name);
   }
 });
 
-test("Namen sind überall gleich lang begrenzt", () => {
+test("names have the same length limit everywhere", () => {
   assert.equal(schemas.AccountUpdate.properties.name.maxLength, NAME_MAX_LENGTH);
   assert.equal(schemas.SpaceCreate.properties.name.maxLength, NAME_MAX_LENGTH);
   assert.equal(schemas.SpaceUpdate.properties.name.maxLength, NAME_MAX_LENGTH);
   assert.equal(schemas.MemberUpdate.properties.displayName.maxLength, NAME_MAX_LENGTH);
 });
 
-test("Kurzname, Icon und E-Mail-Adresse", () => {
+test("slug, icon and email address", () => {
   assert.equal(schemas.SpaceCreate.properties.slug.minLength, SLUG_MIN_LENGTH);
   assert.equal(schemas.SpaceCreate.properties.slug.maxLength, SLUG_MAX_LENGTH);
   assert.equal(schemas.SpaceCreate.properties.icon.maxLength, ICON_MAX_LENGTH);
@@ -39,7 +39,7 @@ test("Kurzname, Icon und E-Mail-Adresse", () => {
   assert.equal(schemas.InvitationCreate.properties.email.maxLength, EMAIL_MAX_LENGTH);
 });
 
-test("Einladungslinks: Laufzeit, Nutzungen und Länge des Tokens", () => {
+test("invitation links: lifetime, uses and token length", () => {
   const { expiresInDays, maxUses } = schemas.InvitationCreate.properties;
   assert.equal(expiresInDays.minimum, INVITATION_LINK_DAYS.min);
   assert.equal(expiresInDays.maximum, INVITATION_LINK_DAYS.max);
@@ -50,12 +50,12 @@ test("Einladungslinks: Laufzeit, Nutzungen und Länge des Tokens", () => {
   assert.equal(token.maxLength, INVITATION_TOKEN_LENGTH);
 });
 
-test("Nachrichten sind beim Senden und Bearbeiten gleich lang begrenzt", () => {
+test("messages have the same length limit when sending and editing", () => {
   assert.equal(schemas.MessageCreate.properties.body.maxLength, LIMITS.messageLength);
   assert.equal(schemas.MessageUpdate.properties.body.maxLength, LIMITS.messageLength);
 });
 
-test("Name, Thema und Beschreibung eines Channels sind beim Anlegen und Ändern gleich lang begrenzt", () => {
+test("name, topic and description of a channel have the same length limits when creating and updating", () => {
   for (const schema of [schemas.ChannelCreate, schemas.ConversationUpdate]) {
     assert.equal(schema.properties.name.maxLength, LIMITS.channelNameLength);
     assert.equal(schema.properties.topic.maxLength, LIMITS.channelTopicLength);
@@ -63,7 +63,7 @@ test("Name, Thema und Beschreibung eines Channels sind beim Anlegen und Ändern 
   }
 });
 
-test("eine Direktnachricht nennt die anderen: einen weniger, als sie Teilnehmer haben darf", () => {
+test("a direct message names the others: one fewer than the participants it may have", () => {
   const { memberIds } = schemas.DirectConversationOpen.properties;
   assert.equal(memberIds.minItems, 1);
   assert.equal(memberIds.maxItems, DIRECT_OTHERS_MAX);

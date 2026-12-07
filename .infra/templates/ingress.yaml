@@ -1,10 +1,10 @@
 {{- /*
-Ein Hostname für die Anwendung: /ws geht an realtime, alles andere an api (REST, Anmeldung, Web-Client).
-Keycloak hat seinen eigenen Hostnamen und zeigt nach außen nur, was Browser brauchen, andere Realms als den der
-Anwendung nur mit der Admin-Konsole. Was vor der Anmeldung erreichbar ist (Keycloak und /auth/ der Anwendung), bremst Traefik je
-IP-Adresse (docs/specification.md 5.7); ausgenommen ist, was api und worker selbst bei Keycloak abrufen. Der Objektspeicher
-des Charts hat einen dritten: Browser laden Dateien dort hoch und herunter, an der Anwendung vorbei, und nur
-mit einer Adresse, die api für genau diese Datei signiert hat (docs/specification.md 5.10).
+One host name for the application: /ws goes to realtime, everything else to api (REST, sign-in, web client).
+Keycloak has its own host name and exposes only what browsers need, realms other than the application's only with
+the admin console. Traefik rate limits what is reachable before sign-in (Keycloak and the application's /auth/) per
+IP address (docs/specification.md 5.7); exempt is what api and worker fetch from Keycloak themselves. The chart's
+object storage has a third one: browsers upload and download files there, bypassing the application, and only with
+an address that api signed for exactly that file (docs/specification.md 5.10).
 */}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -27,8 +27,8 @@ spec:
     - host: {{ .Values.hosts.app | quote }}
       http:
         paths:
-          # Prefix, nicht Exact: Traefik ordnet Regeln nach ihrer Länge und zöge sonst `/` vor. Unter zwei
-          # Präfixen gewinnt bei jedem Ingress-Controller das längere.
+          # Prefix, not Exact: Traefik orders rules by their length and would otherwise prefer `/`. Of two
+          # prefixes, the longer one wins with every ingress controller.
           - path: /ws
             pathType: Prefix
             backend:
@@ -43,8 +43,8 @@ spec:
                 port: { name: http }
 {{- if .Values.ingress.signInRateLimit.enabled }}
 ---
-# Anmelden, Registrieren und der Rückweg von Keycloak: dieselben Ziele wie oben, aber mit der Grenze je
-# IP-Adresse. Das längere Präfix gewinnt.
+# Sign-in, registration and the way back from Keycloak: the same targets as above, but with the limit per
+# IP address. The longer prefix wins.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -113,7 +113,10 @@ spec:
     - host: {{ .Values.hosts.auth | quote }}
       http:
         paths:
-          {{- /* Mit der Admin-Konsole alle Realms: master und, was ein Admin anlegt, etwa der Anbieter der Browser-Tests. */}}
+          {{- /*
+          With the admin console, all realms: master and whatever an admin creates, such as the provider of the
+          browser tests.
+          */}}
           {{- $paths := list (printf "/realms/%s/" .Values.keycloak.realm) "/resources/" }}
           {{- if .Values.keycloak.exposeAdmin }}
           {{- $paths = list "/realms/" "/resources/" "/admin/" }}
@@ -128,11 +131,10 @@ spec:
           {{- end }}
 {{- if .Values.ingress.signInRateLimit.enabled }}
 ---
-# Was api und worker selbst bei Keycloak abrufen, ohne die Grenze je IP-Adresse: Alle ihre Pods kommen von
-# wenigen Adressen, jede Session erneuert ihr Token alle fünf Minuten, und worker meldet beendete Sessions
-# dort ab. Raten lässt sich hier nichts: Der Code und
-# das Token zum Erneuern gehen nur mit dem Secret des Clients, und Anmelden mit Passwort kann am Token-Endpunkt
-# kein Client des Realms (templates/keycloak-realm.yaml).
+# What api and worker fetch from Keycloak themselves, without the limit per IP address: all their pods come from
+# few addresses, every session renews its token every five minutes, and worker signs out ended sessions there.
+# Nothing can be guessed here: the code and the refresh token only work with the client's secret, and no client of
+# the realm can sign in with a password at the token endpoint (templates/keycloak-realm.yaml).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -187,9 +189,9 @@ spec:
     - host: {{ .Values.hosts.files | quote }}
       http:
         paths:
-          # Nur der Bucket der Anwendung: Was der Speicher sonst anbietet (Liste der Buckets, Verwaltung),
-          # bleibt im Cluster.
-          - path: /{{ required "objectStore.bucket fehlt" .Values.objectStore.bucket }}/
+          # Only the application's bucket: whatever else the storage offers (list of buckets, administration)
+          # stays inside the cluster.
+          - path: /{{ required "objectStore.bucket is missing" .Values.objectStore.bucket }}/
             pathType: Prefix
             backend:
               service:

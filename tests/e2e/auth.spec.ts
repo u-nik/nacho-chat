@@ -10,22 +10,22 @@ import {
 } from "./support/keycloak.ts";
 import { adminAccess, realmEvents, signInErrors } from "./support/keycloak-admin.ts";
 
-test("Registrierung mit bestätigter E-Mail-Adresse führt in die Anwendung", async ({ page }) => {
+test("registration with a confirmed email address leads into the application", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
 
-  // Die Session hängt am Cookie, nicht an der Seite.
+  // The session is tied to the cookie, not to the page.
   await page.reload();
   await expectShell(page, person);
 });
 
-test("ohne Session führt die Anwendung zur Anmeldung", async ({ page, guard }) => {
+test("without a session, the application leads to sign-in", async ({ page, guard }) => {
   guard.allowSignedOut();
   await page.goto("/");
   await expectSignInPage(page);
 });
 
-test("Abmelden beendet die Session in jedem Tab und bei Keycloak", async ({ context, page, guard }) => {
+test("signing out ends the session in every tab and at Keycloak", async ({ context, page, guard }) => {
   guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);
@@ -35,39 +35,39 @@ test("Abmelden beendet die Session in jedem Tab und bei Keycloak", async ({ cont
   await expectShell(secondTab, person);
 
   await signOut(page);
-  // Der zweite Tab erfährt es über seine Echtzeit-Verbindung, ohne dass dort jemand etwas tut.
+  // The second tab learns of it through its real-time connection, without anyone doing anything there.
   await expect(secondTab.getByTestId("signed-out")).toBeVisible();
 
-  // Auch Keycloak beendet die Sitzung: Die nächste Anmeldung fragt wieder nach dem Passwort.
+  // Keycloak ends its session too: the next sign-in asks for the password again.
   await expectSignedOutAtKeycloak(secondTab);
   await secondTab.getByTestId("sign-in").click();
   await expectSignInPage(secondTab);
   await signIn(secondTab, person);
-  // Der Name ist angegeben; die Frage danach kommt nicht noch einmal.
+  // The name is already given; the question for it does not come again.
   await expectShell(secondTab, person);
 });
 
-test("meldet Keycloak die Person ab, endet die Session auch in Nacho", async ({ context, page, guard }) => {
+test("if Keycloak signs the person out, the session ends in Nacho too", async ({ context, page, guard }) => {
   guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);
 
-  // Die Abmeldung geschieht bei Keycloak, in einem anderen Tab; Nacho erfährt sie über den Rückkanal.
+  // The sign-out happens at Keycloak, in another tab; Nacho learns of it through the back channel.
   const keycloakTab = await context.newPage();
   await signOutAtKeycloak(keycloakTab);
 
   await expect(page.getByTestId("signed-out")).toBeVisible();
-  // Die Session ist beendet, nicht nur die Anzeige: Ein neuer Aufruf führt zur Anmeldung.
+  // The session has ended, not just the display: a new visit leads to sign-in.
   await keycloakTab.goto("/");
   await expectSignInPage(keycloakTab);
 });
 
-test("eine gescheiterte Anmeldung speichert Keycloak in seinen Ereignissen, nicht in seinem Log", async ({
+test("Keycloak stores a failed sign-in in its events, not in its log", async ({
   page,
   newSession,
   guard,
 }) => {
-  test.skip(!adminAccess, "ohne Zugang zur Admin-API von Keycloak");
+  test.skip(!adminAccess, "no access to the Keycloak Admin API");
   guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);
@@ -78,28 +78,28 @@ test("eine gescheiterte Anmeldung speichert Keycloak in seinen Ereignissen, nich
   await signIn(other, { ...person, password: `${person.password}-falsch` });
   await expectSignInRefused(other);
 
-  // 30 Tage in der Datenbank von Keycloak (docs/specification.md 5.3), aber ohne Listener: jboss-logging
-  // schriebe das Ereignis mit E-Mail- und IP-Adresse ins Log (4.3).
+  // 30 days in the Keycloak database (docs/specification.md 5.3), but without a listener: jboss-logging
+  // would write the event with email and IP address to the log (4.3).
   const events = await realmEvents();
   expect(events.eventsEnabled).toBe(true);
   expect(events.eventsListeners).toEqual([]);
   await expect.poll(() => signInErrors(person)).toEqual(["invalid_user_credentials"]);
 });
 
-test("eine Antwort von Keycloak ohne begonnene Anmeldung zeigt die Fehlerseite", async ({ page }) => {
+test("a response from Keycloak without a started sign-in shows the error page", async ({ page }) => {
   await page.goto("/auth/callback?state=unbekannt&code=unbekannt");
 
   await expect(page.getByTestId("login-failed")).toBeVisible();
   await expect(page.getByTestId("login-failed-reason")).toHaveAttribute("data-reason", "expired");
 });
 
-test("solange der Account lädt, steht ein Ladezustand statt einer leeren Seite", async ({ page, guard }) => {
+test("while the account loads, a loading state shows instead of an empty page", async ({ page, guard }) => {
   guard.allowSignedOut();
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  // Der eine Aufruf beim Start bringt den Account mit.
+  // The single call at startup brings the account along.
   await page.route(
     (url) => url.pathname === "/api/v1/bootstrap",
     async (route) => {
@@ -115,7 +115,7 @@ test("solange der Account lädt, steht ein Ladezustand statt einer leeren Seite"
   await expectSignInPage(page);
 });
 
-test("ein Link wird vorgeladen, ohne dass der Mauszeiger darüber zur Anmeldung führt", async ({ page, guard }) => {
+test("a link is preloaded without hovering over it leading to sign-in", async ({ page, guard }) => {
   guard.allowSignedOut();
   await page.goto("/gibt-es-nicht");
   await expect(page.getByTestId("not-found")).toBeVisible();
@@ -123,12 +123,12 @@ test("ein Link wird vorgeladen, ohne dass der Mauszeiger darüber zur Anmeldung 
   const preloaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/bootstrap");
   await page.getByTestId("not-found-home").hover();
   expect((await preloaded).status()).toBe(401);
-  // Eine Weiterleitung zur Anmeldung wäre jetzt unterwegs.
+  // A redirect to sign-in would be under way by now.
   await page.waitForLoadState("networkidle");
   await expect(page.getByTestId("not-found")).toBeVisible();
 });
 
-test("scheitert das Abmelden, nennt das Konto-Menü den Fehler und seine Referenz", async ({ page, guard }) => {
+test("if signing out fails, the account menu names the error and its reference", async ({ page, guard }) => {
   const person = newPerson();
   await signUp(page, person);
   guard.allowStatus(500, "/api/v1/session");
@@ -137,6 +137,6 @@ test("scheitert das Abmelden, nennt das Konto-Menü den Fehler und seine Referen
   await page.getByTestId("account-menu").click();
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("sign-out-error")).toContainText("e2e-internal");
-  // Die Session besteht weiter, und der Versuch lässt sich wiederholen.
+  // The session still exists, and the attempt can be repeated.
   await expect(page.getByTestId("sign-out")).toBeEnabled();
 });

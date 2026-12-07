@@ -2,16 +2,16 @@ import { answerName, expectShell } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, register } from "./support/keycloak.ts";
 
-test("beim ersten Login fragt Nacho nach dem Namen, und er steht danach im Profil", async ({ page }) => {
+test("at the first sign-in Nacho asks for the name, and it is in the profile afterwards", async ({ page }) => {
   const person = newPerson();
   await register(page, person);
 
-  // Vor dem Namen gibt es nichts anderes: kein Grundgerüst, keine Space-Leiste.
+  // Before the name there is nothing else: no shell, no Space rail.
   await expect(page.getByTestId("name-gate")).toBeVisible();
   await expect(page.getByTestId("account-email")).toHaveAttribute("data-email", person.email);
   await expect(page.getByTestId("app-shell")).toHaveCount(0);
 
-  // Ohne Namen geht es nicht weiter, und das Feld sagt, warum: erst nach dem Versuch, nicht schon beim Tippen.
+  // Without a name there is no way forward, and the field says why: only after the attempt, not while typing.
   await page.getByTestId("name-input").fill("   ");
   await expect(page.getByTestId("name-input")).toHaveValue("   ");
   await expect(page.getByTestId("name-input-error")).toHaveCount(0);
@@ -29,13 +29,13 @@ test("beim ersten Login fragt Nacho nach dem Namen, und er steht danach im Profi
   await expect(page.getByTestId("profile-name")).toHaveValue(person.name);
   await expect(page.getByTestId("profile-email")).toHaveText(person.email);
 
-  // Die Frage kommt kein zweites Mal.
+  // The question does not come a second time.
   await page.reload();
   await expect(page.getByTestId("profile-name")).toHaveValue(person.name);
   await expect(page.getByTestId("name-gate")).toHaveCount(0);
 });
 
-test("nach der Frage nach dem Namen geht es dort weiter, wohin die Person wollte", async ({ page }) => {
+test("after the question for the name, the person continues where they wanted to go", async ({ page }) => {
   const person = newPerson();
   await register(page, person);
   await expect(page.getByTestId("name-gate")).toBeVisible();

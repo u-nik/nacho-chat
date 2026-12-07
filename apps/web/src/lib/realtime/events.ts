@@ -2,7 +2,7 @@ import type { components } from "@/lib/api/schema";
 
 type Schemas = components["schemas"];
 
-// Die Events der WebSocket-Verbindung stehen in derselben API-Beschreibung wie die Routen.
+// The WebSocket connection's events are in the same API description as the routes.
 export type RealtimeEvent =
   | Schemas["HelloEvent"]
   | Schemas["ResyncEvent"]
@@ -54,7 +54,7 @@ function parseMembers(value: unknown): Schemas["MemberRef"][] {
   return value.map(parseMember).filter((member) => member !== null);
 }
 
-// Die Zähler je Emoji. Ob man selbst reagiert hat, steht nicht in einem Event: Es geht an alle.
+// The counts per emoji. Whether one has reacted oneself is not in an event: it goes to everyone.
 function parseReactions(value: unknown): Schemas["Reaction"][] {
   if (!Array.isArray(value)) {
     return [];
@@ -93,7 +93,7 @@ function parseSize(value: unknown): Schemas["ImageSize"] | null {
     : null;
 }
 
-// Die Dateien einer Nachricht. Eine, die sich nicht lesen lässt, fällt weg; die Nachricht bleibt.
+// A message's files. One that cannot be read is dropped; the message stays.
 function parseFiles(value: unknown): Schemas["File"][] {
   if (!Array.isArray(value)) {
     return [];
@@ -141,7 +141,8 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
   return { emoji: value.emoji, memberId: value.memberId, added: value.added };
 }
 
-// Was mit M3 und M4 dazukam (Art, Erwähnungen, Reactions, Thread, Fassung, Dateien), fehlt in Events eines älteren Servers und bekommt dann den Wert einer Nachricht ohne all das.
+// What came with M3 and M4 (kind, mentions, reactions, thread, revision, files) is missing in events from an older
+// server and then gets the value of a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -187,7 +188,7 @@ const PRESENCE_STATUSES: readonly Schemas["PresenceStatus"][] = ["online", "away
 
 const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = ["direct", "mention", "thread", "message"];
 
-// Ein Eintrag mit unbekanntem Status entfällt: Für das Mitglied gilt weiter, was der Tab zuletzt wusste.
+// An entry with an unknown status is dropped: for the member, what the tab last knew still applies.
 function parsePresence(value: unknown): Schemas["MemberPresence"][] | null {
   if (!Array.isArray(value)) {
     return null;
@@ -213,7 +214,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "message.created":
     case "message.updated": {
       const message = parseMessage(record.message);
-      // Eine Nachricht gehört in die Konversation, für die das Event sie meldet.
+      // A message belongs to the conversation for which the event reports it.
       if (message === null || !isId(spaceId) || !isId(conversationId) || message.conversationId !== conversationId) {
         return null;
       }
@@ -264,7 +265,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
       return isId(spaceId) && members !== null ? { type, spaceId, members } : null;
     }
     case "notification.created": {
-      // Ein Grund, den dieser Tab noch nicht kennt, gilt als der allgemeinste: Gemeldet wird trotzdem.
+      // A reason this tab does not know yet counts as the most general one: the notification is reported anyway.
       const kind = NOTIFICATION_KINDS.find((candidate) => candidate === record.kind) ?? "message";
       return isId(spaceId) && isId(conversationId) && isId(record.messageId)
         ? { type, spaceId, conversationId, messageId: record.messageId, kind }
@@ -279,7 +280,8 @@ function parseFields(record: Fields): RealtimeEvent | null {
   }
 }
 
-// Unbekannte Typen und Events, denen ein benötigtes Feld fehlt, ergeben null; zusätzliche Felder bleiben unbeachtet: Ein alter Tab übersteht so einen neueren Server.
+// Unknown types and events missing a required field yield null; extra fields are ignored: this way an old tab survives
+// a newer server.
 export function parseEvent(data: unknown): RealtimeEvent | null {
   if (typeof data !== "string") {
     return null;

@@ -1,7 +1,7 @@
 {
   "uid": "nacho",
   "title": "Nacho",
-  "description": "Rollen, Jobs, Anmeldung und Sicherung von Nacho (docs/specification.md 4.4).",
+  "description": "Roles, jobs, sign-in and backup of Nacho (docs/specification.md 4.4).",
   "tags": [
     "nacho"
   ],
@@ -18,7 +18,7 @@
     "list": [
       {
         "name": "datasource",
-        "label": "Datenquelle",
+        "label": "Data source",
         "type": "datasource",
         "query": "prometheus",
         "current": {},
@@ -51,7 +51,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "Überblick",
+      "title": "Overview",
       "id": 1,
       "collapsed": false,
       "gridPos": {
@@ -65,8 +65,8 @@
     {
       "type": "stat",
       "id": 2,
-      "title": "Bereite Pods",
-      "description": "Pods je Deployment, die Anfragen annehmen (kube-state-metrics).",
+      "title": "Ready pods",
+      "description": "Pods per Deployment that accept requests (kube-state-metrics).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -126,8 +126,8 @@
     {
       "type": "timeseries",
       "id": 3,
-      "title": "Anfragen an api",
-      "description": "Anfragen je Sekunde nach Status.",
+      "title": "Requests to api",
+      "description": "Requests per second by status.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -182,8 +182,8 @@
     {
       "type": "timeseries",
       "id": 4,
-      "title": "Fehler des Servers",
-      "description": "Anteil der Antworten mit 5xx; der Alarm liegt bei 5 %.",
+      "title": "Server errors",
+      "description": "Share of responses with 5xx; the alert is at 5%.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -234,8 +234,8 @@
     {
       "type": "timeseries",
       "id": 5,
-      "title": "Dauer der API",
-      "description": "Quantile über alle Routen der API ohne die Exporte; der Alarm liegt bei 1 s für p95.",
+      "title": "API duration",
+      "description": "Quantiles across all API routes except the exports; the alert is at 1 s for p95.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -304,8 +304,8 @@
     {
       "type": "timeseries",
       "id": 6,
-      "title": "Langsamste Routen",
-      "description": "Die zehn Routen mit dem höchsten p95.",
+      "title": "Slowest routes",
+      "description": "The ten routes with the highest p95.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -355,7 +355,7 @@
     },
     {
       "type": "row",
-      "title": "Echtzeit",
+      "title": "Realtime",
       "id": 7,
       "collapsed": false,
       "gridPos": {
@@ -369,8 +369,8 @@
     {
       "type": "timeseries",
       "id": 8,
-      "title": "WebSocket-Verbindungen",
-      "description": "Offene Verbindungen je Pod von realtime.",
+      "title": "WebSocket connections",
+      "description": "Open connections per realtime pod.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -425,8 +425,8 @@
     {
       "type": "timeseries",
       "id": 9,
-      "title": "Verbindung zu NATS",
-      "description": "1, solange der Pod mit NATS verbunden ist.",
+      "title": "Connection to NATS",
+      "description": "1 as long as the pod is connected to NATS.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -477,8 +477,8 @@
     {
       "type": "timeseries",
       "id": 10,
-      "title": "Störungen",
-      "description": "Events, die NATS nicht erreichten; getrennte langsame Browser; Fehler beim Speicher der Anwesenheit; Verbindungen, die ein voller Pod abwies.",
+      "title": "Disruptions",
+      "description": "Events that did not reach NATS; disconnected slow browsers; failures of the presence store; connections that a full pod refused.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -516,7 +516,7 @@
           },
           "refId": "A",
           "expr": "sum(rate(nacho_events_failed_total{namespace=\"$namespace\"}[$__rate_interval]))",
-          "legendFormat": "Events verloren"
+          "legendFormat": "Events lost"
         },
         {
           "datasource": {
@@ -525,7 +525,7 @@
           },
           "refId": "B",
           "expr": "sum(rate(nacho_realtime_slow_clients_total{namespace=\"$namespace\"}[$__rate_interval]))",
-          "legendFormat": "Browser getrennt"
+          "legendFormat": "Browsers disconnected"
         },
         {
           "datasource": {
@@ -534,7 +534,7 @@
           },
           "refId": "C",
           "expr": "sum(rate({__name__=~\"nacho_presence_(store|read)_failures_total\", namespace=\"$namespace\"}[$__rate_interval]))",
-          "legendFormat": "Anwesenheit gescheitert"
+          "legendFormat": "Presence failed"
         },
         {
           "datasource": {
@@ -543,7 +543,7 @@
           },
           "refId": "D",
           "expr": "sum(rate(nacho_realtime_refused_total{namespace=\"$namespace\"}[$__rate_interval]))",
-          "legendFormat": "Verbindungen abgewiesen"
+          "legendFormat": "Connections refused"
         }
       ],
       "gridPos": {
@@ -569,8 +569,8 @@
     {
       "type": "timeseries",
       "id": 12,
-      "title": "Wartende Jobs",
-      "description": "Jobs, die bereit sind und auf worker warten, je Warteschlange; danach skaliert worker.",
+      "title": "Waiting jobs",
+      "description": "Jobs that are ready and waiting for worker, per queue; worker scales by this.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -621,8 +621,8 @@
     {
       "type": "timeseries",
       "id": 13,
-      "title": "Aufgegebene Jobs",
-      "description": "Jobs, die die Warteschlange in den letzten 24 Stunden nach dem letzten Versuch aufgab.",
+      "title": "Discarded jobs",
+      "description": "Jobs the queue discarded after the last attempt in the last 24 hours.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -673,8 +673,8 @@
     {
       "type": "timeseries",
       "id": 14,
-      "title": "Virenscan",
-      "description": "Gescannte Dateien je Sekunde nach Ergebnis.",
+      "title": "Virus scan",
+      "description": "Scanned files per second by result.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -728,7 +728,7 @@
     },
     {
       "type": "row",
-      "title": "Anmeldung und Grenzen",
+      "title": "Sign-in and limits",
       "id": 15,
       "collapsed": false,
       "gridPos": {
@@ -742,8 +742,8 @@
     {
       "type": "timeseries",
       "id": 16,
-      "title": "Anmeldungen",
-      "description": "Anmeldungen bei Keycloak je Minute, gelungen und gescheitert nach Grund.",
+      "title": "Sign-ins",
+      "description": "Sign-ins at Keycloak per minute, successful and failed by reason.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -781,7 +781,7 @@
           },
           "refId": "A",
           "expr": "sum(rate(keycloak_user_events_total{namespace=\"$namespace\", event=\"login\", error=\"\"}[$__rate_interval])) * 60",
-          "legendFormat": "gelungen"
+          "legendFormat": "successful"
         },
         {
           "datasource": {
@@ -803,8 +803,8 @@
     {
       "type": "timeseries",
       "id": 17,
-      "title": "Gebremste Aktionen",
-      "description": "Aktionen je Sekunde, die api wegen der Rate Limits ablehnte, nach Klasse.",
+      "title": "Rate-limited actions",
+      "description": "Actions per second that api rejected because of the rate limits, by class.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -858,7 +858,7 @@
     },
     {
       "type": "row",
-      "title": "Sicherung",
+      "title": "Backup",
       "id": 18,
       "collapsed": false,
       "gridPos": {
@@ -872,8 +872,8 @@
     {
       "type": "stat",
       "id": 19,
-      "title": "Alter der Sicherungen",
-      "description": "Zeit seit der jüngsten gelungenen Sicherung. Der Alarm richtet sich nach dem Zeitplan (Abstand der Läufe und zwei Stunden), bei der Datenbank 26 Stunden; rot ab 26 Stunden wie mit der Vorgabe.",
+      "title": "Age of the backups",
+      "description": "Time since the most recent successful backup. The alert follows the schedule (interval between runs plus two hours), for the database 26 hours; red from 26 hours on, as with the default.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -922,7 +922,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "time() - max by (cronjob) (kube_cronjob_status_last_successful_time{namespace=\"$namespace\", cronjob=~\"nacho-(backup-files|backup-offsite)\"}) or label_replace(time() - max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace=\"$namespace\", pod=~\"nacho-postgres-.*\"}), \"cronjob\", \"Datenbank\", \"\", \"\")",
+          "expr": "time() - max by (cronjob) (kube_cronjob_status_last_successful_time{namespace=\"$namespace\", cronjob=~\"nacho-(backup-files|backup-offsite)\"}) or label_replace(time() - max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace=\"$namespace\", pod=~\"nacho-postgres-.*\"}), \"cronjob\", \"database\", \"\", \"\")",
           "legendFormat": "{{cronjob}}",
           "instant": true
         }
@@ -937,8 +937,8 @@
     {
       "type": "stat",
       "id": 20,
-      "title": "Letzte Probe",
-      "description": "Zeit seit der letzten gelungenen Probe der Wiederherstellung. Der Alarm richtet sich nach dem Zeitplan (Abstand der Läufe und ein Tag); rot ab acht Tagen wie mit der Vorgabe.",
+      "title": "Last restore check",
+      "description": "Time since the last successful restore check. The alert follows the schedule (interval between runs plus one day); red from eight days on, as with the default.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

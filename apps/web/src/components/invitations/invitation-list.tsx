@@ -9,7 +9,7 @@ import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useInvitationActions } from "./use-invitation-actions";
 
-// Die offenen Einladungen eines Space über alle Seiten der API, mit Zurückziehen und erneutem Senden.
+// A Space's open invitations across all pages of the API, with withdrawing and sending again.
 export function InvitationList({ space }: { space: Space }) {
   const messages = useMessages();
   const locale = useLocale();

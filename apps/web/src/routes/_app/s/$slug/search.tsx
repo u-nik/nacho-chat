@@ -7,10 +7,10 @@ import { useSpace } from "@/components/space/use-active-space";
 import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
 
-// Ein Wert der Adresse als Text: Wer „2026“ von Hand dorthin schreibt, meint keine Zahl.
+// A URL value as text: whoever writes "2026" there by hand does not mean a number.
 const text = z.union([z.string(), z.number(), z.boolean()]).transform(String).optional().catch(undefined);
 
-// Die Suche steht in der Adresse: Sie übersteht Neuladen und lässt sich teilen. Was dort nicht passt, gilt als nicht angegeben.
+// The search is in the URL: it survives a reload and can be shared. Whatever does not fit there counts as not given.
 const searchSchema = z.object({
   q: text,
   in: z.uuid().optional().catch(undefined),

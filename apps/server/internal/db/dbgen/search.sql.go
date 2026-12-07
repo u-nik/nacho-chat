@@ -40,17 +40,17 @@ type IndexMessagesParams struct {
 	Ids     []uuid.UUID
 }
 
-// Schreibt den Suchindex der genannten Nachrichten neu: den Text ohne die Kennungen von Mentions und
-// Channels (internal/chat/mentions.go), dazu die Namen der Dateien, einmal wie geschrieben und einmal an
-// ihren Trennzeichen zerlegt. Ohne das zweite fände „bericht“ die Datei „bericht_final.pdf“ nicht: Die
-// Volltextsuche liest einen Dateinamen als ein Wort.
-// Die Sprache gilt, wie der Space sie beim Schreiben hat, nicht wie zu Beginn der Transaktion: Ein
-// Sprachwechsel, der dazwischen festgeschrieben wird, gilt schon (Spezifikation 3.12).
-// Die Nachrichten werden gesperrt, bevor ihre Zeile im Index geschrieben wird, in der Reihenfolge ihrer ID:
-// dieselbe Reihenfolge wie beim Bearbeiten und Löschen (erst die Nachricht, dann der Index). Wer gerade
-// bearbeitet oder löscht, wird abgewartet, danach liest PostgreSQL den neuesten Stand; eine inzwischen
-// gelöschte Nachricht fällt heraus. Ein Job, der danach markiert, was im Index steht
-// (MarkMessagesIndexed), hält die Zeilen damit schon so fest, wie er sie ändert.
+// Rewrites the search index of the given messages: the text without the identifiers of mentions and
+// channels (internal/chat/mentions.go), plus the names of the files, once as written and once split at
+// their separators. Without the second, "report" would not find the file "report_final.pdf": the full-text
+// search reads a file name as one word.
+// The language applies as the Space has it at the time of writing, not as at the start of the transaction: a
+// language change committed in between already applies (specification 3.12).
+// The messages are locked before their row in the index is written, in the order of their ID: the same order
+// as for editing and deleting (first the message, then the index). Whoever is editing or deleting right now is
+// waited for, then PostgreSQL reads the newest state; a message deleted in the meantime drops out. A job that
+// afterwards marks what is in the index (MarkMessagesIndexed) thus already holds the rows the way it changes
+// them.
 func (q *Queries) IndexMessages(ctx context.Context, arg IndexMessagesParams) error {
 	_, err := q.db.Exec(ctx, indexMessages, arg.SpaceID, arg.Ids)
 	return err
@@ -74,8 +74,8 @@ type ListMessagesToIndexParams struct {
 	MaxRows     int32
 }
 
-// Die nächsten Nachrichten eines Space für den Suchindex, in der Reihenfolge ihrer ID: alle, oder nur die,
-// die noch nicht darin stehen.
+// The next messages of a Space for the search index, in the order of their ID: all, or only those that are
+// not in it yet.
 func (q *Queries) ListMessagesToIndex(ctx context.Context, arg ListMessagesToIndexParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listMessagesToIndex,
 		arg.SpaceID,
@@ -187,10 +187,10 @@ type SearchMessagesRow struct {
 	Marked  string
 }
 
-// Nachrichten, deren Text oder Dateinamen zur Anfrage passen, die jüngste zuerst; nur aus Konversationen,
-// denen das Mitglied angehört. before_id ist die letzte Nachricht der vorigen Seite. marked ist der Text mit
-// den Wörtern, die gepasst haben, zwischen den beiden Zeichen aus mark_start und mark_end; er entsteht nur
-// für die Zeilen der Seite.
+// Messages whose text or file names match the query, the newest first; only from conversations the member
+// belongs to. before_id is the last message of the previous page. marked is the text with the words that
+// matched between the two characters from mark_start and mark_end; it is only produced for the rows of the
+// page.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.SearchLanguage,

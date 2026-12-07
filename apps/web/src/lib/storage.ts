@@ -1,4 +1,5 @@
-// Einzige Stelle mit Web Storage: nur was am Gerät oder Tab hängt; Einstellungen der Person gehören in die API.
+// The only place that uses Web Storage: only what is tied to the device or tab; the person's settings belong in the
+// API.
 const PREFIX = "nacho-";
 
 export type SessionKey = "login-redirect-at" | "reload-at";
@@ -7,7 +8,7 @@ function sessionStore(): Storage | null {
   try {
     return window.sessionStorage;
   } catch {
-    // Der Browser kann den Zugriff verweigern (Datenschutzeinstellungen).
+    // The browser may deny access (privacy settings).
     return null;
   }
 }
@@ -25,7 +26,7 @@ export function writeSessionNumber(key: SessionKey, value: number): void {
   try {
     sessionStore()?.setItem(PREFIX + key, String(value));
   } catch {
-    // Voller oder gesperrter Speicher: Der Wert ist nur eine Bremse gegen Schleifen und darf fehlen.
+    // Full or blocked storage: the value is only a brake against loops and may be missing.
   }
 }
 
@@ -33,7 +34,8 @@ export function clearSession(key: SessionKey): void {
   sessionStore()?.removeItem(PREFIX + key);
 }
 
-// Am Gerät gemerkte Werte je Account; Abmelden löscht sie (clearAccountStorage). Hinter dem Doppelpunkt steht, wozu der Wert gehört: der Kurzname oder die Kennung eines Space, die Kennung einer Konversation.
+// Values remembered on the device per account; signing out deletes them (clearAccountStorage). After the colon is what
+// the value belongs to: a Space's slug or ID, a conversation's ID.
 export type AccountKey =
   | "last-space"
   | `space-id:${string}`
@@ -47,7 +49,7 @@ function localStore(): Storage | null {
   try {
     return window.localStorage;
   } catch {
-    // Der Browser kann den Zugriff verweigern (Datenschutzeinstellungen).
+    // The browser may deny access (privacy settings).
     return null;
   }
 }
@@ -64,7 +66,7 @@ export function writeAccountValue(accountId: string, key: AccountKey, value: str
   try {
     localStore()?.setItem(accountPrefix(accountId) + key, value);
   } catch {
-    // Voller oder gesperrter Speicher: Der Wert ist eine Bequemlichkeit und darf fehlen.
+    // Full or blocked storage: the value is a convenience and may be missing.
   }
 }
 
@@ -72,7 +74,8 @@ export function removeAccountValue(accountId: string, key: AccountKey): void {
   localStore()?.removeItem(accountPrefix(accountId) + key);
 }
 
-// Was am Gerät liegt, hat niemand geprüft: Als Breiten gilt nur ein Objekt aus Zahlen. Alles andere ist, als läge nichts da.
+// Nobody has checked what is stored on the device: only an object of numbers counts as widths. Anything else is treated
+// as if nothing were there.
 export function storedLayout(stored: string | null): string | null {
   if (stored === null) {
     return null;
@@ -88,7 +91,9 @@ export function storedLayout(stored: string | null): string | null {
   }
 }
 
-// Die Breiten verstellbarer Spalten: `react-resizable-panels` liest und schreibt sie unter eigenen Schlüsseln; hier stehen sie hinter `panels:` bei den Werten des Accounts. Die Bibliothek liest ungeprüft: Ein kaputter Wert risse sonst bei jedem Laden die Ansicht mit.
+// The widths of resizable columns: `react-resizable-panels` reads and writes them under its own keys; here they sit
+// after `panels:` among the account's values. The library reads them unchecked: a broken value would otherwise take the
+// view down with it on every load.
 export function panelStorage(accountId: string): Pick<Storage, "getItem" | "setItem"> {
   return {
     getItem: (key) => storedLayout(readAccountValue(accountId, `panels:${key}`)),
@@ -96,7 +101,8 @@ export function panelStorage(accountId: string): Pick<Storage, "getItem" | "setI
   };
 }
 
-// Welcher Account an diesem Gerät zuletzt angemeldet war: Damit weiß der Start schon vor der ersten Antwort, was er für diesen Account gemerkt hat.
+// Which account was last signed in on this device: with it, startup knows what it has remembered for this account even
+// before the first response.
 const DEVICE_ACCOUNT_KEY = `${PREFIX}account`;
 
 export function readDeviceAccount(): string | null {
@@ -107,7 +113,7 @@ export function writeDeviceAccount(accountId: string): void {
   try {
     localStore()?.setItem(DEVICE_ACCOUNT_KEY, accountId);
   } catch {
-    // Voller oder gesperrter Speicher: Der Start fragt dann ohne Hinweis auf den Space.
+    // Full or blocked storage: startup then asks without a hint about the Space.
   }
 }
 

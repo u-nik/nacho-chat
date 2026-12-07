@@ -5,7 +5,7 @@ interface CursorPage {
   nextCursor: string | null;
 }
 
-// Listen der API blättern über `cursor`: `nextCursor` der letzten Seite holt die nächste, null beendet die Liste.
+// API lists page through `cursor`: the last page's `nextCursor` fetches the next one, null ends the list.
 export function cursorQueryOptions<TPage extends CursorPage, TKey extends QueryKey>(
   queryKey: TKey,
   fetchPage: (cursor: string | null, signal: AbortSignal) => Promise<TPage | undefined>,
@@ -15,7 +15,7 @@ export function cursorQueryOptions<TPage extends CursorPage, TKey extends QueryK
     queryFn: async ({ pageParam, signal }) => {
       const page = await fetchPage(pageParam, signal);
       if (page === undefined) {
-        throw clientError("unknown", "Antwort ohne Körper");
+        throw clientError("unknown", "Response without body");
       }
       return page;
     },
@@ -24,7 +24,7 @@ export function cursorQueryOptions<TPage extends CursorPage, TKey extends QueryK
   });
 }
 
-// Ohne Cursor beginnt die Liste von vorn; der Parameter fehlt dann ganz.
+// Without a cursor the list starts from the beginning; the parameter is then omitted entirely.
 export function cursorQuery(cursor: string | null): { cursor?: string } {
   return cursor === null ? {} : { cursor };
 }

@@ -1,18 +1,24 @@
 import type { MessageNotification, NotificationLevel } from "../types/index.ts";
 
-// Die Stufen einer Konversation, von laut nach leise.
+// A conversation's levels, from loud to quiet.
 export const NOTIFICATION_LEVELS = ["all", "mentions", "muted"] as const satisfies readonly NotificationLevel[];
 
-// Ob der Browser Benachrichtigungen zeigen darf; "unsupported", wo er es nicht kann.
+// Whether the browser may show notifications; "unsupported" where it cannot.
 export type NotificationAccess = "unsupported" | "default" | "granted" | "denied";
 
-// Wie es um Web Push in diesem Browser steht. "unavailable": Die Umgebung bietet keines an. "refused": Der Push-Dienst des Browsers nahm die Anmeldung nicht. "failed": Der Server nannte seinen Schlüssel nicht oder nahm die Adresse nicht.
+// The state of Web Push in this browser. "unavailable": the environment does not offer it. "refused": the browser's
+// push service did not accept the subscription. "failed": the server did not provide its key or did not accept the
+// address.
 export type PushState = "unsupported" | "off" | "pending" | "on" | "unavailable" | "refused" | "failed";
 
-// Was ein Lauf der Anmeldung für Web Push tut. "leave": beim Push-Dienst und beim Server abmelden. "wait": Der Schlüssel des Servers lädt noch. "join": beim Push-Dienst anmelden und dem Server die Adresse nennen. Die übrigen stehen für den Stand, der dann gilt.
+// What one run of the Web Push subscription does. "leave": unsubscribe from the push service and the server. "wait":
+// the server's key is still loading. "join": subscribe with the push service and give the server the address. The
+// others stand for the state that then applies.
 export type PushStep = "unsupported" | "leave" | "failed" | "wait" | "unavailable" | "join";
 
-// `wanted`: Erlaubnis und Schalter stehen. `unknown`: Der Schlüssel des Servers war nicht zu laden. `serverKey`: undefined, solange er lädt; null, wenn die Umgebung kein Web Push anbietet. Abgemeldet wird auch, wenn der Server gerade nicht antwortet: Wer nichts will, bekommt nichts.
+// `wanted`: permission and switch are set. `unknown`: the server's key could not be loaded. `serverKey`: undefined
+// while it loads; null if the environment offers no Web Push. Unsubscribing happens even when the server is not
+// responding at the moment: whoever wants nothing gets nothing.
 export function pushStep(input: {
   supported: boolean;
   wanted: boolean;
@@ -34,7 +40,8 @@ export function pushStep(input: {
   return input.serverKey === null ? "unavailable" : "join";
 }
 
-// Was der Service Worker von der Seite erfährt und was er ihr sagt (public/sw.js): wovon sie gehört hat, wer angemeldet ist und wann sich die Person abmeldet.
+// What the service worker learns from the page and what it tells the page (public/sw.js): what the page has heard
+// about, who is signed in and when the person signs out.
 export type WorkerNotice =
   | { type: "seen"; messageId: string }
   | { type: "account"; accountId: string }
@@ -45,17 +52,18 @@ export interface WorkerRequest {
   conversationId: string;
   messageId: string;
 }
-// Was die Seite dem Service Worker auf seine Frage antwortet: ob sie die Nachricht öffnen kann.
+// What the page answers to the service worker's question: whether it can open the message.
 export interface WorkerAnswer {
   able: boolean;
 }
 
-// Das Wort des Service Workers an das eine Fenster, das die Nachricht öffnen soll.
+// The service worker's word to the one window that is to open the message.
 export function isWorkerGo(data: unknown): boolean {
   return typeof data === "object" && data !== null && (data as Record<string, unknown>).type === "go";
 }
 
-// Der Takt, in dem eine offene Seite Benachrichtigungen zeigt: höchstens eine je Frist, und von dem, was in der Frist eintrifft, nur das Neueste. `busy`: Eine wird gerade gezeigt, oder ihre Frist läuft noch.
+// The pace at which an open page shows notifications: at most one per interval, and of what arrives during the
+// interval, only the newest. `busy`: one is being shown, or its interval is still running.
 export interface Pace<T> {
   waiting: T | null;
   busy: boolean;
@@ -65,27 +73,29 @@ export function idlePace<T>(): Pace<T> {
   return { waiting: null, busy: false };
 }
 
-// Etwas Neues trifft ein. `start` sagt, ob die Seite jetzt zeigt, was wartet; sonst kommt es nach der laufenden Frist an die Reihe und verdrängt, was bis dahin wartete.
+// Something new arrives. `start` says whether the page shows what is waiting now; otherwise it gets its turn after the
+// running interval and replaces whatever was waiting until then.
 export function offered<T>(pace: Pace<T>, item: T): { pace: Pace<T>; start: boolean } {
   return { pace: { waiting: item, busy: true }, start: !pace.busy };
 }
 
-// Die Frist ist um, oder die Seite beginnt: `item` ist, was jetzt zu zeigen ist; null, wenn nichts wartet. Dann ruht der Takt.
+// The interval is over, or the page starts: `item` is what to show now; null if nothing is waiting. The pace then goes
+// idle.
 export function taken<T>(pace: Pace<T>): { pace: Pace<T>; item: T | null } {
   return { pace: { waiting: null, busy: pace.waiting !== null }, item: pace.waiting };
 }
 
-// Eine Benachrichtigung zeigt nur ein Fenster, vor dem gerade niemand sitzt: Wer hinsieht, sieht die Zähler.
+// Only a window nobody is sitting in front of shows a notification: whoever is looking sees the counters.
 export function showsNotification(access: NotificationAccess, enabled: boolean, focused: boolean): boolean {
   return access === "granted" && enabled && !focused;
 }
 
-// Web Push braucht die Erlaubnis des Browsers und den Schalter im Profil.
+// Web Push needs the browser's permission and the switch in the profile.
 export function wantsPush(access: NotificationAccess, enabled: boolean): boolean {
   return access === "granted" && enabled;
 }
 
-// Der öffentliche Schlüssel des Servers kommt als base64url; der Browser will die Bytes. null für alles, was kein solcher Schlüssel ist.
+// The server's public key arrives as base64url; the browser wants the bytes. null for anything that is not such a key.
 export function keyBytes(key: string): Uint8Array<ArrayBuffer> | null {
   if (key === "" || !/^[A-Za-z0-9_-]+$/.test(key)) {
     return null;
@@ -107,7 +117,8 @@ export function keyBytes(key: string): Uint8Array<ArrayBuffer> | null {
   return bytes;
 }
 
-// Ob ein Abo beim Push-Dienst für diesen Schlüssel besteht: Mit einem anderen angemeldet, nähme der Push-Dienst nichts vom Server an.
+// Whether a subscription with the push service exists for this key: subscribed with a different one, the push service
+// would accept nothing from the server.
 export function sameKey(current: ArrayBuffer | null | undefined, key: Uint8Array): boolean {
   if (current == null || current.byteLength !== key.byteLength) {
     return false;
@@ -116,7 +127,8 @@ export function sameKey(current: ArrayBuffer | null | undefined, key: Uint8Array
   return bytes.every((byte, index) => byte === key[index]);
 }
 
-// Was der Browser zu einer Benachrichtigung zeigt und was ihr Klick mitbekommt. Dieselbe Gestalt gibt ihr der Service Worker (public/sw.js).
+// What the browser shows for a notification and what its click receives. The service worker (public/sw.js) gives it the
+// same shape.
 export function notificationOptions(notification: MessageNotification): NotificationOptions {
   return {
     body: notification.body,
@@ -134,7 +146,7 @@ function isId(value: unknown): value is string {
   return typeof value === "string" && value !== "";
 }
 
-// Was der Service Worker schickt, hat niemand geprüft: Gelesen wird nur die Bitte, eine Nachricht zu öffnen.
+// Nobody has checked what the service worker sends: only the request to open a message is read.
 export function parseWorkerRequest(data: unknown): WorkerRequest | null {
   if (typeof data !== "object" || data === null) {
     return null;

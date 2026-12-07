@@ -17,7 +17,7 @@ interface DeletedSpaceProps {
   deletion: Schema<"SpaceDeletion">;
 }
 
-// Ein gelöschter Space innerhalb seiner Frist: wann er endgültig verschwindet, und für Owner der Weg zurück.
+// A deleted Space within its grace period: when it disappears for good, and for Owners the way back.
 export function DeletedSpace({ space, deletion }: DeletedSpaceProps) {
   const messages = useMessages();
   const locale = useLocale();

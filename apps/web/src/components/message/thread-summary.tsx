@@ -11,7 +11,8 @@ interface ThreadSummaryProps {
   onOpen: (message: Message) => void;
 }
 
-// Der Thread einer Nachricht in einer Zeile: wer zuletzt geantwortet hat, wie viele Antworten es sind, und wann die letzte kam. Ein Klick öffnet ihn.
+// A message's thread in one line: who replied last, how many replies there are and when the last one came. A click
+// opens it.
 export function ThreadSummary({ message, onOpen }: ThreadSummaryProps) {
   const messages = useMessages();
   const texts = messages.thread;
@@ -34,7 +35,8 @@ export function ThreadSummary({ message, onOpen }: ThreadSummaryProps) {
     >
       <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
       {thread.participants.length > 0 && (
-        // Die Kreise zeigen Initialen; die Namen stehen für alle da, die sie nicht sehen oder nicht zuordnen.
+        // The circles show initials; the names are there for everyone who does not see them or cannot tell who they
+        // are.
         <span className="flex shrink-0 gap-1" title={names} data-testid="thread-participants" data-names={names}>
           {thread.participants.map((member) => (
             <Avatar key={member.id} name={member.name} src={member.avatarUrl} size="xs" />

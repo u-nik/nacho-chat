@@ -4,9 +4,10 @@ import { isMuted, reportedCount } from "./conversations.ts";
 type Schemas = components["schemas"];
 type Conversation = Schemas["Conversation"];
 
-// Ein Ziel des Schnellwechslers.
+// A destination of the quick switcher.
 export type SwitcherItem =
-  // Eine eigene Konversation: ein Channel oder eine Direktnachricht. `unread` ist, was sie meldet; `mentionsOnly`: Sie ist stumm, und die Zahl nennt nur, worin die Person erwähnt ist.
+  // One of the person's own conversations: a channel or a direct message. `unread` is what it reports; `mentionsOnly`:
+  // it is muted, and the number counts only where the person is mentioned.
   | {
       kind: "conversation";
       id: string;
@@ -15,9 +16,9 @@ export type SwitcherItem =
       unread: number;
       mentionsOnly: boolean;
     }
-  // Ein öffentlicher Channel, dem die Person nicht angehört.
+  // A public channel the person does not belong to.
   | { kind: "channel"; id: string; name: string }
-  // Ein Mitglied: Die Direktnachricht mit ihm öffnet oder entsteht.
+  // A member: the direct message with them opens or is created.
   | { kind: "member"; id: string; name: string; avatarUrl: string | null }
   | { kind: "space"; id: string; slug: string; name: string; icon: string; iconUrl: string | null };
 
@@ -26,14 +27,14 @@ export function switcherKey(item: SwitcherItem): string {
 }
 
 export interface SwitcherSources {
-  // Die eigenen Konversationen des gezeigten Space und wie sie heißen.
+  // The person's own conversations in the shown Space and what they are called.
   conversations: readonly Conversation[];
   nameOf: (conversation: Conversation) => string;
-  // Was der Server zum Getippten gefunden hat: öffentliche Channels und Mitglieder des Space.
+  // What the server found for what was typed: public channels and members of the Space.
   channels: readonly Pick<Conversation, "id" | "name" | "kind" | "archivedAt">[];
   members: readonly Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl">[];
   spaces: readonly Pick<Schemas["Space"], "id" | "slug" | "name" | "icon" | "iconUrl" | "deletion">[];
-  // Der gezeigte Space und das eigene Mitglied darin; null außerhalb eines Space.
+  // The shown Space and the person's own member in it; null outside a Space.
   activeSpaceId: string | null;
   ownMemberId: string | null;
 }
@@ -45,7 +46,7 @@ export interface SwitcherGroups {
   spaces: SwitcherItem[];
 }
 
-// Was mit dem Getippten beginnt, steht vor dem, was es nur enthält; null: passt nicht.
+// What starts with what was typed comes before what only contains it; null: no match.
 function rank(name: string, wanted: string): number | null {
   const lower = name.toLowerCase();
   if (lower.startsWith(wanted)) {
@@ -65,7 +66,9 @@ function ranked<Item extends { name: string }>(items: readonly Item[], wanted: s
     .map((entry) => entry.item);
 }
 
-// Die Ziele zu dem, was im Schnellwechsler getippt ist, je Gruppe höchstens `limit`. Ohne Eingabe: die eigenen Konversationen, Ungelesenes zuerst, und die anderen Spaces. Channels und Personen sucht der Server; sie erscheinen erst mit einer Eingabe.
+// The destinations for what is typed in the quick switcher, at most `limit` per group. Without input: the person's own
+// conversations, unread ones first, and the other Spaces. The server searches channels and people; they appear only
+// once something is typed.
 export function switcherGroups(sources: SwitcherSources, query: string, locale: string, limit: number): SwitcherGroups {
   const wanted = query.trim().toLowerCase();
   const own = sources.conversations.map((conversation): SwitcherItem & { kind: "conversation" } => ({
@@ -78,11 +81,11 @@ export function switcherGroups(sources: SwitcherSources, query: string, locale: 
   }));
   const conversations = ranked(own, wanted, locale);
   if (wanted === "") {
-    // Die Reihenfolge nach Namen bleibt; Ungelesenes rückt davor.
+    // The order by name stays; unread conversations move ahead.
     conversations.sort((left, right) => Number(right.unread > 0) - Number(left.unread > 0));
   }
   const joined = new Set(sources.conversations.map((conversation) => conversation.id));
-  // Wer schon eine Direktnachricht zu zweit hat, steht mit ihr bei den Konversationen.
+  // Whoever already has a one-to-one direct message is listed with it among the conversations.
   const direct = new Set(
     sources.conversations
       .filter((conversation) => conversation.kind === "dm")

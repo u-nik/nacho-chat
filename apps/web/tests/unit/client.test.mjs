@@ -3,20 +3,21 @@ import test from "node:test";
 import { api, streamedRequest } from "../../src/lib/api/client.ts";
 
 const encoder = new TextEncoder();
-// Im Browser gilt die Adresse der Seite; Node braucht eine ganze.
+// In the browser the page URL applies; Node needs an absolute one.
 const baseUrl = "http://nacho.test/";
 
-// Eine Antwort, deren Körper nach dem ersten Stück stehen bleibt, bis `finish` ihn schließt oder `drop` die Verbindung abreißen lässt. Bricht der Aufruf ab, bricht auch der Körper ab, wie im Browser.
+// A response whose body stalls after the first chunk until `finish` closes it or `drop` breaks the connection. If
+// the call aborts, the body aborts too, as in the browser.
 function stallingServer(status = 200) {
   let body;
   const server = {
-    // Der Rest kommt; einen abgebrochenen Körper lässt das, wie er ist.
+    // The rest arrives; this leaves an aborted body as it is.
     finish: () => {
       try {
         body.enqueue(encoder.encode('"1.0.0"}'));
         body.close();
       } catch {
-        // Schon abgebrochen.
+        // Already aborted.
       }
     },
     drop: () => body.error(new TypeError("network error")),
@@ -40,21 +41,21 @@ async function settle() {
   }
 }
 
-test("bleibt der Körper einer Antwort stehen, bricht der Aufruf nach der Frist ab", async (t) => {
+test("if the body of a response stalls, the call aborts after the timeout", async (t) => {
   const server = stallingServer();
   t.mock.method(globalThis, "fetch", server.fetch);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  // Als `timeout`, den React Query wiederholt, nicht als abgebrochenes Lesen.
+  // As `timeout`, which React Query retries, not as an aborted read.
   const failed = assert.rejects(api.GET("/api/version", { baseUrl }), { name: "ApiError", code: "timeout" });
   await settle();
   t.mock.timers.tick(15_000);
   await settle();
-  // Was danach noch käme, kommt zu spät.
+  // Whatever would still arrive after that comes too late.
   server.finish();
   await failed;
 });
 
-test("bleibt der Körper eines Fehlers stehen, ist der Fehler die Frist", async (t) => {
+test("if the body of an error stalls, the error is the timeout", async (t) => {
   const server = stallingServer(503);
   t.mock.method(globalThis, "fetch", server.fetch);
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -66,7 +67,7 @@ test("bleibt der Körper eines Fehlers stehen, ist der Fehler die Frist", async 
   await failed;
 });
 
-test("reißt die Verbindung nach den Headern ab, ist das ein Fehler des Netzes, der wiederholt wird", async (t) => {
+test("if the connection breaks after the headers, that is a network error that is retried", async (t) => {
   const server = stallingServer();
   t.mock.method(globalThis, "fetch", server.fetch);
   const failed = assert.rejects(api.GET("/api/version", { baseUrl }), { name: "ApiError", code: "network" });
@@ -75,14 +76,14 @@ test("reißt die Verbindung nach den Headern ab, ist das ein Fehler des Netzes, 
   await failed;
 });
 
-test("eine Antwort ohne Körper kommt an, wie sie ist", async (t) => {
+test("a response without a body arrives as it is", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
   const { response, error } = await api.GET("/api/version", { baseUrl });
   assert.equal(response.status, 204);
   assert.equal(error, undefined);
 });
 
-test("einen Export liest der Client nach den Headern ohne Frist, solange er kommt", async (t) => {
+test("the client reads an export after the headers without a timeout, as long as it keeps coming", async (t) => {
   const server = stallingServer();
   t.mock.method(globalThis, "fetch", server.fetch);
   t.mock.timers.enable({ apis: ["setTimeout"] });

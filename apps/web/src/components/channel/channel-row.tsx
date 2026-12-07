@@ -12,7 +12,7 @@ interface ChannelRowProps {
   actions: BrowseActions;
 }
 
-// Ein öffentlicher Channel unter „Channels durchstöbern“: was er ist, der Weg hinein und der Weg hinaus.
+// A public channel under "Browse channels": what it is, the way in and the way out.
 export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
   const messages = useMessages();
   const texts = messages.channel.browse;
@@ -36,7 +36,8 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
       >
         <Hash className="size-4" />
       </span>
-      {/* Wird es eng, rücken die Zeichen unter den Namen und die Aktion unter die Zeile, statt den Namen zu verdrängen. */}
+      {/* When space runs short, the badges move below the name and the action below the row, instead of crowding out
+          the name. */}
       <div className="flex min-w-32 flex-1 flex-col">
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-label">
           <span className="min-w-0 truncate" data-testid="channel-row-name">
@@ -67,7 +68,7 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
         </p>
       </div>
       <div className="ml-auto flex items-center gap-2">
-        {/* Den Haupt-Channel verlässt niemand. */}
+        {/* Nobody leaves the main channel. */}
         {joined && !channel.isMain && (
           <Button
             variant="ghost"
@@ -81,13 +82,13 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
             {leaving ? texts.leaving : texts.leave}
           </Button>
         )}
-        {/* Einem archivierten Channel tritt niemand bei; ansehen lässt er sich. */}
+        {/* Nobody joins an archived channel; it can be viewed. */}
         {joined || archived ? (
           <Link
             to="/s/$slug/c/$conversationId"
             params={{ slug: space.slug, conversationId: channel.id }}
             aria-label={texts.openChannel(channel.name)}
-            // Gesperrt für Maus und Tastatur: Ohne Ziel führt auch Enter nirgends hin.
+            // Disabled for mouse and keyboard: without a target, Enter leads nowhere either.
             disabled={actions.busy}
             className={buttonVariants({ variant: "secondary", size: "sm" })}
             data-testid="channel-open"

@@ -12,16 +12,19 @@ import { lengthOf, storedText, trimSpace } from "./text.ts";
 const LEADING_SPACE = /^\p{White_Space}+/u;
 const SPACE = /\p{White_Space}+/gu;
 
-// Tipphilfe für den Namen eines Channels: klein geschrieben, Leerraum wird zum Bindestrich. Mehr schreibt sie nicht um; was dann nicht stimmt, sagt die Prüfung.
+// Typing aid for a channel's name: lowercase, whitespace becomes a hyphen. It rewrites nothing else; whatever is still
+// wrong after that, the validation reports.
 export function normalizeChannelName(input: string): string {
   return input.toLowerCase().replace(LEADING_SPACE, "").replace(SPACE, "-");
 }
 
-// Woraus ein Channel-Name besteht (apps/server/internal/chat): Kleinbuchstaben, Buchstaben aus Schriften ohne Groß und Klein, Ziffern und der Bindestrich. Was dieser Browser noch nicht kennt (`\p{Cn}`), entscheidet der Server.
+// What a channel name consists of (apps/server/internal/chat): lowercase letters, letters from scripts without upper
+// and lower case, digits and the hyphen. Whatever this browser does not know yet (`\p{Cn}`) is up to the server.
 const NAME_CHARACTERS = /^[-\p{Ll}\p{Lo}\p{Nd}\p{Cn}]+$/u;
 const ONLY_HYPHENS = /^-+$/;
 
-// Erwartet den Namen ohne Leerraum am Rand; die Reihenfolge der Regeln ist die des Servers. Ob der Name vergeben ist, weiß nur er.
+// Expects the name without whitespace at the edges; the order of the rules is the server's. Only the server knows
+// whether the name is taken.
 export function channelNameProblem(name: string): "required" | "too_long" | "invalid" | null {
   if (name === "") {
     return "required";
@@ -32,7 +35,7 @@ export function channelNameProblem(name: string): "required" | "too_long" | "inv
   return NAME_CHARACTERS.test(name) && !ONLY_HYPHENS.test(name) ? null : "invalid";
 }
 
-// Erwartet das Thema ohne Leerraum am Rand. Ob es sich in einer Zeile zeigen lässt, prüft der Server.
+// Expects the topic without whitespace at the edges. The server checks whether it can be shown on one line.
 export function topicProblem(topic: string): "too_long" | null {
   return lengthOf(topic) > LIMITS.channelTopicLength ? "too_long" : null;
 }
@@ -41,7 +44,7 @@ export function descriptionProblem(description: string): "too_long" | null {
   return lengthOf(storedText(description)) > LIMITS.channelDescriptionLength ? "too_long" : null;
 }
 
-// Was „Channel anlegen“ sendet: Thema und Beschreibung nur, wenn sie etwas enthalten.
+// What "Create channel" sends: topic and description only if they contain something.
 export function channelCreate(draft: ChannelCreateDraft): Schema<"ChannelCreate"> {
   const topic = trimSpace(draft.topic);
   const description = storedText(draft.description);
@@ -66,7 +69,7 @@ export function channelDraft(conversation: Conversation): ChannelDraft {
   };
 }
 
-// Eine Eingabe im Formular. Wer den Schritt zum Standard-Channel zurücknimmt, nimmt auch zurück, was ihn nur begleitet.
+// An input in the form. Whoever undoes the step to default channel also undoes what only accompanies it.
 export function withChannelField<K extends keyof ChannelDraft>(
   draft: ChannelDraft,
   field: K,
@@ -76,7 +79,9 @@ export function withChannelField<K extends keyof ChannelDraft>(
   return next.default && !next.main ? next : { ...next, addExistingMembers: false };
 }
 
-// Nur was sich geändert hat, geht an den Server, und nur in den Verbindungen, die er annimmt: `private` und `main` kennen nur `true`, der Haupt-Channel ist von selbst Standard-Channel, und `addExistingMembers` geht nur neben `default: true`.
+// Only what has changed goes to the server, and only in the combinations it accepts: `private` and `main` only know
+// `true`, the main channel is a default channel by itself, and `addExistingMembers` goes only alongside `default:
+// true`.
 export function channelUpdate(changes: Partial<ChannelDraft>): Schema<"ConversationUpdate"> {
   const update: Schema<"ConversationUpdate"> = {};
   if (changes.name !== undefined) {
@@ -99,7 +104,8 @@ export function channelUpdate(changes: Partial<ChannelDraft>): Schema<"Conversat
   } else if (changes.default === false) {
     update.default = false;
   } else if (changes.addExistingMembers === true) {
-    // Der Wunsch gilt auch, wenn der Channel inzwischen Standard-Channel ist; der Server nimmt ihn nur neben `default: true` an.
+    // The request also holds if the channel has become a default channel in the meantime; the server accepts it only
+    // alongside `default: true`.
     update.default = true;
     update.addExistingMembers = true;
   } else if (changes.default === true) {
@@ -109,15 +115,15 @@ export function channelUpdate(changes: Partial<ChannelDraft>): Schema<"Conversat
 }
 
 export interface ChannelRights {
-  // Name und „privat“.
+  // Name and "private".
   rename: boolean;
-  // Thema und Beschreibung.
+  // Topic and description.
   describe: boolean;
-  // Standard- und Haupt-Channel, archivieren, löschen, Mitglieder herausnehmen.
+  // Default and main channel, archive, delete, remove members.
   manage: boolean;
-  // Andere hinzufügen.
+  // Add others.
   add: boolean;
-  // Gehört dem Channel an: Privat macht ihn nur, wer ihn danach noch sieht.
+  // Is a member of the channel: only someone who still sees it afterwards makes it private.
   member: boolean;
 }
 
@@ -134,16 +140,18 @@ export function channelRights(actor: ChannelActor, channel: ChannelFacts): Chann
   };
 }
 
-// Warum sich ein Feld nicht bedienen lässt: Das Recht fehlt, die Person gehört dem Channel nicht an, oder der Channel ist archiviert, privat, Standard- oder Haupt-Channel und der Server lehnte die Änderung deshalb ab.
+// Why a field cannot be used: the right is missing, the person is not a member of the channel, or the channel is
+// archived, private, a default or the main channel and the server therefore rejected the change.
 export type ChannelLock = "right" | "member" | "archived" | "private" | "default" | "main";
 
 export type ChannelField = "name" | "topic" | "description" | "private" | "default" | "main" | "archived";
 
 export type ChannelLocks = Record<ChannelField, ChannelLock | null>;
 
-// Welche Felder des Formulars bedienbar sind: nach den Rechten der Person und nach dem, was der Entwurf gerade verlangt. So lässt sich nur zusammenstellen, was der Server annimmt.
+// Which fields of the form can be used: according to the person's rights and to what the draft currently requires. This
+// way only what the server accepts can be put together.
 export function channelLocks(rights: ChannelRights, base: ChannelDraft, draft: ChannelDraft): ChannelLocks {
-  // Archiviert und nicht zurückgeholt: Der Server nimmt dann nichts als „archiviert“ an.
+  // Archived and not restored: the server then accepts nothing but "archived".
   const frozen = base.archived && draft.archived;
   const gate = (allowed: boolean, state: ChannelLock | null): ChannelLock | null => {
     if (!allowed) {
@@ -151,26 +159,27 @@ export function channelLocks(rights: ChannelRights, base: ChannelDraft, draft: C
     }
     return frozen ? "archived" : state;
   };
-  // Standard- oder Haupt-Channel wird nur ein öffentlicher Channel, der nicht archiviert ist.
+  // Only a public channel that is not archived becomes a default or main channel.
   const rank = draft.private ? "private" : draft.archived ? "archived" : null;
-  // Was einen Channel öffentlich und offen hält: Den Rang des Haupt-Channels nimmt ihm niemand, den des Standard-Channels schon.
+  // What keeps a channel public and open: nobody takes away its rank as main channel, but its rank as default channel
+  // can be taken away.
   const held = draft.main ? "main" : draft.default ? "default" : null;
   return {
     name: gate(rights.rename, null),
     topic: gate(rights.describe, null),
     description: gate(rights.describe, null),
-    // Ein privater Channel wird nie öffentlich, ein Standard-Channel nie privat; privat macht ihn nur, wer ihm angehört.
+    // A private channel never becomes public, a default channel never private; only a member makes it private.
     private: gate(rights.rename, base.private ? "private" : rights.member ? held : "member"),
-    // Der Haupt-Channel ist immer Standard-Channel.
+    // The main channel is always a default channel.
     default: gate(rights.manage, draft.main ? "main" : rank),
-    // Den Rang verliert der Haupt-Channel nur an einen anderen.
+    // The main channel loses its rank only to another one.
     main: gate(rights.manage, base.main ? "main" : rank),
-    // Zurückholen geht immer; archivieren lässt sich kein Standard-Channel.
+    // Restoring is always possible; no default channel can be archived.
     archived: rights.manage ? held : "right",
   };
 }
 
-// In dieser Reihenfolge kommen eigene Änderungen auf einen Stand; schließen sich zwei aus, bleibt die frühere.
+// In this order the person's own changes are applied to a state; if two exclude each other, the earlier one stays.
 const CARRIED: ChannelField[] = ["archived", "default", "main", "private", "name", "topic", "description"];
 
 function withChange<K extends ChannelField>(
@@ -182,12 +191,15 @@ function withChange<K extends ChannelField>(
   return value === undefined ? draft : { ...draft, [field]: value };
 }
 
-// Eigene Änderungen auf einem Stand des Channels: Übernommen wird, was sich dort bedienen lässt, der Rest fällt weg. So enthält der Entwurf nichts, was der Server in dieser Verbindung ablehnt, und zwei Schalter sperren sich nicht gegenseitig.
+// The person's own changes on a state of the channel: whatever can be used there is taken over, the rest is dropped.
+// This way the draft contains nothing that the server rejects in this combination, and two switches do not lock each
+// other.
 export function carriedDraft(rights: ChannelRights, base: ChannelDraft, changes: Partial<ChannelDraft>): ChannelDraft {
   let draft = base;
   const open = new Set(CARRIED.filter((field) => changes[field] !== undefined));
   for (;;) {
-    // Eine Änderung kann die nächste erst möglich machen: Wer einen Channel zurückholt, darf ihn danach auch umbenennen.
+    // One change can make the next one possible in the first place: whoever restores a channel may rename it
+    // afterwards.
     const locks = channelLocks(rights, base, draft);
     const field = CARRIED.find((candidate) => open.has(candidate) && locks[candidate] === null);
     if (field === undefined) {
@@ -196,7 +208,8 @@ export function carriedDraft(rights: ChannelRights, base: ChannelDraft, changes:
     draft = withChange(draft, changes, field);
     open.delete(field);
   }
-  // „Alle hinzufügen“ begleitet den Standard-Channel, auch den, der es inzwischen ohne eigenes Zutun ist.
+  // "Add everyone" accompanies the default channel, including one that has become a default channel in the meantime
+  // without the person doing anything.
   const everyone =
     changes.addExistingMembers === true &&
     draft.default &&
@@ -210,17 +223,19 @@ export function isEditable(locks: ChannelLocks): boolean {
 }
 
 export interface ChannelMenu {
-  // Etwas lässt sich ändern: Der Eintrag heißt „Einstellungen“, sonst „Details“.
+  // Something can be changed: the entry is called "Settings", otherwise "Details".
   editable: boolean;
-  // "main": Den Haupt-Channel verlässt niemand; das Menü sagt es, statt den Eintrag anzubieten.
+  // "main": nobody leaves the main channel; the menu says so instead of offering the entry.
   leave: "offered" | "main" | "absent";
-  // "default" und "main": Ein Standard-Channel lässt sich nicht löschen; das Menü sagt es, statt den Eintrag anzubieten, und was vorher zu tun ist.
+  // "default" and "main": a default channel cannot be deleted; the menu says so instead of offering the entry, and what
+  // to do first.
   remove: "offered" | "default" | "main" | "absent";
 }
 
 type MenuFacts = Pick<Conversation, "kind" | "createdBy" | "membership" | "isMain" | "isDefault" | "archivedAt">;
 
-// Was das Menü einer Konversation anbietet. null: Es gibt keines, bei Direktnachrichten und bei einem Channel, dem man weder angehört noch ihn verwaltet.
+// What a conversation's menu offers. null: there is none, for direct messages and for a channel that one neither is a
+// member of nor manages.
 export function channelMenu(actor: ChannelActor, conversation: MenuFacts): ChannelMenu | null {
   if (conversation.kind !== "public" && conversation.kind !== "private") {
     return null;
@@ -240,7 +255,8 @@ export function channelMenu(actor: ChannelActor, conversation: MenuFacts): Chann
 
 export type LeaveWarning = "last" | "private" | "archived" | "public";
 
-// Was die Rückfrage vor dem Verlassen sagt: Mit dem letzten Mitglied verschwindet ein privater Channel, in einen privaten kommt niemand von selbst zurück, in einen archivierten erst, wenn ihn jemand zurückholt.
+// What the confirmation prompt before leaving says: a private channel disappears with its last member, nobody gets back
+// into a private one on their own, and into an archived one only once someone restores it.
 export function leaveWarning(channel: Pick<Conversation, "kind" | "memberCount" | "archivedAt">): LeaveWarning {
   if (channel.kind === "private") {
     return channel.memberCount <= 1 ? "last" : "private";
@@ -248,7 +264,8 @@ export function leaveWarning(channel: Pick<Conversation, "kind" | "memberCount" 
   return channel.archivedAt !== null ? "archived" : "public";
 }
 
-// Die Suche in „Channels durchstöbern“, wie sie an den Server geht. null: Kein Channel kann passen (länger als jeder Name), der Aufruf entfällt.
+// The search in "Browse channels" as it goes to the server. null: no channel can match (longer than any name), the call
+// is skipped.
 export function channelSearch(input: string): string | null {
   const query = trimSpace(input);
   return lengthOf(query) > LIMITS.channelNameLength || query.includes("\0") ? null : query;

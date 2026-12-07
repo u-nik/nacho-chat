@@ -86,7 +86,7 @@ type ForgetInviterNameParams struct {
 	CreatedBy uuid.UUID
 }
 
-// Wer eingeladen hat, hat seinen Account gelöscht: Die Einladung nennt ihn nicht mehr.
+// The inviter has deleted their account: the invitation no longer names them.
 func (q *Queries) ForgetInviterName(ctx context.Context, arg ForgetInviterNameParams) error {
 	_, err := q.db.Exec(ctx, forgetInviterName, arg.SpaceID, arg.CreatedBy)
 	return err
@@ -98,8 +98,8 @@ from invitations
 where token_hash = $1
 `
 
-// Ohne Sperre: Solange die Transaktion nicht im Space der Einladung steht, lässt Row-Level Security sie
-// zwar lesen, aber nicht sperren. Der Zustand zählt erst nach LockInvitation.
+// Without a lock: as long as the transaction is not in the Space of the invitation, Row-Level Security lets
+// it read the invitation but not lock it. The state only counts after LockInvitation.
 func (q *Queries) GetInvitationByTokenHash(ctx context.Context, tokenHash []byte) (Invitation, error) {
 	row := q.db.QueryRow(ctx, getInvitationByTokenHash, tokenHash)
 	var i Invitation
@@ -146,7 +146,7 @@ type GetInvitationForDeliveryRow struct {
 	SpaceName     string
 }
 
-// Was worker für die E-Mail braucht; eine inzwischen zurückgezogene oder angenommene Einladung liefert nichts.
+// What worker needs for the email; an invitation revoked or accepted in the meantime returns nothing.
 func (q *Queries) GetInvitationForDelivery(ctx context.Context, arg GetInvitationForDeliveryParams) (GetInvitationForDeliveryRow, error) {
 	row := q.db.QueryRow(ctx, getInvitationForDelivery, arg.SpaceID, arg.ID)
 	var i GetInvitationForDeliveryRow
@@ -235,8 +235,8 @@ type InvitationIsForParams struct {
 	Email   string
 }
 
-// Ob eine Einladung per E-Mail an diese Adresse geht. Groß- und Kleinschreibung vergleicht überall die
-// Datenbank, damit es genau eine Auslegung gibt.
+// Whether an email invitation goes to this address. The database compares case everywhere, so that there is
+// exactly one interpretation.
 func (q *Queries) InvitationIsFor(ctx context.Context, arg InvitationIsForParams) (bool, error) {
 	row := q.db.QueryRow(ctx, invitationIsFor, arg.SpaceID, arg.ID, arg.Email)
 	var exists bool
@@ -277,8 +277,8 @@ type ListInvitationsForEmailRow struct {
 	SpaceIcon     string
 }
 
-// Offene Einladungen an die Adresse eines Accounts über alle Spaces, die zuerst ablaufende zuerst. Spaces, in
-// denen der Account schon Mitglied ist, fehlen: Dort gibt es nichts mehr anzunehmen.
+// Open invitations to the address of an account across all Spaces, the one that expires first first. Spaces
+// in which the account is already a member are missing: there is nothing left to accept there.
 func (q *Queries) ListInvitationsForEmail(ctx context.Context, arg ListInvitationsForEmailParams) ([]ListInvitationsForEmailRow, error) {
 	rows, err := q.db.Query(ctx, listInvitationsForEmail,
 		arg.Email,
@@ -330,7 +330,7 @@ type ListOpenInvitationsParams struct {
 	MaxRows         int32
 }
 
-// Die neueste zuerst; before_created_at und before_id sind der letzte Eintrag der vorigen Seite.
+// The newest first; before_created_at and before_id are the last entry of the previous page.
 func (q *Queries) ListOpenInvitations(ctx context.Context, arg ListOpenInvitationsParams) ([]Invitation, error) {
 	rows, err := q.db.Query(ctx, listOpenInvitations,
 		arg.SpaceID,
@@ -512,7 +512,7 @@ type UpsertEmailInvitationParams struct {
 	ExpiresAt     time.Time
 }
 
-// Je Space und Adresse gibt es eine offene Einladung; wer erneut einlädt, erneuert Token und Frist.
+// There is one open invitation per Space and address; inviting again renews token and expiry.
 func (q *Queries) UpsertEmailInvitation(ctx context.Context, arg UpsertEmailInvitationParams) (Invitation, error) {
 	row := q.db.QueryRow(ctx, upsertEmailInvitation,
 		arg.SpaceID,

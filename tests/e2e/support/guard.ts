@@ -1,9 +1,9 @@
 import type { BrowserContext } from "@playwright/test";
 
 const APP_ORIGIN = new URL(process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443").origin;
-// Unter diesem Namen meldet die Seite eine Verletzung der Content-Security-Policy an den Test.
+// Under this name the page reports a violation of the Content Security Policy to the test.
 const CSP_BINDING = "nachoE2eCspViolation";
-// So meldet Chromium jede Antwort mit einem Fehlerstatus in der Konsole.
+// This is how Chromium reports every response with an error status in the console.
 const FAILED_RESPONSE = /^Failed to load resource: the server responded with a status of (\d{3})\b/;
 
 export type FindingKind = "csp" | "console" | "pageerror";
@@ -11,7 +11,7 @@ export type FindingKind = "csp" | "console" | "pageerror";
 export interface Finding {
   kind: FindingKind;
   text: string;
-  /** Bei einer fehlgeschlagenen Antwort die Adresse des Aufrufs, sonst die Stelle im Skript oder die Seite. */
+  /** For a failed response the URL of the request, otherwise the location in the script or the page. */
   url: string;
 }
 
@@ -41,15 +41,15 @@ function pathOf(url: string): string {
 }
 
 /**
- * Wacht darüber, was die Anwendung dem Browser meldet: Verletzungen der Content-Security-Policy, Fehler in der
- * Konsole und unbehandelte Ausnahmen. Jede Meldung, die der Test nicht ausdrücklich erwartet, lässt ihn scheitern.
- * Die Seiten von Keycloak gehören nicht zur Anwendung und bleiben außen vor.
+ * Watches what the application reports to the browser: violations of the Content Security Policy, errors in the console
+ * and unhandled exceptions. Every report the test does not explicitly expect makes it fail. The pages of Keycloak are
+ * not part of the application and are left out.
  */
 export class PageGuard {
   private readonly findings: Finding[] = [];
   private readonly allowances: Allowance[] = [];
 
-  /** Beobachtet alle Seiten des Kontexts, auch die, die erst später aufgehen. */
+  /** Watches all pages of the context, including those that only open later. */
   async watch(context: BrowserContext): Promise<void> {
     context.on("console", (message) => {
       if (message.type() !== "error") {
@@ -63,7 +63,7 @@ export class PageGuard {
       this.record(page, { kind: "pageerror", text: String(webError.error()), url: page });
     });
     await context.exposeBinding(CSP_BINDING, ({ frame }, report: CspReport) => {
-      const text = `${report.directive} verletzt durch ${report.blocked}`;
+      const text = `${report.directive} violated by ${report.blocked}`;
       this.record(frame.url(), { kind: "csp", text, url: frame.url() });
     });
     await context.addInitScript((binding) => {
@@ -81,8 +81,8 @@ export class PageGuard {
   }
 
   /**
-   * Erwartet Antworten mit diesem Status auf Aufrufe, deren Pfad passt, etwa die 412 eines veralteten Formulars.
-   * Der Browser schreibt jede solche Antwort als Fehler in die Konsole.
+   * Expects responses with this status to requests whose path matches, such as the 412 of an outdated form. The browser
+   * writes every such response to the console as an error.
    */
   allowStatus(status: number, path: string | RegExp): void {
     this.allowances.push({
@@ -97,19 +97,19 @@ export class PageGuard {
   }
 
   /**
-   * Erwartet, dass die API ohne Session mit 401 antwortet: Der Test führt durch einen Zustand ohne Anmeldung, und
-   * genau an dieser Antwort erkennt ihn die Anwendung.
+   * Expects the API to respond with 401 without a session: the test goes through a state without sign-in, and the
+   * application recognizes that state by exactly this response.
    */
   allowSignedOut(): void {
     this.allowStatus(401, /^\/api\/v1\//);
   }
 
-  /** Erwartet Fehler in der Konsole und unbehandelte Ausnahmen, deren Text passt. */
+  /** Expects errors in the console and unhandled exceptions whose text matches. */
   allowConsole(pattern: RegExp): void {
     this.allowances.push({ matches: (finding) => finding.kind !== "csp" && pattern.test(finding.text) });
   }
 
-  /** Alles, was die Seite gemeldet hat und der Test nicht erwartet. Eine Verletzung der CSP ist nie erwartet. */
+  /** Everything the page has reported that the test does not expect. A CSP violation is never expected. */
   unexpected(): Finding[] {
     return this.findings.filter((finding) => !this.allowances.some((allowance) => allowance.matches(finding)));
   }

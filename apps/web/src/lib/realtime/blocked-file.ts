@@ -10,18 +10,21 @@ import { messagesFor } from "@/messages";
 
 type FileBlockedEvent = components["schemas"]["FileBlockedEvent"];
 
-// Sagt der Person, die eine Datei hochgeladen hat, warum sie blockiert ist; alle anderen sehen nur „Blockiert“ am Anhang. Hängt die Datei noch am Eingabefeld, geht sie nicht mehr mit hinaus. Die Kennung der Datei hält den Hinweis einmalig, auch wenn mehrere Verbindungen dasselbe hören.
+// Tells the person who uploaded a file why it is blocked; everyone else sees only "Blocked" on the attachment. If the
+// file is still attached to the composer, it no longer goes out with the message. The file's ID keeps the notice
+// unique, even if several connections hear the same event.
 export async function tellBlocked(queryClient: QueryClient, event: FileBlockedEvent): Promise<void> {
   markBlocked(event.fileId);
   const messages = messagesFor(queryClient.getQueryData(accountQueries.current().queryKey)?.locale);
   const lines = [messages.files.blockedReason];
-  // Den Namen kennt das Eingabefeld, an dem die Datei hängt; sonst kommt er wie alle Daten über REST, nicht mit dem Event.
+  // The composer the file is attached to knows the name; otherwise it comes over REST like all data, not with the
+  // event.
   let name = pendingAttachment(event.fileId)?.name;
   if (name === undefined) {
     try {
       name = (await queryClient.fetchQuery(fileQueries.detail(event.spaceId, event.fileId))).name;
     } catch (error) {
-      // Dass die Datei blockiert ist, sagt der Hinweis trotzdem; warum ihr Name fehlt, steht darunter.
+      // The notice still says that the file is blocked; why its name is missing is stated below it.
       const description = describeError(error, messages.errors);
       lines.push(messages.files.blockedNameMissing(description.title));
       if (description.requestId !== "") {
@@ -37,7 +40,11 @@ export async function tellBlocked(queryClient: QueryClient, event: FileBlockedEv
   });
 }
 
-// Nach einem Abriss der Verbindung: Ein `file.blocked`, das in die Lücke fiel, kommt nicht mehr. Jede Datei, die noch bereit am Eingabefeld hängt, fragt deshalb ihren Stand nach. Scheitert die Frage, bleibt die Datei, wie sie ist: Ist sie doch blockiert, lehnt der Server die Nachricht mit ihr ab, und die ausgehende Nachricht steht als nicht gesendet da, mit dem Fehler, aber ohne zu sagen, welche Datei es war. Beides zugleich, das verpasste Event und die gescheiterte Frage, nimmt sie dafür in Kauf.
+// After the connection drops: a `file.blocked` that fell into the gap will not arrive any more. Every file still
+// attached and ready on a composer therefore asks for its state. If the request fails, the file stays as it is: if it
+// is blocked after all, the server rejects the message with it, and the outgoing message shows as not sent, with the
+// error, but without saying which file it was. This is accepted for the case where both happen at once, the missed
+// event and the failed request.
 export async function recheckBlocked(queryClient: QueryClient): Promise<void> {
   await Promise.allSettled(
     pendingReadyFiles().map(async ({ spaceId, fileId }) => {

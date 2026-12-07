@@ -1,24 +1,25 @@
 #!/usr/bin/env bash
-# Ausfalltest für den Objektspeicher (docs/specification.md 10, Frage 2): RustFS in der Fassung des Charts als
-# Verbund aus vier Knoten mit je einem Laufwerk, wie Pods mit je einem Volume, als Wegwerf-Container im Docker. Der Test spricht den Speicher wie
-# die Anwendung an (signiertes PUT mit If-None-Match, GET, Auflisten, DELETE) und nimmt ihm Knoten weg: einen
-# abgeschossen, einen eingefroren, zwei zugleich, einen mit leerem Laufwerk ersetzt. Aufruf: object-store-failover.sh
+# Failure test for the object storage (docs/specification.md 10, question 2): RustFS in the chart's version as a
+# distributed setup of four nodes with one drive each, like pods with one volume each, as throwaway containers in
+# Docker. The test talks to the storage like the application does (signed PUT with If-None-Match, GET, listing,
+# DELETE) and takes nodes away from it: one killed, one frozen, two at once, one replaced with an empty drive.
+# Usage: object-store-failover.sh
 set -euo pipefail
 
-# Die Fassung des Charts (image.objectStore in .infra/values.yaml).
+# The chart's version (image.objectStore in .infra/values.yaml).
 image=$(awk '/^  objectStore:$/ { found = 1; next } found && /repository:/ { repository = $2 } found && /tag:/ { print repository ":" $2; exit }' \
   "$(dirname "$0")/../../.infra/values.yaml")
-[[ $image == */rustfs:* ]] || { echo "Die Fassung von RustFS steht nicht in .infra/values.yaml unter image.objectStore." >&2; exit 1; }
+[[ $image == */rustfs:* ]] || { echo "The RustFS version is not in .infra/values.yaml under image.objectStore." >&2; exit 1; }
 run=$$
 prefix=nacho-failover-$run
 network=$prefix
-# Gilt nur für die Wegwerf-Container dieses Laufs.
+# Applies only to the throwaway containers of this run.
 key=nacho-test
 secret=nacho-test-object-store
 bucket=failover
-# So lange darf eine Anfrage dauern; länger gilt als hängen geblieben.
+# How long a request may take; longer counts as hung.
 patience=30
-# So lange hat ein Knoten, der zurückkommt, Zeit, nachzuholen, was er verpasst hat.
+# How long a node that comes back has to catch up on what it missed.
 heal_patience=300
 work=$(mktemp -d)
 deviations=0
@@ -33,8 +34,8 @@ trap 'exit 130' INT TERM
 
 container() { echo "$prefix-node$1"; }
 
-# Ein Knoten mit einem Laufwerk; das Volume bleibt, wenn er stirbt und wieder startet. Zwei Laufwerke in einem
-# Container lägen auf derselben Platte, und das lässt RustFS nicht zu.
+# A node with one drive; the volume stays when it dies and starts again. Two drives in one container would be
+# on the same disk, and RustFS does not allow that.
 start_node() {
   docker run --detach --name "$(container "$1")" --network "$network" --network-alias "node$1" \
     --publish 127.0.0.1::9000 --volume /data \
@@ -45,7 +46,7 @@ start_node() {
 
 address() { docker port "$(container "$1")" 9000/tcp | head -1; }
 
-# s3 <Knoten> <Methode> <Pfad> [curl-Argumente…]: gibt Status und Dauer in Sekunden aus, den Inhalt legt es in $work/body.
+# s3 <node> <method> <path> [curl arguments…]: prints status and duration in seconds, puts the content in $work/body.
 s3() {
   local node=$1 method=$2 path=$3
   shift 3
@@ -56,13 +57,13 @@ s3() {
 
 digest() { openssl dgst -sha256 -r "$1" | cut -d' ' -f1; }
 
-# expect <Was> <erwartete Status als Muster> <Status und Dauer>
+# expect <what> <expected statuses as a pattern> <status and duration>
 expect() {
   local what=$1 pattern=$2 status=${3%% *} seconds=${3##* }
   if [[ $status =~ ^($pattern)$ ]]; then
-    printf '  ok          %-58s %s nach %ss\n' "$what" "$status" "$seconds"
+    printf '  ok          %-58s %s after %ss\n' "$what" "$status" "$seconds"
   else
-    printf '  ABWEICHUNG  %-58s %s nach %ss, erwartet %s\n' "$what" "$status" "$seconds" "$pattern"
+    printf '  DEVIATION   %-58s %s after %ss, expected %s\n' "$what" "$status" "$seconds" "$pattern"
     deviations=$((deviations + 1))
   fi
 }
@@ -73,7 +74,7 @@ wait_ready() {
   local node=$1 deadline=$((SECONDS + 120))
   until [[ $(s3 "$node" GET /) == 200* ]]; do
     if ((SECONDS > deadline)) || [[ $(docker inspect --format '{{.State.Running}}' "$(container "$node")") != true ]]; then
-      echo "Knoten $node antwortet nicht" >&2
+      echo "Node $node does not respond" >&2
       docker logs --tail 30 "$(container "$node")" >&2 || true
       exit 1
     fi
@@ -81,7 +82,7 @@ wait_ready() {
   done
 }
 
-# Legt ein Objekt aus zufälligen 256 KiB an, über den genannten Knoten, und merkt sich seinen Hash.
+# Creates an object of 256 random KiB through the given node and remembers its hash.
 put() {
   local node=$1 name=$2
   head -c 262144 /dev/urandom >"$work/$name"
@@ -90,12 +91,12 @@ put() {
     --data-binary "@$work/$name"
 }
 
-# Liest ein Objekt und vergleicht es mit dem, was geschrieben wurde: 200 nur, wenn es Bit für Bit stimmt.
+# Reads an object and compares it with what was written: 200 only if it matches bit for bit.
 get() {
   local node=$1 name=$2 result
   result=$(s3 "$node" GET "/$bucket/$name")
   if [[ $result == 200* && $(digest "$work/body") != $(cat "$work/$name.sha256") ]]; then
-    result="falsch ${result##* }"
+    result="wrong ${result##* }"
   fi
   echo "$result"
 }
@@ -104,7 +105,7 @@ read_all() {
   local node=$1 name
   shift
   for name in "$@"; do
-    expect "$name über Knoten $node lesen" 200 "$(get "$node" "$name")"
+    expect "read $name through node $node" 200 "$(get "$node" "$name")"
   done
 }
 
@@ -112,30 +113,30 @@ write_all() {
   local node=$1 pattern=$2 name
   shift 2
   for name in "$@"; do
-    expect "$name über Knoten $node schreiben" "$pattern" "$(put "$node" "$name")"
+    expect "write $name through node $node" "$pattern" "$(put "$node" "$name")"
   done
 }
 
-# Welche Objekte des Buckets das Laufwerk eines Knotens selbst hält, einer je Zeile.
+# Which objects of the bucket a node's drive holds itself, one per line.
 held() { docker exec "$(container "$1")" sh -c "ls /data/$bucket 2>/dev/null || true"; }
 
-# await_heal <Knoten> <Objekte…>: Wartet, bis das Laufwerk des Knotens genau diese Objekte hält, ohne dass jemand sie
-# liest: Nachholen soll der Verbund von selbst, nicht erst, wenn eines gebraucht wird.
+# await_heal <node> <objects…>: waits until the node's drive holds exactly these objects, without anyone reading
+# them: the distributed setup should catch up by itself, not only when one of them is needed.
 await_heal() {
   local node=$1 began=$SECONDS expected
   shift
   expected=$(printf '%s\n' "$@" | sort)
-  note "Knoten $node hält $(held "$node" | grep -c . || true) von $# Objekten"
+  note "node $node holds $(held "$node" | grep -c . || true) of $# objects"
   until [[ $(held "$node" | sort) == "$expected" ]]; do
     if ((SECONDS - began > heal_patience)); then
-      printf '  ABWEICHUNG  %-58s nach %ss: %s\n' "Knoten $node holt nach" "$heal_patience" \
+      printf '  DEVIATION   %-58s after %ss: %s\n' "node $node catches up" "$heal_patience" \
         "$(diff <(echo "$expected") <(held "$node" | sort) | grep '^[<>]' | tr '\n' ' ')"
       deviations=$((deviations + 1))
       return
     fi
     sleep 5
   done
-  printf '  ok          %-58s nach %ss\n' "Knoten $node hält genau die $# Objekte" "$((SECONDS - began))"
+  printf '  ok          %-58s after %ss\n' "node $node holds exactly the $# objects" "$((SECONDS - began))"
 }
 
 names() { local first=$1 last=$2 tag=$3; for ((i = first; i <= last; i++)); do printf '%s-%02d ' "$tag" "$i"; done; }
@@ -148,38 +149,38 @@ for node in 1 2 3 4; do
   wait_ready "$node"
 done
 
-echo "== Alle vier Knoten laufen"
-expect "Bucket anlegen" 200 "$(s3 1 PUT "/$bucket")"
+echo "== All four nodes are running"
+expect "create bucket" 200 "$(s3 1 PUT "/$bucket")"
 read -ra first <<<"$(names 1 10 a)"
 for i in "${!first[@]}"; do
-  expect "${first[$i]} über Knoten $((i % 4 + 1)) schreiben" 200 "$(put $((i % 4 + 1)) "${first[$i]}")"
+  expect "write ${first[$i]} through node $((i % 4 + 1))" 200 "$(put $((i % 4 + 1)) "${first[$i]}")"
 done
 cp "$work/a-01" "$work/again"
-expect "a-01 ein zweites Mal schreiben (If-None-Match)" 412 "$(s3 2 PUT "/$bucket/a-01" --header 'if-none-match: *' \
+expect "write a-01 a second time (If-None-Match)" 412 "$(s3 2 PUT "/$bucket/a-01" --header 'if-none-match: *' \
   --data-binary "@$work/again")"
 read_all 2 "${first[@]}"
 
-echo "== Knoten 4 fällt aus (abgeschossen)"
+echo "== Node 4 fails (killed)"
 docker kill "$(container 4)" >/dev/null
 read_all 1 "${first[@]}"
 read -ra second <<<"$(names 1 10 b)"
 write_all 1 200 "${second[@]}"
-expect "a-01 ein zweites Mal schreiben (If-None-Match)" 412 "$(s3 1 PUT "/$bucket/a-01" --header 'if-none-match: *' \
+expect "write a-01 a second time (If-None-Match)" 412 "$(s3 1 PUT "/$bucket/a-01" --header 'if-none-match: *' \
   --data-binary "@$work/again")"
-expect "a-10 löschen" 204 "$(s3 1 DELETE "/$bucket/a-10")"
+expect "delete a-10" 204 "$(s3 1 DELETE "/$bucket/a-10")"
 listing=$(s3 1 GET "/$bucket?list-type=2")
-expect "Bucket auflisten" 200 "$listing"
-note "gelistet: $(grep -o '<Key>' "$work/body" | grep -c . || true) Objekte, erwartet 19"
+expect "list bucket" 200 "$listing"
+note "listed: $(grep -o '<Key>' "$work/body" | grep -c . || true) objects, expected 19"
 first=("${first[@]:0:9}")
 
-echo "== Knoten 4 kommt zurück"
+echo "== Node 4 comes back"
 docker start "$(container 4)" >/dev/null
 wait_ready 4
 await_heal 4 "${first[@]}" "${second[@]}"
-expect "das gelöschte a-10 über Knoten 4 lesen" 404 "$(s3 4 GET "/$bucket/a-10")"
+expect "read the deleted a-10 through node 4" 404 "$(s3 4 GET "/$bucket/a-10")"
 read_all 4 "${second[@]}"
 
-echo "== Knoten 4 hängt (eingefroren)"
+echo "== Node 4 hangs (frozen)"
 docker pause "$(container 4)" >/dev/null
 read_all 1 "${first[@]:0:5}"
 read -ra third <<<"$(names 1 5 c)"
@@ -187,19 +188,19 @@ write_all 1 200 "${third[@]}"
 docker unpause "$(container 4)" >/dev/null
 await_heal 4 "${first[@]}" "${second[@]}" "${third[@]}"
 
-echo "== Knoten 3 und 4 fallen aus"
+echo "== Nodes 3 and 4 fail"
 docker kill "$(container 3)" "$(container 4)" >/dev/null
 read_all 1 "${first[@]:0:5}" "${second[@]:0:5}"
 read -ra fourth <<<"$(names 1 3 d)"
-# Mit der Hälfte der Laufwerke lässt sich lesen, aber nicht schreiben.
+# With half of the drives, reading works but writing does not.
 write_all 1 503 "${fourth[@]}"
 docker start "$(container 3)" "$(container 4)" >/dev/null
 wait_ready 3
 wait_ready 4
-# Ein abgelehnter Versuch hat nichts hinterlassen: If-None-Match lässt dieselben Namen wieder zu.
+# A rejected attempt left nothing behind: If-None-Match allows the same names again.
 write_all 3 200 "${fourth[@]}"
 
-echo "== Knoten 4 wird mit leerem Laufwerk ersetzt"
+echo "== Node 4 is replaced with an empty drive"
 docker rm --force --volumes "$(container 4)" >/dev/null
 start_node 4
 wait_ready 4
@@ -207,7 +208,7 @@ await_heal 4 "${first[@]}" "${second[@]}" "${third[@]}" "${fourth[@]}"
 read_all 4 "${first[@]}" "${second[@]}" "${third[@]}" "${fourth[@]}"
 
 if ((deviations > 0)); then
-  echo "$deviations Abweichungen" >&2
+  echo "$deviations deviations" >&2
   exit 1
 fi
-echo "Der Verbund hat alle Ausfälle wie erwartet überstanden."
+echo "The distributed setup survived all failures as expected."

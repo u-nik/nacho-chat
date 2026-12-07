@@ -6,9 +6,9 @@
 <@layout.registrationLayout displayMessage=messagesPerField.exists('global') displayRequiredFields=true; section>
 <!-- template: register.ftl -->
 <#--
-  Die Vorlage von Keycloak 26.8 (theme/keycloak.v2/login/register.ftl) mit zwei Änderungen: das Captcha (der
-  Block mit altcha-widget und sein Skript) und die Passwortprüfung am Ende nur, wenn es ein Passwortfeld
-  gibt. Bei einem Update von Keycloak die neue Vorlage übernehmen und beides wieder einsetzen.
+  The Keycloak 26.8 template (theme/keycloak.v2/login/register.ftl) with two changes: the captcha (the
+  block with altcha-widget and its script) and the password validation at the end only when there is a
+  password field. On a Keycloak update, take over the new template and add both back in.
 -->
 
     <#if section = "header">
@@ -31,7 +31,7 @@
 
             <@registerCommons.termsAcceptance/>
 
-            <#-- Die Aufgabe kommt vom Server und wird im Browser gelöst; nichts geht an Dritte. -->
+            <#-- The challenge comes from the server and is solved in the browser; nothing goes to third parties. -->
             <#if altchaRequired??>
                 <div class="${properties.kcFormGroupClass!} nacho-captcha">
                     <altcha-widget challenge='${altchaPayload}' auto="${altchaAuto}" display="${altchaDisplay}" configuration='{"minDuration": ${altchaMinDuration}, "hideFooter": ${altchaHideFooter}}'></altcha-widget>
@@ -78,8 +78,8 @@
             <script type="module" src="${url.resourcesPath}/js/captcha.js"></script>
         </#if>
 
-        <#-- Keycloaks Vorlage bindet die Passwortprüfung immer ein; ohne Passwortfeld läuft ihr Skript in einen
-             Fehler. Bei Nacho kommt das Passwort erst nach der Bestätigung der Adresse. -->
+        <#-- Keycloak's template always includes the password validation; without a password field its script
+             runs into an error. In Nacho the password only comes after the address is confirmed. -->
         <#if passwordRequired??>
             <@validator.templates/>
             <@validator.script field="password"/>

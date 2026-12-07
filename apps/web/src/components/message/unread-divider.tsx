@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { useMessages } from "@/messages";
 
-// Der Trenner „Neu“ vor der ersten ungelesenen Nachricht.
+// The "New" divider before the first unread message.
 export function UnreadDivider() {
   const messages = useMessages();
   return (

@@ -4,8 +4,9 @@ import { MARKDOWN_READINGS_MAX, MARKDOWN_SYNC_LENGTH } from "../../src/constants
 import { markdownNow, requestReading } from "../../src/lib/markdown-reader.ts";
 import { codeRanges } from "../../src/lib/markdown-syntax.ts";
 
-test("das Urteil zu einem Text bleibt dasselbe, auch wenn mehr Texte zu sehen sind, als der Speicher hält", () => {
-  // So fragt jede Nachricht der Reihe nach, wenn mehr Suchtreffer auf der Seite stehen, als der Speicher hält: Liefert die Frage jedes Mal einen neuen Wert, rendert React ohne Ende.
+test("the verdict on a text stays the same, even when more texts are visible than the cache holds", () => {
+  // This is how every message asks in turn when more search hits are on the page than the cache holds: if the
+  // question returns a new value every time, React renders without end.
   const texts = Array.from({ length: MARKDOWN_READINGS_MAX + 50 }, (_, index) => `Treffer **${index}**`);
   const first = texts.map((text) => markdownNow(text));
   const second = texts.map((text) => markdownNow(text));
@@ -15,8 +16,8 @@ test("das Urteil zu einem Text bleibt dasselbe, auch wenn mehr Texte zu sehen si
   }
 });
 
-test("ein Urteil über einen langen Text ändert nicht, wo in ihm Code steht", () => {
-  // Ohne Worker (wie hier) steht jeder lange Text als Text da, so wie nach einer überschrittenen Zeitgrenze.
+test("a verdict on a long text does not change where code is in it", () => {
+  // Without a worker (as here) every long text is shown as plain text, as after an exceeded time limit.
   const text = `\`<@01a24c17-90a9-7cdb-be4e-5d75a5faca3f>\` ${"lang ".repeat(MARKDOWN_SYNC_LENGTH / 5)}`;
   requestReading(text);
   assert.equal(markdownNow(text), false);

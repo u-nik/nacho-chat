@@ -21,14 +21,14 @@ const avatarVariants = cva(
 
 interface AvatarProps extends VariantProps<typeof avatarVariants> {
   name: string;
-  // Die Adresse des Bildes (`avatarUrl`); ohne sie, und wenn es sich nicht laden lässt, stehen die Initialen.
+  // The address of the picture (`avatarUrl`); without it, and if it does not load, the initials appear.
   src?: string | null;
   className?: string;
 }
 
-// Eine Person als Kreis: mit ihrem Bild oder, ohne eines, mit ihren Initialen.
+// A person as a circle: with their picture or, without one, with their initials.
 export function Avatar({ name, src, size, className }: AvatarProps) {
-  // Welche Adresse sich nicht laden ließ: Eine neue bekommt ihren eigenen Versuch.
+  // Which address failed to load: a new one gets its own attempt.
   const [failed, setFailed] = useState<string | null>(null);
   const letters = initials(name);
   const picture = src !== undefined && src !== null && src !== failed ? src : null;

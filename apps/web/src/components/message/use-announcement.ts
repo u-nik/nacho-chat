@@ -6,12 +6,13 @@ import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
 export interface Announcement {
-  // Trennt gleichlautende Ansagen: Erst ein neues Element wird wieder vorgelesen.
+  // Separates announcements with the same wording: only a new element is read out again.
   id: number;
   text: string;
 }
 
-// Was Screenreader über neue Nachrichten anderer hören: die jüngste, die am Ende der Konversation dazukam. Was nur geladen wird (beim Öffnen, beim Blättern, nach einem Sprung), wird nicht angesagt.
+// What screen readers hear about other people's new messages: the latest one added at the end of the conversation.
+// Whatever is only loaded (on opening, while paging, after a jump) is not announced.
 export function useAnnouncement(
   messages: readonly Message[],
   ownMemberId: string,
@@ -34,7 +35,7 @@ export function useAnnouncement(
         id: arrived.seq,
         text: texts.history.announce(
           memberLabel(arrived.author, texts.members.deletedAccount),
-          // Eine Nachricht ohne Text trägt Dateien: Dann sagt die Ansage, wie viele.
+          // A message without text carries files: the announcement then says how many.
           arrived.body === ""
             ? texts.files.count(arrived.attachments.length)
             : summarize(arrived.body, ANNOUNCEMENT_LENGTH),

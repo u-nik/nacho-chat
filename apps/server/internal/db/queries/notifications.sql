@@ -1,5 +1,5 @@
 -- name: SetNotificationLevel :execrows
--- Wie laut die Konversation für das Mitglied ist; leer heißt Voreinstellung ihrer Art.
+-- How loud the conversation is for the member; empty means the default for its kind.
 update conversation_members
 set notification_level = sqlc.narg('level')
 where space_id = @space_id
@@ -13,11 +13,11 @@ where space_id = @space_id
   and id = @id;
 
 -- name: ListNotificationCandidates :many
--- Wen eine Nachricht des Verlaufs etwas angeht, außer wer sie schrieb: wer in der Konversation alles hören
--- will, wen sie beim Namen nennt und, wenn sie alle anspricht (everyone), jeden, für den sie nicht stumm
--- ist. level ist die Stufe des Mitglieds, named, ob die Nachricht es nennt. Seitenweise nach Mitglied;
--- after_id ist das letzte der vorigen Seite. named_only lässt nur, wen die Nachricht nennt: Die kommen
--- zuerst an die Reihe, damit die Grenze des Jobs keinen von ihnen trifft.
+-- Whom a message in the message history concerns, except whoever wrote it: who wants to hear everything in the
+-- conversation, whom it names and, when it addresses everyone (everyone), each member for whom it is not
+-- muted. level is the level of the member, named whether the message names it. Paged by member; after_id is
+-- the last one of the previous page. named_only only lets through whom the message names: they get their turn
+-- first, so that the limit of the job hits none of them.
 select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x
@@ -44,9 +44,9 @@ order by cm.member_id
 limit @max_rows;
 
 -- name: ListThreadNotificationCandidates :many
--- Wen eine Antwort etwas angeht, außer wer sie schrieb: wer dem Thread folgt, seiner Konversation noch
--- angehört und sie nicht stumm gestellt hat. Wen eine Antwort nennt, der folgt dem Thread schon (3.8);
--- named_only lässt nur diese.
+-- Whom a reply concerns, except whoever wrote it: who follows the thread, still belongs to its conversation and
+-- has not muted it. Whoever a reply names already follows the thread (3.8); named_only only lets those
+-- through.
 select ts.member_id, a.id as account_id, a.notify_push, a.notify_email,
        exists (select 1 from mentions x
                where x.space_id = ts.space_id and x.message_id = @message_id and x.member_id = ts.member_id) as named,
@@ -68,10 +68,9 @@ order by ts.member_id
 limit @max_rows;
 
 -- name: HoldConversation :one
--- Hält die Konversation fest und zeigt, ob es sie noch gibt. Wer in ihr liest oder auf sie verweist, kommt
--- daran vorbei; wer sie mit for update sperrt, wie das Senden, wartet, bis diese kurze Transaktion endet, und
--- sie umgekehrt auf ihn. Zeilen, die auf sie verweisen, kommen so in der Reihenfolge an ihre Sperren, in der
--- jede Transaktion sperrt.
+-- Holds the conversation and shows whether it still exists. Whoever reads in it or refers to it gets past
+-- this; whoever locks it with for update, like sending, waits until this short transaction ends, and the other
+-- way round. Rows that refer to it thus get their locks in the order in which every transaction locks.
 select id
 from conversations
 where space_id = @space_id
@@ -80,7 +79,7 @@ where space_id = @space_id
 for key share;
 
 -- name: HoldMessage :one
--- Wie HoldConversation, für die Nachricht; nichts, wenn sie inzwischen gelöscht ist.
+-- Like HoldConversation, for the message; nothing if it has been deleted in the meantime.
 select id
 from messages
 where space_id = @space_id
@@ -90,15 +89,15 @@ where space_id = @space_id
 for key share;
 
 -- name: AddNotifications :many
--- Je Mitglied eine Zeile zur Nachricht, alle aus demselben Grund; wen es schon gibt, den übergeht die
--- Abfrage und nennt ihn nicht: So löst ein wiederholter Job nichts doppelt aus. Wer die Konversation
--- inzwischen verlassen oder stumm gestellt hat, bekommt keine. In fester Reihenfolge, damit zwei Läufe zur
--- selben Nachricht nicht aufeinander warten.
--- Wer den Space verlässt, bleibt Teilnehmer seiner Direktnachrichten; dass er geht, zeigt nur die
--- Mitgliedschaft. Die Abfrage hält sie mit for share fest: Wer das Mitglied gerade entfernt, sperrt sie mit
--- for no key update und löscht seine Benachrichtigungen (ForgetMember). Kommt er zuerst, wartet die Abfrage
--- und sieht danach, dass das Mitglied nicht mehr aktiv ist; kommt sie zuerst, wartet er und löscht auch,
--- was sie angelegt hat.
+-- One row per member for the message, all for the same reason; whoever already has one is skipped by the
+-- query and not returned: this way a repeated job triggers nothing twice. Whoever has left or muted the
+-- conversation in the meantime gets none. In a fixed order, so that two runs for the same message do not wait
+-- for each other.
+-- Whoever leaves the Space remains a participant of their direct messages; only the membership shows that they
+-- are leaving. The query holds it with for share: whoever is removing the member right now locks it with
+-- for no key update and deletes their notifications (ForgetMember). If the removal comes first, the query
+-- waits and then sees that the member is no longer active; if the query comes first, the removal waits and
+-- also deletes what the query created.
 insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending)
 select @space_id, cm.member_id, @message_id, @conversation_id, @kind, sqlc.narg('thread_root_id'), @seq, @mail_pending
 from conversation_members cm
@@ -129,10 +128,10 @@ where space_id = @space_id
   and message_id = @message_id;
 
 -- name: ListOwnNotifications :many
--- Worüber der Account der Transaktion benachrichtigt wurde und was er davon nicht gelesen hat, über alle
--- seine Spaces, die jüngste Benachrichtigung zuerst: geordnet danach, wann sie entstand, nicht nach der
--- Nachricht. Eine ältere Nachricht kann ihre Benachrichtigung später bekommen als eine jüngere.
--- before_at und before_id sind der letzte Eintrag der vorigen Seite.
+-- What the account of the transaction was notified about and which of it it has not read, across all its
+-- Spaces, the newest notification first: ordered by when it was created, not by the message. An older
+-- message can get its notification later than a newer one.
+-- before_at and before_id are the last entry of the previous page.
 select space_id, conversation_id, message_id, kind, created_at
 from own_notifications
 where (created_at, message_id) < (@before_at::timestamptz, @before_id::uuid)
@@ -140,8 +139,8 @@ order by created_at desc, message_id desc
 limit @max_rows;
 
 -- name: GetNotificationRecipient :one
--- An wen die E-Mail über Ungelesenes ginge, und ob der Account sie will. Ein Account, der gelöscht wird,
--- bekommt keine mehr.
+-- Where the email about unread messages would go, and whether the account wants it. An account that is
+-- being deleted gets none any more.
 select a.id, a.email, a.locale, a.notify_email, a.keycloak_id
 from memberships m
 join accounts a on a.id = m.account_id
@@ -151,11 +150,11 @@ where m.space_id = @space_id
   and a.deleted_at is null;
 
 -- name: ClaimNotificationMails :exec
--- Merkt für einen Job vor, was dem Mitglied noch per E-Mail zu sagen ist: Genau das liest
--- ListNotificationsToMail, und genau das gilt danach als gesagt (SettleNotificationMails). Was erst später
--- sichtbar wird, weil seine Transaktion noch lief, wartet auf den nächsten Lauf. Was ein anderer Job
--- vorgemerkt hat, bleibt seins: Zwei Jobs desselben Mitglieds schreiben so nie über dasselbe. Erst wenn
--- der andere es stale_seconds lang nicht mehr angefasst hat, also nicht mehr läuft, geht es über.
+-- Reserves for a job what still has to be told to the member by email: exactly that is what
+-- ListNotificationsToMail reads, and exactly that counts as told afterwards (SettleNotificationMails). What only
+-- becomes visible later, because its transaction was still running, waits for the next run. What another job
+-- has reserved stays that job's: two jobs for the same member thus never write about the same thing. Only
+-- when the other job has not touched it for stale_seconds, so it is no longer running, does it pass over.
 update notifications
 set mail_claim = @job_id,
     mail_claimed_at = now()
@@ -167,9 +166,9 @@ where space_id = @space_id
        or mail_claimed_at < now() - make_interval(secs => @stale_seconds::float8));
 
 -- name: ListNotificationsToMail :many
--- Was der Job für die E-Mail vorgemerkt hat und was das Mitglied davon nicht gelesen hat, je Konversation
--- gezählt nach Grund, das Älteste zuerst. Eine Konversation, die es inzwischen stumm gestellt hat, zählt nicht.
--- read_at ist der Augenblick der Abfrage nach der Uhr der Datenbank: Daran misst sich, wie alt das Älteste ist.
+-- What the job has reserved for the email and which of it the member has not read, counted per conversation
+-- by reason, the oldest first. A conversation the member has muted in the meantime does not count.
+-- read_at is the moment of the query by the clock of the database: it measures how old the oldest one is.
 select n.conversation_id, c.kind as conversation_kind, coalesce(c.name, '')::text as conversation_name, n.kind,
        count(*)::bigint as messages, min(n.created_at)::timestamptz as oldest,
        transaction_timestamp()::timestamptz as read_at
@@ -192,8 +191,8 @@ order by min(n.created_at), n.conversation_id, n.kind
 limit @max_rows;
 
 -- name: SettleNotificationMails :exec
--- Was der Job vorgemerkt hatte, gehört in keine E-Mail mehr: Sie ist verschickt, das Mitglied ist da oder
--- hat es gelesen.
+-- What the job had reserved no longer belongs in any email: the email has been sent, the member is present
+-- or has read it.
 update notifications
 set mail_pending = false,
     mail_claim = null,
@@ -204,11 +203,11 @@ where space_id = @space_id
   and mail_claim = @job_id;
 
 -- name: RemoveOldNotifications :one
--- Über alle Spaces; das Schema beantwortet es über eine eigene Funktion.
+-- Across all Spaces; the schema answers this through a function of its own.
 select nacho_remove_old_notifications(@created_before, @max_rows)::integer as removed;
 
 -- name: ListVisibleChannelNames :many
--- Die Namen der Channels unter ids, die das Mitglied sehen darf: öffentliche und die, denen es angehört.
+-- The names of the channels among ids that the member may see: public ones and those it belongs to.
 select c.id, c.name
 from conversations c
 where c.space_id = @space_id
@@ -220,13 +219,13 @@ where c.space_id = @space_id
                   where cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id));
 
 -- name: ReleasePushEndpoint :exec
--- Die Adresse gehört dem Browser: Meldet sich dort jemand anderes an, verliert die frühere Session sie.
+-- The address belongs to the browser: if someone else signs in there, the previous session loses it.
 delete from push_subscriptions
 where endpoint = @endpoint
   and session_id <> @session_id;
 
 -- name: SetPushSubscription :one
--- Je Session eine Adresse; dieselbe noch einmal zu nennen ändert nichts.
+-- One address per session; giving the same one again changes nothing.
 insert into push_subscriptions (session_id, account_id, endpoint)
 values (@session_id, @account_id, @endpoint)
 on conflict (session_id) do update
@@ -236,7 +235,7 @@ on conflict (session_id) do update
 returning endpoint, created_at;
 
 -- name: TrimPushSubscriptions :exec
--- Lässt einem Account die jüngsten keep Adressen.
+-- Leaves an account its newest keep addresses.
 delete from push_subscriptions p
 where p.account_id = @account_id
   and p.session_id not in (
@@ -250,14 +249,15 @@ delete from push_subscriptions
 where session_id = @session_id;
 
 -- name: DropPushSubscription :exec
--- Der Push-Dienst kennt die Adresse nicht mehr. Hat der Browser inzwischen eine neue gemeldet, bleibt die.
+-- The push service no longer knows the address. If the browser has reported a new one in the meantime, that
+-- one stays.
 delete from push_subscriptions
 where session_id = @session_id
   and endpoint = @endpoint;
 
 -- name: ListPushSubscriptions :many
--- Wohin ein Push für den Account geht; nichts, wenn er den Kanal abgeschaltet hat, und nichts an eine
--- Session, die abgelaufen ist.
+-- Where a push for the account goes; nothing if the account has turned this delivery channel off, and nothing
+-- to a session that has expired.
 select p.session_id, p.endpoint
 from push_subscriptions p
 join accounts a on a.id = p.account_id
@@ -269,7 +269,7 @@ order by p.session_id
 limit @max_rows;
 
 -- name: DeleteNotificationsOfMember :exec
--- Wer den Space verlässt, sieht seine Benachrichtigungen dort nicht mehr; sie gehen mit.
+-- Whoever leaves the Space no longer sees their notifications there; they go with them.
 delete from notifications
 where space_id = @space_id
   and member_id = @member_id;

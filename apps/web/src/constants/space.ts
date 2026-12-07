@@ -1,9 +1,9 @@
 import type { components } from "../lib/api/schema";
 
-// Vorschläge im Feld „Icon“; jedes andere Emoji lässt sich eintippen.
+// Suggestions in the "Icon" field; any other emoji can be typed.
 export const SPACE_ICON_SUGGESTIONS = ["🌮", "🚀", "💬", "🏡", "🎨", "🧪", "📚", "🌱"] as const;
 
-// Die Schalter im Formular, in seiner Reihenfolge.
+// The switches in the form, in its order.
 export const SETTING_SWITCHES = [
   "membersMayInvite",
   "invitationLinksEnabled",
@@ -13,5 +13,5 @@ export const SETTING_SWITCHES = [
 
 export type SettingSwitch = (typeof SETTING_SWITCHES)[number];
 
-// Die Sprachen, in denen die Suche eines Space Wörter auf ihren Stamm bringt, in der Reihenfolge der Auswahl.
+// The languages in which a Space's search reduces words to their stem, in the order of the select.
 export const SEARCH_LANGUAGES = ["de", "en"] as const satisfies readonly components["schemas"]["SearchLanguage"][];

@@ -11,7 +11,7 @@ where space_id = @space_id
   and deleted_at is null;
 
 -- name: GetChannelByName :one
--- Namen von Channels sind je Space eindeutig und klein geschrieben.
+-- Channel names are unique per Space and lowercase.
 select *
 from conversations
 where space_id = @space_id
@@ -40,8 +40,8 @@ where space_id = @space_id
 for update;
 
 -- name: LockMainAndChannel :many
--- Der Haupt-Channel und der Channel, der ihn ablöst, in fester Reihenfolge gesperrt: wie überall, wo eine
--- Transaktion mehr als eine Konversation sperrt.
+-- The main channel and the channel that replaces it, locked in a fixed order: as everywhere a transaction
+-- locks more than one conversation.
 select id
 from conversations
 where space_id = @space_id
@@ -51,7 +51,7 @@ order by id
 for update;
 
 -- name: ListDefaultConversations :many
--- Die Standard-Channels eines Space; es sind wenige, und wer beitritt, kommt in alle.
+-- The default channels of a Space; there are few, and whoever joins is added to all of them.
 select id, last_seq
 from conversations
 where space_id = @space_id
@@ -82,7 +82,7 @@ where space_id = @space_id
   and id = @id;
 
 -- name: PurgeConversation :execrows
--- Entfernt einen gelöschten Channel endgültig; Mitgliedschaften und Nachrichten gehen mit.
+-- Removes a deleted channel for good; memberships and messages go with it.
 delete from conversations
 where space_id = @space_id
   and id = @id
@@ -95,7 +95,8 @@ where space_id = @space_id
   and id = @id;
 
 -- name: ListConversationsOfMember :many
--- Die Konversationen, denen das Mitglied angehört, mit seinem Lesestand; after_id ist der letzte Eintrag der vorigen Seite.
+-- The conversations the member belongs to, with their read state; after_id is the last entry of the previous
+-- page.
 select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
@@ -107,7 +108,8 @@ order by c.id
 limit @max_rows;
 
 -- name: ListPublicChannels :many
--- Alle öffentlichen Channels eines Space nach Namen, auch archivierte; mit dem Lesestand, wo das Mitglied dazugehört.
+-- All public channels of a Space by name, including archived ones; with the read state where the member
+-- belongs.
 select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversations c
 left join conversation_members cm
@@ -133,7 +135,7 @@ values (@space_id, @conversation_id, @member_id, @last_read_seq)
 on conflict do nothing;
 
 -- name: AddActiveMembersToConversation :execrows
--- Alle Mitglieder des Space, die dem Channel noch nicht angehören; sie beginnen mit dem jetzigen Stand als gelesen.
+-- All members of the Space who do not belong to the channel yet; they start with the current state as read.
 insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
 select m.space_id, @conversation_id, m.id, @last_read_seq
 from memberships m
@@ -148,8 +150,8 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: LockChannelsOfMember :many
--- Die Channels eines Mitglieds, in fester Reihenfolge gesperrt, bevor es sie alle verlässt: Wer dort gerade
--- schreibt, ist vorher fertig.
+-- The channels of a member, locked in a fixed order before the member leaves them all: whoever is writing
+-- there right now finishes first.
 select c.id
 from conversations c
 join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id
@@ -160,7 +162,7 @@ order by c.id
 for update of c;
 
 -- name: RemoveMemberFromChannels :many
--- Wer den Space verlässt, verlässt seine Channels; Direktnachrichten behalten ihre Teilnehmer.
+-- Whoever leaves the Space leaves their channels; direct messages keep their participants.
 delete from conversation_members cm
 using conversations c
 where cm.space_id = @space_id
@@ -178,7 +180,7 @@ where space_id = @space_id
 returning id, kind, member_count;
 
 -- name: ListConversationMembers :many
--- Die Mitglieder einer Konversation nach dem Namen, unter dem sie auftreten, mit ihrer Rolle im Space.
+-- The members of a conversation by the name they appear under, with their role in the Space.
 select m.id, m.status, m.role, cm.joined_at, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
@@ -192,7 +194,7 @@ order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_ord
 limit @max_rows;
 
 -- name: ListParticipants :many
--- Die Teilnehmer von Direktnachrichten: höchstens acht je Konversation.
+-- The participants of direct messages: at most eight per conversation.
 select cm.conversation_id, m.id, m.status, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
@@ -211,7 +213,7 @@ where m.space_id = @space_id
   and m.id = @id;
 
 -- name: CountActiveMembersIn :one
--- Wie viele der genannten Mitglieder im Space aktiv sind.
+-- How many of the given members are active in the Space.
 select count(*)
 from memberships
 where space_id = @space_id
@@ -226,18 +228,18 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: ListOwnConversations :many
--- Über alle Spaces des Accounts der Transaktion: Mitgliedschaften und Konversationen (5.5). realtime liest
--- daraus, welche Events eine Verbindung bekommt; max_rows ist die Obergrenze, ab der es warnt.
+-- Across all Spaces of the account of the transaction: memberships and conversations (5.5). realtime reads
+-- from it which events a connection gets; max_rows is the upper limit from which it warns.
 select space_id, member_id, conversation_id
 from own_conversations
 order by space_id, conversation_id
 limit @max_rows;
 
 -- name: ListUnreadBySpace :many
--- Ungelesenes je Space des Accounts der Transaktion: höchstens so viele Zeilen, wie ein Account Spaces hat.
--- mentions zählt die ungelesenen Nachrichten, die das Mitglied erwähnen, threads die Threads, denen es folgt
--- und in denen es Ungelesenes gibt, muted die Konversationen, die es stumm geschaltet hat: Deren Ungelesenes
--- steckt weder in unread noch in threads.
+-- Unread counts per Space of the account of the transaction: at most as many rows as an account has Spaces.
+-- mentions counts the unread messages that mention the member, threads the threads it follows that have
+-- something unread, muted the conversations it has muted: their unread messages are in neither unread nor
+-- threads.
 select o.space_id, sum(o.unread)::bigint as unread, sum(o.mentions)::bigint as mentions,
        coalesce((select t.unread from own_threads t where t.space_id = o.space_id), 0)::bigint as threads,
        (count(*) filter (where o.muted))::bigint as muted
@@ -246,7 +248,7 @@ group by o.space_id
 order by o.space_id;
 
 -- name: CountChannels :one
--- Die Channels des Space, die nicht gelöscht sind, auch archivierte: gegen die Obergrenze je Space.
+-- The channels of the Space that are not deleted, including archived ones: for the limit per Space.
 select count(*)
 from conversations
 where space_id = @space_id

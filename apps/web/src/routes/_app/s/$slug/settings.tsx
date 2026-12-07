@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_app/s/$slug/settings")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     if (space !== null && space.deletion == null && canEditSpaceSettings(space.membership.role)) {
-      // Das Formular braucht Daten und ETag aus einer Antwort; ein Fehler erscheint in seinem Bereich.
+      // The form needs data and ETag from one response; an error appears in its area.
       await context.queryClient.prefetchQuery(spaceQueries.detail(space.id));
     }
   },

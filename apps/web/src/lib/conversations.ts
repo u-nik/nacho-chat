@@ -11,7 +11,7 @@ export function isChannel(conversation: Pick<Conversation, "kind">): boolean {
   return conversation.kind === "public" || conversation.kind === "private";
 }
 
-// Eine Direktnachricht heißt nach den anderen; wer allein übrig ist, sieht die ganze Runde.
+// A direct message is named after the others; whoever is left alone in it sees the whole group.
 export function otherParticipants(
   conversation: Pick<Conversation, "participants">,
   ownMemberId: string,
@@ -24,7 +24,8 @@ export function listNames(names: readonly string[], locale: string): string {
   return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(names);
 }
 
-// Der Name, unter dem eine Konversation erscheint: der des Channels, bei Direktnachrichten die anderen Teilnehmer. `deletedAccount` steht für jemanden, dessen Account gelöscht ist.
+// The name under which a conversation appears: the channel's, for direct messages the other participants.
+// `deletedAccount` stands for someone whose account is deleted.
 export function conversationName(
   conversation: Pick<Conversation, "kind" | "name" | "participants">,
   ownMemberId: string,
@@ -40,7 +41,7 @@ export function conversationName(
   return listNames(names, locale);
 }
 
-// Wer von den anderen im Space nicht mehr aktiv ist: Eine Nachricht dorthin erreicht die Person nicht.
+// Who of the others is no longer active in the Space: a message there does not reach that person.
 export function inactiveParticipants(
   conversation: Pick<Conversation, "participants">,
   ownMemberId: string,
@@ -48,7 +49,9 @@ export function inactiveParticipants(
   return otherParticipants(conversation, ownMemberId).filter((participant) => participant.status !== "active");
 }
 
-// Die Konversation, zu der ein Tastenkürzel von der gezeigten aus wechselt: die nächste (`step` 1) oder vorige (-1) in der Reihenfolge der Seitenleiste, am Ende wieder von vorn; mit `unreadOnly` nur unter denen mit Ungelesenem. Ohne gezeigte Konversation ist es die erste oder letzte. null: Es gibt kein anderes Ziel.
+// The conversation that a keyboard shortcut switches to from the shown one: the next (`step` 1) or previous (-1) in the
+// sidebar's order, wrapping around at the end; with `unreadOnly` only among those with something unread. Without a
+// shown conversation it is the first or last. null: there is no other target.
 export function neighbourConversation(
   ordered: readonly Conversation[],
   currentId: string | null,
@@ -70,7 +73,8 @@ export function neighbourConversation(
   return null;
 }
 
-// Das Gegenüber einer Direktnachricht zu zweit, solange es dem Space aktiv angehört: Von ihm zeigt sie den Status. Im Gespräch mit sich selbst ist man es selbst.
+// The other person in a direct message between two, as long as they are an active member of the Space: the direct
+// message shows their presence. In a conversation with oneself, that is oneself.
 export function directPeer(
   conversation: Pick<Conversation, "kind" | "participants">,
   ownMemberId: string,
@@ -87,7 +91,8 @@ export interface ConversationSections {
   directs: Conversation[];
 }
 
-// Die Seitenleiste: Channels und Direktnachrichten je nach Namen in der Reihenfolge der Sprache; bei Gleichstand entscheidet die Kennung, damit nichts springt.
+// The sidebar: channels and direct messages each by name in the language's order; on a tie the ID decides, so that
+// nothing jumps.
 export function conversationSections(
   items: readonly Conversation[],
   nameOf: (conversation: Conversation) => string,
@@ -102,7 +107,8 @@ export function conversationSections(
   };
 }
 
-// Wohin ein Space zuerst führt: in die zuletzt geöffnete Konversation, solange man ihr angehört, sonst in den Haupt-Channel.
+// Where a Space leads first: to the last opened conversation, as long as one is a member of it, otherwise to the main
+// channel.
 export function startConversation(
   items: readonly Conversation[],
   lastConversationId: string | null,
@@ -114,22 +120,25 @@ export function startConversation(
   );
 }
 
-// Stumm ist eine Konversation für das Mitglied, das sie so gestellt hat: Sie meldet sich nicht und zählt nicht zum Ungelesenen des Space.
+// A conversation is muted for the member who set it that way: it does not notify and does not count toward the Space's
+// unread.
 export function isMuted(conversation: Pick<Conversation, "membership">): boolean {
   return conversation.membership?.notificationLevel === "muted";
 }
 
-// Das Ungelesene, das eine Konversation meldet: keines, wenn sie stumm ist. Was sich in ihr angesammelt hat, steht in ihr selbst; ihre Erwähnungen zählen eigens weiter.
+// The unread that a conversation reports: none if it is muted. What has piled up in it shows in the conversation
+// itself; its mentions keep counting separately.
 export function reportedUnread(conversation: Pick<Conversation, "membership">): number {
   return isMuted(conversation) ? 0 : (conversation.membership?.unreadCount ?? 0);
 }
 
-// Wie viel eine Konversation meldet, wo nur eine Zahl Platz hat (Schnellwechsler, Kürzel zum nächsten Ungelesenen): ihr Ungelesenes und, wenn sie stumm ist, nur das, worin die Person erwähnt ist.
+// How much a conversation reports where only one number fits (quick switcher, shortcut to the next unread): its unread
+// and, if it is muted, only the messages that mention the person.
 export function reportedCount(conversation: Pick<Conversation, "membership">): number {
   return isMuted(conversation) ? (conversation.membership?.mentionCount ?? 0) : reportedUnread(conversation);
 }
 
-// Was im Space ungelesen ist. Eine stumme Konversation zählt nicht mit, so wenig wie beim Server; ihr eigener Zähler bleibt.
+// What is unread in the Space. A muted conversation does not count, just as on the server; its own counter stays.
 export function unreadTotal(items: readonly Conversation[]): number {
   return items.reduce((sum, conversation) => sum + reportedUnread(conversation), 0);
 }
@@ -138,7 +147,7 @@ export function mutedTotal(items: readonly Conversation[]): number {
   return items.filter(isMuted).length;
 }
 
-// In wie vielen ungelesenen Nachrichten der eigenen Konversationen die Person erwähnt ist.
+// In how many unread messages of the person's own conversations the person is mentioned.
 export function mentionTotal(items: readonly Conversation[]): number {
   return items.reduce((sum, conversation) => sum + (conversation.membership?.mentionCount ?? 0), 0);
 }
@@ -152,7 +161,8 @@ export interface Waiting {
   count: number;
 }
 
-// Was in einem Space wartet, in der Reihenfolge, in der sein Label es nennt. Der Zähler daneben zeigt eine Summe; das Label sagt, woraus sie besteht: Ein Thread mit neuen Antworten ist keine ungelesene Nachricht. Genannt wird nur, wovon es etwas gibt.
+// What is waiting in a Space, in the order its label names it. The counter next to it shows a sum; the label says what
+// it consists of: a thread with new replies is not an unread message. Only what exists is named.
 export function waitingIn(unread: number, threads: number, mentions: number): Waiting[] {
   const all: Waiting[] = [
     { kind: "unread", count: unread },
@@ -162,7 +172,9 @@ export function waitingIn(unread: number, threads: number, mentions: number): Wa
   return all.filter((entry) => entry.count > 0);
 }
 
-// Ungelesen ist, was nach dem Lesestand kommt: Der Zähler wird immer aus beiden Sequenznummern gerechnet, nie fortgeschrieben. In welchen dieser Nachrichten die Person erwähnt ist, weiß nur der Server; der Client zählt neue mit und weiß, dass ohne Ungelesenes auch keine Erwähnung offen ist.
+// Unread is whatever comes after the read state: the counter is always computed from both sequence numbers, never
+// carried forward. Only the server knows which of these messages mention the person; the client counts new ones and
+// knows that without anything unread no mention is open either.
 function positioned(
   conversation: Conversation,
   lastSeq: number,
@@ -196,7 +208,8 @@ function changed(
   return { ...list, items: list.items.map((entry) => (entry.id === conversationId ? change(entry) : entry)) };
 }
 
-// Eine Nachricht mit dieser Sequenznummer gibt es: Die Konversation reicht mindestens bis dorthin. Wer sie selbst schrieb, hat bis dahin gelesen. `mentioned`: Sie erwähnt die Person; gezählt wird das einmal, wenn die Nachricht für die Liste neu ist.
+// A message with this sequence number exists: the conversation reaches at least that far. Whoever wrote it has read up
+// to there. `mentioned`: it mentions the person; this is counted once, when the message is new to the list.
 export function withMessageSeq(
   list: ConversationList | undefined,
   conversationId: string,
@@ -214,16 +227,18 @@ export function withMessageSeq(
 }
 
 export type MessageCount =
-  // Die Liste führt die Konversation: Sie trägt die Nachricht, und der Zähler des Space ist ihre Summe.
+  // The list holds the conversation: it carries the message, and the Space's counter is its sum.
   | { kind: "listed"; list: ConversationList }
-  // Der Liste fehlt die Konversation, obwohl nur deren Mitglieder die Nachricht hören: Die Liste ist veraltet und lädt neu.
+  // The list lacks the conversation, although only its members hear the message: the list is stale and reloads.
   | { kind: "missing" }
-  // Keine Liste, die zählt: Die Zähler des Space zählen selbst um so viel weiter.
+  // No list that counts: the Space's counters themselves count on by that much.
   | { kind: "unlisted"; unread: number; mentions: number }
-  // Keine Liste, und im Space gibt es stumme Konversationen: Ob die Nachricht zählt, weiß nur der Server.
+  // No list, and the Space has muted conversations: only the server knows whether the message counts.
   | { kind: "uncertain" };
 
-// Wie eine neue Nachricht in die Zähler eines Space eingeht. `list` ist seine Liste nur, solange sie jemand zeigt; eine, die bloß im Cache liegt, lädt niemand nach, und ihr kann die Konversation fehlen. `mutedInSpace`: wie viele Konversationen des Space die Person stumm geschaltet hat.
+// How a new message enters a Space's counters. `list` is its list only while someone shows it; nobody reloads one that
+// merely sits in the cache, and it may lack the conversation. `mutedInSpace`: how many conversations of the Space the
+// person has muted.
 export function countMessage(
   list: ConversationList | undefined,
   conversationId: string,
@@ -244,7 +259,8 @@ export function countMessage(
   return { kind: "listed", list: withMessageSeq(list, conversationId, seq, own, mentioned) ?? list };
 }
 
-// Der Lesestand darf auch zurückgehen: So wird eine Konversation wieder ungelesen. `mentionCount` nennt der Server mit dem Stand; ohne Angabe (ein Server vor M3) bleibt der bisherige Wert.
+// The read state may also go backwards: this makes a conversation unread again. The server sends `mentionCount` with
+// the state; without it (a server before M3), the previous value stays.
 export function withReadState(
   list: ConversationList | undefined,
   conversationId: string,
@@ -256,7 +272,7 @@ export function withReadState(
   );
 }
 
-// Die Stufe, die das Mitglied für eine Konversation gewählt hat, aus der Antwort auf die eigene Wahl.
+// The level the member has chosen for a conversation, from the response to the member's own choice.
 export function withNotificationLevel(
   list: ConversationList | undefined,
   conversationId: string,
@@ -272,7 +288,8 @@ export function levelled(conversation: Conversation, level: NotificationLevel): 
   return { ...conversation, membership: { ...conversation.membership, notificationLevel: level } };
 }
 
-// Der neu geladene Stand einer Konversation. Was die Liste inzwischen aus Events weiß, bleibt: eine jüngere Nachricht und der Lesestand, den das eigene Senden gesetzt hat.
+// The newly loaded state of a conversation. What the list has learned from events in the meantime stays: a newer
+// message and the read state set by the person's own sending.
 export function mergeConversation(current: Conversation | undefined, next: Conversation): Conversation {
   if (current === undefined || next.membership === null) {
     return next;
@@ -282,7 +299,7 @@ export function mergeConversation(current: Conversation | undefined, next: Conve
   return positioned(next, lastSeq, known > next.lastSeq ? known : next.membership.lastReadSeq);
 }
 
-// Trägt eine Konversation in die eigene Liste ein; eine, der man nicht angehört, steht dort nicht.
+// Adds a conversation to the person's own list; one the person is not a member of does not appear there.
 export function withConversation(
   list: ConversationList | undefined,
   conversation: Conversation,
@@ -322,17 +339,19 @@ export function spaceMentions(counts: UnreadCounts | undefined, spaceId: string)
   return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.mentionCount ?? 0;
 }
 
-// Wie viele Threads, denen die Person im Space folgt, Ungelesenes haben.
+// How many of the threads the person follows in the Space have something unread.
 export function spaceThreads(counts: UnreadCounts | undefined, spaceId: string): number {
   return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.threadCount ?? 0;
 }
 
-// Wie viele Konversationen des Space die Person stumm geschaltet hat. Ein Server vor M4 nennt die Zahl nicht; dann gilt keine.
+// How many conversations of the Space the person has muted. A server before M4 does not send the number; then it counts
+// as none.
 export function spaceMuted(counts: UnreadCounts | undefined, spaceId: string): number {
   return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.mutedCount ?? 0;
 }
 
-// Setzt die Zähler eines Space für Ungelesenes, Erwähnungen und stumme Konversationen (ohne Angabe bleiben die beiden letzten, wie sie sind); ein Space, den die Antwort noch nicht kannte, kommt dazu.
+// Sets a Space's counters for unread, mentions and muted conversations (without a value, the last two stay as they
+// are); a Space that the response did not know yet is added.
 export function withSpaceUnread(
   counts: UnreadCounts | undefined,
   spaceId: string,

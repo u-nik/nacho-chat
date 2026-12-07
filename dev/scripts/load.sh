@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Lasttest gegen den lokalen Cluster (docs/specification.md 4.1). nacho-load (apps/server/cmd/nacho-load) meldet
-# die Mitglieder über die Datenbank an und spricht den Ingress an wie ein Browser.
+# Load test against the local cluster (docs/specification.md 4.1). nacho-load (apps/server/cmd/nacho-load) signs
+# the members in through the database and talks to the Ingress like a browser.
 #
-# Es läuft in einem Container im Docker-Netz von kind und erreicht den Knoten dort direkt: Die Weiterleitung von
-# Docker Desktop zum Laptop trägt nur etwa 1000 Verbindungen (VpnKitMaxConnections). Die Datenbank erreicht es
-# über eine Port-Weiterleitung auf dem Laptop, mit dem Login der Anwendung aus ihrem Secret. Ein Bericht mit
-# -report landet in dev/.local/load/.
-# Aufruf: load.sh <kubeconfig> <context> <namespace> <origin> <ca> [Optionen von nacho-load]
+# It runs in a container in kind's Docker network and reaches the node there directly: Docker Desktop's
+# forwarding to the laptop carries only about 1000 connections (VpnKitMaxConnections). It reaches the database
+# through a port forward on the laptop, with the application's login from its Secret. A report with
+# -report ends up in dev/.local/load/.
+# Usage: load.sh <kubeconfig> <context> <namespace> <origin> <ca> [nacho-load options]
 set -euo pipefail
 
 kubeconfig=$1
@@ -20,14 +20,14 @@ port=15432
 out=dev/.local/load
 mkdir -p "$out"
 
-# Ein Programm für Linux, im Image des Servers gestartet, das der Cluster ohnehin hat.
+# A Linux program, started in the server image, which the cluster has anyway.
 arch=$(docker version --format '{{.Server.Arch}}')
 (cd apps/server && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "../../$out/nacho-load" ./cmd/nacho-load)
 image=$("${kubectl[@]}" get deployment nacho-realtime -o jsonpath='{.spec.template.spec.containers[0].image}')
 node="${context#kind-}-control-plane"
 nodePort=$("${kubectl[@]}" --namespace traefik get service traefik -o jsonpath='{.spec.ports[?(@.name=="websecure")].nodePort}')
 
-# Ihre Meldungen zu Verbindungen, die nacho-load am Ende schließt, gehören nicht in die Ausgabe.
+# The port forward's messages about connections that nacho-load closes at the end do not belong in the output.
 "${kubectl[@]}" port-forward svc/nacho-postgres-rw "$port:5432" >/dev/null 2>&1 &
 forward=$!
 trap 'kill $forward 2>/dev/null || true' EXIT

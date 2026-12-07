@@ -6,7 +6,7 @@ interface Versioned {
 }
 
 interface RecordFormState<R, D> {
-  // Der Stand, aus dem der Entwurf entstand; sein ETag geht als If-Match an den Server.
+  // The state that the draft came from; its ETag goes to the server as If-Match.
   base: R;
   draft: D;
 }
@@ -14,23 +14,23 @@ interface RecordFormState<R, D> {
 export interface RecordForm<R, D> {
   draft: D;
   setField: <K extends keyof D>(field: K, value: D[K]) => void;
-  // Für Eingaben, die mehr als ein Feld bewegen.
+  // For inputs that change more than one field.
   change: (edit: (draft: D) => D) => void;
-  // Was die Person gegenüber dem gelesenen Stand geändert hat; nur das wird gespeichert.
+  // What the person changed compared with the state that was read; only that is saved.
   changes: Partial<D>;
   dirty: boolean;
   etag: string;
-  // Der Server kennt einen neueren Stand als den, auf dem die Eingaben beruhen.
+  // The server knows a newer state than the one the input is based on.
   outdated: boolean;
-  // Nach dem Speichern: Die Antwort ist der neue gelesene Stand.
+  // After saving: the response is the new state that was read.
   adopt: (saved: R) => void;
-  // Eigene Eingaben verwerfen und den neueren Stand zeigen.
+  // Discard the person's own input and show the newer state.
   discard: () => void;
-  // Eigene Änderungen auf den neueren Stand übertragen; gespeichert wird erst auf erneuten Wunsch.
+  // Carry the person's own changes over to the newer state; saving happens only when the person asks again.
   rebase: () => void;
 }
 
-// Formularstand für Datensätze mit ETag: Entwurf und ETag stammen immer aus derselben Antwort.
+// Form state for records with an ETag: draft and ETag always come from the same response.
 export function useRecordForm<R extends Versioned, D extends Record<string, unknown>>(
   record: R,
   toDraft: (record: R) => D,
@@ -40,7 +40,7 @@ export function useRecordForm<R extends Versioned, D extends Record<string, unkn
   const dirty = hasChanges(changes);
   const newer = record.etag !== state.base.etag;
 
-  // Ohne eigene Eingaben folgt das Formular dem neueren Stand; mit Eingaben entscheidet die Person (outdated).
+  // Without input of its own, the form follows the newer state; with input, the person decides (outdated).
   if (newer && !dirty) {
     setState({ base: record, draft: toDraft(record) });
   }

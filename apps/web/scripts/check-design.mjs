@@ -1,13 +1,13 @@
-// Prüft die Regeln aus DESIGN.md, die sich mechanisch prüfen lassen. Aufruf über `npm run lint`.
+// Checks the rules from DESIGN.md that can be checked mechanically. Run through `npm run lint`.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
 
-// Dateien, in denen eine Regel bewusst nicht gilt. Jede Zeile braucht ihren Grund.
+// Files in which a rule deliberately does not apply. Every line needs its reason.
 const ALLOW = [
-  // Das Theme definiert die Tokens und ist die einzige Stelle mit rohen Farbwerten.
+  // The theme defines the tokens and is the only place with raw color values.
   { file: "globals.css", rule: "raw-color" },
 ];
 
@@ -15,28 +15,28 @@ const RULES = [
   {
     id: "raw-color",
     pattern: /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\(/,
-    message: "Farben nur über semantische Tokens (DESIGN.md, Farben)",
+    message: "Colors only through semantic tokens (DESIGN.md, Colors)",
   },
   {
     id: "text-size",
     pattern: /\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/,
-    message: "Schrift nur über die Rollen aus DESIGN.md (text-title, text-body …)",
+    message: "Typography only through the roles from DESIGN.md (text-title, text-body …)",
   },
   {
     id: "arbitrary-value",
     pattern: /\b(?:text|leading|tracking|font|rounded|shadow)-\[[^\]]+\]/,
-    message: "Keine freien Werte für Schrift, Radius und Schatten",
+    message: "No arbitrary values for typography, radius and shadow",
   },
   {
     id: "free-typography",
     pattern: /\b(?:leading|tracking)-[a-z0-9]+\b/,
-    message: "Zeilenhöhe und Laufweite gehören zur Schriftrolle",
+    message: "Line height and letter spacing belong to the typography role",
   },
   {
     id: "palette-color",
     pattern:
       /\b(?:bg|text|border|ring|fill|stroke|outline|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white)(?:-\d{2,3})?\b/,
-    message: "Keine Palettenfarben von Tailwind, nur semantische Tokens",
+    message: "No Tailwind palette colors, only semantic tokens",
   },
 ];
 

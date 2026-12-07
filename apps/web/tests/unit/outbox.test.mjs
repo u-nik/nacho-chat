@@ -4,7 +4,7 @@ import { failed, isSending, pendingOutgoing, queued, retried, settled } from "..
 
 const NOW = new Date("2030-03-05T12:00:00Z");
 
-test("eine gesendete Nachricht wartet unter ihrer Client-ID, und zwar einmal", () => {
+test("a sent message waits under its client ID, and only once", () => {
   const outbox = queued([], "a", "Hallo", NOW);
   assert.deepEqual(outbox, [
     {
@@ -25,8 +25,8 @@ test("eine gesendete Nachricht wartet unter ihrer Client-ID, und zwar einmal", (
   );
 });
 
-test("ein Fehlschlag bleibt mit seinem Grund stehen, ein neuer Versuch läuft unter derselben Client-ID", () => {
-  const error = new Error("keine Verbindung");
+test("a failure stays with its reason, a retry runs under the same client ID", () => {
+  const error = new Error("no connection");
   const outbox = failed(queued(queued([], "a", "Erste", NOW), "b", "Zweite", NOW), "a", error);
   assert.deepEqual(
     outbox.map((entry) => [entry.clientId, entry.status, entry.error]),
@@ -44,7 +44,7 @@ test("ein Fehlschlag bleibt mit seinem Grund stehen, ein neuer Versuch läuft un
   );
 });
 
-test("bestätigt oder verworfen wartet die Nachricht nicht mehr", () => {
+test("once confirmed or discarded, the message no longer waits", () => {
   const outbox = queued(queued([], "a", "Erste", NOW), "b", "Zweite", NOW);
   assert.deepEqual(
     settled(outbox, "a").map((entry) => entry.clientId),
@@ -53,14 +53,14 @@ test("bestätigt oder verworfen wartet die Nachricht nicht mehr", () => {
   assert.deepEqual(settled(outbox, "fremd"), outbox);
 });
 
-test("was schon im Verlauf steht, zeigt sich nicht noch einmal als ausstehend", () => {
+test("what is already in the history is not shown again as pending", () => {
   const outbox = queued(queued([], "a", "Erste", NOW), "b", "Zweite", NOW);
   const stored = (clientId, authorId) => ({ clientId, author: { id: authorId } });
   assert.deepEqual(
     pendingOutgoing(outbox, [stored("a", "ich")], "ich").map((entry) => entry.clientId),
     ["b"],
   );
-  // Die Client-ID gehört zum Mitglied: Dieselbe bei jemand anderem ist eine andere Nachricht.
+  // The client ID belongs to the member: the same one from someone else is a different message.
   assert.deepEqual(
     pendingOutgoing(outbox, [stored("a", "jemand")], "ich").map((entry) => entry.clientId),
     ["a", "b"],
@@ -68,9 +68,9 @@ test("was schon im Verlauf steht, zeigt sich nicht noch einmal als ausstehend", 
   assert.deepEqual(pendingOutgoing([], [stored("a", "ich")], "ich"), []);
 });
 
-test("auch eine als gescheitert geltende Nachricht wartet nicht mehr, sobald sie im Verlauf steht", () => {
-  // Die Antwort ging verloren, die Nachricht kam an: Ohne das stünden sie und „Erneut versuchen“ nebeneinander.
-  const outbox = failed(queued(queued([], "a", "Erste", NOW), "b", "Zweite", NOW), "a", new Error("keine Verbindung"));
+test("even a message considered failed no longer waits once it is in the history", () => {
+  // The response got lost, the message arrived: without this, the message and its retry button would show side by side.
+  const outbox = failed(queued(queued([], "a", "Erste", NOW), "b", "Zweite", NOW), "a", new Error("no connection"));
   const stored = (clientId, authorId) => ({ clientId, author: { id: authorId } });
   assert.deepEqual(
     pendingOutgoing(outbox, [stored("a", "ich")], "ich").map((entry) => [entry.clientId, entry.status]),
@@ -82,31 +82,31 @@ test("auch eine als gescheitert geltende Nachricht wartet nicht mehr, sobald sie
   );
 });
 
-test("unterwegs ist, was gerade gesendet wird; Gescheitertes wartet nur auf die Person", () => {
+test("in flight is what is being sent right now; a failed message only waits for the person", () => {
   const sending = queued([], "a", "Erste", NOW);
   assert.equal(isSending([]), false);
   assert.equal(isSending(sending), true);
-  const stuck = failed(sending, "a", new Error("keine Verbindung"));
+  const stuck = failed(sending, "a", new Error("no connection"));
   assert.equal(isSending(stuck), false);
   assert.equal(isSending(retried(stuck, "a")), true);
   assert.equal(isSending(queued(stuck, "b", "Zweite", NOW)), true);
 });
 
-test("eine wartende Nachricht kennt die Namen derer, die sie erwähnt", () => {
+test("a waiting message knows the names of those it mentions", () => {
   const picked = [{ id: "m1", name: "Ada" }];
   const [entry] = queued([], "a", "Hallo <@m1>", NOW, picked, true);
   assert.deepEqual(entry.mentions, picked);
   assert.equal(entry.mentionsAll, true);
-  // Die Liste gehört dem Eintrag: Was das Eingabefeld danach mit seiner Auswahl tut, ändert ihn nicht.
+  // The list belongs to the entry: what the composer does with its selection afterwards does not change it.
   assert.notEqual(entry.mentions, picked);
 });
 
-test("eine Nachricht nimmt ihre Dateien mit in die Warteschlange, auch ohne Text", () => {
+test("a message takes its files into the queue, even without text", () => {
   const files = [{ id: "f1", name: "bericht.pdf", size: 2048 }];
   const [entry] = queued([], "a", "", NOW, [], false, files);
   assert.deepEqual(entry.attachments, files);
   assert.equal(entry.body, "");
-  // Die Liste gehört dem Eintrag: Was der Aufrufer danach mit seiner tut, ändert ihn nicht.
+  // The list belongs to the entry: what the caller does with its own afterwards does not change it.
   files.push({ id: "f2", name: "später.txt", size: 1 });
   assert.equal(entry.attachments.length, 1);
 });

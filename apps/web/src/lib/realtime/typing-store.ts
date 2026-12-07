@@ -7,17 +7,17 @@ type TypingEvent = Extract<RealtimeEvent, { type: "typing" }>;
 
 interface TypingStore {
   typing: TypingState;
-  // Jemand tippt oder hat aufgehört.
+  // Someone is typing or has stopped.
   heard: (event: TypingEvent) => void;
-  // Eine Nachricht der Person ist eingetroffen: Was sie tippte, steht jetzt im Verlauf.
+  // A message from the person has arrived: what they typed is now in the history.
   sent: (conversationId: string, threadRootId: string | null, memberId: string) => void;
-  // Ohne Verbindung erfährt der Tab nicht mehr, wer aufhört.
+  // Without a connection the tab no longer learns who stops.
   clear: () => void;
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-// Die Anzeige verschwindet von selbst: Der Wecker steht immer auf der Frist, die als nächste abläuft.
+// The indicator disappears on its own: the timer is always set to the deadline that expires next.
 function schedule(state: TypingState, expire: () => void): void {
   clearTimeout(timer);
   const next = nextExpiry(state);
@@ -26,7 +26,7 @@ function schedule(state: TypingState, expire: () => void): void {
   }
 }
 
-// Wer gerade wo tippt: flüchtig, nur aus Events der Verbindung.
+// Who is typing where right now: ephemeral, only from the connection's events.
 export const useTypingStore = create<TypingStore>((set, get) => {
   const update = (change: (state: TypingState) => TypingState) => {
     const typing = change(get().typing);

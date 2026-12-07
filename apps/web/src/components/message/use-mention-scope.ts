@@ -1,13 +1,13 @@
 import { createContext, use } from "react";
 
-// Was eine Mention im Text einer Nachricht braucht, um Namen statt Kennungen zu zeigen.
+// What a mention in a message's text needs to show names instead of IDs.
 export interface MentionScope {
   spaceId: string;
   slug: string;
   ownMemberId: string;
-  // Wen der Server in der Nachricht als erwähnt erkannt hat, mit dem Namen von jetzt.
+  // Whom the server recognized as mentioned in the message, with their current name.
   mentions: readonly { id: string; name: string }[];
-  // Die Nachricht gilt allen (`@channel`, `@here`).
+  // The message is for everyone (`@channel`, `@here`).
   mentionsAll: boolean;
 }
 

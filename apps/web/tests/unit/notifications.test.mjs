@@ -15,11 +15,11 @@ import {
   wantsPush,
 } from "../../src/lib/notifications.ts";
 
-test("die Stufen stehen von laut nach leise", () => {
+test("the levels go from loud to quiet", () => {
   assert.deepEqual(NOTIFICATION_LEVELS, ["all", "mentions", "muted"]);
 });
 
-test("eine Benachrichtigung zeigt nur ein Fenster, das darf, soll und vor dem niemand sitzt", () => {
+test("a notification is shown only by a window that may, should and that nobody is sitting in front of", () => {
   assert.equal(showsNotification("granted", true, false), true);
   assert.equal(showsNotification("granted", true, true), false);
   assert.equal(showsNotification("granted", false, false), false);
@@ -28,30 +28,30 @@ test("eine Benachrichtigung zeigt nur ein Fenster, das darf, soll und vor dem ni
   }
 });
 
-test("eine offene Seite zeigt höchstens eine Benachrichtigung je Frist, die neueste", () => {
-  // Die erste beginnt sofort.
+test("an open page shows at most one notification per interval, the newest", () => {
+  // The first one starts at once.
   let step = offered(idlePace(), "n1");
   assert.equal(step.start, true);
   let turn = taken(step.pace);
   assert.equal(turn.item, "n1");
   assert.deepEqual(turn.pace, { waiting: null, busy: true });
-  // Was eintrifft, während ihre Frist läuft, wartet; das Neuere verdrängt das Ältere.
+  // What arrives while its interval runs waits; the newer one replaces the older one.
   step = offered(turn.pace, "n2");
   assert.equal(step.start, false);
   step = offered(step.pace, "n3");
   assert.equal(step.start, false);
-  // Nach der Frist kommt das Neueste, und seine Frist beginnt.
+  // After the interval the newest one comes, and its interval starts.
   turn = taken(step.pace);
   assert.equal(turn.item, "n3");
   assert.equal(turn.pace.busy, true);
-  // Wartet nach einer Frist nichts, ruht der Takt, und die nächste beginnt wieder sofort.
+  // If nothing is waiting after an interval, the pacing rests, and the next one starts at once again.
   turn = taken(turn.pace);
   assert.equal(turn.item, null);
   assert.deepEqual(turn.pace, idlePace());
   assert.equal(offered(turn.pace, "n4").start, true);
 });
 
-test("Web Push braucht die Erlaubnis des Browsers und den Schalter im Profil", () => {
+test("Web Push needs the browser's permission and the switch in the profile", () => {
   assert.equal(wantsPush("granted", true), true);
   assert.equal(wantsPush("granted", false), false);
   for (const access of ["default", "denied", "unsupported"]) {
@@ -59,9 +59,9 @@ test("Web Push braucht die Erlaubnis des Browsers und den Schalter im Profil", (
   }
 });
 
-test("der Schlüssel des Servers kommt als base64url und wird zu Bytes", () => {
+test("the server's key comes as base64url and becomes bytes", () => {
   assert.deepEqual([...keyBytes("BAECAw")], [4, 1, 2, 3]);
-  // 0xfb 0xff 0xfe: In base64url stehen dafür - und _ statt + und /.
+  // 0xfb 0xff 0xfe: base64url uses - and _ for these instead of + and /.
   assert.deepEqual([...keyBytes("-__-")], [0xfb, 0xff, 0xfe]);
   const point = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString("base64url");
   const bytes = keyBytes(point);
@@ -70,13 +70,13 @@ test("der Schlüssel des Servers kommt als base64url und wird zu Bytes", () => {
   assert.equal(bytes[64], 7);
 });
 
-test("was kein Schlüssel ist, ergibt keinen", () => {
+test("what is not a key yields none", () => {
   for (const key of ["", "BAEC Aw", "BAEC+w", "BAEC/w", "BAECAw==", "A", "ö"]) {
     assert.equal(keyBytes(key), null, JSON.stringify(key));
   }
 });
 
-test("ein Abo gilt nur für den Schlüssel, mit dem es angemeldet wurde", () => {
+test("a subscription is valid only for the key it was registered with", () => {
   const key = new Uint8Array([4, 1, 2, 3]);
   assert.equal(sameKey(new Uint8Array([4, 1, 2, 3]).buffer, key), true);
   assert.equal(sameKey(new Uint8Array([4, 1, 2, 4]).buffer, key), false);
@@ -86,7 +86,7 @@ test("ein Abo gilt nur für den Schlüssel, mit dem es angemeldet wurde", () => 
   assert.equal(sameKey(undefined, key), false);
 });
 
-test("eine Benachrichtigung ersetzt die zur selben Nachricht und trägt mit, was ihr Klick öffnet", () => {
+test("a notification replaces the one for the same message and carries what its click opens", () => {
   const notification = {
     spaceId: "s1",
     conversationId: "c1",
@@ -104,7 +104,7 @@ test("eine Benachrichtigung ersetzt die zur selben Nachricht und trägt mit, was
   });
 });
 
-test("vom Service Worker liest die Seite nur die Bitte, eine Nachricht zu öffnen", () => {
+test("from the service worker the page reads only the request to open a message", () => {
   const request = { type: "open", spaceId: "s1", conversationId: "c1", messageId: "n1" };
   assert.deepEqual(parseWorkerRequest({ ...request, url: "https://evil.example/" }), request);
   assert.equal(parseWorkerRequest({ ...request, type: "close" }), null);
@@ -118,25 +118,25 @@ test("vom Service Worker liest die Seite nur die Bitte, eine Nachricht zu öffne
   }
 });
 
-test("die Seite öffnet eine Nachricht nur auf das Wort des Service Workers", () => {
+test("the page opens a message only on the service worker's go-ahead", () => {
   assert.equal(isWorkerGo({ type: "go" }), true);
   for (const data of [null, undefined, "go", {}, { type: "open" }, { able: true }]) {
     assert.equal(isWorkerGo(data), false);
   }
 });
 
-test("was ein Lauf der Anmeldung für Web Push tut, folgt aus Browser, Wunsch und Schlüssel", () => {
+test("what a run of the Web Push subscription does follows from browser, wish and key", () => {
   const input = { supported: true, wanted: true, unknown: false, serverKey: "BKey" };
   assert.equal(pushStep(input), "join");
-  // Ein Browser, der es nicht kann, tut nichts, was immer sonst gilt.
+  // A browser that cannot do it does nothing, whatever else applies.
   assert.equal(pushStep({ ...input, supported: false }), "unsupported");
   assert.equal(pushStep({ ...input, supported: false, wanted: false }), "unsupported");
-  // Wer nichts will, meldet sich ab: auch ohne Schlüssel und während der Server nicht antwortet.
+  // Whoever wants nothing unsubscribes: also without a key and while the server does not respond.
   for (const serverKey of ["BKey", null, undefined]) {
     assert.equal(pushStep({ ...input, wanted: false, serverKey }), "leave");
     assert.equal(pushStep({ ...input, wanted: false, unknown: true, serverKey }), "leave");
   }
-  // Der Schlüssel war nicht zu laden, lädt noch, oder die Umgebung hat keinen.
+  // The key could not be loaded, is still loading, or the environment has none.
   assert.equal(pushStep({ ...input, unknown: true, serverKey: undefined }), "failed");
   assert.equal(pushStep({ ...input, serverKey: undefined }), "wait");
   assert.equal(pushStep({ ...input, serverKey: null }), "unavailable");

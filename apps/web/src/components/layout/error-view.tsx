@@ -3,7 +3,7 @@ import { useMessages } from "@/messages";
 import { ErrorPanel } from "./error-panel";
 import { usePageTitle } from "./use-page-title";
 
-// Ein Fehler anstelle einer ganzen Ansicht: Er ersetzt nur den Inhalt und setzt den Titel des Fensters.
+// An error in place of a whole view: it replaces only the content and sets the window title.
 export function ErrorView({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const messages = useMessages();
   usePageTitle(describeError(error, messages.errors).title);

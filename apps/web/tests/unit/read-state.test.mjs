@@ -12,27 +12,28 @@ const READING = {
   failedSeq: null,
 };
 
-test("wer das Ende des Verlaufs sieht, meldet den Lesestand, und nur vorwärts", () => {
+test("whoever sees the end of the history reports the read state, and only forward", () => {
   assert.equal(readReportDue(READING), true);
   assert.equal(readReportDue({ ...READING, lastLoadedSeq: 4 }), false);
   assert.equal(readReportDue({ ...READING, lastLoadedSeq: 3 }), false);
   assert.equal(readReportDue({ ...READING, watching: false }), false);
-  // Wer nicht dazugehört, hat keinen Lesestand.
+  // Whoever is not a member has no read state.
   assert.equal(readReportDue({ ...READING, lastReadSeq: null }), false);
 });
 
-test("neben einer eigenen Nachricht geht keine Meldung hinaus", () => {
-  // Der Server setzt beim Senden den Lesestand auf die eigene Nachricht; eine Meldung mit dem Stand von vorher setzte ihn dahinter zurück.
+test("no report goes out alongside an own message", () => {
+  // On send the server sets the read state to the own message; a report with the earlier state would set it back
+  // behind that message.
   assert.equal(readReportDue({ ...READING, sending: true }), false);
   assert.equal(readReportDue({ ...READING, sending: false }), true);
 });
 
-test("als ungelesen Markiertes bleibt stehen, und eine Meldung läuft nie doppelt", () => {
+test("what is marked unread stays, and a report never runs twice", () => {
   assert.equal(readReportDue({ ...READING, held: true }), false);
   assert.equal(readReportDue({ ...READING, reporting: true }), false);
 });
 
-test("ein Stand, dessen Meldung scheiterte, wird nicht in einer Schleife wiederholt", () => {
+test("a state whose report failed is not retried in a loop", () => {
   assert.equal(readReportDue({ ...READING, failedSeq: 7 }), false);
   assert.equal(readReportDue({ ...READING, failedSeq: 6 }), true);
 });

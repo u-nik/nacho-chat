@@ -13,7 +13,8 @@ import type { Space } from "@/types";
 import { OwnStatus } from "./own-status";
 import { SpaceIcon } from "./space-icon";
 
-// Die Seitenleiste des aktiven Space: sein Name, die eigenen Konversationen und die Navigation, soweit die eigene Rolle sie erlaubt.
+// The sidebar of the active Space: its name, the person's own conversations and the navigation, as far as the person's
+// role allows it.
 export function SpaceSidebar({ space }: { space: Space }) {
   const messages = useMessages();
   const params = { slug: space.slug };
@@ -40,7 +41,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
           <SearchLink space={space} />
           <ThreadsLink space={space} />
         </div>
-        {/* Die Liste scheitert für sich: Die Verwaltung darunter bleibt erreichbar. */}
+        {/* The list fails on its own: the administration below it stays reachable. */}
         <Area
           pending={
             <p role="status" className="px-3 text-caption text-muted" data-testid="conversation-nav-pending">

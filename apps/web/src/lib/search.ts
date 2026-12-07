@@ -1,7 +1,8 @@
 import { LIMITS } from "../constants/limits.ts";
 import { lengthOf, trimSpace } from "./text.ts";
 
-// Die Suche, wie sie in der Adresse steht: wonach, und worauf eingeengt. `in` ist eine Konversation, `by` ein Mitglied als Verfasser; `since` und `until` sind Tage (JJJJ-MM-TT) im Kalender der Person, beide eingeschlossen.
+// The search as it appears in the address: what for, and what it is narrowed to. `in` is a conversation, `by` a member
+// as author; `since` and `until` are days (YYYY-MM-DD) in the person's calendar, both inclusive.
 export interface SearchAddress {
   q?: string | undefined;
   in?: string | undefined;
@@ -11,10 +12,10 @@ export interface SearchAddress {
   files?: true | undefined;
 }
 
-// Eine Adresse, wie ein Formular sie nennt: Ein leerer Wert und ein nicht gesetzter Haken heißen „nicht eingeengt“.
+// An address as a form gives it: an empty value and an unchecked box mean "not narrowed".
 export type SearchAddressDraft = Omit<SearchAddress, "files"> & { files?: boolean | undefined };
 
-// Was der Server dazu gefragt wird (GET …/messages).
+// What the server is asked for it (GET …/messages).
 export interface SearchRequest {
   query: string;
   conversationId?: string;
@@ -25,10 +26,11 @@ export interface SearchRequest {
 }
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-// Ein Jahr davor steht nur da, solange jemand die Jahreszahl noch tippt: Auf dem Weg zu 2026 meldet das Datumsfeld die Jahre 2, 20 und 202.
+// An earlier year is only there while someone is still typing the year: on the way to 2026, the date field reports the
+// years 2, 20 and 202.
 const FIRST_YEAR = 1000;
 
-// Der Beginn eines Tages im Kalender der Person, um `plusDays` Tage verschoben; null, wenn es den Tag nicht gibt.
+// The start of a day in the person's calendar, shifted by `plusDays` days; null if the day does not exist.
 export function dayStart(day: string, plusDays = 0): Date | null {
   const match = DAY.exec(day);
   if (match === null) {
@@ -37,7 +39,7 @@ export function dayStart(day: string, plusDays = 0): Date | null {
   const year = Number(match[1]);
   const month = Number(match[2]) - 1;
   const date = Number(match[3]);
-  // Der 31. Februar wäre der 3. März, das Jahr 50 das Jahr 1950: kein Tag, den jemand gemeint hat.
+  // February 31 would be March 3, the year 50 the year 1950: not a day anyone meant.
   const meant = new Date(year, month, date);
   if (year < FIRST_YEAR || meant.getFullYear() !== year || meant.getMonth() !== month || meant.getDate() !== date) {
     return null;
@@ -45,24 +47,26 @@ export function dayStart(day: string, plusDays = 0): Date | null {
   return new Date(year, month, date + plusDays);
 }
 
-// Ob ein Datumsfeld einen Tag meldet, der in die Suche geht: einen, den es gibt, oder keinen mehr (leer hebt die Grenze auf). Alles andere ist eine Eingabe auf halbem Weg und bleibt im Feld.
+// Whether a date field reports a day that goes into the search: one that exists, or none any more (empty lifts the
+// limit). Anything else is input halfway through and stays in the field.
 export function isEnteredDay(value: string): boolean {
   return value === "" || dayStart(value) !== null;
 }
 
-// Ob sich nach dem Text suchen lässt; leer ist kein Fehler, sondern noch keine Suche.
+// Whether the text can be searched for; empty is not an error but no search yet.
 export function queryProblem(query: string): "too_long" | null {
   return lengthOf(trimSpace(query)) > LIMITS.searchQueryLength ? "too_long" : null;
 }
 
-// Die Anfrage zu einer Adresse; null, solange dort nichts steht, wonach sich suchen ließe. Ein Tag, den es nicht gibt, engt nicht ein.
+// The request for an address; null as long as it holds nothing to search for. A day that does not exist does not narrow
+// it.
 export function searchRequest(address: SearchAddress): SearchRequest | null {
   const query = trimSpace(address.q ?? "");
   if (query === "" || queryProblem(query) !== null) {
     return null;
   }
   const since = address.since === undefined ? null : dayStart(address.since);
-  // „Bis“ schließt den genannten Tag ein: Die Grenze ist der Beginn des nächsten.
+  // "Until" includes the given day: the limit is the start of the next one.
   const until = address.until === undefined ? null : dayStart(address.until, 1);
   return {
     query,
@@ -74,7 +78,7 @@ export function searchRequest(address: SearchAddress): SearchRequest | null {
   };
 }
 
-// Die Adresse ohne das, was nichts sagt: So steht dort nur, was die Suche einengt.
+// The address without what says nothing: this way it holds only what narrows the search.
 export function searchAddress(address: SearchAddressDraft): SearchAddress {
   const q = trimSpace(address.q ?? "");
   return {
@@ -87,7 +91,7 @@ export function searchAddress(address: SearchAddressDraft): SearchAddress {
   };
 }
 
-// Wie viele Filter eine Adresse setzt.
+// How many filters an address sets.
 export function filterCount(address: SearchAddress): number {
   const { q: _q, ...filters } = searchAddress(address);
   return Object.keys(filters).length;
@@ -95,7 +99,8 @@ export function filterCount(address: SearchAddress): number {
 
 const SPECIAL = /[.*+?^${}()|[\]\\]/g;
 
-// Das Muster zu den Wörtern, die zur Suche gepasst haben (SearchResult.matches): jedes als ganzes Wort, ohne Unterschied zwischen Groß- und Kleinschreibung. null, wenn es nichts hervorzuheben gibt.
+// The pattern for the words that matched the search (SearchResult.matches): each as a whole word, case-insensitive.
+// null if there is nothing to highlight.
 export function matchPattern(words: readonly string[]): RegExp | null {
   const wanted = words.filter((word) => word !== "").sort((a, b) => b.length - a.length);
   if (wanted.length === 0) {
@@ -110,7 +115,7 @@ export interface MatchPart {
   match: boolean;
 }
 
-// Zerlegt Text in das, was zum Muster passt, und das dazwischen, in seiner Reihenfolge.
+// Splits text into what matches the pattern and what lies between, in order.
 export function splitMatches(text: string, pattern: RegExp): MatchPart[] {
   const parts: MatchPart[] = [];
   let at = 0;

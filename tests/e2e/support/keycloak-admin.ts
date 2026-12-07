@@ -2,37 +2,37 @@ import { randomUUID } from "node:crypto";
 import type { Person } from "./keycloak.ts";
 import { unique } from "./unique.ts";
 
-// Ein fremder Anbieter für die Anmeldung, wie Google und Microsoft es sind: ein zweiter Realm desselben
-// Keycloak, den der Realm von Nacho über OpenID Connect anspricht. Die Tests richten ihn über die Admin-API
-// ein und räumen ihn wieder ab; den Zugang reicht `task test:e2e` aus dem Cluster durch.
+// An external sign-in provider, as Google and Microsoft are: a second realm of the same Keycloak that the realm
+// of Nacho talks to over OpenID Connect. The tests set it up through the admin API and remove it again;
+// `task test:e2e` passes the credentials through from the cluster.
 //
-// Die Admin-API läuft über `fetch` von Node und nicht über Playwright: So stehen weder Passwort noch Token in
-// einem Trace, im Bericht oder in einer Fehlermeldung.
+// The admin API goes through the `fetch` of Node and not through Playwright: that way neither password nor token
+// ends up in a trace, in the report or in an error message.
 const AUTH_ORIGIN = process.env.NACHO_E2E_AUTH_ORIGIN ?? "https://auth.nacho.localhost:8443";
-// Unter dieser Adresse erreicht Keycloak sich selbst im Cluster (.infra/templates/keycloak.yaml).
+// Keycloak reaches itself inside the cluster at this address (.infra/templates/keycloak.yaml).
 const AUTH_INTERNAL = process.env.NACHO_E2E_AUTH_INTERNAL ?? "http://nacho-keycloak:8080";
-// Der Realm des lokalen Clusters (.infra/values.yaml).
+// The realm of the local cluster (.infra/values.yaml).
 const REALM = "nacho";
 const BROKER_CLIENT = "nacho-broker";
-// So beginnt alles, was diese Datei in Keycloak anlegt; daran erkennt ein späterer Lauf die Reste eines abgebrochenen.
+// Everything this file creates in Keycloak starts with this, so a later run can spot what an aborted run left behind.
 const PREFIX = "e2e-";
-// Ein Rest ist, was älter ist als jeder Lauf, der noch laufen kann; die Namen tragen den Zeitpunkt aus `unique()`.
+// A leftover is whatever is older than any run that can still be running; the names carry the time from `unique()`.
 const LEFTOVER_AGE_MS = 60 * 60 * 1000;
-// Keycloaks Token für die Admin-API gilt eine Minute; nach der Hälfte holt sich der nächste Aufruf ein neues.
+// The token of Keycloak for the admin API is valid for one minute; after half of that, the next call fetches a new one.
 const TOKEN_MAX_AGE_MS = 30_000;
 
 const username = process.env.NACHO_E2E_KEYCLOAK_ADMIN_USERNAME ?? "";
 const password = process.env.NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD ?? "";
 
-/** Ob der Lauf einen Zugang zur Admin-API von Keycloak hat. Ohne ihn lässt sich kein Anbieter einrichten. */
+/** Whether the run has access to the admin API of Keycloak. Without it no provider can be set up. */
 export const adminAccess = username !== "" && password !== "";
 
 export interface Provider {
-  /** Der Realm, in dem die Konten des Anbieters liegen. */
+  /** The realm that holds the accounts of the provider. */
   realm: string;
-  /** Alias, unter dem Keycloak den Adressen des Anbieters vertraut, wie bei Google. */
+  /** Alias under which Keycloak trusts the addresses of the provider, as with Google. */
   trusted: string;
-  /** Alias, unter dem Keycloak die Adresse selbst bestätigen lässt, wie bei Microsoft. */
+  /** Alias under which Keycloak has the address confirmed itself, as with Microsoft. */
   untrusted: string;
 }
 
@@ -40,12 +40,12 @@ type Method = "GET" | "POST" | "DELETE";
 
 let token: { value: string; fetchedAt: number } | undefined;
 
-// Die Fehler nennen Methode, Pfad und Status, nie Köpfe oder Körper der Anfrage.
+// The errors name method, path and status, never headers or body of the request.
 async function send(method: Method, url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(url, { ...init, method });
   } catch {
-    throw new Error(`Keycloak ist nicht erreichbar: ${method} ${new URL(url).pathname}`);
+    throw new Error(`Keycloak is not reachable: ${method} ${new URL(url).pathname}`);
   }
 }
 
@@ -58,7 +58,7 @@ async function accessToken(): Promise<string> {
     body: new URLSearchParams({ grant_type: "password", client_id: "admin-cli", username, password }),
   });
   if (!response.ok) {
-    throw new Error(`Keycloak gibt kein Token für die Admin-API heraus: ${response.status}`);
+    throw new Error(`Keycloak issues no token for the admin API: ${response.status}`);
   }
   const body = (await response.json()) as { access_token: string };
   token = { value: body.access_token, fetchedAt };
@@ -78,19 +78,19 @@ async function admin(method: Method, path: string, data?: unknown): Promise<Resp
 async function create(path: string, data: unknown): Promise<void> {
   const response = await admin("POST", path, data);
   if (!response.ok) {
-    throw new Error(`Admin-API von Keycloak: POST ${path} antwortet mit ${response.status}`);
+    throw new Error(`Keycloak admin API: POST ${path} responds with ${response.status}`);
   }
 }
 
 async function list<T>(path: string): Promise<T[]> {
   const response = await admin("GET", path);
   if (!response.ok) {
-    throw new Error(`Admin-API von Keycloak: GET ${path} antwortet mit ${response.status}`);
+    throw new Error(`Keycloak admin API: GET ${path} responds with ${response.status}`);
   }
   return (await response.json()) as T[];
 }
 
-/** Entfernt, was es gibt; was schon fehlt, ist kein Fehler. Liefert, was sich nicht entfernen ließ. */
+/** Removes what exists; what is already missing is not an error. Returns what could not be removed. */
 async function remove(paths: string[]): Promise<string[]> {
   const failed: string[] = [];
   for (const path of paths) {
@@ -100,7 +100,7 @@ async function remove(paths: string[]): Promise<string[]> {
         failed.push(`${path} (${response.status})`);
       }
     } catch {
-      failed.push(`${path} (nicht erreichbar)`);
+      failed.push(`${path} (not reachable)`);
     }
   }
   return failed;
@@ -125,7 +125,7 @@ function identityProvider(realm: string, alias: string, secret: string, trustEma
       clientSecret: secret,
       clientAuthMethod: "client_secret_post",
       issuer: `${AUTH_ORIGIN}/realms/${realm}`,
-      // Zur Anmeldung geht der Browser, alles Weitere fragt Keycloak selbst ab.
+      // The browser goes to the sign-in; Keycloak queries everything else itself.
       authorizationUrl: `${AUTH_ORIGIN}${endpoints}/auth`,
       tokenUrl: `${AUTH_INTERNAL}${endpoints}/token`,
       userInfoUrl: `${AUTH_INTERNAL}${endpoints}/userinfo`,
@@ -138,15 +138,15 @@ function identityProvider(realm: string, alias: string, secret: string, trustEma
   };
 }
 
-/** Die Namen eines Anbieters, den es nur für diesen Lauf gibt. Angelegt ist damit noch nichts. */
+/** The names of a provider that exists only for this run. Nothing is created by this yet. */
 export function newProvider(): Provider {
   const id = unique();
   return { realm: `${PREFIX}${id}`, trusted: `${PREFIX}${id}-trusted`, untrusted: `${PREFIX}${id}-untrusted` };
 }
 
 /**
- * Richtet den Anbieter ein, einmal mit und einmal ohne Vertrauen in seine Adressen. Scheitert ein Schritt, räumt
- * `removeProvider` auch das Halbfertige ab.
+ * Sets up the provider, once with and once without trust in its addresses. If a step fails, `removeProvider` also
+ * removes what is half done.
  */
 export async function setUpProvider(provider: Provider): Promise<void> {
   const secret = randomUUID();
@@ -171,8 +171,8 @@ export async function setUpProvider(provider: Provider): Promise<void> {
 }
 
 /**
- * Entfernt den Anbieter wieder, so weit er angelegt ist, und versucht jeden Teil. Die Accounts, die über ihn
- * entstanden sind, bleiben wie die aller anderen Tests.
+ * Removes the provider again, as far as it was created, and tries every part. The accounts created through it stay,
+ * like those of all other tests.
  */
 export async function removeProvider(provider: Provider): Promise<void> {
   const failed = await remove([
@@ -181,11 +181,11 @@ export async function removeProvider(provider: Provider): Promise<void> {
     `/realms/${provider.realm}`,
   ]);
   if (failed.length > 0) {
-    throw new Error(`Der Anbieter des Laufs ließ sich nicht ganz abräumen: ${failed.join(", ")}`);
+    throw new Error(`The provider of the run could not be removed completely: ${failed.join(", ")}`);
   }
 }
 
-/** Ob der Name von einem Lauf stammt, der längst vorbei ist; ein anderer Lauf gegen denselben Cluster behält seinen Anbieter. */
+/** Whether the name comes from a run that ended long ago; another run against the same cluster keeps its provider. */
 function isLeftover(name: string): boolean {
   if (!name.startsWith(PREFIX)) {
     return false;
@@ -194,7 +194,7 @@ function isLeftover(name: string): boolean {
   return Number.isFinite(createdAt) && Date.now() - createdAt > LEFTOVER_AGE_MS;
 }
 
-/** Entfernt die Anbieter früherer Läufe, die nicht mehr zum Aufräumen kamen, etwa nach einem abgebrochenen Job. */
+/** Removes the providers of earlier runs that did not get to clean up, for example after an aborted job. */
 export async function removeLeftovers(): Promise<void> {
   const providers = await list<{ alias: string }>(`/realms/${REALM}/identity-provider/instances`);
   const realms = await list<{ realm: string }>("/realms?briefRepresentation=true");
@@ -203,17 +203,19 @@ export async function removeLeftovers(): Promise<void> {
     ...realms.filter(({ realm }) => isLeftover(realm)).map(({ realm }) => `/realms/${realm}`),
   ]);
   if (failed.length > 0) {
-    throw new Error(`Reste früherer Läufe ließen sich nicht abräumen: ${failed.join(", ")}`);
+    throw new Error(`Leftovers of earlier runs could not be removed: ${failed.join(", ")}`);
   }
 }
 
-/** Legt beim Anbieter ein Konto für die Person an. `emailVerified` ist, was der Anbieter über ihre Adresse meldet. */
+/**
+ * Creates an account for the person at the provider. `emailVerified` is what the provider reports about their address.
+ */
 export async function createProviderAccount(
   provider: Provider,
   person: Person,
   { emailVerified = true }: { emailVerified?: boolean } = {},
 ): Promise<void> {
-  // Anbieter liefern Vor- und Nachnamen getrennt; Keycloak setzt daraus den Namen zusammen.
+  // Providers deliver first and last name separately; Keycloak puts the name together from them.
   const [firstName = "", ...rest] = person.name.split(" ");
   await create(`/realms/${provider.realm}/users`, {
     username: person.email,
@@ -226,24 +228,24 @@ export async function createProviderAccount(
   });
 }
 
-/** Wie der Realm von Nacho mit Ereignissen umgeht: ob er sie speichert und welchen Listenern er sie gibt. */
+/** How the realm of Nacho handles events: whether it stores them and which listeners it passes them to. */
 export async function realmEvents(): Promise<{ eventsEnabled: boolean; eventsListeners: string[] }> {
   const path = `/realms/${REALM}/events/config`;
   const response = await admin("GET", path);
   if (!response.ok) {
-    throw new Error(`Admin-API von Keycloak: GET ${path} antwortet mit ${response.status}`);
+    throw new Error(`Keycloak admin API: GET ${path} responds with ${response.status}`);
   }
   return (await response.json()) as { eventsEnabled: boolean; eventsListeners: string[] };
 }
 
-/** Die Fehler der gescheiterten Anmeldungen, die Keycloak zur Person gespeichert hat. */
+/** The errors of the failed sign-ins that Keycloak has stored for the person. */
 export async function signInErrors(person: Person): Promise<string[]> {
   const users = await list<{ id: string }>(
     `/realms/${REALM}/users?${new URLSearchParams({ email: person.email, exact: "true" })}`,
   );
   const [user] = users;
   if (user === undefined) {
-    throw new Error("Keycloak kennt die Person nicht");
+    throw new Error("Keycloak does not know the person");
   }
   const events = await list<{ error?: string }>(
     `/realms/${REALM}/events?${new URLSearchParams({ type: "LOGIN_ERROR", user: user.id })}`,

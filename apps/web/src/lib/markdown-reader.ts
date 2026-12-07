@@ -7,19 +7,24 @@ import {
 import { parseReadReply, type ReadRequest } from "./markdown-protocol.ts";
 import { knownReading, PLAIN, type Reading, readMarkdown, remember } from "./markdown-syntax.ts";
 
-// Liest die Texte anderer, bevor die Darstellung sie zeigt, mit Zeitgrenze (Spezifikation 3.7). Kurze liest die Seite sofort selbst: Auch ein mit Absicht gebauter kostet dort nur Millisekunden. Längere liest ein Worker, einer nach dem anderen. Braucht er für einen länger als MARKDOWN_TIME_MAX_MS, steht der Text als Text da; steckt er fest, wird er beendet und ein neuer liest den Rest. Lässt sich kein Worker starten, steht jeder lange Text als Text da.
+// Reads other people's texts before the rendering shows them, with a time limit (specification 3.7). The page reads
+// short ones itself right away: even a deliberately crafted one costs only milliseconds there. A worker reads longer
+// ones, one after another. If it needs longer than MARKDOWN_TIME_MAX_MS for one, the text is shown as text; if it gets
+// stuck, it is terminated and a new one reads the rest. If no worker can be started, every long text is shown as text.
 
 const listeners = new Set<() => void>();
-// Was der Worker zu langen Texten gesagt hat. Getrennt von dem, was die Seite selbst liest (readMarkdown): Ein Urteil wegen der Zeitgrenze gilt nur der Darstellung, nicht der Frage, wo in einem Text Code steht. Sonst nähme das Bearbeiten einer solchen Nachricht Kennungen im Code für Mentions, das Speichern aber nicht.
+// What the worker has said about long texts. Kept apart from what the page reads itself (readMarkdown): a verdict due
+// to the time limit applies only to the rendering, not to the question of where code is in a text. Otherwise editing
+// such a message would take IDs in code for mentions, but saving would not.
 const verdicts = new Map<string, Reading>();
-// Was auf den Worker wartet, in der Reihenfolge der Bitten.
+// What is waiting for the worker, in the order of the requests.
 const queue: string[] = [];
 let worker: Worker | null = null;
-// Der Worker hat sich warmgelesen und nimmt Texte an.
+// The worker has warmed up and accepts texts.
 let ready = false;
 let unavailable = false;
 let sequence = 0;
-// Der Text, den der Worker gerade liest, und die Uhr, die ihn beendet, wenn er feststeckt.
+// The text the worker is reading right now, and the timer that terminates it if it gets stuck.
 let current: { id: number; text: string; stall: ReturnType<typeof setTimeout> } | null = null;
 
 function settle(text: string, reading: Reading): void {
@@ -77,7 +82,7 @@ function start(): void {
     return;
   }
   worker.onmessage = (event: MessageEvent<unknown>) => receive(event.data);
-  // Ein Worker, der sich nicht laden lässt, meldet sich nur hier; einer, der läuft, fängt die Fehler des Parsers selbst.
+  // A worker that cannot be loaded reports only here; one that runs catches the parser's errors itself.
   worker.onerror = () => {
     if (current !== null) {
       clearTimeout(current.stall);
@@ -88,7 +93,7 @@ function start(): void {
   };
 }
 
-// Der Worker steckt in einem Text fest: Der Text steht als Text da, und ein neuer Worker liest den Rest.
+// The worker is stuck on a text: the text is shown as text, and a new worker reads the rest.
 function stalled(): void {
   if (current !== null) {
     const { text } = current;
@@ -100,7 +105,8 @@ function stalled(): void {
   start();
 }
 
-// Was zu einem Text jetzt schon feststeht: kurze Texte liest die Seite dafür sofort. undefined, solange ein langer auf den Worker wartet (requestReading).
+// What is already settled about a text now: the page reads short texts for this right away. undefined while a long one
+// waits for the worker (requestReading).
 export function readingNow(text: string): Reading | undefined {
   if (text.length <= MARKDOWN_SYNC_LENGTH || text.length > MARKDOWN_LENGTH_MAX) {
     return readMarkdown(text);
@@ -108,12 +114,14 @@ export function readingNow(text: string): Reading | undefined {
   return verdicts.get(text) ?? knownReading(text);
 }
 
-// Ob die Darstellung einen Text als Markdown zeigen darf; undefined, solange ein langer auf den Worker wartet. Nur das Urteil, nicht das gelesene Objekt: Das entsteht neu, sobald der Speicher es verdrängt hat, und wer es über useSyncExternalStore liest, sähe dann bei jedem Rendern einen neuen Stand und renderte ohne Ende.
+// Whether the rendering may show a text as Markdown; undefined while a long one waits for the worker. Only the verdict,
+// not the parsed object: that is created anew as soon as the cache has evicted it, and whoever reads it through
+// useSyncExternalStore would then see a new state on every render and render without end.
 export function markdownNow(text: string): boolean | undefined {
   return readingNow(text)?.markdown;
 }
 
-// Bittet den Worker, einen langen Text zu lesen; wer zuhört (subscribeReadings), erfährt, wenn er gelesen ist.
+// Asks the worker to read a long text; whoever listens (subscribeReadings) learns when it has been read.
 export function requestReading(text: string): void {
   if (readingNow(text) !== undefined || current?.text === text || queue.includes(text)) {
     return;

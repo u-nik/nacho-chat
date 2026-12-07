@@ -1,10 +1,12 @@
 import { defineAppHotkeys } from "@tanstack/react-hotkeys";
 
-// Die Gruppen, in denen der Kürzel-Dialog die Tastenkürzel zeigt, in dieser Reihenfolge.
+// The groups in which the shortcuts dialog shows the keyboard shortcuts, in this order.
 export const HOTKEY_GROUPS = ["navigation", "help"] as const;
 export type HotkeyGroup = (typeof HOTKEY_GROUPS)[number];
 
-// Jedes Tastenkürzel der Anwendung mit seiner Vorgabe; Name und Gruppe stehen in den Texten (`hotkeys.names`). Die Kennung ist auch der Schlüssel, unter dem eine eigene Belegung am Gerät liegt: Wer sie umbenennt, verwirft diese. Kürzel mit Alt gelten auch im Eingabefeld, sonst wären sie beim Schreiben nie erreichbar.
+// Every keyboard shortcut of the application with its default; name and group are in the texts (`hotkeys.names`). The
+// ID is also the key under which a custom binding is stored on the device: renaming it discards that binding. Shortcuts
+// with Alt also work in the composer; otherwise they would never be reachable while writing.
 export const HOTKEYS = defineAppHotkeys({
   "switcher.open": { hotkey: "Mod+K", meta: { group: "navigation" } },
   "conversation.previous": {

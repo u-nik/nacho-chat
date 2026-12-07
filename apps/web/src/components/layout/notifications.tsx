@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { useMessages } from "@/messages";
 
-// Die Fläche für Toasts; ihre Beschriftung folgt der Sprache der Oberfläche.
+// The area for toasts; its label follows the language of the interface.
 export function Notifications() {
   const messages = useMessages();
   return <Toaster containerAriaLabel={messages.notifications.region} />;

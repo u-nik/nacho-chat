@@ -19,125 +19,144 @@ import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
 import type { RealtimeEvent } from "./events";
 
-// Was der Browser selbst errechnet oder aus dem Build lädt, ändert keine Unterbrechung.
+// What the browser computes itself or loads from the build does not change with an interruption.
 const LOCAL: readonly unknown[] = [highlightKeys.all()[0], emojiKeys.all()[0]];
 
-// Was in der Zwischenzeit geschah, fehlt: Was gerade niemand zeigt, wird verworfen statt später veraltet gezeigt; alles Sichtbare vom Server lädt neu.
+// What happened in the meantime is missing: what nobody shows right now is discarded instead of being shown stale
+// later; everything visible that comes from the server reloads.
 export function reloadAfterInterruption(queryClient: QueryClient): void {
   queryClient.removeQueries({ queryKey: messageKeys.histories(), type: "inactive" });
   queryClient.removeQueries({ queryKey: threadKeys.replies(), type: "inactive" });
-  // Ein Thread öffnet an seinem Lesestand: Ein alter Stand zeigte die Linie „Neu“ nicht und meldete Ungesehenes als gelesen.
+  // A thread opens at its read state: an old state would not show the "New" line and would report unseen replies as
+  // read.
   queryClient.removeQueries({ queryKey: threadKeys.details(), type: "inactive" });
   queryClient.removeQueries({ queryKey: conversationKeys.lists(), type: "inactive" });
   void queryClient.invalidateQueries({ predicate: (query) => !LOCAL.includes(query.queryKey[0]) });
 }
 
-// Ob der Space in der Liste der Person steht. In einem, dem sie nicht mehr angehört oder in dem sie deaktiviert ist, gibt es für sie nichts nachzuladen.
+// Whether the Space is in the person's list. In one they no longer belong to or are deactivated in, there is nothing to
+// reload for them.
 function isMemberOf(queryClient: QueryClient, spaceId: string): boolean {
   const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
   return spaces?.items.some((space) => space.id === spaceId) ?? false;
 }
 
-// Eine Konversation ist neu, geändert oder gelöscht. Betroffen ist nur, wer sie in seiner Liste hat oder gerade ansieht.
+// A conversation is new, changed or deleted. Only whoever has it in their list or is looking at it right now is
+// affected.
 function conversationChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   if (!isMemberOf(queryClient, spaceId)) {
     return;
   }
-  // Unter „Channels durchstöbern“ steht jeder öffentliche Channel, auch einer, dem die Person nicht angehört.
+  // Every public channel is listed under "Browse channels", including one the person does not belong to.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
   if (listed || viewed) {
-    // Scheitert der Abruf, lädt die Liste neu (reloadConversation); mehr ist hier nicht zu tun.
+    // If the fetch fails, the list reloads (reloadConversation); there is nothing more to do here.
     reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
   } else if (!showsList(queryClient, spaceId)) {
-    // Ohne die Liste des Space weiß niemand, ob die Konversation zu den eigenen zählte: Wurde sie gelöscht, fällt ihr Ungelesenes aus dem Zähler des Space. Ein öffentlicher Channel ändert sich für den ganzen Space im selben Augenblick; gefragt wird deshalb verteilt.
+    // Without the Space's list, nobody knows whether the conversation was one of the person's own: if it was deleted,
+    // its unread messages drop out of the Space's counter. A public channel changes for the whole Space at the same
+    // moment; the requests are therefore spread out.
     spread(() => reloadUnread(queryClient));
   }
 }
 
-// Was jeder Browser eines Space im selben Augenblick hört, beantwortet jeder nach einer eigenen, zufälligen Frist: Sonst fragten alle zugleich.
+// What every browser of a Space hears at the same moment, each one answers after its own random delay: otherwise all
+// would ask at once.
 function spread(reload: () => void): void {
   setTimeout(reload, Math.random() * SPACE_RELOAD_SPREAD_MS);
 }
 
-// Der Person gehören andere Konversationen an als bisher. Das Event kommt an, sobald die Verbindung den neuen folgt; ein Verlauf, der vorher lud (ein Channel, in den die Person eben aufgenommen wurde), kann eine Bearbeitung verpasst haben.
+// The person belongs to different conversations than before. The event arrives as soon as the connection follows the
+// new ones; a history that loaded before (a channel the person was just added to) may have missed an edit.
 function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   const listKey = conversationQueries.list(spaceId).queryKey;
   const list = { queryKey: listKey, exact: true };
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
-  // Ein Thread zählt nur, solange man seiner Konversation angehört.
+  // A thread counts only while one belongs to its conversation.
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
-  // Welchen Channels die Person angehört, steht auch unter „Channels durchstöbern“.
+  // Which channels the person belongs to also shows under "Browse channels".
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
-  // Die Verläufe des Space gelten als veraltet und laden beim nächsten Zeigen. Was gerade zu sehen ist, lädt erst mit der neuen Liste: Nach einem Verlauf, aus dem die Person eben ging, zu fragen brächte nur einen Fehler.
+  // The Space's histories count as stale and load the next time they are shown. What is visible right now loads only
+  // with the new list: asking for a history the person just left would only bring an error.
   const histories = { queryKey: messageKeys.historiesOf(spaceId) };
   for (const query of queryClient.getQueryCache().findAll(histories)) {
     if (!query.isActive()) {
-      // Ein Loader holt den Verlauf gerade, und noch zeigt ihn niemand: Das Ende des Abrufs nähme die Marke wieder weg.
+      // A loader is fetching the history right now, and nobody shows it yet: the end of the fetch would remove the mark
+      // again.
       reloadAfterFetch(queryClient, query.queryKey);
     }
   }
   void queryClient.invalidateQueries({ ...histories, refetchType: "none" });
   if (!isObserved(queryClient, listKey)) {
-    // Die Liste zeigt niemand: Sie fällt weg und lädt frisch, wenn der Space wieder erscheint. Ein Loader läse sonst aus ihr eine Konversation, der die Person nicht mehr angehört.
+    // Nobody shows the list: it is dropped and loads fresh when the Space appears again. Otherwise a loader would read
+    // from it a conversation the person no longer belongs to.
     forgetList(queryClient, spaceId);
     return;
   }
   void (async () => {
     await queryClient.invalidateQueries(list);
-    // Ein zweites Event oder eine eigene Aktion löst den Abruf womöglich ab; dann zählt der, der ihm folgt.
+    // A second event or one of the person's own actions may supersede the fetch; then the one that follows it counts.
     await fetchSettled(queryClient, listKey);
     const state = queryClient.getQueryState(listKey);
     if (state === undefined || state.status !== "success" || state.isInvalidated) {
       return;
     }
     for (const entry of queryClient.getQueryData(listKey)?.items ?? []) {
-      // Auch ein Abruf, der schon läuft, begann womöglich, bevor die Verbindung folgte: Er wird abgelöst.
+      // Even a fetch that is already running may have started before the connection followed: it is superseded.
       const history = { queryKey: messageQueries.history(spaceId, entry.id).queryKey, exact: true };
       void queryClient.refetchQueries({ ...history, type: "active" });
     }
   })();
 }
 
-// Mit den Mitgliedern eines Space ändert sich, was seine Konversationen zeigen: Direktnachrichten heißen nach ihren Teilnehmern und zeigen deren Status, Channels zählen ihre Mitglieder, und für den Beitritt zu den Standard-Channels gibt es kein Event je Channel. Die Liste lädt verteilt nach.
+// With a Space's members, what its conversations show changes: direct messages are named after their participants and
+// show their status, channels count their members, and there is no event per channel for joining the default channels.
+// The list reloads spread out.
 function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
-  // Die Mitglieder eines Channels tragen Namen und Status; neu lädt, was davon offen ist.
+  // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   spread(() => {
     void (async () => {
-      // Bis die Frist um ist, kann die Person selbst den Space verloren haben: Das Event galt dann auch ihr. Lädt ihre Liste der Spaces gerade, zählt die neue.
+      // By the time the delay is over, the person may have lost the Space themselves: the event then applied to them as
+      // well. If their list of Spaces is loading right now, the new one counts.
       await fetchSettled(queryClient, spaceQueries.list().queryKey);
       if (!isMemberOf(queryClient, spaceId)) {
         return;
       }
       void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
-      // Ein öffentlicher Channel, den jemand ansieht, ohne ihm anzugehören, steht in keiner Liste.
+      // A public channel someone is looking at without belonging to it is in no list.
       void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
     })();
   });
 }
 
-// Ein Thread ist für die Person etwas anderes als bisher: Es gibt eine neue Antwort in einem, dem sie folgt, oder sie folgt, entfolgt oder hat dort gelesen (auf einem anderen Gerät).
+// A thread is something different for the person than before: there is a new reply in one they follow, or they followed
+// it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
   const detail = { queryKey: threadQueries.detail(spaceId, conversationId, messageId).queryKey, exact: true };
   if (isObserved(queryClient, detail.queryKey)) {
     void queryClient.invalidateQueries(detail);
   } else if (queryClient.isFetching(detail) > 0) {
-    // Der Thread öffnet gerade: Sein Abruf begann vor diesem Event.
+    // The thread is opening right now: its fetch started before this event.
     reloadAfterFetch(queryClient, detail.queryKey);
   } else {
-    // Niemand zeigt den Thread: Sein Stand fällt weg, statt beim nächsten Öffnen kurz als der aktuelle zu gelten. Aus ihm entstünde die Linie „Neu“ an der falschen Stelle oder gar nicht.
+    // Nobody shows the thread: its state is dropped instead of briefly counting as the current one the next time it
+    // opens. From it, the "New" line would appear in the wrong place or not at all.
     queryClient.removeQueries(detail);
   }
-  // Eine Antwort in einem belebten Thread hören alle, die ihm folgen, im selben Augenblick; nach den Zählern fragt jeder nach einer eigenen Frist.
+  // Everyone who follows a busy thread hears a reply in it at the same moment; each asks for the counters after its own
+  // delay.
   spread(() => reloadUnread(queryClient));
 }
 
-// Die einzige Stelle, die Events in den Query-Cache überträgt. `hello` trägt nichts für den Cache; was flüchtig ist (`typing`, `presence`), steht in den Stores daneben, `notification.created` meldet der Browser (notifier.ts) und `file.blocked` ein Toast (blocked-file.ts); den neuen Stand der Datei bringt `message.updated`.
+// The only place that transfers events into the query cache. `hello` carries nothing for the cache; ephemeral state
+// (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts) and a
+// toast reports `file.blocked` (blocked-file.ts); `message.updated` brings the file's new state.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
     case "hello":

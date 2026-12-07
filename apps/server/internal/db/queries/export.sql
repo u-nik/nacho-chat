@@ -18,8 +18,8 @@ where account_id = @account_id
 order by created_at, session_id;
 
 -- name: ListSpacesForExport :many
--- Die Spaces, in denen der Account der Transaktion aktives Mitglied ist, nach Namen; auch gelöschte, die
--- sich noch wiederherstellen lassen. Endgültig entfernte gibt es nicht mehr.
+-- The Spaces in which the account of the transaction is an active member, by name; including deleted ones
+-- that can still be restored. Those removed for good no longer exist.
 select s.id, s.slug, s.name, s.deleted_at
 from memberships m
 join spaces s on s.id = m.space_id
@@ -34,8 +34,8 @@ where space_id = @space_id
   and id = @id;
 
 -- name: ListConversationsForExport :many
--- Jede Konversation des Space, die nicht gelöscht ist, mit der Mitgliedschaft von @member_id darin, falls
--- es eine gibt.
+-- Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
+-- one.
 select c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.created_by, c.created_at,
        c.archived_at, cm.joined_at, cm.last_read_seq, cm.notification_level
 from conversations c
@@ -52,8 +52,8 @@ where space_id = @space_id
 order by joined_at, member_id;
 
 -- name: ListMessagesForExport :many
--- Eine Seite der Nachrichten und Antworten in den Konversationen @conversation_ids, die nicht gelöscht sind;
--- mit @author_id nur die dieses Mitglieds.
+-- One page of the messages and replies in the conversations @conversation_ids that are not deleted; with
+-- @author_id only those of this member.
 select id, conversation_id, thread_root_id, seq, kind, author_id, body, created_at, edited_at
 from messages
 where space_id = @space_id
@@ -65,7 +65,7 @@ order by id
 limit @max_rows;
 
 -- name: ListReactionsForExport :many
--- Wer an den Nachrichten @message_ids wie reagiert hat, in der Reihenfolge der Reactions.
+-- Who reacted how to the messages @message_ids, in the order of the reactions.
 select message_id, emoji, member_id
 from reactions
 where space_id = @space_id
@@ -73,8 +73,8 @@ where space_id = @space_id
 order by message_id, created_at, emoji, member_id;
 
 -- name: ListOwnReactionsForExport :many
--- Eine Seite der Reactions von @member_id an Nachrichten in den Konversationen @conversation_ids, die nicht
--- gelöscht sind.
+-- One page of the reactions of @member_id to messages in the conversations @conversation_ids that are not
+-- deleted.
 select r.message_id, m.conversation_id, r.emoji, r.created_at
 from reactions r
 join messages m on m.space_id = r.space_id and m.id = r.message_id
@@ -87,8 +87,8 @@ order by r.message_id, r.emoji
 limit @max_rows;
 
 -- name: ListMembersForExport :many
--- Eine Seite aller Mitglieder, auch der deaktivierten und früheren. Ein Account, der gerade gelöscht wird,
--- nennt keinen Namen und keine Adresse mehr.
+-- One page of all members, including deactivated and former ones. An account that is being deleted no longer
+-- gives a name or an address.
 select m.id, m.role, m.status, m.display_name, m.created_at,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email
 from memberships m

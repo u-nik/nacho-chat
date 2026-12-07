@@ -3,10 +3,10 @@ import { expectConversation, messageAt, sendMessage, spaceWithTwo } from "./supp
 import { expect, test } from "./support/fixtures.ts";
 import { expectSignInPage, expectSignInRefused, signIn } from "./support/keycloak.ts";
 
-// Das Löschen des eigenen Accounts.
+// Deleting one's own account.
 const ACCOUNT_DELETION_PATH = /^\/api\/v1\/account\/deletion$/;
 
-test("der einzige Owner eines Space löscht seinen Account erst, wenn es dort einen weiteren gibt", async ({
+test("the only Owner of a Space can delete their account only once there is another one", async ({
   page,
   newSession,
 }) => {
@@ -20,13 +20,13 @@ test("der einzige Owner eines Space löscht seinen Account erst, wenn es dort ei
   await expect(blocking).toHaveText(space.name);
   await expect(page.getByTestId("delete-account-confirmation")).toHaveCount(0);
 
-  // Der Link führt zu den Mitgliedern, wo sich ein weiterer Owner ernennen lässt.
+  // The link leads to the members, where another Owner can be appointed.
   await blocking.click();
   await expect(page.getByTestId("delete-account-dialog")).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/s/${space.slug}/members$`));
   await expect(ownMemberRow(page)).toBeVisible();
 
-  // Ist Ben Owner, lässt sich der Account löschen: Der Dialog fragt nach der Adresse.
+  // Once Ben is Owner, the account can be deleted: the dialog asks for the address.
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "owner").click();
   await expect(page.getByTestId("toast-role-changed")).toBeVisible();
@@ -36,12 +36,12 @@ test("der einzige Owner eines Space löscht seinen Account erst, wenn es dort ei
   await expect(page.getByTestId("delete-account-blocked")).toHaveCount(0);
 });
 
-test("löschen zwei Owner ihre Accounts kurz nacheinander, geht nur einer, und der andere erfährt, wo er jetzt einziger Owner ist", async ({
+test("if two Owners delete their accounts shortly after each other, only one goes, and the other learns where they are now the only Owner", async ({
   page,
   newSession,
   guard,
 }) => {
-  // Anna ist am Ende ohne Session; Ben bekommt die Ablehnung des Servers.
+  // Anna ends up without a session; Ben gets the server's refusal.
   guard.allowSignedOut();
   guard.allowStatus(409, ACCOUNT_DELETION_PATH);
   const { anna, ben, bensPage, space } = await spaceWithTwo(page, newSession);
@@ -50,7 +50,7 @@ test("löschen zwei Owner ihre Accounts kurz nacheinander, geht nur einer, und d
   await roleOption(page, "owner").click();
   await expect(page.getByTestId("toast-role-changed")).toBeVisible();
 
-  // Beide öffnen den Dialog, solange der andere noch Owner ist, und tippen ihre Adresse.
+  // Both open the dialog while the other is still Owner, and type their address.
   for (const [who, person] of [
     [page, anna],
     [bensPage, ben],
@@ -63,19 +63,19 @@ test("löschen zwei Owner ihre Accounts kurz nacheinander, geht nur einer, und d
   await page.getByTestId("delete-account-submit").click();
   await expect(page.getByTestId("account-deleted")).toBeVisible();
 
-  // Ben bestätigt danach: Der Server lehnt ab, und der Dialog nennt den Space, in dem Ben jetzt einziger Owner ist.
+  // Ben confirms afterwards: the server refuses, and the dialog names the Space in which Ben is now the only Owner.
   await bensPage.getByTestId("delete-account-submit").click();
   await expect(bensPage.getByTestId("delete-account-blocked")).toBeVisible();
   await expect(bensPage.getByTestId("delete-account-blocking-space")).toHaveText(space.name);
   await expect(bensPage.getByTestId("delete-account-confirmation")).toHaveCount(0);
 });
 
-test("ein gelöschter Account verlässt seine Spaces, was er schrieb, bleibt ohne Namen, und er meldet sich nicht mehr an", async ({
+test("a deleted account leaves its Spaces, what it wrote stays without a name, and it can no longer sign in", async ({
   page,
   newSession,
   guard,
 }) => {
-  // Ben ist am Ende ohne Session und wird zur Anmeldung geschickt.
+  // Ben ends up without a session and is sent to sign-in.
   guard.allowSignedOut();
   const { anna, ben, bensPage, main } = await spaceWithTwo(page, newSession);
   const written = await sendMessage(bensPage, "Bis bald");
@@ -90,12 +90,12 @@ test("ein gelöschter Account verlässt seine Spaces, was er schrieb, bleibt ohn
   await expect(submit).toBeDisabled();
   await confirmation.fill(anna.email);
   await expect(submit).toBeDisabled();
-  // Groß- und Kleinschreibung zählen nicht, wie am Server.
+  // Upper and lower case do not matter, as on the server.
   await confirmation.fill(ben.email.toUpperCase());
   await submit.click();
   await expect(bensPage.getByTestId("account-deleted")).toBeVisible();
 
-  // Den Rest erledigt ein Job: Danach steht an Bens Nachricht kein Name mehr, und er ist kein Mitglied mehr.
+  // A job does the rest: afterwards Ben's message carries no name, and he is no longer a member.
   await expect(async () => {
     await page.reload();
     await expectConversation(page, main.name);
@@ -104,12 +104,12 @@ test("ein gelöschter Account verlässt seine Spaces, was er schrieb, bleibt ohn
     });
   }).toPass({ timeout: 30_000 });
   await expect(messageAt(page, seq).getByTestId("message-body")).toHaveText("Bis bald");
-  // Nicht nur ohne Namen: Bens Zeile ist ganz fort, Anna steht allein da.
+  // Not just without a name: Ben's row is gone entirely, Anna is listed alone.
   await openView(page, "members");
   await expect(ownMemberRow(page)).toBeVisible();
   await expect(page.getByTestId("member-row")).toHaveCount(1);
 
-  // Auch bei Keycloak ist Ben gelöscht, mit seiner Sitzung.
+  // Ben is deleted at Keycloak too, along with his session.
   await bensPage.goto("/");
   await expectSignInPage(bensPage);
   await signIn(bensPage, ben);

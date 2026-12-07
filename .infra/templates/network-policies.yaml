@@ -1,8 +1,8 @@
 {{- if .Values.networkPolicies.enabled }}
 {{- /*
-NetworkPolicies (docs/specification.md 4.2, 7.1): In den Namespace kommt nur, was eine Regel hier zulässt, und
-jeder Baustein nimmt Verbindungen nur von denen an, die ihn brauchen. Ausgehend ist nur clamd beschränkt. Die
-Prüfungen des Kubelet gehen an den Regeln vorbei; das leistet jedes Netzwerk-Plugin, das NetworkPolicies kennt.
+NetworkPolicies (docs/specification.md 4.2, 7.1): only what a rule here allows gets into the namespace, and
+every component accepts connections only from those that need it. Only clamd is restricted for outgoing traffic.
+The kubelet's probes bypass the rules; every network plugin that supports NetworkPolicies does that.
 */}}
 {{- $np := .Values.networkPolicies }}
 {{- $ingressController := dict "namespaceSelector" $np.ingressController.namespaceSelector }}
@@ -20,9 +20,9 @@ spec:
   podSelector: {}
   policyTypes: [Ingress]
 ---
-{{- /* Mit HTTP-01 legt cert-manager für jede Prüfung eines Zertifikats einen Solver im Namespace an (docs/operations.md).
-Let's Encrypt fragt ihn über den Ingress-Controller; ohne diese Regel hielte ihn die Grundsperre fern, und kein
-Zertifikat würde ausgestellt oder erneuert. */}}
+{{- /* With HTTP-01, cert-manager creates a solver in the namespace for every certificate check (docs/operations.md).
+Let's Encrypt queries it through the ingress controller; without this rule the default deny would keep it out, and no
+certificate would be issued or renewed. */}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -39,7 +39,10 @@ spec:
         - {{ toYaml $ingressController | nindent 10 | trim }}
       ports:
         - port: 8089
-{{- /* Die drei Rollen: HTTP vom Ingress-Controller (nicht worker), der interne Port für Metriken und, bei api, für Keycloak. */}}
+{{- /*
+The three roles: HTTP from the ingress controller (not worker), the internal port for metrics and, for api,
+for Keycloak.
+*/}}
 {{- range $role := list "api" "realtime" "worker" }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -63,7 +66,7 @@ spec:
     - from:
         - {{ toYaml $monitoring | nindent 10 | trim }}
         {{- if eq $role "api" }}
-        # Keycloak meldet beendete Sitzungen über den Rückkanal (docs/specification.md 5.3).
+        # Keycloak reports ended sessions through the back channel (docs/specification.md 5.3).
         - podSelector:
             matchLabels:
               {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}
@@ -84,7 +87,7 @@ spec:
       {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    # Browser und api kommen über den Ingress; keycloak-config-cli und worker mit der Admin-API über den
+    # Browsers and api come through the Ingress; keycloak-config-cli and worker with the admin API through the
     # Service.
     - from:
         - {{ toYaml $ingressController | nindent 10 | trim }}
@@ -99,7 +102,7 @@ spec:
         - {{ toYaml $monitoring | nindent 10 | trim }}
       ports:
         - port: management
-    # Der Verbund der Pods für ihre Caches, auf mehreren Ports.
+    # The pods' cluster for their caches, on several ports.
     - from:
         - podSelector:
             matchLabels:
@@ -118,8 +121,8 @@ spec:
       cnpg.io/cluster: nacho-postgres
   policyTypes: [Ingress]
   ingress:
-    # Die Rollen (und ihre Migrationen) und Keycloak; die Instanzen untereinander für die Replikation; die Probe
-    # der Wiederherstellung für ihr Zeichen.
+    # The roles (and their migrations) and Keycloak; the instances among each other for replication; the restore
+    # check for its mark.
     - from:
         {{- range $component := list "api" "realtime" "worker" "keycloak" "restore-check" }}
         - podSelector:
@@ -131,7 +134,7 @@ spec:
               cnpg.io/cluster: nacho-postgres
       ports:
         - port: 5432
-    # Der Operator fragt jede Instanz nach ihrem Stand.
+    # The operator asks every instance for its status.
     - from:
         - namespaceSelector:
             {{- toYaml $np.postgresOperator.namespaceSelector | nindent 12 }}
@@ -143,7 +146,7 @@ spec:
         - port: 9187
 {{- if .Values.backup.enabled }}
 ---
-# Die Wegwerf-Kopie der Probe (templates/backup.yaml): nur die Probe selbst und der Operator.
+# The throwaway copy of the restore check (templates/backup.yaml): only the restore check itself and the operator.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -193,7 +196,7 @@ spec:
         {{- end }}
       ports:
         - port: 4222
-    # Die Knoten untereinander.
+    # The nodes among each other.
     - from:
         - podSelector:
             matchLabels:
@@ -221,8 +224,8 @@ spec:
       {{- include "nacho.selectorLabels" (dict "component" "object-store") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    # api und worker im Cluster, Browser über den Ingress (hosts.files), der Abgleich in die Sicherung; in einem
-    # Verbund die anderen Pods des Speichers.
+    # api and worker inside the cluster, browsers through the Ingress (hosts.files), the sync into the backup; in a
+    # distributed setup the other pods of the storage.
     - from:
         {{- $clients := list "api" "worker" "backup-files" }}
         {{- if gt (int .Values.objectStore.replicas) 1 }}
@@ -251,9 +254,9 @@ spec:
       {{- include "nacho.selectorLabels" (dict "component" "backup-store") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
-    # Die Instanzen von PostgreSQL schreiben WAL und Vollsicherungen, die Kopie der Probe liest sie; dazu der
-    # Job, der die Buckets anlegt, und die Abgleiche der Dateien und nach außerhalb. Sonst niemand, auch nicht
-    # die Anwendung.
+    # The PostgreSQL instances write WAL and full backups, the copy of the restore check reads them; in addition
+    # the job that creates the buckets, and the syncs of the files and to offsite. Nobody else, not even the
+    # application.
     - from:
         - podSelector:
             matchExpressions:
@@ -279,7 +282,7 @@ spec:
     matchLabels:
       {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 6 }}
   policyTypes: [Ingress, Egress]
-  # clamd kennt keine Anmeldung: Nur worker reicht ihm Dateien.
+  # clamd has no sign-in: only worker hands it files.
   ingress:
     - from:
         - podSelector:
@@ -288,8 +291,8 @@ spec:
       ports:
         - port: clamd
   {{- if eq .Values.clamav.signatures "official" }}
-  # freshclam holt Signaturen von Servern im Internet mit wechselnden Adressen; ins Netz des Clusters und
-  # andere private Netze geht nichts.
+  # freshclam fetches signatures from servers on the internet with changing addresses; nothing goes into the
+  # cluster network or other private networks.
   egress:
     - ports:
         - { port: 53, protocol: UDP }
@@ -302,7 +305,7 @@ spec:
       ports:
         - port: 443
   {{- else }}
-  # Nur die Testsignatur: clamd und der Pod brauchen keine Verbindung nach außen.
+  # Only the test signature: clamd and the pod need no connection to the outside.
   egress: []
   {{- end }}
 {{- end }}

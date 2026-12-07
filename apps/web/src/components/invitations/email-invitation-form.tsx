@@ -12,7 +12,7 @@ export function EmailInvitationForm({ space }: { space: Space }) {
   const messages = useMessages();
   const form = useEmailInvitationForm(space);
   const texts = messages.invitations.email;
-  // Die eigenen Texte des Formulars sind genauer als die allgemeinen: Was fehlt, ist eine Adresse.
+  // The form's own texts are more precise than the general ones: what is missing is an address.
   const fieldTexts = { ...messages.fieldErrors, required: texts.invalid, invalid: texts.invalid };
   return (
     <form onSubmit={form.submit} noValidate className="flex flex-col gap-3" data-testid="email-invitation-form">

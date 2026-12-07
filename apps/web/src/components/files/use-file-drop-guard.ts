@@ -4,7 +4,8 @@ function carriesFiles(event: DragEvent): boolean {
   return event.dataTransfer?.types.includes("Files") ?? false;
 }
 
-// Eine Datei, die neben dem Eingabefeld losgelassen wird, öffnete der Browser sonst anstelle der Anwendung. Annehmen kann sie nur das Eingabefeld; überall sonst geschieht nichts.
+// A file dropped next to the composer would otherwise be opened by the browser in place of the application. Only the
+// composer can accept it; everywhere else nothing happens.
 export function useFileDropGuard(): void {
   useEffect(() => {
     const refuse = (event: DragEvent) => {

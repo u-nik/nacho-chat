@@ -21,24 +21,25 @@ import { uploadFile } from "@/lib/files";
 
 const NONE: PendingAttachment[] = [];
 
-// Eine Ablehnung in der Liste über dem Feld: Derselbe Name kann zweimal abgelehnt sein.
+// A rejection in the list above the field: the same name can be rejected twice.
 export type ShownRefusal = Refusal & { id: string };
 
 export interface Attachments {
   items: PendingAttachment[];
-  // Jede Datei ist hochgeladen: Die Nachricht kann mit ihnen hinaus.
+  // Every file is uploaded: the message can go out with them.
   ready: boolean;
-  // Was das Feld beim letzten Anhängen nicht angenommen hat.
+  // What the field did not accept the last time files were attached.
   refused: ShownRefusal[];
   dismissRefused: () => void;
   add: (files: readonly File[]) => void;
   retry: (localId: string) => void;
   remove: (localId: string) => void;
-  // Übergibt die Dateien an eine Nachricht: Am Feld hängen sie danach nicht mehr.
+  // Hands the files over to a message: afterwards they are no longer attached to the field.
   take: () => OutgoingAttachment[];
 }
 
-// Die Dateien am Eingabefeld einer Konversation oder eines Threads: anmelden, in den Objektspeicher laden, bestätigen. Der Stand liegt im Store und nicht hier, damit ein Upload weiterläuft, während die Person eine andere Konversation ansieht.
+// The files on the composer of a conversation or a thread: register, upload to object storage, confirm. The state lives
+// in the store and not here, so that an upload keeps running while the person looks at another conversation.
 export function useAttachments(spaceId: string, conversationId: string, threadRootId: string | null): Attachments {
   const place = attachmentPlace(spaceId, conversationId, threadRootId);
   const items = useAttachmentStore((state) => state.places[place.key]?.items ?? NONE);
@@ -49,12 +50,13 @@ export function useAttachments(spaceId: string, conversationId: string, threadRo
   const confirm = $api.useMutation("put", "/api/v1/spaces/{spaceId}/files/{fileId}/completion");
   const takeBack = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/files/{fileId}");
 
-  // Was beim Server liegt und nicht mehr gebraucht wird. Scheitert der Aufruf, räumt der Server die Datei nach einem Tag selbst ab: Der Person fehlt nichts.
+  // Whatever is on the server and no longer needed. If the call fails, the server cleans up the file itself after one
+  // day: the person misses nothing.
   const discard = (fileId: string) => {
     takeBack.mutate({ params: { path: { spaceId, fileId } } });
   };
 
-  // Läuft zu Ende, auch wenn das Feld inzwischen nicht mehr gezeigt wird: Geschrieben wird nur in den Store.
+  // Runs to the end even if the field is no longer shown: it writes only to the store.
   const upload = async (localId: string, content: File) => {
     const abort = new AbortController();
     runningUploads.set(localId, { content, abort });
@@ -64,7 +66,7 @@ export function useAttachments(spaceId: string, conversationId: string, threadRo
         body: { name: content.name, size: content.size },
       });
       if (abort.signal.aborted) {
-        // Entfernt, während die Anmeldung unterwegs war.
+        // Removed while the registration was on its way.
         discard(file.id);
         return;
       }

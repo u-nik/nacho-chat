@@ -9,22 +9,24 @@ import type { PictureControl } from "./use-picture-control";
 interface PictureFieldProps {
   label: string;
   hint: string;
-  // Das Bild, wie es an anderen Stellen erscheint, in der großen Variante.
+  // The picture as it appears elsewhere, in the large variant.
   preview: ReactNode;
   hasPicture: boolean;
   control: PictureControl;
-  // Kennung für Browser-Tests; Auswahl, Schaltflächen und Fehler hängen `-input`, `-choose`, `-remove` und `-error` an.
+  // ID for browser tests; input, buttons and error append `-input`, `-choose`, `-remove` and `-error`.
   testId: string;
 }
 
-// Ein Bild wählen, ändern oder entfernen. Jede Aktion gilt sofort, ohne „Speichern“; vor dem Entfernen steht eine Rückfrage. Das Feld für die Datei ist unsichtbar und nimmt keinen Fokus: Bedient werden die Schaltflächen.
+// Choose, change or remove a picture. Every action takes effect immediately, without "Save"; a confirmation prompt
+// comes before removing. The file input is invisible and takes no focus: the buttons are what gets operated.
 export function PictureField({ label, hint, preview, hasPicture, control, testId }: PictureFieldProps) {
   const messages = useMessages();
   const texts = messages.picture;
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
-  // Mit dem Bild verschwindet „Entfernen“, an das der Dialog den Fokus zurückgab: Er geht dann an „Bild wählen“.
+  // With the picture, "Remove picture" disappears, which the dialog returned focus to: focus then goes to "Choose
+  // picture".
   const keepFocus = useFocusFallback(hasPicture, control.busy, chooseRef);
   return (
     <fieldset
@@ -47,7 +49,7 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
           disabled={control.busy}
           onChange={(event) => {
             const file = event.target.files?.[0];
-            // Dieselbe Datei lässt sich danach noch einmal wählen.
+            // The same file can then be chosen once more.
             event.target.value = "";
             if (file !== undefined) {
               control.choose(file);

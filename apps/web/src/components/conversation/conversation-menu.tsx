@@ -23,7 +23,8 @@ interface ConversationMenuProps {
   actions: ChannelActions;
 }
 
-// Das Menü in der Kopfzeile eines Channels; es zeigt nur, was `channelMenu` für diese Person an diesem Channel erlaubt. Was der Server grundsätzlich ablehnt, steht als Satz da statt als Eintrag.
+// The menu in a channel's header; it shows only what `channelMenu` allows this person on this channel. Whatever the
+// server refuses in principle appears as a sentence instead of an entry.
 export function ConversationMenu({ space, conversation, menu, actions }: ConversationMenuProps) {
   const texts = useMessages().channel.menu;
   const [dialog, setDialog] = useState<"settings" | "members" | null>(null);

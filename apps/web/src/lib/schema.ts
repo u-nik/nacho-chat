@@ -1,6 +1,7 @@
 import * as z from "zod";
 
-// Die CSP verbietet eval. Ohne `jitless` probiert zod es mit dem ersten Objekt-Schema aus; der Browser meldet schon den Versuch.
+// The CSP forbids eval. Without `jitless`, zod tries it with the first object schema; the browser already reports the
+// attempt.
 z.config({ jitless: true });
 
 export * from "zod";

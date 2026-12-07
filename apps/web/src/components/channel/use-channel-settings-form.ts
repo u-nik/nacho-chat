@@ -31,25 +31,26 @@ interface ChannelSettingsForm {
   form: RecordForm<Conversation, ChannelDraft>;
   setField: <K extends keyof ChannelDraft>(field: K, value: ChannelDraft[K]) => void;
   locks: ChannelLocks;
-  // Nichts lässt sich ändern: Das Formular zeigt den Channel nur.
+  // Nothing can be changed: the form only shows the channel.
   readOnly: boolean;
   submit: (event: FormEvent) => void;
   busy: boolean;
-  // `taken`: Der Server meldet den Namen als vergeben (`channel_name_taken`).
+  // `taken`: the server reports the name as taken (`channel_name_taken`).
   nameError: FieldErrorCode | "taken" | null;
   topicError: FieldErrorCode | null;
   descriptionError: FieldErrorCode | null;
-  // Ein Fehler, der an keinem der Felder hängt; sonst null.
+  // An error that is not attached to any of the fields; otherwise null.
   error: unknown;
 }
 
-// Angaben und Eigenschaften eines Channels als ein Formular mit If-Match: Entwurf und ETag stammen aus derselben Antwort. Bedienbar ist nur, was die Person darf und der Server in dieser Verbindung annimmt.
+// A channel's details and properties as one form with If-Match: draft and ETag come from the same response. Only what
+// the person may change and what the server accepts in this combination can be operated.
 export function useChannelSettingsForm(space: Space, conversation: Conversation): ChannelSettingsForm {
   const texts = useMessages().channel.settings;
   const queryClient = useQueryClient();
   const closeDialog = useCloseFormDialog();
   const form = useRecordForm(conversation, channelDraft);
-  // Fehler an den Feldern erscheinen erst nach dem ersten Versuch zu speichern.
+  // Errors at the fields appear only after the first attempt to save.
   const [checked, setChecked] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const spaceId = space.id;
@@ -62,7 +63,8 @@ export function useChannelSettingsForm(space: Space, conversation: Conversation)
       closeDialog();
     },
     onError: async (error) => {
-      // Der Stand des Servers wird geholt, die Eingaben bleiben stehen: Bei einem Konflikt lässt das Formular wählen, sonst zeigt es, was sich inzwischen bedienen lässt.
+      // The server's state is fetched and the inputs stay: on a conflict the form lets the person choose, otherwise it
+      // shows what can now be operated.
       const reloaded = reloadConversation(queryClient, spaceId, conversationId).catch(() => null);
       if (hasErrorCode(error, "precondition_failed")) {
         await reloaded;
@@ -72,7 +74,9 @@ export function useChannelSettingsForm(space: Space, conversation: Conversation)
 
   const base = channelDraft(conversation);
   const rights = channelRights(space.membership, conversation);
-  // Der Entwurf enthält nur, was sich auf dem Stand des Servers bedienen lässt: Was dort inzwischen gesperrt ist (ein Event, ein neu geladener Stand nach einem Konflikt, ein verlorenes Recht), fällt weg, statt gesendet zu werden. Solange die Person über einen neueren Stand nicht entschieden hat, bleibt ihr Entwurf, wie sie ihn schrieb.
+  // The draft contains only what can be operated on the server's state: whatever is now locked there (an event, a state
+  // reloaded after a conflict, a lost permission) is dropped instead of being sent. As long as the person has not
+  // decided on a newer state, their draft stays as they wrote it.
   const carried = carriedDraft(rights, base, form.changes);
   if (form.etag === conversation.etag && hasChanges(changedFields(carried, form.draft))) {
     form.change(() => carried);
@@ -81,7 +85,7 @@ export function useChannelSettingsForm(space: Space, conversation: Conversation)
   const busy = mutation.isPending || mutation.isSuccess || confirming;
   useFormDialogGuard({ dirty: form.dirty, busy });
 
-  // Geprüft wird nur, was die Person geändert hat: Ein Wert, der schon gespeichert ist, hält das Speichern nicht auf.
+  // Only what the person changed is validated: a value that is already saved does not hold up saving.
   const { changes } = form;
   const local = {
     name: changes.name === undefined ? null : channelNameProblem(trimSpace(changes.name)),
@@ -97,10 +101,10 @@ export function useChannelSettingsForm(space: Space, conversation: Conversation)
   };
   const atField = server.name !== null || server.topic !== null || server.description !== null;
   const fieldOnly = atField && !hasOtherFieldErrors(mutation.error, FIELDS);
-  // Den Konflikt zeigt das Formular selbst, sobald der neuere Stand geladen ist.
+  // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(mutation.error, "precondition_failed") && form.outdated;
 
-  // Wer weiterarbeitet oder den Konflikt auflöst, hat die Meldung zum letzten Versuch gesehen.
+  // Whoever keeps working or resolves the conflict has seen the message about the last attempt.
   const clearError = () => {
     if (mutation.isError) {
       mutation.reset();

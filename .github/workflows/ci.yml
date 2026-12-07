@@ -1,16 +1,16 @@
-# Dieselben Aufgaben wie lokal (README, „Prüfen“). Versionen der Werkzeuge stehen hier, die der Bibliotheken
-# in go.mod und den package-lock.json.
+# The same tasks as locally (README, "Verify"). The versions of the tools are here, those of the libraries
+# in go.mod and the package-lock.json files.
 #
-# Die Browser-Tests laufen auf dem eigenen Runner (macOS auf Apple Silicon, Docker Desktop): Den gehosteten Runnern
-# fehlte CPU für ihren Cluster. Der Runner bleibt zwischen den Läufen bestehen; was ein Lauf anlegt, räumt er deshalb
-# selbst wieder weg. Die Jobs ohne Cluster laufen auf gehosteten Runnern, nebeneinander und ohne den Runner zu belegen.
+# The browser tests run on the self-hosted runner (macOS on Apple Silicon, Docker Desktop): the hosted runners
+# lacked CPU for their cluster. The runner persists between runs; that is why a run cleans up what it creates
+# itself. The jobs without a cluster run on hosted runners, in parallel and without occupying the runner.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
-  # Von Hand für einen beliebigen Branch, etwa für die Browser-Tests vor dem Merge: Actions → CI → Run workflow.
+  # Manually for any branch, for example for the browser tests before the merge: Actions → CI → Run workflow.
   workflow_dispatch:
 
 concurrency:
@@ -28,7 +28,7 @@ env:
 
 jobs:
   check:
-    name: Prüfung ohne Cluster
+    name: Checks without a cluster
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -54,7 +54,7 @@ jobs:
       - run: task check
 
   integration:
-    name: Integrationstests
+    name: Integration tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -70,12 +70,12 @@ jobs:
       - run: task test:integration
 
   e2e:
-    name: Browser-Tests im Cluster
-    # Ein Lauf belegt den Runner rund eine halbe Stunde: nur für den Stand von main und von Hand, nicht für jeden PR.
+    name: Browser tests in the cluster
+    # A run occupies the runner for about half an hour: only for the state of main and manually, not for every PR.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, macOS, ARM64]
-    # Bis zum Ende der Browser-Tests etwa 20 Minuten, die Probe der Sicherung höchstens 15, dazu Diagnose und Aufräumen:
-    # Das Zeitlimit des Jobs greift so erst nach dem der Probe.
+    # About 20 minutes until the end of the browser tests, at most 15 for the restore check, plus diagnostics and
+    # cleanup: this way the job's time limit only takes effect after that of the restore check.
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
@@ -93,7 +93,7 @@ jobs:
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: kind und mkcert installieren
+      - name: Install kind and mkcert
         run: |
           bin="$RUNNER_TEMP/bin"
           mkdir -p "$bin"
@@ -101,25 +101,25 @@ jobs:
           curl -fsSLo "$bin/mkcert" "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-darwin-arm64"
           chmod 0755 "$bin/kind" "$bin/mkcert"
           echo "$bin" >> "$GITHUB_PATH"
-          # Der Browser der Tests vertraut der lokalen Zertifizierungsstelle nur, wenn sie im Schlüsselbund des
-          # Systems steht. Dort trägt sie unter macOS nur ein Admin-Passwort im Dialog ein, also einmal von Hand
-          # auf dem Runner mit `mkcert -install`, nie im Lauf. Fehlt sie, scheitert der Lauf hier statt erst in
-          # den Tests.
+          # The tests' browser trusts the local certificate authority only if it is in the system keychain. On
+          # macOS, only an admin password in a dialog adds it there, so it is done once by hand on the runner with
+          # `mkcert -install`, never in the run. If it is missing, the run fails here instead of only in the
+          # tests.
           if ! security verify-cert -c "$("$bin/mkcert" -CAROOT)/rootCA.pem" >/dev/null 2>&1; then
-            echo "::error::Die Zertifizierungsstelle von mkcert fehlt im Schlüsselbund des Runners. Einmal dort ausführen: mkcert -install"
+            echo "::error::The mkcert certificate authority is missing from the runner's keychain. Run this there once: mkcert -install"
             exit 1
           fi
-      # Ein abgebrochener Lauf kann seinen Cluster hinterlassen haben; `task up` nähme ihn sonst samt seinen Daten.
+      # A cancelled run may have left its cluster behind; `task up` would otherwise take it over with its data.
       - run: task down
       - run: task up
       - run: task test:network
-      - name: Browser-Abhängigkeiten installieren
+      - name: Install browser dependencies
         working-directory: tests/e2e
         run: npm ci && npx playwright install chromium
       - id: e2e
         run: task test:e2e
-      # Vor der Probe der Sicherung: Ihre Jobs verdrängten sonst Events und Logs aus der Zeit der Tests.
-      - name: Zustand des Clusters bei Fehlschlag
+      # Before the restore check: its jobs would otherwise push out events and logs from the time of the tests.
+      - name: Cluster state on failure
         if: failure()
         run: |
           task status || true
@@ -139,23 +139,24 @@ jobs:
             tests/e2e/test-results/
             tests/e2e/playwright-report/
           retention-days: 7
-      # Nach den Browser-Tests: Dann liegt in Datenbank und Dateien etwas, das die Sicherung tragen muss. Die Probe
-      # läuft auch, wenn einer von ihnen scheiterte; sonst bliebe sie ungeprüft. Ihr eigenes Zeitlimit lässt einen
-      # Hänger als Fehlschlag enden statt als Abbruch des Jobs, nach dem keine Diagnose mehr liefe.
+      # After the browser tests: then the database and the files hold something the backup must carry. The restore
+      # check also runs if one of the tests failed; otherwise it would remain unchecked. Its own time limit makes a
+      # hang end as a failure instead of as a cancellation of the job, after which no diagnostics would run.
       - id: restore
         if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
         timeout-minutes: 15
         run: task test:restore
-      - name: Zustand der Sicherung bei Fehlschlag
+      - name: Backup state on failure
         if: ${{ failure() && steps.restore.outcome == 'failure' }}
         run: |
           export KUBECONFIG=dev/.local/kubeconfig
           kubectl --namespace nacho get backups.postgresql.cnpg.io,clusters.postgresql.cnpg.io,jobs || true
           kubectl --namespace nacho get events --sort-by=.lastTimestamp | tail -n 40 || true
-          # Endet die Probe an ihrem Zeitlimit, kam das Skript nicht mehr dazu, die Logs des hängenden Jobs zu zeigen.
+          # If the restore check ends at its time limit, the script did not get to show the logs of the hanging job.
           kubectl --namespace nacho logs --selector batch.kubernetes.io/job-name --all-containers --prefix --tail 50 \
             --ignore-errors || true
-      # Auch nach Fehlschlag und Abbruch: Der Cluster belegte sonst bis zum nächsten Lauf CPU und Speicher des Runners.
-      - name: Cluster löschen
+      # Also after failure and cancellation: otherwise the cluster would occupy the runner's CPU and memory until
+      # the next run.
+      - name: Delete cluster
         if: always()
         run: task down

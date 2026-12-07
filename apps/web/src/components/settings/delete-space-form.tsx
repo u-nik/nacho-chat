@@ -8,7 +8,7 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useDeleteSpace } from "./use-delete-space";
 
-// Der Inhalt des Dialogs „Space löschen“: Die Adresse des Space muss eingetippt werden.
+// The content of the "Delete space" dialog: the Space's address must be typed.
 export function DeleteSpaceForm({ space }: { space: Space }) {
   const messages = useMessages();
   const form = useDeleteSpace(space);

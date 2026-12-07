@@ -18,11 +18,11 @@ const TONES: Record<ErrorTone, string> = {
 interface ErrorNoteProps {
   error: unknown;
   testId?: string;
-  // Texte, die an dieser Stelle genauer sind als der Titel aus dem Katalog.
+  // Texts that are more precise at this spot than the title from the catalog.
   overrides?: ErrorTexts;
 }
 
-// Fehler einer Aktion neben ihrem Auslöser: Text aus dem Fehlerkatalog und die Referenz für den Support.
+// Error of an action next to what triggered it: text from the error catalog and the reference for support.
 export function ErrorNote({ error, testId, overrides }: ErrorNoteProps) {
   const messages = useMessages();
   const description = describeError(error, messages.errors, overrides);

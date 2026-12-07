@@ -3,8 +3,8 @@ import { test as base, expect } from "./support/fixtures.ts";
 import { PageGuard } from "./support/guard.ts";
 import { expectSignInPage } from "./support/keycloak.ts";
 
-// Der Wächter aus den Fixtures hängt an jedem Test. Diese Tests zeigen an einem eigenen, dass er meldet, was er soll:
-// Sie lösen die Fehler selbst aus, in einem Browser, den nur dieser eigene Wächter beobachtet.
+// The guard from the fixtures is attached to every test. These tests show with a guard of their own that it reports
+// what it should: they trigger the errors themselves, in a browser that only this own guard watches.
 interface Watched {
   page: Page;
   guard: PageGuard;
@@ -20,7 +20,7 @@ const test = base.extend<{ watched: Watched }>({
   },
 });
 
-// Eine Seite der Anwendung, die ohne Anmeldung steht und nichts lädt.
+// A page of the application that works without sign-in and loads nothing.
 const PAGE = "/gibt-es-nicht";
 
 async function openPage(page: Page): Promise<void> {
@@ -35,12 +35,12 @@ function kinds(guard: PageGuard): string[] {
     .sort();
 }
 
-test("eine Verletzung der Content-Security-Policy fällt auf und lässt sich nicht freigeben", async ({ watched }) => {
+test("a Content Security Policy violation is caught and cannot be allowed", async ({ watched }) => {
   const { page, guard } = watched;
   await openPage(page);
   expect(guard.unexpected()).toEqual([]);
 
-  // Ein Bild von einer fremden Origin: Die Policy erlaubt nur die eigene.
+  // An image from a foreign origin: the policy allows only its own.
   await page.evaluate(() => {
     const image = document.createElement("img");
     image.src = "https://fremd.example/bild.png";
@@ -55,7 +55,7 @@ test("eine Verletzung der Content-Security-Policy fällt auf und lässt sich nic
   expect(kinds(guard)).toEqual(["csp"]);
 });
 
-test("ein Fehler in der Konsole und eine unbehandelte Ausnahme fallen auf", async ({ watched }) => {
+test("an error in the console and an unhandled exception are caught", async ({ watched }) => {
   const { page, guard } = watched;
   await openPage(page);
 
@@ -67,22 +67,22 @@ test("ein Fehler in der Konsole und eine unbehandelte Ausnahme fallen auf", asyn
   });
   await expect.poll(() => kinds(guard)).toEqual(["console", "pageerror"]);
 
-  // Freigegeben wird gezielt: Die eine Meldung ist erwartet, die andere bleibt ein Fehler.
+  // Allowing is targeted: the one message is expected, the other stays an error.
   guard.allowConsole(/e2e-konsole/);
   expect(guard.unexpected().map((finding) => finding.text)).toEqual(["Error: e2e-ausnahme"]);
 });
 
-test("eine Fehlerantwort der API fällt auf, bis der Test genau sie erwartet", async ({ watched }) => {
+test("an error response from the API is caught until the test expects exactly that one", async ({ watched }) => {
   const { page, guard } = watched;
   await openPage(page);
 
-  // Ohne Anmeldung antwortet die API mit 401.
+  // Without sign-in, the API answers with 401.
   expect(await page.evaluate(async () => (await fetch("/api/v1/account")).status)).toBe(401);
   await expect
     .poll(() => guard.unexpected().map((finding) => new URL(finding.url).pathname))
     .toEqual(["/api/v1/account"]);
 
-  // Ein anderer Status oder ein anderer Pfad gibt die Meldung nicht frei.
+  // A different status or a different path does not allow the report.
   guard.allowStatus(404, "/api/v1/account");
   guard.allowStatus(401, "/api/v1/spaces");
   expect(guard.unexpected()).toHaveLength(1);
@@ -90,20 +90,20 @@ test("eine Fehlerantwort der API fällt auf, bis der Test genau sie erwartet", a
   expect(guard.unexpected()).toEqual([]);
 });
 
-test("die Seiten von Keycloak gehören nicht zur Anwendung und bleiben außen vor", async ({ watched }) => {
+test("the Keycloak pages are not part of the application and are left out", async ({ watched }) => {
   const { page, guard } = watched;
   guard.allowSignedOut();
   await page.goto("/");
   await expectSignInPage(page);
   await page.evaluate(() => console.error("e2e-keycloak"));
 
-  // Die Meldungen kommen der Reihe nach an: Steht die der Anwendung da, wäre es die von Keycloak auch.
+  // The messages arrive in order: once the application's message is there, Keycloak's would be too.
   await openPage(page);
   await page.evaluate(() => console.error("e2e-anwendung"));
   await expect.poll(() => guard.unexpected().map((finding) => finding.text)).toEqual(["e2e-anwendung"]);
 });
 
-test("der Wächter des Tests selbst hängt an jeder Seite, auch an der einer zweiten Person", async ({
+test("the test's own guard is attached to every page, including that of a second person", async ({
   page,
   newSession,
   guard,
@@ -117,6 +117,6 @@ test("der Wächter des Tests selbst hängt an jeder Seite, auch an der einer zwe
   await expect
     .poll(() => guard.unexpected().map((finding) => finding.text))
     .toEqual(["e2e-erste-seite", "e2e-zweite-seite"]);
-  // Ohne diese Freigabe scheiterte der Test an genau diesen beiden Meldungen.
+  // Without this allowance, the test would fail on exactly these two messages.
   guard.allowConsole(/^e2e-(erste|zweite)-seite$/);
 });

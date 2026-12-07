@@ -13,7 +13,8 @@ const CHANNELS_PATH = "/api/v1/spaces/{spaceId}/channels" satisfies keyof paths;
 const CONVERSATION_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}" satisfies keyof paths;
 const MEMBERS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members" satisfies keyof paths;
 
-// Seitenleiste, Zähler und Startansicht brauchen alle eigenen Konversationen des Space; der Cache hält deshalb die ganze Liste. Der Start bringt ihre erste Seite mit.
+// Sidebar, counters and start view need all of the person's own conversations in the Space; the cache therefore holds
+// the whole list. Startup brings its first page.
 export async function fetchConversations(
   spaceId: string,
   signal?: AbortSignal,
@@ -25,7 +26,7 @@ export async function fetchConversations(
       ...(signal === undefined ? {} : { signal }),
     });
     if (data === undefined) {
-      throw clientError("unknown", "Antwort ohne Körper");
+      throw clientError("unknown", "Response without body");
     }
     return data;
   }, firstPage);
@@ -44,7 +45,7 @@ export const conversationQueries = {
         params: { path: { spaceId, conversationId } },
       }),
     ),
-  // Die öffentlichen Channels des Space nach Namen, seitenweise; `query` ist ein Teil des Namens, leer für alle.
+  // The Space's public channels by name, page by page; `query` is part of the name, empty for all.
   channels: (spaceId: string, query: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId }, query: { query } } }).queryKey,
@@ -70,17 +71,18 @@ export const conversationQueries = {
 };
 
 export const conversationKeys = {
-  // Die Listen aller Spaces: Nach einer Unterbrechung gilt keine mehr, die gerade niemand zeigt.
+  // The lists of all Spaces: after an interruption, none that nobody is showing is valid any more.
   lists: () => ["get", CONVERSATIONS_PATH] as const,
-  // Die öffentlichen Channels eines Space unter jeder Suche.
+  // The public channels of a Space under every search.
   channels: (spaceId: string) => $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId } } }).queryKey,
-  // Die Mitglieder aller Konversationen: Name und Status eines Mitglieds stehen in jeder, der es angehört.
+  // The members of all conversations: a member's name and status appear in every conversation the member belongs to.
   memberLists: () => ["get", MEMBERS_PATH] as const,
-  // Alle einzeln geladenen Konversationen.
+  // All conversations loaded individually.
   details: () => ["get", CONVERSATION_PATH] as const,
 };
 
-// Der Name eines Channels, soweit der Cache ihn kennt: aus der eigenen Liste oder einzeln geladen (so zeigt ihn eine Nachricht, die auf ihn verweist).
+// A channel's name as far as the cache knows it: from the person's own list or loaded individually (that is how a
+// message that refers to the channel shows it).
 export function cachedChannelName(queryClient: QueryClient, spaceId: string, conversationId: string): string | null {
   const listed = queryClient
     .getQueryData(conversationQueries.list(spaceId).queryKey)
@@ -94,7 +96,9 @@ export interface LoadedConversation {
   conversation: Conversation;
 }
 
-// Für Loader: die Konversation zur Adresse, aus der eigenen Liste oder einzeln (ein öffentlicher Channel, dem man nicht angehört). "missing": Es gibt sie für die Person nicht. null: Der Space fehlt oder das Laden scheiterte; beides zeigt die Ansicht selbst.
+// For loaders: the conversation for the address, from the person's own list or individually (a public channel one does
+// not belong to). "missing": it does not exist for the person. null: the Space is missing or loading failed; the view
+// shows both itself.
 export async function loadConversation(
   queryClient: QueryClient,
   slug: string,

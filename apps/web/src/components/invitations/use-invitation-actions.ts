@@ -16,7 +16,8 @@ interface RevocationTarget {
   params: { path: { spaceId: string; invitationId: string } };
 }
 
-// Die Einladungen, die dieser Tab zurückgezogen oder dabei schon nicht mehr vorgefunden hat, solange TanStack Query die Aufrufe noch kennt.
+// The invitations that this tab has withdrawn, or no longer found while doing so, as long as TanStack Query still knows
+// the calls.
 export function useRevokedInvitationIds(): string[] {
   return useMutationState({
     filters: {
@@ -30,7 +31,7 @@ export function useRevokedInvitationIds(): string[] {
 interface InvitationActions {
   resend: (invitation: Invitation) => void;
   revoke: (invitation: Invitation) => void;
-  // Solange eine Aktion läuft, sind alle Zeilen gesperrt.
+  // While an action is running, all rows are disabled.
   busy: boolean;
 }
 
@@ -43,7 +44,8 @@ export function useInvitationActions(space: Space): InvitationActions {
   });
   const listKey = invitationQueries.list(space.id).queryKey;
   const reload = () => void queryClient.invalidateQueries({ queryKey: listKey });
-  // Nach einem Fehler gilt der Stand des Servers: was aus der Einladung wurde und ob das Recht dazu noch besteht.
+  // After an error the server's state applies: what became of the invitation and whether the permission for it still
+  // exists.
   const reloadAfterError = () => {
     reload();
     void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
@@ -52,11 +54,11 @@ export function useInvitationActions(space: Space): InvitationActions {
   const delivery = $api.useMutation("post", "/api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries", {
     meta: {
       errorToast: texts.resendFailed,
-      // Erneutes Senden zählt wie eine neue Einladung gegen die Grenze des Space.
+      // Sending again counts against the Space's limit like a new invitation.
       errorTexts: { limit_reached: messages.invitations.limitReached(LIMITS.invitationsPerSpaceAndDay) },
     },
     onSuccess: (invitation) => {
-      // Die erneuerte Einladung trägt eine neue Frist; die Antwort ist der neue Stand der Zeile.
+      // The renewed invitation carries a new expiry; the response is the new state of the row.
       queryClient.setQueryData(listKey, (list) => replaceListItem(list, invitation));
       reload();
       toast.success(texts.resent, { testId: "toast-invitation-resent" });

@@ -15,18 +15,18 @@ import { isInvitationToken } from "@/lib/invitations";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { useLocale, useMessages } from "@/messages";
 
-// Der Link aus einer Einladung: Vorschau des Space und „Beitreten“. Wer nicht angemeldet ist, kommt nach der Anmeldung hierher zurück.
+// The link from an invitation: preview of the Space and "Join". Whoever is not signed in comes back here after sign-in.
 export const Route = createFileRoute("/_app/invitations/$token")({
   loader: async ({ context, params }) => {
     if (isInvitationToken(params.token)) {
-      // Abgelaufen, fremd, unbekannt: Diese Zustände zeigt die Ansicht selbst, deshalb scheitert der Loader nicht daran.
+      // Expired, someone else's, unknown: the view shows these states itself, so the loader does not fail on them.
       await context.queryClient.prefetchQuery(invitationQueries.preview(params.token));
     }
   },
   component: Invitation,
 });
 
-// Die Codes, mit denen die API eine Einladung ablehnt; alle anderen Fehler sind vorübergehend und lassen sich wiederholen.
+// The codes with which the API refuses an invitation; all other errors are temporary and can be retried.
 const PROBLEMS: Partial<Record<KnownErrorCode, InvitationProblemKind>> = {
   invitation_gone: "gone",
   invitation_not_for_you: "notForYou",
@@ -38,7 +38,7 @@ const PROBLEMS: Partial<Record<KnownErrorCode, InvitationProblemKind>> = {
 
 function Invitation() {
   const { token } = Route.useParams();
-  // Ein neuer Link ist eine neue Einladung: Zustand und laufende Annahme gehören zum alten.
+  // A new link is a new invitation: the state and a running acceptance belong to the old one.
   return isInvitationToken(token) ? (
     <InvitationPreview key={token} token={token} />
   ) : (
@@ -58,7 +58,8 @@ function InvitationPreview({ token }: { token: string }) {
       acceptance.accept();
     }
   });
-  // Wer schon Mitglied ist, soll gleich im Space landen. Wohin, sagt nur die Annahme; sie verbraucht die Einladung dann nicht.
+  // Whoever is already a member should land in the Space right away. Only the acceptance says where; in that case it
+  // does not use up the invitation.
   useEffect(() => {
     if (alreadyMember) {
       enter();

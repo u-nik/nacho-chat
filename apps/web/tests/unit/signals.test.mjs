@@ -3,7 +3,7 @@ import test from "node:test";
 import { FOCUS_SIGNAL_INTERVAL_MS } from "../../src/constants/chat.ts";
 import { createSignals } from "../../src/lib/realtime/signals.ts";
 
-// Eine Uhr und Wecker von Hand: Die Zeit vergeht nur, wenn der Test es sagt.
+// A hand-driven clock and timers: time passes only when the test says so.
 function world() {
   let now = 0;
   let timers = [];
@@ -41,7 +41,7 @@ function world() {
 
 const PLACE = { spaceId: "s1", conversationId: "c1", threadRootId: null };
 
-test("ohne Verbindung geht nichts hinaus; steht sie, erfährt der Server alles, was gilt", () => {
+test("without a connection nothing goes out; once it is up, the server learns everything that applies", () => {
   const { signals, send, take } = world();
   signals.active();
   signals.focus({ spaceId: "s1", conversationId: "c1" });
@@ -51,10 +51,10 @@ test("ohne Verbindung geht nichts hinaus; steht sie, erfährt der Server alles, 
   assert.deepEqual(take(), [{ type: "activity" }, { type: "focus", spaceId: "s1", conversationId: "c1" }]);
 });
 
-test("Aktivität wird höchstens einmal je Minute gemeldet, und nur wenn etwas getan wurde", () => {
+test("activity is reported at most once per minute, and only if something was done", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
-  assert.deepEqual(take(), [], "wer nichts getan hat, meldet nichts");
+  assert.deepEqual(take(), [], "whoever did nothing reports nothing");
   signals.active();
   signals.active();
   assert.deepEqual(take(), [{ type: "activity" }]);
@@ -66,33 +66,30 @@ test("Aktivität wird höchstens einmal je Minute gemeldet, und nur wenn etwas g
   assert.deepEqual(take(), [{ type: "activity" }]);
 });
 
-test("eine neue Verbindung erfährt von der Aktivität der letzten zehn Minuten, nicht von älterer", () => {
+test("a new connection learns of activity from the last ten minutes, not of older activity", () => {
   const { signals, send, take, pass } = world();
   signals.active();
   pass(9 * 60_000);
   signals.connected(send);
-  assert.deepEqual(
-    take(),
-    [{ type: "activity", idleSeconds: 540 }],
-    "mit dem Alter: Die zehn Minuten zählen nicht von vorn",
-  );
+  assert.deepEqual(take(), [{ type: "activity", idleSeconds: 540 }], "with the age: the ten minutes do not start over");
   signals.disconnected();
   pass(60_000);
   signals.connected(send);
   assert.deepEqual(take(), []);
 });
 
-test("was nach einer Meldung mit Alter getan wird, erfährt der Server sofort", () => {
+test("what is done after a report with an age reaches the server at once", () => {
   const { signals, send, take, pass } = world();
   signals.active();
   pass(9 * 60_000 + 30_000);
   signals.connected(send);
   assert.deepEqual(take(), [{ type: "activity", idleSeconds: 570 }]);
-  // Der Server zählt bis hierher vom alten Zeitpunkt: Wer fünf Sekunden später tippt, gälte sonst nach einer halben Minute als abwesend.
+  // Up to here the server counts from the old time: whoever types five seconds later would otherwise count as away
+  // after half a minute.
   pass(5_000);
   signals.active();
   assert.deepEqual(take(), [{ type: "activity" }]);
-  // Danach gilt wieder die Pause zwischen zwei Meldungen.
+  // After that the pause between two reports applies again.
   pass(5_000);
   signals.active();
   assert.deepEqual(take(), []);
@@ -101,12 +98,12 @@ test("was nach einer Meldung mit Alter getan wird, erfährt der Server sofort", 
   assert.deepEqual(take(), [{ type: "activity" }]);
 });
 
-test("der Fokus geht kurz nach dem Wechsel hinaus, derselbe nicht noch einmal", () => {
+test("the focus goes out shortly after the switch, the same one not again", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   signals.focus({ spaceId: "s1", conversationId: "c1" });
   signals.focus({ spaceId: "s1", conversationId: "c1" });
-  assert.deepEqual(take(), [], "erst nach einem Augenblick");
+  assert.deepEqual(take(), [], "only after a moment");
   pass(50);
   assert.deepEqual(take(), [{ type: "focus", spaceId: "s1", conversationId: "c1" }]);
   signals.focus({ spaceId: "s1", conversationId: "c1" });
@@ -118,7 +115,7 @@ test("der Fokus geht kurz nach dem Wechsel hinaus, derselbe nicht noch einmal", 
   assert.deepEqual(take(), [{ type: "focus" }]);
 });
 
-test("ein Wechsel, der erst abräumt und dann neu setzt, ist ein Signal; zurück zur selben Konversation ist keines", () => {
+test("a switch that first clears and then sets again is one signal; back to the same conversation is none", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   signals.focus({ spaceId: "s1", conversationId: "c1" });
@@ -134,7 +131,7 @@ test("ein Wechsel, der erst abräumt und dann neu setzt, ist ein Signal; zurück
   assert.deepEqual(take(), []);
 });
 
-test("wer schnell durch die Konversationen läuft, sendet höchstens vier Signale je Sekunde", () => {
+test("whoever moves quickly through the conversations sends at most four signals per second", () => {
   const { signals, sent, send, take, pass } = world();
   signals.connected(send);
   const times = [];
@@ -145,42 +142,42 @@ test("wer schnell durch die Konversationen läuft, sendet höchstens vier Signal
       times.push(...sent.splice(0).map(() => index * 10 + ms + 1));
     }
   }
-  // Zwischen zwei Signalen liegt mindestens der Abstand, den der Tab sich setzt: In keine Sekunde fallen mehr als vier.
-  assert.ok(times.length >= 2, `${times.length} Signale`);
+  // Between two signals there is at least the gap the tab sets itself: no second holds more than four.
+  assert.ok(times.length >= 2, `${times.length} signals`);
   for (let index = 1; index < times.length; index += 1) {
     const gap = times[index] - times[index - 1];
-    assert.ok(gap >= FOCUS_SIGNAL_INTERVAL_MS, `${gap} ms zwischen zwei Signalen`);
+    assert.ok(gap >= FOCUS_SIGNAL_INTERVAL_MS, `${gap} ms between two signals`);
   }
   for (const start of times) {
     const within = times.filter((time) => time >= start && time < start + 1_000).length;
-    assert.ok(within <= 4, `${within} Signale in einer Sekunde`);
+    assert.ok(within <= 4, `${within} signals in one second`);
   }
   pass(1_000);
   assert.deepEqual(take().at(-1), { type: "focus", spaceId: "s1", conversationId: "c99" });
 });
 
-test("hört der Server für den Tab andere Konversationen, erfährt er noch einmal, welche vorn steht", () => {
+test("if the server listens to other conversations for the tab, it learns again which one is in front", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   signals.regrouped();
   pass(1_000);
-  assert.deepEqual(take(), [], "ohne Konversation vorn gibt es nichts zu sagen");
+  assert.deepEqual(take(), [], "without a conversation in front there is nothing to say");
   signals.focus({ spaceId: "s1", conversationId: "c1" });
   pass(1_000);
   take();
-  // Der Beitritt zu c1 kam nach dem Fokus: Der Server hat ihn beim ersten Mal übergangen.
+  // Joining c1 came after the focus: the server skipped it the first time.
   signals.regrouped();
   signals.regrouped();
   signals.regrouped();
   pass(1_000);
-  assert.deepEqual(take(), [{ type: "focus", spaceId: "s1", conversationId: "c1" }], "viele Events ergeben ein Signal");
+  assert.deepEqual(take(), [{ type: "focus", spaceId: "s1", conversationId: "c1" }], "many events yield one signal");
   signals.disconnected();
   signals.regrouped();
   pass(1_000);
   assert.deepEqual(take(), []);
 });
 
-test("eine neue Verbindung erfährt sofort, was vorn steht, auch wenn ein Signal noch ausstand", () => {
+test("a new connection learns at once what is in front, even if a signal was still pending", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   signals.focus({ spaceId: "s1", conversationId: "c1" });
@@ -190,10 +187,10 @@ test("eine neue Verbindung erfährt sofort, was vorn steht, auch wenn ein Signal
   signals.connected(send);
   assert.deepEqual(take(), [{ type: "focus", spaceId: "s1", conversationId: "c1" }]);
   pass(1_000);
-  assert.deepEqual(take(), [], "und kein zweites Mal");
+  assert.deepEqual(take(), [], "and not a second time");
 });
 
-test("wer tippt, sagt es höchstens alle drei Sekunden je Ort", () => {
+test("whoever types says so at most every three seconds per place", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   signals.typing(PLACE, false);
@@ -208,7 +205,7 @@ test("wer tippt, sagt es höchstens alle drei Sekunden je Ort", () => {
   assert.deepEqual(take(), [{ type: "typing", spaceId: "s1", conversationId: "c1", threadRootId: "n1" }]);
 });
 
-test("aufgehört hat nur, wer vorher getippt hat; danach zählt das nächste Zeichen sofort", () => {
+test("only whoever typed before has stopped; afterwards the next character counts at once", () => {
   const { signals, send, take } = world();
   signals.connected(send);
   signals.typing(PLACE, true);
@@ -224,25 +221,25 @@ test("aufgehört hat nur, wer vorher getippt hat; danach zählt das nächste Zei
   ]);
 });
 
-test("wessen Status gezeigt wird, geht gesammelt hinaus und jede Minute neu", () => {
+test("whose status is shown goes out batched and again every minute", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   const releaseAda = signals.watch("s1", "ada");
   signals.watch("s1", "ben");
   signals.watch("s1", "ada");
-  assert.deepEqual(take(), [], "erst nach einem Augenblick, damit eine Liste eine Meldung ergibt");
+  assert.deepEqual(take(), [], "only after a moment, so that a list yields one report");
   pass(100);
   assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ada", "ben"] }]);
   pass(60_000);
   assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ada", "ben"] }]);
-  // Ada wird noch einmal gezeigt: Erst wenn beide Stellen weg sind, fehlt sie.
+  // Ada is shown a second time: only when both places are gone is she missing.
   releaseAda();
   releaseAda();
   pass(60_000);
   assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ada", "ben"] }]);
 });
 
-test("wer durch eine lange Liste rollt, meldet höchstens einmal je Sekunde und wartet nicht auf das Ende", () => {
+test("whoever scrolls through a long list reports at most once per second and does not wait for the end", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   for (let index = 0; index < 300; index += 1) {
@@ -250,7 +247,7 @@ test("wer durch eine lange Liste rollt, meldet höchstens einmal je Sekunde und 
     pass(10);
   }
   const during = take();
-  assert.equal(during.length, 3, "nach 100 ms, dann je Sekunde");
+  assert.equal(during.length, 3, "after 100 ms, then every second");
   assert.ok(during.every((signal) => signal.type === "presence.watch"));
   pass(1_000);
   const [last] = take();
@@ -258,7 +255,7 @@ test("wer durch eine lange Liste rollt, meldet höchstens einmal je Sekunde und 
   assert.deepEqual(take(), []);
 });
 
-test("wer nicht mehr gezeigt wird, fehlt in der nächsten Meldung; ohne jemanden gibt es keine", () => {
+test("whoever is no longer shown is missing from the next report; without anyone there is none", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   const releaseAda = signals.watch("s1", "ada");
@@ -273,7 +270,7 @@ test("wer nicht mehr gezeigt wird, fehlt in der nächsten Meldung; ohne jemanden
   assert.deepEqual(take(), []);
 });
 
-test("nach einem Abriss fragt die neue Verbindung nach allen, die gezeigt werden", () => {
+test("after a disconnect the new connection asks for everyone shown", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   signals.watch("s1", "ada");
@@ -286,7 +283,7 @@ test("nach einem Abriss fragt die neue Verbindung nach allen, die gezeigt werden
   assert.deepEqual(take(), [{ type: "presence.watch", spaceId: "s1", memberIds: ["ada"] }]);
 });
 
-test("gemeldet wird der Space, der zuletzt jemanden zeigte, und höchstens so viele wie erlaubt", () => {
+test("the Space that last showed someone is reported, and at most as many as allowed", () => {
   const { signals, send, take, pass } = world();
   signals.connected(send);
   signals.watch("s1", "ada");

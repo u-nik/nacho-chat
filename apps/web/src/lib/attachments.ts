@@ -1,22 +1,22 @@
 import { LIMITS } from "../constants/limits.ts";
 import { type FileProblem, fileProblem } from "./files.ts";
 
-// Eine Datei, die im Eingabefeld hängt und noch zu keiner Nachricht gehört.
+// A file attached to the composer that does not belong to a message yet.
 export interface PendingAttachment {
-  // Die Kennung im Client: Die des Servers gibt es erst nach dem Anmelden.
+  // The ID in the client: the server's ID exists only once the file is registered.
   localId: string;
   name: string;
   size: number;
-  // "blocked": Der Virenscan hat darin Schadsoftware gefunden, bevor sie gesendet war.
+  // "blocked": the virus scan found malware in it before it was sent.
   status: "uploading" | "ready" | "failed" | "blocked";
-  // Der Anteil des Inhalts, der im Objektspeicher angekommen ist, von 0 bis 1.
+  // The share of the content that has arrived in object storage, from 0 to 1.
   progress: number;
   fileId: string | null;
-  // Woran der Upload scheiterte; null, solange er läuft oder gelungen ist.
+  // Why the upload failed; null while it runs or once it has succeeded.
   error: unknown;
 }
 
-// Was an einer Nachricht hängt, die unterwegs ist.
+// What is attached to a message that is on its way.
 export interface OutgoingAttachment {
   id: string;
   name: string;
@@ -35,7 +35,7 @@ export interface Offer<T> {
   refused: Refusal[];
 }
 
-// Wo Dateien hängen: am Eingabefeld einer Konversation oder eines Threads darin. `key` trennt die Felder.
+// Where files are attached: on the composer of a conversation or of a thread in it. `key` separates the composers.
 export interface AttachmentPlace {
   key: string;
   spaceId: string;
@@ -46,14 +46,14 @@ export function attachmentPlace(spaceId: string, conversationId: string, threadR
   return { key: threadRootId === null ? conversationId : `${conversationId}:${threadRootId}`, spaceId, conversationId };
 }
 
-// Die Dateien an einem Eingabefeld.
+// The files on a composer.
 export interface PlacedAttachments extends AttachmentPlace {
   items: PendingAttachment[];
 }
 
 export type AttachmentConversation = Pick<AttachmentPlace, "spaceId" | "conversationId">;
 
-// Die Konversationen, an deren Eingabefeldern (auch denen ihrer Threads) Dateien hängen, jede einmal.
+// The conversations whose composers (including those of their threads) have files attached, each once.
 export function conversationsWithAttachments(
   places: Readonly<Record<string, PlacedAttachments>>,
 ): AttachmentConversation[] {
@@ -66,7 +66,7 @@ export function conversationsWithAttachments(
   return [...found.values()];
 }
 
-// Die Eingabefelder ohne die einer Konversation und ihrer Threads, dazu die Dateien, die damit wegfallen.
+// The composers without those of a conversation and its threads, plus the files that drop out with them.
 export function placesWithout(
   places: Readonly<Record<string, PlacedAttachments>>,
   conversationId: string,
@@ -83,14 +83,16 @@ export function placesWithout(
   return { places: kept, dropped };
 }
 
-// Ob eine Konversation, wie die Person sie kennt, ein Eingabefeld hat: Sie gehört ihr an, und archiviert ist sie nicht. Ohne Eintrag (gelöscht, verlassen, entfernt) hat sie keins.
+// Whether a conversation, as the person knows it, has a composer: the person is a member, and it is not archived.
+// Without an entry (deleted, left, removed) it has none.
 export function takesAttachments(
   conversation: { membership: object | null; archivedAt: string | null } | undefined,
 ): boolean {
   return conversation !== undefined && conversation.membership !== null && conversation.archivedAt === null;
 }
 
-// Welche der angebotenen Dateien das Feld annimmt, das schon `count` hält. Abgelehnt wird nur, was auch der Server ablehnte: Leeres, zu Großes und alles über die Höchstzahl je Nachricht hinaus.
+// Which of the offered files the composer accepts when it already holds `count`. Only what the server would also reject
+// is refused: empty files, files that are too large and everything beyond the maximum per message.
 export function sortOffer<T extends { name: string; size: number }>(count: number, files: readonly T[]): Offer<T> {
   const offer: Offer<T> = { accepted: [], refused: [] };
   for (const file of files) {
@@ -118,12 +120,12 @@ function changed(
   return list.map((entry) => (entry.localId === localId ? change(entry) : entry));
 }
 
-// Der Server kennt die Datei jetzt; ihr Inhalt ist unterwegs.
+// The server knows the file now; its content is on its way.
 export function withFileId(list: readonly PendingAttachment[], localId: string, fileId: string): PendingAttachment[] {
   return changed(list, localId, (entry) => ({ ...entry, fileId }));
 }
 
-// Der Fortschritt läuft nur vorwärts und nur, solange hochgeladen wird: Eine späte Meldung ändert nichts mehr.
+// Progress only moves forward and only while uploading: a late report changes nothing anymore.
 export function withProgress(list: readonly PendingAttachment[], localId: string, share: number): PendingAttachment[] {
   return changed(list, localId, (entry) =>
     entry.status === "uploading"
@@ -132,7 +134,7 @@ export function withProgress(list: readonly PendingAttachment[], localId: string
   );
 }
 
-// Das Event zur Sperre kann vor der Antwort auf die Bestätigung eintreffen: Was blockiert ist, bleibt es.
+// The event for the block can arrive before the response to the confirmation: whatever is blocked stays blocked.
 export function withReady(list: readonly PendingAttachment[], localId: string): PendingAttachment[] {
   return changed(list, localId, (entry) =>
     entry.status === "blocked" ? entry : { ...entry, status: "ready", progress: 1, error: null },
@@ -143,7 +145,7 @@ export function withFailure(list: readonly PendingAttachment[], localId: string,
   return changed(list, localId, (entry) => ({ ...entry, status: "failed", error }));
 }
 
-// Ein neuer Versuch beginnt von vorn, als neue Datei beim Server.
+// A retry starts from scratch, as a new file on the server.
 export function withRetry(list: readonly PendingAttachment[], localId: string): PendingAttachment[] {
   return changed(list, localId, (entry) => ({ ...entry, status: "uploading", progress: 0, fileId: null, error: null }));
 }
@@ -152,7 +154,7 @@ export function withoutAttachment(list: readonly PendingAttachment[], localId: s
   return list.filter((entry) => entry.localId !== localId);
 }
 
-// Die Eingabefelder, nachdem der Virenscan diese Datei blockiert hat; dieselben, wenn sie an keinem hängt.
+// The composers after the virus scan has blocked this file; the same ones if it is not attached to any.
 export function placesWithBlocked(
   places: Readonly<Record<string, PlacedAttachments>>,
   fileId: string,
@@ -170,7 +172,8 @@ export function placesWithBlocked(
   return next;
 }
 
-// Die hochgeladenen Dateien an den Eingabefeldern, die noch als bereit gelten: Fiel ein `file.blocked` in einen Abriss der Verbindung, wüsste sonst niemand, dass eine davon blockiert ist.
+// The uploaded files on the composers that still count as ready: if a `file.blocked` fell into a dropped connection,
+// nobody would otherwise know that one of them is blocked.
 export function readyFiles(places: Readonly<Record<string, PlacedAttachments>>): { spaceId: string; fileId: string }[] {
   return Object.values(places).flatMap(({ spaceId, items }) =>
     items.flatMap((entry) =>
@@ -179,12 +182,14 @@ export function readyFiles(places: Readonly<Record<string, PlacedAttachments>>):
   );
 }
 
-// Ob eine Nachricht mit diesen Dateien hinausgehen kann: Jede ist hochgeladen. Eine gescheiterte hält auf, bis die Person sie wiederholt oder entfernt, damit keine Nachricht ohne die Datei hinausgeht, die sie tragen sollte; eine blockierte, bis sie entfernt ist, damit niemand sonst sie zu sehen bekommt.
+// Whether a message with these files can go out: each one is uploaded. A failed one holds the message up until the
+// person retries or removes it, so that no message goes out without the file it was meant to carry; a blocked one until
+// it is removed, so that nobody else gets to see it.
 export function allReady(list: readonly PendingAttachment[]): boolean {
   return list.every((entry) => entry.status === "ready");
 }
 
-// Was an die Nachricht geht, in der Reihenfolge des Anhängens.
+// What goes to the message, in the order the files were attached.
 export function outgoingAttachments(list: readonly PendingAttachment[]): OutgoingAttachment[] {
   return list.flatMap((entry) =>
     entry.status === "ready" && entry.fileId !== null ? [{ id: entry.fileId, name: entry.name, size: entry.size }] : [],

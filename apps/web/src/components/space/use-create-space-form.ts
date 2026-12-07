@@ -24,16 +24,16 @@ interface CreateSpaceForm {
   submit: (event: FormEvent) => void;
   busy: boolean;
   nameError: FieldErrorCode | null;
-  // `taken`: Der Server meldet die Adresse als vergeben (`slug_taken`).
+  // `taken`: the server reports the address as taken (`slug_taken`).
   slugError: FieldErrorCode | "taken" | null;
   iconError: FieldErrorCode | null;
-  // Das Icon für die Vorschau: leer, solange die Eingabe kein Emoji ist, auch bevor ein Fehler am Feld steht.
+  // The icon for the preview: empty as long as the input is not an emoji, even before an error appears at the field.
   previewIcon: string;
-  // Ein Fehler, der an keinem der Felder hängt; sonst null.
+  // An error that is not attached to any of the fields; otherwise null.
   error: unknown;
 }
 
-// Zustand und Ablauf von „Space anlegen“: Der Slug folgt dem Namen, bis ihn jemand selbst ändert.
+// State and flow of "Create space": the slug follows the name until someone changes it themselves.
 export function useCreateSpaceForm(): CreateSpaceForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
@@ -48,7 +48,8 @@ export function useCreateSpaceForm(): CreateSpaceForm {
   const mutation = $api.useMutation("post", "/api/v1/spaces", {
     onSuccess: async (space) => {
       const listKey = spaceQueries.list().queryKey;
-      // Die Route des neuen Space sucht ihn in der Liste: Die Antwort trägt ihn, nachgeladen wird im Hintergrund.
+      // The new Space's route looks for it in the list: the response carries it, and the list reloads in the
+      // background.
       queryClient.setQueryData(listKey, (list) => withSpace(list, space));
       void queryClient.invalidateQueries({ queryKey: listKey });
       await navigate({ to: "/s/$slug", params: { slug: space.slug } });
@@ -58,7 +59,7 @@ export function useCreateSpaceForm(): CreateSpaceForm {
   });
 
   const dirty = name !== "" || slug !== "" || icon !== "";
-  // Auch nach dem Erfolg gesperrt: Bis der Dialog schließt, darf kein zweiter Space entstehen.
+  // Disabled even after success: no second Space may be created until the dialog closes.
   const busy = mutation.isPending || mutation.isSuccess;
   useFormDialogGuard({ dirty, busy });
 
@@ -97,7 +98,7 @@ export function useCreateSpaceForm(): CreateSpaceForm {
     setSlug: (next) => {
       edit();
       setSlug(next);
-      // Ein geleertes Feld folgt wieder dem Namen.
+      // An emptied field follows the name again.
       setSlugEdited(next !== "");
     },
     setIcon: (next) => {

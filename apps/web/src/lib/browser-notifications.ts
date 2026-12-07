@@ -12,17 +12,19 @@ import {
   type WorkerRequest,
 } from "./notifications.ts";
 
-// Die einzige Stelle, die mit dem Service Worker und den Benachrichtigungen des Browsers spricht. Benachrichtigungen gibt es nur mit Service Worker: Ohne ihn zeigt ein Telefon keine, und nur er öffnet die Anwendung beim Klick.
+// The only place that talks to the service worker and to the browser's notifications. Notifications exist only with a
+// service worker: without it a phone shows none, and only the service worker opens the app on a click.
 const WORKER_PATH = "/sw.js";
 
 let registered: Promise<ServiceWorkerRegistration | null> | undefined;
-// Ob der Browser den Service Worker beim letzten Versuch verweigert hat.
+// Whether the browser refused the service worker on the last attempt.
 let refused = false;
-// Ob nach einer Verweigerung schon ein nächster Versuch ansteht.
+// Whether a next attempt is already scheduled after a refusal.
 let retrying = false;
 const watchers = new Set<(access: NotificationAccess) => void>();
 
-// Ohne Service Worker zeigt der Browser keine Benachrichtigung, was immer die Person erlaubt hat: Dann gilt er als einer, der es nicht kann.
+// Without a service worker the browser shows no notification, whatever the person has allowed: then the browser counts
+// as one that cannot.
 export function notificationAccess(): NotificationAccess {
   if (typeof Notification === "undefined" || !("serviceWorker" in navigator) || refused) {
     return "unsupported";
@@ -40,7 +42,9 @@ async function register(): Promise<ServiceWorkerRegistration | null> {
     registration = await navigator.serviceWorker.ready;
     refused = false;
   } catch {
-    // Der Browser kann ihn verweigern (privates Fenster, Richtlinie), oder er war gerade nicht zu laden. Dann gibt es keine Benachrichtigungen; alles andere läuft. Weil es am Laden gelegen haben kann, versucht der Tab es nach einer Minute wieder; vom Ergebnis erfährt, wer zusieht (Profil, Anmeldung für Web Push).
+    // The browser can refuse it (private window, policy), or it could not be loaded just then. Then there are no
+    // notifications; everything else runs. Because loading may have been the cause, the tab tries again after a minute;
+    // whoever is watching (profile, Web Push subscription) learns the result.
     refused = true;
     if (!retrying) {
       retrying = true;
@@ -56,13 +60,15 @@ async function register(): Promise<ServiceWorkerRegistration | null> {
   return registration;
 }
 
-// Der Service Worker dieses Browsers, einmal je Tab registriert; null, wo es keinen gibt. Was scheiterte, versucht der Tab nach einer Minute von selbst noch einmal.
+// This browser's service worker, registered once per tab; null where there is none. If it failed, the tab tries again
+// on its own after a minute.
 export function workerRegistration(): Promise<ServiceWorkerRegistration | null> {
   registered ??= register();
   return registered;
 }
 
-// Fragt die Person, ob der Browser Benachrichtigungen zeigen darf. Der Browser fragt nur einmal; danach entscheidet sie in seinen Einstellungen.
+// Asks the person whether the browser may show notifications. The browser asks only once; after that the person decides
+// in its settings.
 export async function requestNotificationAccess(): Promise<NotificationAccess> {
   if (notificationAccess() === "unsupported") {
     return "unsupported";
@@ -74,7 +80,8 @@ export async function requestNotificationAccess(): Promise<NotificationAccess> {
   }
 }
 
-// Meldet, wenn die Person die Erlaubnis in den Einstellungen des Browsers ändert oder sich zeigt, ob es einen Service Worker gibt.
+// Reports when the person changes the permission in the browser's settings or when it becomes clear whether there is a
+// service worker.
 export function watchNotificationAccess(changed: (access: NotificationAccess) => void): () => void {
   let stopped = false;
   let status: PermissionStatus | undefined;
@@ -90,7 +97,7 @@ export function watchNotificationAccess(changed: (access: NotificationAccess) =>
         }
       })
       .catch(() => {
-        // Ohne diese Auskunft gilt der Stand beim Laden der Seite.
+        // Without this information, the state at page load applies.
       });
   }
   return () => {
@@ -105,7 +112,9 @@ export async function showMessageNotification(notification: MessageNotification)
   await registration?.showNotification(notification.title, notificationOptions(notification));
 }
 
-// Die Benachrichtigung zu einer Nachricht, deren Text gerade nicht zu holen war: Sie sagt nur, dass es Neues gibt. Der Klick öffnet die Nachricht in einem offenen Fenster, sonst die Anwendung. Steht zur Nachricht schon eine da (ein anderer Tab oder der Service Worker hatte den Text), bleibt die.
+// The notification for a message whose text could not be fetched just now: it only says that there is something new.
+// The click opens the message in an open window, otherwise the app. If one is already shown for the message (another
+// tab or the service worker had the text), that one stays.
 export async function showPlainNotification(
   title: string,
   body: string,
@@ -127,7 +136,9 @@ export async function tellWorker(notice: WorkerNotice): Promise<void> {
   registration?.active?.postMessage(notice);
 }
 
-// Der Service Worker fragt nach dem Klick auf eine Benachrichtigung alle Fenster, ob sie die Nachricht öffnen können, und bittet dann eines. `prepare` gibt zurück, womit die Seite sie öffnet, oder null, wenn sie es nicht kann. Die Seite antwortet in jedem Fall sofort und öffnet erst auf sein Wort: Sonst sprängen alle Fenster zugleich dorthin.
+// After a click on a notification, the service worker asks all windows whether they can open the message and then asks
+// one of them to. `prepare` returns what the page opens it with, or null if it cannot. The page always answers
+// immediately and opens only on the worker's word: otherwise all windows would jump there at once.
 export function onWorkerRequest(prepare: (request: WorkerRequest) => (() => void) | null): () => void {
   if (!("serviceWorker" in navigator)) {
     return () => {};
@@ -153,7 +164,9 @@ export function onWorkerRequest(prepare: (request: WorkerRequest) => (() => void
   return () => navigator.serviceWorker.removeEventListener("message", listen);
 }
 
-// Meldet den Browser bei seinem Push-Dienst an und gibt die Adresse zurück, unter der er zu wecken ist; null, wo der Browser kein Web Push kann, sein Push-Dienst ablehnt oder in der Frist nicht antwortet. Ein Abo für einen anderen Schlüssel wird ersetzt: Der Push-Dienst nähme vom Server sonst nichts an.
+// Subscribes the browser to its push service and returns the address under which it can be woken; null where the
+// browser cannot do Web Push, its push service refuses or does not answer within the deadline. A subscription for a
+// different key is replaced: otherwise the push service would accept nothing from the server.
 export async function subscribeToPush(serverKey: string): Promise<string | null> {
   const key = keyBytes(serverKey);
   const registration = await workerRegistration();
@@ -172,7 +185,7 @@ export async function subscribeToPush(serverKey: string): Promise<string | null>
     return subscription.endpoint;
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // Ein Push-Dienst, der nicht antwortet, hielte die Anmeldung sonst ohne Ende in der Schwebe.
+  // Otherwise a push service that does not answer would leave the subscription pending forever.
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), PUSH_SUBSCRIBE_MS);
   });
@@ -185,7 +198,8 @@ export async function subscribeToPush(serverKey: string): Promise<string | null>
   }
 }
 
-// Meldet den Browser bei seinem Push-Dienst ab. true, wenn er angemeldet war: Dann kennt auch der Server noch eine Adresse.
+// Unsubscribes the browser from its push service. true if it was subscribed: then the server also still knows an
+// address.
 export async function unsubscribeFromPush(): Promise<boolean> {
   const registration = await workerRegistration();
   if (registration === null || !("pushManager" in registration)) {

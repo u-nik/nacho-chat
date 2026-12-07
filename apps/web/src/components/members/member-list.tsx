@@ -11,7 +11,7 @@ import { DisplayNameForm } from "./display-name-form";
 import { MemberRow } from "./member-row";
 import { useMemberActions } from "./use-member-actions";
 
-// Die Mitglieder eines Space über alle Seiten der API; die nächste Seite lädt die Schaltfläche am Ende.
+// A Space's members across all pages of the API; the button at the end loads the next page.
 export function MemberList({ space }: { space: Space }) {
   const messages = useMessages();
   const query = useInfiniteQuery(memberQueries.list(space.id));

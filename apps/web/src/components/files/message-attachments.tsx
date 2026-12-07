@@ -7,7 +7,8 @@ interface MessageAttachmentsProps {
   attachments: readonly FileAttachment[];
 }
 
-// Die Dateien einer Nachricht, in der Reihenfolge des Anhängens: ein freigegebenes Bild mit Vorschaubild steht als Bild da, alles andere als Karte.
+// The files of a message, in the order they were attached: a cleared image with a thumbnail appears as an image,
+// everything else as a card.
 export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
   const texts = useMessages().files;
   if (attachments.length === 0) {

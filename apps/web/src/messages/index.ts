@@ -11,19 +11,19 @@ export type { Messages };
 
 const selectLocale = (account: Account) => account.locale;
 
-// Die Sprache aus dem Profil; ohne Account (abgemeldet, noch nicht geladen) und bei `auto` die des Browsers.
+// The language from the profile; without an account (signed out, not loaded yet) and with `auto`, the browser's.
 export function useLocale(): Locale {
-  // Nur lesen: Den Account lädt die Route `_app`, hier darf kein Abruf entstehen.
+  // Read only: the route `_app` loads the account, no fetch may start here.
   const { data } = useQuery({ ...accountQueries.current(), enabled: false, select: selectLocale });
   return resolveLocale(data, navigator.languages);
 }
 
-// Komponenten holen Texte nur hierüber.
+// Components get texts only through this.
 export function useMessages(): Messages {
   return CATALOGS[useLocale()];
 }
 
-// Für Stellen außerhalb von React (Fehler-Toast des Query-Clients): Die Einstellung reicht der Aufrufer herein.
+// For places outside React (the query client's error toast): the caller passes the setting in.
 export function messagesFor(setting: string | undefined): Messages {
   return CATALOGS[resolveLocale(setting, navigator.languages)];
 }

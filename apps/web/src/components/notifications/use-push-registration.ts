@@ -10,7 +10,10 @@ import { notificationQueries } from "@/lib/queries/notifications";
 
 const SUBSCRIPTION_PATH = "/api/v1/session/push-subscription";
 
-// Hält die Anmeldung dieses Browsers für Web Push auf dem Stand von Erlaubnis und Profil: Mit beidem meldet er sich bei seinem Push-Dienst an und nennt dem Server die Adresse; fällt eines weg, meldet er sich ab. Die Adresse gehört zur Session; nach jeder Anmeldung nennt der Browser sie neu. Was scheitert, sagt das Profil mit dem, woran es lag, und die Person kann es dort noch einmal versuchen.
+// Keeps this browser's Web Push registration in line with the permission and the profile: with both, it subscribes with
+// its push service and tells the server the address; if either goes away, it unsubscribes. The address belongs to the
+// session; after every sign-in the browser tells it again. Whatever fails is shown in the profile with its cause, and
+// the person can try again there.
 export function usePushRegistration(enabled: boolean): void {
   const access = useNotificationStore((state) => state.access);
   const setPush = useNotificationStore((state) => state.setPush);
@@ -18,19 +21,21 @@ export function usePushRegistration(enabled: boolean): void {
   const wanted = wantsPush(access, enabled);
   const configuration = useQuery({ ...notificationQueries.pushConfiguration(), enabled: wanted });
   const { mutateAsync: signUp } = $api.useMutation("put", SUBSCRIPTION_PATH, {
-    // Antwortet der Server gerade nicht, versucht der Browser es von selbst noch einmal.
+    // If the server is not answering right now, the browser tries again by itself.
     retry: (failures, error) => failures < PUSH_SIGN_UP_RETRIES && isRetryable(error),
   });
   const { mutateAsync: signOff } = $api.useMutation("delete", SUBSCRIPTION_PATH);
-  // undefined: noch nicht geladen. null: Die Umgebung bietet kein Web Push an.
+  // undefined: not loaded yet. null: the environment does not offer Web Push.
   const serverKey = configuration.data?.applicationServerKey;
-  // Nur solange es keine Antwort gibt und keine unterwegs ist: Ein späteres Nachladen, das scheitert, nimmt die frühere nicht weg.
+  // Only as long as there is no response and none is on its way: a later reload that fails does not take away the
+  // earlier one.
   const unknown = configuration.isError && !configuration.isFetching && configuration.data === undefined;
   const problem = unknown ? requestIdOf(configuration.error) : "";
   const { refetch } = configuration;
-  // Die Läufe folgen einander: An- und Abmelden sind je zwei Schritte, beim Push-Dienst und beim Server, und ein Lauf, der zwischen ihnen überholt würde, meldete ab, was der nächste eben angemeldet hat.
+  // The runs follow one another: subscribing and unsubscribing are two steps each, at the push service and at the
+  // server, and a run that was overtaken between them would unsubscribe what the next one has just subscribed.
   const runs = useRef<Promise<void>>(Promise.resolve());
-  // Der Lauf zum jetzigen Stand, für die Bitte der Person, es noch einmal zu versuchen.
+  // The run for the current state, for when the person asks to try again.
   const again = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -46,9 +51,10 @@ export function usePushRegistration(enabled: boolean): void {
           report("unsupported");
           return;
         case "leave":
-          // Dem Server sagt es nur ein Browser, der angemeldet war: Sonst kennt der keine Adresse von ihm.
+          // Only a browser that was subscribed tells the server: otherwise the server knows no address of it.
           if (await unsubscribeFromPush()) {
-            // Erfährt es der Server nicht, vergisst er die Adresse mit dem nächsten Push: Der Push-Dienst kennt sie nicht mehr.
+            // If the server does not learn of it, it forgets the address with the next push: the push service no longer
+            // knows it.
             await signOff({}).catch(() => undefined);
           }
           report("off");
@@ -84,21 +90,21 @@ export function usePushRegistration(enabled: boolean): void {
     };
     const queue = () => {
       runs.current = runs.current.then(async () => {
-        // Ein Lauf, den der nächste schon abgelöst hat, bevor er begann, fängt nicht mehr an.
+        // A run that the next one has already superseded before it began does not start anymore.
         if (!current) {
           return;
         }
         try {
           await settle();
         } catch {
-          // Was scheitert, zeigt das Profil am Stand von Web Push; die Anwendung läuft ohne.
+          // Whatever fails is shown in the profile under the Web Push state; the application runs without it.
           report("failed");
         }
       });
     };
     again.current = () => {
       if (unknown) {
-        // Der Schlüssel des Servers fehlt: Was die neue Frage bringt, löst den nächsten Lauf aus.
+        // The server's key is missing: whatever the new request brings triggers the next run.
         void refetch();
         return;
       }

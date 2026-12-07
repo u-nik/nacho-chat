@@ -2,28 +2,30 @@ import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } fro
 import { HISTORY_END_THRESHOLD_PX } from "@/constants/chat";
 
 interface ThreadScrollOptions {
-  // Die Schlüssel der ersten und der letzten Zeile: Ändert sich der erste, kam oben etwas dazu, ändert sich der letzte, unten.
+  // The keys of the first and the last row: if the first changes, something was added at the top; if the last changes,
+  // at the bottom.
   firstKey: string | null;
   lastKey: string | null;
-  // Wann zuletzt etwas abgeschickt wurde: Wer sendet, liest am Ende weiter.
+  // When something was last submitted: whoever sends keeps reading at the end.
   lastQueuedAt: string | null;
-  // Die Antwort, an der ein Permalink den Thread öffnet.
+  // The reply at which a permalink opens the thread.
   anchorId: string | null;
 }
 
 interface ThreadScroll {
   scrollerRef: RefObject<HTMLDivElement | null>;
-  // Das Ende der Antworten ist zu sehen.
+  // The end of the replies is visible.
   atBottom: boolean;
   onScroll: () => void;
-  // Vor dem Nachladen nach oben: Die Leseposition bleibt stehen, wenn die älteren Antworten dazukommen.
+  // Before loading more at the top: the reading position stays put when the older replies are added.
   holdPosition: () => void;
 }
 
-// Das Rollen in einem Thread. Er öffnet an der verlinkten Antwort, sonst am Trenner „Neu“, sonst am Ende; wer am Ende steht, bleibt dort, wenn Antworten dazukommen.
+// Scrolling in a thread. It opens at the linked reply, otherwise at the "New" divider, otherwise at the end; whoever is
+// at the end stays there when replies are added.
 export function useThreadScroll({ firstKey, lastKey, lastQueuedAt, anchorId }: ThreadScrollOptions): ThreadScroll {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  // Was aus dem DOM gelesen wird, steht im State: Effekte anderer Hooks hängen daran.
+  // Whatever is read from the DOM is kept in state: other hooks' effects depend on it.
   const [atBottom, setAtBottom] = useState(true);
   const sticks = useRef(true);
   const heldFromEnd = useRef<number | null>(null);

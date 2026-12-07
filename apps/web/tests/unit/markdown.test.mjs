@@ -10,7 +10,7 @@ import {
   safeLinkTarget,
 } from "../../src/lib/markdown.ts";
 
-test("Links führen nur ins Web oder ins Mailprogramm", () => {
+test("links lead only to the web or to the mail program", () => {
   assert.equal(safeLinkTarget("https://nacho.example/pfad?x=1#y"), "https://nacho.example/pfad?x=1#y");
   assert.equal(safeLinkTarget("HTTP://nacho.example"), "HTTP://nacho.example");
   assert.equal(safeLinkTarget("  mailto:ada@nacho.example "), "mailto:ada@nacho.example");
@@ -30,12 +30,12 @@ test("Links führen nur ins Web oder ins Mailprogramm", () => {
   }
 });
 
-test("eine Adresse, die kein Link sein darf, kommt leer in der Darstellung an", () => {
+test("a URL that must not be a link arrives empty in the rendering", () => {
   assert.equal(linkTarget("https://nacho.example"), "https://nacho.example");
   assert.equal(linkTarget("javascript:alert(1)"), "");
 });
 
-test("aus einer Nachricht entstehen nur die Elemente der Teilmenge", () => {
+test("a message produces only the elements of the subset", () => {
   for (const element of ["h1", "img", "table", "input", "script", "iframe", "hr"]) {
     assert.equal(MARKDOWN_ELEMENTS.includes(element), false, element);
   }
@@ -44,7 +44,7 @@ test("aus einer Nachricht entstehen nur die Elemente der Teilmenge", () => {
   }
 });
 
-test("ein Zeilenumbruch im Text wird einer in der Darstellung, auch tief im Baum", () => {
+test("a line break in the text becomes one in the rendering, even deep in the tree", () => {
   const tree = {
     type: "root",
     children: [
@@ -89,7 +89,7 @@ function mention(properties, token) {
   };
 }
 
-test("Kennungen im Text werden eigene Elemente, mit der Kennung als Inhalt", () => {
+test("IDs in the text become their own elements, with the ID as content", () => {
   const tree = {
     type: "root",
     children: [
@@ -117,7 +117,7 @@ test("Kennungen im Text werden eigene Elemente, mit der Kennung als Inhalt", () 
   ]);
 });
 
-test("in Code bleibt eine Kennung, was getippt wurde", () => {
+test("in code an ID stays what was typed", () => {
   const tree = {
     type: "root",
     children: [
@@ -130,7 +130,7 @@ test("in Code bleibt eine Kennung, was getippt wurde", () => {
   assert.deepEqual(tree, before);
 });
 
-test("was keine Kennung ist, bleibt ein Textknoten", () => {
+test("what is not an ID stays a text node", () => {
   const text = { type: "text", value: "a < b, <@niemand> und <b>fett</b>" };
   const tree = { type: "root", children: [{ type: "paragraph", children: [text] }] };
   markMentions()(tree);
@@ -141,7 +141,7 @@ function match(word) {
   return { type: "match", data: { hName: "mark", hProperties: {} }, children: [{ type: "text", value: word }] };
 }
 
-test("Wörter, die zur Suche gepasst haben, werden eigene Elemente, auch tief im Baum", () => {
+test("words that matched the search become their own elements, even deep in the tree", () => {
   const tree = {
     type: "root",
     children: [
@@ -163,7 +163,7 @@ test("Wörter, die zur Suche gepasst haben, werden eigene Elemente, auch tief im
   ]);
 });
 
-test("in Code und in einer Kennung wird nichts hervorgehoben", () => {
+test("nothing is highlighted in code or in an ID", () => {
   const tree = {
     type: "root",
     children: [
@@ -179,12 +179,12 @@ test("in Code und in einer Kennung wird nichts hervorgehoben", () => {
   };
   markMentions()(tree);
   const before = structuredClone(tree);
-  // Die Kennung eines Mitglieds besteht aus Wörtern, nach denen sich suchen ließe.
+  // A member's ID consists of words that could be searched for.
   matchMarker(["Bericht", ...ADA.split("-")])()(tree);
   assert.deepEqual(tree, before);
 });
 
-test("ohne Treffer und beim zweiten Lauf bleibt der Baum, wie er ist", () => {
+test("without matches and on the second run the tree stays as it is", () => {
   const tree = { type: "root", children: [{ type: "paragraph", children: [{ type: "text", value: "Der Bericht" }] }] };
   const before = structuredClone(tree);
   matchMarker([])()(tree);
@@ -200,14 +200,14 @@ function element(tagName, properties, children) {
   return { type: "element", tagName, properties, children };
 }
 
-test("ein Codeblock gibt seinen Text und die Sprache hinter den Backticks her", () => {
+test("a code block yields its text and the language after the backticks", () => {
   const pre = element("pre", {}, [
     element("code", { className: ["language-ts"] }, [{ type: "text", value: "const a = 1;\nconst b = 2;\n" }]),
   ]);
   assert.deepEqual(codeBlock(pre), { text: "const a = 1;\nconst b = 2;", language: "typescript" });
 });
 
-test("ein Codeblock ohne Sprache oder mit einer unbekannten bleibt Text", () => {
+test("a code block without a language or with an unknown one stays text", () => {
   const plain = element("pre", {}, [element("code", {}, [{ type: "text", value: "nur Text\n" }])]);
   assert.deepEqual(codeBlock(plain), { text: "nur Text", language: null });
   const unknown = element("pre", {}, [

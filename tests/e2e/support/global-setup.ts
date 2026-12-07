@@ -1,6 +1,7 @@
 import { adminAccess, removeLeftovers } from "./keycloak-admin.ts";
 
-// Vor dem ersten Test: Was ein abgebrochener Lauf vor über einer Stunde in Keycloak stehen ließ, verschwindet von der Anmeldeseite.
+// Before the first test: whatever an aborted run left in Keycloak more than an hour ago disappears from the sign-in
+// page.
 export default async function globalSetup(): Promise<void> {
   if (adminAccess) {
     await removeLeftovers();

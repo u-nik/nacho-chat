@@ -8,7 +8,8 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useNewDirectForm } from "./use-new-direct-form";
 
-// Der Inhalt des Dialogs „Neue Direktnachricht“: eine bis sieben andere aktive Personen des Space, gesucht auf dem Server.
+// The content of the "New direct message" dialog: one to seven other active people of the Space, searched on the
+// server.
 export function NewDirectForm({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.direct;

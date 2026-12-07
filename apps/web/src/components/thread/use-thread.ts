@@ -16,19 +16,19 @@ export interface ThreadView {
   following: boolean;
   lastReadSeq: number;
   replies: Message[];
-  // Die Antworten mit dem, was über ihnen steht, am Ende das noch nicht Gesendete.
+  // The replies with what is above them, at the end what has not been sent yet.
   rows: HistoryRow[];
-  // Vor dem Geladenen gibt es mehr.
+  // There is more before what is loaded.
   hasOlder: boolean;
-  // Das Geladene reicht bis zur jüngsten Antwort.
+  // What is loaded reaches the latest reply.
   atEnd: boolean;
-  // Die höchste geladene Sequenznummer im Thread; 0 ohne Antworten.
+  // The highest loaded sequence number in the thread; 0 without replies.
   lastSeq: number;
-  // Wann zuletzt etwas abgeschickt wurde, das noch nicht bestätigt ist.
+  // When something was last submitted that is not confirmed yet.
   lastQueuedAt: string | null;
   sending: boolean;
   loadingOlder: boolean;
-  // Woran das Nachladen zuletzt scheiterte; null, wenn nichts scheiterte.
+  // What loading more failed on last; null if nothing failed.
   error: unknown;
   loadOlder: () => void;
   retry: () => void;
@@ -36,7 +36,8 @@ export interface ThreadView {
   changingFollow: boolean;
 }
 
-// Ein Thread: die Ausgangsnachricht, wie die Person zu ihm steht, und seine Antworten. Der Ausschnitt beginnt am Ende und wächst nach oben; neue Antworten setzen Events an.
+// A thread: the root message, how the person relates to it, and its replies. The range starts at the end and grows
+// upward; events append new replies.
 export function useThread(spaceId: string, ownMemberId: string, conversationId: string, rootId: string): ThreadView {
   const texts = useMessages().thread;
   const queryClient = useQueryClient();
@@ -44,7 +45,7 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   const query = useSuspenseInfiniteQuery(threadQueries.replies(spaceId, conversationId, rootId));
   const { data: outbox } = useQuery(threadQueries.outbox(spaceId, conversationId, rootId));
   const { pages } = query.data;
-  // Zählt nur beim Öffnen: Der Trenner „Neu“ wandert nicht mit dem Lesestand.
+  // Counts only on opening: the "New" divider does not move with the read state.
   const [unreadAfterSeq] = useState(() => (thread.following && thread.unreadCount > 0 ? thread.lastReadSeq : null));
 
   const replies = useMemo(() => historyMessages(query.data), [query.data]);
@@ -64,7 +65,8 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   );
 
   const { fetchNextPage, fetchPreviousPage, refetch, isFetching, isError } = query;
-  // Der Thread reicht weiter als das Geladene (nach einer Unterbrechung, oder das Event der Antwort fehlt noch): Das Fehlende kommt nach.
+  // The thread reaches further than what is loaded (after an interruption, or the reply's event is still missing): the
+  // missing part is loaded.
   useEffect(() => {
     if (!atEnd && !isFetching && !isError) {
       void fetchNextPage();

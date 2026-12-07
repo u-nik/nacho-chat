@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { grantComposerFocus, registerComposer, requestComposerFocus } from "../../src/lib/composer-focus.ts";
 
-// Ein Eingabefeld, das zählt, wie oft es den Fokus nehmen sollte; `free` sagt, ob es ihn bekommt.
+// A composer that counts how often it was asked to take focus; `free` says whether it gets it.
 function field(free = () => true) {
   const calls = { count: 0 };
   return {
@@ -14,37 +14,37 @@ function field(free = () => true) {
   };
 }
 
-test("das Eingabefeld der Konversation, zu der gewechselt wurde, nimmt den Fokus einmal, sobald es steht", () => {
+test("the composer of the conversation switched to takes focus once, as soon as it is mounted", () => {
   requestComposerFocus("c1", 1000);
   const other = field();
   const leaveOther = registerComposer("c2", other.focus, 1100);
-  assert.equal(other.calls.count, 0, "eine andere Konversation ist nicht gemeint");
+  assert.equal(other.calls.count, 0, "another conversation is not meant");
   leaveOther();
 
   const wanted = field();
   const leave = registerComposer("c1", wanted.focus, 1200);
   assert.equal(wanted.calls.count, 1);
-  assert.equal(grantComposerFocus(1300), false, "die Bitte gilt einmal");
+  assert.equal(grantComposerFocus(1300), false, "the request applies once");
   assert.equal(wanted.calls.count, 1);
   leave();
 });
 
-test("steht das Eingabefeld schon, erfüllt sich die Bitte beim nächsten Versuch", () => {
+test("if the composer is already mounted, the request is fulfilled on the next attempt", () => {
   const shown = field();
   const leave = registerComposer("c1", shown.focus, 1000);
-  assert.equal(shown.calls.count, 0, "ohne Bitte nimmt das Feld den Fokus nicht");
+  assert.equal(shown.calls.count, 0, "without a request the field does not take focus");
   requestComposerFocus("c1", 1100);
   assert.equal(grantComposerFocus(1200), true);
   assert.equal(shown.calls.count, 1);
   leave();
 });
 
-test("hält ein Dialog den Fokus fest, bleibt die Bitte, bis er schließt", () => {
+test("if a dialog traps the focus, the request stays until it closes", () => {
   let trapped = true;
   const input = field(() => !trapped);
   requestComposerFocus("c1", 1000);
   const leave = registerComposer("c1", input.focus, 1100);
-  assert.equal(input.calls.count, 1, "der Versuch scheitert am Dialog");
+  assert.equal(input.calls.count, 1, "the attempt fails because of the dialog");
   trapped = false;
   assert.equal(grantComposerFocus(1200), true);
   assert.equal(grantComposerFocus(1300), false);
@@ -52,21 +52,21 @@ test("hält ein Dialog den Fokus fest, bleibt die Bitte, bis er schließt", () =
   leave();
 });
 
-test("wer zu einem Space wechselt, schreibt in der Konversation weiter, in der er öffnet", () => {
+test("whoever switches to a Space keeps writing in the conversation it opens in", () => {
   const old = field();
   const leaveOld = registerComposer("c1", old.focus, 1000);
   requestComposerFocus(null, 1100);
-  assert.equal(grantComposerFocus(1200), false, "das Feld, das noch steht, ist nicht gemeint");
+  assert.equal(grantComposerFocus(1200), false, "the field that is still mounted is not meant");
   assert.equal(old.calls.count, 0);
   leaveOld();
   const next = field();
   const leave = registerComposer("c7", next.focus, 1300);
   assert.equal(next.calls.count, 1);
-  assert.equal(grantComposerFocus(1400), false, "die Bitte gilt einmal");
+  assert.equal(grantComposerFocus(1400), false, "the request applies once");
   leave();
 });
 
-test("erscheint das Eingabefeld nicht bald, verfällt die Bitte", () => {
+test("if the composer does not appear soon, the request lapses", () => {
   requestComposerFocus("c1", 1000);
   const late = field();
   const leave = registerComposer("c1", late.focus, 6000);
@@ -75,7 +75,7 @@ test("erscheint das Eingabefeld nicht bald, verfällt die Bitte", () => {
   leave();
 });
 
-test("die letzte Bitte gilt, und ein abgemeldetes Feld bekommt nichts mehr", () => {
+test("the last request applies, and an unregistered field gets nothing more", () => {
   requestComposerFocus("c1", 1000);
   requestComposerFocus("c2", 1001);
   const first = field();
@@ -90,6 +90,6 @@ test("die letzte Bitte gilt, und ein abgemeldetes Feld bekommt nichts mehr", () 
   requestComposerFocus("c2", 1004);
   assert.equal(grantComposerFocus(1005), false);
   assert.equal(second.calls.count, 1);
-  // Die offene Bitte soll den nächsten Test nicht treffen.
+  // The open request must not affect the next test.
   assert.equal(grantComposerFocus(9999), false);
 });

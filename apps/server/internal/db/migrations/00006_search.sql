@@ -1,20 +1,20 @@
 -- +goose Up
 
--- Die Sprache, in der die Suche eines Space Wörter auf ihren Stamm bringt (Spezifikation 5.11).
+-- The language in which the search of a Space reduces words to their stem (specification 5.11).
 alter table spaces add column search_language text not null default 'de' check (search_language in ('de', 'en'));
 
--- Die Konfiguration der Volltextsuche zu einer Suchsprache. Index und Anfrage nehmen beide diese Funktion:
--- Ein Wort findet nur, wer es auf denselben Stamm bringt wie der Index.
+-- The full-text search configuration for a search language. Index and query both use this function: a word
+-- is only found by a query that reduces it to the same stem as the index.
 -- +goose StatementBegin
 create function nacho_search_config(language text) returns regconfig
     language sql immutable parallel safe
     as $$ select case language when 'en' then 'pg_catalog.english'::regconfig else 'pg_catalog.german'::regconfig end $$;
 -- +goose StatementEnd
 
--- Der Suchindex: je Nachricht, die nicht gelöscht ist, die Wörter ihres Textes und die Namen ihrer Dateien,
--- in der Suchsprache des Space. Er steht neben den Nachrichten, nicht in ihrer Zeile: Der Verlauf liest ihn
--- nie mit, und er lässt sich jederzeit aus den Nachrichten neu aufbauen. Die Anwendung schreibt ihn in der
--- Transaktion, die eine Nachricht speichert oder ändert.
+-- The search index: for each message that is not deleted, the words of its text and the names of its files,
+-- in the search language of the Space. It sits next to the messages, not in their row: the message history
+-- never reads it along, and it can be rebuilt from the messages at any time. The application writes it in
+-- the transaction that stores or changes a message.
 create table message_search (
     space_id   uuid     not null references spaces (id) on delete cascade,
     message_id uuid     not null,
@@ -38,13 +38,13 @@ create policy message_search_delete on message_search for delete
 
 grant select, insert, update, delete on message_search to nacho_app;
 
--- Ob die Nachricht im Suchindex steht. Was es vor dieser Migration gab und was ein Pod des vorigen Release
--- während des Rollouts speichert, steht noch nicht darin: Ein Job trägt es nach (Migrationen bleiben kurz).
--- Der Index hält nur, was noch aussteht, und ist danach leer.
+-- Whether the message is in the search index. What existed before this migration and what a pod of the
+-- previous release stores during the rollout is not in it yet: a job adds it later (migrations stay short).
+-- The index only holds what is still pending and is empty afterwards.
 alter table messages add column search_indexed boolean not null default false;
 create index messages_unindexed_idx on messages (space_id) where not search_indexed and deleted_at is null;
 
--- Spaces mit Nachrichten, die noch nicht im Suchindex stehen; worker trägt sie danach je Space nach.
+-- Spaces with messages that are not in the search index yet; worker then adds them per Space.
 -- +goose StatementBegin
 create function nacho_spaces_to_index(max_rows integer) returns setof uuid
     language sql stable security definer

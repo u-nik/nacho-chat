@@ -17,14 +17,14 @@ import { expect, test } from "./support/fixtures.ts";
 import { inHistory, openThread, replyAt, replyInThread, shortcut, suggestion } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
 
-// Die Suche eines Space.
+// The search of a Space.
 const SEARCH_PATH = /^\/api\/v1\/spaces\/[^/]+\/messages$/;
-// Die Mitglieder eines Space.
+// The members of a Space.
 const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
-// Ein Mitglied eines Space.
+// One member of a Space.
 const MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
 
-test("die Suche findet Wörter in jeder Form ihres Stamms, hebt sie hervor und führt zur Nachricht", async ({
+test("the search finds words in every form of their stem, highlights them and leads to the message", async ({
   page,
   newSession,
 }) => {
@@ -42,7 +42,7 @@ test("die Suche findet Wörter in jeder Form ihres Stamms, hebt sie hervor und f
   await expect(input).toBeFocused();
   await expect(page.getByTestId("search-start")).toBeVisible();
 
-  // Gesucht wird mit dem Absenden; die Suche steht danach in der Adresse.
+  // The search runs on submit; afterwards the search is in the address.
   await input.fill("bericht");
   await expect(page.getByTestId("search-start")).toBeVisible();
   await input.press("Enter");
@@ -52,7 +52,7 @@ test("die Suche findet Wörter in jeder Form ihres Stamms, hebt sie hervor und f
   await expect(page.getByTestId("search-results")).toHaveAttribute("data-complete", "true");
   await expect(page.getByTestId("search-count")).toContainText("3");
 
-  // Der jüngste Treffer zuerst; hervorgehoben ist das Wort, wie es im Text steht, auch in einer Auszeichnung.
+  // The newest hit first; the word is highlighted as it appears in the text, also inside formatting.
   await expect(hits.nth(0).getByTestId("message-body")).toHaveText("Zum Bericht noch eine Frage");
   await expect(hits.nth(0).getByTestId("search-hit-reply")).toBeVisible();
   await expect(hits.nth(0).getByTestId("search-match")).toHaveText("Bericht");
@@ -62,45 +62,45 @@ test("die Suche findet Wörter in jeder Form ihres Stamms, hebt sie hervor und f
   await expect(hits.nth(2).getByTestId("search-match")).toHaveText("Bericht");
   await expect(hits.nth(2).getByTestId("search-match")).toHaveCount(1);
 
-  // Die Suche übersteht das Neuladen: Sie steht in der Adresse.
+  // The search survives a reload: it is in the address.
   await page.reload();
   await expect(page.getByTestId("search-input")).toHaveValue("bericht");
   await expect(hits).toHaveCount(3);
 
-  // Ein Treffer führt zur Nachricht; eine Antwort öffnet ihren Thread.
+  // A hit leads to the message; a reply opens its thread.
   await hits.nth(0).getByTestId("search-hit-link").click();
   await expectConversation(page, main.name);
   await expect(replyAt(page, 1)).toHaveAttribute("data-message-id", replyId ?? "");
   await expect(replyAt(page, 1)).toHaveAttribute("data-highlighted", "true");
 
-  // Zurück steht die Suche da, wie sie war.
+  // Going back, the search is as it was.
   await page.goBack();
   await expect(page.getByTestId("search-input")).toHaveValue("bericht");
   await expect(hits).toHaveCount(3);
 
-  // Was niemand geschrieben hat, findet sich nicht; ein Wortteil ist kein Wort.
+  // What nobody wrote is not found; part of a word is not a word.
   await page.getByTestId("search-input").fill("Beri");
   await page.getByTestId("search-input").press("Enter");
   await expect(page.getByTestId("search-empty")).toHaveAttribute("data-filtered", "false");
   await expect(hits).toHaveCount(0);
 
-  // Eine Wortfolge in Anführungszeichen steht so im Text.
+  // A phrase in quotation marks appears in the text exactly like that.
   await page.getByTestId("search-input").fill('"Bericht ist fertig"');
   await page.getByTestId("search-input").press("Enter");
   await expect(hits).toHaveCount(1);
   await expect(hits.getByTestId("message-body")).toHaveText("Der Bericht ist fertig");
 
-  // Länger, als der Server sie nimmt, geht eine Suche nicht hinaus.
+  // A search longer than the server accepts does not go out.
   await page.getByTestId("search-input").fill("a".repeat(201));
   await expect(page.getByTestId("search-input-error")).toBeVisible();
   await expect(page.getByTestId("search-submit")).toBeDisabled();
   await expect(page.getByTestId("search-input")).toHaveAttribute("aria-invalid", "true");
 });
 
-test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", async ({ page, newSession, guard }) => {
+test("filters narrow the search, and nobody finds what they may not read", async ({ page, newSession, guard }) => {
   const { space, ben, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
-  // Dem Channel gehört nur Anna an.
+  // Only Anna belongs to the channel.
   const project = await createChannel(page, space, "projekt");
   await postMessages(page, main, ["Plan für Montag"]);
   await postMessages(bensPage, main, ["Plan für Dienstag"]);
@@ -117,12 +117,12 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   const filters = page.getByTestId("search-filters");
   await input.fill("Plan");
   await input.press("Enter");
-  // Auch der Name einer Datei zählt, in seinen Teilen.
+  // The name of a file counts too, in its parts.
   await expect(hits).toHaveCount(4);
   await expect(filters).toHaveAttribute("data-count", "0");
   await expect(page.getByTestId("search-reset")).toHaveCount(0);
 
-  // Eine Konversation.
+  // A conversation.
   await page.getByTestId("search-conversation").selectOption(project.id);
   await expect(hits).toHaveCount(1);
   await expect(hits.getByTestId("message-body")).toHaveText("Plan für das Projekt");
@@ -132,7 +132,7 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   await expect(hits).toHaveCount(4);
   await expect(page.getByTestId("search-conversation")).toHaveValue("");
 
-  // Wer geschrieben hat. Das Suchfeld darüber grenzt die Auswahl auf dem Server ein: Die Seite fragt mit dem Getippten.
+  // Who wrote it. The search field above narrows the choice on the server: the page asks with what was typed.
   const author = page.getByTestId("search-author");
   const authorSearch = page.getByTestId("search-author-search");
   const asked = page.waitForRequest((request) => {
@@ -145,7 +145,7 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   await author.selectOption(bensId);
   await expect(hits).toHaveCount(1);
   await expect(hits.getByTestId("message-body")).toHaveText("Plan für Dienstag");
-  // Wer gewählt ist, bleibt es, auch wenn die Suche ihn nicht mehr findet.
+  // Whoever is selected stays selected, even if the search no longer finds them.
   await authorSearch.fill("niemand, der so heißt");
   await expect(author).toHaveValue(bensId);
   await expect(author.getByRole("option", { name: ben.name })).toHaveCount(1);
@@ -156,20 +156,20 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   await expect(hits).toHaveCount(4);
   await expect(filters).toHaveAttribute("data-count", "0");
 
-  // Nur was eine Datei trägt: Der Treffer liegt hier im Namen der Datei, nicht im Text.
+  // Only what carries a file: the hit here is in the file name, not in the text.
   await page.getByTestId("search-has-file").click();
   await expect(hits).toHaveCount(1);
   await expect(hits.getByTestId("message-body")).toHaveText("Anbei");
   await expect(hits.getByTestId("search-hit-file")).toHaveText(sketch.name);
   await expect(hits.getByTestId("search-match")).toHaveCount(0);
 
-  // Der Zeitraum: Vor einem Tag in ferner Zukunft liegt alles, danach nichts.
+  // The time range: everything lies before a day in the far future, nothing after it.
   await page.getByTestId("search-until").fill("2099-01-01");
   await expect(filters).toHaveAttribute("data-count", "2");
   await expect(hits).toHaveCount(1);
   await page.getByTestId("search-since").fill("2098-12-31");
   await expect(page.getByTestId("search-empty")).toHaveAttribute("data-filtered", "true");
-  // Die Filter stehen in der Adresse und überstehen das Neuladen.
+  // The filters are in the address and survive a reload.
   await page.reload();
   await expect(page.getByTestId("search-since")).toHaveValue("2098-12-31");
   await expect(page.getByTestId("search-has-file")).toBeChecked();
@@ -177,7 +177,7 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   await page.getByTestId("search-reset").click();
   await expect(hits).toHaveCount(4);
 
-  // Ben gehört dem Channel nicht an: Was dort steht, findet er nicht, und der Channel steht nicht zur Wahl.
+  // Ben does not belong to the channel: he does not find what is in it, and the channel is not offered as a choice.
   await openView(bensPage, "search");
   await bensPage.getByTestId("search-input").fill("Plan");
   await bensPage.getByTestId("search-input").press("Enter");
@@ -187,7 +187,7 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   await expect(bensPage.getByTestId("search-conversation").locator(`option[value="${project.id}"]`)).toHaveCount(0);
   expect(await searchBodies(bensPage, main.spaceId, "Projekt")).toEqual([]);
 
-  // Auch eine Adresse, die den Channel nennt, führt nicht hinein: Der Server lehnt ab, die Ansicht sagt es.
+  // An address that names the channel does not lead into it either: the server refuses, and the view says so.
   guard.allowStatus(403, SEARCH_PATH);
   await bensPage.goto(`${spacePath(space.slug, "search")}?q=Plan&in=${project.id}`);
   await expect(bensPage.getByTestId("search").getByTestId("error-panel")).toHaveAttribute("data-code", "forbidden");
@@ -196,7 +196,7 @@ test("Filter engen die Suche ein, und niemand findet, was er nicht lesen darf", 
   await expect(bensHits).toHaveCount(3);
 });
 
-test("/search und ein Tastenkürzel führen in die Suche", async ({ page }) => {
+test("/search and a keyboard shortcut lead into the search", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -205,7 +205,7 @@ test("/search und ein Tastenkürzel führen in die Suche", async ({ page }) => {
   await expect(messageAt(page, 1)).toBeVisible();
   const input = page.getByTestId("composer-input");
 
-  // Der Command steht in der Liste; ausgeführt öffnet er die Suche mit dem, was hinter ihm stand.
+  // The command is in the list; when run, it opens the search with what followed it.
   await input.pressSequentially("/sea");
   await expect(suggestion(page, "command:search")).toHaveAttribute("aria-selected", "true");
   await input.press("Tab");
@@ -219,13 +219,13 @@ test("/search und ein Tastenkürzel führen in die Suche", async ({ page }) => {
   await expect(hits).toHaveCount(1);
   await expect(hits.getByTestId("search-match")).toHaveText("Vertrag");
 
-  // Der Treffer führt zur Nachricht in ihrer Konversation; der Command steht dort nicht mehr im Feld.
+  // The hit leads to the message in its conversation; the command is no longer in the field there.
   await hits.getByTestId("search-hit-link").click();
   await expectConversation(page, main.name);
   await expect(messageAt(page, 1)).toHaveAttribute("data-highlighted", "true");
   await expect(input).toHaveValue("");
 
-  // Derselbe Command noch einmal ist eine neue Suche: Sie findet auch, was seitdem geschrieben wurde.
+  // The same command again is a new search: it also finds what was written since.
   await postMessages(page, main, ["Der zweite Vertrag folgt"]);
   await expect(messageAt(page, 2)).toBeVisible();
   await input.fill("/search Vertrag");
@@ -235,7 +235,7 @@ test("/search und ein Tastenkürzel führen in die Suche", async ({ page }) => {
   await hits.first().getByTestId("search-hit-link").click();
   await expectConversation(page, main.name);
 
-  // Das Kürzel öffnet eine leere Suche, auch aus dem Eingabefeld heraus; die Hilfe nennt es.
+  // The shortcut opens an empty search, also from within the composer; the help lists it.
   await input.focus();
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(page.getByTestId("search")).toBeVisible();
@@ -243,7 +243,7 @@ test("/search und ein Tastenkürzel führen in die Suche", async ({ page }) => {
   await expect(page.getByTestId("search-input")).toHaveValue("");
   await expect(page.getByTestId("search-start")).toBeVisible();
 
-  // In der offenen Suche führt das Kürzel ins Suchfeld und markiert, was dort steht; Anfrage und Filter bleiben.
+  // In the open search, the shortcut leads into the search field and selects what is there; query and filters stay.
   await page.getByTestId("search-input").fill("Vertrag");
   await page.getByTestId("search-input").press("Enter");
   await page.getByTestId("search-has-file").click();
@@ -268,11 +268,11 @@ test("/search und ein Tastenkürzel führen in die Suche", async ({ page }) => {
   await expect(shortcut(page, "search.open")).toBeVisible();
 });
 
-test("eine lange Trefferliste kommt in Seiten", async ({ page }) => {
+test("a long list of hits comes in pages", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
-  // Die älteste trägt einen Link: Sein Hinweis nur für Screenreader ist absolut gesetzt und steht am Ende der Liste.
+  // The oldest carries a link: its screen-reader-only hint is positioned absolutely and sits at the end of the list.
   await postMessages(page, main, ["Serie https://example.com/plan", ...numbered(54, "Serie")]);
 
   await openView(page, "search");
@@ -290,19 +290,19 @@ test("eine lange Trefferliste kommt in Seiten", async ({ page }) => {
   await expect(hits.last().getByTestId("message-body")).toContainText("Serie https://example.com/plan");
   await expect(page.getByTestId("search-more")).toHaveCount(0);
 
-  // Die Liste rollt in ihrer Ansicht; das Dokument selbst wird nie höher als das Fenster.
+  // The list scrolls within its view; the document itself never gets taller than the window.
   await hits.last().scrollIntoViewIfNeeded();
   await expect(hits.last()).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
-test("die Suchsprache des Space bestimmt, welche Wortformen zusammengehören", async ({ page }) => {
+test("the search language of the Space determines which word forms belong together", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   await postMessages(page, main, ["We are running late"]);
-  // Deutsch kennt den Stamm nicht, auf den Englisch „running“ bringt.
+  // German does not know the stem that English reduces "running" to.
   expect(await searchBodies(page, main.spaceId, "run")).toEqual([]);
 
   await openView(page, "settings");
@@ -314,7 +314,7 @@ test("die Suchsprache des Space bestimmt, welche Wortformen zusammengehören", a
   expect((await sent).postDataJSON()).toEqual({ settings: { searchLanguage: "en" } });
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
-  // Den Index schreibt ein Job neu; danach findet die Suche auch, was vorher dastand.
+  // A job rewrites the index; afterwards the search also finds what was there before.
   await expect.poll(() => searchBodies(page, main.spaceId, "run")).toEqual(["We are running late"]);
   await openView(page, "search");
   await page.getByTestId("search-input").fill("run");
@@ -323,7 +323,7 @@ test("die Suchsprache des Space bestimmt, welche Wortformen zusammengehören", a
   await expect(page.getByTestId("search-hit").getByTestId("search-match")).toHaveText("running");
 });
 
-test("dieselbe Suche noch einmal abgeschickt findet auch, was seither geschrieben wurde", async ({ page }) => {
+test("the same search submitted again also finds what was written since", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -336,7 +336,7 @@ test("dieselbe Suche noch einmal abgeschickt findet auch, was seither geschriebe
   await input.press("Enter");
   await expect(hits).toHaveCount(1);
 
-  // Die Treffer bleiben, wie sie beim Suchen waren; die nächste Suche fragt neu, auch wenn sie dieselbe ist.
+  // The hits stay as they were at search time; the next search asks again, even if it is the same.
   await postMessages(page, main, ["Termin verschoben"]);
   await expect(page.getByTestId("search-results")).toHaveAttribute("data-stale", "false");
   await expect(hits).toHaveCount(1);
@@ -348,21 +348,22 @@ test("dieselbe Suche noch einmal abgeschickt findet auch, was seither geschriebe
   await expect(page).toHaveURL(/\/search\?q=Termin$/);
 });
 
-test("ein Tag lässt sich im Datumsfeld Ziffer für Ziffer tippen", async ({ page }) => {
+test("a day can be typed digit by digit into the date field", async ({ page }) => {
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "search");
   const since = page.getByTestId("search-since");
 
-  // Der 1. Januar ist in jeder Reihenfolge der Felder derselbe Tag; welche der Browser zeigt, hängt nicht an der Sprache der Seite. Auf dem Weg zu 2026 meldet das Feld die Jahre 2, 20 und 202: Keines davon leert es.
+  // January 1 is the same day in every order of the fields; which order the browser shows does not depend on the
+  // page's language. On the way to 2026 the field reports the years 2, 20 and 202: none of them clears it.
   await since.pressSequentially("01012026");
   await expect(since).toHaveValue("2026-01-01");
   await expect(page).toHaveURL(/[?&]since=2026-01-01(&|$)/);
   await expect(page.getByTestId("search-filters")).toHaveAttribute("data-count", "1");
 
-  // Ein halb getippter Tag engt nicht ein; wer das Feld verlässt, sieht wieder den, nach dem gesucht wird.
+  // A half-typed day does not narrow anything; whoever leaves the field sees the day being searched for again.
   const until = page.getByTestId("search-until");
-  // Sieben Ziffern: Das Jahr bleibt in jeder Reihenfolge 202.
+  // Seven digits: in every order the year stays 202.
   await until.pressSequentially("0101202");
   await until.blur();
   await expect(until).toHaveValue("");
@@ -370,7 +371,7 @@ test("ein Tag lässt sich im Datumsfeld Ziffer für Ziffer tippen", async ({ pag
   await expect(since).toHaveValue("2026-01-01");
 });
 
-test("lassen sich die Mitglieder nicht laden, sagt der Filter „Geschrieben von“ es und lädt auf Wunsch neu", async ({
+test('if the members cannot be loaded, the "Written by" filter says so and reloads on request', async ({
   page,
   guard,
 }) => {
@@ -389,7 +390,7 @@ test("lassen sich die Mitglieder nicht laden, sagt der Filter „Geschrieben von
     },
   );
   guard.allowStatus(500, MEMBERS_PATH);
-  // Neu geladen kennt die Seite die Mitglieder noch nicht: Die Suche fragt selbst nach ihnen.
+  // Freshly loaded, the page does not know the members yet: the search asks for them itself.
   await page.goto(spacePath(space.slug, "search"));
   const author = page.getByTestId("search-author");
   const failure = page.getByTestId("search-authors-error");
@@ -401,11 +402,11 @@ test("lassen sich die Mitglieder nicht laden, sagt der Filter „Geschrieben von
   await page.getByTestId("search-authors-retry").click();
   await expect(author.getByRole("option", { name: person.name })).toHaveCount(1);
   await expect(failure).toHaveCount(0);
-  // Mit der Meldung ging ihre Schaltfläche: Der Fokus steht am Filter, um den es ging.
+  // Its button went with the message: focus is on the filter it was about.
   await expect(author).toBeFocused();
 });
 
-test("lässt sich nicht laden, wen „Geschrieben von“ nennt, sagt der Filter es und lädt auf Wunsch neu", async ({
+test('if the member that "Written by" names cannot be loaded, the filter says so and reloads on request', async ({
   page,
   guard,
 }) => {
@@ -428,7 +429,8 @@ test("lässt sich nicht laden, wen „Geschrieben von“ nennt, sagt der Filter 
   await page.goto(`${spacePath(space.slug, "search")}?by=${ownId}`);
   const author = page.getByTestId("search-author");
   await expect(author).toHaveValue(ownId);
-  // Findet die Suche über der Auswahl die Gewählte nicht, holt der Filter sie einzeln, und das scheitert.
+  // If the search above the choice does not find the selected member, the filter fetches that member individually,
+  // and that fails.
   await page.getByTestId("search-author-search").fill("niemand, der so heißt");
   const failure = page.getByTestId("search-authors-error");
   await expect(failure).toBeVisible({ timeout: 20_000 });

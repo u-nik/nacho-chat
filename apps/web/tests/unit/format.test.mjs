@@ -3,23 +3,23 @@ import test from "node:test";
 import { formatDate, formatDateTime, formatDay, formatRecent, formatTime } from "../../src/lib/format.ts";
 import { memberLabel, nameQuery } from "../../src/lib/members.ts";
 
-test("ein Datum erscheint in der Sprache der Oberfläche", () => {
-  // Mittag in UTC ist in jeder Zeitzone, in der die Tests laufen, derselbe Kalendertag.
+test("a date appears in the language of the UI", () => {
+  // Noon UTC is the same calendar day in every time zone the tests run in.
   assert.equal(formatDate("de", "2030-03-05T12:00:00Z"), "5. März 2030");
   assert.equal(formatDate("en", "2030-03-05T12:00:00Z"), "March 5, 2030");
 });
 
-test("ein unlesbarer Wert bleibt sichtbar", () => {
+test("an unreadable value stays visible", () => {
   assert.equal(formatDate("de", "bald"), "bald");
 });
 
-test("ein Mitglied ohne Namen bekommt den Ersatztext", () => {
+test("a member without a name gets the fallback text", () => {
   assert.equal(memberLabel({ name: "Ada" }, "Gelöschter Account"), "Ada");
   assert.equal(memberLabel({ name: "" }, "Gelöschter Account"), "Gelöschter Account");
 });
 
-test("die Uhrzeit einer Nachricht steht kurz da, der volle Zeitpunkt ausgeschrieben", () => {
-  // Die Stunde hängt an der Zeitzone des Rechners, die Form an der Sprache.
+test("the time of a message is shown short, the full timestamp spelled out", () => {
+  // The hour depends on the machine's time zone, the format on the language.
   const local = new Date(2030, 2, 5, 14, 7, 9).toISOString();
   assert.equal(formatTime("de", local), "14:07");
   assert.match(formatTime("en", local), /^2:07\sPM$/);
@@ -29,7 +29,7 @@ test("die Uhrzeit einer Nachricht steht kurz da, der volle Zeitpunkt ausgeschrie
   assert.equal(formatDateTime("de", "gleich"), "gleich");
 });
 
-test("der Tag über den Nachrichten heißt heute und gestern beim Namen", () => {
+test("the day above the messages calls today and yesterday by name", () => {
   const now = new Date(2030, 2, 5, 9, 0);
   assert.equal(formatDay("de", new Date(2030, 2, 5, 0, 1).toISOString(), now), "Heute");
   assert.equal(formatDay("de", new Date(2030, 2, 4, 23, 59).toISOString(), now), "Gestern");
@@ -37,7 +37,7 @@ test("der Tag über den Nachrichten heißt heute und gestern beim Namen", () => 
   assert.equal(formatDay("en", new Date(2030, 2, 4, 8, 0).toISOString(), now), "Yesterday");
 });
 
-test("ältere Tage tragen Wochentag und Datum, das Jahr nur, wenn es ein anderes ist", () => {
+test("older days show weekday and date, the year only if it is a different one", () => {
   const now = new Date(2030, 2, 5, 9, 0);
   assert.equal(formatDay("de", new Date(2030, 2, 3, 12, 0).toISOString(), now), "Sonntag, 3. März");
   assert.equal(formatDay("en", new Date(2030, 2, 3, 12, 0).toISOString(), now), "Sunday, March 3");
@@ -45,14 +45,14 @@ test("ältere Tage tragen Wochentag und Datum, das Jahr nur, wenn es ein anderes
   assert.equal(formatDay("de", "neulich", now), "neulich");
 });
 
-test("der Tag stimmt auch über eine Zeitumstellung hinweg", () => {
-  // Zwischen beiden Mitternächten liegen je nach Zeitzone 23, 24 oder 25 Stunden; es bleibt ein Tag.
+test("the day is right across a daylight saving change too", () => {
+  // Depending on the time zone, the two midnights are 23, 24 or 25 hours apart; it stays one day.
   const now = new Date(2030, 2, 31, 12, 0);
   assert.equal(formatDay("de", new Date(2030, 2, 30, 12, 0).toISOString(), now), "Gestern");
   assert.equal(formatDay("de", new Date(2030, 9, 26, 12, 0).toISOString(), new Date(2030, 9, 27, 12, 0)), "Gestern");
 });
 
-test("was heute geschah, nennt nur die Uhrzeit, Älteres auch den Tag", () => {
+test("what happened today shows only the time, anything older also the day", () => {
   const now = new Date(2030, 2, 5, 18, 0);
   const today = new Date(2030, 2, 5, 9, 30).toISOString();
   const earlier = new Date(2030, 1, 20, 9, 30).toISOString();
@@ -60,14 +60,14 @@ test("was heute geschah, nennt nur die Uhrzeit, Älteres auch den Tag", () => {
   assert.equal(formatRecent("de", today, now), formatTime("de", today));
   assert.equal(formatRecent("de", earlier, now), `20. Feb., ${formatTime("de", earlier)}`);
   assert.equal(formatRecent("en", earlier, now), `Feb 20, ${formatTime("en", earlier)}`);
-  // Das Jahr steht nur dabei, wenn es nicht das laufende ist.
+  // The year is only included if it is not the current one.
   assert.equal(formatRecent("de", lastYear, now), `3. Nov. 2029, ${formatTime("de", lastYear)}`);
   assert.equal(formatRecent("de", "bald", now), "bald");
 });
 
-test("eine Suche nach Mitgliedern fragt höchstens so viele Zeichen, wie ein Name haben kann", () => {
+test("a member search sends at most as many characters as a name can have", () => {
   assert.equal(nameQuery("  Ben "), "Ben");
   assert.equal(nameQuery("a".repeat(200)), "a".repeat(80));
-  // Gezählt wird in Zeichen wie am Server, nicht in Einheiten von UTF-16.
+  // Counted in characters as on the server, not in UTF-16 units.
   assert.equal(nameQuery("🌮".repeat(100)), "🌮".repeat(80));
 });

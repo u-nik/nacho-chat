@@ -2,7 +2,7 @@ import { conversationName } from "@/lib/conversations";
 import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 
-// Liefert die Funktion, die eine Konversation des Space für die angemeldete Person benennt.
+// Returns the function that names a conversation of the Space for the signed-in person.
 export function useConversationName(space: Space): (conversation: Conversation) => string {
   const locale = useLocale();
   const deletedAccount = useMessages().members.deletedAccount;

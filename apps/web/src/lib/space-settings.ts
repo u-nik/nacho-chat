@@ -2,7 +2,7 @@ import { SETTING_SWITCHES } from "../constants/space.ts";
 import type { Schema, Space, SpaceSettingsDraft } from "../types/index.ts";
 import { trimSpace } from "./text.ts";
 
-// Die Felder des Formulars „Einstellungen“: Name, Icon und die Schalter nebeneinander.
+// The fields of the "Settings" form: name, icon and the switches side by side.
 export function settingsDraft(space: Space): SpaceSettingsDraft {
   return {
     name: space.name,
@@ -15,7 +15,7 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
   };
 }
 
-// Nur was sich geändert hat, geht an den Server: So bleibt stehen, was andere inzwischen an anderen Feldern gespeichert haben.
+// Only what has changed goes to the server: this keeps what others have saved in other fields in the meantime.
 export function settingsUpdate(changes: Partial<SpaceSettingsDraft>): Schema<"SpaceUpdate"> {
   const settings: Schema<"SpaceSettingsUpdate"> = {};
   for (const key of SETTING_SWITCHES) {

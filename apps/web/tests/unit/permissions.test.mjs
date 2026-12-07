@@ -22,20 +22,20 @@ import {
 
 const ROLES = ["owner", "admin", "member"];
 
-test("Einstellungen ändern Owner und Admins, löschen und exportieren nur Owner", () => {
+test("owners and admins change the settings, only owners delete and export", () => {
   assert.deepEqual(ROLES.map(canEditSpaceSettings), [true, true, false]);
   assert.deepEqual(ROLES.map(canDeleteSpace), [true, false, false]);
   assert.deepEqual(ROLES.map(canExportSpace), [true, false, false]);
 });
 
-test("Mitglieder laden nur ein, wenn der Space es erlaubt", () => {
+test("members invite only if the Space allows it", () => {
   assert.equal(canInvite("member", { membersMayInvite: false }), false);
   assert.equal(canInvite("member", { membersMayInvite: true }), true);
   assert.equal(canInvite("admin", { membersMayInvite: false }), true);
   assert.equal(canInvite("owner", { membersMayInvite: false }), true);
 });
 
-test("Admins verwalten keine Owner, Mitglieder niemanden", () => {
+test("admins do not manage owners, members manage nobody", () => {
   assert.equal(canManageMember("owner", "owner"), true);
   assert.equal(canManageMember("admin", "owner"), false);
   assert.equal(canManageMember("admin", "admin"), true);
@@ -45,14 +45,14 @@ test("Admins verwalten keine Owner, Mitglieder niemanden", () => {
   }
 });
 
-test("Owner zu ernennen bleibt Ownern vorbehalten", () => {
+test("only owners may appoint owners", () => {
   assert.deepEqual(assignableRoles("owner", "member"), ["owner", "admin", "member"]);
   assert.deepEqual(assignableRoles("admin", "member"), ["admin", "member"]);
   assert.deepEqual(assignableRoles("admin", "owner"), []);
   assert.deepEqual(assignableRoles("member", "member"), []);
 });
 
-test("am eigenen Eintrag: Anzeigename und Verlassen, aber weder entfernen noch deaktivieren", () => {
+test("on the own entry: display name and leaving, but neither removing nor deactivating", () => {
   const actions = memberActions({ memberId: "m1", role: "owner" }, { id: "m1", role: "owner", status: "active" });
   assert.deepEqual(actions, {
     roles: ["owner", "admin", "member"],
@@ -63,14 +63,14 @@ test("am eigenen Eintrag: Anzeigename und Verlassen, aber weder entfernen noch d
   });
 });
 
-test("ein einfaches Mitglied hat an fremden Einträgen nichts zu tun", () => {
+test("a plain member has nothing to do on other entries", () => {
   const actions = memberActions({ memberId: "m1", role: "member" }, { id: "m2", role: "member", status: "active" });
   assert.equal(hasMemberActions(actions), false);
   const own = memberActions({ memberId: "m1", role: "member" }, { id: "m1", role: "member", status: "active" });
   assert.deepEqual(own, { roles: [], setStatus: false, remove: false, rename: true, leave: true });
 });
 
-test("ein Admin verwaltet Mitglieder, einen Owner nicht", () => {
+test("an admin manages members, not an owner", () => {
   const admin = { memberId: "m1", role: "admin" };
   assert.deepEqual(memberActions(admin, { id: "m2", role: "member", status: "deactivated" }), {
     roles: ["admin", "member"],
@@ -82,13 +82,13 @@ test("ein Admin verwaltet Mitglieder, einen Owner nicht", () => {
   assert.equal(hasMemberActions(memberActions(admin, { id: "m3", role: "owner", status: "active" })), false);
 });
 
-test("an einem entfernten Mitglied lässt sich nichts mehr ändern, auch nicht am eigenen Eintrag", () => {
+test("nothing can be changed on a removed member any more, not even on the own entry", () => {
   const owner = { memberId: "m1", role: "owner" };
   assert.equal(hasMemberActions(memberActions(owner, { id: "m2", role: "member", status: "removed" })), false);
   assert.equal(hasMemberActions(memberActions(owner, { id: "m1", role: "owner", status: "removed" })), false);
 });
 
-test("herabgestuft ist, wer danach weniger darf als vorher", () => {
+test("demoted is whoever may do less afterwards than before", () => {
   assert.equal(isDemotion("owner", "admin"), true);
   assert.equal(isDemotion("owner", "member"), true);
   assert.equal(isDemotion("admin", "member"), true);
@@ -99,14 +99,14 @@ test("herabgestuft ist, wer danach weniger darf als vorher", () => {
   }
 });
 
-test("eine Nachricht bearbeitet nur, wer sie schrieb", () => {
+test("only whoever wrote a message edits it", () => {
   for (const role of ROLES) {
     assert.equal(canEditMessage({ memberId: "ich", role }, "ich"), true);
     assert.equal(canEditMessage({ memberId: "ich", role }, "jemand"), false);
   }
 });
 
-test("eine Nachricht löscht, wer sie schrieb; fremde löschen Owner und Admins", () => {
+test("whoever wrote a message deletes it; owners and admins delete other people's", () => {
   for (const role of ROLES) {
     assert.equal(canDeleteMessage({ memberId: "ich", role }, "ich"), true);
   }
@@ -116,11 +116,12 @@ test("eine Nachricht löscht, wer sie schrieb; fremde löschen Owner und Admins"
   );
 });
 
-// Ab hier Zeile für Zeile wie apps/server/internal/authz/authz_test.go; eine Rolle, die v1 nie vergibt, hat keine Rechte.
+// From here on line by line like apps/server/internal/authz/authz_test.go; a role that v1 never assigns has no
+// rights.
 const ANY_ROLE = [...ROLES, "guest", ""];
 const MANAGES = { owner: true, admin: true, member: false, guest: false, "": false };
 
-test("einen Channel legen Owner und Admins immer an, Mitglieder nur, wenn der Space es erlaubt", () => {
+test("owners and admins can always create a channel, members only if the Space allows it", () => {
   const cases = [
     [{ membersMayInvite: true, membersMayCreateChannels: true }, [true, true, true, false, false]],
     [{ membersMayInvite: false, membersMayCreateChannels: false }, [true, true, false, false, false]],
@@ -135,7 +136,7 @@ test("einen Channel legen Owner und Admins immer an, Mitglieder nur, wenn der Sp
   }
 });
 
-test("einladen hängt nicht am Recht, Channels anzulegen", () => {
+test("inviting does not depend on the right to create channels", () => {
   const settings = { membersMayInvite: false, membersMayCreateChannels: true };
   assert.deepEqual(
     ANY_ROLE.map((role) => canInvite(role, settings)),
@@ -143,46 +144,46 @@ test("einladen hängt nicht am Recht, Channels anzulegen", () => {
   );
 });
 
-test("Channels verwalten Owner und Admins", () => {
+test("owners and admins manage channels", () => {
   assert.deepEqual(ANY_ROLE.map(canManageChannels), [true, true, false, false, false]);
 });
 
-test("einen Channel benennt um, wer ihn angelegt hat, und wer den Space verwaltet", () => {
+test("a channel is renamed by whoever created it and by whoever manages the Space", () => {
   for (const role of ANY_ROLE) {
     const actor = { memberId: "ich", role };
-    assert.equal(canRenameChannel(actor, "jemand"), MANAGES[role], `${role}: fremder Channel`);
-    assert.equal(canRenameChannel(actor, null), MANAGES[role], `${role}: Channel ohne Urheber`);
-    assert.equal(canRenameChannel(actor, "ich"), role !== "guest" && role !== "", `${role}: eigener Channel`);
+    assert.equal(canRenameChannel(actor, "jemand"), MANAGES[role], `${role}: someone else's channel`);
+    assert.equal(canRenameChannel(actor, null), MANAGES[role], `${role}: channel without creator`);
+    assert.equal(canRenameChannel(actor, "ich"), role !== "guest" && role !== "", `${role}: own channel`);
   }
 });
 
-test("Thema und Beschreibung ändern die Mitglieder des Channels und wer den Space verwaltet", () => {
+test("topic and description are changed by the channel's members and whoever manages the Space", () => {
   for (const role of ANY_ROLE) {
     assert.equal(canDescribeChannel(role, true), true, role);
     assert.equal(canDescribeChannel(role, false), MANAGES[role], role);
   }
 });
 
-test("Mitglieder eines Channels holen andere dazu, Verwaltende auch in öffentliche Channels von außen", () => {
+test("members of a channel add others, managers also to public channels from outside", () => {
   for (const role of ANY_ROLE) {
-    assert.equal(canAddToChannel(role, true, true), true, `${role}: Mitglied, öffentlich`);
-    assert.equal(canAddToChannel(role, true, false), true, `${role}: Mitglied, privat`);
-    assert.equal(canAddToChannel(role, false, true), MANAGES[role], `${role}: außerhalb, öffentlich`);
-    // Den Space zu verwalten öffnet keinen privaten Channel.
-    assert.equal(canAddToChannel(role, false, false), false, `${role}: außerhalb, privat`);
+    assert.equal(canAddToChannel(role, true, true), true, `${role}: member, public`);
+    assert.equal(canAddToChannel(role, true, false), true, `${role}: member, private`);
+    assert.equal(canAddToChannel(role, false, true), MANAGES[role], `${role}: outside, public`);
+    // Managing the Space does not open a private channel.
+    assert.equal(canAddToChannel(role, false, false), false, `${role}: outside, private`);
   }
 });
 
-test("@channel und @here: Verwaltende immer, Mitglieder mit dem Schalter, in Direktnachrichten jede Person", () => {
+test("@channel and @here: managers always, members with the switch, everyone in direct messages", () => {
   const off = { membersMayMentionChannel: false };
   const on = { membersMayMentionChannel: true };
   for (const kind of ["public", "private"]) {
     assert.equal(canMentionChannel("owner", off, kind), true);
     assert.equal(canMentionChannel("admin", off, kind), true);
-    assert.equal(canMentionChannel("member", off, kind), false, `${kind}: Mitglied ohne Schalter`);
+    assert.equal(canMentionChannel("member", off, kind), false, `${kind}: member without the switch`);
     assert.equal(canMentionChannel("member", on, kind), true);
   }
-  // Der Server fragt das Recht nur in Channels ab; strenger ist der Client nicht.
+  // The server checks the right only in channels; the client is not stricter.
   for (const kind of ["dm", "group_dm"]) {
     assert.equal(canMentionChannel("member", off, kind), true, kind);
   }

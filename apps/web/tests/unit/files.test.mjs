@@ -3,17 +3,17 @@ import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
 import { fileExtension, fileProblem, formatFileSize, pasteCarriesFiles, previewBox } from "../../src/lib/files.ts";
 
-// Zwischen Zahl und Einheit setzt Intl je nach Einheit ein gewöhnliches oder ein geschütztes Leerzeichen.
+// Between number and unit, Intl puts a normal or a non-breaking space, depending on the unit.
 const size = (locale, bytes) => formatFileSize(locale, bytes).replace(/\s/gu, " ");
 
-test("abgelehnt wird an der Größe nur, was auch der Server ablehnt: Leeres und mehr als die Grenze", () => {
+test("by size, only what the server also rejects is rejected: empty files and more than the limit", () => {
   assert.equal(fileProblem(0), "empty");
   assert.equal(fileProblem(1), null);
   assert.equal(fileProblem(LIMITS.fileSize), null);
   assert.equal(fileProblem(LIMITS.fileSize + 1), "too_large");
 });
 
-test("eine Größe steht in der Einheit da, in der sie sich lesen lässt", () => {
+test("a size is shown in the unit in which it reads well", () => {
   assert.equal(size("de", 0), "0 Byte");
   assert.equal(size("de", 1023), "1.023 Byte");
   assert.equal(size("de", 1536), "1,5 kB");
@@ -24,11 +24,11 @@ test("eine Größe steht in der Einheit da, in der sie sich lesen lässt", () =>
   assert.equal(size("de", 5000 * 1024 ** 3), "5.000 GB");
 });
 
-test("die Grenze je Datei liest sich als 100 MB", () => {
+test("the per-file limit reads as 100 MB", () => {
   assert.equal(size("de", LIMITS.fileSize), "100 MB");
 });
 
-test("die Endung eines Namens ist das Kürzel für die Art der Datei", () => {
+test("the extension of a name is the short label for the file type", () => {
   assert.equal(fileExtension("Bericht.pdf"), "PDF");
   assert.equal(fileExtension("archiv.tar.gz"), "GZ");
   assert.equal(fileExtension("Übersicht.DocX"), "DOCX");
@@ -38,7 +38,7 @@ test("die Endung eines Namens ist das Kürzel für die Art der Datei", () => {
   assert.equal(fileExtension("seltsam.so lang ist keine"), null);
 });
 
-test("ein Vorschaubild steht nie größer da, als es ist, und nie größer als der Kasten", () => {
+test("a preview image is never shown larger than it is, and never larger than the box", () => {
   assert.deepEqual(previewBox(720, 540), { width: 360, height: 270 });
   assert.deepEqual(previewBox(720, 200), { width: 360, height: 100 });
   assert.deepEqual(previewBox(200, 540), { width: 100, height: 270 });
@@ -47,14 +47,14 @@ test("ein Vorschaubild steht nie größer da, als es ist, und nie größer als d
   assert.deepEqual(previewBox(0, 0), { width: 360, height: 270 });
 });
 
-test("Einfügen meint Dateien, wenn kein Text einer Anwendung dabei ist", () => {
-  // Ein Bildschirmfoto.
+test("a paste means files when no text from an application comes with it", () => {
+  // A screenshot.
   assert.equal(pasteCarriesFiles(1, "", false), true);
-  // Ein kopiertes Bild aus einer Seite: HTML, aber kein Text.
+  // An image copied from a page: HTML, but no text.
   assert.equal(pasteCarriesFiles(1, "", true), true);
-  // Eine kopierte Datei: ihr Name als Text, kein HTML.
+  // A copied file: its name as text, no HTML.
   assert.equal(pasteCarriesFiles(1, "bericht.pdf", false), true);
-  // Zellen einer Tabellenkalkulation: Text, HTML und ein Bild der Zellen.
+  // Spreadsheet cells: text, HTML and an image of the cells.
   assert.equal(pasteCarriesFiles(1, "1\t2", true), false);
   assert.equal(pasteCarriesFiles(0, "Text", false), false);
 });

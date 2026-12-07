@@ -11,21 +11,21 @@ import { adoptConversation } from "@/lib/queries/sync";
 import type { Member, Space } from "@/types";
 
 interface NewDirectForm {
-  // Wer gewählt ist.
+  // Who is selected.
   selected: Member[];
   toggle: (member: Member) => void;
-  // Die Höchstzahl ist erreicht.
+  // The maximum is reached.
   full: boolean;
-  // Die Auswahl ergibt eine Direktnachricht.
+  // The selection makes up a direct message.
   ready: boolean;
   submit: (event: FormEvent) => void;
   busy: boolean;
   error: unknown;
-  // Der Server kennt jemanden aus der Auswahl nicht mehr als aktives Mitglied.
+  // The server no longer knows someone from the selection as an active member.
   unavailable: boolean;
 }
 
-// Zustand und Ablauf von „Neue Direktnachricht“. Ob es die Unterhaltung schon gab oder nicht: Danach öffnet sie.
+// State and flow of "New direct message". Whether the conversation existed already or not: afterwards it opens.
 export function useNewDirectForm(space: Space): NewDirectForm {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -34,13 +34,14 @@ export function useNewDirectForm(space: Space): NewDirectForm {
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/direct-conversations", {
     onSuccess: async (conversation) => {
-      // Die Ansicht der Unterhaltung sucht sie in der eigenen Liste: Die Antwort trägt sie.
+      // The conversation's view looks for it in the person's list: the response carries it.
       adoptConversation(queryClient, space.id, conversation);
       const params = { slug: space.slug, conversationId: conversation.id };
       await navigate({ to: "/s/$slug/c/$conversationId", params });
       closeDialog();
     },
-    // Meist ist jemand aus der Auswahl inzwischen nicht mehr aktiv: Er fällt aus der Auswahl, und die Liste zeigt den Stand des Servers.
+    // Usually someone from the selection is no longer active by now: they drop out of the selection, and the list shows
+    // the server's state.
     onError: async (error, variables) => {
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
       if (fieldErrorCode(error, "memberIds") === "invalid") {
@@ -50,7 +51,7 @@ export function useNewDirectForm(space: Space): NewDirectForm {
     },
   });
 
-  // Wen aus der Auswahl der Server nicht mehr als aktives Mitglied kennt. Wen die Frage nicht erreicht, der bleibt.
+  // Whom from the selection the server no longer knows as an active member. Whoever the check does not reach stays.
   const inactive = async (memberIds: readonly string[]): Promise<Set<string>> => {
     const answers = await Promise.allSettled(
       memberIds.map((memberId) => queryClient.fetchQuery({ ...memberQueries.one(space.id, memberId), staleTime: 0 })),
@@ -65,7 +66,7 @@ export function useNewDirectForm(space: Space): NewDirectForm {
     );
   };
 
-  // Auch nach dem Erfolg gesperrt, bis der Dialog schließt.
+  // Disabled even after success, until the dialog closes.
   const busy = mutation.isPending || mutation.isSuccess;
   useFormDialogGuard({ dirty: selected.length > 0, busy });
   const ready = isDirectSelection(selected, DIRECT_OTHERS_MAX);
@@ -73,7 +74,7 @@ export function useNewDirectForm(space: Space): NewDirectForm {
   return {
     selected,
     toggle: (member) => {
-      // Wer die Auswahl ändert, hat die Meldung zum letzten Versuch gesehen.
+      // Whoever changes the selection has seen the message about the last attempt.
       if (mutation.isError) {
         mutation.reset();
       }

@@ -3,7 +3,8 @@ import type { components } from "./api/schema";
 type Schemas = components["schemas"];
 type Message = Schemas["Message"];
 
-// Ein Event nennt, wer welches Emoji gesetzt oder entfernt hat. War es die Person selbst (in einem anderen Tab), steht damit fest, ob sie so reagiert hat.
+// An event names who added or removed which emoji. If it was the person themselves (in another tab), this settles
+// whether they reacted that way.
 export function withOwnChange(
   message: Message,
   change: Schemas["ReactionChange"] | undefined,
@@ -20,7 +21,8 @@ export function withOwnChange(
   };
 }
 
-// Die eigene Reaction ist entfernt; die Antwort darauf trägt nichts. Hat das Event dazu die Nachricht schon ersetzt, ändert sich nichts mehr.
+// The person's own reaction is removed; the response to that carries nothing. If the event for it has already replaced
+// the message, nothing changes any more.
 export function withoutOwnReaction(message: Message, emoji: string): Message {
   const own = message.reactions.find((reaction) => reaction.emoji === emoji && reaction.reacted === true);
   if (own === undefined) {

@@ -1,19 +1,20 @@
 -- +goose Up
 
--- Die Reihenfolge von Namen (Spezifikation 5.6): ICU mit den Regeln für alle Sprachen ("und"), Ziffern als Zahl
--- ("kn"), wie der Web-Client sortiert. Ein Umlaut steht bei seinem Grundbuchstaben, "kanal-2" vor "kanal-10".
--- Die Datenbank behält ihre Sortierfolge; die Abfragen nennen diese nur beim Ordnen und Blättern, und kein Index
--- hängt an ihr. Eine neue Version von ICU verschiebt deshalb höchstens die Reihenfolge, nie einen Index.
+-- The order of names (specification 5.6): ICU with the rules for all languages ("und"), digits as numbers
+-- ("kn"), the way the web client sorts. An umlaut sorts with its base letter, "kanal-2" before "kanal-10".
+-- The database keeps its collation; the queries name this one only when ordering and paging, and no index
+-- depends on it. A new version of ICU therefore shifts at most the order, never an index.
 create collation name_order (provider = icu, locale = 'und-u-kn');
 
--- E-Mail-Adressen vergleicht die Anwendung ohne Rücksicht auf Groß- und Kleinschreibung. Mit der Sortierfolge der
--- Datenbank (bei CloudNativePG "C") faltet lower() nur ASCII; pg_c_utf8 faltet alle Buchstaben und ordnet wie C nach
--- Codepunkten. Die Indizes auf lower(email) entstehen dabei neu, die Regel für Einladungen muss dafür kurz weichen.
+-- The application compares email addresses case-insensitively. With the collation of the database ("C" with
+-- CloudNativePG), lower() only folds ASCII; pg_c_utf8 folds all letters and orders by code points like C.
+-- The indexes on lower(email) are rebuilt in the process; the policy for invitations has to give way briefly
+-- for that.
 drop policy invitations_select on invitations;
 alter table accounts alter column email type text collate "pg_c_utf8";
--- Offene Einladungen an Adressen, die sich nur in Groß- und Kleinschreibung jenseits von ASCII unterscheiden
--- ("JÖRG@…", "jörg@…"), waren bisher zwei und fallen jetzt zusammen. Es bleibt die jüngste, wie beim erneuten
--- Einladen; die übrigen gelten als widerrufen. Sonst hielte der Index die Migration auf.
+-- Open invitations to addresses that differ only in case beyond ASCII ("JÖRG@…", "jörg@…") were two until
+-- now and collapse into one. The newest one stays, as when inviting again; the others count as revoked.
+-- Otherwise the index would stop the migration.
 update invitations older
 set revoked_at = now()
 where older.kind = 'email'

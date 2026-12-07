@@ -4,7 +4,7 @@ import { Avatar } from "./avatar";
 import { useAvatarControl } from "./use-avatar-control";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// Das Bild des Accounts, das in allen Spaces neben dem Namen steht.
+// The account's picture, which appears next to the name in all Spaces.
 export function ProfilePicture() {
   const texts = useMessages().profile;
   const account = useSignedInAccount();

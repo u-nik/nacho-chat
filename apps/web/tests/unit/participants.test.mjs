@@ -5,24 +5,24 @@ import { isDirectSelection, offeredMembers, toggleSelected } from "../../src/lib
 
 const member = (id, name = id) => ({ id, name });
 
-test("anwählen und abwählen; über der Höchstzahl kommt niemand dazu", () => {
+test("select and deselect; above the maximum nobody is added", () => {
   const ids = (list) => list.map((entry) => entry.id);
   assert.deepEqual(ids(toggleSelected([], member("m2"), 2)), ["m2"]);
   assert.deepEqual(ids(toggleSelected([member("m2")], member("m5"), 2)), ["m2", "m5"]);
   assert.deepEqual(ids(toggleSelected([member("m2"), member("m5")], member("m3"), 2)), ["m2", "m5"]);
   assert.deepEqual(ids(toggleSelected([member("m2"), member("m5")], member("m2"), 2)), ["m5"]);
-  // Abgewählt wird nach der Kennung, auch wenn das Mitglied inzwischen anders heißt.
+  // Deselection goes by ID, even if the member has been renamed in the meantime.
   assert.deepEqual(ids(toggleSelected([member("m2", "Grace")], member("m2", "Grace Hopper"), 2)), []);
 });
 
-test("die Eingabe bleibt unverändert", () => {
+test("the input stays unchanged", () => {
   const selected = [member("m2")];
   toggleSelected(selected, member("m5"), 2);
   toggleSelected(selected, member("m2"), 2);
   assert.deepEqual(selected, [member("m2")]);
 });
 
-test("angeboten wird, wer gefunden ist, ohne die eigene Person und ohne die schon Gewählten", () => {
+test("whoever was found is offered, except oneself and those already selected", () => {
   const found = [member("m1"), member("m2"), member("m3"), member("m5")];
   assert.deepEqual(
     offeredMembers(found, "m1", [member("m3")]).map((entry) => entry.id),
@@ -32,7 +32,7 @@ test("angeboten wird, wer gefunden ist, ohne die eigene Person und ohne die scho
   assert.deepEqual(offeredMembers([], "m1", [member("m2")]), []);
 });
 
-test("eine Direktnachricht hat mit der eigenen Person höchstens so viele Teilnehmer wie im Vertrag", () => {
+test("a direct message has, including oneself, at most as many participants as in the contract", () => {
   assert.equal(DIRECT_OTHERS_MAX, LIMITS.directConversationMembers - 1);
   assert.equal(isDirectSelection([], DIRECT_OTHERS_MAX), false);
   assert.equal(isDirectSelection(["m2"], DIRECT_OTHERS_MAX), true);

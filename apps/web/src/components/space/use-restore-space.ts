@@ -19,17 +19,18 @@ export function useRestoreSpace(space: Space): RestoreSpace {
   const listKey = spaceQueries.list().queryKey;
   const mutation = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/deletion", {
     onSuccess: () => {
-      // Wiederherstellen ändert den Stand des Space; mit dem alten ETag aus dem Cache scheiterte das nächste Speichern (412).
+      // Restoring changes the Space's state; with the old ETag from the cache, the next save would fail (412).
       queryClient.removeQueries({ queryKey: spaceQueries.detail(space.id).queryKey });
       queryClient.removeQueries({ queryKey: invitationQueries.list(space.id).queryKey });
-      // Ohne Löschung in der Liste gilt der Space sofort wieder als nutzbar; nachgeladen wird im Hintergrund.
+      // Without a deletion in the list, the Space counts as usable again at once; the list reloads in the background.
       queryClient.setQueryData(listKey, (list) =>
         withSpaceChange(list, space.id, (entry) => ({ ...entry, deletion: null })),
       );
       void queryClient.invalidateQueries({ queryKey: listKey });
       toast.success(messages.space.deleted.restored(space.name), { testId: "toast-space-restored" });
     },
-    // Meist hat jemand anderes den Space inzwischen wiederhergestellt, oder die Frist ist um: Die Liste zeigt, was gilt.
+    // Usually someone else has restored the Space in the meantime, or the grace period is over: the list shows what
+    // applies.
     onError: () => void queryClient.invalidateQueries({ queryKey: listKey }),
   });
   return {

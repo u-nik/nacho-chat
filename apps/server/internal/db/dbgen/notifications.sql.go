@@ -42,15 +42,15 @@ type AddNotificationsParams struct {
 	MemberIds      []uuid.UUID
 }
 
-// Je Mitglied eine Zeile zur Nachricht, alle aus demselben Grund; wen es schon gibt, den übergeht die
-// Abfrage und nennt ihn nicht: So löst ein wiederholter Job nichts doppelt aus. Wer die Konversation
-// inzwischen verlassen oder stumm gestellt hat, bekommt keine. In fester Reihenfolge, damit zwei Läufe zur
-// selben Nachricht nicht aufeinander warten.
-// Wer den Space verlässt, bleibt Teilnehmer seiner Direktnachrichten; dass er geht, zeigt nur die
-// Mitgliedschaft. Die Abfrage hält sie mit for share fest: Wer das Mitglied gerade entfernt, sperrt sie mit
-// for no key update und löscht seine Benachrichtigungen (ForgetMember). Kommt er zuerst, wartet die Abfrage
-// und sieht danach, dass das Mitglied nicht mehr aktiv ist; kommt sie zuerst, wartet er und löscht auch,
-// was sie angelegt hat.
+// One row per member for the message, all for the same reason; whoever already has one is skipped by the
+// query and not returned: this way a repeated job triggers nothing twice. Whoever has left or muted the
+// conversation in the meantime gets none. In a fixed order, so that two runs for the same message do not wait
+// for each other.
+// Whoever leaves the Space remains a participant of their direct messages; only the membership shows that they
+// are leaving. The query holds it with for share: whoever is removing the member right now locks it with
+// for no key update and deletes their notifications (ForgetMember). If the removal comes first, the query
+// waits and then sees that the member is no longer active; if the query comes first, the removal waits and
+// also deletes what the query created.
 func (q *Queries) AddNotifications(ctx context.Context, arg AddNotificationsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, addNotifications,
 		arg.SpaceID,
@@ -99,11 +99,11 @@ type ClaimNotificationMailsParams struct {
 	StaleSeconds float64
 }
 
-// Merkt für einen Job vor, was dem Mitglied noch per E-Mail zu sagen ist: Genau das liest
-// ListNotificationsToMail, und genau das gilt danach als gesagt (SettleNotificationMails). Was erst später
-// sichtbar wird, weil seine Transaktion noch lief, wartet auf den nächsten Lauf. Was ein anderer Job
-// vorgemerkt hat, bleibt seins: Zwei Jobs desselben Mitglieds schreiben so nie über dasselbe. Erst wenn
-// der andere es stale_seconds lang nicht mehr angefasst hat, also nicht mehr läuft, geht es über.
+// Reserves for a job what still has to be told to the member by email: exactly that is what
+// ListNotificationsToMail reads, and exactly that counts as told afterwards (SettleNotificationMails). What only
+// becomes visible later, because its transaction was still running, waits for the next run. What another job
+// has reserved stays that job's: two jobs for the same member thus never write about the same thing. Only
+// when the other job has not touched it for stale_seconds, so it is no longer running, does it pass over.
 func (q *Queries) ClaimNotificationMails(ctx context.Context, arg ClaimNotificationMailsParams) error {
 	_, err := q.db.Exec(ctx, claimNotificationMails,
 		arg.JobID,
@@ -125,7 +125,7 @@ type DeleteNotificationsOfMemberParams struct {
 	MemberID uuid.UUID
 }
 
-// Wer den Space verlässt, sieht seine Benachrichtigungen dort nicht mehr; sie gehen mit.
+// Whoever leaves the Space no longer sees their notifications there; they go with them.
 func (q *Queries) DeleteNotificationsOfMember(ctx context.Context, arg DeleteNotificationsOfMemberParams) error {
 	_, err := q.db.Exec(ctx, deleteNotificationsOfMember, arg.SpaceID, arg.MemberID)
 	return err
@@ -168,7 +168,8 @@ type DropPushSubscriptionParams struct {
 	Endpoint  string
 }
 
-// Der Push-Dienst kennt die Adresse nicht mehr. Hat der Browser inzwischen eine neue gemeldet, bleibt die.
+// The push service no longer knows the address. If the browser has reported a new one in the meantime, that
+// one stays.
 func (q *Queries) DropPushSubscription(ctx context.Context, arg DropPushSubscriptionParams) error {
 	_, err := q.db.Exec(ctx, dropPushSubscription, arg.SessionID, arg.Endpoint)
 	return err
@@ -268,8 +269,8 @@ type GetNotificationRecipientRow struct {
 	KeycloakID  string
 }
 
-// An wen die E-Mail über Ungelesenes ginge, und ob der Account sie will. Ein Account, der gelöscht wird,
-// bekommt keine mehr.
+// Where the email about unread messages would go, and whether the account wants it. An account that is
+// being deleted gets none any more.
 func (q *Queries) GetNotificationRecipient(ctx context.Context, arg GetNotificationRecipientParams) (GetNotificationRecipientRow, error) {
 	row := q.db.QueryRow(ctx, getNotificationRecipient, arg.SpaceID, arg.MemberID)
 	var i GetNotificationRecipientRow
@@ -297,10 +298,9 @@ type HoldConversationParams struct {
 	ID      uuid.UUID
 }
 
-// Hält die Konversation fest und zeigt, ob es sie noch gibt. Wer in ihr liest oder auf sie verweist, kommt
-// daran vorbei; wer sie mit for update sperrt, wie das Senden, wartet, bis diese kurze Transaktion endet, und
-// sie umgekehrt auf ihn. Zeilen, die auf sie verweisen, kommen so in der Reihenfolge an ihre Sperren, in der
-// jede Transaktion sperrt.
+// Holds the conversation and shows whether it still exists. Whoever reads in it or refers to it gets past
+// this; whoever locks it with for update, like sending, waits until this short transaction ends, and the other
+// way round. Rows that refer to it thus get their locks in the order in which every transaction locks.
 func (q *Queries) HoldConversation(ctx context.Context, arg HoldConversationParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, holdConversation, arg.SpaceID, arg.ID)
 	var id uuid.UUID
@@ -324,7 +324,7 @@ type HoldMessageParams struct {
 	ID             uuid.UUID
 }
 
-// Wie HoldConversation, für die Nachricht; nichts, wenn sie inzwischen gelöscht ist.
+// Like HoldConversation, for the message; nothing if it has been deleted in the meantime.
 func (q *Queries) HoldMessage(ctx context.Context, arg HoldMessageParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, holdMessage, arg.SpaceID, arg.ConversationID, arg.ID)
 	var id uuid.UUID
@@ -380,11 +380,11 @@ type ListNotificationCandidatesRow struct {
 	HasPush     bool
 }
 
-// Wen eine Nachricht des Verlaufs etwas angeht, außer wer sie schrieb: wer in der Konversation alles hören
-// will, wen sie beim Namen nennt und, wenn sie alle anspricht (everyone), jeden, für den sie nicht stumm
-// ist. level ist die Stufe des Mitglieds, named, ob die Nachricht es nennt. Seitenweise nach Mitglied;
-// after_id ist das letzte der vorigen Seite. named_only lässt nur, wen die Nachricht nennt: Die kommen
-// zuerst an die Reihe, damit die Grenze des Jobs keinen von ihnen trifft.
+// Whom a message in the message history concerns, except whoever wrote it: who wants to hear everything in the
+// conversation, whom it names and, when it addresses everyone (everyone), each member for whom it is not
+// muted. level is the level of the member, named whether the message names it. Paged by member; after_id is
+// the last one of the previous page. named_only only lets through whom the message names: they get their turn
+// first, so that the limit of the job hits none of them.
 func (q *Queries) ListNotificationCandidates(ctx context.Context, arg ListNotificationCandidatesParams) ([]ListNotificationCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listNotificationCandidates,
 		arg.MessageID,
@@ -462,9 +462,9 @@ type ListNotificationsToMailRow struct {
 	ReadAt           time.Time
 }
 
-// Was der Job für die E-Mail vorgemerkt hat und was das Mitglied davon nicht gelesen hat, je Konversation
-// gezählt nach Grund, das Älteste zuerst. Eine Konversation, die es inzwischen stumm gestellt hat, zählt nicht.
-// read_at ist der Augenblick der Abfrage nach der Uhr der Datenbank: Daran misst sich, wie alt das Älteste ist.
+// What the job has reserved for the email and which of it the member has not read, counted per conversation
+// by reason, the oldest first. A conversation the member has muted in the meantime does not count.
+// read_at is the moment of the query by the clock of the database: it measures how old the oldest one is.
 func (q *Queries) ListNotificationsToMail(ctx context.Context, arg ListNotificationsToMailParams) ([]ListNotificationsToMailRow, error) {
 	rows, err := q.db.Query(ctx, listNotificationsToMail,
 		arg.SpaceID,
@@ -520,10 +520,10 @@ type ListOwnNotificationsRow struct {
 	CreatedAt      time.Time
 }
 
-// Worüber der Account der Transaktion benachrichtigt wurde und was er davon nicht gelesen hat, über alle
-// seine Spaces, die jüngste Benachrichtigung zuerst: geordnet danach, wann sie entstand, nicht nach der
-// Nachricht. Eine ältere Nachricht kann ihre Benachrichtigung später bekommen als eine jüngere.
-// before_at und before_id sind der letzte Eintrag der vorigen Seite.
+// What the account of the transaction was notified about and which of it it has not read, across all its
+// Spaces, the newest notification first: ordered by when it was created, not by the message. An older
+// message can get its notification later than a newer one.
+// before_at and before_id are the last entry of the previous page.
 func (q *Queries) ListOwnNotifications(ctx context.Context, arg ListOwnNotificationsParams) ([]ListOwnNotificationsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnNotifications, arg.BeforeAt, arg.BeforeID, arg.MaxRows)
 	if err != nil {
@@ -572,8 +572,8 @@ type ListPushSubscriptionsRow struct {
 	Endpoint  string
 }
 
-// Wohin ein Push für den Account geht; nichts, wenn er den Kanal abgeschaltet hat, und nichts an eine
-// Session, die abgelaufen ist.
+// Where a push for the account goes; nothing if the account has turned this delivery channel off, and nothing
+// to a session that has expired.
 func (q *Queries) ListPushSubscriptions(ctx context.Context, arg ListPushSubscriptionsParams) ([]ListPushSubscriptionsRow, error) {
 	rows, err := q.db.Query(ctx, listPushSubscriptions, arg.AccountID, arg.MaxRows)
 	if err != nil {
@@ -635,9 +635,9 @@ type ListThreadNotificationCandidatesRow struct {
 	HasPush     bool
 }
 
-// Wen eine Antwort etwas angeht, außer wer sie schrieb: wer dem Thread folgt, seiner Konversation noch
-// angehört und sie nicht stumm gestellt hat. Wen eine Antwort nennt, der folgt dem Thread schon (3.8);
-// named_only lässt nur diese.
+// Whom a reply concerns, except whoever wrote it: who follows the thread, still belongs to its conversation and
+// has not muted it. Whoever a reply names already follows the thread (3.8); named_only only lets those
+// through.
 func (q *Queries) ListThreadNotificationCandidates(ctx context.Context, arg ListThreadNotificationCandidatesParams) ([]ListThreadNotificationCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listThreadNotificationCandidates,
 		arg.MessageID,
@@ -696,7 +696,7 @@ type ListVisibleChannelNamesRow struct {
 	Name *string
 }
 
-// Die Namen der Channels unter ids, die das Mitglied sehen darf: öffentliche und die, denen es angehört.
+// The names of the channels among ids that the member may see: public ones and those it belongs to.
 func (q *Queries) ListVisibleChannelNames(ctx context.Context, arg ListVisibleChannelNamesParams) ([]ListVisibleChannelNamesRow, error) {
 	rows, err := q.db.Query(ctx, listVisibleChannelNames, arg.SpaceID, arg.Ids, arg.MemberID)
 	if err != nil {
@@ -728,7 +728,7 @@ type ReleasePushEndpointParams struct {
 	SessionID uuid.UUID
 }
 
-// Die Adresse gehört dem Browser: Meldet sich dort jemand anderes an, verliert die frühere Session sie.
+// The address belongs to the browser: if someone else signs in there, the previous session loses it.
 func (q *Queries) ReleasePushEndpoint(ctx context.Context, arg ReleasePushEndpointParams) error {
 	_, err := q.db.Exec(ctx, releasePushEndpoint, arg.Endpoint, arg.SessionID)
 	return err
@@ -743,7 +743,7 @@ type RemoveOldNotificationsParams struct {
 	MaxRows       int32
 }
 
-// Über alle Spaces; das Schema beantwortet es über eine eigene Funktion.
+// Across all Spaces; the schema answers this through a function of its own.
 func (q *Queries) RemoveOldNotifications(ctx context.Context, arg RemoveOldNotificationsParams) (int32, error) {
 	row := q.db.QueryRow(ctx, removeOldNotifications, arg.CreatedBefore, arg.MaxRows)
 	var removed int32
@@ -766,7 +766,7 @@ type SetNotificationLevelParams struct {
 	MemberID       uuid.UUID
 }
 
-// Wie laut die Konversation für das Mitglied ist; leer heißt Voreinstellung ihrer Art.
+// How loud the conversation is for the member; empty means the default for its kind.
 func (q *Queries) SetNotificationLevel(ctx context.Context, arg SetNotificationLevelParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setNotificationLevel,
 		arg.Level,
@@ -801,7 +801,7 @@ type SetPushSubscriptionRow struct {
 	CreatedAt time.Time
 }
 
-// Je Session eine Adresse; dieselbe noch einmal zu nennen ändert nichts.
+// One address per session; giving the same one again changes nothing.
 func (q *Queries) SetPushSubscription(ctx context.Context, arg SetPushSubscriptionParams) (SetPushSubscriptionRow, error) {
 	row := q.db.QueryRow(ctx, setPushSubscription, arg.SessionID, arg.AccountID, arg.Endpoint)
 	var i SetPushSubscriptionRow
@@ -826,8 +826,8 @@ type SettleNotificationMailsParams struct {
 	JobID    *int64
 }
 
-// Was der Job vorgemerkt hatte, gehört in keine E-Mail mehr: Sie ist verschickt, das Mitglied ist da oder
-// hat es gelesen.
+// What the job had reserved no longer belongs in any email: the email has been sent, the member is present
+// or has read it.
 func (q *Queries) SettleNotificationMails(ctx context.Context, arg SettleNotificationMailsParams) error {
 	_, err := q.db.Exec(ctx, settleNotificationMails, arg.SpaceID, arg.MemberID, arg.JobID)
 	return err
@@ -848,7 +848,7 @@ type TrimPushSubscriptionsParams struct {
 	Keep      int32
 }
 
-// Lässt einem Account die jüngsten keep Adressen.
+// Leaves an account its newest keep addresses.
 func (q *Queries) TrimPushSubscriptions(ctx context.Context, arg TrimPushSubscriptionsParams) error {
 	_, err := q.db.Exec(ctx, trimPushSubscriptions, arg.AccountID, arg.Keep)
 	return err
