@@ -15,7 +15,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 - One Helm chart for local development, the hosted service and self-hosted installations, published with every release (7.6).
 - Keycloak is bundled by default; an existing Keycloak from version 26.8 on can be used instead. Other identity providers are not supported (5.3).
 - The chart fits into existing clusters; every data store can be replaced by an external service (7.1, 7.6). Proposed: names from the release, Gateway API besides Ingress, how releases are published (7.6).
-- Upgrades may skip releases; a seamless rolling update is guaranteed only between consecutive releases (7.6).
+- Upgrades may skip releases; seamless and lossless is only the step to the next release (7.6).
 - No OpenShift support for now (1.2, 7.6). Proposed: no Kubernetes operator.
 - Proposed: settings of an installation for registration, sign-in through Google and Microsoft, creating Spaces and plan limits (3.17).
 - New open decision: when the repository becomes public (10).
@@ -90,8 +90,8 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 | 23 | License | Apache License 2.0; the entire source is open. Private additions of the hosted service connect through interfaces in the core, added when needed (1) | confirmed |
 | 24 | Distribution | Self-hosting with the Helm chart; OpenShift not supported for now (7.6) | confirmed; how releases are published proposed (7.6) |
 | 25 | Kubernetes operator | None; reconsidered when the hosted service offers dedicated instances per customer (7.6) | proposed |
-| 26 | Upgrades | Releases may be skipped; seamless only between consecutive releases (7.6) | confirmed |
-| 27 | Language | English for all documentation; code comments as well | confirmed for documentation; comments proposed |
+| 26 | Upgrades | Releases may be skipped, with the risks in 7.6; seamless and lossless only between consecutive releases | confirmed |
+| 27 | Language | English for all documentation; code comments as well; code, identifiers and commit types were English already | confirmed for documentation; comments proposed |
 | 28 | Settings of an installation | Registration, sign-in through Google and Microsoft, creating Spaces and plan limits configurable per installation (3.17) | proposed |
 
 ## 1. Goal and scope
@@ -144,7 +144,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 ### 3.1 Account and sign-in
 
 - Registration with email and password or through Google or Microsoft (where the installation has set them up, 3.17). The email address must be confirmed before a Space can be created or an invitation accepted.
-- Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing.
+- Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing. With an existing Keycloak, captcha and rate limit depend on how it is set up (5.3).
 - Password reset, email address change and two-factor sign-in (TOTP, passkeys) run through Keycloak.
 - One sign-in applies to all Spaces. Signing out ends the session in all Spaces and all tabs.
 - The account has a global profile (name, avatar, language). The application asks for the name at the first sign-in. Display name and avatar can be overridden per Space.
@@ -153,7 +153,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 
 ### 3.2 Spaces and Space switcher
 
-- Every account with a confirmed email address can create Spaces and becomes their first owner, unless the installation restricts this (3.17). The number of new Spaces per account and day is limited.
+- Every account with a confirmed email address can create Spaces and becomes their first owner, unless the installation restricts this (3.17, proposed). The number of new Spaces per account and day is limited.
 - A Space has a name, an icon and a unique slug for the URL. The slug is a valid DNS name (lowercase letters, digits, hyphen, at most 63 characters) and none of the reserved names (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` and similar), so that it can later serve as a subdomain.
 - The Space switcher shows all Spaces of the account with their icon and a counter for unread messages and mentions. The counters update live, including for Spaces that are not currently open.
 - Switching happens without signing in again and without reloading the page. The last opened Space and the last opened conversation per Space are remembered.
@@ -318,7 +318,7 @@ Proposed. The hosted service and a self-hosted installation differ mainly in who
 | Creating Spaces | Every account with a confirmed email address; platform admins only | Every account |
 | Plan limits per Space (plan field, 1.2) | Only where configured | None |
 
-The storage quota per Space (3.11) and the rate limits (4.2, 5.7) apply in every installation; their values are settings of the installation. Platform admins are assigned through the realm role in Keycloak (5.4), with an existing Keycloak as well.
+The storage quota per Space (3.11) and the rate limits of the application (5.7) apply in every installation; their values are settings of the installation. Captcha and the rate limit per IP address at the Ingress depend on the setup (5.3, 7.6). Platform admins are assigned through the realm role in Keycloak (5.4), with an existing Keycloak as well.
 
 Each setting arrives with the feature it governs: registration, Google and Microsoft and creating Spaces in M1, the storage quota with files in M4, plan limits with billing.
 
@@ -679,7 +679,7 @@ What comes later, without v1 standing in the way:
 | Identity provider | Keycloak with theme and keycloak-config-cli | Without SPI; see 5.3 |
 | Routing | Ingress, Gateway API proposed; Traefik locally and in the hosted service | The chart works with any Ingress controller (7.6); Traefik handles WebSockets without special configuration |
 | Packaging, delivery | Helm chart under `.infra/`, published with every release (7.6); ArgoCD for the hosted service | One chart for every installation (7.6); with ArgoCD the desired state lives in Git |
-| Secrets | External Secrets with OpenBao in the hosted service | Secrets stay out of Git and the chart; the chart only references secrets by name, however they are created |
+| Secrets | External Secrets with OpenBao in the hosted service | Secrets stay out of Git and the chart |
 | Observability | OpenTelemetry, metrics, alert rules, dashboards | Nacho brings no stack of its own (4.4) |
 | Tasks | Taskfile (`task up`, `task check`) | One entry point for local and CI tasks |
 
@@ -828,7 +828,7 @@ Confirmed: one chart for every installation, every data store replaceable by an 
 - Resource names derive from the release name; the chart sets no namespace of its own.
 - Every component can be switched off and replaced by an external service: PostgreSQL (CloudNativePG, or any PostgreSQL with the logins from 7.4), object storage (RustFS, or any S3 service), NATS (subchart, or an existing NATS with credentials and TLS), Keycloak (bundled, or an existing one, 5.3). SMTP is always external.
 - Routing through Ingress with any controller, or through Gateway API. Rate limits at the Ingress (5.7) depend on the controller: the chart sets them for Traefik; with other controllers, whoever runs the installation configures them.
-- Before installing, the chart checks that the APIs it needs exist (CloudNativePG, the Prometheus operator for the PodMonitor) and names what is missing.
+- Before installing, the chart checks that the APIs it needs exist (CloudNativePG when it runs PostgreSQL, the Prometheus operator when the PodMonitor is on) and names what is missing.
 - Secrets must exist before the installation and are referenced by name. The chart generates none: ArgoCD renders the chart without access to the cluster and would generate new values on every sync.
 - The settings existing clusters commonly need: node selection, tolerations, priority class, pod annotations and labels, a registry mirror for images, service accounts. A values schema checks the values before anything is installed.
 - All pods meet Pod Security "restricted".
@@ -882,10 +882,10 @@ Deliberately not in M0, although described elsewhere:
 | Bucket and hostname for files (5.10, 7.1) | M4; the object storage is already running |
 | NetworkPolicies, Pod Security "restricted" on the namespace of the hosted service, rate limits at the Ingress, traces, backup with `task test:restore`, secrets through External Secrets (4.2, 7.1, 7.4) | M5 |
 | Tilt (7.2) | Open; `task deploy` covers the need so far |
-| Chart for existing clusters: names from the release, every data store replaceable, an existing Keycloak, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` (7.6) | Before M1 is complete |
+| Chart for existing clusters (7.6; details proposed): names from the release, every data store replaceable, an existing Keycloak, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` (7.6) | Before M1 is complete |
 | Settings of an installation (3.17) | M1 for registration, Google and Microsoft and creating Spaces; storage quota with M4; plan limits with billing |
-| Releases: published images, chart and theme JAR, signing, tests with several sets of values and Kubernetes versions, documentation for self-hosting (7.5, 7.6) | With the first public release (10) |
-| Remaining German outside the documentation: code comments, texts of the API description, Taskfile, chart description and error messages, titles of the browser tests, error texts in the web client | Before the chart for existing clusters |
+| Releases (7.5, 7.6; details proposed): published images, chart and theme JAR, signing, tests with several sets of values and Kubernetes versions, documentation for self-hosting (7.5, 7.6) | With the first public release (10) |
+| Everything outside the documentation that is still German: code comments, texts of the API description, Taskfile, CI, scripts and check scripts with their messages, chart description and error messages, titles of the browser tests, error texts in the web client | Before the chart for existing clusters |
 
 ## 10. Open decisions
 

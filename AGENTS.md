@@ -4,9 +4,8 @@ Guide for AI agents that work in this repository.
 
 Status: milestone M0 (foundation) is implemented. Rules on tenant data, messages, and files take effect with the
 milestone that introduces them (`docs/specification.md`, section 9). The chart meets the rules for existing clusters
-before M1 is complete. Texts outside the documentation (code comments, the API description, Taskfile, chart messages,
-test titles, error texts in the web client) are still partly German; they are translated before the chart work
-(specification 9).
+before M1 is complete. Texts outside the documentation (comments, messages, test titles; the full list is in
+specification 9) are still partly German; they are translated before the chart work.
 
 ## Goal and architecture
 
@@ -41,9 +40,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   is set. Local development values in `dev/` are not credentials and apply only in the kind cluster.
 - Each role reads its configuration in exactly one place and checks it at startup.
 - One image serves every environment; differences live in values files and runtime configuration, never in the build.
-- The chart serves installations nobody here knows. Resource names derive from the release; every component can be
-  switched off and replaced by an external service; every value is described in `values.yaml`. Nothing in the chart
-  assumes the hosted service, and its values do not belong in this repository.
+- The chart serves installations nobody here knows: every component can be switched off and replaced by an external
+  service, every value is described in `values.yaml`, and nothing in the chart assumes the hosted service. Further
+  rules for the chart are proposed in specification 7.6.
 
 ## Development and verification
 
@@ -88,8 +87,8 @@ findings:
 - Commit messages follow Conventional Commits (`type(scope): description`). A breaking API change needs the footer
   `BREAKING CHANGE: …` or `!` in the header.
 - Always commit with `git commit --no-gpg-sign`. Signing happens only at review by a human.
-- Everything in the repository is in English: documentation, comments, code, identifiers, and commit messages.
-  User-facing texts live in the language catalogs.
+- Documentation in English; code, identifiers, and commit types in English. Code comments in English as well
+  (proposed, specification decision 27). User-facing texts live in the language catalogs.
 - Keep the existing structure and versions; new dependencies and new building blocks in the cluster only with a
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
   the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):
@@ -118,7 +117,6 @@ findings:
   only the next release does the contract step. This also applies to REST contracts, WebSocket events, NATS subjects
   and their messages, job arguments, and the session cookie: every format stays readable one version back.
 - Installations may skip releases (specification 7.6); seamless and lossless is only the step to the next release.
-  The release notes name every contract step.
 - A PR with a visible change to the web client shows before and after screenshots in its description.
 
 ## API conventions
