@@ -91,7 +91,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 | 24 | Distribution | Self-hosting with the Helm chart; OpenShift not supported for now (7.6) | confirmed; how releases are published proposed (7.6) |
 | 25 | Kubernetes operator | None; reconsidered when the hosted service offers dedicated instances per customer (7.6) | proposed |
 | 26 | Upgrades | Releases may be skipped, with the risks in 7.6 and no guard against it; seamless and lossless only between consecutive releases | confirmed |
-| 27 | Language | English for all documentation; code comments as well; code, identifiers and commit types were English already | confirmed for documentation; comments proposed |
+| 27 | Language | English for all documentation; code comments and the other texts outside the documentation as well (9); code, identifiers and commit types were English already | confirmed for documentation; the rest proposed |
 | 28 | Settings of an installation | Registration, sign-in through Google and Microsoft, creating Spaces and plan limits configurable per installation (3.17) | proposed |
 
 ## 1. Goal and scope
@@ -530,7 +530,7 @@ If an account is deleted, its membership remains as an anonymized entry without 
 
 - Rare actions (invitations, new Spaces, uploads against the quota) are counted exactly by `api` in PostgreSQL, from the rows that are created anyway.
 - Frequent actions (sending, commands, searching) are limited by each pod with a counter in its own memory. This is deliberately imprecise: with n pods, n times the limit is possible in the worst case. That is enough as a brake against abuse; if a pricing plan later requires exact limits, a shared counter is added.
-- Unauthenticated calls (sign-in, registration) are limited by the Ingress per IP address. The chart sets this for Traefik; with other controllers or an existing Keycloak it is up to whoever runs the installation (5.3, 7.6).
+- Unauthenticated calls (sign-in, registration) are limited by the Ingress per IP address. With an existing Keycloak or another Ingress controller than the one the chart configures, this depends on the setup (5.3, 7.6).
 
 ### 5.8 Real time
 
