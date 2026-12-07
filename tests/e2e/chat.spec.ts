@@ -1085,10 +1085,10 @@ test("eine Bearbeitung, die eintrifft, während der Verlauf zum ersten Mal lädt
   const link = conversationLink(bensPage, open.name);
   await expect(link).toHaveAttribute("data-unread", "1");
 
-  // Ben öffnet den Channel zum ersten Mal. Den Verlauf hat der Server schon beantwortet, als Anna ihre Nachricht ändert.
+  // Ben öffnet den Channel zum ersten Mal. Den Verlauf haben Loader und Ansicht (siehe unten) beim Server schon abgefragt, als Anna ihre Nachricht ändert.
   const held = await holdResponses(bensPage, MESSAGE_LIST_PATH);
   await link.click();
-  await expect.poll(() => held.waiting()).toBeGreaterThan(0);
+  await expect.poll(() => held.waiting()).toBeGreaterThanOrEqual(2);
   await editMessage(page, open, changing, "zweite Fassung");
   // Events derselben Konversation kommen in ihrer Reihenfolge an: Zählt die Seitenleiste die neue Nachricht, war die Änderung auch da.
   await postMessages(page, open, ["Marke"]);
@@ -1151,10 +1151,10 @@ test("ein Verlauf, der noch lädt, als die Seite von ihren Konversationen hört,
   const link = conversationLink(bensPage, open.name);
   await expect(link).toBeVisible();
 
-  // Er öffnet den Channel zum ersten Mal. Der Verlauf ist beantwortet, aber noch nicht da und noch nicht zu sehen, als Anna ihre Nachricht ändert und ihn in einen weiteren Channel aufnimmt.
+  // Er öffnet den Channel zum ersten Mal. Den Verlauf holt erst der Loader; wartet der länger als bis zur Ansicht (`defaultPendingMs`), holt sie ihre Seite selbst, am Cache vorbei. Beide Antworten sind gegeben, aber noch nicht da und noch nicht zu sehen, als Anna ihre Nachricht ändert und ihn in einen weiteren Channel aufnimmt.
   const held = await holdResponses(bensPage, MESSAGE_LIST_PATH);
   await link.click();
-  await expect.poll(() => held.waiting()).toBeGreaterThan(0);
+  await expect.poll(() => held.waiting()).toBeGreaterThanOrEqual(2);
   await editMessage(page, open, changing, "zweite Fassung");
   await addToChannel(page, closed, bensId);
   // Steht der neue Channel in der Seitenleiste, hat die Seite von ihren Konversationen gehört.

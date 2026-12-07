@@ -351,11 +351,13 @@ export async function holdResponses(page: Page, path: RegExp): Promise<HeldRespo
     open = resolve;
   });
   let waiting = 0;
+  let released = false;
   const running: Promise<void>[] = [];
   const matches = (url: URL) => path.test(url.pathname);
   const handler = (route: Route) => {
     const answered = (async () => {
-      if (route.request().method() !== "GET") {
+      // Was nach der Freigabe beginnt, hält niemand mehr an: Es läuft nicht durch den Test, der womöglich vorher endet.
+      if (released || route.request().method() !== "GET") {
         await route.fallback();
         return;
       }
@@ -372,6 +374,7 @@ export async function holdResponses(page: Page, path: RegExp): Promise<HeldRespo
   return {
     waiting: () => waiting,
     release: async () => {
+      released = true;
       open();
       await Promise.all(running);
       await page.unroute(matches, handler);
