@@ -1,7 +1,8 @@
 # Patterns
 
-What reviewers have flagged repeatedly, despite a rule in `AGENTS.md`. If a human flags something new in this
-repository, a line is added, with the PR in parentheses.
+What reviewers have flagged repeatedly, despite a rule in `AGENTS.md`. The initial entries were taken over from an
+earlier project, without PR references. If a human flags something new in this repository, a line is added, with the
+PR in parentheses.
 
 ## Everywhere
 

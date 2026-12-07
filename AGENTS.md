@@ -4,8 +4,9 @@ Guide for AI agents that work in this repository.
 
 Status: milestone M0 (foundation) is implemented. Rules on tenant data, messages, and files take effect with the
 milestone that introduces them (`docs/specification.md`, section 9). The chart meets the rules for existing clusters
-before M1 is complete; code comments and the texts of the API description are still partly German until the next
-change.
+before M1 is complete. Texts outside the documentation (code comments, the API description, Taskfile, chart messages,
+test titles, error texts in the web client) are still partly German; they are translated before the chart work
+(specification 9).
 
 ## Goal and architecture
 
@@ -91,7 +92,8 @@ findings:
   User-facing texts live in the language catalogs.
 - Keep the existing structure and versions; new dependencies and new building blocks in the cluster only with a
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
-  the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0.
+  the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):
+  permissive, or copyleft limited to its own files such as MPL-2.0; no GPL, AGPL, or SSPL.
 - No destructive Git commands without explicit request. The local kind cluster and its data are disposable.
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. The application's
@@ -115,8 +117,8 @@ findings:
   release that first uses a new shape must not break the old one (no DROP, no NOT NULL without a default, no rename);
   only the next release does the contract step. This also applies to REST contracts, WebSocket events, NATS subjects
   and their messages, job arguments, and the session cookie: every format stays readable one version back.
-- Installations may skip releases (specification 7.6). A contract step that relies on a job of an earlier release
-  having copied data checks in its migration that the job has finished, and fails otherwise.
+- Installations may skip releases (specification 7.6); seamless and lossless is only the step to the next release.
+  The release notes name every contract step.
 - A PR with a visible change to the web client shows before and after screenshots in its description.
 
 ## API conventions
