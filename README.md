@@ -1,11 +1,11 @@
 # Nacho
 
-Not another chat, obviously: a multi-tenant chat platform. What is built and how is defined in
+Not another chat, obviously: a multi-tenant chat platform. It is open source, can be run in your own Kubernetes
+cluster, and will also be available as a hosted service. What is built and how is defined in
 [docs/specification.md](docs/specification.md); the working rules are in [AGENTS.md](AGENTS.md).
 
-Status: milestone M2. Registration and sign-in, Spaces with members, roles, and invitations, channels, direct
-messages, and messages in real time with read state work locally end to end; threads, reactions, and mentions follow
-with M3.
+Status: milestones M0 to M5 are implemented (specification 9). There is no release yet. The published Helm chart and a
+guide for self-hosting come with the first public release (specification 7.6).
 
 ## Structure
 
@@ -14,7 +14,7 @@ with M3.
 | `apps/server/` | Go: one program with the roles `api`, `realtime`, `worker`, and the command `migrate` |
 | `apps/web/` | Web client (React, Vite); served by `api` |
 | `apps/keycloak/` | Keycloak image with the theme for the login pages and emails and the captcha for registration |
-| `.infra/` | Helm chart for local and production |
+| `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
 | `dev/` | Local only: kind, Traefik, values, scripts |
 | `tests/e2e/` | Browser tests against the running stack |
 | `docs/` | Specification; [Operations](docs/operations.md) of an environment with an example of its values |
@@ -79,3 +79,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 Before every pull request, `task check`, `task test:integration`, `task test:e2e`, and the review skill
 `nacho-review` run (AGENTS.md); after changes to NetworkPolicies or the backup, also `task test:network` and
 `task test:restore`. CI runs all of these tasks.
+
+## License
+
+Nacho is licensed under the [Apache License 2.0](LICENSE).

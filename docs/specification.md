@@ -1,12 +1,24 @@
 # Specification: Nacho
 
-Nacho ("Not another chat, obviously") is a multi-tenant chat platform.
+Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer also runs it as a hosted service.
 
-Status: v0.11, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented; the production environment itself is waiting for its cluster (9, 10) · As of: 2026-12-06
+Status: v0.12, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-07
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.12** (open source and self-hosting)
+
+- Nacho is open source under the Apache License 2.0 and can be self-hosted; in addition, the maintainer runs a hosted service. The entire source is open (1).
+- Documentation is in English.
+- One Helm chart for local development, the hosted service and self-hosted installations, published with every release (7.6).
+- Keycloak is bundled by default; an existing Keycloak from version 26.8.2 on can be used instead. Other identity providers are not supported (5.3).
+- Every data store can be replaced by an external service (7.1, 7.6). Proposed: names from the release, Gateway API besides Ingress, how releases are published (7.6).
+- Upgrades may skip releases; seamless and lossless is only the step to the next release (7.6).
+- No OpenShift support for now (1.2, 7.6). Proposed: no Kubernetes operator.
+- Proposed: settings of an installation for registration, sign-in through Google and Microsoft, creating Spaces and plan limits (3.17).
+- New open decision: when the repository becomes public (10).
 
 **v0.11** (implementation of M5). Everything here is proposed: decided during implementation, without checking back.
 
@@ -149,18 +161,18 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 
 | # | Topic | Decision | Status |
 |---|---|---|---|
-| 1 | Product type | Commercial SaaS for many unrelated tenants | confirmed |
+| 1 | Product type | Open source for self-hosting; in addition, a hosted service run by the maintainer for many unrelated tenants | confirmed |
 | 2 | Clients | Web only at first | confirmed |
-| 3 | Identity provider | Keycloak with its own user store, without SPI | confirmed |
+| 3 | Identity provider | Keycloak with its own user store, without SPI; bundled by default, alternatively an existing Keycloak from 26.8.2 on; no other identity providers (5.3) | confirmed |
 | 4 | Sign-in model | One realm, one account per email address, one sign-in for all Spaces; email and password, Google, Microsoft | confirmed |
 | 5 | Tenant SSO | Not in v1, but prepared | confirmed |
 | 6 | Scope of v1 | Core plus threads/reactions/mentions, files, search, presence/notifications, built-in slash commands | confirmed |
-| 7 | Creating Spaces | Every account with a confirmed email address | confirmed |
+| 7 | Creating Spaces | Every account with a confirmed email address | confirmed; restriction per installation proposed (3.17) |
 | 8 | Deleted accounts | Messages remain in the Space, the author becomes "Deleted user" | confirmed |
 | 9 | Targets | As in 4.1 | confirmed |
 | 10 | URL scheme | Path-based; subdomains and custom domains prepared | confirmed |
-| 11 | Operations | Kubernetes, kind locally, the same Helm charts; all data stores in the cluster at first | confirmed |
-| 12 | Observability | The existing stack is used, not built along | confirmed |
+| 11 | Operations | Kubernetes, kind locally; one Helm chart for local development, the hosted service and self-hosting; data stores in the cluster by default, each replaceable by an external service (7.6) | confirmed |
+| 12 | Observability | Nacho brings no stack; the hosted service uses an existing one (4.4) | confirmed |
 | 13 | Design system | Own, built on roles and tokens with a check script; no registry of its own as long as there is only one frontend | confirmed |
 | 14 | Composer | Markdown text field | confirmed |
 | 15 | Backend language | Go (reasoning in 6.1) | confirmed |
@@ -174,10 +186,18 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 | 23 | Captcha product | ALTCHA, self-hosted, without calls to third parties (5.3) | proposed; implemented this way in M1 |
 | 24 | Email address from external providers | Google is trusted, Microsoft is not (5.3) | proposed; tested locally with a stand-in, not with real credentials (5.3, 10) |
 | 25 | Limits per account and Space | 50 memberships and 5 new Spaces per day per account, 200 invitations per day per Space (3.2, 3.4) | proposed; implemented this way in M1 |
+| 26 | License | Apache License 2.0; the entire source is open. Private additions of the hosted service connect through interfaces in the core, added when needed (1) | confirmed |
+| 27 | Distribution | Self-hosting with the Helm chart; OpenShift not supported for now (7.6) | confirmed; how releases are published proposed (7.6) |
+| 28 | Kubernetes operator | None; reconsidered when the hosted service offers dedicated instances per customer (7.6) | proposed |
+| 29 | Upgrades | Releases may be skipped, with the risks in 7.6 and no guard against it; seamless and lossless only between consecutive releases | confirmed |
+| 30 | Language | English for all documentation; code comments and the other texts outside the documentation as well (9); code, identifiers and commit types were English already | confirmed for documentation; the rest proposed |
+| 31 | Settings of an installation | Registration, sign-in through Google and Microsoft, creating Spaces and plan limits configurable per installation (3.17) | proposed |
 
 ## 1. Goal and scope
 
 A team chat platform modeled on Slack. Every tenant gets its own Space with its own members, channels and content. A person signs in once and uses a Space switcher to move between all Spaces in which they are a member.
+
+**Open source and hosted service.** Nacho is open source under the Apache License 2.0. Anyone can run it in their own Kubernetes cluster with the published Helm chart (7.6). In addition, the maintainer runs Nacho as a hosted service for many tenants on their own infrastructure, with the same chart and the same images. The code has no features reserved for the hosted service. Whatever the hosted service connects beyond that, billing for example, attaches through interfaces in the core; they are added when the need arises.
 
 ### 1.1 Included in v1
 
@@ -199,6 +219,8 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 - Shared channels between Spaces
 - Native desktop and mobile clients (the web client and API are built so that such clients can connect later)
 - Tenant-owned identity provider (prepared, see 5.3)
+- Identity providers other than Keycloak (not planned; an existing Keycloak can replace the bundled one, 5.3)
+- OpenShift; a Kubernetes operator (proposed) (7.6)
 - Subdomain or custom domain per Space (prepared, see 5.13)
 - Billing (plan field and limits per Space are prepared)
 - End-to-end encryption (conflicts with server-side search and notifications)
@@ -213,14 +235,15 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 | Membership | Link between an account and a Space, with a role and a Space-specific profile. Within a Space, a person always appears as a member, never as an account. |
 | Conversation | Umbrella term for everything that holds messages: public channel, private channel, direct message, group direct message. |
 | Thread | Replies to a message, one level deep. |
-| Platform admin | Role of the operating team across all Spaces. Not a member of any Space. |
+| Installation | One deployment of Nacho with its own database, Keycloak realm and hostnames. The hosted service is one installation; every self-hosted deployment is another. |
+| Platform admin | Role of whoever runs an installation, across all its Spaces. Not a member of any Space. |
 
 ## 3. Functional requirements
 
 ### 3.1 Account and sign-in
 
-- Registration with email and password or through Google or Microsoft. The email address must be confirmed before a Space can be created or an invitation accepted.
-- Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing.
+- Registration with email and password or through Google or Microsoft (where the installation has set them up, 3.17). The email address must be confirmed before a Space can be created or an invitation accepted.
+- Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing. With an existing Keycloak, captcha and rate limit depend on how it is set up (5.3); the rate limit also depends on the Ingress controller (7.1).
 - Password reset, email address change and two-factor sign-in (TOTP, passkeys) run through Keycloak.
 - One sign-in applies to all Spaces. Signing out ends the session in all Spaces and all tabs.
 - The account has a global profile (name, avatar, language). The application asks for the name at the first sign-in; if the sign-in provider supplies one, the application takes it over once, and after that it belongs to the person. Without a name, nobody creates a Space or joins one: in a Space, every person appears under their name. Display name and avatar can be overridden per Space (as of M4: not implemented yet, 9).
@@ -233,7 +256,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 
 ### 3.2 Spaces and Space switcher
 
-- Every account with a confirmed email address can create Spaces and becomes their first owner. An account creates at most 5 Spaces a day (counted over the last 24 hours) and is a member of at most 50 Spaces at the same time (proposed). Both limits apply to what an account does itself: creating, joining and restoring a deleted Space. Deleted Spaces do not count toward the 50; whoever brings one back therefore needs a free slot, as when creating one. Someone reactivated by an owner or admin comes back even beyond the limit: a refusal would reveal to the Space how many others the person is in. The limit is thus one against abuse, not a firm promise. The list of one's own Spaces therefore does not depend on it: like every other list, it pages through a cursor (first the live Spaces, then the deleted ones, each by name), and the web client fetches all pages because the Space rail and the navigation need the whole list.
+- Every account with a confirmed email address can create Spaces and becomes their first owner, unless the installation restricts this (3.17, proposed). An account creates at most 5 Spaces a day (counted over the last 24 hours) and is a member of at most 50 Spaces at the same time (proposed). Both limits apply to what an account does itself: creating, joining and restoring a deleted Space. Deleted Spaces do not count toward the 50; whoever brings one back therefore needs a free slot, as when creating one. Someone reactivated by an owner or admin comes back even beyond the limit: a refusal would reveal to the Space how many others the person is in. The limit is thus one against abuse, not a firm promise. The list of one's own Spaces therefore does not depend on it: like every other list, it pages through a cursor (first the live Spaces, then the deleted ones, each by name), and the web client fetches all pages because the Space rail and the navigation need the whole list.
 - A Space has a name, an icon and a unique slug for the URL. The icon is an emoji or a picture, and the picture takes precedence; without either, the initials of the name are shown (proposed, M4). All members see a picture as icon immediately; it is removed only after a confirmation prompt. The slug is a valid DNS name (lowercase letters, digits, hyphen, at most 63 characters) and none of the reserved names (`app`, `auth`, `api`, `www`, `admin`, `files`, `mail`, `status` and similar), so that it can later serve as a subdomain. It is chosen at creation and stays unchanged afterwards (proposed): links stay valid, and nobody takes over the address of a renamed Space. Renaming with a redirect comes when someone needs it.
 - The Space switcher shows all Spaces of the account with their icon and a counter for unread messages and mentions. The counters update live, including for Spaces that are not currently open.
 - Switching happens without signing in again and without reloading the page. The last opened Space and the last opened conversation per Space are remembered.
@@ -570,6 +593,21 @@ In the web client (proposed, implemented this way in M3):
 - The quick switcher shows one's own conversations in the Space and, for a query, also members (the direct message with them opens or is created), public channels one does not belong to, and the other Spaces. While the search on the server is running, it says so instead of reporting "no results"; if the search fails, the error appears above what the switcher shows without it. Whoever switches to a conversation by keyboard keeps writing there: its composer has focus afterwards.
 - The status indicator at the top of the sidebar shows one's own setting (active or away), not the status the server makes of it after ten minutes without activity.
 
+### 3.17 Settings of an installation
+
+Proposed. The hosted service and a self-hosted installation differ mainly in who may register and who may create Spaces. Both are settings of the installation in the chart values; the code has no separate paths for the hosted service.
+
+| Setting | Options | Default |
+|---|---|---|
+| Registration | Open; limited to listed email domains; off (accounts are then created in Keycloak by whoever runs the installation, and invitations reach only existing accounts) | Open |
+| Sign-in through Google and Microsoft | On where the installation provides client credentials for them (`keycloak.identityProviders`, 5.3) | Off |
+| Creating Spaces | Every account with a confirmed email address; platform admins only | Every account |
+| Plan limits per Space (plan field, 1.2) | Only where configured | None |
+
+The storage quota per Space (3.11) and the rate limits of the application (5.7) apply in every installation. Captcha and the limit per IP address before sign-in depend on the setup (5.3, 7.1). Platform admins are assigned through the realm role in Keycloak (5.4), with an existing Keycloak as well.
+
+Google and Microsoft are settings already. Registration and creating Spaces come with the chart for existing clusters, plan limits with billing (9).
+
 ## 4. Non-functional requirements
 
 ### 4.1 Load assumptions and targets
@@ -585,7 +623,7 @@ The values are confirmed and determine what load tests and operations are design
 | Response time of read API calls (p95) | under 200 ms |
 | Availability | 99.9% per month |
 | Maximum data loss / recovery time | 5 minutes / 1 hour |
-| Rolling update | without visible interruption; clients reconnect on their own |
+| Rolling update | without visible interruption between consecutive releases (7.6); clients reconnect on their own |
 
 **Load tests** (proposed, M5). `task test:load` measures against the local cluster, with a program of its own (`apps/server/cmd/nacho-load`, `apps/server/internal/loadtest`):
 
@@ -621,15 +659,15 @@ Measured on December 6, 2026, locally: one kind node under Docker Desktop, load 
 
 ### 4.3 Data protection
 
-- Hosting in the EU.
+- The hosted service runs in the EU. A self-hosted installation runs wherever its owner chooses.
 - Access requests and export per account and per Space (3.1, 3.15); deletion of account and Space with grace periods (see 3.1, 3.2).
 - Logs and traces contain no message content, credentials or personal data.
 - Encryption of data at rest at the level of database volumes and object storage; backups are encrypted.
-- Required for sales, but outside this document: data processing agreement, list of subprocessors, technical and organizational measures.
+- Required for selling the hosted service, but outside this document: data processing agreement, list of subprocessors, technical and organizational measures.
 
 ### 4.4 Operations
 
-- The observability stack (Prometheus, Grafana, Loki, Tempo) exists in the target cluster and is not part of this project. Nacho supplies only what the stack collects: metrics under `/metrics` with a PodMonitor, alert rules and dashboards in the chart, traces via OpenTelemetry, logs on stdout.
+- Nacho brings no observability stack. The hosted service uses an existing one (Prometheus, Grafana, Loki, Tempo); a self-hosted installation uses its own or none. Nacho supplies only what such a stack collects: metrics under `/metrics` with a PodMonitor, alert rules and dashboards in the chart, traces via OpenTelemetry, logs on stdout.
 - Health and readiness endpoints; graceful shutdown of all roles.
 - If NATS fails, sending and reading remain possible; live delivery pauses, and clients catch up as soon as they are connected again.
 - Backup and rehearsed restore of all persistent data (7.4).
@@ -804,6 +842,16 @@ Later native clients sign in as public OIDC clients and send bearer tokens; the 
 
 The theme sets colors, font and texts and otherwise leaves Keycloak's templates untouched, so that updates bring them along. One template is copied: `register.ftl`, because the captcha needs a place in the form. It is compared with the original on every Keycloak update. This cannot be forgotten: the image build checks the checksum of the JAR the template comes from and aborts with a new Keycloak version until someone has compared and updated the checksum (`apps/keycloak/vendor/README.md`). The texts of the pages and of the emails Keycloak sends exist in German and English; the German uses the informal "du", like the application.
 
+**Bundled or existing Keycloak.** The chart brings its own Keycloak by default. Instead, an installation can use a Keycloak that already exists, from version 26.8.2 on: registration relies on the behavior of 26.8 described above, and `worker` on the scope that the admin API requires since 26.8.2. Identity providers other than Keycloak are not supported; registration, deleting accounts and the email address through the admin API, the theme and the later tenant SSO through organizations depend on Keycloak. Browsers and pods must reach an existing Keycloak under the same name, as the bundled one (7.2). The minimum version rises only in a release whose release notes say so. So far, the chart can only bring its own; an existing one comes with the chart for existing clusters (9).
+
+How it works with an existing Keycloak (proposed):
+
+- Nacho gets a realm of its own there. keycloak-config-cli applies it as with the bundled Keycloak, using an admin account of that Keycloak.
+- `worker` reaches the admin API at an address set in the chart instead of the Service of the bundled Keycloak, and Keycloak reports ended sessions to the internal port of `api` as before; both ways must be open, and the NetworkPolicies (7.1) let them through.
+- The theme and the captcha extension are published with every release as JARs for Keycloak's `providers` folder. Without the theme, the sign-in pages use Keycloak's default theme; without the extension, `keycloak.captcha.enabled=false` takes the captcha out of the flow.
+- Registration and sign-in do not pass Nacho's Ingress, so the limit per IP address (5.7) and which realms are reachable from outside (7.1) are up to whoever runs that Keycloak. Brute-force protection is part of the realm and stays.
+- CI tests against the bundled version and the minimum version; newer versions than the bundled one are not tested.
+
 **Realm settings** (proposed, implemented this way in M0; all are in `.infra/templates/keycloak-realm.yaml`):
 
 | Setting | Value |
@@ -931,7 +979,7 @@ If an account is deleted, its membership remains as an anonymized entry without 
 
 - Rare actions (invitations, new Spaces, uploads against the quota) are counted exactly by `api` in PostgreSQL, from the rows that are created anyway. Invitations are counted in the audit log, because a renewed invitation is not a new row. Whoever reaches the limit gets `429 limit_reached`.
 - Frequent actions (sending, commands, searching) are limited by each pod with a counter in its own memory. This is deliberately imprecise: with n pods, n times the limit is possible in the worst case. That is enough as a brake against abuse; if a pricing plan later requires exact limits, a shared counter is added.
-- Unauthenticated calls (sign-in, registration) are limited by the Ingress per IP address.
+- Unauthenticated calls (sign-in, registration) are limited by the Ingress per IP address. With an existing Keycloak or another Ingress controller than Traefik, this depends on the setup (5.3, 7.1).
 
 In detail (proposed, M5):
 
@@ -1328,10 +1376,10 @@ What comes later, without v1 standing in the way:
 | Object storage | S3 interface, RustFS in the cluster | The application uses only the S3 interface (7.4); checked for production in M5 with a failure test, as a distributed setup of four pods (10, question 2). The application talks to it without an SDK (5.10) |
 | Virus scan | ClamAV | Widely used free scanner with a network service |
 | Identity provider | Keycloak with theme and keycloak-config-cli | Without SPI; see 5.3 |
-| Routing | Ingress with Traefik | WebSockets without special configuration |
-| Packaging, delivery | Helm chart under `.infra/`, ArgoCD | The desired state lives in Git |
-| Secrets | External Secrets with OpenBao | Secrets stay out of Git and the chart |
-| Observability | OpenTelemetry, metrics, alert rules, dashboards | The stack itself exists (4.4) |
+| Routing | Ingress; Traefik locally and in the hosted service; Gateway API proposed (7.6) | Any Ingress controller works; the chart sets up the limit before sign-in only for Traefik (7.1). Traefik handles WebSockets without special configuration |
+| Packaging, delivery | Helm chart under `.infra/`, published with every release (7.6); ArgoCD for the hosted service | One chart for every installation (7.6); with ArgoCD the desired state lives in Git |
+| Secrets | External Secrets with OpenBao in the hosted service, optional for other installations | Secrets stay out of Git and the chart |
+| Observability | OpenTelemetry, metrics, alert rules, dashboards | Nacho brings no stack of its own (4.4) |
 | Tasks | Taskfile (`task up`, `task check`) | One entry point for local and CI tasks |
 
 **Versions**, set with M0. The exact versions are in `apps/server/go.mod`, the `package-lock.json` files, `.infra/Chart.yaml`, `.infra/values.yaml` and `Taskfile.yml`.
@@ -1343,7 +1391,8 @@ What comes later, without v1 standing in the way:
 | React, Vite, Tailwind CSS, Biome | 19, 8, 4, 2 |
 | PostgreSQL, CloudNativePG | 18, 1.30 |
 | NATS | 2.15 |
-| Keycloak, keycloak-config-cli | 26.8, 6.6 |
+| Keycloak, keycloak-config-cli | 26.8, 6.6; an existing Keycloak from 26.8.2 on (5.3) |
+| Kubernetes | kind locally with 1.36; supported versions proposed in 7.6 |
 | Traefik | 3.8 |
 | RustFS | 1.0 |
 | ClamAV | 1.5 (since M5) |
@@ -1379,7 +1428,7 @@ What comes later, without v1 standing in the way:
 | Virus scan | Standard library (`net`) | The `clamd` protocol is a command and chunks prefixed with their length; that needs no library (5.10, M5) |
 | Thumbnails | `x/image` | High-quality scaling (`draw`) and reading WebP; the standard library lacks both. It reads and writes PNG, JPEG and GIF itself. No cgo, no C library in the image (M4). The server also uses it to convert avatars and Space icons |
 
-The rule "new dependencies only with a decision in the specification" refers to these two tables and, for the web client, to the table in 5.12: whatever a role or the client includes directly is listed in one of these three places.
+The rule "new dependencies only with a decision in the specification" refers to these two tables and, for the web client, to the table in 5.12: whatever a role or the client includes directly is listed in one of these three places. Every such library has a license compatible with the Apache License 2.0: permissive (MIT, BSD, ISC, Apache) or copyleft limited to its own files (MPL-2.0, as River); no GPL, AGPL or SSPL.
 
 **Migrations** run in the init container of every pod under a lock in the database; whoever comes first migrates, the others wait. While a migration is running, no new pod starts, not even one of the previous release. Migrations therefore stay short: anything that can take minutes (an index on a large table, rewriting data) does not run there but as a job of `worker`.
 
@@ -1405,7 +1454,7 @@ Rust wins where the memory and latency spikes of the connection service determin
 
 ### 7.1 Components in the cluster
 
-Everything runs in the namespace `nacho`.
+An installation runs in one namespace of its choosing; the hosted service uses `nacho`. The chart names its resources `nacho-…`, as in this document; deriving the names from the Helm release is proposed (7.6).
 
 - Application: deployments `api`, `realtime`, `worker`. The web client is included as static files in the same image and is served by `api`.
 - Autoscaling: `api` by CPU, `realtime` by connection count, `worker` by job backlog. In the chart since M2 for `api` and `realtime`, since M4 for `worker`, to be switched on per role (`autoscaling`) and off locally (proposed):
@@ -1425,20 +1474,20 @@ Everything runs in the namespace `nacho`.
   - Where the Ingress controller, Prometheus and the CloudNativePG operator run is set by one selector each for their namespace; the defaults are `traefik`, `monitoring` and `cnpg-system`. The kubelet's probes bypass the rules.
   - This is checked in the local cluster, whose network plugin enforces NetworkPolicies: `task test:network` starts short-lived pods with the labels of one role each and expects open or closed for every component; CI runs it after `task up`.
 - Pod Security "restricted" (proposed, M5): the namespace carries `pod-security.kubernetes.io/enforce=restricted`. The label is set by whoever creates the namespace, locally `task up`; the chart does not create its namespace. All pods of the chart meet it, including NATS: without root, without privileges, with a read-only file system and a small ephemeral `/tmp` that JetStream requires even though it stores nothing in it.
-- Data stores, all in the cluster: PostgreSQL (databases `nacho` and `keycloak`), object storage for files, separate object storage for backups.
+- Data stores, in the cluster by default and each replaceable by an external service (`postgres.enabled`, `objectStore.enabled`, `backup.store.enabled`): PostgreSQL (databases `nacho` and `keycloak`), object storage for files, separate object storage for backups.
 - Object storage for files (proposed, M4): one bucket (`objectStore.bucket`, default `nacho`) that `api` creates and sets up for uploads from the browser (5.10). `api` and `worker` reach it in the cluster, browsers under `files.nacho.example`; the Ingress there forwards only the bucket's path, everything else on the storage stays in the cluster. The Ingress controller must let requests of up to 100 MiB through and give them time: by default, Traefik aborts reading a request after 60 seconds (`readTimeout` of the entrypoint), so locally the limit is set to 15 minutes, as long as an upload URL is valid. With `objectStore.enabled=false`, the application uses an S3 service outside the chart (`objectStore.external`): it must address buckets by path and support conditional writes (it rejects `PUT` with `If-None-Match: *` with `412` if the object already exists; AWS S3, Cloudflare R2, MinIO, Ceph and RustFS offer this), and the operating team creates the bucket there and allows the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules.
 - Distributed setup (proposed, M5): by default, the storage is one pod with one volume. With `objectStore.replicas` from 4 to 16, RustFS spreads every object across all pods with erasure coding. If one fails, the distributed setup keeps reading and writing; if two of four are missing, it only reads (10, question 2). The pods run on different nodes (`objectStore.separateNodes`, only attempted locally) and find each other through a headless service. A PodDisruptionBudget lets only one go at a time. The number applies from the first installation: one pod does not become a distributed setup, nor a distributed setup a larger one, without moving the files. In a distributed setup, RustFS itself provides the redundancy; the cluster does not need to replicate its volumes again.
 - NATS with three nodes, without volumes. Since M3 with JetStream, in memory only (at most 256 MiB per node) and only for presence (5.8); `realtime` learns the number of nodes (`NACHO_NATS_REPLICAS`) and spreads the storage across all of them. A NATS outside the chart needs the same. Per node, 384 MiB requested and 768 MiB as the limit, with `GOMEMLIMIT` below it, spread across the cluster's nodes (proposed, M5).
 - Web Push (proposed, M4): with `push.enabled` (default: on), `api` and `worker` get the private key from a dedicated secret; `api` gives browsers the public key derived from it, `worker` signs with it (5.9). The key stays for as long as the environment exists: with a new one, all browsers must subscribe again, which they do the next time the application is opened. `worker` calls the browsers' push services on the internet over HTTPS; `push.extraHosts` allows further ones, locally a name for the browser tests under which nobody answers. Without `push.enabled`, there is no Web Push and no secret for it.
-- Keycloak.
+- Keycloak; an existing one instead (5.3) comes with the chart for existing clusters (9).
 - ClamAV (since M5, proposed): `clamd` with `freshclam` in the same pod as a separate deployment behind the service `nacho-clamd` (port 3310), by default with two replicas, 2 GiB requested and 4 GiB as the limit. Autoscaling by CPU is prepared (`autoscaling.clamd`) and off: every new pod first spends a minute loading signatures. `worker` gets the address as `NACHO_CLAMD_ADDRESS` (5.10).
 - Email: Keycloak and `worker` send through the same SMTP server. It is configured once in the chart (`smtp`), with sender, type of encryption and a secret for authentication.
 - The internal port of `api` (9090) is reachable in the cluster as the second port of the service, so that Keycloak can report ended sessions (5.3). The Ingress forwards only the public port.
-- Hostnames: `app.nacho.example` (application), `auth.nacho.example` (Keycloak), `files.nacho.example` (object storage for uploads and downloads). The real domain is open (10).
+- Hostnames: `app.nacho.example` (application), `auth.nacho.example` (Keycloak), `files.nacho.example` (object storage for uploads and downloads). Every installation sets its own; the domain of the hosted service is open (10).
 - Keycloak exposes only the application's realm and the files of its pages. The admin console and the other realms, `master` and whatever an admin creates, are forwarded by the Ingress only with `keycloak.exposeAdmin`, which is set locally (proposed, M5). The browser tests create a realm there as a stand-in for Google and Microsoft.
 - Limit per IP address before sign-in (since M5, proposed): with `ingress.signInRateLimit.enabled` (default: on), the chart creates a Traefik middleware and attaches it to the Ingresses of Keycloak and of the application's `/auth/` (5.7). It requires Traefik; with another Ingress controller it is switched off and set up there. If a proxy in front of Traefik passes the address only in `X-Forwarded-For`, `ipDepth` says how many there are; otherwise all requests count for the proxy's address. A layer 4 load balancer writes no header: through it, Traefik sees the sender's address only with `externalTrafficPolicy: Local` on its service or with the PROXY protocol, otherwise that of a node, and everyone shares a few limits. If `ingress.annotations` already names middlewares, the chart appends the limit after them. `api.rateLimitFactor` multiplies the limits of the frequent actions; in production it stays 1.
 
-Required and not part of the chart: Ingress controller, cert-manager, External Secrets with OpenBao, ArgoCD, observability stack, the operators for PostgreSQL with the Barman Cloud plugin (since M5), for autoscaling the metrics-server.
+Required and not part of the chart: an Ingress controller, an SMTP server and the secrets the chart names (below); with the bundled PostgreSQL the CloudNativePG operator, for its backup also the Barman Cloud plugin, which needs cert-manager (since M5); for autoscaling the metrics-server. The hosted service also uses External Secrets with OpenBao, ArgoCD and an observability stack; for other installations they are optional (7.6).
 
 Secrets that the chart expects and does not create itself, except locally with fixed development values: the credentials for PostgreSQL, the Keycloak client and admin, the keys for sessions, the credentials for the SMTP server, the credentials for the object storage, since M1 the captcha key, since M4 the key for Web Push (if switched on), since M5 the credentials for the backup storage and, if switched on, credentials and keys for the copy outside the cluster, and, if switched on, the client secrets of Google and Microsoft. The names are under `secrets` in `.infra/values.yaml`.
 
@@ -1461,7 +1510,7 @@ Known pitfall: Keycloak must be reachable under the same name for the browser an
 
 ### 7.3 Where local and production necessarily differ
 
-| Topic | Local (kind) | Production |
+| Topic | Local (kind) | Production (hosted service) |
 |---|---|---|
 | Access from outside | Port forwarding to the laptop | The provider's load balancer |
 | Certificates | Local certificate authority | Let's Encrypt |
@@ -1474,6 +1523,8 @@ Known pitfall: Keycloak must be reachable under the same name for the browser an
 | Rate limits | frequent actions with twentyfold headroom, per IP address 100 requests per second with a burst of 400: the browser tests all come from one address | as in 5.7 |
 
 ### 7.4 Data storage in the cluster, backup and restore
+
+This applies to every installation that runs the data stores of the chart, the hosted service among them. Whoever replaces a data store with an external service backs it up there.
 
 **What lives where.**
 
@@ -1513,7 +1564,35 @@ Running PostgreSQL as a plain StatefulSet with backups by dump is not enough her
 - Before every PR, the review skill `nacho-review` runs in three passes (logic, context, scope), carried out by a subagent with fresh context.
 - The API description is compared against the last release; a breaking change needs a correspondingly marked commit.
 - End-to-end tests in the browser against a kind cluster in CI, with two signed-in people in separate browser contexts: on every build of `main` and manually for any branch, not on every pull request. One run occupies the self-hosted runner for about half an hour.
-- Production through ArgoCD: the desired state is in the repository.
+- Proposed (7.6): the chart is rendered with several sets of values (everything bundled, every data store external, an existing Keycloak) and the output is validated against the Kubernetes API of the oldest and the newest supported version. One installation in CI runs with external data stores.
+- Proposed (7.6): on every release tag, build the images, the chart and the JARs for an existing Keycloak, sign them and publish them.
+- The hosted service through ArgoCD: its desired state is in the repository of its environment (`docs/operations.md`); proposed: a private repository of the maintainer (7.6).
+
+### 7.6 Self-hosting, hosted service and distribution
+
+Confirmed: one chart for every installation, every data store replaceable by an external service, an existing Keycloak instead of the bundled one (5.3), releases may be skipped with the risks described under Upgrades and without a guard, no OpenShift for now. Everything else in this section is proposed.
+
+**One chart for every installation.** Local development, the hosted service and self-hosted installations use the same chart from `.infra/`. The hosted service is an ordinary installation of the published chart; its values, its ArgoCD application and the paths of its secrets live in a private repository of the maintainer. This repository holds only the example of the values (`docs/values.production.yaml`).
+
+**Published with every release:** the images `server` and `keycloak` and the chart as an OCI artifact, all under `ghcr.io/u-nik/nacho-chat/`, plus the theme and the captcha extension as JARs for an existing Keycloak (5.3). Images and chart are signed. Chart and application share one version number, following semantic versioning.
+
+**Fits into existing clusters.**
+
+- Resource names derive from the release name instead of the fixed `nacho-…`. The chart already creates no namespace (7.1).
+- Every component can be switched off and replaced by an external service. Possible today: PostgreSQL (any PostgreSQL with the logins from 7.4), object storage for files and for backups (any S3 service with the features in 7.1), NATS (with JetStream as in 7.1) and ClamAV. Still missing: an existing Keycloak (5.3). SMTP is always external.
+- Routing through Ingress with any controller, or through Gateway API. The chart sets up the limit per IP address before sign-in (7.1) for Traefik; with other controllers, whoever runs the installation configures it there.
+- Before installing, the chart checks that the APIs it needs exist (CloudNativePG and the Barman Cloud plugin when it runs PostgreSQL with backup, the Prometheus operator when the PodMonitors are on, External Secrets when it creates the secrets through it) and names what is missing.
+- Secrets exist before the installation and are referenced by name (7.1). The chart generates none: ArgoCD renders the chart without access to the cluster and would generate new values on every sync.
+- The settings existing clusters commonly need: node selection, tolerations, priority class, pod annotations and labels, a registry mirror for images, service accounts. A values schema checks the values before anything is installed.
+- Whatever only the local cluster needs (Mailpit, the development secrets) moves from the chart to `dev/`.
+
+**Supported environments.** The Kubernetes minor versions maintained upstream when a release is cut; CI tests the oldest and the newest. OpenShift is not supported for now.
+
+**Upgrades.** Releases may be skipped: the migrations bring a database from any earlier release to the current schema. Expand/contract (AGENTS.md) keeps a rolling update seamless, and every stored format readable, only between consecutive releases. Whoever skips a release accepts the risks: pods of the old release may fail against the newer schema until the rollout has finished, and what only the skipped release would have converted can be lost or unreadable, such as data copied by a job, the arguments of jobs still waiting, or sessions. The release notes name the contract steps of every release. A guard against skipping releases is deliberately not built.
+
+**No operator.** Helm covers installation and upgrade; CloudNativePG and keycloak-config-cli cover the tasks after installation. An operator is reconsidered when the hosted service offers dedicated instances per customer.
+
+**Guide for self-hosting.** The operations guide (`docs/operations.md`) becomes one for every installation with the first public release (9): prerequisites, an external PostgreSQL, an existing Keycloak, sizing and upgrades.
 
 ## 8. Repository layout
 
@@ -1529,7 +1608,7 @@ tests/           Tests against the running stack; browser tests in tests/e2e/
 docs/            Specification, domain documentation and operations guide with an example of the values
 .claude/skills/  nacho-review: check before every PR, with the patterns flagged so far
 .github/         CI
-Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
+Taskfile.yml  README.md  LICENSE  AGENTS.md  CLAUDE.md  .dockerignore
 ```
 
 ## 9. Milestones
@@ -1541,7 +1620,7 @@ Taskfile.yml  README.md  AGENTS.md  CLAUDE.md  .dockerignore
 | M2 | Channels with default channels, direct messages, messages in real time, read state | Usable chat |
 | M3 | Threads, reactions, mentions, slash commands, presence, typing indicator | Chat that supports everyday collaboration |
 | M4 | Files with scan status and lock, search, notifications | Scope of v1 complete |
-| M5 | Hardening: virus scan with ClamAV, backup with a copy outside the cluster and rehearsed restore, rate limits, export and deletion, alert rules and dashboards, load tests, production environment | Ready for the first customers |
+| M5 | Hardening: virus scan with ClamAV, backup with a copy outside the cluster and rehearsed restore, rate limits, export and deletion, alert rules and dashboards, load tests, production environment of the hosted service | Ready for the first customers |
 
 **State of M5.** Implemented and tested: the virus scan with ClamAV, the rate limits per account, member, Space and IP address, NetworkPolicies and Pod Security "restricted", the backup with a copy outside the cluster and rehearsed restore, deleting an account, emails to the address that Keycloak currently holds, access requests for the account and export of a Space, alert rules, dashboard and traces for the observability stack, secrets through External Secrets, rebuilding the database from the backup, an operations guide with the example of the values of a production environment, load tests up to 10,000 connections, the connection limit per `realtime` pod, server-side search in the member selection and in the "Written by" filter, collations from ICU, the bar for notifications, focus after its row disappears, a worker with a time limit for long texts, the object storage as a distributed setup with a failure test and account deletions that outlast a rebuild of the database.
 
@@ -1555,6 +1634,10 @@ Open or deliberately not in M5:
 | Traces have not gone to any Tempo: checked is that the spans arrive at a receiver in the test under `/v1/traces` and what they carry. Events through NATS, WebSocket messages and outgoing calls have no spans (4.4) | First environment with an observability stack; more spans when needed |
 | There is no production environment: domain, cluster, OpenBao and the target of the copy outside the cluster are open (10). The ExternalSecrets are checked only against the External Secrets schema, not against OpenBao; the rules for prometheus-adapter in `docs/operations.md` are unchecked | First environment |
 | After a rebuild of the database to a point in time, the deletions after it are undone as well, and nothing outside the database records which accounts they were (7.4) | Before the first customer, that is M5; done: a marker in object storage records every deletion, and `account_deletions_redo` restarts it after a rebuild (7.4) |
+| Chart for existing clusters (7.6; details proposed): an existing Keycloak, names from the release, Gateway API, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` | Before the first public release (10) |
+| Settings of an installation (3.17): registration and creating Spaces; Google and Microsoft are settings already | With the chart for existing clusters; plan limits with billing |
+| Releases (7.5, 7.6; details proposed): published images, chart and JARs, signing, tests with several sets of values and Kubernetes versions, the guide for self-hosting | With the first public release (10) |
+| Proposed (decision 30): translating everything outside the documentation that is still German: code comments, texts of the API description, Taskfile, CI, scripts and check scripts with their messages, chart description, comments in the values and error messages, titles of the browser and unit tests, error texts in the web client | Before the chart for existing clusters |
 
 **State of M4.** Implemented and tested: files on messages with upload directly to object storage, scan status and lock, thumbnails, quota and cleanup; search across messages and file names of a Space with filters, highlighting, search language per Space and its own view; notifications with the level per conversation, `/mute` and `/unmute`, in the browser, through Web Push and by email, with the switches in the profile; the application's emails in text and HTML; autoscaling of `worker` in the chart with the metric for the job backlog; account avatar and Space icon as images.
 
@@ -1671,12 +1754,13 @@ Deliberately not in M0, although described elsewhere:
 
 ## 10. Open decisions
 
-None of these questions holds up M0 to M4; all must be answered by M5.
+None of these questions holds up M0 to M4. Questions 1 to 5 must be answered by M5, question 6 before the first public release.
 
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Where does the copy of the backups outside the cluster go (7.4)? | An S3 service at another provider or at another location in the EU, with object lock; by M5 at the latest. The path there is in the chart (`backup.offsite`) and has been rehearsed locally; only the target is missing |
 | 2 | Is RustFS mature enough for object storage in production (operation across several nodes, failure of a node)? | Yes, as a distributed setup of at least four pods (proposed, M5; `objectStore.replicas: 4`, 7.1). Checked with RustFS 1.0.7 and four nodes with one drive each (`task test:object-store-failover`): if a node is killed or frozen, reading, writing with `If-None-Match`, listing and deleting continue without delay. Whatever it missed, including a deletion, it catches up on by itself within seconds after its return; a node with an empty drive was complete again after 5 seconds. If two of four are missing, the distributed setup keeps reading and rejects writes with `503`, without leftovers. The same in the local cluster: the file tests run with three of four pods, and the fourth catches up within 10 seconds after its return. A single pod, by contrast, does not survive the failure of its node: Kubernetes replaces the pod of a StatefulSet on a failed node only when someone marks the node as out of service or removes it; until then, the storage is missing. Not checked are large amounts of data when catching up, a real broken disk and an upgrade of RustFS in the running distributed setup. Alternatives remain Garage, SeaweedFS and Ceph or an S3 service outside the chart |
-| 3 | Under which domain does Nacho run? | Until then, the placeholder `nacho.example` |
+| 3 | Under which domain does the hosted service run? | Until then, the placeholder `nacho.example` |
 | 4 | Sign-in with Google and Microsoft: who creates the applications at both providers, and under which account? | As soon as there is an environment with a public address. The path through Keycloak has been checked locally with a stand-in (5.3). What remains to be checked there is what depends on the providers themselves: whether Google and Microsoft deliver the name and the address the way Keycloak expects them, whether Google ever reports an address as unverified, which accounts are allowed at Microsoft (only organizations or also personal ones) and whether both accept the redirect URIs |
 | 5 | Should owners be able to manage private channels they do not belong to? So far, a private channel does not exist for them (3.3). The consequences are in 3.5: a private channel whose only member is deactivated remains, including its name; whoever removes the last member from the Space deletes the channel without knowing about it | Stay with the invisibility: it is the promise of a private channel. For administration, a list for owners with name and member count, without content, from which an orphaned channel can be deleted, is enough; as part of Space administration after v1 |
+| 6 | When does the repository become public, and with which release? | With the first release after the chart for existing clusters and the guide for self-hosting (9). The Git history still holds older texts; whether it is published as is or starts afresh is decided then |
