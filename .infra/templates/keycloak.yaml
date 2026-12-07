@@ -54,7 +54,7 @@ spec:
               containerPort: 9000
           env:
             # Der eine Name, unter dem Browser und Pods Keycloak erreichen. Er steht als Aussteller in jedem
-            # Token; die Rolle api vergleicht ihn (docs/spezifikation.md 7.2).
+            # Token; die Rolle api vergleicht ihn (docs/specification.md 7.2).
             - name: KC_HOSTNAME
               value: {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.auth) | quote }}
             # TLS endet am Ingress.

@@ -18,7 +18,7 @@ const (
 	InvitationCleanupInterval = 24 * time.Hour
 	// closedInvitationRetention is how long an invitation stays after it has run out or was revoked: long
 	// enough to tell somebody why their link no longer works, short enough that the address of somebody
-	// who never came does not stay for good (docs/spezifikation.md 3.4).
+	// who never came does not stay for good (docs/specification.md 3.4).
 	closedInvitationRetention = 30 * 24 * time.Hour
 	// One statement removes at most a batch, so no transaction grows with what has piled up; a run stops
 	// after maxInvitationCleanupBatches and leaves the rest to the next.

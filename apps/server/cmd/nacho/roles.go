@@ -356,7 +356,7 @@ func runWorker(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// What the role scales on: how many jobs wait (docs/spezifikation.md 7.1). And what an alert watches:
+	// What the role scales on: how many jobs wait (docs/specification.md 7.1). And what an alert watches:
 	// the jobs the queue gave up on (5.9).
 	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool))
 	internal := ops.Server(ctx, cfg.InternalAddr, registry, pool)

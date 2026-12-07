@@ -44,7 +44,7 @@ const (
 // index writes the entries of messages in the search index anew: after one was stored, with its files,
 // and after its text changed. It runs in the transaction of that change, or in one of the jobs that write
 // the index of a space. The language is the one the space has at the moment of writing: one read at the
-// start of the transaction may have changed since (docs/spezifikation.md 3.12).
+// start of the transaction may have changed since (docs/specification.md 3.12).
 func index(ctx context.Context, scope *tenant.Scope, messageIDs ...uuid.UUID) error {
 	err := scope.Queries.IndexMessages(ctx, dbgen.IndexMessagesParams{SpaceID: scope.Space.ID, Ids: messageIDs})
 	if err != nil {

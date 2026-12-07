@@ -1,5 +1,5 @@
 // Package authz answers the one question behind every action in a space: may this member do this? It
-// knows the table of rights (docs/spezifikation.md 3.3) and nothing else; callers bring the member, the
+// knows the table of rights (docs/specification.md 3.3) and nothing else; callers bring the member, the
 // settings of the space and, where it matters, the member the action is aimed at.
 package authz
 
@@ -25,7 +25,7 @@ type Member struct {
 	SpaceID   uuid.UUID
 	AccountID uuid.UUID
 	Role      Role
-	// Away says that the member has set themselves away by hand (docs/spezifikation.md 3.13). No right
+	// Away says that the member has set themselves away by hand (docs/specification.md 3.13). No right
 	// depends on it; it is here because it is part of how members see their own membership.
 	Away bool
 }

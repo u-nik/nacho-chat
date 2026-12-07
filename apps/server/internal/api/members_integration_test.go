@@ -228,7 +228,7 @@ func TestEmailAddressesAreForThoseWhoManageTheSpace(t *testing.T) {
 	}
 }
 
-// The rights of docs/spezifikation.md 3.3 through the API: who may give which role, and who may deactivate
+// The rights of docs/specification.md 3.3 through the API: who may give which role, and who may deactivate
 // or remove whom. Every refusal leaves the member as it was.
 func TestRolesAndMembershipsAreChangedByThoseWhoMay(t *testing.T) {
 	a := newApp(t)

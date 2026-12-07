@@ -1,7 +1,7 @@
 // Package push sends Web Push (RFC 8030) to the browsers that asked for it. The server never sends a
 // payload: a push only wakes the service worker of the web client, which then asks the API what is new.
 // So nothing about a message passes a push service, and the server keeps no keys of browsers
-// (docs/spezifikation.md 3.14). What tells the push service who sends is VAPID (RFC 8292), signed with the
+// (docs/specification.md 3.14). What tells the push service who sends is VAPID (RFC 8292), signed with the
 // standard library.
 package push
 

@@ -1,4 +1,4 @@
-# Traefik im lokalen Cluster, in Produktion vorausgesetzt (docs/spezifikation.md 7.1).
+# Traefik im lokalen Cluster, in Produktion vorausgesetzt (docs/specification.md 7.1).
 deployment:
   replicas: 1
 service:
@@ -13,7 +13,7 @@ ports:
     # Derselbe Port wie auf dem Laptop, damit Pods Keycloak unter derselben URL erreichen wie der Browser.
     exposedPort: 8443
     nodePort: 30443
-    # Ein Upload darf so lange dauern, wie seine Adresse gilt (docs/spezifikation.md 5.10). In der Vorgabe
+    # Ein Upload darf so lange dauern, wie seine Adresse gilt (docs/specification.md 5.10). In der Vorgabe
     # bricht Traefik das Lesen einer Anfrage nach 60 s ab.
     transport:
       respondingTimeouts:

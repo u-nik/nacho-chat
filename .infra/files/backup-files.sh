@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gleicht die Dateien in den Speicher der Sicherungen ab (docs/spezifikation.md 7.4). Objekte werden nie
+# Gleicht die Dateien in den Speicher der Sicherungen ab (docs/specification.md 7.4). Objekte werden nie
 # überschrieben: Was neu ist, kommt nach current/; was der Datei-Speicher nicht mehr hat, wandert nach
 # deleted/<Tag> und bleibt dort RETENTION_DAYS Tage. Die Remotes files: und backup: kommen aus der Umgebung
 # (RCLONE_CONFIG_*), ebenso FILES_BUCKET, BACKUP_BUCKET und RETENTION_DAYS.

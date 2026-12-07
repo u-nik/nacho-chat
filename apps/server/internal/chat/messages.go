@@ -402,7 +402,7 @@ func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID u
 		if err := index(ctx, scope, message.ID); err != nil {
 			return err
 		}
-		// Whom the message concerns is worked out after the commit, by worker (docs/spezifikation.md 3.14).
+		// Whom the message concerns is worked out after the commit, by worker (docs/specification.md 3.14).
 		if _, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyArgs{SpaceID: spaceID, MessageID: message.ID}, nil); err != nil {
 			return fmt.Errorf("queue notifications: %w", err)
 		}

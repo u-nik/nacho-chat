@@ -19,7 +19,7 @@ import (
 const traceparentKey = "traceparent"
 
 // traceJobs carries the trace of the request that queues a job into the job and gives every attempt a span
-// below it (docs/spezifikation.md 4.4). A job queued outside of a trace, a periodic one for example, starts
+// below it (docs/specification.md 4.4). A job queued outside of a trace, a periodic one for example, starts
 // one of its own. The span names kind, queue and attempt; the error of a failed attempt stays out, it can
 // quote what the job handled.
 type traceJobs struct{ river.MiddlewareDefaults }

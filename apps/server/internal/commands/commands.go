@@ -1,5 +1,5 @@
 // Package commands runs what somebody types after a slash in the input of a conversation
-// (docs/spezifikation.md 3.10). A command is a second way to something a route does already: each one
+// (docs/specification.md 3.10). A command is a second way to something a route does already: each one
 // calls the entry point of the package that owns the action, which checks the rights of the acting member
 // as it does for the route. Nothing here touches the database itself.
 package commands

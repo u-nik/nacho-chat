@@ -26,7 +26,7 @@ const (
 )
 
 // Backlog says how many jobs are ready and wait for a worker, by queue: what the worker role scales on
-// (docs/spezifikation.md 7.1). A job that runs, that waits for its time or for its next attempt does not
+// (docs/specification.md 7.1). A job that runs, that waits for its time or for its next attempt does not
 // count. Every pod counts the jobs of the whole queue, so whoever reads the metric takes the highest value
 // of the pods, never their sum.
 //

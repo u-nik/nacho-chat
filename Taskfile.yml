@@ -106,14 +106,14 @@ tasks:
       # Auch wenn der Cluster schon stand und dev/.local fehlt.
       - kind export kubeconfig --name {{.CLUSTER}} --kubeconfig {{.KUBECONFIG_FILE}}
 
-  # Was der Chart voraussetzt (docs/spezifikation.md 7.1), in schlanker Form: Ingress-Controller, Operator
+  # Was der Chart voraussetzt (docs/specification.md 7.1), in schlanker Form: Ingress-Controller, Operator
   # für PostgreSQL, Zertifikat, Name von Keycloak im Cluster.
   platform:
     internal: true
     cmds:
       - dev/scripts/certs.sh {{.LOCAL}}/certs
       - for ns in traefik {{.NAMESPACE}}; do {{.KUBECTL}} create namespace $ns --dry-run=client -o yaml | {{.KUBECTL}} apply -f -; done
-      # Pod Security „restricted“ für den Namespace der Anwendung, wie in Produktion (docs/spezifikation.md 7.1).
+      # Pod Security „restricted“ für den Namespace der Anwendung, wie in Produktion (docs/specification.md 7.1).
       - >-
         {{.KUBECTL}} label namespace {{.NAMESPACE}} --overwrite
         pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted

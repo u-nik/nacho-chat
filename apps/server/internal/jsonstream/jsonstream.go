@@ -1,5 +1,5 @@
 // Package jsonstream writes one JSON document piece by piece, for answers too large to hold in memory
-// (the exports, docs/spezifikation.md 4.3). Objects and arrays are opened and closed in order; values in
+// (the exports, docs/specification.md 4.3). Objects and arrays are opened and closed in order; values in
 // between are encoded with encoding/json. The first error sticks: later calls do nothing, and Err and
 // Flush report it.
 package jsonstream

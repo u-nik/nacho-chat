@@ -1,6 +1,6 @@
 #!/bin/sh
 # Kopiert die Sicherungen aus dem Cluster an ein Ziel außerhalb, verschlüsselt mit rclone crypt
-# (docs/spezifikation.md 7.4): Inhalte und Namen sind dort ohne CRYPT_PASSWORD und CRYPT_SALT nicht lesbar.
+# (docs/specification.md 7.4): Inhalte und Namen sind dort ohne CRYPT_PASSWORD und CRYPT_SALT nicht lesbar.
 # Das Ziel ist ein Spiegel: Was im Cluster nach RETENTION_DAYS Tagen geht, geht auch dort. Die Remotes
 # backup: und offsite: kommen aus der Umgebung (RCLONE_CONFIG_*), ebenso BUCKETS.
 set -eu

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Die Arbeitsregeln für dieses Repository stehen in [AGENTS.md](AGENTS.md), die für den Web-Client zusätzlich in
-[apps/web/AGENTS.md](apps/web/AGENTS.md). Sie gelten unverändert auch für Claude Code.
+The working rules for this repository are in [AGENTS.md](AGENTS.md), and for the web client additionally in
+[apps/web/AGENTS.md](apps/web/AGENTS.md). They apply unchanged to Claude Code as well.
 
-Vor jeder Änderung lesen; bei Widerspruch zwischen dieser Datei und AGENTS.md gilt AGENTS.md.
+Read them before every change; if this file and AGENTS.md contradict each other, AGENTS.md applies.

@@ -13,7 +13,7 @@ import (
 const (
 	presenceBucket = "presence"
 	// PresenceTTL is how long the store keeps an entry nobody has written again: the status of whoever was
-	// connected to a pod that died goes with it (docs/spezifikation.md 5.8).
+	// connected to a pod that died goes with it (docs/specification.md 5.8).
 	PresenceTTL = time.Minute
 	// presenceRetry is how long the store is left alone after it failed, so that an outage is not asked
 	// about with every entry.

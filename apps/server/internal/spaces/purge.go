@@ -25,7 +25,7 @@ const (
 )
 
 // PurgeArgs removes spaces for good that were deleted longer ago than the grace period
-// (docs/spezifikation.md 3.2). The job is periodic and carries nothing: what is due stands in the database.
+// (docs/specification.md 3.2). The job is periodic and carries nothing: what is due stands in the database.
 type PurgeArgs struct{}
 
 func (PurgeArgs) Kind() string { return "space_purge" }

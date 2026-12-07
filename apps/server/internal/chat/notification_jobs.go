@@ -40,7 +40,7 @@ const (
 	// QueueDigests is the queue of the jobs that send the e-mail about what is unread. They wait for the
 	// mail server: one that hangs must not keep the other jobs of the application from running.
 	QueueDigests = "digests"
-	// DigestDelay is how long something stays unread before an e-mail says so (docs/spezifikation.md 3.14).
+	// DigestDelay is how long something stays unread before an e-mail says so (docs/specification.md 3.14).
 	DigestDelay   = 15 * time.Minute
 	digestTimeout = time.Minute
 	// digestClaim is how long what one job has marked for its e-mail stays its own. A run ends within
@@ -207,7 +207,7 @@ func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uu
 		if message.ThreadRootID != nil {
 			// An answer concerns those who follow its thread, and whom it names: they follow it by now
 			// (3.8). <@channel> and <@here> reach no further, nor does the level "all": answers do not count
-			// at the channel, and only who follows a thread has a read state there (docs/spezifikation.md 3.14).
+			// at the channel, and only who follows a thread has a read state there (docs/specification.md 3.14).
 			rows, err := scope.Queries.ListThreadNotificationCandidates(ctx, dbgen.ListThreadNotificationCandidatesParams{
 				MessageID: message.ID, SpaceID: args.SpaceID, RootID: *message.ThreadRootID,
 				AuthorID: message.AuthorID, AfterID: after, NamedOnly: namedOnly, MaxRows: limit,

@@ -19,7 +19,7 @@ import (
 
 const loginCookie = "__Host-nacho-login"
 
-// signInOpen is how long a sign-in stays open (docs/spezifikation.md 5.3). A registration has to fit in:
+// signInOpen is how long a sign-in stays open (docs/specification.md 5.3). A registration has to fit in:
 // the link in the e-mail is good for 30 minutes, and the person sets a password after it.
 const signInOpen = time.Hour
 

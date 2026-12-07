@@ -432,7 +432,7 @@ func TestTheIndexJobWritesWhatAnEditOrADeletionItMetLeftBehind(t *testing.T) {
 }
 
 // A message is stemmed in the language the space has when the message is written, even if the language
-// changed while the message waited for its conversation (docs/spezifikation.md 3.12).
+// changed while the message waited for its conversation (docs/specification.md 3.12).
 func TestAMessageIsIndexedInTheLanguageTheSpaceHasWhenItIsWritten(t *testing.T) {
 	a := newApp(t)
 	ada := a.person(t, "ada")

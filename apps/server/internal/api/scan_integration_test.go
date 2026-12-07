@@ -40,7 +40,7 @@ func encryptedZip(t *testing.T) []byte {
 
 // What the scan finds is locked for good and noted in the audit log; only the person who uploaded it is
 // told why. Its object stays out of reach until the file is deleted and goes 30 days later, like any
-// other (docs/spezifikation.md 5.10).
+// other (docs/specification.md 5.10).
 func TestMalwareIsBlockedAndOnlyItsUploaderToldWhy(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")

@@ -38,7 +38,7 @@ type Common struct {
 	MemoryLimit int64
 }
 
-// Traces is where a role sends its traces (docs/spezifikation.md 4.4). Without an endpoint it records none.
+// Traces is where a role sends its traces (docs/specification.md 4.4). Without an endpoint it records none.
 type Traces struct {
 	// Endpoint is the OTLP/HTTP address of the collector, scheme and host only, e.g.
 	// http://tempo.monitoring:4318; the traces go to its path /v1/traces.
@@ -55,7 +55,7 @@ type IdentityProvider struct {
 }
 
 // Directory is the client of worker at the admin API of Keycloak: it may view and delete users of the realm
-// and nothing else (docs/spezifikation.md 5.3). URL is how worker reaches Keycloak inside the cluster; the
+// and nothing else (docs/specification.md 5.3). URL is how worker reaches Keycloak inside the cluster; the
 // ingress does not lead to the admin API. Realm is the realm of the application, taken from the issuer.
 type Directory struct {
 	URL          *url.URL

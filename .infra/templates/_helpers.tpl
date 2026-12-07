@@ -138,7 +138,7 @@ die Adresse des Absenders richtet, wirkt so auch für sie.
 {{- /*
 Ein Objektspeicher mit RustFS: StatefulSet mit einem Volume je Pod und sein Service, für Dateien und für
 Sicherungen. Mit replicas ab 4 bilden die Pods einen Verbund, der jedes Objekt mit Erasure Coding über alle verteilt
-(docs/spezifikation.md 10, Frage 2); sie finden sich über einen Headless Service. serviceName und
+(docs/specification.md 10, Frage 2); sie finden sich über einen Headless Service. serviceName und
 podManagementPolicy lassen sich an einem StatefulSet nicht ändern, und aus einem Laufwerk wird kein Verbund: Ein
 einzelner Pod behält deshalb die Form, die er vor dem Verbund hatte.
 (dict "root" . "component" "object-store" "secret" <Secret mit accessKey und secretKey> "values" <storage,

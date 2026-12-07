@@ -1,5 +1,5 @@
 // Command nacho-load puts a running Nacho under load and measures it against the targets of
-// docs/spezifikation.md 4.1 (internal/loadtest). It is a tool for the developers and not part of the image;
+// docs/specification.md 4.1 (internal/loadtest). It is a tool for the developers and not part of the image;
 // `task test:load` runs it against the local cluster. The database comes from NACHO_LOAD_DATABASE_URL, a
 // connection with the login of the application; its password may come from PGPASSWORD.
 package main

@@ -1,6 +1,6 @@
 // Package chat holds the conversations of a space and what is said in them: channels with their default
 // and main channel, direct messages, messages with their files and the read state. Every entry point checks the right of
-// the acting member itself (docs/spezifikation.md 3.5 to 3.7, 3.13).
+// the acting member itself (docs/specification.md 3.5 to 3.7, 3.13).
 //
 // Locks are taken in the order space, then conversation. Whatever changes who belongs to a conversation
 // or what kind of channel it is waits behind the lock of the space (Scope.Lock), like every change to the
@@ -170,7 +170,7 @@ func membershipOf(ctx context.Context, queries *dbgen.Queries, spaceID, conversa
 
 // SeesConversation reports whether a member sees a conversation of this kind: every public channel, any
 // other only as one of its members. A private channel or a direct message of others is as good as not
-// there (docs/spezifikation.md 3.3). The space export follows the same rule.
+// there (docs/specification.md 3.3). The space export follows the same rule.
 func SeesConversation(kind string, member bool) bool {
 	return member || kind == kindPublic
 }
@@ -277,7 +277,7 @@ func conversationMembersChanged(outbox *tenant.Outbox, conversation dbgen.Conver
 // conversationsChanged tells one member that they belong to other conversations than before. It makes
 // their connections listen elsewhere. Where it adds a conversation it goes out after the other events of
 // the change, so that the browser asks once the connection follows; where it takes one away it goes out
-// before them, so that nothing the leaving causes reaches the one who left (docs/spezifikation.md 5.8).
+// before them, so that nothing the leaving causes reaches the one who left (docs/specification.md 5.8).
 func conversationsChanged(outbox *tenant.Outbox, spaceID, memberID uuid.UUID) {
 	outbox.Emit(events.ToMember(spaceID, memberID), openapi.ConversationsChangedEvent{
 		Type: openapi.ConversationsChanged, SpaceId: spaceID,

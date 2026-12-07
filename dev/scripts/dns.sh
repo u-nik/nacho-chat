@@ -1,7 +1,7 @@
 #!/bin/sh
 # Pods erreichen einen öffentlichen Hostnamen unter demselben Namen wie der Browser: CoreDNS beantwortet
 # ihn mit der Adresse des Ingress-Controllers. Nötig für Keycloak, dessen Name als Aussteller in jedem Token
-# steht (docs/spezifikation.md 7.2).
+# steht (docs/specification.md 7.2).
 #
 # Aufruf: dns.sh <hostname> <kubeconfig> <kontext>. Datei und Kontext sind Pflicht, damit das Skript nie
 # den Cluster trifft, auf den die Shell gerade zeigt.

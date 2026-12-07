@@ -1,4 +1,4 @@
-// Package loadtest puts a running Nacho under the load of docs/spezifikation.md 4.1 and measures it: many
+// Package loadtest puts a running Nacho under the load of docs/specification.md 4.1 and measures it: many
 // members of one space with an open connection each, some of them writing into its default channel, some
 // reading. What counts is how long a message takes from the moment it is sent until it is on every open
 // connection, and how long reading calls of the API take. If asked, the owner also addresses everybody

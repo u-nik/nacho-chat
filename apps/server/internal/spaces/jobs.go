@@ -111,7 +111,7 @@ func deliver(ctx context.Context, sender mail.Sender, message mail.Message) erro
 }
 
 // What owners of a space are told about by e-mail, so that nothing among equals happens unnoticed
-// (docs/spezifikation.md 3.3). The values are part of the job arguments.
+// (docs/specification.md 3.3). The values are part of the job arguments.
 const (
 	NoticeOwnerAppointed   = "owner_appointed"
 	NoticeOwnerRevoked     = "owner_revoked"

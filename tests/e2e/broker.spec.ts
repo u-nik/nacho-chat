@@ -18,7 +18,7 @@ import {
 } from "./support/keycloak-admin.ts";
 
 // Google und Microsoft lassen sich ohne Zugangsdaten nicht ansprechen. Den Weg durch Keycloak und die
-// Anwendung prüft ein Stellvertreter: ein Anbieter, den dieser Lauf selbst einrichtet (docs/spezifikation.md 5.3).
+// Anwendung prüft ein Stellvertreter: ein Anbieter, den dieser Lauf selbst einrichtet (docs/specification.md 5.3).
 // Der Anbieter gehört allen Tests dieser Datei, deshalb laufen sie nacheinander in einem Prozess.
 test.describe.configure({ mode: "serial" });
 // Wer Playwright ohne die Aufgabe startet, hat keinen Zugang; `task test:e2e` reicht ihn durch und bricht ohne ihn ab.

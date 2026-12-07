@@ -4,7 +4,7 @@ PostgreSQL für alles Dauerhafte (CloudNativePG). Drei Logins, getrennt nach Auf
   nacho_migrate  Eigentümer der Datenbank nacho; ändert das Schema, nur im Init-Container
   nacho_app      Login der drei Rollen; kann Row-Level Security nicht umgehen
   keycloak       Eigentümer der Datenbank keycloak
-Laufende Sicherung und geprobte Wiederherstellung: templates/backup.yaml (docs/spezifikation.md 7.4).
+Laufende Sicherung und geprobte Wiederherstellung: templates/backup.yaml (docs/specification.md 7.4).
 */}}
 {{- $recovery := .Values.postgres.recovery }}
 {{- if $recovery.enabled }}
@@ -47,7 +47,7 @@ spec:
   {{- end }}
   bootstrap:
     {{- if $recovery.enabled }}
-    # Aus der Sicherung eines verlorenen Clusters (docs/betrieb.md): Datenbanken, Rollen und Daten wie zum
+    # Aus der Sicherung eines verlorenen Clusters (docs/operations.md): Datenbanken, Rollen und Daten wie zum
     # Zeitpunkt. Das Passwort von nacho_migrate setzt CloudNativePG danach aus dem Secret, die der übrigen
     # Logins setzt er ohnehin (managed).
     recovery:

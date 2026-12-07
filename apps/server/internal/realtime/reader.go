@@ -13,7 +13,7 @@ import (
 )
 
 // PresenceReader answers for a role that serves no connections whether a member is at a browser: worker
-// asks before it sends a push or an e-mail (docs/spezifikation.md 3.14). It reads what the pods of
+// asks before it sends a push or an e-mail (docs/specification.md 3.14). It reads what the pods of
 // realtime write and writes nothing itself.
 type PresenceReader struct {
 	store    Store

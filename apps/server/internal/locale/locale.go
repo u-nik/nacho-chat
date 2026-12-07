@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The languages the application speaks (docs/spezifikation.md 3.16).
+// The languages the application speaks (docs/specification.md 3.16).
 const (
 	German  = "de"
 	English = "en"

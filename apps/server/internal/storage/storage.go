@@ -1,7 +1,7 @@
 // Package storage is the one place that talks to the object store, an S3 service. It needs a handful of
 // operations on one bucket, and every one of them is a request with a signed address (signature version 4 in
 // the query): the ones browsers are handed for an upload or a download, and the ones this process sends
-// itself. Nothing here is specific to one S3 server (docs/spezifikation.md 5.10, 6).
+// itself. Nothing here is specific to one S3 server (docs/specification.md 5.10, 6).
 package storage
 
 import (
@@ -102,7 +102,7 @@ type Upload struct {
 // UploadURL signs the upload of exactly one object of exactly this size. The size is part of the
 // signature: a request with another body is refused by the object store. So is the condition that nothing
 // lies under the key yet (If-None-Match: *): the address takes one PUT, and once that has arrived, the
-// object can no longer be replaced by other bytes of the same size (docs/spezifikation.md 5.10).
+// object can no longer be replaced by other bytes of the same size (docs/specification.md 5.10).
 func (s *Store) UploadURL(key string, size int64) Upload {
 	at := s.now().UTC()
 	signed := map[string]string{

@@ -53,7 +53,7 @@ type Site struct {
 }
 
 // NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
-// reach it: the client uploads files there and shows images from there (docs/spezifikation.md 5.10).
+// reach it: the client uploads files there and shows images from there (docs/specification.md 5.10).
 func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")

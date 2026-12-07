@@ -24,7 +24,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
-// Deleting an account (docs/spezifikation.md 3.1, 5.3). api begins it in one transaction: it makes sure no
+// Deleting an account (docs/specification.md 3.1, 5.3). api begins it in one transaction: it makes sure no
 // space is left without an active owner, marks the account, ends its sessions and queues account_delete.
 // From then on the account signs in no more and counts nowhere as owner. The job leaves a mark in the object
 // store that outlives a rebuild of the database (deletion_marks.go), removes the person at Keycloak and then
@@ -288,7 +288,7 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	if !leaving || !holdsOwnerRole(target.Role) {
 		return nil
 	}
-	// The other owners hear of it as when an owner leaves (docs/spezifikation.md 3.3): the member is the
+	// The other owners hear of it as when an owner leaves (docs/specification.md 3.3): the member is the
 	// one who acts.
 	scope.Member = authz.Member{ID: memberID, SpaceID: spaceID, AccountID: accountID, Role: authz.Role(target.Role)}
 	return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, nil, Actor{AccountID: accountID})

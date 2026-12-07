@@ -13,7 +13,7 @@ const (
 	maxSlugLength = 63
 )
 
-// A slug is a DNS label, so that a space can live under a subdomain later (docs/spezifikation.md 5.13).
+// A slug is a DNS label, so that a space can live under a subdomain later (docs/specification.md 5.13).
 var slugPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
 // reservedSlugs are names a space must not take: they are host names of the platform today or likely ones

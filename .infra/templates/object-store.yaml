@@ -1,7 +1,7 @@
 {{- if .Values.objectStore.enabled }}
 {{- /*
 Objektspeicher für Dateien (RustFS, S3-Schnittstelle): ein Pod mit einem Volume oder, mit objectStore.replicas ab
-4, ein Verbund, der den Ausfall eines Pods übersteht (docs/spezifikation.md 10, Frage 2). Dessen Pods laufen auf
+4, ein Verbund, der den Ausfall eines Pods übersteht (docs/specification.md 10, Frage 2). Dessen Pods laufen auf
 verschiedenen Knoten: separateNodes required verlangt das, preferred versucht es nur.
 */}}
 {{- $values := .Values.objectStore }}

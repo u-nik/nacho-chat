@@ -16,7 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 )
 
-// Presence: who is online, away or offline (docs/spezifikation.md 3.13, 5.8). A member is connected through
+// Presence: who is online, away or offline (docs/specification.md 3.13, 5.8). A member is connected through
 // any number of tabs on any number of pods. Each pod writes into one store what it knows of the members it
 // serves, and reads there what it is asked about the others. The entry of a member holds one part per pod,
 // so that a pod only ever changes its own and the status of the member is what all parts say together.

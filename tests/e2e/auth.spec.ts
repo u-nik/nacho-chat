@@ -78,7 +78,7 @@ test("eine gescheiterte Anmeldung speichert Keycloak in seinen Ereignissen, nich
   await signIn(other, { ...person, password: `${person.password}-falsch` });
   await expectSignInRefused(other);
 
-  // 30 Tage in der Datenbank von Keycloak (docs/spezifikation.md 5.3), aber ohne Listener: jboss-logging
+  // 30 Tage in der Datenbank von Keycloak (docs/specification.md 5.3), aber ohne Listener: jboss-logging
   // schriebe das Ereignis mit E-Mail- und IP-Adresse ins Log (4.3).
   const events = await realmEvents();
   expect(events.eventsEnabled).toBe(true);

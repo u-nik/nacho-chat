@@ -155,7 +155,7 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 }
 
 // presetInvited adjusts a sign-in that leads to an invitation by e-mail: the form opens with the invited
-// address, and as registration if nobody has an account with it yet (docs/spezifikation.md 3.4). Whoever
+// address, and as registration if nobody has an account with it yet (docs/specification.md 3.4). Whoever
 // holds the link has got it from the e-mail to that address. A failed lookup only costs the convenience.
 func (h *Handlers) presetInvited(ctx context.Context, returnTo string, request *AuthRequest) {
 	token, ok := urls.InvitationToken(returnTo)

@@ -8,7 +8,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 )
 
-// The pictures of accounts and spaces (docs/spezifikation.md 5.10). Unlike files they come from the
+// The pictures of accounts and spaces (docs/specification.md 5.10). Unlike files they come from the
 // application itself: the server has written each one anew, so nothing a person uploaded reaches a
 // browser under the origin of the application.
 

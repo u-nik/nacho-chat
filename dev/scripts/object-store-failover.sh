@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ausfalltest für den Objektspeicher (docs/spezifikation.md 10, Frage 2): RustFS in der Fassung des Charts als
+# Ausfalltest für den Objektspeicher (docs/specification.md 10, Frage 2): RustFS in der Fassung des Charts als
 # Verbund aus vier Knoten mit je einem Laufwerk, wie Pods mit je einem Volume, als Wegwerf-Container im Docker. Der Test spricht den Speicher wie
 # die Anwendung an (signiertes PUT mit If-None-Match, GET, Auflisten, DELETE) und nimmt ihm Knoten weg: einen
 # abgeschossen, einen eingefroren, zwei zugleich, einen mit leerem Laufwerk ersetzt. Aufruf: object-store-failover.sh

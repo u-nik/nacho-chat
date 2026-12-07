@@ -18,7 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
-// A thread is the answers to one message of a conversation, one level deep (docs/spezifikation.md 3.8).
+// A thread is the answers to one message of a conversation, one level deep (docs/specification.md 3.8).
 // Answers count in a sequence of their own per thread, so that the conversation keeps its own without a
 // gap and its unread counter knows nothing of them. Whoever follows a thread has a read state in it.
 

@@ -12,7 +12,7 @@ func member(role authz.Role) authz.Member {
 	return authz.Member{ID: uuid.New(), Role: role}
 }
 
-// The table of docs/spezifikation.md 3.3, row by row.
+// The table of docs/specification.md 3.3, row by row.
 func TestActionsOnTheSpace(t *testing.T) {
 	open := authz.Settings{MembersMayInvite: true, MembersMayCreateChannels: true}
 	closed := authz.Settings{}
@@ -158,7 +158,7 @@ func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
 	}
 }
 
-// docs/spezifikation.md 3.5: who created a channel renames it and closes it off, next to who manages
+// docs/specification.md 3.5: who created a channel renames it and closes it off, next to who manages
 // the space.
 func TestChannelsAreRenamedByTheirCreatorAndByManagers(t *testing.T) {
 	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {

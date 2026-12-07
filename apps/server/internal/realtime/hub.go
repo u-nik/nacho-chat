@@ -61,7 +61,7 @@ type topic struct {
 
 // hub hands the events from NATS to the connections they are meant for. The pod listens to exactly the
 // subjects somebody connected to it should hear, each once, however many connections share it
-// (docs/spezifikation.md 5.8).
+// (docs/specification.md 5.8).
 type hub struct {
 	bus Bus
 	// spaceSpread and resyncSpread are over how long the pod hands on what makes many connections ask the

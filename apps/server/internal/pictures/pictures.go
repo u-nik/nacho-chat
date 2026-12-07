@@ -1,6 +1,6 @@
 // Package pictures makes the picture of an account (its avatar) or of a space (its icon) out of what a
 // person uploads: the middle of the image, small, written anew by the server. Only that is kept and shown;
-// nothing of the uploaded file reaches another browser (docs/spezifikation.md 5.10).
+// nothing of the uploaded file reaches another browser (docs/specification.md 5.10).
 package pictures
 
 import (

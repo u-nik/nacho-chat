@@ -1,5 +1,5 @@
 {{- /*
-Der eine Realm für alle Accounts (docs/spezifikation.md 5.3), als Datei für keycloak-config-cli
+Der eine Realm für alle Accounts (docs/specification.md 5.3), als Datei für keycloak-config-cli
 (templates/keycloak-config.yaml). `$(env:…)` setzt keycloak-config-cli beim Einspielen aus seiner Umgebung
 ein, damit kein Secret in dieser ConfigMap steht; `${…}` sind Keycloaks eigene Platzhalter für Texte.
 */}}
@@ -67,7 +67,7 @@ data:
     revokeRefreshToken: false
 
     # Keycloak hält 30 Tage fest, wer sich wann von welcher Adresse angemeldet hat und was über die
-    # Admin-Konsole geändert wurde (docs/spezifikation.md 5.3). Ins Log kommt davon nichts: jboss-logging, die
+    # Admin-Konsole geändert wurde (docs/specification.md 5.3). Ins Log kommt davon nichts: jboss-logging, die
     # Vorgabe, schriebe jede gescheiterte Anmeldung mit E-Mail- und IP-Adresse dorthin (4.3). Gezählt werden
     # die Ereignisse ohne Listener, als Metrik (apps/keycloak/Dockerfile).
     eventsEnabled: true
@@ -264,7 +264,7 @@ data:
               access.token.claim: "false"
               userinfo.token.claim: "false"
       # Die Rolle worker liest über die Admin-API die aktuelle Adresse einer Person und löscht Personen, deren
-      # Account gelöscht wird (docs/spezifikation.md 5.3). Nur Client Credentials, kein Browser, keine
+      # Account gelöscht wird (docs/specification.md 5.3). Nur Client Credentials, kein Browser, keine
       # Passwörter; der Service-Account darf Nutzer sehen und verwalten und sonst nichts (users und
       # clientScopeMappings unten).
       - clientId: {{ .Values.keycloak.adminClientId }}

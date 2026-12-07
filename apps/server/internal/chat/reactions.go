@@ -16,7 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-// A reaction is one emoji of one member on a message (docs/spezifikation.md 3.9). Reacting locks the
+// A reaction is one emoji of one member on a message (docs/specification.md 3.9). Reacting locks the
 // message alone, not its conversation: a channel in which many react at once keeps taking messages.
 
 // react runs change on a message the acting member may react to and tells the conversation if it changed

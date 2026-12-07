@@ -34,7 +34,7 @@ const (
 // Rules says what each class allows.
 type Rules map[Class]Rule
 
-// Defaults are generous for a person and tight for a script (docs/spezifikation.md 5.7).
+// Defaults are generous for a person and tight for a script (docs/specification.md 5.7).
 func Defaults() Rules {
 	return Rules{
 		Messages:      {Burst: 30, Every: time.Second},

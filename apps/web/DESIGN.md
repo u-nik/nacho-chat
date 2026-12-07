@@ -1,172 +1,168 @@
-# Design-System des Web-Clients
+# Web Client Design System
 
-Die Style Reference für alles unter `apps/web/`. Die Werte selbst stehen in `src/globals.css`; diese Datei erklärt,
-wofür sie da sind. `npm run lint` prüft die mechanisch prüfbaren Regeln mit `scripts/check-design.mjs`.
+The style reference for everything under `apps/web/`. The values themselves are in `src/globals.css`; this file explains
+what they are for. `npm run lint` checks the mechanically checkable rules with `scripts/check-design.mjs`.
 
-Der Stand ist der von Meilenstein M4: das Grundgerüst aus Space-Leiste, Seitenleiste und Inhalt, dazu Formulare,
-Listen, Dialoge, Menüs und Toasts für Spaces, Mitglieder, Einladungen und das Profil sowie die Ansichten des Chats mit
-Verlauf, Eingabefeld, Channels und Direktnachrichten, der Thread-Spalte, Reactions, Erwähnungen, Auswahllisten,
-Schnellwechsler und Kürzel-Dialog; seit M4 Dateien am Eingabefeld und in Nachrichten, die Suche, Benachrichtigungen
-und Bilder als Avatar und Icon. Neue Tokens und Rollen kommen zuerst hierher und in `globals.css`, dann in die
-Komponenten.
+This reflects milestone M4: the app shell of Space rail, sidebar and content, plus forms, lists, dialogs, menus and
+toasts for Spaces, members, invitations and the profile, and the chat views with history, composer, channels and direct
+messages, the thread column, reactions, mentions, suggestion lists, quick switcher and shortcuts dialog; since M4 files
+on the composer and in messages, search, notifications and pictures as avatar and icon. New tokens and roles go here and
+into `globals.css` first, then into the components.
 
-## Farben
+## Colors
 
-Komponenten verwenden nur die semantischen Tokens (`bg-surface`, `text-muted`, `border-border` …). Rohe Farbwerte
-stehen ausschließlich in `globals.css`, Palettenfarben von Tailwind (`bg-gray-100`, `text-white`) sind abgeschaltet.
+Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-border` …). Raw color values appear only in
+`globals.css`; Tailwind's palette colors (`bg-gray-100`, `text-white`) are disabled.
 
-| Token                    | Verwendung                                                        |
-| ------------------------ | ----------------------------------------------------------------- |
-| `background`             | Grund der Seite                                                   |
-| `surface`                | Flächen auf dem Grund: Karten, Eingabefelder, sekundäre Buttons   |
-| `surface-raised`         | Hervorhebung auf einer Fläche: Hover, ausgewählte Zeile           |
-| `sunken`                 | Fläche unter dem Grund: die Space-Leiste                          |
-| `overlay`                | Abdunklung der Seite hinter einem Dialog                          |
-| `foreground`             | Text und Icons                                                    |
-| `muted`                  | Nebentext, Platzhalter, Zeitangaben                               |
-| `border`                 | Linien und Rahmen zwischen Flächen                                |
-| `control`                | Rahmen der Eingabefelder, auch von `Textarea` und `Checkbox`      |
-| `accent`, `accent-hover` | Die eine Hauptaktion einer Ansicht; nie für Text auf `background` |
-| `accent-foreground`      | Text und Icons auf `accent`                                       |
-| `danger`, `danger-hover` | Fehler und unumkehrbare Aktionen                                  |
-| `danger-foreground`      | Text und Icons auf `danger`                                       |
-| `success`                | Bestätigung, bestehende Verbindung                                |
-| `warning`                | Hinweis auf einen Zustand, der Aufmerksamkeit braucht             |
-| `focus`                  | Fokusrahmen                                                       |
+| Token                    | Usage                                                              |
+| ------------------------ | ------------------------------------------------------------------ |
+| `background`             | Page background                                                    |
+| `surface`                | Surfaces on the background: cards, input fields, secondary buttons |
+| `surface-raised`         | Highlight on a surface: hover, selected row                        |
+| `sunken`                 | Surface below the background: the Space rail                       |
+| `overlay`                | Dimming of the page behind a dialog                                |
+| `foreground`             | Text and icons                                                     |
+| `muted`                  | Secondary text, placeholders, timestamps                           |
+| `border`                 | Lines and borders between surfaces                                 |
+| `control`                | Borders of input fields, including `Textarea` and `Checkbox`       |
+| `accent`, `accent-hover` | The one primary action of a view; never for text on `background`   |
+| `accent-foreground`      | Text and icons on `accent`                                         |
+| `danger`, `danger-hover` | Errors and irreversible actions                                    |
+| `danger-foreground`      | Text and icons on `danger`                                         |
+| `success`                | Confirmation, active connection                                    |
+| `warning`                | Notice of a state that needs attention                             |
+| `focus`                  | Focus ring                                                         |
 
-- Hell und Dunkel stehen je Token nebeneinander (`light-dark()`). Ohne `data-theme` am `html`-Element gilt die
-  Einstellung des Systems; `data-theme="light"` oder `"dark"` legt das Schema fest. Keine `dark:`-Varianten und
-  keine eigenen festen Hell-/Dunkel-Farben in Komponenten.
-- Farbe allein trägt keine Information: Ein Status hat immer auch ein Icon oder einen Text.
-- Text auf `background`, `surface`, `surface-raised` und `sunken` erreicht mit `foreground` und `muted` mindestens
-  den Kontrast 4,5:1, ebenso `accent-foreground` auf `accent` und `danger-foreground` auf `danger`. Ein neues Token
-  wird in beiden Schemata geprüft, bevor es verwendet wird.
-- Die Grenze eines Eingabefelds muss erkennbar sein (WCAG 1.4.11, mindestens 3:1 gegen die Fläche daneben). Dafür
-  gibt es `control`; `border` ist mit etwa 1,3:1 bewusst leiser und trennt nur Flächen. Ein ausgeschalteter `Switch`
-  zeigt seine Spur in `muted`, den Knopf in `surface`. Die gerechneten Werte (OKLCH → sRGB → Leuchtdichte):
+- Light and dark sit side by side per token (`light-dark()`). Without `data-theme` on the `html` element, the system
+  setting applies; `data-theme="light"` or `"dark"` fixes the scheme. No `dark:` variants and no custom fixed light/dark
+  colors in components.
+- Color alone carries no information: a status always also has an icon or a text.
+- Text on `background`, `surface`, `surface-raised` and `sunken` reaches a contrast of at least 4.5:1 with `foreground`
+  and `muted`, as do `accent-foreground` on `accent` and `danger-foreground` on `danger`. A new token is checked in both
+  schemes before it is used.
+- The boundary of an input field must be recognizable (WCAG 1.4.11, at least 3:1 against the adjacent surface). That is
+  what `control` is for; at about 1.3:1, `border` is deliberately quieter and only separates surfaces. A `Switch` that
+  is off shows its track in `muted` and its thumb in `surface`. The computed values (OKLCH → sRGB → luminance):
 
-  | Paar                                                | Hell   | Dunkel |
-  | --------------------------------------------------- | ------ | ------ |
-  | `control` auf `background`                          | 3,49:1 | 4,00:1 |
-  | `control` auf `surface`                             | 3,64:1 | 3,67:1 |
-  | `control` auf `surface-raised` (Feld nur zum Lesen) | 3,29:1 | 3,24:1 |
-  | `muted` auf `background`                            | 6,29:1 | 7,51:1 |
-  | `muted` auf `surface`                               | 6,56:1 | 6,89:1 |
-  | `muted` auf `surface-raised`                        | 5,93:1 | 6,08:1 |
+  | Pair                                            | Light  | Dark   |
+  | ----------------------------------------------- | ------ | ------ |
+  | `control` on `background`                       | 3.49:1 | 4.00:1 |
+  | `control` on `surface`                          | 3.64:1 | 3.67:1 |
+  | `control` on `surface-raised` (read-only field) | 3.29:1 | 3.24:1 |
+  | `muted` on `background`                         | 6.29:1 | 7.51:1 |
+  | `muted` on `surface`                            | 6.56:1 | 6.89:1 |
+  | `muted` on `surface-raised`                     | 5.93:1 | 6.08:1 |
 
-  `tests/unit/contrast.test.mjs` rechnet diese und die Textkontraste aus `globals.css` nach; wer ein Token ändert,
-  trägt die neuen Werte hier ein.
-- Hinweise und Marken zu einem Zustand liegen auf einer getönten Fläche: `bg-warning/10` oder `bg-danger/10` mit
-  Rahmen in derselben Farbe. Der Text darauf bleibt `foreground` oder `muted`; die Statusfarbe tragen nur Rahmen und
-  Icon. Andere Deckkraftstufen gibt es nicht.
-- Ob ein Mitglied da ist, zeigt `PresenceIcon` mit Form und Farbe zugleich: ein gefüllter Kreis in `success` für
-  online, ein Mond in `warning` für abwesend, ein leerer Kreis in `muted` für offline, dazu der Status als Text für
-  Screenreader und als Tooltip.
-- Eine Erwähnung im Text ist eine Marke mit Rahmen auf `surface-raised`; die eigene (auch `@channel` und `@here`)
-  liegt wie jeder Hinweis auf `bg-warning/10` mit Rahmen in `warning`. Wen sie meint, sagt ihr Text; die Tönung
-  lässt sie nur schneller finden. Der Zähler für Erwähnungen an einem Channel trägt ein `@` vor der Zahl.
-- Eine Reaction ist eine Schaltfläche in `rounded-full` mit Emoji und Zahl. Die eigene ist gedrückt (Rahmen in
-  `control` auf `surface-raised`) und trägt einen Haken: Der Rahmen allein sagte es nicht.
-- Codeblöcke liegen auf `surface-raised`. Ihre Syntaxfarben sind eigene Tokens (`--code-token-keyword`, `-string`,
-  `-string-expression`, `-constant`, `-function`; für Diffs `-inserted`, `-deleted`, `-changed`; ein Link in der
-  Farbe von `focus`; Kommentare und Satzzeichen in `muted`, alles Übrige in `foreground`) und stehen wie alle Farben
-  nur in `globals.css`, je Schema ein Wert. Jede erreicht auf `surface-raised` mindestens 4,5:1 (hell 5,5:1 bis
-  6,6:1, dunkel 6,8:1 bis 8,5:1); `contrast.test.mjs` rechnet auch sie nach. In einem Diff sagen `+` und `-` am
-  Zeilenanfang, was dazukam und was wegfiel; die Farbe wiederholt es nur. Die Hervorhebung setzt nur Farbe, weder Fett noch Kursiv, und trägt keine Information, die der Text nicht
-  hat.
-- Die Login-Seiten liefert Keycloak aus. Ihr Theme (`../keycloak/themes/nacho/`) wiederholt die Farben von
-  `background`, `surface`, `foreground`, `border`, `accent` und `focus` als feste Werte; ändert sich hier eines
-  davon, zieht das Theme nach. Die Eingabefelder dort behalten den Rahmen von PatternFly; `control` gilt nur im
-  Web-Client.
+  `tests/unit/contrast.test.mjs` recomputes these and the text contrasts from `globals.css`; whoever changes a token
+  enters the new values here.
+- Notices and badges for a state sit on a tinted surface: `bg-warning/10` or `bg-danger/10` with a border in the same
+  color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color. Other
+  opacity levels do not exist.
+- Whether a member is present is shown by `PresenceIcon` with shape and color at once: a filled circle in `success` for
+  online, a moon in `warning` for away, an empty circle in `muted` for offline, plus the status as text for screen
+  readers and as a tooltip.
+- A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
+  `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
+  only makes it quicker to find. The mention counter on a channel carries an `@` before the number.
+- A reaction is a button in `rounded-full` with emoji and count. One's own reaction is pressed (border in `control` on
+  `surface-raised`) and carries a check mark: the border alone would not say so.
+- Code blocks sit on `surface-raised`. Their syntax colors are tokens of their own (`--code-token-keyword`, `-string`,
+  `-string-expression`, `-constant`, `-function`; for diffs `-inserted`, `-deleted`, `-changed`; a link in the color of
+  `focus`; comments and punctuation in `muted`, everything else in `foreground`) and, like all colors, live only in
+  `globals.css`, one value per scheme. Each reaches at least 4.5:1 on `surface-raised` (light 5.5:1 to 6.6:1, dark 6.8:1
+  to 8.5:1); `contrast.test.mjs` recomputes them too. In a diff, `+` and `-` at the start of a line say what was added
+  and what was removed; the color only repeats it. Highlighting sets only color, neither bold nor italic, and carries no
+  information that the text does not have.
+- Keycloak serves the login pages. Their theme (`../keycloak/themes/nacho/`) repeats the colors of `background`,
+  `surface`, `foreground`, `border`, `accent` and `focus` as fixed values; if one of them changes here, the theme
+  follows. The input fields there keep PatternFly's border; `control` applies only in the web client.
 
-## Schrift
+## Typography
 
-Eine Schriftrolle legt Größe, Zeilenhöhe, Gewicht und Laufweite gemeinsam fest. Es gibt nur diese Rollen; die
-Größen von Tailwind (`text-sm`, `text-lg`), freie Werte (`text-[13px]`) und einzelne `leading-*`, `tracking-*`
-sind nicht erlaubt.
+A text role sets size, line height, weight and letter spacing together. Only these roles exist; Tailwind's sizes
+(`text-sm`, `text-lg`), arbitrary values (`text-[13px]`) and standalone `leading-*`, `tracking-*` are not allowed.
 
-| Klasse         | Größe / Zeilenhöhe          | Verwendung                                    |
-| -------------- | --------------------------- | --------------------------------------------- |
-| `text-display` | 28 / 36 px, fett            | Überschrift einer Seite außerhalb des Chats   |
-| `text-title`   | 20 / 28 px, halbfett        | Titel einer Ansicht, eines Dialogs            |
-| `text-heading` | 16 / 24 px, halbfett        | Überschrift eines Abschnitts in einer Ansicht |
-| `text-body`    | 15 / 24 px                  | Fließtext, Nachrichten; Vorgabe des Dokuments |
-| `text-label`   | 14 / 20 px, mittel          | Buttons, Beschriftungen, Navigation           |
-| `text-caption` | 13 / 18 px                  | Nebenangaben, Status, Zeit                    |
-| `text-code`    | 13 / 20 px, mit `font-mono` | Code                                          |
+| Class          | Size / line height           | Usage                                 |
+| -------------- | ---------------------------- | ------------------------------------- |
+| `text-display` | 28 / 36 px, bold             | Heading of a page outside the chat    |
+| `text-title`   | 20 / 28 px, semibold         | Title of a view or dialog             |
+| `text-heading` | 16 / 24 px, semibold         | Heading of a section within a view    |
+| `text-body`    | 15 / 24 px                   | Body text, messages; document default |
+| `text-label`   | 14 / 20 px, medium           | Buttons, labels, navigation           |
+| `text-caption` | 13 / 18 px                   | Secondary details, status, time       |
+| `text-code`    | 13 / 20 px, with `font-mono` | Code                                  |
 
-Die Rollen stehen an zwei Stellen: als Tokens in `src/globals.css` und als Liste `TEXT_ROLES` in `src/lib/utils.ts`,
-damit `cn` eine Rolle nicht für eine Textfarbe hält und zugunsten von `text-muted` streicht. Ein Unit-Test hält beide
-gleich.
+The roles are defined in two places: as tokens in `src/globals.css` and as the list `TEXT_ROLES` in `src/lib/utils.ts`,
+so that `cn` does not mistake a role for a text color and drop it in favor of `text-muted`. A unit test keeps both in
+sync.
 
-Schriftfamilien sind die des Systems (`font-sans`, `font-mono`). Eine eigene Schrift käme als Datei ins
-Repository, nicht von einem fremden Server: Die Content-Security-Policy erlaubt nur die eigene Origin.
+Font families are the system's (`font-sans`, `font-mono`). A custom font would go into the repository as a file, not
+come from a third-party server: the Content-Security-Policy allows only the app's own origin.
 
-## Abstände und Größen
+## Spacing and sizes
 
-Abstände (`p-*`, `m-*`, `gap-*`) kommen aus dem 4-Pixel-Raster mit diesen Stufen:
+Spacing (`p-*`, `m-*`, `gap-*`) comes from the 4-pixel grid with these steps:
 
-| Stufe | Wert  | Typische Verwendung                    |
-| ----- | ----- | -------------------------------------- |
-| `1`   | 4 px  | Zwischen Icon und eng zugehörigem Text |
-| `2`   | 8 px  | Innerhalb eines Bausteins              |
-| `3`   | 12 px | Zwischen verwandten Bausteinen         |
-| `4`   | 16 px | Zwischen Absätzen und Gruppen          |
-| `6`   | 24 px | Rand einer Seite, zwischen Abschnitten |
-| `8`   | 32 px | Innenabstand einer Karte               |
-| `12`  | 48 px | Zwischen Bereichen einer Seite         |
+| Step | Value | Typical usage                            |
+| ---- | ----- | ---------------------------------------- |
+| `1`  | 4 px  | Between an icon and closely related text |
+| `2`  | 8 px  | Within a component                       |
+| `3`  | 12 px | Between related components               |
+| `4`  | 16 px | Between paragraphs and groups            |
+| `6`  | 24 px | Page margin, between sections            |
+| `8`  | 32 px | Card padding                             |
+| `12` | 48 px | Between areas of a page                  |
 
-Zwischenwerte (`p-5`, `gap-7`) und freie Werte (`p-[18px]`) gibt es nicht.
+Intermediate values (`p-5`, `gap-7`) and arbitrary values (`p-[18px]`) do not exist.
 
-| Größe                     | Verwendung                                                                |
-| ------------------------- | ------------------------------------------------------------------------- |
-| 24 px (`size-6`)          | Die Beteiligten an der Zusammenfassung eines Threads (Avatar `xs`)        |
-| 32 px (`h-8`, `size-8`)   | Kompakte Bedienelemente in Zeilen und Hinweisen; kleines Icon eines Space |
-| 36 px (`h-9`)             | Einträge der Navigation und von Menüs                                     |
-| 40 px (`h-10`, `size-10`) | Bedienelemente (nur mit Icon: `iconLg`); Avatar und Icon eines Space      |
-| 48 px (`h-12`, `size-12`) | Die große Variante eines Buttons; großer Avatar, großes Icon eines Space  |
-| 16 px (`size-4`)          | Icons in Text, Buttons und Menüs                                          |
+| Size                      | Usage                                                              |
+| ------------------------- | ------------------------------------------------------------------ |
+| 24 px (`size-6`)          | The participants in a thread's summary (avatar `xs`)               |
+| 32 px (`h-8`, `size-8`)   | Compact controls in rows and notices; small icon of a Space        |
+| 36 px (`h-9`)             | Items in navigation and menus                                      |
+| 40 px (`h-10`, `size-10`) | Controls (icon only: `iconLg`); avatar and icon of a Space         |
+| 48 px (`h-12`, `size-12`) | The large variant of a button; large avatar, large icon of a Space |
+| 16 px (`size-4`)          | Icons in text, buttons and menus                                   |
 
-Das Grundgerüst hat feste Maße: Die Space-Leiste ist 64 px breit (`w-16`), die Kopfzeile von Seitenleiste und
-Inhalt mindestens 64 px hoch (`min-h-16`). Die Seitenleiste eines Space ist 256 px breit und lässt sich zwischen 208
-und 416 px ziehen; die Thread-Spalte beginnt mit 400 px und reicht von 320 px bis 60 % der Fläche neben der
-Seitenleiste. Der Griff zwischen zwei Spalten ist eine Linie in `border` mit einer 8 px breiten Fläche zum Greifen;
-beim Überfahren und Ziehen nimmt sie `control` an. Der Inhalt behält neben der Seitenleiste mindestens 40 % der
-Breite, die Konversation neben einem Thread mindestens 30 %. Inhalt steht in einer Spalte von höchstens
-`max-w-3xl`, eine Karte oder ein Dialog in `max-w-md`; der Kürzel-Dialog mit seinen Zeilen aus Name, Belegung und
-zwei Schaltflächen in `max-w-xl`. Unter dem Breakpoint `md` steht die Seitenleiste
-über dem Inhalt statt daneben, ihre Navigation liegt dann in einer Zeile, und ein offener Thread ersetzt die
-Konversation. Der Schnellwechsler ist ein Dialog in `max-w-lg` im oberen Drittel des Fensters.
+The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
+64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column
+starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The handle between two columns is a line
+in `border` with an 8 px wide area to grab; on hover and while dragging, it takes on `control`. The content keeps at
+least 40% of the width next to the sidebar, the conversation at least 30% next to a thread. Content sits in a column of
+at most `max-w-3xl`, a card or a dialog in `max-w-md`; the shortcuts dialog, with its rows of name, binding and two
+buttons, in `max-w-xl`. Below the `md` breakpoint, the sidebar sits above the content instead of beside it, its
+navigation then lies in one row, and an open thread replaces the conversation. The quick switcher is a dialog in
+`max-w-lg` in the upper third of the window.
 
-Die Aktionen einer Nachricht (reagieren, antworten, Menü) stehen mit der Maus erst beim Überfahren oder mit dem
-Fokus da, am oberen Rand ihrer Zeile und halb über ihm, damit sie keinen Text verdecken; unsichtbar nehmen sie keinen
-Klick an. Ohne Maus (`pointer-fine` trifft nicht zu) stehen sie immer neben dem Text.
+With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, at the top edge of its row
+and halfway above it, so that they cover no text; while invisible, they accept no click. Without a mouse (`pointer-fine`
+does not match), they always sit next to the text.
 
-## Radien und Schatten
+## Radii and shadows
 
-| Klasse            | Verwendung                                                     |
-| ----------------- | -------------------------------------------------------------- |
-| `rounded-control` | Buttons, Eingabefelder, Menüeinträge                           |
-| `rounded-surface` | Karten, Dialoge, Popover                                       |
-| `rounded-full`    | Avatare, Zähler                                                |
-| `shadow-raised`   | Flächen, die über dem Grund schweben: Karten, Dialoge, Popover |
+| Class             | Usage                                                            |
+| ----------------- | ---------------------------------------------------------------- |
+| `rounded-control` | Buttons, input fields, menu items                                |
+| `rounded-surface` | Cards, dialogs, popovers                                         |
+| `rounded-full`    | Avatars, counters                                                |
+| `shadow-raised`   | Surfaces floating above the background: cards, dialogs, popovers |
 
-Andere Radien und Schatten von Tailwind sind abgeschaltet.
+Tailwind's other radii and shadows are disabled.
 
-## Fokus und Bewegung
+## Focus and motion
 
-- Jedes bedienbare Element zeigt bei Tastaturbedienung den Fokusrahmen aus `globals.css`; er wird nicht entfernt
-  und nicht je Komponente neu gestaltet.
-- Übergänge sind kurz und betreffen nur Farbe (`transition-colors`). Bewegte Bausteine kommen mit `motion` in
-  `src/components/motion/` und beachten `useReducedMotion`.
-- Dialoge und Menüs erscheinen ohne Animation. Toasts bringen die Bewegung von `sonner` mit; sie entfällt mit
-  `prefers-reduced-motion`. Ihr Aussehen kommt aus den Tokens (`src/components/ui/sonner.tsx`), nicht aus dem Theme
-  der Bibliothek.
-- Toasts stehen oben in der Mitte. Am unteren Rand enden Seiten mit ihren Schaltflächen, und dort steht das
-  Eingabefeld des Chats; ein Toast läge über beidem und bliebe liegen, solange der Mauszeiger auf ihm ruht.
+- Every interactive element shows the focus ring from `globals.css` during keyboard use; it is not removed and not
+  restyled per component.
+- Transitions are short and affect only color (`transition-colors`). Animated components are built with `motion` in
+  `src/components/motion/` and respect `useReducedMotion`.
+- Dialogs and menus appear without animation. Toasts bring the motion of `sonner` with them; it is dropped with
+  `prefers-reduced-motion`. Their look comes from the tokens (`src/components/ui/sonner.tsx`), not from the library's
+  theme.
+- Toasts appear at the top center. Pages end at the bottom edge with their buttons, and the chat composer sits there; a
+  toast would lie over both and would stay as long as the mouse pointer rests on it.
 
-## Was `check-design.mjs` prüft
+## What `check-design.mjs` checks
 
-Rohe Farbwerte, Schriftgrößen und Palettenfarben von Tailwind, freie Werte für Schrift, Radius und Schatten sowie
-einzelne `leading-*` und `tracking-*`. Abstände prüft das Skript nicht; für sie gilt die Tabelle oben. Eine Ausnahme
-steht als Eintrag in `ALLOW` im Skript, mit ihrem Grund.
+Raw color values, Tailwind's font sizes and palette colors, arbitrary values for typography, radius and shadow, and
+standalone `leading-*` and `tracking-*`. The script does not check spacing; the table above applies to it. An exception
+is an entry in `ALLOW` in the script, with its reason.

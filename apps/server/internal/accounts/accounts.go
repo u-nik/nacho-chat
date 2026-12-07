@@ -1,6 +1,6 @@
 // Package accounts holds the profile of an account: what the application knows about a person across
 // spaces, through which channels they want to be notified, and which of their browsers take Web Push.
-// Address, password and second factors live in Keycloak (docs/spezifikation.md 5.3).
+// Address, password and second factors live in Keycloak (docs/specification.md 5.3).
 package accounts
 
 import (

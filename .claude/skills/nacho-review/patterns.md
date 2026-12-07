@@ -1,0 +1,45 @@
+# Patterns
+
+What reviewers have flagged repeatedly, despite a rule in `AGENTS.md`. The initial entries were taken over from an
+earlier project, without PR references. If a human flags something new in this repository, a line is added, with the
+PR in parentheses.
+
+## Everywhere
+
+- Check and write not in one transaction under a lock; not re-read after waiting; notification or event before the
+  commit
+- New route, field, header, or event used by the web client in the same release; stored format not backward-readable
+- Migration version not above the latest on `main`, or the same in two open PRs
+- Error, `null`, or unknown treated as "empty" or "OK"; submitted value neither stored nor rejected
+- Permission and pre-checks after the first side effect (writing a row, enqueuing a job, sending an event)
+- Only the normal case: the same key twice, empty, volumes at the target values instead of test data
+- Test does not fail without the change, can pass vacuously, uses old code as its oracle
+- Docs, comment, or PR text promises more than the code does
+
+## Backend
+
+- Write route of a settings form without `If-Match`
+- `openapi.yaml` not read: nullable parameter treated as required, error code missing from `x-error-codes`
+- Job without a timeout, a log line per tick, run data without a retention period
+- Long-running work done synchronously in the API pod instead of as a job with status
+
+## Frontend
+
+- One fixed-size page used as the whole list and filtered in the browser, instead of loading all pages or filtering
+  on the server
+- Draft from the cache, ETag from a fresh fetch; `If-Match` without a value after a failed load
+- Dialog or sheet without protection for unsaved input; delete without confirmation
+- Action disabled only while `isPending`, not until after the invalidation; keyboard shortcut not disabled with it
+- `Number()` without a check: NaN becomes `null`, and `null` has a meaning at the route
+- Invalidation forgets what the action changes as a side effect (counters, conversation list, thread)
+- State remains after closing or a context switch; sheet without reset
+- A query's initial error not shown, `?? []` in front of it
+- Pure logic or domain type in `use-*.ts`; area-specific knowledge in the generic client; data hook with UI setters
+- UI tied to the wrong permission; permission-related `null` interpreted as empty and deleted
+- JSDoc and multi-line comments
+
+## Operations
+
+- New variable not passed through to the right role in the chart and into the local values
+- Old and new worker at the same time; a wait time depends on another one that has changed
+- Missing test for another Space, 412, 409, and 201 with `Location`

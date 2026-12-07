@@ -18,7 +18,7 @@ import (
 const DiscardedWindow = 24 * time.Hour
 
 // Discarded says how many jobs the queue gave up on after their last attempt, by kind, within
-// DiscardedWindow (docs/spezifikation.md 5.9). Such a job does nothing more by itself; the alert on this
+// DiscardedWindow (docs/specification.md 5.9). Such a job does nothing more by itself; the alert on this
 // metric tells somebody to look. Like Backlog it counts the whole queue when it is scraped, the same on
 // every pod, and a kind without such jobs is not named. A database that does not answer leaves the metric
 // out.

@@ -1,5 +1,5 @@
 // Package imaging reads uploaded images and makes smaller ones of them. Image decoders are an attack
-// surface (docs/spezifikation.md 5.10): previews of files are made in worker only, after a file is
+// surface (docs/specification.md 5.10): previews of files are made in worker only, after a file is
 // released. The pictures of accounts and spaces are made in api, of what a browser has scaled down before;
 // their bounds are tight enough that one of them costs little. Everything here works in memory and within
 // fixed bounds for bytes and pixels.

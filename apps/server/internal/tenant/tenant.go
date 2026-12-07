@@ -1,7 +1,7 @@
 // Package tenant is the one place that decides in which space a piece of work happens. Every access to
 // tenant data runs in a transaction opened here: it tells PostgreSQL who acts and in which space, and the
 // row-level security rules of the schema compare against that. A query that forgets its filter therefore
-// returns nothing instead of rows of another space (docs/spezifikation.md 5.5).
+// returns nothing instead of rows of another space (docs/specification.md 5.5).
 package tenant
 
 import (
@@ -200,7 +200,7 @@ func admits(space dbgen.Space, member authz.Member, access Access) bool {
 
 // InSpace runs fn in a transaction bound to the space, after it has made sure that the account is an
 // active member. Whoever is not gets the same answer as for a space that does not exist: nothing reveals
-// that the space is there. This is the central check for access to a space (docs/spezifikation.md 5.3).
+// that the space is there. This is the central check for access to a space (docs/specification.md 5.3).
 func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, access Access, fn func(scope *Scope) error) error {
 	var options pgx.TxOptions
 	if access == OwnPart {

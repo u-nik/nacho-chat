@@ -245,7 +245,7 @@ func (s *Server) closeSession(sessionID uuid.UUID) {
 
 // Shutdown asks every client to reconnect elsewhere and waits until the connections are gone or ctx ends.
 // The clients are not told all at once: spread over most of the time ctx leaves, they arrive at the
-// remaining pods as a trickle (docs/spezifikation.md 5.8).
+// remaining pods as a trickle (docs/specification.md 5.8).
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	s.stopping = true
@@ -446,7 +446,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	// it came. Where the connection listens to something new, its browser has not loaded since and is told
 	// to, once the connection listens to all it should. Where it only stopped listening, the browser is
 	// told nothing: mostly the channel or the space is gone, and of that it has heard
-	// (docs/spezifikation.md 5.8).
+	// (docs/specification.md 5.8).
 	catchUp := func(fired bool) error {
 		if joined, _ := regroup(); joined {
 			owesResync = true
@@ -498,7 +498,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 				}
 			}
 			// What arrived where the connection has stopped listening in the meantime is dropped: the event
-			// that took it away went ahead of what its leaving caused (docs/spezifikation.md 5.8).
+			// that took it away went ahead of what its leaving caused (docs/specification.md 5.8).
 			if s.hub.follows(listener, event) {
 				if err := write(event.payload); err != nil {
 					return
@@ -558,7 +558,7 @@ type regrouped struct {
 // published its event before the connection could hear it. Where an answer names a new subject on which
 // such an event arrives (the account, a space, a member), regroup therefore asks again, until an answer
 // names no new one: that answer came when the connection already listened to all of them, so whatever
-// changes after it reaches the connection as an event (docs/spezifikation.md 5.8). A new conversation
+// changes after it reaches the connection as an event (docs/specification.md 5.8). A new conversation
 // alone asks for nothing: no event there makes a connection listen anew, and what is said there the
 // browser loads after the event that brought the conversation. Where answers still name new subjects
 // after regroupReads, regroup stops with errStillJoining: the connection then asks again soon, like one

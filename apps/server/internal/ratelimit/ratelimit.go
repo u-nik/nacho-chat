@@ -1,5 +1,5 @@
 // Package ratelimit brakes frequent actions of one account with counters in the memory of one pod
-// (docs/spezifikation.md 5.7). It is deliberately inexact: with n pods, up to n times as much can get
+// (docs/specification.md 5.7). It is deliberately inexact: with n pods, up to n times as much can get
 // through. As a brake against abuse that is enough, and it needs no store of its own.
 package ratelimit
 

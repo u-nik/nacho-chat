@@ -176,7 +176,7 @@ func tenantTables(t *testing.T, owner *pgx.Conn) []string {
 	return names
 }
 
-// The rules of the schema are the second line behind the checks of the application (docs/spezifikation.md
+// The rules of the schema are the second line behind the checks of the application (docs/specification.md
 // 4.2). A new table with space_id that forgets them would be the hole, so the test finds tables itself.
 func TestEveryTenantTableIsGuardedByRowLevelSecurity(t *testing.T) {
 	w := newWorld(t)
@@ -217,7 +217,7 @@ func TestEveryTenantTableIsGuardedByRowLevelSecurity(t *testing.T) {
 }
 
 // space_id is part of every key, so that a row cannot point into another space and big tables can be
-// partitioned by space later (AGENTS.md, docs/spezifikation.md 5.5).
+// partitioned by space later (AGENTS.md, docs/specification.md 5.5).
 func TestTenantTablesCarryTheSpaceInTheirKeys(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()

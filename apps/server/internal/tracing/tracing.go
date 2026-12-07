@@ -1,4 +1,4 @@
-// Package tracing sends the traces of a role to the observability stack over OTLP (docs/spezifikation.md
+// Package tracing sends the traces of a role to the observability stack over OTLP (docs/specification.md
 // 4.4). A trace starts with a request to api or realtime or with a job; what a client or the ingress sends
 // along does not count, or every browser would decide what is recorded. Spans carry what the metrics carry,
 // route pattern, status, name of the query, kind of job and the request id, never a path, a query string,

@@ -132,7 +132,7 @@ func (a *app) backchannelLogout(token string) *httptest.ResponseRecorder {
 }
 
 // An admin ends a session in Keycloak, or the person signs out in the account console: Keycloak tells the
-// application, and the session here ends with it (docs/spezifikation.md 5.3).
+// application, and the session here ends with it (docs/specification.md 5.3).
 func TestKeycloakEndsSessionsOverTheBackChannel(t *testing.T) {
 	a := newApp(t)
 	signIn := func(subject, refresh, sid, provider string) *person {

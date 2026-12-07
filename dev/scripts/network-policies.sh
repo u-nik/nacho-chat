@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prüft die NetworkPolicies im lokalen Cluster (docs/spezifikation.md 7.1): Kurzlebige Pods mit den Labels einer
+# Prüft die NetworkPolicies im lokalen Cluster (docs/specification.md 7.1): Kurzlebige Pods mit den Labels einer
 # Rolle versuchen, die Bausteine zu erreichen, und jedes Ergebnis muss der Erwartung entsprechen. Ein Pod ohne
 # Rolle erreicht nichts. Aufruf: network-policies.sh <kubeconfig> <context> <namespace>
 set -euo pipefail

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Probt die Wiederherstellung der Datenbank (docs/spezifikation.md 7.4): Ein Zeichen im Original, dann eine
+# Probt die Wiederherstellung der Datenbank (docs/specification.md 7.4): Ein Zeichen im Original, dann eine
 # Wegwerf-Kopie aus der Sicherung, die das Zeichen tragen muss, und alles zusammen in höchstens MAX_SECONDS.
 # Scheitert etwas, endet der Job mit einem Fehler; daran hängt der Alarm. Die Kopie geht in jedem Fall wieder.
 #

@@ -36,7 +36,7 @@ func TestPublicOperationsMatchTheDescription(t *testing.T) {
 }
 
 // countedExactly are operations that answer rate_limited from an exact count where they store, not from a
-// bucket of the middleware (docs/spezifikation.md 5.7).
+// bucket of the middleware (docs/specification.md 5.7).
 var countedExactly = map[string]bool{"CreateFile": true}
 
 // An operation is braked exactly when the description lists rate_limited for it: the client needs the

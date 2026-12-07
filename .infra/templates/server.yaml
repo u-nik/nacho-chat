@@ -109,7 +109,7 @@ spec:
               value: {{ include "nacho.natsURL" $ | quote }}
             {{- with $.Values.observability.traces }}
             {{- if .endpoint }}
-            # Traces per OTLP an den Observability-Stack (docs/spezifikation.md 4.4); Pod und Namespace stehen
+            # Traces per OTLP an den Observability-Stack (docs/specification.md 4.4); Pod und Namespace stehen
             # an jedem Span.
             - name: NACHO_TRACES_ENDPOINT
               value: {{ .endpoint | quote }}
@@ -149,7 +149,7 @@ spec:
                 secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_SECRET_KEYS }
             {{- end }}
             {{- if ne $role "realtime" }}
-            # Dateien (docs/spezifikation.md 5.10). Die Rollen sprechen den Speicher im Cluster an; Browser
+            # Dateien (docs/specification.md 5.10). Die Rollen sprechen den Speicher im Cluster an; Browser
             # laden unter NACHO_S3_PUBLIC_URL hoch und herunter, mit Adressen, die api signiert.
             - name: NACHO_S3_ENDPOINT
               value: {{ include "nacho.objectStoreEndpoint" $ | quote }}
@@ -188,12 +188,12 @@ spec:
             {{- end }}
             {{- end }}
             {{- if and (eq $role "api") (ne (int $.Values.api.rateLimitFactor) 1) }}
-            # Mehr Spielraum für häufige Aktionen als in Produktion, etwa für Browser-Tests (docs/spezifikation.md 5.7).
+            # Mehr Spielraum für häufige Aktionen als in Produktion, etwa für Browser-Tests (docs/specification.md 5.7).
             - name: NACHO_RATE_LIMIT_FACTOR
               value: {{ $.Values.api.rateLimitFactor | quote }}
             {{- end }}
             {{- if eq $role "worker" }}
-            # Die Admin-API von Keycloak (docs/spezifikation.md 5.3): im Cluster, der Ingress führt nicht dorthin.
+            # Die Admin-API von Keycloak (docs/specification.md 5.3): im Cluster, der Ingress führt nicht dorthin.
             - name: NACHO_KEYCLOAK_ADMIN_URL
               value: http://nacho-keycloak:8080
             - name: NACHO_KEYCLOAK_ADMIN_CLIENT_ID

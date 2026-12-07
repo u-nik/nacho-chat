@@ -1,5 +1,5 @@
 {{- /*
-Für den vorhandenen Observability-Stack mit Prometheus Operator und Grafana (docs/spezifikation.md 4.4):
+Für den vorhandenen Observability-Stack mit Prometheus Operator und Grafana (docs/specification.md 4.4):
 PodMonitor, Alarmregeln und Dashboard. Jeder Teil hat seinen eigenen Schalter unter `observability`.
 */}}
 {{- $o := .Values.observability }}

@@ -137,7 +137,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	}
 	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService)
-	// E-mail to an account goes to the address Keycloak holds now (docs/spezifikation.md 5.3).
+	// E-mail to an account goes to the address Keycloak holds now (docs/specification.md 5.3).
 	mailbox := auth.NewMailbox(deps.Directory, dbgen.New(pool))
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {

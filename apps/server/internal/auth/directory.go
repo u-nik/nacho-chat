@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Directory is the part of the admin API of Keycloak the application uses (docs/spezifikation.md 5.3): the
+// Directory is the part of the admin API of Keycloak the application uses (docs/specification.md 5.3): the
 // address a person has now, and removing a person for good. Only worker holds it.
 type Directory interface {
 	// User returns what Keycloak knows of the person now; ErrUnknownUser if it no longer knows them.

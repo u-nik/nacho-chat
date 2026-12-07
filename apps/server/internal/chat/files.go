@@ -56,7 +56,7 @@ const (
 )
 
 // Downloadable reports whether a file of this status has content to fetch: only once it is released, after
-// the scan (docs/spezifikation.md 5.10). The space export follows the same rule.
+// the scan (docs/specification.md 5.10). The space export follows the same rule.
 func Downloadable(status string) bool {
 	return status == fileReleased
 }
@@ -409,7 +409,7 @@ func (s *Service) DeleteFile(ctx context.Context, accountID, spaceID, fileID uui
 
 // FileContent returns a signed address under which a browser loads a released file, or its preview, from
 // the object store, and for how long the browser may keep the answer. This is the only place that hands
-// out such an address (docs/spezifikation.md 5.10): the check of who asks stands right before it.
+// out such an address (docs/specification.md 5.10): the check of who asks stands right before it.
 func (s *Service) FileContent(ctx context.Context, accountID, spaceID, fileID uuid.UUID, variant openapi.FileVariant) (string, time.Duration, error) {
 	if variant != "" && !slices.Contains([]openapi.FileVariant{openapi.Original, openapi.Thumbnail}, variant) {
 		return "", 0, invalidField("variant", apierror.FieldInvalid)

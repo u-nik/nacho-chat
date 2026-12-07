@@ -83,7 +83,7 @@ func (a *app) bulk(t *testing.T, space openapi.Space, conversation, author uuid.
 
 // The information about an account holds what Nacho stores about the person: profile, picture, sessions and,
 // in every space where the account is an active member, the membership and what it wrote, with its own
-// reactions. What others wrote and spaces it does not belong to stay out (docs/spezifikation.md 4.3).
+// reactions. What others wrote and spaces it does not belong to stay out (docs/specification.md 4.3).
 func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
@@ -220,7 +220,7 @@ func TestTheAccountExportHoldsADeletedSpaceUntilItIsRemoved(t *testing.T) {
 
 // The export of a space holds what its owner can read: all members with their addresses, the public
 // channels and the conversations the owner belongs to, with messages, reactions and files, and the audit
-// log, where the export itself stands. Only owners export, also from a deleted space (docs/spezifikation.md 4.3).
+// log, where the export itself stands. Only owners export, also from a deleted space (docs/specification.md 4.3).
 func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")

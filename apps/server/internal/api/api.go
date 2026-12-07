@@ -65,7 +65,7 @@ type Limits interface {
 }
 
 // limitedOperations are the frequent actions, each braked per account in a bucket of its class
-// (docs/spezifikation.md 5.7). Rare ones are counted exactly where they are stored.
+// (docs/specification.md 5.7). Rare ones are counted exactly where they are stored.
 var limitedOperations = map[string]ratelimit.Class{
 	"CreateMessage":          ratelimit.Messages,
 	"CreateReply":            ratelimit.Messages,

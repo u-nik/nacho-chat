@@ -22,7 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
-// Information and export, for an account and for a space (docs/spezifikation.md 4.3). An export is one
+// Information and export, for an account and for a space (docs/specification.md 4.3). An export is one
 // JSON file that goes out piece by piece: the first part is read and checked before the first byte, so
 // that a refusal is still an ordinary error; the rest follows page by page, each in a short transaction
 // of its own. Nothing holds a transaction open for as long as the download takes, and what changes in

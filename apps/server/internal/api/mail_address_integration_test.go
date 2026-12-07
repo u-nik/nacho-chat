@@ -20,7 +20,7 @@ func (a *app) noticesDone(t *testing.T) {
 }
 
 // E-mail to an account goes to the address Keycloak holds for the person now, not to the one Nacho saw
-// last (docs/spezifikation.md 5.3); a person Keycloak no longer knows, or whose address there is not
+// last (docs/specification.md 5.3); a person Keycloak no longer knows, or whose address there is not
 // verified, gets none.
 func TestEmailsToAnAccountGoToTheAddressKeycloakHoldsNow(t *testing.T) {
 	a := newApp(t)

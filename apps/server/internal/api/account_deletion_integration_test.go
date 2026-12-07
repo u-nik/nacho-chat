@@ -88,7 +88,7 @@ func (a *app) marked(t *testing.T, key string) bool {
 // A deletion leaves a mark in the object store that a rebuild of the database does not take back. Rebuilt on
 // a moment before the deletion, the database holds the account again, with its sessions and memberships: The
 // job that reads the marks begins the deletion again, even where the account is the last owner of a space.
-// A mark goes once no restore reaches back to its day (docs/spezifikation.md 7.4).
+// A mark goes once no restore reaches back to its day (docs/specification.md 7.4).
 func TestADeletionTheDatabaseForgotIsDoneAgain(t *testing.T) {
 	a := newApp(t)
 	ctx := t.Context()
@@ -152,7 +152,7 @@ func TestADeletionTheDatabaseForgotIsDoneAgain(t *testing.T) {
 
 // A space keeps an active owner: whoever is the last one names another or deletes the space first. The
 // address of the account confirms which one is meant, and from then on it is signed out everywhere and
-// counts as owner nowhere (docs/spezifikation.md 3.1).
+// counts as owner nowhere (docs/specification.md 3.1).
 func TestTheLastOwnerOfASpaceCannotDeleteTheAccount(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -231,7 +231,7 @@ func TestTwoOwnersWhoDeleteTheirAccountsAtOnceDoNotBothLeave(t *testing.T) {
 
 // A request that got past the sign-in just before the deletion of the account began, and waited for the lock on
 // the account, makes it an owner or member nowhere: a space it created or restored then would have no active
-// owner (docs/spezifikation.md 3.1). A second deletion that waited the same way finds the account signed out.
+// owner (docs/specification.md 3.1). A second deletion that waited the same way finds the account signed out.
 func TestAnAccountWhoseDeletionHasBegunGetsNoSpace(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")

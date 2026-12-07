@@ -1,6 +1,6 @@
 {{- if .Values.backup.enabled }}
 {{- /*
-Sicherung und geprobte Wiederherstellung (docs/spezifikation.md 7.4):
+Sicherung und geprobte Wiederherstellung (docs/specification.md 7.4):
   nacho-backup-store    eigener Objektspeicher, nicht auf den Knoten der Datenbank und des einen Pods der Dateien
   nacho-backup          WAL laufend und täglich eine Vollsicherung der Datenbank (Plugin Barman Cloud)
   nacho-backup-files    täglicher Abgleich der Dateien; was verschwindet, bleibt retentionDays Tage
@@ -11,7 +11,7 @@ Sicherung und geprobte Wiederherstellung (docs/spezifikation.md 7.4):
 {{- $b := .Values.backup }}
 {{- /* Die Markierungen gelöschter Accounts bleiben 90 Tage (spaces.DeletionMarkKeep): länger als jeder Zeitpunkt, auf den sich die Datenbank setzen lässt. */}}
 {{- if or (lt (int $b.retentionDays) 1) (gt (int $b.retentionDays) 85) }}
-{{- fail "backup.retentionDays: 1 bis 85; länger hält worker nicht fest, welche Accounts gelöscht wurden (docs/spezifikation.md 7.4)" }}
+{{- fail "backup.retentionDays: 1 bis 85; länger hält worker nicht fest, welche Accounts gelöscht wurden (docs/specification.md 7.4)" }}
 {{- end }}
 {{- /* Die Frist von NachoDatabaseBackupOverdue steht fest, denn ein ScheduledBackup verrät Prometheus seinen Zeitplan nicht: Sie verlangt eine Vollsicherung am Tag. Tag, Monat und Wochentag bleiben deshalb offen. */}}
 {{- if not (regexMatch "^\\s*(@(hourly|daily|midnight)|\\S+\\s+\\S+\\s+\\S+\\s+[*?]\\s+\\*\\s+[*?])\\s*$" $b.databaseSchedule) }}

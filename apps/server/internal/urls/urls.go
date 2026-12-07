@@ -1,5 +1,5 @@
 // Package urls is the one place that knows under which address the application is reachable. Spaces are
-// meant to move to subdomains and customer domains later (docs/spezifikation.md 5.13); until then every
+// meant to move to subdomains and customer domains later (docs/specification.md 5.13); until then every
 // function here answers with the single public host.
 package urls
 

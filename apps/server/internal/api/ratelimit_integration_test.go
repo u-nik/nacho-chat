@@ -16,7 +16,7 @@ import (
 )
 
 // A person who acts too often in a short time is braked, with the time until the next action; another
-// person and another kind of action are not (docs/spezifikation.md 5.7).
+// person and another kind of action are not (docs/specification.md 5.7).
 func TestFrequentActionsAreBrakedPerAccountAndKind(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -59,7 +59,7 @@ func TestFrequentActionsAreBrakedPerAccountAndKind(t *testing.T) {
 
 // The pages of the member list after the first have a bucket of their own: a client reads the list to the
 // end to search in the browser, and for a large space that is one look at it, not a hundred actions
-// (docs/spezifikation.md 5.7).
+// (docs/specification.md 5.7).
 func TestReadingTheMemberListToTheEndIsOneLookAtIt(t *testing.T) {
 	a := newApp(t)
 	ada := a.person(t, "ada")

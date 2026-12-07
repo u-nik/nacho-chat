@@ -1,6 +1,6 @@
 // Package spaces holds what happens to a space and to the people in it: creating and deleting spaces,
 // members and their roles, invitations. Every entry point checks the right of the acting member itself, so
-// that REST routes and, later, slash commands share one set of rules (docs/spezifikation.md 3.2 to 3.4).
+// that REST routes and, later, slash commands share one set of rules (docs/specification.md 3.2 to 3.4).
 package spaces
 
 import (
@@ -29,7 +29,7 @@ import (
 )
 
 // Limits. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in step. They are
-// counted exactly, from rows that exist anyway (docs/spezifikation.md 5.7).
+// counted exactly, from rows that exist anyway (docs/specification.md 5.7).
 const (
 	MaxSpacesPerAccount          = 50
 	MaxSpacesCreatedPerDay       = 5
@@ -61,7 +61,7 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *url
 	return &Service{tenants: tenants, jobs: jobs, box: box, public: public, channels: channels, now: time.Now}
 }
 
-// What the browsers of the people concerned hear about a change (docs/spezifikation.md 5.8). The events
+// What the browsers of the people concerned hear about a change (docs/specification.md 5.8). The events
 // carry no content: whoever receives one loads again what it shows.
 
 // spaceChanged tells the members of a space that its name, icon, settings or deletion have changed.

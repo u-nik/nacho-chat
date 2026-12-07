@@ -398,7 +398,7 @@ func TestAnAnswerConcernsWhoFollowsItsThread(t *testing.T) {
 
 // <@channel> and <@here> in an answer reach whoever follows the thread and nobody else, whether they are
 // connected or want to hear everything of the channel: answers do not count at the channel, and only who
-// follows a thread has read it so far (docs/spezifikation.md 3.14). Who may use them is checked all the same.
+// follows a thread has read it so far (docs/specification.md 3.14). Who may use them is checked all the same.
 func TestChannelAndHereInAnAnswerReachOnlyWhoFollowsTheThread(t *testing.T) {
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")

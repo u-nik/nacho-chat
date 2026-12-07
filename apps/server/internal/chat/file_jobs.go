@@ -57,7 +57,7 @@ const (
 	// unsentFileRetention is how long a file may wait for the message it is meant for.
 	unsentFileRetention = 24 * time.Hour
 	// DeletedFileRetention is how long the object of a deleted file stays: a database set back to any
-	// moment of that time still finds every file it points to (docs/spezifikation.md 7.4).
+	// moment of that time still finds every file it points to (docs/specification.md 7.4).
 	DeletedFileRetention = 30 * 24 * time.Hour
 	fileCleanupBatch     = 500
 	fileCleanupSpaces    = 100
@@ -98,7 +98,7 @@ func (s *Service) fileChanged(ctx context.Context, spaceID, fileID uuid.UUID) er
 }
 
 // FileScanArgs checks an uploaded file with the virus scanner and releases or blocks it. api inserts the
-// job in the transaction that confirms the upload (docs/spezifikation.md 5.10).
+// job in the transaction that confirms the upload (docs/specification.md 5.10).
 type FileScanArgs struct {
 	SpaceID uuid.UUID `json:"spaceId"`
 	FileID  uuid.UUID `json:"fileId"`
@@ -241,7 +241,7 @@ func (w *FileScanWorker) release(ctx context.Context, file dbgen.File, unscanned
 
 // block locks the file for good, notes it in the audit log and tells the person who uploaded it. found is
 // what clamd found, the name of a signature. The object stays, out of everyone's reach, and goes like any
-// other 30 days after the file is deleted (docs/spezifikation.md 5.10, 7.4): a restored database finds it,
+// other 30 days after the file is deleted (docs/specification.md 5.10, 7.4): a restored database finds it,
 // and a false alarm can be undone.
 func (w *FileScanWorker) block(ctx context.Context, file dbgen.File, found string) error {
 	err := w.service.tenants.InSpaceAsSystem(ctx, file.SpaceID, func(scope *tenant.Scope) error {

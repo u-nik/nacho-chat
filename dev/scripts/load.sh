@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lasttest gegen den lokalen Cluster (docs/spezifikation.md 4.1). nacho-load (apps/server/cmd/nacho-load) meldet
+# Lasttest gegen den lokalen Cluster (docs/specification.md 4.1). nacho-load (apps/server/cmd/nacho-load) meldet
 # die Mitglieder über die Datenbank an und spricht den Ingress an wie ein Browser.
 #
 # Es läuft in einem Container im Docker-Netz von kind und erreicht den Knoten dort direkt: Die Weiterleitung von

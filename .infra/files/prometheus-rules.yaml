@@ -1,4 +1,4 @@
-# Alarmregeln von Nacho (docs/spezifikation.md 4.4). templates/observability.yaml legt sie als PrometheusRule an;
+# Alarmregeln von Nacho (docs/specification.md 4.4). templates/observability.yaml legt sie als PrometheusRule an;
 # `task chart:rules` prüft sie mit promtool und spielt die Fälle in prometheus-rules.test.yaml durch.
 #
 # Die Metriken der Rollen, von Keycloak und PostgreSQL kommen über die PodMonitor des Charts, die von

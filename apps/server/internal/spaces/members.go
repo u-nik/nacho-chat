@@ -284,7 +284,7 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			}
 			if rows > 0 {
 				// The other members see it in the status of the member, which realtime reads anew for the
-				// connections of the account; its own tabs load their spaces again (docs/spezifikation.md 5.8).
+				// connections of the account; its own tabs load their spaces again (docs/specification.md 5.8).
 				membershipsChanged(scope.Outbox, target.AccountID)
 			}
 		}
@@ -352,7 +352,7 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			return err
 		}
 		// Whoever is locked out stops listening to the space before it hears of that; whoever is let back in
-		// listens before their browser asks (docs/spezifikation.md 5.8).
+		// listens before their browser asks (docs/specification.md 5.8).
 		moved := next.Role != target.Role || next.Status != target.Status
 		lockedOut := next.Status != target.Status && next.Status != statusActive
 		if moved && lockedOut {
@@ -418,7 +418,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 			return err
 		}
 		// First what takes the connections of the one who goes off the space: nothing the leaving causes
-		// there is for them any more (docs/spezifikation.md 5.8).
+		// there is for them any more (docs/specification.md 5.8).
 		membershipsChanged(scope.Outbox, target.AccountID)
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err

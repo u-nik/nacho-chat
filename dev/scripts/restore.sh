@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Probt die Sicherung im lokalen Cluster (docs/spezifikation.md 7.4): Abgleich der Dateien, Kopie nach
+# Probt die Sicherung im lokalen Cluster (docs/specification.md 7.4): Abgleich der Dateien, Kopie nach
 # „außerhalb“ und eine Wiederherstellung der Datenbank aus der Sicherung, jeweils als Job aus dem CronJob des
 # Charts. Aufruf: restore.sh <kubeconfig> <context> <namespace>
 set -euo pipefail

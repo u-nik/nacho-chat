@@ -1,7 +1,7 @@
-# Beispiel der Values für eine Produktionsumgebung (docs/betrieb.md). Die echte Datei gehört in das Repository der
-# Umgebung, aus dem ArgoCD ausrollt (docs/spezifikation.md 7.4, 7.5). Hier steht, was jede Umgebung setzen muss
-# oder sollte; alles andere gilt aus .infra/values.yaml. `task chart:check` prüft den Chart auch mit dieser Datei.
-# Was `example` enthält, ist Platzhalter.
+# Example of the values for a production environment (docs/operations.md). The real file belongs in the repository of
+# the environment from which ArgoCD rolls out (docs/specification.md 7.4, 7.5). This file holds what every environment
+# must or should set; everything else comes from .infra/values.yaml. `task chart:check` also checks the chart with
+# this file. Whatever contains `example` is a placeholder.
 
 hosts:
   app: app.nacho.example
@@ -10,16 +10,16 @@ hosts:
 
 ingress:
   className: traefik
-  # Je Hostname ein Zertifikat, das ein Certificate von cert-manager im Namespace anlegt (docs/betrieb.md).
+  # One certificate per hostname, created by a cert-manager Certificate in the namespace (docs/operations.md).
   tlsSecrets:
     app: nacho-app-tls
     auth: nacho-auth-tls
     files: nacho-files-tls
   signInRateLimit:
-    # Steht vor Traefik ein Proxy, der die Adresse nur in X-Forwarded-For weitergibt: wie viele (7.1).
+    # If there is a proxy in front of Traefik that passes on the address only in X-Forwarded-For: how many (7.1).
     ipDepth: 0
 
-# Beide Metriken setzen den prometheus-adapter mit den Regeln aus docs/betrieb.md voraus; ohne ihn 0.
+# Both metrics require prometheus-adapter with the rules from docs/operations.md; without it, 0.
 autoscaling:
   api:
     enabled: true
@@ -33,12 +33,12 @@ autoscaling:
 postgres:
   storage:
     size: 50Gi
-    # Leer: die Vorgabe des Clusters. Sie muss Volumes replizieren (7.3).
+    # Empty: the default of the cluster. It must replicate volumes (7.3).
     storageClass: ""
 
-# Der Speicher der Dateien als Verbund aus vier Pods auf vier Knoten: Er übersteht den Ausfall eines Knotens ohne
-# Unterbrechung (docs/spezifikation.md 10, Frage 2). Die Zahl gilt ab der ersten Installation. Nutzbar ist die Hälfte
-# des Platzes aller Volumes.
+# The file storage as a distributed setup of four pods on four nodes: it survives the failure of a node without
+# interruption (docs/specification.md 10, question 2). The number applies from the first installation on. Half of the
+# space of all volumes is usable.
 objectStore:
   replicas: 4
 
@@ -48,22 +48,22 @@ smtp:
   from: nacho@nacho.example
 
 backup:
-  # Der Speicher der Sicherung hält die Vollsicherungen und das WAL der Datenbank für retentionDays Tage, eine
-  # Kopie jeder Datei und gelöschte Dateien ebenso lange; er wächst mit beidem (Vorgabe 100Gi). Die Größe gilt ab
-  # der ersten Installation, denn das Volume entsteht aus dem StatefulSet; mehr Platz gibt danach nur die PVC
-  # selbst, wenn die StorageClass das Vergrößern zulässt.
+  # The backup storage holds the full backups and the WAL of the database for retentionDays days, a copy of every
+  # file and deleted files for just as long; it grows with both (default 100Gi). The size applies from the first
+  # installation on, because the volume is created from the StatefulSet; after that, only the PVC itself provides
+  # more space, if the StorageClass allows expanding it.
   store:
     storage:
       size: 500Gi
-  # Das Ziel außerhalb des Clusters: ein S3-Dienst bei einem anderen Anbieter oder an einem anderen Standort, mit
-  # Objektsperre (Spezifikation 10, Frage 1).
+  # The target outside the cluster: an S3 service at another provider or at another location, with object lock
+  # (specification 10, question 1).
   offsite:
     enabled: true
     endpoint: https://s3.offsite.example
     region: eu-central-1
     bucket: nacho-backup
 
-# Alle Secrets aus OpenBao; welche Einträge mit welchen Feldern, steht in docs/betrieb.md.
+# All Secrets from OpenBao; which entries with which fields is described in docs/operations.md.
 externalSecrets:
   enabled: true
   storeRef:
@@ -75,14 +75,14 @@ observability:
   podMonitors: true
   alertRules: true
   dashboard: true
-  # Die Labels, nach denen Prometheus PodMonitor und PrometheusRule auswählt.
+  # The labels by which Prometheus selects PodMonitor and PrometheusRule.
   labels:
     release: kube-prometheus-stack
   traces:
     endpoint: http://tempo.monitoring:4318
     sampleRatio: "0.1"
 
-# Wo Prometheus läuft; die NetworkPolicies lassen nur von dort Abfragen der Metriken zu.
+# Where Prometheus runs; the NetworkPolicies allow metrics queries only from there.
 networkPolicies:
   monitoring:
     namespaceSelector:

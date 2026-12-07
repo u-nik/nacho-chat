@@ -1,6 +1,6 @@
 {{- if .Values.networkPolicies.enabled }}
 {{- /*
-NetworkPolicies (docs/spezifikation.md 4.2, 7.1): In den Namespace kommt nur, was eine Regel hier zulässt, und
+NetworkPolicies (docs/specification.md 4.2, 7.1): In den Namespace kommt nur, was eine Regel hier zulässt, und
 jeder Baustein nimmt Verbindungen nur von denen an, die ihn brauchen. Ausgehend ist nur clamd beschränkt. Die
 Prüfungen des Kubelet gehen an den Regeln vorbei; das leistet jedes Netzwerk-Plugin, das NetworkPolicies kennt.
 */}}
@@ -20,7 +20,7 @@ spec:
   podSelector: {}
   policyTypes: [Ingress]
 ---
-{{- /* Mit HTTP-01 legt cert-manager für jede Prüfung eines Zertifikats einen Solver im Namespace an (docs/betrieb.md).
+{{- /* Mit HTTP-01 legt cert-manager für jede Prüfung eines Zertifikats einen Solver im Namespace an (docs/operations.md).
 Let's Encrypt fragt ihn über den Ingress-Controller; ohne diese Regel hielte ihn die Grundsperre fern, und kein
 Zertifikat würde ausgestellt oder erneuert. */}}
 apiVersion: networking.k8s.io/v1
@@ -63,7 +63,7 @@ spec:
     - from:
         - {{ toYaml $monitoring | nindent 10 | trim }}
         {{- if eq $role "api" }}
-        # Keycloak meldet beendete Sitzungen über den Rückkanal (docs/spezifikation.md 5.3).
+        # Keycloak meldet beendete Sitzungen über den Rückkanal (docs/specification.md 5.3).
         - podSelector:
             matchLabels:
               {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}

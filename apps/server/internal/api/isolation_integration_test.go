@@ -348,7 +348,7 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 }
 
 // Every operation except the open ones needs a session, and every writing one the header and the origin
-// of the web client (docs/spezifikation.md 5.3), whatever else it checks.
+// of the web client (docs/specification.md 5.3), whatever else it checks.
 func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing.T) {
 	a := newApp(t)
 	w := a.world(t)

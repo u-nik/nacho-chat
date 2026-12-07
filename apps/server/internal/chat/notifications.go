@@ -26,7 +26,7 @@ const (
 
 // DefaultNotificationLevel is what a conversation tells a member who has chosen nothing: everything in a
 // direct message, where each message is meant for them, and what mentions them in a channel
-// (docs/spezifikation.md 3.14).
+// (docs/specification.md 3.14).
 func DefaultNotificationLevel(kind openapi.ConversationKind) openapi.NotificationLevel {
 	if kind == openapi.ConversationKind(kindDM) || kind == openapi.ConversationKind(kindGroupDM) {
 		return openapi.All

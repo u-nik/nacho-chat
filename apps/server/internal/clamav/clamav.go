@@ -1,5 +1,5 @@
 // Package clamav checks files for known malware with clamd, the daemon of ClamAV, over its network
-// protocol (docs/spezifikation.md 5.10). A file goes there as a stream: it never lies on a disk of the
+// protocol (docs/specification.md 5.10). A file goes there as a stream: it never lies on a disk of the
 // worker.
 package clamav
 

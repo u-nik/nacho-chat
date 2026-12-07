@@ -1,5 +1,5 @@
 # Values des Nacho-Charts. Vorausgesetzt und nicht Teil des Charts: Ingress-Controller (Traefik), der
-# Operator CloudNativePG und die Secrets unter `secrets` (docs/spezifikation.md 7.1). Lokal richtet
+# Operator CloudNativePG und die Secrets unter `secrets` (docs/specification.md 7.1). Lokal richtet
 # `task up` das alles ein und legt dev/values.local.yaml darüber.
 
 # Öffentliche Hostnamen. `nacho.example` ist Platzhalter, bis die Domain feststeht (Spezifikation 10).
@@ -75,7 +75,7 @@ worker:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
 
-# Autoskalierung der drei Rollen (docs/spezifikation.md 7.1). Eingeschaltet bestimmt der
+# Autoskalierung der drei Rollen (docs/specification.md 7.1). Eingeschaltet bestimmt der
 # HorizontalPodAutoscaler die Zahl der Pods, und `replicas` der Rolle gilt nicht mehr. Der Cluster braucht
 # dafür metrics-server.
 # Beim ersten Einschalten in einer laufenden Umgebung verschwindet `replicas` aus dem Deployment, und Kubernetes
@@ -154,7 +154,7 @@ postgres:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { memory: 2Gi }
   sslmode: require
-  # Nur um einen verlorenen Cluster neu aufzubauen (docs/betrieb.md): Er entsteht dann aus der Sicherung statt
+  # Nur um einen verlorenen Cluster neu aufzubauen (docs/operations.md): Er entsteht dann aus der Sicherung statt
   # leer, mit allem bis zu einem Zeitpunkt. Das wirkt nur beim Anlegen; danach dürfen die Werte stehen bleiben.
   recovery:
     enabled: false
@@ -182,7 +182,7 @@ keycloak:
     idleSeconds: 2592000
     maxSeconds: 7776000
   # Captcha der Registrierung: ALTCHA, im Browser gelöste Rechenaufgabe ohne Dienst von Dritten
-  # (docs/spezifikation.md 5.3). Der Schlüssel, mit dem Keycloak die Aufgaben signiert, steht im Secret
+  # (docs/specification.md 5.3). Der Schlüssel, mit dem Keycloak die Aufgaben signiert, steht im Secret
   # secrets.captcha.
   captcha:
     enabled: true
@@ -223,7 +223,7 @@ smtp:
   # Mit Anmeldung lesen keycloak-config-cli und worker Benutzer und Passwort aus dem Secret secrets.smtp.
   auth: true
 
-# Web Push (docs/spezifikation.md 3.14): weckt die Browser von Mitgliedern, die gerade nicht verbunden sind.
+# Web Push (docs/specification.md 3.14): weckt die Browser von Mitgliedern, die gerade nicht verbunden sind.
 # Eingeschaltet lesen api und worker den VAPID-Schlüssel aus dem Secret secrets.push; abgeschaltet bietet die
 # Anwendung kein Web Push an, Benachrichtigungen im offenen Browser und E-Mails bleiben.
 # Der Schlüssel weist den Server bei den Push-Diensten aus und steht in jedem Abo eines Browsers: Wer ihn
@@ -234,7 +234,7 @@ push:
   # in Kleinbuchstaben, ohne Schema, Port und Pfad. Jeder Eintrag erlaubt auch die Namen darunter.
   extraHosts: []
 
-# Objektspeicher für Dateien (S3-Schnittstelle, docs/spezifikation.md 5.10). Eingeschaltet bringt der Chart
+# Objektspeicher für Dateien (S3-Schnittstelle, docs/specification.md 5.10). Eingeschaltet bringt der Chart
 # RustFS mit, unter hosts.files für Browser erreichbar; api legt den Bucket an und trägt ein, von welchen
 # Origins Browser hochladen dürfen. Der Ingress-Controller muss dafür Anfragen bis 100 MB durchlassen und
 # ihnen Zeit geben: Traefik bricht das Lesen einer Anfrage in der Vorgabe nach 60 s ab (readTimeout des
@@ -253,8 +253,8 @@ objectStore:
   extraUploadOrigins: []
   # 1 oder 4 bis 16 Pods (Vorschlag, M5). Ab 4 verteilt RustFS jedes Objekt mit Erasure Coding über alle: Fällt
   # einer aus, liest und schreibt der Verbund weiter, und was der Pod verpasst hat, holt er danach selbst nach;
-  # fehlen zwei von vier, liest er nur noch (docs/spezifikation.md 10, Frage 2). Gilt ab der ersten Installation:
-  # Aus einem Pod wird kein Verbund und aus einem Verbund kein größerer (docs/betrieb.md).
+  # fehlen zwei von vier, liest er nur noch (docs/specification.md 10, Frage 2). Gilt ab der ersten Installation:
+  # Aus einem Pod wird kein Verbund und aus einem Verbund kein größerer (docs/operations.md).
   replicas: 1
   # Die Pods eines Verbunds laufen auf verschiedenen Knoten: required verlangt das, preferred versucht es nur
   # (lokal, mit einem Knoten).
@@ -349,7 +349,7 @@ externalNats:
   url: ""
   replicas: 1
 
-# Virenscan (docs/spezifikation.md 5.10): clamd hinter einem Service für worker. worker
+# Virenscan (docs/specification.md 5.10): clamd hinter einem Service für worker. worker
 # reicht ihm jede hochgeladene Datei als Datenstrom; was er findet, ist für niemanden abrufbar.
 clamav:
   enabled: true
@@ -379,7 +379,7 @@ clamav:
   external:
     address: ""
 
-# Sicherung (docs/spezifikation.md 7.4): ein eigener Objektspeicher im Cluster, getrennt von Datenbank und
+# Sicherung (docs/specification.md 7.4): ein eigener Objektspeicher im Cluster, getrennt von Datenbank und
 # Dateien. Dorthin gehen das Write-Ahead-Log laufend und täglich eine Vollsicherung der Datenbank (Plugin Barman
 # Cloud von CloudNativePG) und täglich ein Abgleich der Dateien; wöchentlich wird die Wiederherstellung geprobt.
 # Der Cluster braucht dafür cert-manager und das Plugin (task platform).
@@ -388,8 +388,8 @@ backup:
   # So viele Tage zurück lässt sich die Datenbank auf jeden Zeitpunkt setzen, und so lange bleibt eine Datei in
   # der Sicherung, nachdem sie aus dem Speicher der Dateien verschwunden ist. Höchstens 85: So lange und noch
   # etwas länger hält worker fest, welche Accounts gelöscht wurden, damit ein Neuaufbau keinen zurückbringt
-  # (docs/spezifikation.md 7.4). Über 30 Tage hinaus kommen mit der Datenbank die Objekte gelöschter Dateien von
-  # Hand aus der Sicherung zurück (docs/betrieb.md, Wiederherstellung).
+  # (docs/specification.md 7.4). Über 30 Tage hinaus kommen mit der Datenbank die Objekte gelöschter Dateien von
+  # Hand aus der Sicherung zurück (docs/operations.md, Restore).
   retentionDays: 30
   # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG). Mindestens täglich, das
   # prüft der Chart: Der Alarm dafür erwartet eine am Tag. Die Alarme für die CronJobs (Dateien, Kopie nach außen,

@@ -124,7 +124,7 @@ func pngOf(t *testing.T, width, height int) []byte {
 	return out.Bytes()
 }
 
-// The way of a file (docs/spezifikation.md 5.10): announced, uploaded past the API, confirmed, sent while
+// The way of a file (docs/specification.md 5.10): announced, uploaded past the API, confirmed, sent while
 // it is still being checked, released by the worker, and only then handed out.
 func TestAFileIsLockedUntilItIsReleasedAndThenHandedOutAsADownload(t *testing.T) {
 	a := newApp(t)
@@ -685,7 +685,7 @@ func (a *app) objectKey(t *testing.T, file uuid.UUID) (key string) {
 }
 
 // What nobody sent is taken back after a day; what is deleted keeps its object for 30 days, so that a
-// database set back to any moment of that time still finds its files (docs/spezifikation.md 7.4).
+// database set back to any moment of that time still finds its files (docs/specification.md 7.4).
 func TestUnsentFilesAreTakenBackAndDeletedOnesRemovedAfter30Days(t *testing.T) {
 	a := newApp(t)
 	ada := a.person(t, "ada")

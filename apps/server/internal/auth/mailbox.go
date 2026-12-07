@@ -10,7 +10,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 )
 
-// Mailbox says where e-mail to an account goes now (docs/spezifikation.md 5.3): to the address Keycloak
+// Mailbox says where e-mail to an account goes now (docs/specification.md 5.3): to the address Keycloak
 // holds for the person, once it is verified there. worker asks before every e-mail to an account, so an
 // address the person changed at Keycloak counts even if they have not opened Nacho since. The copy in the
 // database follows, as it does when api renews a token.

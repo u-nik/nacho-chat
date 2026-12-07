@@ -1,6 +1,6 @@
 // Package events connects a role to NATS and is the one place that knows the subjects. Everything on NATS
 // is an accelerator: nothing here is stored, and every receiver has another way to learn the same thing
-// (docs/spezifikation.md 5.8).
+// (docs/specification.md 5.8).
 package events
 
 import (
@@ -146,7 +146,7 @@ func ToAccount(accountID uuid.UUID) string {
 }
 
 // ToTyping carries the signs that somebody is typing in a conversation. Only pods with a browser that has
-// the conversation in front listen to it; nothing here is ever stored (docs/spezifikation.md 5.8).
+// the conversation in front listen to it; nothing here is ever stored (docs/specification.md 5.8).
 func ToTyping(spaceID, conversationID uuid.UUID) string {
 	return typingPrefix + spaceID.String() + conversationInfix + conversationID.String()
 }
@@ -187,7 +187,7 @@ func NewPublisher(conn *nats.Conn, reg prometheus.Registerer) *Publisher {
 }
 
 // Publish sends the events of a committed change. Nothing waits for them and nothing repeats them: an
-// event that gets lost is one a client makes up for when it loads again (docs/spezifikation.md 5.8).
+// event that gets lost is one a client makes up for when it loads again (docs/specification.md 5.8).
 // During a break in the connection the events of the first moments are kept and sent when it is back;
 // the rest is dropped.
 func (p *Publisher) Publish(ctx context.Context, batch []Event) {

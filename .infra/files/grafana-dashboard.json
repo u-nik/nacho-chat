@@ -1,7 +1,7 @@
 {
   "uid": "nacho",
   "title": "Nacho",
-  "description": "Rollen, Jobs, Anmeldung und Sicherung von Nacho (docs/spezifikation.md 4.4).",
+  "description": "Rollen, Jobs, Anmeldung und Sicherung von Nacho (docs/specification.md 4.4).",
   "tags": [
     "nacho"
   ],

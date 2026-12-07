@@ -1,4 +1,4 @@
-// Der Service Worker von Nacho (docs/spezifikation.md 3.14): Er zeigt Benachrichtigungen und öffnet die Anwendung. Er puffert nichts und beantwortet keinen Abruf der Seite. Ein Push trägt keine Nutzlast, er weckt nur: Was neu ist, fragt der Worker bei der API, mit der Session des Browsers.
+// Der Service Worker von Nacho (docs/specification.md 3.14): Er zeigt Benachrichtigungen und öffnet die Anwendung. Er puffert nichts und beantwortet keinen Abruf der Seite. Ein Push trägt keine Nutzlast, er weckt nur: Was neu ist, fragt der Worker bei der API, mit der Session des Browsers.
 
 const DATABASE = "nacho-notifications";
 const STORE = "state";

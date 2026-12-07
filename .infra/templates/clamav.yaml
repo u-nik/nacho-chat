@@ -1,6 +1,6 @@
 {{- if .Values.clamav.enabled }}
 {{- /*
-Virenscan (docs/spezifikation.md 5.10): clamd hinter einem Service für worker. Mit den
+Virenscan (docs/specification.md 5.10): clamd hinter einem Service für worker. Mit den
 Signaturen von ClamAV holt freshclam im selben Pod mehrmals täglich neue, und clamd lädt sie ohne Pause.
 */}}
 {{- $official := eq .Values.clamav.signatures "official" }}

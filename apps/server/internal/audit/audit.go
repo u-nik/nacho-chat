@@ -1,4 +1,4 @@
-// Package audit records who changed what in a space (docs/spezifikation.md 3.15). An entry is written in
+// Package audit records who changed what in a space (docs/specification.md 3.15). An entry is written in
 // the transaction of the change it describes, so there is either both or neither. The application can add
 // and read entries, never alter them.
 package audit

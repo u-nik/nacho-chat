@@ -17,7 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
-// Deletions of accounts outlive a rebuild of the database (docs/spezifikation.md 7.4). Rebuilt on a point in
+// Deletions of accounts outlive a rebuild of the database (docs/specification.md 7.4). Rebuilt on a point in
 // time, the database has forgotten every deletion after it, and the person would be back with all they held,
 // at Keycloak too. So account_delete first leaves a mark in the object store, which a rebuild does not take
 // back: an empty object under deleted-accounts/<day the deletion began>/<ID of the account>.
