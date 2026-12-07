@@ -88,10 +88,16 @@ func (c *client) hand(event outgoing) {
 	}
 }
 
+// carriesRegroups reports whether an event that changes what its receivers listen to can arrive on
+// subject: on anything but a conversation and its signs of typing.
+func carriesRegroups(subject string) bool {
+	return !events.IsConversation(subject) && !events.IsTyping(subject)
+}
+
 // regroups reports whether an event changes what its receivers listen to. Conversations never carry one,
 // so what is said in them is handed on unread.
 func regroups(subject string, payload []byte) bool {
-	if events.IsConversation(subject) || events.IsTyping(subject) {
+	if !carriesRegroups(subject) {
 		return false
 	}
 	var head struct {
@@ -129,6 +135,22 @@ func (h *hub) deliver(subject string, payload []byte) {
 	for c := range listening.clients {
 		later(spread, func() { c.hand(event) })
 	}
+}
+
+// joinsWhereRegroupsArrive reports whether subjects name one that c does not listen to yet and on which
+// an event can arrive that makes connections listen anew (carriesRegroups).
+func (h *hub) joinsWhereRegroupsArrive(c *client, subjects []string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, subject := range subjects {
+		if !carriesRegroups(subject) {
+			continue
+		}
+		if _, listening := c.subjects[subject]; !listening {
+			return true
+		}
+	}
+	return false
 }
 
 // follows reports whether c still listens to the subject an event arrived on. An event waits for its

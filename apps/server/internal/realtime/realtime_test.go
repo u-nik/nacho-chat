@@ -84,18 +84,57 @@ type fakeAudience struct {
 	subjects map[uuid.UUID][]string
 	members  map[uuid.UUID][]events.Member
 	fail     error
+	// afterRead runs once, right after the next answer: a change committed between the answer of the
+	// database and the moment the connection listens (onNextRead). afterEveryRead runs after each one.
+	afterRead      func()
+	afterEveryRead func()
+	// reads counts the answers.
+	reads int
 }
 
 func (f *fakeAudience) Of(_ context.Context, accountID uuid.UUID) (events.Audience, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if f.fail != nil {
-		return events.Audience{}, f.fail
+		err := f.fail
+		f.mu.Unlock()
+		return events.Audience{}, err
 	}
-	return events.Audience{
+	audience := events.Audience{
 		Subjects: append([]string(nil), f.subjects[accountID]...),
 		Members:  append([]events.Member(nil), f.members[accountID]...),
-	}, nil
+	}
+	f.reads++
+	change, always := f.afterRead, f.afterEveryRead
+	f.afterRead = nil
+	f.mu.Unlock()
+	if change != nil {
+		change()
+	}
+	if always != nil {
+		always()
+	}
+	return audience, nil
+}
+
+// onEveryRead lets change happen right after every answer from now on.
+func (f *fakeAudience) onEveryRead(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.afterEveryRead = change
+}
+
+// readCount returns how often the database was asked.
+func (f *fakeAudience) readCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads
+}
+
+// onNextRead lets change happen right after the next answer, before the connection listens to it.
+func (f *fakeAudience) onNextRead(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.afterRead = change
 }
 
 func (f *fakeAudience) set(accountID uuid.UUID, subjects ...string) {

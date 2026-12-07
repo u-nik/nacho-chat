@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -175,6 +176,114 @@ func TestABrowserHearsOfAChangeOnceItsConnectionFollowsIt(t *testing.T) {
 	}
 	if now, times := h.bus.listening("member"); !now || times != 1 {
 		t.Errorf("subject of the member: listening = %t, started %d times; want it kept as it was", now, times)
+	}
+}
+
+// The account joins a space while its connection is set up: the event of the joining goes out after the
+// database answered and before the connection listens, so nobody hears it. Reading again once the
+// connection listens finds the space all the same.
+func TestAConnectionFollowsASpaceItsAccountJoinedWhileItConnected(t *testing.T) {
+	h := newHarness(t, nil)
+	h.audience.set(h.identity.AccountID, "account")
+	h.audience.onNextRead(func() {
+		h.audience.set(h.identity.AccountID, "account", "space", "member")
+		h.bus.publish("account", `{"type":"memberships.changed"}`)
+	})
+	conn := h.connect(t)
+
+	h.bus.publish("member", `{"type":"conversations.changed"}`)
+	if got := next(t, conn); got != `{"type":"conversations.changed"}` {
+		t.Fatalf("received %q, want what is said to the member in the space joined during the handshake", got)
+	}
+}
+
+// The same holds when the change follows an event that made the connection listen anew: the account
+// enters a space and, right after the database answered, a channel there.
+func TestAConnectionFollowsAChannelItsAccountJoinedWhileItListenedAnew(t *testing.T) {
+	h := newHarness(t, nil)
+	h.audience.set(h.identity.AccountID, "account")
+	conn := h.connect(t)
+
+	channel := events.ToConversation(uuid.New(), uuid.New())
+	h.audience.set(h.identity.AccountID, "account", "member")
+	h.audience.onNextRead(func() {
+		h.audience.set(h.identity.AccountID, "account", "member", channel)
+		h.bus.publish("member", `{"type":"conversations.changed"}`)
+	})
+	h.bus.publish("account", `{"type":"memberships.changed"}`)
+	if got := next(t, conn); got != `{"type":"memberships.changed"}` {
+		t.Fatalf("received %q, want the event that made the connection listen anew", got)
+	}
+	// The event that announced the channel was lost: the browser is told to load again.
+	if got := next(t, conn); got != `{"type":"resync"}` {
+		t.Fatalf("received %q, want resync for the channel whose event was lost", got)
+	}
+	h.bus.publish(channel, `{"type":"message.created"}`)
+	if got := next(t, conn); got != `{"type":"message.created"}` {
+		t.Fatalf("received %q, want the message from the channel joined in the meantime", got)
+	}
+}
+
+// A read that only checks the first answer is no reason to refuse a connection: it keeps what the first
+// answer said and asks again soon.
+func TestAConnectionKeepsTheFirstAnswerWhenTheSecondReadFails(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.retryInterval = 20 * time.Millisecond })
+	h.audience.set(h.identity.AccountID, "account", "member")
+	failing := func(err error) {
+		h.audience.mu.Lock()
+		defer h.audience.mu.Unlock()
+		h.audience.fail = err
+	}
+	h.audience.onNextRead(func() { failing(errors.New("database is down")) })
+	conn := h.connect(t)
+
+	h.bus.publish("member", `{"type":"read.updated"}`)
+	if got := next(t, conn); got != `{"type":"read.updated"}` {
+		t.Fatalf("received %q, want what is said to the member the first answer named", got)
+	}
+	// What the second read would have found arrives with the next attempt, not with the check minutes later.
+	h.audience.set(h.identity.AccountID, "account", "member", "space")
+	failing(nil)
+	if got := next(t, conn); got != `{"type":"resync"}` {
+		t.Fatalf("received %q, want resync once the connection follows the space", got)
+	}
+	if now, _ := h.bus.listening("space"); !now {
+		t.Error("the connection does not listen to the space the second read missed")
+	}
+}
+
+// An account that keeps joining does not keep its connection asking: regroup stops after regroupReads and
+// asks again soon, like after an answer the database did not give.
+func TestARegroupAsksTheDatabaseAtMostRegroupReadsTimes(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.retryInterval = 200 * time.Millisecond })
+	subjects := []string{"account"}
+	h.audience.set(h.identity.AccountID, subjects...)
+	h.audience.onEveryRead(func() {
+		subjects = append(subjects, "space-"+strconv.Itoa(len(subjects)))
+		h.audience.set(h.identity.AccountID, subjects...)
+	})
+	h.connect(t)
+	if got := h.audience.readCount(); got != regroupReads {
+		t.Fatalf("connecting asked the database %d times, want %d", got, regroupReads)
+	}
+	until(t, "the connection to ask again", func() bool { return h.audience.readCount() > regroupReads })
+}
+
+// Where a connection only adds a conversation, nothing can have slipped past it: no event there makes a
+// connection listen anew, so one answer is enough.
+func TestJoiningAConversationAsksTheDatabaseOnce(t *testing.T) {
+	h := newHarness(t, nil)
+	h.audience.set(h.identity.AccountID, "account", "member")
+	conn := h.connect(t)
+	before := h.audience.readCount()
+
+	h.audience.set(h.identity.AccountID, "account", "member", events.ToConversation(uuid.New(), uuid.New()))
+	h.bus.publish("member", `{"type":"conversations.changed"}`)
+	if got := next(t, conn); got != `{"type":"conversations.changed"}` {
+		t.Fatalf("received %q", got)
+	}
+	if got := h.audience.readCount() - before; got != 1 {
+		t.Errorf("joining a conversation asked the database %d times, want once", got)
 	}
 }
 

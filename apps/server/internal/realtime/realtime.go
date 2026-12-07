@@ -44,6 +44,8 @@ const (
 	// more rarely up to regroupRetryMax: a database that is down is not asked by everybody at once.
 	regroupRetry    = 2 * time.Second
 	regroupRetryMax = time.Minute
+	// regroupReads bounds how often one regroup asks the database (regroup).
+	regroupReads = 3
 	// spaceSpread is over how long the connections of a space learn that all of them listen anew,
 	// resyncSpread over how long all connections of a pod do after a gap. Each asks the database then.
 	spaceSpread  = 2 * time.Second
@@ -355,16 +357,22 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 
 	// Listening comes before the greeting: a browser loads its state when it is greeted, and whatever
 	// changes after that must reach it. If the database does not answer, the connection is refused rather
-	// than kept deaf; the browser tries again.
+	// than kept deaf; the browser tries again. A read that only checks the first answer is no such case: the
+	// connection keeps what the first one said and asks again soon (behind).
 	listener := newClient(identity.AccountID)
 	defer s.hub.forget(listener)
 	defer s.presence.detach(listener)
 	limits := signalLimits{typing: newBucket(typingBurst, typingRate), watch: newBucket(watchBurst, watchRate)}
-	if _, err := s.regroup(ctx, listener); err != nil {
+	start, err := s.regroup(ctx, listener)
+	if !start.heard {
 		slog.WarnContext(ctx, "connection cannot listen", "error", err)
 		_ = conn.Close(websocket.StatusTryAgainLater, "try again")
 		return
 	}
+	if err != nil {
+		keptWhatItKnew(ctx, err)
+	}
+	behindAtStart := err != nil
 
 	hello, err := json.Marshal(openapi.HelloEvent{Type: openapi.Hello, Build: buildinfo.Build})
 	if err != nil {
@@ -398,7 +406,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	// exists (sessionUnknown), learning what it should listen to (behind), and telling the browser to load
 	// again (owesResync): the browser loaded when it read an event, and the connection did not yet listen
 	// where that event sent it.
-	sessionUnknown, behind, owesResync := unasked, false, false
+	sessionUnknown, behind, owesResync := unasked, behindAtStart, false
 	// If the database does not answer, the connection stays: an outage must not disconnect everybody.
 	sessionOver := func() bool {
 		checkCtx, cancel := context.WithTimeout(ctx, writeTimeout)
@@ -408,14 +416,15 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 		return err == nil && !active
 	}
 	// A change is committed before its event goes out, so the database already knows it. If it does not
-	// answer, the connection keeps what it has. joined says that it listens to something it did not before.
-	regroup := func() (joined bool) {
-		joined, err := s.regroup(ctx, listener)
+	// answer, the connection keeps what it has. joined says that it listens to something it did not before,
+	// late that a read after the first found some of it (regrouped).
+	regroup := func() (joined, late bool) {
+		done, err := s.regroup(ctx, listener)
 		if err != nil {
-			slog.WarnContext(ctx, "connection keeps listening to what it knew", "error", err)
+			keptWhatItKnew(ctx, err)
 		}
 		behind = err != nil
-		return joined
+		return done.joined, done.late
 	}
 	// settle follows every time the database was asked. retry runs while something is open, at a pace of
 	// its own: fired says that it is the one that asked. An event that asks in between neither postpones
@@ -439,7 +448,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	// told nothing: mostly the channel or the space is gone, and of that it has heard
 	// (docs/spezifikation.md 5.8).
 	catchUp := func(fired bool) error {
-		if regroup() {
+		if joined, _ := regroup(); joined {
 			owesResync = true
 		}
 		settle(fired)
@@ -472,8 +481,13 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 				}
 				// An event that moves the account elsewhere is written once the connection listens there:
 				// the browser loads again when it reads it, and what happens after that must reach it.
-				regroup()
+				_, late := regroup()
 				settle(false)
+				// What a read after the first found, an event announced before the connection could hear
+				// it: the browser loads again once the connection follows it all.
+				if late {
+					owesResync = true
+				}
 				if behind {
 					owesResync = true
 				} else if owesResync {
@@ -530,20 +544,71 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	}
 }
 
+// regrouped is what one regroup did. joined: the connection listens to something it did not before. late:
+// a read after the first found some of that, so the event that announced it may have gone out before the
+// connection heard it. heard: at least one answer of the database was followed completely.
+type regrouped struct {
+	joined, late, heard bool
+}
+
 // regroup makes a connection listen to what its account is meant to hear as of now, and stand for the
-// members the account is as of now. joined reports that it listens to something it did not before.
-func (s *Server) regroup(ctx context.Context, listener *client) (joined bool, err error) {
+// members the account is as of now.
+//
+// A change committed between the answer of the database and the moment NATS knows the new subjects has
+// published its event before the connection could hear it. Where an answer names a new subject on which
+// such an event arrives (the account, a space, a member), regroup therefore asks again, until an answer
+// names no new one: that answer came when the connection already listened to all of them, so whatever
+// changes after it reaches the connection as an event (docs/spezifikation.md 5.8). A new conversation
+// alone asks for nothing: no event there makes a connection listen anew, and what is said there the
+// browser loads after the event that brought the conversation. Where answers still name new subjects
+// after regroupReads, regroup stops with errStillJoining: the connection then asks again soon, like one
+// the database did not answer.
+func (s *Server) regroup(ctx context.Context, listener *client) (done regrouped, err error) {
+	for read := range regroupReads {
+		var added, again bool
+		added, again, err = s.regroupOnce(ctx, listener)
+		done.joined = done.joined || added
+		done.late = done.late || (added && read > 0)
+		if err != nil {
+			return done, err
+		}
+		done.heard = true
+		if !again {
+			return done, nil
+		}
+	}
+	return done, errStillJoining
+}
+
+// errStillJoining is what regroup reports when its last answer still named new subjects.
+var errStillJoining = errors.New("the account still joined new subjects after the last read")
+
+// keptWhatItKnew logs that a connection keeps what it listens to and asks again soon. An account that
+// still joins new subjects is no outage of the database and no reason for a warning.
+func keptWhatItKnew(ctx context.Context, err error) {
+	if errors.Is(err, errStillJoining) {
+		slog.InfoContext(ctx, "connection asks again, its account still joins")
+		return
+	}
+	slog.WarnContext(ctx, "connection keeps listening to what it knew", "error", err)
+}
+
+// regroupOnce asks the database once and makes the connection listen to what it says. joined reports
+// that the connection listens to something it did not before, again that this includes a subject on
+// which an event arrives that makes connections listen anew.
+func (s *Server) regroupOnce(ctx context.Context, listener *client) (joined, again bool, err error) {
 	loadCtx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 	audience, err := s.audience.Of(loadCtx, listener.accountID)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	listener.members = make(map[uuid.UUID]events.Member, len(audience.Members))
 	for _, member := range audience.Members {
 		listener.members[member.SpaceID] = member
 	}
 	s.presence.attach(listener, audience.Members)
+	again = s.hub.joinsWhereRegroupsArrive(listener, audience.Subjects)
 	joined, err = s.hub.listen(listener, audience.Subjects)
 	if joined {
 		// Listening takes effect once NATS has heard of it, whichever connection of the pod asked for the
@@ -556,5 +621,5 @@ func (s *Server) regroup(ctx context.Context, listener *client) (joined bool, er
 			slog.DebugContext(ctx, "nats did not confirm the subjects in time", "error", syncErr)
 		}
 	}
-	return joined, err
+	return joined, again, err
 }
