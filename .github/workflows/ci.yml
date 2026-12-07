@@ -74,7 +74,9 @@ jobs:
     # Ein Lauf belegt den Runner rund eine halbe Stunde: nur für den Stand von main und von Hand, nicht für jeden PR.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 40
+    # Bis zum Ende der Browser-Tests etwa 20 Minuten, die Probe der Sicherung höchstens 15, dazu Diagnose und Aufräumen:
+    # Das Zeitlimit des Jobs greift so erst nach dem der Probe.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -114,9 +116,9 @@ jobs:
       - name: Browser-Abhängigkeiten installieren
         working-directory: tests/e2e
         run: npm ci && npx playwright install chromium
-      - run: task test:e2e
-      # Nach den Browser-Tests: Dann liegt in Datenbank und Dateien etwas, das die Sicherung tragen muss.
-      - run: task test:restore
+      - id: e2e
+        run: task test:e2e
+      # Vor der Probe der Sicherung: Ihre Jobs verdrängten sonst Events und Logs aus der Zeit der Tests.
       - name: Zustand des Clusters bei Fehlschlag
         if: failure()
         run: |
@@ -137,6 +139,22 @@ jobs:
             tests/e2e/test-results/
             tests/e2e/playwright-report/
           retention-days: 7
+      # Nach den Browser-Tests: Dann liegt in Datenbank und Dateien etwas, das die Sicherung tragen muss. Die Probe
+      # läuft auch, wenn einer von ihnen scheiterte; sonst bliebe sie ungeprüft. Ihr eigenes Zeitlimit lässt einen
+      # Hänger als Fehlschlag enden statt als Abbruch des Jobs, nach dem keine Diagnose mehr liefe.
+      - id: restore
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
+        timeout-minutes: 15
+        run: task test:restore
+      - name: Zustand der Sicherung bei Fehlschlag
+        if: ${{ failure() && steps.restore.outcome == 'failure' }}
+        run: |
+          export KUBECONFIG=dev/.local/kubeconfig
+          kubectl --namespace nacho get backups.postgresql.cnpg.io,clusters.postgresql.cnpg.io,jobs || true
+          kubectl --namespace nacho get events --sort-by=.lastTimestamp | tail -n 40 || true
+          # Endet die Probe an ihrem Zeitlimit, kam das Skript nicht mehr dazu, die Logs des hängenden Jobs zu zeigen.
+          kubectl --namespace nacho logs --selector batch.kubernetes.io/job-name --all-containers --prefix --tail 50 \
+            --ignore-errors || true
       # Auch nach Fehlschlag und Abbruch: Der Cluster belegte sonst bis zum nächsten Lauf CPU und Speicher des Runners.
       - name: Cluster löschen
         if: always()
