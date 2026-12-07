@@ -389,7 +389,7 @@ backup:
   # der Sicherung, nachdem sie aus dem Speicher der Dateien verschwunden ist. Höchstens 85: So lange und noch
   # etwas länger hält worker fest, welche Accounts gelöscht wurden, damit ein Neuaufbau keinen zurückbringt
   # (docs/specification.md 7.4). Über 30 Tage hinaus kommen mit der Datenbank die Objekte gelöschter Dateien von
-  # Hand aus der Sicherung zurück (docs/operations.md, Wiederherstellung).
+  # Hand aus der Sicherung zurück (docs/operations.md, Restore).
   retentionDays: 30
   # Vollsicherung der Datenbank; die Zeitangabe hat vorn die Sekunden (CloudNativePG). Mindestens täglich, das
   # prüft der Chart: Der Alarm dafür erwartet eine am Tag. Die Alarme für die CronJobs (Dateien, Kopie nach außen,

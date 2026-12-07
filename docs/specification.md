@@ -1,6 +1,6 @@
 # Specification: Nacho
 
-Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer also runs it as a hosted service.
+Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
 Status: v0.12, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-07
 
@@ -10,10 +10,10 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 
 **v0.12** (open source and self-hosting)
 
-- Nacho is open source under the Apache License 2.0 and can be self-hosted; in addition, the maintainer runs a hosted service. The entire source is open (1).
+- Nacho is open source under the Apache License 2.0 and can be self-hosted; in addition, the maintainer will run a hosted service. The entire source is open (1).
 - Documentation is in English.
 - One Helm chart for local development, the hosted service and self-hosted installations, published with every release (7.6).
-- Keycloak is bundled by default; an existing Keycloak from version 26.8.2 on can be used instead. Other identity providers are not supported (5.3).
+- Keycloak is bundled by default; an existing Keycloak from version 26.8.2 on can be used instead, proposed up to the version the release bundles. Other identity providers are not supported (5.3).
 - Every data store can be replaced by an external service (7.1, 7.6). Proposed: names from the release, Gateway API besides Ingress, how releases are published (7.6).
 - Upgrades may skip releases; seamless and lossless is only the step to the next release (7.6).
 - No OpenShift support for now (1.2, 7.6). Proposed: no Kubernetes operator.
@@ -197,7 +197,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 
 A team chat platform modeled on Slack. Every tenant gets its own Space with its own members, channels and content. A person signs in once and uses a Space switcher to move between all Spaces in which they are a member.
 
-**Open source and hosted service.** Nacho is open source under the Apache License 2.0. Anyone can run it in their own Kubernetes cluster with the published Helm chart (7.6). In addition, the maintainer runs Nacho as a hosted service for many tenants on their own infrastructure, with the same chart and the same images. The code has no features reserved for the hosted service. Whatever the hosted service connects beyond that, billing for example, attaches through interfaces in the core; they are added when the need arises.
+**Open source and hosted service.** Nacho is open source under the Apache License 2.0. Anyone can run it in their own Kubernetes cluster with the Helm chart, which is published with every release from the first public release on (7.6, 10). In addition, the maintainer will run Nacho as a hosted service for many tenants on their own infrastructure, with the same chart and the same images. The code has no features reserved for the hosted service. Whatever the hosted service connects beyond that, billing for example, attaches through interfaces in the core; they are added when the need arises.
 
 ### 1.1 Included in v1
 
@@ -842,14 +842,15 @@ Later native clients sign in as public OIDC clients and send bearer tokens; the 
 
 The theme sets colors, font and texts and otherwise leaves Keycloak's templates untouched, so that updates bring them along. One template is copied: `register.ftl`, because the captcha needs a place in the form. It is compared with the original on every Keycloak update. This cannot be forgotten: the image build checks the checksum of the JAR the template comes from and aborts with a new Keycloak version until someone has compared and updated the checksum (`apps/keycloak/vendor/README.md`). The texts of the pages and of the emails Keycloak sends exist in German and English; the German uses the informal "du", like the application.
 
-**Bundled or existing Keycloak.** The chart brings its own Keycloak by default. Instead, an installation can use a Keycloak that already exists, from version 26.8.2 on: registration relies on the behavior of 26.8 described above, and `worker` on the scope that the admin API requires since 26.8.2. Identity providers other than Keycloak are not supported; registration, deleting accounts and the email address through the admin API, the theme and the later tenant SSO through organizations depend on Keycloak. Browsers and pods must reach an existing Keycloak under the same name, as the bundled one (7.2). The minimum version rises only in a release whose release notes say so. So far, the chart can only bring its own; an existing one comes with the chart for existing clusters (9).
+**Bundled or existing Keycloak.** The chart brings its own Keycloak by default. Instead, an installation can use a Keycloak that already exists, from version 26.8.2 on: registration relies on the behavior of 26.8 described above, and `worker` on the scope that the admin API requires since 26.8.2. Supported up to the version the release bundles (proposed): the copied template and the captcha extension can break with any newer Keycloak (above), and a release checks them only against its own. Identity providers other than Keycloak are not supported; registration, deleting accounts and the email address through the admin API, the theme and the later tenant SSO through organizations depend on Keycloak. Browsers and pods must reach an existing Keycloak under the same name, as the bundled one (7.2). The minimum version rises only in a release whose release notes say so. So far, the chart can only bring its own; an existing one comes with the chart for existing clusters (9).
 
 How it works with an existing Keycloak (proposed):
 
 - Nacho gets a realm of its own there. keycloak-config-cli applies it as with the bundled Keycloak, using an admin account of that Keycloak.
 - `worker` reaches the admin API at an address set in the chart instead of the Service of the bundled Keycloak, and Keycloak reports ended sessions to the internal port of `api` as before; both ways must be open, and the NetworkPolicies (7.1) let them through.
-- The theme and the captcha extension are published with every release as JARs for Keycloak's `providers` folder. Without the theme, the sign-in pages use Keycloak's default theme; without the extension, `keycloak.captcha.enabled=false` takes the captcha out of the flow.
+- The theme and the captcha extension are published with every release as JARs for Keycloak's `providers` folder. Without the theme, the sign-in pages use Keycloak's default theme. The captcha needs both, because only the theme's registration form has a place for it; if one is missing, `keycloak.captcha.enabled=false` takes the captcha out of the flow, otherwise every registration fails.
 - Registration and sign-in do not pass Nacho's Ingress, so the limit per IP address (5.7) and which realms are reachable from outside (7.1) are up to whoever runs that Keycloak. Brute-force protection is part of the realm and stays.
+- The alert on failed sign-ins (4.4) needs the event metrics that the bundled image switches on, and the PodMonitor reaches only the chart's own Keycloak; with an existing one, both are up to whoever runs it.
 - CI tests against the bundled version and the minimum version; newer versions than the bundled one are not tested.
 
 **Realm settings** (proposed, implemented this way in M0; all are in `.infra/templates/keycloak-realm.yaml`):
@@ -882,7 +883,7 @@ How it works with an existing Keycloak (proposed):
 | Ory Kratos and Hydra | Building blocks without a UI; organizations and SSO per tenant only with an enterprise license. |
 | Self-built sign-in | One store and no additional system, but the entire responsibility for account security would rest with us. |
 
-Arguments for Keycloak: realm as code, theme, operation in the cluster and rollouts without signing anyone out, all of which are already proven in earlier work.
+Arguments for Keycloak: realm as code, theme, operation in the cluster and rollouts without signing anyone out.
 
 ### 5.4 Authorization
 
@@ -1635,9 +1636,9 @@ Open or deliberately not in M5:
 | There is no production environment: domain, cluster, OpenBao and the target of the copy outside the cluster are open (10). The ExternalSecrets are checked only against the External Secrets schema, not against OpenBao; the rules for prometheus-adapter in `docs/operations.md` are unchecked | First environment |
 | After a rebuild of the database to a point in time, the deletions after it are undone as well, and nothing outside the database records which accounts they were (7.4) | Before the first customer, that is M5; done: a marker in object storage records every deletion, and `account_deletions_redo` restarts it after a rebuild (7.4) |
 | Chart for existing clusters (7.6; details proposed): an existing Keycloak, names from the release, Gateway API, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` | Before the first public release (10) |
-| Settings of an installation (3.17): registration and creating Spaces; Google and Microsoft are settings already | With the chart for existing clusters; plan limits with billing |
+| Settings of an installation (3.17): registration and creating Spaces; Google and Microsoft are settings already. "Platform admins only" needs the realm role from 5.4, which neither the realm nor the server has yet | With the chart for existing clusters; plan limits with billing |
 | Releases (7.5, 7.6; details proposed): published images, chart and JARs, signing, tests with several sets of values and Kubernetes versions, the guide for self-hosting | With the first public release (10) |
-| Proposed (decision 30): translating everything outside the documentation that is still German: code comments, texts of the API description, Taskfile, CI, scripts and check scripts with their messages, chart description, comments in the values and error messages, titles of the browser and unit tests, error texts in the web client | Before the chart for existing clusters |
+| Proposed (decision 30): translating everything outside the documentation that is still German: code comments, texts of the API description, Taskfile, CI, scripts and check scripts with their messages, chart description, comments in the values and error messages, alert texts and the dashboard, titles of the browser and unit tests, error texts in the web client | Before the chart for existing clusters |
 
 **State of M4.** Implemented and tested: files on messages with upload directly to object storage, scan status and lock, thumbnails, quota and cleanup; search across messages and file names of a Space with filters, highlighting, search language per Space and its own view; notifications with the level per conversation, `/mute` and `/unmute`, in the browser, through Web Push and by email, with the switches in the profile; the application's emails in text and HTML; autoscaling of `worker` in the chart with the metric for the job backlog; account avatar and Space icon as images.
 

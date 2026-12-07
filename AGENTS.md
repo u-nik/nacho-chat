@@ -2,18 +2,19 @@
 
 Guide for AI agents that work in this repository.
 
-Status: milestones M0 (foundation), M1 (accounts, Spaces, invitations, tenant isolation), M2 (channels, direct
-messages, messages in real time, read state), M3 (threads, reactions, mentions, slash commands, typing indicator,
-presence), and M4 (files, search, notifications, avatar and icon as an image) are implemented. All rules here
-therefore apply; what only M5 brings (virus scan, rate limits, backup, NetworkPolicies) is in `docs/specification.md`,
-section 9. Texts outside the documentation (comments, messages, test titles; the full list is in specification 9) are
-still partly German; translating them before the work on the chart for existing clusters is proposed.
+Status: milestones M0 (foundation), M1 (accounts, Spaces, invitations, tenant isolation), M2 (channels, direct messages,
+messages in real time, read state), M3 (threads, reactions, mentions, slash commands, typing indicator, presence), M4
+(files, search, notifications, avatar and icon as an image), and M5 (virus scan, rate limits, backup, NetworkPolicies,
+export and deletion) are implemented, so all rules here apply; what is still open is in section 9 of
+`docs/specification.md`. Texts outside the documentation (comments, messages, test titles; the full list is in
+specification 9) are still partly German; translating them before the work on the chart for existing clusters is
+proposed.
 
 ## Goal and architecture
 
-Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License
-2.0: the maintainer runs it as a hosted service, and anyone can run it in their own cluster. What is built and how is
-defined in `docs/specification.md`; it is binding. If a change deviates from it, the specification is updated in the
+Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0:
+anyone can run it in their own cluster, and the maintainer will also run it as a hosted service. What is built and how
+is defined in `docs/specification.md`; it is binding. If a change deviates from it, the specification is updated in the
 same commit.
 
 In short: one Go program with the roles `api`, `realtime`, and `worker`, a React client, PostgreSQL for everything
@@ -161,8 +162,8 @@ findings:
   in the specification, with a fixed version and checksum in the Dockerfile. The theme sets colors and texts; it
   copies a Keycloak template only if the specification names it (5.3). Realm changes belong in the chart and are
   applied by keycloak-config-cli. Only Keycloak holds email address, password, and second factors; of these, the
-  application stores only the copy of the email address. Whatever Nacho needs from Keycloak also works with an
-  existing Keycloak of the minimum version in specification 5.3.
+  application stores only the copy of the email address. Whatever the application needs from Keycloak also works with
+  an existing Keycloak of the versions in specification 5.3.
 - Exactly one function in the server determines a request's Space, exactly one function builds URLs for emails and
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
