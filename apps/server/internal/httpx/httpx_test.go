@@ -1,12 +1,18 @@
 package httpx
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/tracing/tracingtest"
 )
 
 func wrap(mux *http.ServeMux, metrics *Metrics) http.Handler {
@@ -70,6 +76,29 @@ func TestWrapRecoversPanicsAndCountsByRoutePattern(t *testing.T) {
 	}
 }
 
+// A handler that breaks a response off after the status went out still counts, with that status.
+func TestWrapCountsAResponseBrokenOff(t *testing.T) {
+	metrics := NewMetrics(prometheus.NewRegistry(), "test")
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /download", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		panic(http.ErrAbortHandler)
+	})
+	handler := wrap(mux, metrics)
+
+	func() {
+		defer func() {
+			if err, ok := recover().(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
+				t.Errorf("recovered %v, want the abort passed on to the server", err)
+			}
+		}()
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/download", nil))
+	}()
+	if got := testutil.ToFloat64(metrics.requests.WithLabelValues("GET", "GET /download", "200")); got != 1 {
+		t.Errorf("requests{route=/download,status=200} = %v, want 1", got)
+	}
+}
+
 // A client may send any token as method; the label must not grow with them.
 func TestWrapCountsUnknownMethodsUnderOneLabel(t *testing.T) {
 	metrics := NewMetrics(prometheus.NewRegistry(), "test")
@@ -113,5 +142,66 @@ func TestWrapRecordsAnUpgradeWhenItHappens(t *testing.T) {
 	<-done
 	if got := testutil.ToFloat64(metrics.requests.WithLabelValues("GET", "GET /ws", "101")); got != 1 {
 		t.Errorf("requests{status=101} = %v after the connection closed, want still 1", got)
+	}
+}
+
+// Every request starts a trace of its own, named like the metrics after method and route pattern. The span
+// carries status and request id, never path or query, and handlers work below it.
+func TestWrapTracesTheRouteNotThePath(t *testing.T) {
+	recorder := tracingtest.Record(t)
+	mux := http.NewServeMux()
+	var inside trace.SpanContext
+	mux.HandleFunc("GET /api/v1/invitations/{token}", func(w http.ResponseWriter, r *http.Request) {
+		inside = trace.SpanContextFromContext(r.Context())
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	handler := wrap(mux, NewMetrics(prometheus.NewRegistry(), "test"))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/invitations/secret-token?code=one-time", nil)
+	// What a browser or the ingress sends along does not decide the trace.
+	request.Header.Set("Traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
+	request.Header.Set("X-Request-Id", "0123456789abcdef-ingress")
+	handler.ServeHTTP(httptest.NewRecorder(), request)
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/nowhere/secret-token", nil))
+
+	spans := recorder.Ended()
+	if len(spans) != 2 {
+		t.Fatalf("spans = %d, want 2", len(spans))
+	}
+	span := spans[0]
+	if span.Name() != "GET /api/v1/invitations/{token}" || span.SpanKind() != trace.SpanKindServer {
+		t.Errorf("span = %q (%v)", span.Name(), span.SpanKind())
+	}
+	if span.Parent().IsValid() || span.SpanContext().TraceID().String() == "0af7651916cd43dd8448eb211c80319c" {
+		t.Errorf("the span continues the trace the request named")
+	}
+	if inside.SpanID() != span.SpanContext().SpanID() {
+		t.Errorf("the handler does not work below the span")
+	}
+	if span.Status().Code != codes.Error {
+		t.Errorf("status = %+v, want an error for 503", span.Status())
+	}
+	attributes := map[string]string{}
+	for _, attribute := range span.Attributes() {
+		attributes[string(attribute.Key)] = attribute.Value.String()
+	}
+	want := map[string]string{
+		"http.request.method": "GET", "http.route": "/api/v1/invitations/{token}", "http.response.status_code": "503",
+		"nacho.request_id": "0123456789abcdef-ingress",
+	}
+	for key, value := range want {
+		if attributes[key] != value {
+			t.Errorf("%s = %q, want %q", key, attributes[key], value)
+		}
+	}
+	for _, span := range spans {
+		for _, attribute := range span.Attributes() {
+			if value := attribute.Value.String(); strings.Contains(value, "secret") || strings.Contains(value, "one-time") {
+				t.Errorf("%s = %q holds the path or the query", attribute.Key, value)
+			}
+		}
+	}
+	if unmatched := spans[1]; unmatched.Name() != "POST" || unmatched.Status().Code == codes.Error {
+		t.Errorf("unmatched = %q, %+v; want the method alone and no error for 404", unmatched.Name(), unmatched.Status())
 	}
 }

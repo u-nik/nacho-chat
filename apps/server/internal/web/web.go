@@ -23,13 +23,24 @@ import (
 // The marker of the configuration is a JSON string, quotes included, so that the file is valid before the
 // replacement as well.
 const (
-	noncePlaceholder  = "__NACHO_CSP_NONCE__"
+	noncePlaceholder = "__NACHO_CSP_NONCE__"
+	// workerScript is the service worker of the client (apps/web/public/sw.js).
+	workerScript = "sw.js"
+	// workerPolicy is all the service worker may do: ask the API of its own origin. It loads no further
+	// script and calls no other host, whatever a push or a page tells it.
+	workerPolicy = "default-src 'none'; connect-src 'self'"
+	// scriptPolicy goes with every script under assets/. A page ignores it; a worker started from one of them
+	// (the one that reads long messages, apps/web/src/lib/markdown-worker.ts) is bound by it and may load and
+	// call nothing.
+	scriptPolicy      = "default-src 'none'"
 	configPlaceholder = `"__NACHO_PUBLIC_CONFIG__"`
 )
 
 // PublicConfig is what the client may know at runtime. It is readable by everyone; no secrets.
 type PublicConfig struct {
 	Build string `json:"build"`
+	// AccountConsoleURL is where a person changes what Keycloak holds: address, password, second factors.
+	AccountConsoleURL string `json:"accountConsoleUrl"`
 }
 
 type Site struct {
@@ -37,9 +48,13 @@ type Site struct {
 	files  http.Handler
 	root   fs.FS
 	public *urls.Public
+	// fileOrigin is where browsers reach the object store.
+	fileOrigin string
 }
 
-func NewSite(dir string, public *urls.Public) (*Site, error) {
+// NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
+// reach it: the client uploads files there and shows images from there (docs/spezifikation.md 5.10).
+func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
@@ -49,12 +64,12 @@ func NewSite(dir string, public *urls.Public) (*Site, error) {
 		return nil, errors.New("web client: index.html lacks the markers for nonce and public configuration")
 	}
 	// encoding/json escapes <, > and & by default, so the value is safe inside a script element.
-	config, err := json.Marshal(PublicConfig{Build: buildinfo.Build})
+	config, err := json.Marshal(PublicConfig{Build: buildinfo.Build, AccountConsoleURL: accountConsoleURL})
 	if err != nil {
 		return nil, err
 	}
 	index = bytes.ReplaceAll(index, []byte(configPlaceholder), config)
-	return &Site{index: index, files: http.FileServerFS(root), root: root, public: public}, nil
+	return &Site{index: index, files: http.FileServerFS(root), root: root, public: public, fileOrigin: fileOrigin}, nil
 }
 
 func newNonce() string {
@@ -69,9 +84,10 @@ func (s *Site) policy(nonce string) string {
 		"default-src 'self'",
 		"script-src 'self' 'nonce-" + nonce + "'",
 		"style-src 'self' 'nonce-" + nonce + "'",
-		"img-src 'self' data: blob:",
+		// An image of a message is a route of the API that redirects to the object store.
+		"img-src 'self' data: blob: " + s.fileOrigin,
 		"font-src 'self'",
-		"connect-src 'self' " + s.public.WebSocketOrigin(),
+		"connect-src 'self' " + s.public.WebSocketOrigin() + " " + s.fileOrigin,
 		"object-src 'none'",
 		"base-uri 'none'",
 		"form-action 'self'",
@@ -91,12 +107,18 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(name, "assets/") {
 		// File names under assets/ carry a hash of their content.
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		if path.Ext(name) == ".js" {
+			w.Header().Set("Content-Security-Policy", scriptPolicy)
+		}
 		s.files.ServeHTTP(w, r)
 		return
 	}
 	if name != "" && name != "index.html" && path.Ext(name) != "" {
 		if info, err := fs.Stat(s.root, name); err == nil && !info.IsDir() {
 			w.Header().Set("Cache-Control", "no-cache")
+			if name == workerScript {
+				w.Header().Set("Content-Security-Policy", workerPolicy)
+			}
 			s.files.ServeHTTP(w, r)
 			return
 		}

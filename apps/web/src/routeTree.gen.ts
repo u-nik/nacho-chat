@@ -10,12 +10,31 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as AccountDeletedRouteImport } from './routes/account-deleted'
 import { Route as LoginFailedRouteImport } from './routes/login-failed'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
+import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
+import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
+import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
+import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
+import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
+import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search'
+import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
+import { Route as AppSSlugThreadsRouteImport } from './routes/_app/s/$slug/threads'
+import { Route as AppSSlugCConversationIdRouteRouteImport } from './routes/_app/s/$slug/c/$conversationId/route'
+import { Route as AppSSlugCConversationIdIndexRouteImport } from './routes/_app/s/$slug/c/$conversationId/index'
+import { Route as AppSSlugCConversationIdMMessageIdRouteImport } from './routes/_app/s/$slug/c/$conversationId/m/$messageId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountDeletedRoute = AccountDeletedRouteImport.update({
+  id: '/account-deleted',
+  path: '/account-deleted',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginFailedRoute = LoginFailedRouteImport.update({
@@ -33,34 +52,194 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAccountRoute = AppAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppInvitationsTokenRoute = AppInvitationsTokenRouteImport.update({
+  id: '/invitations/$token',
+  path: '/invitations/$token',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSSlugRouteRoute = AppSSlugRouteRouteImport.update({
+  id: '/s/$slug',
+  path: '/s/$slug',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSSlugIndexRoute = AppSSlugIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugChannelsRoute = AppSSlugChannelsRouteImport.update({
+  id: '/channels',
+  path: '/channels',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugInvitationsRoute = AppSSlugInvitationsRouteImport.update({
+  id: '/invitations',
+  path: '/invitations',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugMembersRoute = AppSSlugMembersRouteImport.update({
+  id: '/members',
+  path: '/members',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugSearchRoute = AppSSlugSearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugSettingsRoute = AppSSlugSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugThreadsRoute = AppSSlugThreadsRouteImport.update({
+  id: '/threads',
+  path: '/threads',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugCConversationIdRouteRoute =
+  AppSSlugCConversationIdRouteRouteImport.update({
+    id: '/c/$conversationId',
+    path: '/c/$conversationId',
+    getParentRoute: () => AppSSlugRouteRoute,
+  } as any)
+const AppSSlugCConversationIdIndexRoute =
+  AppSSlugCConversationIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AppSSlugCConversationIdRouteRoute,
+  } as any)
+const AppSSlugCConversationIdMMessageIdRoute =
+  AppSSlugCConversationIdMMessageIdRouteImport.update({
+    id: '/m/$messageId',
+    path: '/m/$messageId',
+    getParentRoute: () => AppSSlugCConversationIdRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/account-deleted': typeof AccountDeletedRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
+  '/account': typeof AppAccountRoute
+  '/s/$slug': typeof AppSSlugRouteRouteWithChildren
+  '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
+  '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/search': typeof AppSSlugSearchRoute
+  '/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/s/$slug/threads': typeof AppSSlugThreadsRoute
+  '/s/$slug/': typeof AppSSlugIndexRoute
+  '/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdRouteRouteWithChildren
+  '/s/$slug/c/$conversationId/': typeof AppSSlugCConversationIdIndexRoute
+  '/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
 export interface FileRoutesByTo {
+  '/account-deleted': typeof AccountDeletedRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
+  '/account': typeof AppAccountRoute
   '/': typeof AppIndexRoute
+  '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
+  '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/search': typeof AppSSlugSearchRoute
+  '/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/s/$slug/threads': typeof AppSSlugThreadsRoute
+  '/s/$slug': typeof AppSSlugIndexRoute
+  '/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdIndexRoute
+  '/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/account-deleted': typeof AccountDeletedRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
+  '/_app/account': typeof AppAccountRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
+  '/_app/invitations/$token': typeof AppInvitationsTokenRoute
+  '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
+  '/_app/s/$slug/members': typeof AppSSlugMembersRoute
+  '/_app/s/$slug/search': typeof AppSSlugSearchRoute
+  '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/_app/s/$slug/threads': typeof AppSSlugThreadsRoute
+  '/_app/s/$slug/': typeof AppSSlugIndexRoute
+  '/_app/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdRouteRouteWithChildren
+  '/_app/s/$slug/c/$conversationId/': typeof AppSSlugCConversationIdIndexRoute
+  '/_app/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login-failed' | '/signed-out'
+  fullPaths:
+    | '/'
+    | '/account-deleted'
+    | '/login-failed'
+    | '/signed-out'
+    | '/account'
+    | '/s/$slug'
+    | '/invitations/$token'
+    | '/s/$slug/channels'
+    | '/s/$slug/invitations'
+    | '/s/$slug/members'
+    | '/s/$slug/search'
+    | '/s/$slug/settings'
+    | '/s/$slug/threads'
+    | '/s/$slug/'
+    | '/s/$slug/c/$conversationId'
+    | '/s/$slug/c/$conversationId/'
+    | '/s/$slug/c/$conversationId/m/$messageId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/login-failed' | '/signed-out' | '/'
-  id: '__root__' | '/_app' | '/login-failed' | '/signed-out' | '/_app/'
+  to:
+    | '/account-deleted'
+    | '/login-failed'
+    | '/signed-out'
+    | '/account'
+    | '/'
+    | '/invitations/$token'
+    | '/s/$slug/channels'
+    | '/s/$slug/invitations'
+    | '/s/$slug/members'
+    | '/s/$slug/search'
+    | '/s/$slug/settings'
+    | '/s/$slug/threads'
+    | '/s/$slug'
+    | '/s/$slug/c/$conversationId'
+    | '/s/$slug/c/$conversationId/m/$messageId'
+  id:
+    | '__root__'
+    | '/_app'
+    | '/account-deleted'
+    | '/login-failed'
+    | '/signed-out'
+    | '/_app/account'
+    | '/_app/'
+    | '/_app/s/$slug'
+    | '/_app/invitations/$token'
+    | '/_app/s/$slug/channels'
+    | '/_app/s/$slug/invitations'
+    | '/_app/s/$slug/members'
+    | '/_app/s/$slug/search'
+    | '/_app/s/$slug/settings'
+    | '/_app/s/$slug/threads'
+    | '/_app/s/$slug/'
+    | '/_app/s/$slug/c/$conversationId'
+    | '/_app/s/$slug/c/$conversationId/'
+    | '/_app/s/$slug/c/$conversationId/m/$messageId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  AccountDeletedRoute: typeof AccountDeletedRoute
   LoginFailedRoute: typeof LoginFailedRoute
   SignedOutRoute: typeof SignedOutRoute
 }
@@ -72,6 +251,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account-deleted': {
+      id: '/account-deleted'
+      path: '/account-deleted'
+      fullPath: '/account-deleted'
+      preLoaderRoute: typeof AccountDeletedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login-failed': {
@@ -95,21 +281,163 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/account': {
+      id: '/_app/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AppAccountRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/invitations/$token': {
+      id: '/_app/invitations/$token'
+      path: '/invitations/$token'
+      fullPath: '/invitations/$token'
+      preLoaderRoute: typeof AppInvitationsTokenRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/s/$slug': {
+      id: '/_app/s/$slug'
+      path: '/s/$slug'
+      fullPath: '/s/$slug'
+      preLoaderRoute: typeof AppSSlugRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/s/$slug/': {
+      id: '/_app/s/$slug/'
+      path: '/'
+      fullPath: '/s/$slug/'
+      preLoaderRoute: typeof AppSSlugIndexRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/channels': {
+      id: '/_app/s/$slug/channels'
+      path: '/channels'
+      fullPath: '/s/$slug/channels'
+      preLoaderRoute: typeof AppSSlugChannelsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/invitations': {
+      id: '/_app/s/$slug/invitations'
+      path: '/invitations'
+      fullPath: '/s/$slug/invitations'
+      preLoaderRoute: typeof AppSSlugInvitationsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/members': {
+      id: '/_app/s/$slug/members'
+      path: '/members'
+      fullPath: '/s/$slug/members'
+      preLoaderRoute: typeof AppSSlugMembersRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/search': {
+      id: '/_app/s/$slug/search'
+      path: '/search'
+      fullPath: '/s/$slug/search'
+      preLoaderRoute: typeof AppSSlugSearchRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/settings': {
+      id: '/_app/s/$slug/settings'
+      path: '/settings'
+      fullPath: '/s/$slug/settings'
+      preLoaderRoute: typeof AppSSlugSettingsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/threads': {
+      id: '/_app/s/$slug/threads'
+      path: '/threads'
+      fullPath: '/s/$slug/threads'
+      preLoaderRoute: typeof AppSSlugThreadsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/c/$conversationId': {
+      id: '/_app/s/$slug/c/$conversationId'
+      path: '/c/$conversationId'
+      fullPath: '/s/$slug/c/$conversationId'
+      preLoaderRoute: typeof AppSSlugCConversationIdRouteRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/c/$conversationId/': {
+      id: '/_app/s/$slug/c/$conversationId/'
+      path: '/'
+      fullPath: '/s/$slug/c/$conversationId/'
+      preLoaderRoute: typeof AppSSlugCConversationIdIndexRouteImport
+      parentRoute: typeof AppSSlugCConversationIdRouteRoute
+    }
+    '/_app/s/$slug/c/$conversationId/m/$messageId': {
+      id: '/_app/s/$slug/c/$conversationId/m/$messageId'
+      path: '/m/$messageId'
+      fullPath: '/s/$slug/c/$conversationId/m/$messageId'
+      preLoaderRoute: typeof AppSSlugCConversationIdMMessageIdRouteImport
+      parentRoute: typeof AppSSlugCConversationIdRouteRoute
+    }
   }
 }
 
+interface AppSSlugCConversationIdRouteRouteChildren {
+  AppSSlugCConversationIdIndexRoute: typeof AppSSlugCConversationIdIndexRoute
+  AppSSlugCConversationIdMMessageIdRoute: typeof AppSSlugCConversationIdMMessageIdRoute
+}
+
+const AppSSlugCConversationIdRouteRouteChildren: AppSSlugCConversationIdRouteRouteChildren =
+  {
+    AppSSlugCConversationIdIndexRoute: AppSSlugCConversationIdIndexRoute,
+    AppSSlugCConversationIdMMessageIdRoute:
+      AppSSlugCConversationIdMMessageIdRoute,
+  }
+
+const AppSSlugCConversationIdRouteRouteWithChildren =
+  AppSSlugCConversationIdRouteRoute._addFileChildren(
+    AppSSlugCConversationIdRouteRouteChildren,
+  )
+
+interface AppSSlugRouteRouteChildren {
+  AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
+  AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
+  AppSSlugMembersRoute: typeof AppSSlugMembersRoute
+  AppSSlugSearchRoute: typeof AppSSlugSearchRoute
+  AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
+  AppSSlugThreadsRoute: typeof AppSSlugThreadsRoute
+  AppSSlugIndexRoute: typeof AppSSlugIndexRoute
+  AppSSlugCConversationIdRouteRoute: typeof AppSSlugCConversationIdRouteRouteWithChildren
+}
+
+const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
+  AppSSlugChannelsRoute: AppSSlugChannelsRoute,
+  AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
+  AppSSlugMembersRoute: AppSSlugMembersRoute,
+  AppSSlugSearchRoute: AppSSlugSearchRoute,
+  AppSSlugSettingsRoute: AppSSlugSettingsRoute,
+  AppSSlugThreadsRoute: AppSSlugThreadsRoute,
+  AppSSlugIndexRoute: AppSSlugIndexRoute,
+  AppSSlugCConversationIdRouteRoute:
+    AppSSlugCConversationIdRouteRouteWithChildren,
+}
+
+const AppSSlugRouteRouteWithChildren = AppSSlugRouteRoute._addFileChildren(
+  AppSSlugRouteRouteChildren,
+)
+
 interface AppRouteChildren {
+  AppAccountRoute: typeof AppAccountRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppSSlugRouteRoute: typeof AppSSlugRouteRouteWithChildren
+  AppInvitationsTokenRoute: typeof AppInvitationsTokenRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAccountRoute: AppAccountRoute,
   AppIndexRoute: AppIndexRoute,
+  AppSSlugRouteRoute: AppSSlugRouteRouteWithChildren,
+  AppInvitationsTokenRoute: AppInvitationsTokenRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  AccountDeletedRoute: AccountDeletedRoute,
   LoginFailedRoute: LoginFailedRoute,
   SignedOutRoute: SignedOutRoute,
 }

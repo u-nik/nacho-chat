@@ -4,22 +4,34 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
+	"runtime/debug"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
+	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/web"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
@@ -30,7 +42,68 @@ const (
 	// the stop signal until the ingress has dropped the pod (preStop).
 	shutdownGrace = 20 * time.Second
 	startTimeout  = 15 * time.Second
+	// bucketRetry is how long api waits before it tries again to set up the bucket.
+	bucketRetry = 15 * time.Second
+	// traceFlush is how long a stopping role may take to send the spans it still holds.
+	traceFlush = 5 * time.Second
 )
+
+// startTraces sends the traces of a role, if it has somewhere to send them, and returns what flushes the
+// rest when the role stops.
+func startTraces(ctx context.Context, cfg config.Traces, role string) (func(), error) {
+	shutdown, err := tracing.Setup(ctx, cfg, role)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), traceFlush)
+		defer cancel()
+		if err := shutdown(flushCtx); err != nil {
+			slog.Warn("traces not flushed", "error", err)
+		}
+	}, nil
+}
+
+// limitMemory keeps the memory of the runtime below nine tenths of the limit of the container, so that the
+// garbage collector works harder before Kubernetes ends the pod. GOMEMLIMIT, if set, has the last word.
+func limitMemory(limit int64) {
+	if limit <= 0 || os.Getenv("GOMEMLIMIT") != "" {
+		return
+	}
+	debug.SetMemoryLimit(limit / 10 * 9)
+}
+
+func objectStore(cfg config.ObjectStore) *storage.Store {
+	return storage.New(storage.Config{
+		Endpoint: cfg.Endpoint, PublicURL: cfg.PublicURL, Region: cfg.Region, Bucket: cfg.Bucket,
+		AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey,
+	})
+}
+
+// prepareBucket sets up the bucket of the chart's own object store: it exists, and pages of the
+// application may upload into it. api starts and serves without the object store, as it does without NATS;
+// until this has worked once, only uploads fail.
+func prepareBucket(ctx context.Context, store *storage.Store, origins []string) {
+	for {
+		err := store.Prepare(ctx, origins)
+		if err == nil {
+			slog.Info("bucket for files is set up")
+			return
+		}
+		slog.Warn("bucket for files is not set up yet", "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(bucketRetry):
+		}
+	}
+}
+
+// pushSender builds what signs Web Push. The push service is told to turn to the address of the
+// application; without a key the environment offers no Web Push.
+func pushSender(cfg config.Push, public *urls.Public) (*push.Sender, error) {
+	return push.NewSender(push.Config{PrivateKey: cfg.PrivateKey, Subject: public.Origin(), Hosts: cfg.Hosts})
+}
 
 func onPanic(w http.ResponseWriter, r *http.Request) {
 	apierror.Write(w, r, &apierror.Error{Status: http.StatusInternalServerError, Code: apierror.CodeInternal, Message: "internal error"})
@@ -66,6 +139,12 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "api")
+	limitMemory(cfg.MemoryLimit)
+	stopTraces, err := startTraces(ctx, cfg.Traces, "api")
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-api")
 	if err != nil {
@@ -91,26 +170,52 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	sessions := auth.NewManager(pool, idp, box, nats, jobs)
-	site, err := web.NewSite(cfg.WebDir, public)
+	store := objectStore(cfg.ObjectStore)
+	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin())
 	if err != nil {
 		return err
 	}
+	tenants := tenant.New(pool, events.NewPublisher(nats, registry))
+	if cfg.ObjectStore.ManageBucket {
+		go prepareBucket(ctx, store, append(public.AllowedOrigins(), cfg.ObjectStore.UploadOrigins...))
+	}
+	chatService := chat.NewService(tenants, jobs, public, store)
+	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)
+	// api only hands out the public key and checks addresses; worker sends.
+	pusher, err := pushSender(cfg.Push, public)
+	if err != nil {
+		return err
+	}
+	// The sign-in asks the invitation somebody arrives with whom it is for.
+	invited := func(ctx context.Context, token string) (string, bool, bool, error) {
+		address, ok, err := spaceService.AddressOf(ctx, token)
+		return address.Email, address.Registered, ok, err
+	}
+	signIn := auth.NewHandlers(sessions, idp, box, public, invited)
 
 	mux := http.NewServeMux()
-	auth.NewHandlers(sessions, idp, box, public).Register(mux)
-	api.Register(mux, pool, sessions, public)
+	signIn.Register(mux)
+	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
+	registry.MustRegister(limits)
+	api.Register(mux, sessions, public, limits, accounts.NewService(pool, pusher), spaceService, chatService)
 	mux.Handle("/", site)
 
+	metrics := httpx.NewMetrics(registry, "api")
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.Wrap(mux, httpx.NewMetrics(registry, "api"), onPanic),
+		Handler:           httpx.Wrap(mux, metrics, onPanic),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	// Keycloak reports ended sessions from inside the cluster; the route is not on the public port.
+	backchannel := ops.Route{
+		Pattern: "POST " + auth.BackchannelLogoutPath,
+		Handler: httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic),
+	}
 	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin())
-	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool))
+	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, backchannel))
 }
 
 func runRealtime(ctx context.Context) error {
@@ -119,6 +224,12 @@ func runRealtime(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "realtime")
+	limitMemory(cfg.MemoryLimit)
+	stopTraces, err := startTraces(ctx, cfg.Traces, "realtime")
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-realtime")
 	if err != nil {
@@ -133,8 +244,17 @@ func runRealtime(ctx context.Context) error {
 	}
 	defer nats.Close()
 
-	connections := realtime.NewServer(auth.NewStore(pool), urls.New(cfg.PublicURL), registry)
-	if _, err := connections.Subscribe(nats); err != nil {
+	// realtime only reads: it never emits, so its way into tenant data has no publisher.
+	audience := chat.NewAudience(tenant.New(pool, nil))
+	listener := events.NewListener(nats)
+	defer listener.Close()
+	// Who is online lies in NATS, in memory alone: every pod writes there whom it serves.
+	presence := events.NewPresenceStore(nats, cfg.NATSReplicas)
+	connections := realtime.NewServer(auth.NewStore(pool), audience, listener, presence, urls.New(cfg.PublicURL), registry)
+	connections.SetConnectionLimit(cfg.MaxConnections)
+	// After a break in the connection to NATS nobody knows what was missed: the browsers load again.
+	listener.OnGap(connections.Resync)
+	if _, err := connections.Start(); err != nil {
 		return err
 	}
 
@@ -172,6 +292,12 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "worker")
+	limitMemory(cfg.MemoryLimit)
+	stopTraces, err := startTraces(ctx, cfg.Traces, "worker")
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-worker")
 	if err != nil {
@@ -183,13 +309,56 @@ func runWorker(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The worker only ends sessions at Keycloak; it never sends a browser there, so it has no redirect URI.
-	idp := auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, "")
-	client, err := worker.NewClient(pool, idp, box)
+	registry := ops.NewRegistry()
+	nats, err := events.Connect(cfg.NATSURL, "nacho-worker", registry)
 	if err != nil {
 		return err
 	}
-	registry := ops.NewRegistry()
+	defer nats.Close()
+	// The worker only ends sessions at Keycloak; it never sends a browser there, so it has no redirect URI.
+	idp := auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, "")
+	public := urls.New(cfg.PublicURL)
+	pusher, err := pushSender(cfg.Push, public)
+	if err != nil {
+		return err
+	}
+	var scanner chat.Scanner
+	if cfg.ClamdAddress != "" {
+		clamd := clamav.New(cfg.ClamdAddress)
+		registry.MustRegister(clamd)
+		scanner = clamd
+	} else {
+		slog.Warn("no virus scanner: uploaded files are released as not checked")
+	}
+	store := objectStore(cfg.ObjectStore)
+	client, err := worker.NewClient(pool, worker.Dependencies{
+		IdentityProvider: idp,
+		Directory:        auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret),
+		Box:              box,
+		Public:           public,
+		Events:           events.NewPublisher(nats, registry),
+		Store:            store,
+		Marks:            store,
+		// Who is at a browser decides whether a push or an e-mail goes out; worker only reads it.
+		Presence: realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
+		Push:     pusher,
+		Scanner:  scanner,
+		Mail: mail.NewSMTP(mail.Config{
+			Host:     cfg.Mail.Host,
+			Port:     cfg.Mail.Port,
+			Security: mail.Security(cfg.Mail.Security),
+			User:     cfg.Mail.User,
+			Password: cfg.Mail.Password,
+			From:     cfg.Mail.From,
+			FromName: cfg.Mail.FromName,
+		}),
+	})
+	if err != nil {
+		return err
+	}
+	// What the role scales on: how many jobs wait (docs/spezifikation.md 7.1). And what an alert watches:
+	// the jobs the queue gave up on (5.9).
+	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool))
 	internal := ops.Server(ctx, cfg.InternalAddr, registry, pool)
 	slog.Info("worker started")
 

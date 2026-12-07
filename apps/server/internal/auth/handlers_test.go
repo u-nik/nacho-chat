@@ -35,7 +35,7 @@ func newHandlers(t *testing.T, idp *authtest.IdentityProvider, configure ...func
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	handlers := auth.NewHandlers(auth.NewManager(nil, idp, box, nil, nil), idp, box, urls.New(origin))
+	handlers := auth.NewHandlers(auth.NewManager(nil, idp, box, nil, nil), idp, box, urls.New(origin), nil)
 	for _, apply := range configure {
 		apply(handlers)
 	}

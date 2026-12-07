@@ -1,0 +1,713 @@
+package chat
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"golang.org/x/sync/errgroup"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
+	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+)
+
+const (
+	// notifyPage is how many members one transaction tells about a message, notifyPages how many such
+	// pages one message gets: an announcement to a channel of more than 10,000 reaches the first 10,000,
+	// and before them everybody it names.
+	notifyPage  = 500
+	notifyPages = 20
+	// presenceLookups is how many members the job asks the presence store about at once.
+	presenceLookups = 8
+	notifyTimeout   = 2 * time.Minute
+
+	// QueueDigests is the queue of the jobs that send the e-mail about what is unread. They wait for the
+	// mail server: one that hangs must not keep the other jobs of the application from running.
+	QueueDigests = "digests"
+	// DigestDelay is how long something stays unread before an e-mail says so (docs/spezifikation.md 3.14).
+	DigestDelay   = 15 * time.Minute
+	digestTimeout = time.Minute
+	// digestClaim is how long what one job has marked for its e-mail stays its own. A run ends within
+	// digestTimeout; after several times that, the job is not between reading and sending any more, and
+	// another one of the same member may take over what it left: after its last attempt, say.
+	digestClaim = 10 * digestTimeout
+	// digestLines is how many conversations the e-mail lists; a line more says that there are others.
+	digestLines = 20
+
+	// NotificationCleanupInterval is how often old notifications are removed, NotificationRetention how
+	// long one is kept: by then it has been read or will not be.
+	NotificationCleanupInterval = 24 * time.Hour
+	NotificationRetention       = 30 * 24 * time.Hour
+	notificationCleanupBatch    = 5000
+	notificationCleanupRounds   = 200
+	notificationCleanupTimeout  = 5 * time.Minute
+	// notificationCleanupPause is after how long the job goes on when one run did not remove all.
+	notificationCleanupPause = time.Minute
+
+	// presenceWarnings is how often at most a job says that the presence store does not answer.
+	presenceWarnings = time.Minute
+)
+
+// Presence says whether a member is at a browser (realtime.PresenceReader).
+type Presence interface {
+	Status(ctx context.Context, spaceID, memberID uuid.UUID) (openapi.PresenceStatus, error)
+}
+
+// NotifyArgs works out whom a message concerns and tells them. api inserts the job in the transaction
+// that stores the message, so that a busy channel does not pay for its notifications while it sends.
+type NotifyArgs struct {
+	SpaceID   uuid.UUID `json:"spaceId"`
+	MessageID uuid.UUID `json:"messageId"`
+}
+
+func (NotifyArgs) Kind() string { return "message_notify" }
+
+func (NotifyArgs) InsertOpts() river.InsertOpts {
+	// A notification that comes a day late is worse than none: after about an hour the job gives up.
+	return river.InsertOpts{MaxAttempts: 8}
+}
+
+// candidate is a member a message may concern, with what decides whether and how they hear of it.
+type candidate struct {
+	memberID  uuid.UUID
+	accountID uuid.UUID
+	// push: the account wants Web Push and a browser of it has signed up. email: it wants e-mails.
+	push  bool
+	email bool
+	// all: the member wants to hear of every message of the conversation. named: the message names them.
+	all   bool
+	named bool
+	// status is where the member is; offline also for a member nobody asked about.
+	status openapi.PresenceStatus
+}
+
+// posted is what the job knows about the message it tells about.
+type posted struct {
+	message dbgen.Message
+	direct  bool
+	// everyone: the message addresses the whole conversation. connectedOnly: with <@here> alone, which
+	// means those who are connected right now.
+	everyone      bool
+	connectedOnly bool
+}
+
+// reason returns why the message concerns the member, false if it does not.
+func (p posted) reason(c candidate) (string, bool) {
+	switch {
+	case c.named:
+		return noteMention, true
+	case p.message.ThreadRootID != nil:
+		return noteThread, true
+	case p.everyone && (!p.connectedOnly || c.status != openapi.Offline):
+		return noteMention, true
+	case c.all && p.direct:
+		return noteDirect, true
+	case c.all:
+		return noteMessage, true
+	}
+	return "", false
+}
+
+// asks reports whether the job needs to know where the member is: to decide about <@here>, and before it
+// sends a push or notes an e-mail.
+func (p posted) asks(c candidate) bool {
+	return c.push || c.email || (p.connectedOnly && !c.named)
+}
+
+type NotifyWorker struct {
+	river.WorkerDefaults[NotifyArgs]
+	service  *Service
+	presence Presence
+	// push says whether this environment sends Web Push.
+	push bool
+	// pageSize is notifyPage; a test makes it small.
+	pageSize int32
+	warned   ops.Seldom
+}
+
+func NewNotifyWorker(service *Service, presence Presence, pushEnabled bool) *NotifyWorker {
+	return &NotifyWorker{service: service, presence: presence, push: pushEnabled, pageSize: notifyPage}
+}
+
+// WithPageSize makes the worker tell that many members per transaction; for tests of what happens between
+// two pages.
+func (w *NotifyWorker) WithPageSize(size int32) *NotifyWorker {
+	w.pageSize = size
+	return w
+}
+
+func (w *NotifyWorker) Timeout(*river.Job[NotifyArgs]) time.Duration {
+	return notifyTimeout
+}
+
+// candidatePage is one page of members a message may concern.
+type candidatePage struct {
+	about posted
+	found []candidate
+	// last is the member the next page starts after; full says that there may be one.
+	last uuid.UUID
+	full bool
+}
+
+// candidates reads a page of members the message may concern, those after the member after. namedOnly
+// reads those it names, who come first; the pages after that leave them out. It returns nothing once the
+// message, its conversation or the space is gone.
+func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uuid.UUID, namedOnly bool) (candidatePage, error) {
+	var read candidatePage
+	add := func(member candidate) {
+		read.last = member.memberID
+		if namedOnly || !member.named {
+			read.found = append(read.found, member)
+		}
+	}
+	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		if scope.Space.DeletedAt != nil {
+			return nil
+		}
+		message, err := scope.Queries.GetMessageByID(ctx, dbgen.GetMessageByIDParams{SpaceID: args.SpaceID, ID: args.MessageID})
+		if isNoRows(err) || (err == nil && message.DeletedAt != nil) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load message: %w", err)
+		}
+		conversation, err := scope.Queries.GetConversation(ctx, dbgen.GetConversationParams{SpaceID: args.SpaceID, ID: message.ConversationID})
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load conversation: %w", err)
+		}
+		read.about = posted{message: message, direct: !isChannel(conversation)}
+		named := mentionsIn(message.Body)
+		if namedOnly && len(named.members) == 0 {
+			return nil
+		}
+		// Whom a message names fits on one page, whatever its size.
+		limit := w.pageSize
+		if namedOnly {
+			limit = max(limit, MaxMentionsPerMessage)
+		}
+		if message.ThreadRootID != nil {
+			// An answer concerns those who follow its thread, and whom it names: they follow it by now
+			// (3.8). <@channel> and <@here> reach no further, nor does the level "all": answers do not count
+			// at the channel, and only who follows a thread has a read state there (docs/spezifikation.md 3.14).
+			rows, err := scope.Queries.ListThreadNotificationCandidates(ctx, dbgen.ListThreadNotificationCandidatesParams{
+				MessageID: message.ID, SpaceID: args.SpaceID, RootID: *message.ThreadRootID,
+				AuthorID: message.AuthorID, AfterID: after, NamedOnly: namedOnly, MaxRows: limit,
+			})
+			if err != nil {
+				return fmt.Errorf("list followers to notify: %w", err)
+			}
+			for _, row := range rows {
+				add(candidate{
+					memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
+					email: row.NotifyEmail, named: row.Named, status: openapi.Offline,
+				})
+			}
+			read.full = len(rows) == int(limit)
+			return nil
+		}
+		read.about.everyone = named.everyone
+		read.about.connectedOnly = named.everyone && !strings.Contains(message.Body, channelWide)
+		rows, err := scope.Queries.ListNotificationCandidates(ctx, dbgen.ListNotificationCandidatesParams{
+			MessageID: message.ID, SpaceID: args.SpaceID, ConversationID: message.ConversationID,
+			AuthorID: message.AuthorID, AfterID: after, Everyone: named.everyone, NamedOnly: namedOnly, MaxRows: limit,
+		})
+		if err != nil {
+			return fmt.Errorf("list members to notify: %w", err)
+		}
+		for _, row := range rows {
+			add(candidate{
+				memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
+				email: row.NotifyEmail, all: row.Level == string(openapi.All), named: row.Named, status: openapi.Offline,
+			})
+		}
+		read.full = len(rows) == int(limit)
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return candidatePage{}, nil
+	}
+	return read, err
+}
+
+// locate asks where the members are that the job needs to know it of. A store that does not answer leaves
+// them offline: they rather hear of a message twice than not at all.
+func (w *NotifyWorker) locate(ctx context.Context, spaceID uuid.UUID, about posted, found []candidate) {
+	var group errgroup.Group
+	group.SetLimit(presenceLookups)
+	failed := make([]error, len(found))
+	for i := range found {
+		if !about.asks(found[i]) {
+			continue
+		}
+		group.Go(func() error {
+			status, err := w.presence.Status(ctx, spaceID, found[i].memberID)
+			failed[i] = err
+			if err == nil {
+				found[i].status = status
+			}
+			return nil
+		})
+	}
+	// The functions report their failure through failed; Wait has nothing to return.
+	_ = group.Wait()
+	// One line for the store, not one per member, and while it is down not one per job: the reader counts
+	// each failure (nacho_presence_read_failures_total).
+	for _, err := range failed {
+		if err != nil {
+			if w.warned.Due(time.Now(), presenceWarnings) {
+				slog.WarnContext(ctx, "presence of members to notify is unknown; they count as offline", "spaceId", spaceID, "error", err)
+			}
+			return
+		}
+	}
+}
+
+// told is a member the message concerns, and through which channels beyond the open application.
+type told struct {
+	candidate
+	kind string
+	// mail: the member is not at a browser and wants e-mails. wake: nor connected at all, and a browser of
+	// theirs has signed up for Web Push.
+	mail bool
+	wake bool
+}
+
+func compareIDs(a, b uuid.UUID) int {
+	return bytes.Compare(a[:], b[:])
+}
+
+// tell notes for each member that the message concerns them and, for those it did not know of yet, lets
+// their browsers hear of it and queues what reaches them elsewhere. Running it again adds nothing. The
+// transaction is short and takes its locks in a fixed order, the one of whoever sends into the
+// conversation and of every other run of this job: between them, one waits for the other, never both.
+// That holds for the transactions of the application; what the job client does to its rows on its own
+// (the scheduler, the completer) is its business and short.
+func (w *NotifyWorker) tell(ctx context.Context, args NotifyArgs, about posted, members []told) error {
+	type group struct {
+		kind string
+		mail bool
+	}
+	groups := map[group][]uuid.UUID{}
+	byMember := make(map[uuid.UUID]told, len(members))
+	for _, member := range members {
+		key := group{kind: member.kind, mail: member.mail}
+		groups[key] = append(groups[key], member.memberID)
+		byMember[member.memberID] = member
+	}
+	keys := make([]group, 0, len(groups))
+	for key := range groups {
+		keys = append(keys, key)
+	}
+	slices.SortFunc(keys, func(a, b group) int {
+		if a.kind != b.kind {
+			return cmp.Compare(a.kind, b.kind)
+		}
+		if a.mail != b.mail && b.mail {
+			return -1
+		}
+		if a.mail != b.mail {
+			return 1
+		}
+		return 0
+	})
+	s := w.service
+	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		if scope.Space.DeletedAt != nil {
+			return nil
+		}
+		// The conversation, then the message, as every transaction locks them: the rows below refer to
+		// both. Who deletes the message meanwhile waits and takes its notifications along; a message
+		// deleted since the members were read gets none.
+		_, err := scope.Queries.HoldConversation(ctx, dbgen.HoldConversationParams{SpaceID: args.SpaceID, ID: about.message.ConversationID})
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("hold conversation: %w", err)
+		}
+		_, err = scope.Queries.HoldMessage(ctx, dbgen.HoldMessageParams{
+			SpaceID: args.SpaceID, ConversationID: about.message.ConversationID, ID: about.message.ID,
+		})
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("hold message: %w", err)
+		}
+		var mailed, woken []uuid.UUID
+		for _, key := range keys {
+			// Whoever left the conversation or muted it since they were read is not among added.
+			added, err := scope.Queries.AddNotifications(ctx, dbgen.AddNotificationsParams{
+				SpaceID:        args.SpaceID,
+				MemberIds:      groups[key],
+				MessageID:      about.message.ID,
+				ConversationID: about.message.ConversationID,
+				Kind:           key.kind,
+				ThreadRootID:   about.message.ThreadRootID,
+				Seq:            about.message.Seq,
+				MailPending:    key.mail,
+			})
+			if err != nil {
+				return fmt.Errorf("store notifications: %w", err)
+			}
+			for _, memberID := range added {
+				member := byMember[memberID]
+				// The event names the message and nothing of it: a browser that shows a notification asks for it.
+				scope.Emit(events.ToMember(args.SpaceID, memberID), openapi.NotificationEvent{
+					Type: openapi.NotificationCreated, SpaceId: args.SpaceID, ConversationId: about.message.ConversationID,
+					MessageId: about.message.ID, Kind: openapi.NotificationKind(member.kind),
+				})
+				if member.mail {
+					mailed = append(mailed, memberID)
+				}
+				if member.wake {
+					woken = append(woken, member.accountID)
+				}
+			}
+		}
+		// All jobs in a few statements (one for the e-mails, one or two for the pushes) and in a fixed
+		// order: inserting a unique job locks the one that stands for it already, and each insert of its own
+		// would hold the locks above for as many round trips.
+		if len(mailed) > 0 {
+			slices.SortFunc(mailed, compareIDs)
+			due := &river.InsertOpts{ScheduledAt: s.now().Add(DigestDelay)}
+			digests := make([]river.InsertManyParams, len(mailed))
+			for i, memberID := range mailed {
+				digests[i] = river.InsertManyParams{Args: DigestArgs{SpaceID: args.SpaceID, MemberID: memberID}, InsertOpts: due}
+			}
+			if _, err := s.jobs.InsertManyTx(ctx, scope.Tx, digests); err != nil {
+				return fmt.Errorf("queue e-mails about unread messages: %w", err)
+			}
+		}
+		return push.Wake(ctx, s.jobs, scope.Tx, woken)
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	return err
+}
+
+// work tells the members of one page and returns the page it read.
+func (w *NotifyWorker) work(ctx context.Context, args NotifyArgs, after uuid.UUID, namedOnly bool) (candidatePage, error) {
+	read, err := w.candidates(ctx, args, after, namedOnly)
+	if err != nil || len(read.found) == 0 {
+		return read, err
+	}
+	w.locate(ctx, args.SpaceID, read.about, read.found)
+	members := make([]told, 0, len(read.found))
+	for _, member := range read.found {
+		kind, ok := read.about.reason(member)
+		if !ok {
+			continue
+		}
+		members = append(members, told{
+			candidate: member,
+			kind:      kind,
+			mail:      member.email && member.status != openapi.Online,
+			wake:      w.push && member.push && member.status == openapi.Offline,
+		})
+	}
+	if len(members) == 0 {
+		return read, nil
+	}
+	return read, w.tell(ctx, args, read.about, members)
+}
+
+func (w *NotifyWorker) Work(ctx context.Context, job *river.Job[NotifyArgs]) error {
+	args := job.Args
+	// Whom the message names comes first, on a page of their own (at most MaxMentionsPerMessage): the limit
+	// below must not leave out somebody it addresses by name.
+	if _, err := w.work(ctx, args, uuid.Nil, true); err != nil {
+		return err
+	}
+	after := uuid.Nil
+	for range notifyPages {
+		read, err := w.work(ctx, args, after, false)
+		if err != nil {
+			return err
+		}
+		if !read.full {
+			return nil
+		}
+		after = read.last
+	}
+	slog.WarnContext(ctx, "message concerns more members than one job tells", "spaceId", args.SpaceID, "messageId", args.MessageID)
+	return nil
+}
+
+// DigestArgs sends a member the e-mail about what they have not read in a space. worker inserts the job
+// with every notification that belongs into an e-mail, to run DigestDelay later; within that time one job
+// stands for all of them.
+type DigestArgs struct {
+	SpaceID  uuid.UUID `json:"spaceId"`
+	MemberID uuid.UUID `json:"memberId"`
+}
+
+func (DigestArgs) Kind() string { return "notification_digest" }
+
+func (DigestArgs) InsertOpts() river.InsertOpts {
+	// One job per member and span of time. A notification falls into the span DigestDelay ahead, whose job
+	// has not run yet: so every notification has a job that looks at it once it is old enough. An e-mail
+	// the mail server does not take for some hours is not sent days later.
+	return river.InsertOpts{
+		Queue: QueueDigests, MaxAttempts: 10, UniqueOpts: river.UniqueOpts{ByArgs: true, ByPeriod: DigestDelay},
+	}
+}
+
+type DigestWorker struct {
+	river.WorkerDefaults[DigestArgs]
+	service  *Service
+	presence Presence
+	sender   mail.Sender
+	mailbox  *auth.Mailbox
+	warned   ops.Seldom
+}
+
+func NewDigestWorker(service *Service, presence Presence, sender mail.Sender, mailbox *auth.Mailbox) *DigestWorker {
+	return &DigestWorker{service: service, presence: presence, sender: sender, mailbox: mailbox}
+}
+
+func (w *DigestWorker) Timeout(*river.Job[DigestArgs]) time.Duration {
+	return digestTimeout
+}
+
+// digest is what one run found.
+type digest struct {
+	// message is the e-mail to send; nil if nothing is unread or the member wants none.
+	message *mail.Message
+	// recipient is the account it goes to, with the copy of its address the message names.
+	recipient dbgen.GetNotificationRecipientRow
+	// claimed: the run has marked the notifications it looked at as those of its job. Exactly those count
+	// as said afterwards: not what another transaction stores while the e-mail goes out, and not what
+	// another job of the same member has marked for an e-mail of its own.
+	claimed bool
+	// wait is how long the oldest unread one still has until it is DigestDelay old.
+	wait time.Duration
+}
+
+func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (digest, error) {
+	var found digest
+	s := w.service
+	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		if scope.Space.DeletedAt != nil {
+			return nil
+		}
+		recipient, err := scope.Queries.GetNotificationRecipient(ctx, dbgen.GetNotificationRecipientParams{SpaceID: args.SpaceID, MemberID: args.MemberID})
+		if isNoRows(err) {
+			// Not an active member any more: nothing of the space is theirs to hear of.
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load recipient: %w", err)
+		}
+		err = scope.Queries.ClaimNotificationMails(ctx, dbgen.ClaimNotificationMailsParams{
+			JobID: &jobID, SpaceID: args.SpaceID, MemberID: args.MemberID, StaleSeconds: digestClaim.Seconds(),
+		})
+		if err != nil {
+			return fmt.Errorf("claim notifications: %w", err)
+		}
+		found.claimed = true
+		rows, err := scope.Queries.ListNotificationsToMail(ctx, dbgen.ListNotificationsToMailParams{
+			SpaceID: args.SpaceID, MemberID: args.MemberID, JobID: &jobID, MaxRows: digestLines + 1,
+		})
+		if err != nil {
+			return fmt.Errorf("list unread notifications: %w", err)
+		}
+		if len(rows) == 0 {
+			// Read in the meantime, or another job of the member holds it: what this one claimed is settled
+			// without an e-mail.
+			return nil
+		}
+		// The list starts with the oldest.
+		if age := rows[0].ReadAt.Sub(rows[0].Oldest); age < DigestDelay {
+			found.wait = DigestDelay - age
+			return nil
+		}
+		if !recipient.NotifyEmail {
+			// Switched off since: what waits is settled without an e-mail.
+			return nil
+		}
+		language := locale.Resolve(recipient.Locale, "")
+		more := len(rows) > digestLines
+		if more {
+			rows = rows[:digestLines]
+		}
+		var direct []uuid.UUID
+		for _, row := range rows {
+			if row.ConversationKind == kindDM || row.ConversationKind == kindGroupDM {
+				direct = append(direct, row.ConversationID)
+			}
+		}
+		others := map[uuid.UUID][]string{}
+		if len(direct) > 0 {
+			participants, err := scope.Queries.ListParticipants(ctx, dbgen.ListParticipantsParams{SpaceID: args.SpaceID, ConversationIds: direct})
+			if err != nil {
+				return fmt.Errorf("list participants: %w", err)
+			}
+			for _, participant := range participants {
+				if participant.ID != args.MemberID && participant.Name != "" {
+					others[participant.ConversationID] = append(others[participant.ConversationID], participant.Name)
+				}
+			}
+		}
+		lines := make([]digestLine, 0, len(rows))
+		for _, row := range rows {
+			place := "#" + row.ConversationName
+			if row.ConversationKind == kindDM || row.ConversationKind == kindGroupDM {
+				place = directPlace(language, others[row.ConversationID])
+			}
+			lines = append(lines, digestLine{place: place, kind: row.Kind, count: row.Messages})
+		}
+		message := digestLetter(language, scope.Space.Name, s.public.Space(scope.Space.Slug), lines, more).Message(recipient.Email)
+		found.message = &message
+		found.recipient = recipient
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return digest{}, nil
+	}
+	return found, err
+}
+
+// settle marks what the job claimed as said.
+func (w *DigestWorker) settle(ctx context.Context, jobID int64, args DigestArgs) error {
+	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		err := scope.Queries.SettleNotificationMails(ctx, dbgen.SettleNotificationMailsParams{
+			SpaceID: args.SpaceID, MemberID: args.MemberID, JobID: &jobID,
+		})
+		if err != nil {
+			return fmt.Errorf("settle notifications: %w", err)
+		}
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	return err
+}
+
+func (w *DigestWorker) Work(ctx context.Context, job *river.Job[DigestArgs]) error {
+	args := job.Args
+	found, err := w.read(ctx, job.ID, args)
+	if err != nil {
+		return err
+	}
+	if !found.claimed {
+		return nil
+	}
+	if found.wait > 0 {
+		// What was older has been read; what is left came later and gets its full time. It stays claimed
+		// by this job, which looks at it again then.
+		return river.JobSnooze(found.wait)
+	}
+	if found.message != nil {
+		// Somebody who is at a browser right now sees what is unread there. A store that does not answer
+		// leaves them away: the e-mail is the channel that must not get lost.
+		status, err := w.presence.Status(ctx, args.SpaceID, args.MemberID)
+		if err != nil && w.warned.Due(time.Now(), presenceWarnings) {
+			slog.WarnContext(ctx, "presence of the recipient is unknown; the e-mail goes out", "spaceId", args.SpaceID, "error", err)
+		}
+		if err != nil || status != openapi.Online {
+			if err := w.send(ctx, args, found); err != nil {
+				return err
+			}
+		}
+	}
+	return w.settle(ctx, job.ID, args)
+}
+
+// send delivers the e-mail of a run to the address Keycloak holds now. Outside of the transaction: a slow
+// mail server or Keycloak must not hold a connection to the database. Sent before it is settled: a failure
+// in between sends the e-mail twice rather than never.
+func (w *DigestWorker) send(ctx context.Context, args DigestArgs, found digest) error {
+	recipient := found.recipient
+	address, ok, err := w.mailbox.Address(ctx, recipient.ID, recipient.KeycloakID, recipient.Email)
+	if err != nil {
+		return fmt.Errorf("address of the recipient: %w", err)
+	}
+	if !ok {
+		// Nowhere to write to: what waits is settled without an e-mail, as when the member wants none.
+		return nil
+	}
+	message := *found.message
+	message.To = address
+	if err := w.sender.Send(ctx, message); err != nil {
+		if !mail.Permanent(err) {
+			return err
+		}
+		// The address takes no mail; a later attempt changes nothing about that.
+		slog.WarnContext(ctx, "e-mail about unread messages refused for good", "spaceId", args.SpaceID, "error", err)
+	}
+	return nil
+}
+
+// NotificationCleanupArgs removes notifications nobody will read any more. The job is periodic and carries
+// nothing.
+type NotificationCleanupArgs struct{}
+
+func (NotificationCleanupArgs) Kind() string { return "notification_cleanup" }
+
+type NotificationCleanupWorker struct {
+	river.WorkerDefaults[NotificationCleanupArgs]
+	service *Service
+}
+
+func NewNotificationCleanupWorker(service *Service) *NotificationCleanupWorker {
+	return &NotificationCleanupWorker{service: service}
+}
+
+func (w *NotificationCleanupWorker) Timeout(*river.Job[NotificationCleanupArgs]) time.Duration {
+	return notificationCleanupTimeout
+}
+
+func (w *NotificationCleanupWorker) Work(ctx context.Context, _ *river.Job[NotificationCleanupArgs]) error {
+	s := w.service
+	before := s.now().Add(-NotificationRetention)
+	var total int64
+	done := false
+	for range notificationCleanupRounds {
+		var removed int32
+		// The question runs across spaces, so the schema answers it through a function of its own.
+		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			removed, err = queries.RemoveOldNotifications(ctx, dbgen.RemoveOldNotificationsParams{CreatedBefore: before, MaxRows: notificationCleanupBatch})
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("remove old notifications: %w", err)
+		}
+		total += int64(removed)
+		if removed < notificationCleanupBatch {
+			done = true
+			break
+		}
+	}
+	if total > 0 {
+		slog.InfoContext(ctx, "old notifications removed", "count", total)
+	}
+	if !done {
+		// More is left than one run removes: the job goes on shortly, not a day later.
+		slog.WarnContext(ctx, "more old notifications than one run removes; the job goes on")
+		return river.JobSnooze(notificationCleanupPause)
+	}
+	return nil
+}

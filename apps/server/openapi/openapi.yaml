@@ -15,19 +15,80 @@ info:
     `Origin`.
 
     Die Schemas mit dem Suffix `Event` beschreiben die Nachrichten, die `realtime` über die
-    WebSocket-Verbindung unter `/ws` sendet. Die Verbindung authentifiziert sich über das Session-Cookie.
+    WebSocket-Verbindung unter `/ws` sendet, die mit dem Suffix `Signal`, was der Client dort sendet: nur
+    Flüchtiges, alles andere schreibt er über diese API. Die Verbindung authentifiziert sich über das
+    Session-Cookie.
     `realtime` schließt sie mit dem Code 4401, sobald die Session endet, und mit 1001, wenn der Pod
     beendet wird; nur im zweiten Fall verbindet sich der Client neu.
+
+    Mandantenbezogene Pfade beginnen mit `/api/v1/spaces/{spaceId}`. Wer dort kein aktives Mitglied ist,
+    bekommt `not_found`, als gäbe es den Space nicht; `forbidden` heißt, dass dem Mitglied das Recht fehlt.
+
+    Datensätze, die ein Formular als Ganzes speichert (Profil, Einstellungen eines Space), tragen ein
+    `ETag`. Die ändernde Operation verlangt es als `If-Match`: Ohne den Header antwortet sie mit
+    `precondition_required`, mit einem veralteten Wert mit `precondition_failed`.
+
+    Listen blättern über `cursor`: `nextCursor` der Antwort ist der Wert für die nächste Seite und `null`
+    auf der letzten.
+
+    Der Körper einer Anfrage ist höchstens 64 KiB groß; was darüber liegt, beantwortet die API mit
+    `invalid_request`, ohne es zu lesen.
+
+    Häufige Aktionen (Senden, Commands, Suchen, Reactions, Mitgliederliste, Bilder, Benachrichtigungen)
+    bremst die API je Account. Wer zu viele in kurzer Zeit schickt, bekommt `429 rate_limited` und im Header
+    `Retry-After`, nach wie vielen Sekunden die nächste angenommen wird. Anders als bei `limit_reached` hilft
+    hier Warten. Die Seiten der Mitgliederliste nach der ersten zählen für sich: Wer sie bis zum Ende liest,
+    sieht sie einmal an. Ebenso antwortet die Anmeldung einer Datei über `uploadsPerMemberAndHour` hinaus.
 servers:
   - url: /
 # Codes, die jede Route liefern kann, auch eine unbekannte.
 x-error-codes: [internal, invalid_request, not_found]
+# Grenzen, die Server und Client kennen müssen. Der Server setzt sie durch (apps/server/internal/spaces).
+# „PerDay“ zählt die letzten 24 Stunden, nicht den Kalendertag. `limit_reached` meint je Route eine davon:
+# beim Anlegen, Annehmen und Wiederherstellen die Spaces des Accounts, beim Einladen die Einladungen des Space,
+# beim Anlegen eines Channels die Channels des Space, beim Anmelden einer Datei das Kontingent. Die Uploads je
+# Stunde antworten mit `rate_limited`: Dort hilft Warten.
+# Längen (`minLength`, `maxLength`) zählen Zeichen (Codepoints), wie es OpenAPI festlegt, nicht Bytes und nicht
+# die UTF-16-Einheiten von JavaScript; die Ausnahme ist die E-Mail-Adresse, deren Länge in Bytes (UTF-8) zählt.
+x-limits:
+  spacesPerAccount: 50
+  spacesCreatedPerDay: 5
+  invitationsPerSpaceAndDay: 200
+  emailInvitationDays: 7
+  pageSizeDefault: 50
+  pageSizeMax: 100
+  channelNameLength: 80
+  channelTopicLength: 250
+  channelDescriptionLength: 1000
+  directConversationMembers: 8
+  messageLength: 10000
+  mentionsPerMessage: 50
+  reactionsPerMessage: 20
+  presenceWatchMembers: 200
+  fileSize: 104857600
+  fileNameLength: 255
+  attachmentsPerMessage: 10
+  uploadsPerMemberAndHour: 200
+  channelsPerSpace: 1000
+  pictureBytes: 524288
+  pictureSourceSide: 1024
+  pictureSide: 256
+  searchQueryLength: 200
 security:
   - session: []
 tags:
   - name: system
   - name: account
   - name: session
+  - name: spaces
+  - name: members
+  - name: invitations
+  - name: conversations
+  - name: messages
+  - name: files
+  - name: commands
+  - name: search
+  - name: notifications
 paths:
   /api/version:
     get:
@@ -55,10 +116,295 @@ paths:
       responses:
         "200":
           description: Der Account der Session
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateAccount
+      tags: [account]
+      summary: Profil ändern
+      description: Ändert die angegebenen Felder des Profils. Die E-Mail-Adresse ändert die Person bei Keycloak.
+      x-error-codes:
+        [unauthenticated, origin_rejected, invalid_request, precondition_required, precondition_failed, internal]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountUpdate"
+      responses:
+        "200":
+          description: Das geänderte Profil
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/deletion:
+    get:
+      operationId: getAccountDeletion
+      tags: [account]
+      summary: Ob sich der Account löschen lässt
+      description: |
+        Nennt die Spaces, in denen die Person der letzte aktive Owner ist. Solange es welche gibt, lässt sich
+        der Account nicht löschen: Sie ernennt dort zuerst einen weiteren Owner oder löscht den Space.
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Was dem Löschen im Weg steht
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountDeletionCheck"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putAccountDeletion
+      tags: [account]
+      summary: Account löschen
+      description: |
+        Die E-Mail-Adresse im Body bestätigt, dass dieser Account gemeint ist. Danach enden alle Sessions,
+        und der Account meldet sich nicht mehr an. Kurz darauf entfernt `worker` den Login bei Keycloak und
+        nimmt die Person aus jedem Space: Was sie geschrieben hat, bleibt, als Verfasser steht „Gelöschter
+        Nutzer“. Zurücknehmen lässt sich das nicht. `last_owner`, solange ein Space ohne aktiven Owner
+        zurückbliebe (`getAccountDeletion`).
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, last_owner, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountDeletionRequest"
+      responses:
+        "204":
+          description: Die Löschung hat begonnen, die Session ist beendet und das Cookie gelöscht.
+          headers:
+            Set-Cookie:
+              description: Löscht das Session-Cookie.
+              required: true
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/export:
+    get:
+      operationId: getAccountExport
+      tags: [account]
+      summary: Auskunft über den eigenen Account
+      description: |
+        Was Nacho zur Person speichert, als eine JSON-Datei (`AccountExport`): das Profil mit Bild, die
+        Sessions und Anmeldungen für Web Push ohne Tokens und Adressen, und je Space, in dem sie aktives
+        Mitglied ist, auch in einem gelöschten, solange er sich wiederherstellen lässt, die Mitgliedschaft, die Konversationen, denen sie angehört, was sie geschrieben hat,
+        mit den Reactions daran und den Angaben zu den Dateien, und ihre eigenen Reactions. Gelöschte
+        Nachrichten und Konversationen fehlen. Was andere geschrieben haben, enthält der Export des Space
+        (`getSpaceExport`). Passwort, zweite Faktoren und Anmeldungen über Google oder Microsoft hält
+        Keycloak; was dort steht, zeigt dessen Kontoseite.
+
+        Die Datei kommt nach und nach, Seite für Seite; was sich währenddessen ändert, steht schon darin
+        oder noch nicht. Bricht der Server beim Schreiben ab, endet die Verbindung, bevor die Datei
+        vollständig ist.
+      x-error-codes: [unauthenticated, rate_limited, internal]
+      responses:
+        "200":
+          description: Der Export
+          headers:
+            Content-Disposition:
+              $ref: "#/components/headers/ExportFile"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountExport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/avatar:
+    get:
+      operationId: getAccountAvatar
+      tags: [account]
+      summary: Das eigene Bild
+      description: |
+        Der Avatar des Accounts, wie ihn der Server gespeichert hat: ein JPEG oder PNG, quadratisch und
+        höchstens 256 Pixel breit. `not_found`, solange der Account keinen hat.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: Das Bild
+          headers:
+            Cache-Control:
+              description: |
+                Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putAccountAvatar
+      tags: [account]
+      summary: Bild des Accounts setzen
+      description: |
+        Der Körper ist das Bild selbst, ein PNG oder JPEG: höchstens 512 KiB groß und je Seite höchstens
+        1024 Pixel (`x-limits`). Was es ist, liest der Server an seinem Inhalt ab. Er schneidet es mittig
+        quadratisch zu, verkleinert es auf höchstens 256 Pixel und speichert nur, was er selbst neu
+        geschrieben hat; was sonst in der Datei stand, etwa der Aufnahmeort eines Fotos, geht dabei
+        verloren. Ein Bild, das sich nicht lesen lässt oder zu viele Pixel hat, ist `invalid_request` mit
+        dem Feld `image` (`invalid`), ein zu großer Körper mit `too_long`. Clients verkleinern das Bild vor
+        dem Senden.
+
+        Der Avatar gilt in allen Spaces des Accounts. `etag` des Profils ändert sich nicht: Er gilt dem,
+        was `updateAccount` speichert. Andere sehen das neue Bild, sobald sie Mitglieder oder Nachrichten
+        neu laden.
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Das Profil mit dem neuen Bild
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteAccountAvatar
+      tags: [account]
+      summary: Bild des Accounts entfernen
+      description: Danach zeigen Clients wieder die Initialen. Ohne Bild ändert der Aufruf nichts.
+      x-error-codes: [unauthenticated, origin_rejected, rate_limited, internal]
+      responses:
+        "200":
+          description: Das Profil ohne Bild
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/invitations:
+    get:
+      operationId: listAccountInvitations
+      tags: [invitations]
+      summary: Offene Einladungen an die eigene E-Mail-Adresse
+      x-error-codes: [unauthenticated, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Einladungen, die der Account annehmen kann, die zuerst ablaufende zuerst
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountInvitationList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/invitations/{invitationId}/acceptance:
+    put:
+      operationId: acceptAccountInvitation
+      tags: [invitations]
+      summary: Einladung an die eigene Adresse annehmen
+      description: |
+        Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
+        bestehende Mitgliedschaft. Ohne Namen im Profil tritt niemand bei (`name_required`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - invitation_gone
+        - member_deactivated
+        - limit_reached
+        - name_required
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/InvitationId"
+      responses:
+        "200":
+          $ref: "#/components/responses/AcceptanceExisting"
+        "201":
+          $ref: "#/components/responses/AcceptanceCreated"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/unread:
+    get:
+      operationId: getUnread
+      tags: [account]
+      summary: Ungelesenes je Space
+      description: |
+        Für jeden Space, in dem der Account aktives Mitglied ist: wie viele Nachrichten er in seinen
+        Konversationen dort nicht gelesen hat, in wie vielen davon er erwähnt ist und in wie vielen Threads,
+        denen er folgt, es neue Antworten gibt. Daraus entstehen die Zähler im Space-Switcher.
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Die Zähler
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCounts"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/push-configuration:
+    get:
+      operationId: getPushConfiguration
+      tags: [notifications]
+      summary: Womit sich ein Browser für Web Push anmeldet
+      x-error-codes: [unauthenticated, internal]
+      responses:
+        "200":
+          description: Der öffentliche Schlüssel des Servers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushConfiguration"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      tags: [notifications]
+      summary: Worüber der Account benachrichtigt wurde und was er davon nicht gelesen hat
+      description: |
+        Über alle Spaces des Accounts, die jüngste Benachrichtigung zuerst: geordnet nach `createdAt`, dem
+        Augenblick, in dem sie entstand, nicht nach der Nachricht. Eine ältere Nachricht kann ihre
+        Benachrichtigung später bekommen als eine jüngere. Die Liste nennt nur, worum es geht; was eine
+        Benachrichtigung zeigt, liefert `getNotification`. Der Service Worker fragt hier, wenn ihn ein Push
+        weckt, und zeigt, was er davon noch nicht kennt. Was älter ist als 30 Tage, steht nicht mehr darin.
+      x-error-codes: [unauthenticated, invalid_request, rate_limited, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Benachrichtigungen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationRefList"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/session:
@@ -81,12 +427,1832 @@ paths:
                 type: string
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/session/push-subscription:
+    put:
+      operationId: putPushSubscription
+      tags: [notifications]
+      summary: Diesen Browser für Web Push anmelden
+      description: |
+        `endpoint` ist die Adresse, die der Push-Dienst des Browsers für ihn vergeben hat
+        (`PushSubscription.endpoint` der Web-Push-API). Sie gehört zur Session dieses Browsers, eine je
+        Session, und endet mit ihr; eine neue ersetzt die bisherige. Meldet sich im selben Browser ein
+        anderer Account an, wandert die Adresse zu dessen Session. Ein Account bekommt Push an höchstens 20
+        Browser; der älteste weicht dem neuen. Angenommen werden nur Adressen der Push-Dienste, die der
+        Betreiber zulässt, und nur über HTTPS; alles andere ist `invalid_request` am Feld `endpoint`, auch
+        dann, wenn die Umgebung kein Web Push anbietet (`PushConfiguration`). Der Server schickt nie eine
+        Nutzlast: Ein Push weckt nur den Service Worker, der über diese API fragt, was es Neues gibt.
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushSubscriptionUpdate"
+      responses:
+        "200":
+          description: Die Anmeldung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushSubscription"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deletePushSubscription
+      tags: [notifications]
+      summary: Diesen Browser von Web Push abmelden
+      description: Auch ohne Anmeldung ist die Antwort `204`.
+      x-error-codes: [unauthenticated, origin_rejected, rate_limited, internal]
+      responses:
+        "204":
+          description: Der Browser bekommt keinen Push mehr.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces:
+    get:
+      operationId: listSpaces
+      tags: [spaces]
+      summary: Die Spaces des Accounts
+      description: |
+        Die Spaces, in denen der Account aktives Mitglied ist: erst die lebenden, dann die gelöschten, jeweils
+        nach Namen. Ein gelöschter Space erscheint nur noch bei seinen Ownern, mit `deletion`. Die Höchstzahl
+        an Mitgliedschaften je Account hält die Liste klein, begrenzt sie aber nicht: Gelöschte Spaces zählen
+        nicht mit, und andere können den Account in weiteren Spaces reaktivieren. Wer alle Spaces braucht,
+        folgt `nextCursor` bis zum Ende.
+      x-error-codes: [unauthenticated, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Spaces des Accounts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSpace
+      tags: [spaces]
+      summary: Space anlegen
+      description: |
+        Legt einen Space an; der Account wird sein erster Owner. Ohne Namen im Profil geht das nicht
+        (`name_required`): Im Space tritt die Person unter ihrem Namen auf.
+      x-error-codes:
+        [unauthenticated, origin_rejected, invalid_request, slug_taken, limit_reached, name_required, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceCreate"
+      responses:
+        "201":
+          description: Der neue Space
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpace
+      tags: [spaces]
+      summary: Ein Space mit seinen Einstellungen
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Der Space
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateSpace
+      tags: [spaces]
+      summary: Name, Icon und Einstellungen ändern
+      description: Owner und Admins. Der Slug steht nach dem Anlegen fest.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceUpdate"
+      responses:
+        "200":
+          description: Der geänderte Space
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/deletion:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpaceDeletion
+      tags: [spaces]
+      summary: Die laufende Löschung eines Space
+      description: Nur Owner. `not_found`, solange der Space nicht gelöscht ist.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Seit wann der Space gelöscht ist und wann er endgültig entfernt wird
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDeletion"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putSpaceDeletion
+      tags: [spaces]
+      summary: Space löschen
+      description: |
+        Nur Owner. Der Space ist danach für niemanden mehr nutzbar; 30 Tage lang kann jeder Owner die
+        Löschung zurücknehmen, danach wird er endgültig entfernt. Der Slug im Body bestätigt, dass dieser
+        Space gemeint ist. Alle Owner erfahren es per E-Mail.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceDeletionRequest"
+      responses:
+        "200":
+          description: Der Space war schon gelöscht; die bestehende Löschung, unverändert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDeletion"
+        "201":
+          description: Die neue Löschung
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDeletion"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSpaceDeletion
+      tags: [spaces]
+      summary: Löschung zurücknehmen
+      description: |
+        Nur Owner, innerhalb der Frist. Der Space ist danach wieder für alle Mitglieder da. Ein gelöschter
+        Space zählt nicht zu den Spaces eines Accounts; wer ihn zurückholt, braucht dafür wie beim Anlegen
+        einen freien Platz (`limit_reached`).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, limit_reached, internal]
+      responses:
+        "204":
+          description: Der Space ist wiederhergestellt.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/export:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpaceExport
+      tags: [spaces]
+      summary: Export des Space
+      description: |
+        Nur Owner, auch solange der Space gelöscht und noch wiederherstellbar ist. Was im Space steht und
+        der Owner lesen kann, als eine JSON-Datei (`SpaceExport`): Einstellungen und Icon, alle Mitglieder
+        mit E-Mail-Adresse, die öffentlichen Channels und die privaten Channels und Direktnachrichten, denen
+        der Owner angehört, je mit Mitgliedern, Nachrichten, Antworten, Reactions und den Angaben zu den
+        Dateien, dazu das Audit-Protokoll. Gelöschte Nachrichten und Channels fehlen. Die Dateien selbst
+        lädt, wer sie braucht, über `contentPath`; im Export eines gelöschten Space fehlt er, bis der
+        Space wiederhergestellt ist. Jeder Export steht im Audit-Protokoll (`space.exported`).
+
+        Die Datei kommt nach und nach wie bei `getAccountExport`. Verliert der Owner währenddessen seine
+        Rolle, bricht der Export ab.
+      x-error-codes: [unauthenticated, not_found, forbidden, rate_limited, internal]
+      responses:
+        "200":
+          description: Der Export
+          headers:
+            Content-Disposition:
+              $ref: "#/components/headers/ExportFile"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceExport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listMembers
+      tags: [members]
+      summary: Mitglieder eines Space
+      description: |
+        Aktive und deaktivierte Mitglieder, nach Namen sortiert. Entfernte erscheinen nicht. `query` schränkt
+        auf Namen ein, die den Text enthalten, ohne Rücksicht auf Groß- und Kleinschreibung: So sucht, wer
+        jemanden auswählt oder erwähnt, ohne die ganze Liste zu laden. `status` und `outside` schränken
+        weiter ein, auf die, die sich für eine Direktnachricht oder einen Channel auswählen lassen.
+      x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: query
+          in: query
+          description: Teil des Namens.
+          schema:
+            type: string
+            maxLength: 80
+        - name: status
+          in: query
+          description: Nur Mitglieder mit diesem Status.
+          schema:
+            type: string
+            enum: [active, deactivated]
+        - name: outside
+          in: query
+          description: |
+            Nur Mitglieder, die dieser Konversation nicht angehören. Wer die Konversation nicht sehen darf,
+            bekommt `not_found`, wie bei der Konversation selbst.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Eine Seite der Mitgliederliste
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/{memberId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MemberId"
+    get:
+      operationId: getMember
+      tags: [members]
+      summary: Ein Mitglied
+      description: Liefert auch entfernte Mitglieder, damit ihre Nachrichten einen Verfasser behalten.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Das Mitglied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateMember
+      tags: [members]
+      summary: Rolle, Status, Anzeigename oder Abwesenheit ändern
+      description: |
+        `role` und `status` ändern Owner und Admins nach der Tabelle der Rechte: Admins nicht bei Ownern,
+        und nur Owner ernennen Owner oder stufen sie herab. `displayName` und `away` ändert nur das
+        Mitglied selbst, den eigenen `status` niemand: Wer gehen will, verlässt den Space. Wer ein Feld mitschickt, braucht
+        das Recht dazu, auch wenn der Wert gleich bleibt. Der letzte Owner lässt sich weder herabstufen
+        noch deaktivieren (`last_owner`). Entfernte Mitglieder lassen sich nicht ändern (`not_found`).
+        Die Höchstzahl an Spaces je Account gilt hier nicht: Sie begrenzt, was ein Account selbst tut, und
+        ein Space erfährt nichts über die anderen Spaces eines Mitglieds.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - last_owner
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberUpdate"
+      responses:
+        "200":
+          description: Das geänderte Mitglied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteMember
+      tags: [members]
+      summary: Mitglied entfernen oder Space verlassen
+      description: |
+        Mit der eigenen Mitglieds-ID verlässt die Person den Space; andere entfernen Owner und Admins nach
+        der Tabelle der Rechte. Der letzte Owner kann nicht gehen (`last_owner`).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, last_owner, internal]
+      responses:
+        "204":
+          description: Die Mitgliedschaft ist beendet.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/invitations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listInvitations
+      tags: [invitations]
+      summary: Offene Einladungen eines Space
+      description: Wer einladen darf. Angenommene, zurückgezogene und abgelaufene erscheinen nicht.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der offenen Einladungen, die neueste zuerst
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createInvitation
+      tags: [invitations]
+      summary: Einladen
+      description: |
+        `kind: email` schickt einen einmal gültigen Link an die Adresse, 7 Tage gültig und an sie gebunden.
+        Gibt es für die Adresse schon eine offene Einladung, wird sie erneuert und erneut verschickt.
+        `kind: link` erzeugt einen mehrfach nutzbaren Link; seine Adresse steht nur in dieser Antwort.
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationCreate"
+      responses:
+        "201":
+          description: Die Einladung
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/invitations/{invitationId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/InvitationId"
+    get:
+      operationId: getSpaceInvitation
+      tags: [invitations]
+      summary: Eine offene Einladung
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Die Einladung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteInvitation
+      tags: [invitations]
+      summary: Einladung zurückziehen
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: Die Einladung gilt nicht mehr.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/InvitationId"
+    post:
+      operationId: createInvitationDelivery
+      tags: [invitations]
+      summary: Einladung erneut senden
+      description: |
+        Nur für Einladungen per E-Mail. Die Einladung bekommt einen neuen Link und eine neue Frist; der
+        alte Link gilt nicht mehr.
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
+      responses:
+        "200":
+          description: Die erneuerte Einladung; die E-Mail ist unterwegs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/invitations/{token}:
+    parameters:
+      - $ref: "#/components/parameters/InvitationToken"
+    get:
+      operationId: getInvitation
+      tags: [invitations]
+      summary: Die Einladung hinter einem Link
+      description: |
+        Zeigt, wohin ein Einladungslink führt, bevor ihn jemand annimmt. `invitation_gone`: abgelaufen,
+        zurückgezogen oder aufgebraucht. `invitation_not_for_you`: an eine andere E-Mail-Adresse gebunden.
+      x-error-codes: [unauthenticated, not_found, invitation_gone, invitation_not_for_you, internal]
+      responses:
+        "200":
+          description: Die Einladung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/invitations/{token}/acceptance:
+    parameters:
+      - $ref: "#/components/parameters/InvitationToken"
+    put:
+      operationId: acceptInvitation
+      tags: [invitations]
+      summary: Einladung über ihren Link annehmen
+      description: |
+        Macht den Account zum Mitglied des einladenden Space. Wer schon Mitglied ist, bekommt 200 und seine
+        bestehende Mitgliedschaft; die Einladung zählt dann nicht als genutzt. Ohne Namen im Profil tritt
+        niemand bei (`name_required`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - invitation_gone
+        - invitation_not_for_you
+        - member_deactivated
+        - limit_reached
+        - name_required
+        - internal
+      responses:
+        "200":
+          $ref: "#/components/responses/AcceptanceExisting"
+        "201":
+          $ref: "#/components/responses/AcceptanceCreated"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/bootstrap:
+    get:
+      operationId: getBootstrap
+      tags: [system]
+      summary: Alles, was der Web-Client beim Start braucht
+      description: |
+        Account, die erste Seite der eigenen Spaces, das Ungelesene je Space und, mit `spaceId`, die erste
+        Seite der Konversationen dieses Space: ein Aufruf statt vier. Jeder Teil hat dieselbe Form wie die
+        Antwort seiner eigenen Route; wessen `nextCursor` gesetzt ist, den liest der Client dort weiter.
+        Ist der Account in dem genannten Space kein aktives Mitglied, fehlt `conversations`.
+      x-error-codes: [unauthenticated, invalid_request, internal]
+      parameters:
+        - name: spaceId
+          in: query
+          description: Der Space, den der Client gerade zeigt.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Der Stand zum Start
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bootstrap"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listConversations
+      tags: [conversations]
+      summary: Die eigenen Konversationen in einem Space
+      description: |
+        Channels, denen das Mitglied angehört, und seine Direktnachrichten, jeweils mit Lesestand. Die
+        Reihenfolge ist die der IDs; der Client sortiert für die Anzeige selbst.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Konversationen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/channels:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listChannels
+      tags: [conversations]
+      summary: Öffentliche Channels zum Stöbern
+      description: |
+        Alle öffentlichen Channels des Space nach Namen, auch archivierte und solche, denen das Mitglied
+        nicht angehört (`membership` ist dann `null`). `query` schränkt auf Namen ein, die den Text enthalten.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: query
+          in: query
+          description: Teil des Namens.
+          schema:
+            type: string
+            maxLength: 80
+      responses:
+        "200":
+          description: Eine Seite der Channels
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createChannel
+      tags: [conversations]
+      summary: Channel anlegen
+      description: |
+        Owner und Admins legen Channels an, Mitglieder, wenn der Space es erlaubt
+        (`settings.membersMayCreateChannels`). Wer anlegt, gehört dem Channel an. Namen sind je Space
+        eindeutig (`channel_name_taken`). Ein Space hat höchstens `channelsPerSpace` Channels, archivierte
+        mitgezählt (`limit_reached`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - channel_name_taken
+        - limit_reached
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelCreate"
+      responses:
+        "201":
+          description: Der angelegte Channel
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/direct-conversations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    post:
+      operationId: openDirectConversation
+      tags: [conversations]
+      summary: Direktnachricht öffnen
+      description: |
+        Liefert die Unterhaltung mit genau diesen Mitgliedern und legt sie an, wenn es sie noch nicht gibt:
+        Zwischen denselben Teilnehmern gibt es je Space genau eine. `memberIds` nennt die anderen, höchstens
+        sieben, alle aktive Mitglieder des Space; eine doppelt genannte ID zählt einmal. Die eigene ID oder
+        eine, die kein aktives Mitglied des Space meint, ist `invalid_request` am Feld `memberIds`. Eine
+        bestehende Unterhaltung kommt auch dann zurück, wenn inzwischen jemand daraus nicht mehr aktiv ist.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DirectConversationOpen"
+      responses:
+        "200":
+          description: Die Unterhaltung gab es schon.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "201":
+          description: Die angelegte Unterhaltung
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getConversation
+      tags: [conversations]
+      summary: Eine Konversation
+      description: |
+        Sichtbar ist, wem man angehört, und jeder öffentliche Channel. Alles andere ist `not_found`, auch
+        ein privater Channel, den es gibt.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Die Konversation
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateConversation
+      tags: [conversations]
+      summary: Channel ändern
+      description: |
+        Thema und Beschreibung setzt jedes Mitglied des Channels. Umbenennen und in einen privaten Channel
+        umwandeln dürfen Owner, Admins und wer den Channel angelegt hat; archivieren, wiederherstellen und
+        als Standard- oder Haupt-Channel festlegen nur Owner und Admins. Privat macht einen Channel nur, wer
+        ihm angehört, welche Rolle er im Space auch hat: Ein privater Channel hat immer ein Mitglied, das
+        ihn sieht. Wer ein Feld mitschickt, braucht das Recht dazu, auch wenn der Wert gleich bleibt.
+
+        Ein Standard-Channel lässt sich weder archivieren noch privat machen (`default_channel`), der
+        Haupt-Channel verliert den Rang nur, indem ein anderer ihn bekommt (`main_channel`). `main: true`
+        macht den Channel zum Standard-Channel und fügt alle Mitglieder des Space hinzu;
+        `addExistingMembers` tut das beim Festlegen als Standard-Channel. Ein archivierter Channel nimmt
+        außer der Wiederherstellung keine Änderung an (`conversation_archived`). Direktnachrichten lassen
+        sich nicht ändern (`forbidden`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - channel_name_taken
+        - default_channel
+        - main_channel
+        - conversation_archived
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationUpdate"
+      responses:
+        "200":
+          description: Der geänderte Channel
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteConversation
+      tags: [conversations]
+      summary: Channel löschen
+      description: |
+        Nur Owner und Admins. Der Channel ist sofort für alle weg, seine Nachrichten entfernt ein Job. Ein
+        Standard-Channel lässt sich nicht löschen (`default_channel`), eine Direktnachricht nie (`forbidden`).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, default_channel, internal]
+      responses:
+        "204":
+          description: Der Channel ist gelöscht.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/members:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listConversationMembers
+      tags: [conversations]
+      summary: Mitglieder einer Konversation
+      description: Nach Namen sortiert. Sichtbar wie die Konversation selbst.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Mitglieder
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMemberList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MemberId"
+    put:
+      operationId: putConversationMember
+      tags: [conversations]
+      summary: Channel beitreten oder jemanden hinzufügen
+      description: |
+        Mit der eigenen Mitglieds-ID tritt man einem öffentlichen Channel bei. Andere fügt hinzu, wer dem
+        Channel angehört, bei öffentlichen Channels auch Owner und Admins. Hinzugefügt werden nur aktive
+        Mitglieder des Space (`not_found` sonst). Ein archivierter Channel nimmt niemanden auf
+        (`conversation_archived`), eine Direktnachricht behält ihre Teilnehmer (`forbidden`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - internal
+      responses:
+        "200":
+          description: Das Mitglied gehörte dem Channel schon an.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMember"
+        "201":
+          description: Das Mitglied gehört dem Channel jetzt an.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMember"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteConversationMember
+      tags: [conversations]
+      summary: Channel verlassen oder jemanden entfernen
+      description: |
+        Mit der eigenen Mitglieds-ID verlässt man den Channel; andere entfernen Owner und Admins. Den
+        Haupt-Channel verlässt niemand (`main_channel`), eine Direktnachricht auch nicht (`forbidden`).
+        Wer dem Channel nicht angehört, ist `not_found`. Verlässt das letzte Mitglied einen privaten
+        Channel, ist er damit gelöscht: Niemand könnte ihn wieder betreten.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, main_channel, internal]
+      responses:
+        "204":
+          description: Das Mitglied gehört dem Channel nicht mehr an.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    put:
+      operationId: putReadState
+      tags: [conversations]
+      summary: Lesestand setzen
+      description: |
+        `lastReadSeq` ist die Sequenznummer der letzten gelesenen Nachricht. Ein kleinerer Wert als bisher
+        markiert die Nachrichten danach wieder als ungelesen. Der Stand gilt für alle Geräte des Mitglieds.
+        Wer der Konversation nicht angehört, hat keinen (`forbidden` bei einem öffentlichen Channel).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReadStateUpdate"
+      responses:
+        "200":
+          description: Der neue Lesestand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadState"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    put:
+      operationId: putNotificationLevel
+      tags: [notifications]
+      summary: Festlegen, worüber die Konversation benachrichtigt
+      description: |
+        Die Stufe gilt für das Mitglied auf allen Geräten: `all` meldet jede Nachricht, `mentions` nur, was
+        das Mitglied nennt oder alle anspricht, `muted` nichts. Antworten in Threads, denen das Mitglied
+        folgt, melden sich außer bei `muted`. Ohne Festlegung gilt in Direktnachrichten `all`, in Channels
+        `mentions`. Eine stumme Konversation zählt nicht zum Ungelesenen des Space; Mentions dort zählen
+        weiter. Wer der Konversation nicht angehört, hat keine Stufe (`forbidden` bei einem öffentlichen
+        Channel).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationLevelUpdate"
+      responses:
+        "200":
+          description: Die Stufe, die jetzt gilt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationLevelState"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listMessages
+      tags: [messages]
+      summary: Verlauf einer Konversation
+      description: |
+        Ohne `before` und `after` die jüngsten Nachrichten; mit `before` die davor, mit `after` die danach.
+        Die Antwort ist immer aufsteigend nach `seq` sortiert. Die Sequenz ist je Konversation lückenlos und
+        beginnt bei 1: Ob es davor oder danach mehr gibt, liest der Client an `seq` und an `lastSeq` der
+        Konversation ab. Gelöschte Nachrichten erscheinen als Platzhalter ohne Text. Den Verlauf liest nur,
+        wer der Konversation angehört (`forbidden` bei einem öffentlichen Channel).
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - name: before
+          in: query
+          description: Nur Nachrichten mit kleinerer Sequenznummer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: after
+          in: query
+          description: Nur Nachrichten mit größerer Sequenznummer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite des Verlaufs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createMessage
+      tags: [messages]
+      summary: Nachricht senden
+      description: |
+        `clientId` vergibt der Client je Nachricht. Kommt dieselbe ein zweites Mal an, etwa nach einem
+        Netzwerkfehler, antwortet der Server mit der schon gespeicherten (200) und legt keine zweite an.
+        Wer sendet, hat die Konversation bis zu dieser Nachricht gelesen; ein eigenes `read.updated` gibt
+        es dafür nicht, die anderen Geräte lesen es aus `message.created`. Ein archivierter Channel nimmt
+        keine Nachrichten an (`conversation_archived`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageCreate"
+      responses:
+        "200":
+          description: Die Nachricht war schon gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "201":
+          description: Die gespeicherte Nachricht
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getMessage
+      tags: [messages]
+      summary: Eine Nachricht
+      description: Eine gelöschte Nachricht ist `not_found`.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Die Nachricht
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateMessage
+      tags: [messages]
+      summary: Eigene Nachricht bearbeiten
+      description: |
+        Nur wer die Nachricht geschrieben hat. Sie trägt danach `editedAt`. Derselbe Text noch einmal ist
+        keine Bearbeitung: `editedAt` bleibt, und niemand hört davon. In einem archivierten Channel bleibt
+        alles, wie es ist (`conversation_archived`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageUpdate"
+      responses:
+        "200":
+          description: Die geänderte Nachricht
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteMessage
+      tags: [messages]
+      summary: Nachricht löschen
+      description: |
+        Die eigene Nachricht löscht jedes Mitglied, fremde löschen Owner und Admins, beides nur in einer
+        Konversation, der man angehört. Der Text ist sofort weg; im Verlauf bleibt ein Platzhalter, damit
+        die Sequenz lückenlos bleibt. Wer löschen darf, bekommt für eine schon gelöschte Nachricht wieder
+        204. In einem archivierten Channel bleibt alles, wie es ist (`conversation_archived`).
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, conversation_archived, rate_limited, internal]
+      responses:
+        "204":
+          description: Die Nachricht ist gelöscht.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: listReplies
+      tags: [threads]
+      summary: Antworten eines Threads
+      description: |
+        Die Antworten auf eine Nachricht, aufsteigend nach `seq`. Die Sequenz zählt je Thread lückenlos ab 1;
+        die jüngste trägt `thread.lastReplySeq` der Ausgangsnachricht. Geblättert wird wie im Verlauf mit
+        `before` und `after`. Eine Antwort hat selbst keinen Thread (`not_found`).
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - name: before
+          in: query
+          description: Nur Antworten mit kleinerer Sequenznummer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: after
+          in: query
+          description: Nur Antworten mit größerer Sequenznummer.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Antworten
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createReply
+      tags: [threads]
+      summary: In einem Thread antworten
+      description: |
+        Wie das Senden einer Nachricht, als Antwort auf `messageId`. Threads sind eine Ebene tief: Auf eine
+        Antwort antwortet niemand (`not_found`), und auf eine gelöschte Nachricht nur, wenn sie schon
+        Antworten hat. Wer antwortet, folgt dem Thread und hat ihn bis dahin gelesen; wer darin erwähnt
+        wird und der Konversation angehört, folgt ihm ebenfalls, und mit der ersten Antwort auch, wer die
+        Ausgangsnachricht geschrieben hat. Der Lesestand der Konversation bleibt, wie er ist.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageCreate"
+      responses:
+        "200":
+          description: Die Antwort war schon gespeichert.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "201":
+          description: Die gespeicherte Antwort
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getThread
+      tags: [threads]
+      summary: Der Thread einer Nachricht, wie ihn das Mitglied sieht
+      description: |
+        Die Ausgangsnachricht und ob das Mitglied dem Thread folgt, mit seinem Lesestand dort. Jede
+        Nachricht des Verlaufs hat einen Thread, auch ohne Antworten; eine Antwort hat keinen (`not_found`).
+        Die Ausgangsnachricht steht auch gelöscht darin, als Platzhalter.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Der Thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thread"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    put:
+      operationId: putThreadSubscription
+      tags: [threads]
+      summary: Einem Thread folgen
+      description: |
+        Wer folgt, findet den Thread unter seinen Threads und erfährt von neuen Antworten. Was bis dahin
+        geantwortet wurde, gilt als gelesen. Wer schon folgt, behält seinen Lesestand.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: Der Thread, dem das Mitglied jetzt folgt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thread"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteThreadSubscription
+      tags: [threads]
+      summary: Einem Thread nicht mehr folgen
+      description: Wer danach im Thread schreibt oder darin erwähnt wird, folgt ihm wieder.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: Das Mitglied folgt dem Thread nicht.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/read-state:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    put:
+      operationId: putThreadReadState
+      tags: [threads]
+      summary: Lesestand in einem Thread setzen
+      description: |
+        `lastReadSeq` ist die Sequenznummer der letzten gelesenen Antwort, höchstens `thread.lastReplySeq`.
+        Einen Lesestand hat nur, wer dem Thread folgt; für alle anderen ändert der Aufruf nichts.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReadStateUpdate"
+      responses:
+        "200":
+          description: Der Thread mit dem neuen Lesestand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thread"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: listReactions
+      tags: [messages]
+      summary: Wer auf eine Nachricht reagiert hat
+      description: Je Mitglied und Emoji ein Eintrag, in der Reihenfolge der Reactions.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Reactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReactionList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+      - $ref: "#/components/parameters/Emoji"
+    put:
+      operationId: putReaction
+      tags: [messages]
+      summary: Mit einem Emoji reagieren
+      description: |
+        Je Mitglied und Emoji einmal; wer schon so reagiert hat, bekommt die Nachricht unverändert zurück.
+        Eine Nachricht trägt höchstens 20 verschiedene Emoji (`limit_reached`). Auf eine gelöschte Nachricht
+        reagiert niemand (`not_found`), in einem archivierten Channel bleibt alles, wie es ist
+        (`conversation_archived`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - rate_limited
+        - internal
+      responses:
+        "200":
+          description: Die Nachricht mit der Reaction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteReaction
+      tags: [messages]
+      summary: Eigene Reaction zurücknehmen
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - rate_limited
+        - internal
+      responses:
+        "204":
+          description: Das Mitglied reagiert nicht mit diesem Emoji.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/files:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: createFile
+      tags: [files]
+      summary: Datei für eine Konversation anmelden
+      description: |
+        Der erste Schritt eines Uploads: Der Client nennt Name und Größe, der Server prüft Grenze und
+        Kontingent des Space (`limit_reached`) und wie viele Dateien das Mitglied in der letzten Stunde
+        angemeldet hat (`uploadsPerMemberAndHour`; darüber `rate_limited` mit `Retry-After`, bis die älteste
+        davon eine Stunde alt ist) und antwortet mit der Datei im Status `uploading` und einer
+        signierten Adresse im Objektspeicher. Dorthin sendet der Browser den Inhalt selbst, mit `PUT`, genau
+        den Headern aus `upload.headers` und genau der angemeldeten Größe; die Datei läuft nicht über die
+        API. Danach bestätigt er (`putFileCompletion`) und hängt die Datei an eine Nachricht
+        (`attachments` in `createMessage`). Anmelden kann, wer der Konversation angehört; ein archivierter
+        Channel nimmt nichts an. Was nach 24 Stunden an keiner Nachricht hängt, entfernt der Server.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FileCreate"
+      responses:
+        "201":
+          description: Die angemeldete Datei und wohin ihr Inhalt geht
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUpload"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/files/{fileId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/FileId"
+    get:
+      operationId: getFile
+      tags: [files]
+      summary: Eine Datei
+      description: |
+        Sichtbar für alle, die die Konversation lesen, in der die Datei gesendet wurde; vorher nur für die
+        Person, die sie hochlädt. Für alle anderen und für eine gelöschte Datei `not_found`.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Die Datei
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteFile
+      tags: [files]
+      summary: Hochgeladene Datei zurücknehmen
+      description: |
+        Nur wer sie hochgeladen hat, und nur solange sie an keiner Nachricht hängt (sonst `not_found`): Eine
+        gesendete Datei verschwindet mit ihrer Nachricht.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, internal]
+      responses:
+        "204":
+          description: Die Datei ist zurückgenommen.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/files/{fileId}/completion:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/FileId"
+    put:
+      operationId: putFileCompletion
+      tags: [files]
+      summary: Upload bestätigen
+      description: |
+        Der Inhalt liegt im Objektspeicher. Der Server prüft, dass er da ist und so groß wie angemeldet
+        (sonst `upload_incomplete`), liest den tatsächlichen Typ am Anfang der Datei und gibt sie in die
+        Prüfung (`scanning`). Nur wer die Datei angemeldet hat. Eine Anmeldung, die älter als eine Stunde
+        ist, ist verfallen und lässt sich nicht mehr bestätigen (`upload_incomplete`): So lange zählt sie
+        zum Kontingent. Die Bestätigung zu wiederholen ändert nichts und antwortet mit dem jetzigen Stand.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, upload_incomplete, internal]
+      responses:
+        "200":
+          description: Die Datei im jetzigen Stand
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/files/{fileId}/content:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/FileId"
+    get:
+      operationId: getFileContent
+      tags: [files]
+      summary: Inhalt einer Datei oder ihr Vorschaubild
+      description: |
+        Leitet auf eine signierte, kurzlebige Adresse im Objektspeicher weiter, unter einem anderen
+        Hostnamen als die Anwendung. Die Adresse gilt mindestens eine Viertelstunde; die Weiterleitung darf
+        ein Browser fünf Minuten lang behalten. Nur für freigegebene Dateien (sonst `file_not_released`)
+        und nur für die, die die Datei sehen (`getFile`). Bilder in den Formaten PNG, JPEG, GIF und WebP
+        zeigt der Browser an; alles andere kommt als Download mit dem Typ `application/octet-stream`.
+        Maßgeblich ist der Typ, den der Server gelesen hat, nicht der Name. `variant=thumbnail` ist
+        `not_found`, solange es kein Vorschaubild gibt.
+      x-error-codes: [unauthenticated, not_found, invalid_request, file_not_released, internal]
+      parameters:
+        - name: variant
+          in: query
+          schema:
+            $ref: "#/components/schemas/FileVariant"
+      responses:
+        "303":
+          description: Weiter zum Objektspeicher
+          headers:
+            Location:
+              description: Die signierte Adresse.
+              required: true
+              schema:
+                type: string
+            Cache-Control:
+              description: Wie lange ein Browser die Weiterleitung behalten darf.
+              required: true
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/icon:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpaceIcon
+      tags: [spaces]
+      summary: Das Icon des Space als Bild
+      description: |
+        Für Mitglieder des Space. `not_found`, solange der Space kein Bild hat; dann gilt das Emoji in
+        `icon` oder, ohne das, die Initialen des Namens.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: Das Bild
+          headers:
+            Cache-Control:
+              description: |
+                Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putSpaceIcon
+      tags: [spaces]
+      summary: Bild als Icon des Space setzen
+      description: |
+        Wie `putAccountAvatar`, für das Icon des Space. Darf, wer den Space ändern darf (Owner und Admins).
+        Das Bild hat Vorrang vor dem Emoji in `icon`; das Emoji bleibt gespeichert. `etag` des Space
+        ändert sich nicht. Die Mitglieder erfahren es mit `space.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Der Space mit dem neuen Bild
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSpaceIcon
+      tags: [spaces]
+      summary: Bild des Space entfernen
+      description: Danach gilt wieder das Emoji in `icon`. Ohne Bild ändert der Aufruf nichts.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
+      responses:
+        "200":
+          description: Der Space ohne Bild
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/{memberId}/avatar:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MemberId"
+    get:
+      operationId: getMemberAvatar
+      tags: [members]
+      summary: Das Bild eines Mitglieds
+      description: |
+        Der Avatar des Accounts hinter dem Mitglied, für die Mitglieder des Space; auch der eines
+        früheren Mitglieds, solange es seinen Account gibt. `not_found` ohne Bild.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: Das Bild
+          headers:
+            Cache-Control:
+              description: |
+                Nennt die Anfrage mit `v` das Bild, das gilt, darf der Browser die Antwort behalten: Unter
+                dieser Adresse kommt nie ein anderes. Sonst fragt er jedes Mal neu.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/commands:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listCommands
+      tags: [commands]
+      summary: Die Slash-Commands des Space
+      description: |
+        Was im Eingabefeld nach einem `/` zur Auswahl steht, mit Aufruf und Beschreibung in der Sprache
+        des Accounts. Die Liste kommt vom Server, damit ein Space später eigene Commands bekommen kann,
+        ohne dass sich der Client ändert. Sie ist kurz und blättert nicht.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: Die Commands, in der Reihenfolge der Anzeige
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: runCommand
+      tags: [commands]
+      summary: Slash-Command ausführen
+      description: |
+        Führt aus, was jemand im Eingabefeld der Konversation nach einem `/` geschrieben hat. Ein Command
+        wird nie als Nachricht gespeichert: Einen, den es nicht gibt, beantwortet der Server mit
+        `unknown_command`, fehlende oder falsche Argumente mit `invalid_request` am Feld `text`.
+
+        Jeder Command prüft dieselben Rechte wie die Route, die dasselbe tut, und antwortet mit deren
+        Fehlern. Mitglieder und Channels stehen in den Argumenten als Kennungen (`<@id>`, `<#id>`), wie in
+        einer Nachricht; ein Channel lässt sich auch beim Namen nennen.
+
+        Das Ergebnis ist eine Wirkung ohne Ausgabe, eine Nachricht (`message`) oder eine Antwort, die nur
+        die ausführende Person sieht und die niemand speichert (`reply`). `/search` bewirkt nichts auf dem
+        Server: Es nennt, wonach der Client die Suche öffnet (`search`). Sendet der Command eine
+        Nachricht, gilt `clientId` wie beim Senden: Derselbe Aufruf ein zweites Mal legt keine zweite an.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - unknown_command
+        - conversation_archived
+        - channel_name_taken
+        - default_channel
+        - main_channel
+        - precondition_failed
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommandRun"
+      responses:
+        "200":
+          description: Was der Command bewirkt hat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: searchMessages
+      tags: [search]
+      summary: Nachrichten des Space durchsuchen
+      description: |
+        Volltextsuche über den Text der Nachrichten und die Namen ihrer Dateien, die jüngste Nachricht zuerst.
+        Treffer kommen nur aus Konversationen, denen das Mitglied angehört, auch aus archivierten Channels und
+        aus Threads; gelöschte Nachrichten findet niemand.
+
+        Die Wörter der Anfrage müssen alle vorkommen, in beliebiger Reihenfolge und in jeder Form ihres Stamms
+        in der Suchsprache des Space (`settings.searchLanguage`): „Bericht“ findet „Berichte“. Ein Text in
+        Anführungszeichen steht als Wortfolge, `or` zwischen zwei Wörtern lässt eines genügen, ein `-` vor
+        einem Wort schließt es aus. Eine Anfrage, von der nach den Füllwörtern der Sprache nichts bleibt,
+        findet nichts.
+
+        Die Filter engen ein: auf eine Konversation (`forbidden`, wenn das Mitglied ihr nicht angehört), auf
+        ein Mitglied als Verfasser, auf einen Zeitraum und auf Nachrichten mit Datei.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, rate_limited, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: query
+          in: query
+          required: true
+          description: Wonach gesucht wird.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: conversationId
+          in: query
+          description: Nur Nachrichten dieser Konversation.
+          schema:
+            type: string
+            format: uuid
+        - name: authorId
+          in: query
+          description: Nur Nachrichten dieses Mitglieds.
+          schema:
+            type: string
+            format: uuid
+        - name: since
+          in: query
+          description: Nur Nachrichten ab diesem Zeitpunkt.
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          description: Nur Nachrichten vor diesem Zeitpunkt.
+          schema:
+            type: string
+            format: date-time
+        - name: hasFile
+          in: query
+          description: "`true`: nur Nachrichten mit Datei."
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Eine Seite der Treffer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResultList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/threads:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listThreads
+      tags: [threads]
+      summary: Threads, denen das Mitglied folgt
+      description: |
+        Die jüngste Antwort zuerst. Enthalten sind nur Threads aus Konversationen, denen das Mitglied noch
+        angehört.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Eine Seite der Threads
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/notifications/{messageId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getNotification
+      tags: [notifications]
+      summary: Was die Benachrichtigung über eine Nachricht zeigt
+      description: |
+        Titel und Text in der Sprache des Accounts, dazu die Adresse der Nachricht. Nur für das Mitglied, das
+        über die Nachricht benachrichtigt wurde; für jedes andere, für eine gelöschte Nachricht und für eine
+        Konversation, der es nicht mehr angehört, ist sie `not_found`.
+      x-error-codes: [unauthenticated, not_found, rate_limited, internal]
+      responses:
+        "200":
+          description: Die Benachrichtigung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notification"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     session:
       type: apiKey
       in: cookie
       name: __Host-nacho-session
+  parameters:
+    SpaceId:
+      name: spaceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    FileId:
+      name: fileId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Emoji:
+      name: emoji
+      in: path
+      required: true
+      description: Ein Emoji, gebaut wie das Icon eines Space.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 16
+    InvitationToken:
+      name: token
+      in: path
+      required: true
+      description: Das Token aus dem Einladungslink.
+      schema:
+        type: string
+        minLength: 43
+        maxLength: 43
+        pattern: "^[A-Za-z0-9_-]{43}$"
+    PictureVersion:
+      name: v
+      in: query
+      description: |
+        Die Kennung des Bildes, wie sie in der Adresse steht, die die API dafür nennt (`avatarUrl`,
+        `iconUrl`). Sie wechselt mit jedem neuen Bild.
+      schema:
+        type: string
+        format: uuid
+    Cursor:
+      name: cursor
+      in: query
+      description: "`nextCursor` der vorigen Seite; ohne ihn beginnt die Liste von vorn."
+      schema:
+        type: string
+        # Ein Cursor trägt den Namen des letzten Eintrags; mit 80 Zeichen, die JSON umschreibt, kommt er auf gut 700.
+        # Längere weist der Server als ungültig ab (`invalid_request`).
+        maxLength: 1000
+    Limit:
+      name: limit
+      in: query
+      description: Höchstzahl der Einträge einer Seite.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    IfMatch:
+      name: If-Match
+      in: header
+      description: |
+        Das `ETag` des gelesenen Stands. In der Beschreibung optional, damit sein Fehlen als
+        `precondition_required` beantwortet wird und nicht als ungültiger Parameter.
+      schema:
+        type: string
+        maxLength: 100
+  headers:
+    ETag:
+      description: Kennung des Stands; als `If-Match` an die ändernde Operation zurückzugeben.
+      required: true
+      schema:
+        type: string
+    Location:
+      description: Adresse der angelegten Ressource.
+      required: true
+      schema:
+        type: string
+    ExportFile:
+      description: |
+        `attachment` mit dem Namen, unter dem der Browser die Datei speichert, etwa
+        `attachment; filename=nacho-account-2026-12-06.json`.
+      required: true
+      schema:
+        type: string
   responses:
     Error:
       description: Fehler im einheitlichen Format
@@ -94,6 +2260,21 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    AcceptanceCreated:
+      description: Der Account ist jetzt Mitglied.
+      headers:
+        Location:
+          $ref: "#/components/headers/Location"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InvitationAcceptance"
+    AcceptanceExisting:
+      description: Der Account war schon Mitglied.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InvitationAcceptance"
   schemas:
     Version:
       type: object
@@ -104,17 +2285,985 @@ components:
           description: Kennung des Builds, gleich für Server und Web-Client eines Image.
     Account:
       type: object
-      required: [id, email, createdAt]
+      required: [id, etag, email, name, avatarUrl, locale, notifications, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        etag:
+          $ref: "#/components/schemas/ETag"
+        email:
+          type: string
+          description: Kopie der bei Keycloak bestätigten E-Mail-Adresse.
+        name:
+          type: string
+          description: Leer, bis die Person ihn beim ersten Login angegeben hat.
+        avatarUrl:
+          type: string
+          nullable: true
+          description: |
+            Wo der Browser das Bild des Accounts abruft (`getAccountAvatar`), relativ zur Anwendung; leer
+            ohne Bild. Die Adresse wechselt mit jedem neuen Bild.
+        locale:
+          $ref: "#/components/schemas/Locale"
+        notifications:
+          $ref: "#/components/schemas/NotificationChannels"
+        createdAt:
+          type: string
+          format: date-time
+    NotificationChannels:
+      type: object
+      description: Über welche Kanäle der Account benachrichtigt werden will. Jeder gilt für alle Spaces.
+      required: [browser, push, email]
+      properties:
+        browser:
+          type: boolean
+          description: Benachrichtigung des Browsers, solange ein Tab offen ist, aber nicht im Vordergrund.
+        push:
+          type: boolean
+          description: Web Push an die Browser, die sich dafür angemeldet haben.
+        email:
+          type: boolean
+          description: |
+            Eine E-Mail je Space über das, was nach 15 Minuten noch ungelesen ist, wenn der Account in der
+            Zeit an keinem Browser war.
+    NotificationChannelsUpdate:
+      type: object
+      properties:
+        browser:
+          type: boolean
+        push:
+          type: boolean
+        email:
+          type: boolean
+    ETag:
+      type: string
+      description: |
+        Derselbe Wert wie der Header `ETag`. Er steht auch im Körper, damit ein Client ihn zusammen mit den
+        Daten hält, zu denen er gehört, und als `If-Match` zurückgibt.
+    Locale:
+      type: string
+      enum: [auto, de, en]
+      description: Sprache der Oberfläche und der E-Mails; `auto` folgt dem Browser.
+    AccountUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        locale:
+          $ref: "#/components/schemas/Locale"
+        notifications:
+          $ref: "#/components/schemas/NotificationChannelsUpdate"
+    PushConfiguration:
+      type: object
+      required: [applicationServerKey]
+      properties:
+        applicationServerKey:
+          type: string
+          nullable: true
+          description: |
+            Der öffentliche Schlüssel (VAPID, P-256, unkomprimiert, base64url), mit dem sich ein Browser beim
+            Push-Dienst anmeldet; `null`, wenn die Umgebung kein Web Push anbietet.
+    PushSubscriptionUpdate:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    PushSubscription:
+      type: object
+      required: [endpoint, createdAt]
+      properties:
+        endpoint:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    NotificationLevel:
+      type: string
+      enum: [all, mentions, muted]
+    NotificationLevelUpdate:
+      type: object
+      required: [level]
+      properties:
+        level:
+          $ref: "#/components/schemas/NotificationLevel"
+    NotificationLevelState:
+      type: object
+      required: [level]
+      properties:
+        level:
+          $ref: "#/components/schemas/NotificationLevel"
+    NotificationKind:
+      type: string
+      enum: [direct, mention, thread, message]
+      description: |
+        Warum die Nachricht das Mitglied etwas angeht: eine Direktnachricht, eine Nachricht, die es nennt
+        oder alle anspricht, eine Antwort in einem Thread, dem es folgt, oder eine Nachricht in einer
+        Konversation, in der es alles hören will.
+    NotificationRef:
+      type: object
+      required: [spaceId, conversationId, messageId, kind, createdAt]
+      properties:
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        createdAt:
+          type: string
+          format: date-time
+    NotificationRefList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationRef"
+        nextCursor:
+          type: string
+          nullable: true
+    Notification:
+      type: object
+      required: [spaceId, conversationId, messageId, kind, title, body, permalink, createdAt]
+      properties:
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        title:
+          type: string
+          description: Wer geschrieben hat, wo und in welchem Space, in der Sprache des Accounts.
+        body:
+          type: string
+          description: |
+            Der Anfang der Nachricht als Text, höchstens 200 Zeichen: Mentions stehen mit Namen da,
+            Auszeichnung bleibt, wie sie getippt wurde. Bei einer Nachricht ohne Text die Namen ihrer
+            Dateien.
+        permalink:
+          type: string
+          format: uri
+          description: Adresse der Nachricht in der Anwendung, wie `Message.permalink`.
+        createdAt:
+          type: string
+          format: date-time
+    Role:
+      type: string
+      enum: [owner, admin, member]
+    SearchLanguage:
+      type: string
+      enum: [de, en]
+      description: |
+        Die Sprache, in der die Suche Wörter auf ihren Stamm bringt und Füllwörter übergeht. Ein Space hat
+        eine: die, in der dort überwiegend geschrieben wird.
+    SpaceSettings:
+      type: object
+      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, invitationLinksEnabled, searchLanguage]
+      properties:
+        membersMayInvite:
+          type: boolean
+          description: Auch Mitglieder ohne Admin-Rolle dürfen einladen.
+        membersMayCreateChannels:
+          type: boolean
+        membersMayMentionChannel:
+          type: boolean
+          description: Auch Mitglieder ohne Admin-Rolle dürfen `@channel` und `@here` verwenden.
+        invitationLinksEnabled:
+          type: boolean
+          description: Abgeschaltet lassen sich Einladungslinks weder anlegen noch annehmen.
+        searchLanguage:
+          $ref: "#/components/schemas/SearchLanguage"
+    SpaceSettingsUpdate:
+      type: object
+      properties:
+        membersMayInvite:
+          type: boolean
+        membersMayCreateChannels:
+          type: boolean
+        membersMayMentionChannel:
+          type: boolean
+        invitationLinksEnabled:
+          type: boolean
+        searchLanguage:
+          allOf:
+            - $ref: "#/components/schemas/SearchLanguage"
+          description: |
+            Nach einem Wechsel baut der Server den Suchindex des Space im Hintergrund neu auf; bis er fertig
+            ist, findet die Suche ältere Nachrichten nur unter den Wortformen, die beide Sprachen gleich
+            behandeln.
+    SpaceMembership:
+      type: object
+      description: Die eigene Mitgliedschaft im Space.
+      required: [memberId, role, away]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/Role"
+        away:
+          type: boolean
+          description: |
+            Von Hand abwesend: Das Mitglied gilt als abwesend, solange es verbunden ist, bis es das wieder
+            abschaltet. Andere sehen das am Status (`PresenceEvent`), nicht an diesem Feld.
+    SpaceDeletion:
+      type: object
+      required: [deletedAt, purgeAt]
+      properties:
+        deletedAt:
+          type: string
+          format: date-time
+        purgeAt:
+          type: string
+          format: date-time
+          description: Ab dann ist der Space endgültig entfernt.
+    AccountDeletionCheck:
+      type: object
+      required: [lastOwnerOf]
+      properties:
+        lastOwnerOf:
+          type: array
+          description: Die Spaces, in denen die Person der letzte aktive Owner ist, nach Namen.
+          items:
+            $ref: "#/components/schemas/OwnedSpace"
+    OwnedSpace:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+    AccountDeletionRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: Die E-Mail-Adresse des Accounts, als Bestätigung; Groß- und Kleinschreibung zählt nicht.
+    AccountExport:
+      type: object
+      description: |
+        Die Auskunft über einen Account (`getAccountExport`). `format` und `version` sagen, wie die Datei
+        zu lesen ist; eine neue Version kommt, sobald sich etwas an der Bedeutung ändert. Neue Felder können
+        ohne neue Version dazukommen.
+      required: [format, version, exportedAt, account, sessions, pushSubscriptions, spaces]
+      properties:
+        format:
+          type: string
+          enum: [nacho.account-export]
+        version:
+          type: integer
+          enum: [1]
+        exportedAt:
+          type: string
+          format: date-time
+        account:
+          $ref: "#/components/schemas/ExportedAccount"
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedSession"
+        pushSubscriptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedPushSubscription"
+        spaces:
+          type: array
+          description: |
+            Die Spaces, in denen der Account aktives Mitglied ist, nach Namen; auch gelöschte, solange sie
+            sich wiederherstellen lassen.
+          items:
+            $ref: "#/components/schemas/AccountExportSpace"
+    ExportedAccount:
+      type: object
+      required: [id, email, name, locale, notifications, avatar, createdAt]
       properties:
         id:
           type: string
           format: uuid
         email:
           type: string
-          description: Kopie der bei Keycloak bestätigten E-Mail-Adresse.
+          description: Die Kopie der Adresse, die Keycloak bestätigt hat.
+        name:
+          type: string
+        locale:
+          $ref: "#/components/schemas/Locale"
+        notifications:
+          $ref: "#/components/schemas/NotificationChannels"
+        avatar:
+          allOf:
+            - $ref: "#/components/schemas/ExportedPicture"
+          nullable: true
         createdAt:
           type: string
           format: date-time
+    ExportedPicture:
+      type: object
+      description: Ein Bild, wie der Server es gespeichert hat.
+      required: [mediaType, data]
+      properties:
+        mediaType:
+          type: string
+          enum: [image/jpeg, image/png]
+        data:
+          type: string
+          format: byte
+          description: Die Bytes des Bildes, Base64-kodiert.
+    ExportedSession:
+      type: object
+      description: Eine Anmeldung in einem Browser, die noch gilt.
+      required: [identityProvider, createdAt, expiresAt]
+      properties:
+        identityProvider:
+          type: string
+          description: Über welchen Anbieter die Anmeldung lief, etwa `google`; leer bei E-Mail und Passwort.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Ab dann gilt die Session nicht mehr, auch wenn der Browser sie weiter nutzt.
+    ExportedPushSubscription:
+      type: object
+      description: |
+        Ein Browser, der Web Push bekommt. Die Adresse beim Push-Dienst ist ein Schlüssel, mit dem jeder dem
+        Browser Nachrichten schicken kann; die Datei nennt deshalb nur den Dienst.
+      required: [service, createdAt]
+      properties:
+        service:
+          type: string
+          description: Origin des Push-Dienstes, etwa `https://fcm.googleapis.com`.
+        createdAt:
+          type: string
+          format: date-time
+    AccountExportSpace:
+      type: object
+      description: Was der Account in einem Space ist und geschrieben hat.
+      required: [id, slug, name, membership, conversations, messages, reactions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        deletedAt:
+          type: string
+          format: date-time
+          description: |
+            Wann der Space gelöscht wurde; fehlt bei einem, den es gibt. Bis zum endgültigen Entfernen lässt
+            er sich wiederherstellen, und so lange steht er in der Auskunft.
+        membership:
+          $ref: "#/components/schemas/ExportedMembership"
+        conversations:
+          type: array
+          description: Die Konversationen, denen der Account angehört.
+          items:
+            $ref: "#/components/schemas/ExportedConversationMembership"
+        messages:
+          type: array
+          description: |
+            Was der Account geschrieben hat, in jeder Konversation, die es noch gibt, auch in einer, der er
+            nicht mehr angehört; nach Zeit.
+          items:
+            $ref: "#/components/schemas/ExportedMessage"
+        reactions:
+          type: array
+          description: Die Reactions des Accounts, auch an Nachrichten anderer.
+          items:
+            $ref: "#/components/schemas/ExportedOwnReaction"
+    ExportedMembership:
+      type: object
+      required: [memberId, role, displayName, away, joinedAt]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+          description: Unter dieser ID stehen Nachrichten und Reactions des Accounts im Space.
+        role:
+          $ref: "#/components/schemas/Role"
+        displayName:
+          type: string
+        away:
+          type: boolean
+        joinedAt:
+          type: string
+          format: date-time
+    ExportedConversationMembership:
+      type: object
+      required: [id, kind, name, joinedAt, lastReadSeq, notificationLevel]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ConversationKind"
+        name:
+          type: string
+          nullable: true
+          description: Leer bei Direktnachrichten.
+        joinedAt:
+          type: string
+          format: date-time
+        lastReadSeq:
+          type: integer
+          format: int64
+        notificationLevel:
+          allOf:
+            - $ref: "#/components/schemas/NotificationLevel"
+          nullable: true
+          description: Leer, solange die Voreinstellung der Konversation gilt.
+    ExportedOwnReaction:
+      type: object
+      required: [messageId, conversationId, emoji, createdAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        emoji:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ExportedMessage:
+      type: object
+      description: |
+        Eine Nachricht oder Antwort, wie sie gerade steht. Mentions stehen als IDs im Text, wie in der API
+        (`Message`). `threadRootId` kann eine gelöschte Nachricht nennen, die in der Datei fehlt.
+      required: [id, conversationId, threadRootId, seq, kind, authorId, body, createdAt, editedAt, reactions, files]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Bei einer Antwort die Nachricht, an der der Thread hängt.
+        seq:
+          type: integer
+          format: int64
+          description: Die Stelle im Verlauf, bei einer Antwort die im Thread.
+        kind:
+          $ref: "#/components/schemas/MessageKind"
+        authorId:
+          type: string
+          format: uuid
+          description: Mitglieds-ID des Verfassers.
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          type: string
+          format: date-time
+          nullable: true
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedReaction"
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedFile"
+    ExportedReaction:
+      type: object
+      description: Ein Emoji an einer Nachricht und wer damit reagiert hat, in der Reihenfolge der Reactions.
+      required: [emoji, memberIds]
+      properties:
+        emoji:
+          type: string
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    ExportedFile:
+      type: object
+      description: Die Angaben zu einer Datei an einer Nachricht; der Inhalt steht nicht in der Datei des Exports.
+      required: [id, name, size, mediaType, status, uploaderId, createdAt, contentPath]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+        mediaType:
+          type: string
+        status:
+          $ref: "#/components/schemas/FileStatus"
+        uploaderId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        contentPath:
+          type: string
+          nullable: true
+          description: |
+            Wo eine freigegebene Datei abzurufen ist (`getFileContent`), relativ zur Anwendung; abrufen
+            darf sie, wer die Konversation lesen kann. Leer für eine Datei, die nicht freigegeben ist, und
+            in einem gelöschten Space: Dort ruft niemand etwas ab, bis er wiederhergestellt ist.
+    SpaceExport:
+      type: object
+      description: |
+        Der Export eines Space (`getSpaceExport`). `format` und `version` wie bei `AccountExport`.
+      required: [format, version, exportedAt, exportedBy, space, members, conversations, messages, auditEvents]
+      properties:
+        format:
+          type: string
+          enum: [nacho.space-export]
+        version:
+          type: integer
+          enum: [1]
+        exportedAt:
+          type: string
+          format: date-time
+        exportedBy:
+          type: string
+          format: uuid
+          description: Mitglieds-ID des Owners, der exportiert hat. Was er lesen kann, bestimmt den Inhalt.
+        space:
+          $ref: "#/components/schemas/ExportedSpace"
+        members:
+          type: array
+          description: Alle Mitglieder, auch deaktivierte und frühere, nach ID.
+          items:
+            $ref: "#/components/schemas/ExportedMember"
+        conversations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedConversation"
+        messages:
+          type: array
+          description: Nachrichten und Antworten aller Konversationen der Datei, nach Zeit.
+          items:
+            $ref: "#/components/schemas/ExportedMessage"
+        auditEvents:
+          type: array
+          description: Das Audit-Protokoll, nach Zeit.
+          items:
+            $ref: "#/components/schemas/ExportedAuditEvent"
+    ExportedSpace:
+      type: object
+      required: [id, slug, name, icon, iconImage, settings, createdAt, deletedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        icon:
+          type: string
+          description: Ein Emoji oder leer.
+        iconImage:
+          allOf:
+            - $ref: "#/components/schemas/ExportedPicture"
+          nullable: true
+        settings:
+          $ref: "#/components/schemas/SpaceSettings"
+        createdAt:
+          type: string
+          format: date-time
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+    ExportedMember:
+      type: object
+      required: [id, name, displayName, email, role, status, joinedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Wie bei `Member`; leer bei einem gelöschten Account.
+        displayName:
+          type: string
+        email:
+          type: string
+          nullable: true
+          description: Leer bei einem gelöschten Account.
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          $ref: "#/components/schemas/MemberStatus"
+        joinedAt:
+          type: string
+          format: date-time
+    ExportedConversation:
+      type: object
+      required: [id, kind, name, topic, description, isDefault, isMain, createdBy, createdAt, archivedAt, memberIds]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ConversationKind"
+        name:
+          type: string
+          nullable: true
+          description: Leer bei Direktnachrichten.
+        topic:
+          type: string
+        description:
+          type: string
+        isDefault:
+          type: boolean
+        isMain:
+          type: boolean
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    ExportedAuditEvent:
+      type: object
+      description: Ein Eintrag des Audit-Protokolls; er nennt Mitglieder und Objekte nur über ihre ID.
+      required: [id, actorId, action, targetType, targetId, data, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Leer, wenn das System gehandelt hat.
+        action:
+          type: string
+          description: Etwa `member.role_changed` oder `space.exported`.
+        targetType:
+          type: string
+        targetId:
+          type: string
+          format: uuid
+          nullable: true
+        data:
+          type: object
+          additionalProperties: true
+          description: Was sich geändert hat, ohne personenbezogene Daten.
+        createdAt:
+          type: string
+          format: date-time
+    SpaceDeletionRequest:
+      type: object
+      required: [slug]
+      properties:
+        slug:
+          type: string
+          description: Der Slug des Space, als Bestätigung.
+    Space:
+      type: object
+      required: [id, etag, slug, name, icon, iconUrl, settings, membership, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        etag:
+          $ref: "#/components/schemas/ETag"
+        slug:
+          type: string
+          description: Teil der Adresse des Space; ein DNS-Name.
+        name:
+          type: string
+        icon:
+          type: string
+          description: |
+            Ein Emoji oder leer; dann zeigt der Client die Initialen des Namens. Ein Emoji ist eine Flagge, eine
+            Taste oder Bildzeichen, die der Verbinder (U+200D) zu einem Bild fügt. Ob eine Schrift die Folge als
+            ein Bild zeichnet, prüft der Server nicht: Wer das Icon zeigt, gibt ihm den Platz eines Zeichens.
+        iconUrl:
+          type: string
+          nullable: true
+          description: |
+            Wo der Browser das Icon als Bild abruft (`getSpaceIcon`), relativ zur Anwendung; leer ohne
+            Bild. Ein Bild hat Vorrang vor dem Emoji in `icon`.
+        settings:
+          $ref: "#/components/schemas/SpaceSettings"
+        membership:
+          $ref: "#/components/schemas/SpaceMembership"
+        deletion:
+          allOf:
+            - $ref: "#/components/schemas/SpaceDeletion"
+          nullable: true
+          description: Gesetzt, solange der Space gelöscht und noch wiederherstellbar ist.
+        createdAt:
+          type: string
+          format: date-time
+    SpaceList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Space"
+        nextCursor:
+          type: string
+          nullable: true
+    SpaceCreate:
+      type: object
+      required: [name, slug]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        slug:
+          type: string
+          minLength: 2
+          maxLength: 63
+          description: Kleinbuchstaben, Ziffern und Bindestrich; kein reservierter Name.
+        icon:
+          type: string
+          maxLength: 16
+    SpaceUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        icon:
+          type: string
+          maxLength: 16
+        settings:
+          $ref: "#/components/schemas/SpaceSettingsUpdate"
+    MemberStatus:
+      type: string
+      enum: [active, deactivated, removed]
+    Member:
+      type: object
+      required: [id, role, status, name, displayName, avatarUrl, joinedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          $ref: "#/components/schemas/MemberStatus"
+        name:
+          type: string
+          description: |
+            Der Name, unter dem das Mitglied im Space auftritt: `displayName`, sonst der Name des Accounts.
+            Leer bei einem gelöschten Account.
+        displayName:
+          type: string
+          description: Der für diesen Space gewählte Anzeigename; leer, wenn der Name des Accounts gilt.
+        avatarUrl:
+          type: string
+          nullable: true
+          description: |
+            Wo der Browser das Bild des Mitglieds abruft (`getMemberAvatar`), relativ zur Anwendung; leer
+            ohne Bild.
+        email:
+          type: string
+          nullable: true
+          description: Nur für Owner und Admins und beim eigenen Eintrag gesetzt.
+        joinedAt:
+          type: string
+          format: date-time
+    MemberList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+        nextCursor:
+          type: string
+          nullable: true
+    MemberUpdate:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/Role"
+        status:
+          type: string
+          enum: [active, deactivated]
+        displayName:
+          type: string
+          maxLength: 80
+          description: Leer setzt auf den Namen des Accounts zurück.
+        away:
+          type: boolean
+          description: Von Hand abwesend oder wieder da; nur für das Mitglied selbst.
+    InvitationKind:
+      type: string
+      enum: [email, link]
+    Invitation:
+      type: object
+      required: [id, kind, createdBy, createdAt, expiresAt, uses]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/InvitationKind"
+        email:
+          type: string
+          nullable: true
+          description: "Die eingeladene Adresse bei `kind: email`."
+        createdBy:
+          type: string
+          format: uuid
+          description: Mitglieds-ID der einladenden Person.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        maxUses:
+          type: integer
+          nullable: true
+          description: Obergrenze eines Einladungslinks; ohne Wert unbegrenzt.
+        uses:
+          type: integer
+        url:
+          type: string
+          nullable: true
+          description: Der Einladungslink; nur in der Antwort auf das Anlegen eines Links gesetzt.
+    InvitationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invitation"
+        nextCursor:
+          type: string
+          nullable: true
+    InvitationCreate:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/InvitationKind"
+        email:
+          type: string
+          maxLength: 255
+          description: "Pflicht bei `kind: email`, sonst nicht erlaubt. Höchstens 255 Bytes (UTF-8)."
+        expiresInDays:
+          type: integer
+          minimum: 1
+          maximum: 30
+          description: "Nur bei `kind: link`; ohne Wert 7 Tage."
+        maxUses:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: "Nur bei `kind: link`; ohne Wert unbegrenzt."
+    InvitedSpace:
+      type: object
+      description: Was jemand von einem Space sieht, in den er eingeladen ist.
+      required: [name, icon]
+      properties:
+        name:
+          type: string
+        icon:
+          type: string
+    InvitationPreview:
+      type: object
+      required: [space, kind, expiresAt, alreadyMember]
+      properties:
+        space:
+          $ref: "#/components/schemas/InvitedSpace"
+        kind:
+          $ref: "#/components/schemas/InvitationKind"
+        expiresAt:
+          type: string
+          format: date-time
+        alreadyMember:
+          type: boolean
+          description: Der Account ist schon aktives Mitglied des Space.
+    AccountInvitation:
+      type: object
+      required: [id, space, invitedBy, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        space:
+          $ref: "#/components/schemas/InvitedSpace"
+        invitedBy:
+          type: string
+          description: Name der einladenden Person im Space.
+        expiresAt:
+          type: string
+          format: date-time
+    AccountInvitationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountInvitation"
+        nextCursor:
+          type: string
+          nullable: true
+    InvitationAcceptance:
+      type: object
+      required: [space, member]
+      properties:
+        space:
+          $ref: "#/components/schemas/Space"
+        member:
+          $ref: "#/components/schemas/Member"
     Error:
       type: object
       required: [code, error, requestId]
@@ -139,8 +3288,727 @@ components:
       properties:
         field:
           type: string
+          description: Name des Feldes im Körper der Anfrage; verschachtelte mit Punkt, etwa `settings.membersMayInvite`.
         code:
           type: string
+          description: |
+            Was an dem Feld nicht stimmt: `required`, `too_short`, `too_long`, `invalid` (Format oder
+            Wertebereich), `reserved` (reservierter Name) oder `not_allowed` (in dieser Kombination nicht
+            erlaubt). Clients behandeln einen unbekannten Wert wie `invalid`.
+    MemberRef:
+      type: object
+      description: Ein Mitglied, wie es neben einer Nachricht oder in einer Liste steht.
+      required: [id, name, avatarUrl, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Der Name, unter dem das Mitglied im Space auftritt; leer, wenn sein Account gelöscht ist.
+        avatarUrl:
+          type: string
+          nullable: true
+          description: Wie an `Member`.
+        status:
+          $ref: "#/components/schemas/MemberStatus"
+    ConversationKind:
+      type: string
+      enum: [public, private, dm, group_dm]
+      description: Öffentlicher oder privater Channel, Direktnachricht zu zweit oder als Gruppe.
+    ConversationMembership:
+      type: object
+      description: Was die Konversation für das anfragende Mitglied ist.
+      required: [joinedAt, lastReadSeq, unreadCount, mentionCount, notificationLevel]
+      properties:
+        joinedAt:
+          type: string
+          format: date-time
+        notificationLevel:
+          $ref: "#/components/schemas/NotificationLevel"
+        lastReadSeq:
+          type: integer
+          format: int64
+          description: Sequenznummer der letzten gelesenen Nachricht; 0, wenn noch keine gelesen ist.
+        unreadCount:
+          type: integer
+          format: int64
+          description: Nachrichten nach dem Lesestand. Antworten in Threads zählen nicht.
+        mentionCount:
+          type: integer
+          format: int64
+          description: |
+            Wie viele dieser Nachrichten das Mitglied erwähnen, selbst oder mit `@channel` und `@here`.
+            Eigene Nachrichten zählen nicht.
+    Conversation:
+      type: object
+      required:
+        - id
+        - etag
+        - kind
+        - name
+        - topic
+        - description
+        - isDefault
+        - isMain
+        - archivedAt
+        - createdBy
+        - memberCount
+        - participants
+        - lastSeq
+        - membership
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        etag:
+          $ref: "#/components/schemas/ETag"
+        kind:
+          $ref: "#/components/schemas/ConversationKind"
+        name:
+          type: string
+          description: Name des Channels; leer bei Direktnachrichten.
+        topic:
+          type: string
+        description:
+          type: string
+        isDefault:
+          type: boolean
+          description: Standard-Channel, dem neue Mitglieder des Space von selbst beitreten.
+        isMain:
+          type: boolean
+          description: Der Haupt-Channel des Space, dem alle angehören.
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+          description: Mitglieds-ID; leer beim Haupt-Channel eines Space, der älter ist als die Channels.
+        memberCount:
+          type: integer
+        participants:
+          type: array
+          description: Die Teilnehmer einer Direktnachricht, höchstens acht; leer bei Channels.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        lastSeq:
+          type: integer
+          format: int64
+          description: Sequenznummer der jüngsten Nachricht; 0 ohne Nachrichten.
+        membership:
+          allOf:
+            - $ref: "#/components/schemas/ConversationMembership"
+          nullable: true
+          description: "`null`, wenn das anfragende Mitglied dem öffentlichen Channel nicht angehört."
+        createdAt:
+          type: string
+          format: date-time
+    ConversationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Conversation"
+        nextCursor:
+          type: string
+          nullable: true
+    ChannelCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Kleinbuchstaben, Ziffern und Bindestrich; je Space eindeutig.
+        private:
+          type: boolean
+          default: false
+        topic:
+          type: string
+          maxLength: 250
+        description:
+          type: string
+          maxLength: 1000
+    ConversationUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        topic:
+          type: string
+          maxLength: 250
+        description:
+          type: string
+          maxLength: 1000
+        private:
+          type: boolean
+          description: Nur `true`; ein privater Channel wird nie öffentlich.
+        archived:
+          type: boolean
+        default:
+          type: boolean
+          description: Standard-Channel ja oder nein.
+        main:
+          type: boolean
+          description: Nur `true`; der bisherige Haupt-Channel bleibt Standard-Channel.
+        addExistingMembers:
+          type: boolean
+          description: "Nur zusammen mit `default: true`; fügt alle Mitglieder des Space hinzu."
+    DirectConversationOpen:
+      type: object
+      required: [memberIds]
+      properties:
+        memberIds:
+          type: array
+          minItems: 1
+          maxItems: 7
+          items:
+            type: string
+            format: uuid
+    ConversationMember:
+      type: object
+      description: Ein Mitglied einer Konversation, mit seiner Rolle im Space.
+      required: [member, role, joinedAt]
+      properties:
+        member:
+          $ref: "#/components/schemas/MemberRef"
+        role:
+          $ref: "#/components/schemas/Role"
+        joinedAt:
+          type: string
+          format: date-time
+    ConversationMemberList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationMember"
+        nextCursor:
+          type: string
+          nullable: true
+    ReadStateUpdate:
+      type: object
+      required: [lastReadSeq]
+      properties:
+        lastReadSeq:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Höchstens `lastSeq` der Konversation.
+    ReadState:
+      type: object
+      required: [lastReadSeq, unreadCount, mentionCount]
+      properties:
+        lastReadSeq:
+          type: integer
+          format: int64
+        unreadCount:
+          type: integer
+          format: int64
+        mentionCount:
+          type: integer
+          format: int64
+    MessageKind:
+      type: string
+      enum: [text, action]
+      description: "`action` ist eine Nachricht in der Form von `/me`: Der Text steht als Handlung hinter dem Namen."
+    Reaction:
+      type: object
+      required: [emoji, count]
+      properties:
+        emoji:
+          type: string
+        count:
+          type: integer
+          format: int64
+          description: Wie viele Mitglieder so reagiert haben.
+        reacted:
+          type: boolean
+          description: |
+            Ob das anfragende Mitglied darunter ist. Fehlt in Events: Die gehen an alle, und jeder Client
+            behält, was er über sich weiß, und liest eine eigene Reaction aus `MessageEvent.reaction`.
+    ThreadSummary:
+      type: object
+      description: Was der Verlauf neben einer Nachricht mit Antworten zeigt.
+      required: [replyCount, lastReplySeq, lastReplyAt, participants]
+      properties:
+        replyCount:
+          type: integer
+          description: Zahl der Antworten; gelöschte zählen weiter mit.
+        lastReplySeq:
+          type: integer
+          format: int64
+          description: Sequenznummer der jüngsten Antwort im Thread.
+        lastReplyAt:
+          type: string
+          format: date-time
+        participants:
+          type: array
+          description: Wer zuletzt geantwortet hat, die jüngste Antwort zuerst; höchstens fünf.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+    Message:
+      type: object
+      required:
+        - id
+        - conversationId
+        - seq
+        - clientId
+        - author
+        - kind
+        - body
+        - mentions
+        - mentionsAll
+        - reactions
+        - attachments
+        - threadRootId
+        - thread
+        - revision
+        - editedAt
+        - deletedAt
+        - createdAt
+        - permalink
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        seq:
+          type: integer
+          format: int64
+          description: |
+            Platz in der Konversation, lückenlos ab 1. Bei einer Antwort der Platz in ihrem Thread, ebenfalls
+            lückenlos ab 1.
+        clientId:
+          type: string
+          format: uuid
+          description: Die Kennung, die der sendende Client vergeben hat.
+        author:
+          $ref: "#/components/schemas/MemberRef"
+        kind:
+          $ref: "#/components/schemas/MessageKind"
+        body:
+          type: string
+          description: |
+            Markdown; leer bei einer gelöschten Nachricht. Erwähnungen und Verweise stehen als Kennungen
+            darin: `<@Mitglieds-ID>`, `<@channel>`, `<@here>` und `<#Konversations-ID>`.
+        mentions:
+          type: array
+          description: |
+            Die im Text erwähnten Mitglieder des Space mit ihrem jetzigen Namen, höchstens 50. Eine Kennung,
+            zu der es kein Mitglied gibt, bleibt Text.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        mentionsAll:
+          type: boolean
+          description: Der Text enthält `<@channel>` oder `<@here>`.
+        reactions:
+          type: array
+          description: Je Emoji ein Eintrag, geordnet nach der ältesten Reaction, die je Emoji noch besteht; höchstens 20.
+          items:
+            $ref: "#/components/schemas/Reaction"
+        attachments:
+          type: array
+          description: |
+            Die Dateien an der Nachricht in der Reihenfolge, in der sie angehängt wurden, höchstens 10; leer
+            bei einer gelöschten Nachricht. Ändert sich der Stand einer Datei (Prüfung, Vorschaubild), steigt
+            `revision`, und die Konversation hört `message.updated`.
+          items:
+            $ref: "#/components/schemas/File"
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Bei einer Antwort die Nachricht, auf die sie antwortet.
+        thread:
+          allOf:
+            - $ref: "#/components/schemas/ThreadSummary"
+          nullable: true
+          description: Gesetzt an einer Nachricht mit Antworten.
+        revision:
+          type: integer
+          description: |
+            Zählt jede Änderung an der Nachricht: Text, Löschung, Reactions, Antworten, Stand ihrer Dateien.
+            Von zwei Fassungen derselben Nachricht gilt die mit der höheren.
+        editedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        permalink:
+          type: string
+          description: Adresse der Nachricht im Web-Client, zum Kopieren.
+    MessageList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+    MessageCreate:
+      type: object
+      required: [clientId, body]
+      properties:
+        clientId:
+          type: string
+          format: uuid
+        body:
+          type: string
+          maxLength: 10000
+          description: Darf leer sein, wenn die Nachricht Dateien trägt.
+        attachments:
+          type: array
+          maxItems: 10
+          description: |
+            Dateien, die das sendende Mitglied für diese Konversation hochgeladen und bestätigt hat und die
+            noch an keiner Nachricht hängen, jede einmal. Alles andere ist `invalid_request` am Feld
+            `attachments`.
+          items:
+            type: string
+            format: uuid
+    MessageUpdate:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          maxLength: 10000
+          description: Darf leer sein, wenn die Nachricht Dateien trägt.
+    FileStatus:
+      type: string
+      enum: [uploading, scanning, released, blocked]
+      description: |
+        `uploading`: angemeldet, der Inhalt fehlt noch. `scanning`: hochgeladen, wird geprüft. `released`:
+        freigegeben und abrufbar. `blocked`: Die Prüfung hat etwas gefunden; die Datei ist für niemanden
+        abrufbar.
+    FileVariant:
+      type: string
+      enum: [original, thumbnail]
+      default: original
+    ImageSize:
+      type: object
+      required: [width, height]
+      properties:
+        width:
+          type: integer
+        height:
+          type: integer
+    FileThumbnail:
+      type: object
+      required: [url, width, height]
+      properties:
+        url:
+          type: string
+          description: Adresse des Vorschaubilds (`getFileContent` mit `variant=thumbnail`), relativ zur Anwendung.
+        width:
+          type: integer
+        height:
+          type: integer
+    File:
+      type: object
+      required: [id, name, size, mediaType, status, unscanned, url, image, thumbnail, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+          description: Größe in Bytes.
+        mediaType:
+          type: string
+          description: |
+            Was der Server am Anfang der Datei erkannt hat, etwa `image/png` oder `application/pdf`;
+            `application/octet-stream`, solange sie nicht hochgeladen ist oder sich nichts erkennen lässt.
+        status:
+          $ref: "#/components/schemas/FileStatus"
+        unscanned:
+          type: boolean
+          description: Freigegeben, ohne dass die Prüfung die Datei lesen konnte, etwa ein verschlüsseltes Archiv.
+        url:
+          type: string
+          nullable: true
+          description: Adresse des Inhalts (`getFileContent`), relativ zur Anwendung; nur an einer freigegebenen Datei.
+        image:
+          allOf:
+            - $ref: "#/components/schemas/ImageSize"
+          nullable: true
+          description: Breite und Höhe in Pixeln, sobald der Server die Datei als Bild gelesen hat.
+        thumbnail:
+          allOf:
+            - $ref: "#/components/schemas/FileThumbnail"
+          nullable: true
+          description: Das Vorschaubild eines Bildes, sobald es eines gibt.
+        createdAt:
+          type: string
+          format: date-time
+    FileCreate:
+      type: object
+      required: [name, size]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Der Dateiname ohne Pfad. Steuerzeichen und Pfadtrenner entfernt der Server.
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 104857600
+          description: Größe in Bytes, höchstens 100 MiB.
+    UploadTarget:
+      type: object
+      required: [url, headers, expiresAt]
+      properties:
+        url:
+          type: string
+          description: Signierte Adresse im Objektspeicher für genau ein `PUT` mit genau der angemeldeten Größe.
+        headers:
+          type: object
+          description: Header, die das `PUT` genau so tragen muss.
+          additionalProperties:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+          description: Bis dahin muss der Upload begonnen haben.
+    FileUpload:
+      type: object
+      required: [file, upload]
+      properties:
+        file:
+          $ref: "#/components/schemas/File"
+        upload:
+          $ref: "#/components/schemas/UploadTarget"
+    Command:
+      type: object
+      required: [name, usage, description, mentions]
+      properties:
+        name:
+          type: string
+          description: Der Name ohne Schrägstrich, etwa `topic`.
+        usage:
+          type: string
+          description: Der Aufruf mit seinen Argumenten in der Sprache des Accounts, etwa `/topic Text`.
+        description:
+          type: string
+          description: Was der Command tut, in der Sprache des Accounts.
+        mentions:
+          type: boolean
+          description: |
+            Ob die Argumente Mitglieder, Channels oder den Text einer Nachricht nennen. Dann sendet der
+            Client wie bei einer Nachricht Kennungen statt der Namen, die er zeigt. Sonst (etwa `/topic`)
+            geht der Text hinaus, wie er dasteht: Er wird so gespeichert.
+    CommandList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Command"
+    CommandRun:
+      type: object
+      required: [clientId, text]
+      properties:
+        clientId:
+          type: string
+          format: uuid
+          description: Wie bei `MessageCreate`; zählt, wenn der Command eine Nachricht sendet.
+        text:
+          type: string
+          minLength: 2
+          maxLength: 10100
+          description: Die Eingabe ab dem Schrägstrich, etwa `/topic Neues Thema`.
+        threadRootId:
+          type: string
+          format: uuid
+          description: |
+            Die Ausgangsnachricht, wenn der Command im Eingabefeld eines Threads stand: Eine Nachricht, die
+            er sendet, ist dann eine Antwort dort.
+    CommandReply:
+      type: object
+      description: Eine Antwort nur für die ausführende Person. Niemand speichert sie.
+      required: [body, mentions]
+      properties:
+        body:
+          type: string
+          description: Text wie der einer Nachricht, in der Sprache des Accounts.
+        mentions:
+          type: array
+          description: Die Mitglieder, deren Kennung im Text steht.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+    CommandResult:
+      type: object
+      required: [command]
+      properties:
+        command:
+          type: string
+          description: Der Name des Commands, der gelaufen ist.
+        message:
+          allOf:
+            - $ref: "#/components/schemas/Message"
+          description: Die Nachricht, die der Command gesendet hat.
+        reply:
+          $ref: "#/components/schemas/CommandReply"
+        conversationId:
+          type: string
+          format: uuid
+          description: Die Konversation, in die der Command führt, etwa der Channel, dem man beigetreten ist.
+        left:
+          type: boolean
+          description: Die ausführende Person gehört der Konversation, in der der Command lief, nicht mehr an.
+        search:
+          type: string
+          description: Wonach der Client die Suche des Space öffnet (`/search`).
+          minLength: 1
+          maxLength: 200
+    Thread:
+      type: object
+      description: Ein Thread, wie ihn das anfragende Mitglied sieht.
+      required: [root, following, lastReadSeq, unreadCount]
+      properties:
+        root:
+          $ref: "#/components/schemas/Message"
+        following:
+          type: boolean
+        lastReadSeq:
+          type: integer
+          format: int64
+          description: Sequenznummer der letzten gelesenen Antwort; 0, wenn das Mitglied dem Thread nicht folgt.
+        unreadCount:
+          type: integer
+          format: int64
+          description: Antworten nach dem Lesestand; 0, wenn das Mitglied dem Thread nicht folgt.
+    SearchResult:
+      type: object
+      description: Ein Treffer der Suche.
+      required: [message, matches]
+      properties:
+        message:
+          $ref: "#/components/schemas/Message"
+        matches:
+          type: array
+          description: |
+            Die Wörter aus dem Text der Nachricht, die zur Anfrage gepasst haben, wie sie dort stehen, jedes
+            einmal und höchstens 20: Der Client hebt sie hervor. Leer, wenn nur ein Dateiname gepasst hat.
+          items:
+            type: string
+    SearchResultList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchResult"
+        nextCursor:
+          type: string
+          nullable: true
+    ThreadList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Thread"
+        nextCursor:
+          type: string
+          nullable: true
+    MemberReaction:
+      type: object
+      required: [emoji, member, createdAt]
+      properties:
+        emoji:
+          type: string
+        member:
+          $ref: "#/components/schemas/MemberRef"
+        createdAt:
+          type: string
+          format: date-time
+    ReactionList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MemberReaction"
+        nextCursor:
+          type: string
+          nullable: true
+    UnreadCount:
+      type: object
+      required: [spaceId, unreadCount, mentionCount, threadCount, mutedCount]
+      properties:
+        spaceId:
+          type: string
+          format: uuid
+        unreadCount:
+          type: integer
+          format: int64
+          description: Ungelesene Nachrichten in den Konversationen des Mitglieds; ohne die, die es stumm geschaltet hat.
+        mentionCount:
+          type: integer
+          format: int64
+          description: Ungelesene Nachrichten, die das Mitglied erwähnen.
+        threadCount:
+          type: integer
+          format: int64
+          description: Threads, denen das Mitglied folgt und in denen es ungelesene Antworten gibt.
+        mutedCount:
+          type: integer
+          format: int64
+          description: >-
+            Wie viele seiner Konversationen das Mitglied stumm geschaltet hat. Ein Client, der `unreadCount` bei
+            einer neuen Nachricht selbst weiterzählt, ohne die Konversationen des Space zu kennen, fragt neu,
+            sobald der Wert über 0 liegt: Ob die Nachricht in einer stummen Konversation steht, weiß er nicht.
+    UnreadCounts:
+      type: object
+      required: [spaces]
+      properties:
+        spaces:
+          type: array
+          description: Ein Eintrag je Space, in dem der Account aktives Mitglied ist.
+          items:
+            $ref: "#/components/schemas/UnreadCount"
+    Bootstrap:
+      type: object
+      required: [account, spaces, unread]
+      properties:
+        account:
+          $ref: "#/components/schemas/Account"
+        spaces:
+          $ref: "#/components/schemas/SpaceList"
+        unread:
+          $ref: "#/components/schemas/UnreadCounts"
+        conversations:
+          $ref: "#/components/schemas/ConversationList"
     HelloEvent:
       type: object
       description: Erste Nachricht jeder WebSocket-Verbindung.
@@ -152,3 +4020,364 @@ components:
         build:
           type: string
           description: Build des `realtime`-Pods; wie `Version.build`.
+    ResyncEvent:
+      type: object
+      description: |
+        Der Verbindung können Events entgangen sein: dem ganzen `realtime`-Pod, etwa nach einer
+        Unterbrechung seiner Verbindung zu NATS, oder ihr allein, wenn sie erst nachträglich erfahren hat,
+        dass ihr Account einem weiteren Space oder einer weiteren Konversation angehört. Der Client lädt
+        neu, was er zeigt, wie nach dem Aufbau der Verbindung.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [resync]
+    MessageEvent:
+      type: object
+      description: |
+        Eine Nachricht ist neu (`message.created`) oder hat sich geändert (`message.updated`): bearbeitet,
+        gelöscht (sie trägt dann `deletedAt` und keinen Text), mit einer Reaction mehr oder weniger oder,
+        als Ausgangsnachricht eines Threads, mit einer weiteren Antwort. Eine Antwort trägt `threadRootId`
+        und gehört in ihren Thread, nicht in den Verlauf. Geht an alle Mitglieder der Konversation;
+        `reactions[].reacted` fehlt deshalb.
+      required: [type, spaceId, conversationId, message]
+      properties:
+        type:
+          type: string
+          enum: [message.created, message.updated]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        message:
+          $ref: "#/components/schemas/Message"
+        reaction:
+          $ref: "#/components/schemas/ReactionChange"
+    ReactionChange:
+      type: object
+      description: |
+        Die Reaction, die ein `message.updated` ausgelöst hat. Die Zähler stehen in der Nachricht; hieraus
+        liest ein Client nur, ob es seine eigene war (von einem anderen Gerät).
+      required: [emoji, memberId, added]
+      properties:
+        emoji:
+          type: string
+        memberId:
+          type: string
+          format: uuid
+        added:
+          type: boolean
+          description: "`false`: zurückgenommen."
+    ThreadsChangedEvent:
+      type: object
+      description: |
+        Für das Mitglied hat sich an einem Thread etwas geändert: Es folgt ihm neu oder nicht mehr, sein
+        Lesestand dort ist ein anderer, oder es gibt eine neue Antwort in einem Thread, dem es folgt. Der
+        Client lädt den Thread, die Liste seiner Threads und die Zähler neu. Geht nur an dieses Mitglied,
+        auf allen Geräten.
+      required: [type, spaceId, conversationId, messageId]
+      properties:
+        type:
+          type: string
+          enum: [threads.changed]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+          description: Die Ausgangsnachricht des Threads.
+    ConversationChangedEvent:
+      type: object
+      description: |
+        Eine Konversation ist neu, geändert oder gelöscht, oder jemand ist dazugekommen oder gegangen; der
+        Client lädt sie neu. Ändert sich ein öffentlicher Channel selbst, geht das Event an alle Mitglieder
+        des Space, sonst an die der Konversation. Wer kommt und geht, erfahren nur die Mitglieder der
+        Konversation, auch bei einem öffentlichen Channel; tritt jemand dem Space bei oder verlässt ihn,
+        gibt es statt eines Events je Channel `members.changed`. Ändert ein Mitglied, wie viel es von der
+        Konversation hören will (`putNotificationLevel`), geht das Event nur an dieses Mitglied, auf allen
+        Geräten.
+      required: [type, spaceId, conversationId]
+      properties:
+        type:
+          type: string
+          enum: [conversation.changed]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+    ConversationsChangedEvent:
+      type: object
+      description: |
+        Dem Mitglied gehören andere Konversationen an als bisher (beigetreten, hinzugefügt, entfernt, neue
+        Direktnachricht); der Client lädt seine Liste neu und den Verlauf, den er in diesem Space zeigt,
+        denn den hat er womöglich geladen, bevor die Verbindung ihm folgte. Geht an dieses Mitglied auf
+        allen Geräten; treten alle Mitglieder des Space einem Channel bei (neuer Haupt-Channel), an den
+        ganzen Space. Kommt eine Konversation dazu, ist es das letzte Event der Änderung: Die Verbindung
+        hört die neue Konversation, bevor der Client davon erfährt. Fällt eine weg, ist es das erste, und
+        was der Abgang dort auslöst, hört das Mitglied nicht mehr.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [conversations.changed]
+        spaceId:
+          type: string
+          format: uuid
+    NotificationEvent:
+      type: object
+      description: |
+        Eine Nachricht geht das Mitglied etwas an (`NotificationKind`). Geht nur an dieses Mitglied, auf
+        allen Geräten. Das Event trägt keinen Inhalt: Ein Client, der eine Benachrichtigung zeigen will,
+        holt sie mit `getNotification`.
+      required: [type, spaceId, conversationId, messageId, kind]
+      properties:
+        type:
+          type: string
+          enum: [notification.created]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+    FileBlockedEvent:
+      type: object
+      description: |
+        Der Virenscan hat in einer Datei, die das Mitglied hochgeladen hat, Schadsoftware gefunden. Geht
+        nur an dieses Mitglied, auf allen Geräten. Die Datei ist für niemanden abrufbar; hängt sie an einer
+        Nachricht, kommt diese mit dem neuen Stand der Datei als `message.updated`. Den Namen der Datei
+        liefert `getFile`. `conversationId` fehlt, wenn die Konversation inzwischen gelöscht ist.
+      required: [type, spaceId, fileId]
+      properties:
+        type:
+          type: string
+          enum: [file.blocked]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        fileId:
+          type: string
+          format: uuid
+    ReadStateEvent:
+      type: object
+      description: |
+        Der Lesestand des Mitglieds hat sich geändert, auf diesem oder einem anderen Gerät. Geht nur an
+        dieses Mitglied. Wer sendet, hat bis dahin gelesen und bekommt dafür keines. `mentionCount` zählt,
+        was nach dem neuen Stand an Erwähnungen ungelesen ist; es fehlt in Events eines älteren Servers.
+      required: [type, spaceId, conversationId, lastReadSeq]
+      properties:
+        type:
+          type: string
+          enum: [read.updated]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        lastReadSeq:
+          type: integer
+          format: int64
+        mentionCount:
+          type: integer
+          format: int64
+    SpaceChangedEvent:
+      type: object
+      description: |
+        Am Space hat sich etwas geändert: Name, Icon, Einstellungen oder Löschung (`space.changed`) oder
+        seine Mitglieder, ihre Rollen, ihr Status oder ihre Namen (`members.changed`). Der Client lädt neu,
+        was er davon zeigt; bei `members.changed` auch die Liste seiner Konversationen, weil mit einem
+        Mitglied des Space auch Mitglieder seiner Channels kommen und gehen und Direktnachrichten Namen und
+        Status ihrer Teilnehmer zeigen. Geht an alle Mitglieder des Space. Die Wiederherstellung eines
+        gelöschten Space meldet kein `space.changed`: Mit einem gelöschten Space ist niemand verbunden. Wer
+        ihn zurückholt, hört `memberships.changed`.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [space.changed, members.changed]
+        spaceId:
+          type: string
+          format: uuid
+    MembershipsChangedEvent:
+      type: object
+      description: |
+        Der Account ist in anderen Spaces Mitglied als bisher, seine Rolle in einem hat sich geändert, oder
+        er hat sich dort abwesend gemeldet; der Client lädt seine Spaces neu. Geht nur an diesen Account.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [memberships.changed]
+    TypingEvent:
+      type: object
+      description: |
+        Jemand tippt in einer Konversation oder einem Thread. Der Client zeigt das fünf Sekunden lang oder
+        bis eine Nachricht der Person eintrifft; `stopped` nimmt die Anzeige sofort weg. Flüchtig: Es gibt
+        dazu nichts zu laden, deshalb trägt das Event den Namen selbst. Geht an Mitglieder der
+        Konversation, deren Verbindung sie als im Vordergrund gemeldet hat (`FocusSignal`), auch an die
+        tippende Person selbst.
+      required: [type, spaceId, conversationId, threadRootId, member, stopped]
+      properties:
+        type:
+          type: string
+          enum: [typing]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Die Ausgangsnachricht, wenn im Eingabefeld eines Threads getippt wird.
+        member:
+          $ref: "#/components/schemas/TypingMember"
+        stopped:
+          type: boolean
+    TypingMember:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Der Name im Space, wie ihn die Verbindung der tippenden Person zuletzt gelesen hat.
+    PresenceStatus:
+      type: string
+      description: |
+        `online`: verbunden und in den letzten zehn Minuten aktiv. `away`: verbunden, aber seit zehn Minuten
+        ohne Aktivität oder von Hand abwesend. `offline`: nicht verbunden.
+      enum: [online, away, offline]
+    MemberPresence:
+      type: object
+      required: [memberId, status]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/PresenceStatus"
+    PresenceEvent:
+      type: object
+      description: |
+        Der Status von Mitgliedern eines Space. Als Antwort auf `PresenceWatchSignal` nennt es die
+        gemeldeten Mitglieder, über die der Server etwas weiß, danach bei jedem Wechsel das eine, das ihn
+        vollzogen hat. Wer in einer Antwort fehlt, über den sagt sie nichts: Er ist deshalb nicht offline.
+        Flüchtig: Es gibt dazu nichts zu laden. Geht nur an Verbindungen, die diese Mitglieder gemeldet
+        haben und dem Space angehören.
+      required: [type, spaceId, members]
+      properties:
+        type:
+          type: string
+          enum: [presence]
+        spaceId:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/MemberPresence"
+    ActivitySignal:
+      type: object
+      description: |
+        Die Schemas mit dem Suffix `Signal` beschreiben, was der Client über die WebSocket-Verbindung
+        sendet: nur Flüchtiges. Was der Server nicht versteht, übergeht er; wer mehr sendet, als ein Mensch
+        auslösen kann, wird getrennt (Code 1008).
+
+        `activity`: Jemand ist am Browser. Der Client sendet es beim Verbinden, wenn in den letzten zehn
+        Minuten etwas bedient wurde, und danach höchstens einmal je Minute, solange jemand etwas bedient.
+        Nannte die Meldung beim Verbinden ein Alter (`idleSeconds`), folgt die nächste, sobald wieder
+        etwas bedient wird, ohne die Minute abzuwarten. Zehn Minuten ohne gilt die Verbindung als abwesend.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [activity]
+        idleSeconds:
+          type: integer
+          minimum: 0
+          description: |
+            Vor wie vielen Sekunden zuletzt etwas bedient wurde; fehlt es, gilt: gerade eben. Der Client
+            nennt es beim Verbinden, damit die zehn Minuten nach einer neuen Verbindung nicht von vorn zählen.
+            Es zählt nur in der ersten Meldung einer Verbindung; jede spätere gilt als gerade eben.
+    FocusSignal:
+      type: object
+      description: |
+        Welche Konversation die Verbindung im Vordergrund hat; ohne `conversationId` keine. Nur für sie
+        bekommt die Verbindung `TypingEvent`.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [focus]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+    TypingSignal:
+      type: object
+      description: |
+        Die Person tippt in einer Konversation, der sie angehört. Der Client sendet es höchstens alle drei
+        Sekunden, solange getippt wird, und mit `stopped`, wenn das Eingabefeld geleert wird.
+      required: [type, spaceId, conversationId]
+      properties:
+        type:
+          type: string
+          enum: [typing]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+        stopped:
+          type: boolean
+    PresenceWatchSignal:
+      type: object
+      description: |
+        Die Mitglieder eines Space, deren Status die Verbindung gerade zeigt. Jede Meldung ersetzt die
+        vorige, auch die für einen anderen Space, und wird mit einem `PresenceEvent` beantwortet, das die
+        nennt, über die der Server etwas weiß. Der Client wiederholt sie einmal je Minute: So fällt auf,
+        wessen Status verfallen ist. Mehr als `presenceWatchMembers` Mitglieder nimmt der Server nicht an,
+        und von den Meldungen einer Verbindung fünf auf einmal und auf Dauer eine je Sekunde; was darüber
+        hinausgeht, entfällt ohne Antwort.
+      required: [type, spaceId, memberIds]
+      properties:
+        type:
+          type: string
+          enum: [presence.watch]
+        spaceId:
+          type: string
+          format: uuid
+        memberIds:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            format: uuid

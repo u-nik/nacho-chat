@@ -11,19 +11,256 @@ import (
 )
 
 type Account struct {
+	ID            uuid.UUID
+	KeycloakID    string
+	Email         string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	Name          string
+	Locale        string
+	Version       int32
+	NotifyBrowser bool
+	NotifyPush    bool
+	NotifyEmail   bool
+	AvatarID      *uuid.UUID
+	DeletedAt     *time.Time
+}
+
+type AccountAvatar struct {
+	AccountID uuid.UUID
+	ID        uuid.UUID
+	MediaType string
+	Data      []byte
+	CreatedAt time.Time
+}
+
+type AuditEvent struct {
+	SpaceID    uuid.UUID
 	ID         uuid.UUID
-	KeycloakID string
-	Email      string
+	ActorID    *uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   *uuid.UUID
+	Data       []byte
 	CreatedAt  time.Time
-	UpdatedAt  time.Time
+}
+
+type Conversation struct {
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	Kind        string
+	Name        *string
+	Topic       string
+	Description string
+	IsDefault   bool
+	IsMain      bool
+	DmKey       *string
+	CreatedBy   *uuid.UUID
+	Version     int32
+	LastSeq     int64
+	MemberCount int32
+	ArchivedAt  *time.Time
+	DeletedAt   *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type ConversationMember struct {
+	SpaceID           uuid.UUID
+	ConversationID    uuid.UUID
+	MemberID          uuid.UUID
+	LastReadSeq       int64
+	JoinedAt          time.Time
+	NotificationLevel *string
+}
+
+type File struct {
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	ConversationID  *uuid.UUID
+	UploaderID      uuid.UUID
+	Name            string
+	Size            int64
+	MediaType       string
+	ObjectKey       string
+	Status          string
+	Unscanned       bool
+	Width           *int32
+	Height          *int32
+	ThumbnailKey    *string
+	ThumbnailWidth  *int32
+	ThumbnailHeight *int32
+	MessageID       *uuid.UUID
+	Position        *int32
+	DeletedAt       *time.Time
+	CreatedAt       time.Time
+}
+
+type Invitation struct {
+	SpaceID       uuid.UUID
+	ID            uuid.UUID
+	Kind          string
+	Email         *string
+	TokenHash     []byte
+	CreatedBy     uuid.UUID
+	InvitedByName string
+	ExpiresAt     time.Time
+	MaxUses       *int32
+	Uses          int32
+	RevokedAt     *time.Time
+	CreatedAt     time.Time
+}
+
+type Membership struct {
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	AccountID   *uuid.UUID
+	Role        string
+	Status      string
+	DisplayName string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Away        bool
+}
+
+type Mention struct {
+	SpaceID        uuid.UUID
+	ID             int64
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	ThreadRootID   *uuid.UUID
+	Seq            int64
+	AuthorID       uuid.UUID
+	MemberID       *uuid.UUID
+}
+
+type Message struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Seq            int64
+	AuthorID       uuid.UUID
+	ClientID       uuid.UUID
+	Body           string
+	EditedAt       *time.Time
+	DeletedAt      *time.Time
+	CreatedAt      time.Time
+	ThreadRootID   *uuid.UUID
+	Kind           string
+	Revision       int32
+	ReplyCount     int32
+	LastReplySeq   int64
+	LastReplyAt    *time.Time
+	ReplyAuthors   []uuid.UUID
+	SearchIndexed  bool
+}
+
+type MessageSearch struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	Search    interface{}
+}
+
+type Notification struct {
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	Kind           string
+	ThreadRootID   *uuid.UUID
+	Seq            int64
+	MailPending    bool
+	MailClaim      *int64
+	MailClaimedAt  *time.Time
+	CreatedAt      time.Time
+}
+
+type OwnConversation struct {
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID *uuid.UUID
+	Unread         int64
+	Mentions       int64
+	Muted          bool
+}
+
+type OwnNotification struct {
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID uuid.UUID
+	MessageID      uuid.UUID
+	Kind           string
+	CreatedAt      time.Time
+}
+
+type OwnThread struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	Unread   int64
+}
+
+type PushSubscription struct {
+	SessionID uuid.UUID
+	AccountID uuid.UUID
+	Endpoint  string
+	CreatedAt time.Time
+}
+
+type Reaction struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	Emoji     string
+	MemberID  uuid.UUID
+	CreatedAt time.Time
 }
 
 type Session struct {
-	ID             uuid.UUID
-	TokenHash      []byte
-	AccountID      uuid.UUID
-	RefreshToken   []byte
-	TokenExpiresAt time.Time
-	ExpiresAt      time.Time
+	ID                uuid.UUID
+	TokenHash         []byte
+	AccountID         uuid.UUID
+	RefreshToken      []byte
+	TokenExpiresAt    time.Time
+	ExpiresAt         time.Time
+	CreatedAt         time.Time
+	IdentityProvider  string
+	KeycloakSessionID string
+}
+
+type Space struct {
+	ID                       uuid.UUID
+	Slug                     string
+	Name                     string
+	Icon                     string
+	Plan                     string
+	SsoOrganization          *string
+	MembersMayInvite         bool
+	MembersMayCreateChannels bool
+	MembersMayMentionChannel bool
+	InvitationLinksEnabled   bool
+	Version                  int32
+	CreatedBy                *uuid.UUID
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
+	DeletedAt                *time.Time
+	PurgeAt                  *time.Time
+	FileQuota                int64
+	SearchLanguage           string
+	IconImageID              *uuid.UUID
+}
+
+type SpaceIcon struct {
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+	MediaType string
+	Data      []byte
+	CreatedAt time.Time
+}
+
+type ThreadSubscription struct {
+	SpaceID        uuid.UUID
+	RootID         uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID uuid.UUID
+	LastReadSeq    int64
 	CreatedAt      time.Time
 }

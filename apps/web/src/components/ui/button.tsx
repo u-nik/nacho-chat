@@ -10,10 +10,16 @@ export const buttonVariants = cva(
         primary: "bg-accent text-accent-foreground hover:bg-accent-hover",
         secondary: "border border-border bg-surface text-foreground hover:bg-surface-raised",
         ghost: "text-foreground hover:bg-surface-raised",
+        danger: "bg-danger text-danger-foreground hover:bg-danger-hover",
+        dangerGhost: "text-danger hover:bg-danger/10",
       },
       size: {
+        sm: "h-8 px-3",
         md: "h-10 px-4",
         lg: "h-12 px-6",
+        icon: "size-8",
+        // Die Schaltflächen der Space-Leiste: nur ein Icon, so groß wie das Icon eines Space.
+        iconLg: "size-10",
       },
     },
     defaultVariants: {

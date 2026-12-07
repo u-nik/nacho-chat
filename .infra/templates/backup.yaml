@@ -1,0 +1,389 @@
+{{- if .Values.backup.enabled }}
+{{- /*
+Sicherung und geprobte Wiederherstellung (docs/spezifikation.md 7.4):
+  nacho-backup-store    eigener Objektspeicher, nicht auf den Knoten der Datenbank und des einen Pods der Dateien
+  nacho-backup          WAL laufend und täglich eine Vollsicherung der Datenbank (Plugin Barman Cloud)
+  nacho-backup-files    täglicher Abgleich der Dateien; was verschwindet, bleibt retentionDays Tage
+  nacho-backup-offsite  stündlich verschlüsselt nach außerhalb (nur mit backup.offsite.enabled)
+  nacho-restore-check   wöchentlich eine Wegwerf-Kopie der Datenbank aus der Sicherung (nacho-restore-copy),
+                        geprüft und gemessen
+*/}}
+{{- $b := .Values.backup }}
+{{- /* Die Markierungen gelöschter Accounts bleiben 90 Tage (spaces.DeletionMarkKeep): länger als jeder Zeitpunkt, auf den sich die Datenbank setzen lässt. */}}
+{{- if or (lt (int $b.retentionDays) 1) (gt (int $b.retentionDays) 85) }}
+{{- fail "backup.retentionDays: 1 bis 85; länger hält worker nicht fest, welche Accounts gelöscht wurden (docs/spezifikation.md 7.4)" }}
+{{- end }}
+{{- /* Die Frist von NachoDatabaseBackupOverdue steht fest, denn ein ScheduledBackup verrät Prometheus seinen Zeitplan nicht: Sie verlangt eine Vollsicherung am Tag. Tag, Monat und Wochentag bleiben deshalb offen. */}}
+{{- if not (regexMatch "^\\s*(@(hourly|daily|midnight)|\\S+\\s+\\S+\\s+\\S+\\s+[*?]\\s+\\*\\s+[*?])\\s*$" $b.databaseSchedule) }}
+{{- fail "backup.databaseSchedule: sechs Felder mit den Sekunden vorn, mindestens täglich (Tag, Monat und Wochentag *); der Alarm für die Vollsicherung erwartet eine am Tag" }}
+{{- end }}
+{{- $endpoint := include "nacho.backupStoreEndpoint" . }}
+{{- $region := ternary "us-east-1" $b.store.external.region $b.store.enabled }}
+{{- if $b.store.enabled }}
+{{- /* Nicht neben PostgreSQL und nicht neben dem einen Pod des Datei-Speichers. Ein Verbund übersteht den Verlust eines Knotens selbst: Neben einem seiner Pods darf die Sicherung stehen, sonst bräuchte der Cluster einen Knoten mehr. */}}
+{{- $data := list (dict "labelSelector" (dict "matchLabels" (dict "cnpg.io/cluster" "nacho-postgres")) "topologyKey" "kubernetes.io/hostname") }}
+{{- if le (int (.Values.objectStore.replicas | default 1)) 1 }}
+{{- $data = prepend $data (dict "labelSelector" (dict "matchLabels" (include "nacho.selectorLabels" (dict "component" "object-store") | fromYaml)) "topologyKey" "kubernetes.io/hostname") }}
+{{- end }}
+{{- $affinity := dict }}
+{{- if eq $b.store.separateNodes "required" }}
+{{- $affinity = dict "podAntiAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" $data) }}
+{{- else }}
+{{- $preferred := list }}
+{{- range $data }}
+{{- $preferred = append $preferred (dict "weight" 100 "podAffinityTerm" .) }}
+{{- end }}
+{{- $affinity = dict "podAntiAffinity" (dict "preferredDuringSchedulingIgnoredDuringExecution" $preferred) }}
+{{- end }}
+{{ include "nacho.rustfs" (dict "root" . "component" "backup-store" "secret" .Values.secrets.backupStore "values" $b.store "affinity" $affinity) }}
+---
+# Die Buckets legt niemand sonst an: Weder das WAL noch eine Vollsicherung schreiben in einen, der fehlt. Nach
+# jeder Installation und jedem Upgrade, wenn der Speicher bereit ist; einen vorhandenen lässt rclone stehen.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nacho-backup-buckets
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "backup-buckets") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "nacho.componentLabels" (dict "root" . "component" "backup-buckets") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "nacho.podSecurityContext" . | nindent 8 }}
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: rclone
+          image: "{{ .Values.image.rclone.repository }}:{{ .Values.image.rclone.tag }}"
+          command: [sh, -c, 'rclone mkdir "backup:$DATABASE_BUCKET" && rclone mkdir "backup:$FILES_BUCKET"']
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: DATABASE_BUCKET, value: {{ $b.store.databaseBucket | quote }} }
+            - { name: FILES_BUCKET, value: {{ $b.store.filesBucket | quote }} }
+            {{- include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" .Values.secrets.backupStore "pathStyle" true) | nindent 12 }}
+          securityContext:
+            {{- include "nacho.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml $b.jobResources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nacho-backup-scripts
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+data:
+  backup-files.sh: |
+    {{- .Files.Get "files/backup-files.sh" | nindent 4 }}
+  backup-offsite.sh: |
+    {{- .Files.Get "files/backup-offsite.sh" | nindent 4 }}
+  restore-check.sh: |
+    {{- .Files.Get "files/restore-check.sh" | nindent 4 }}
+{{- /* Die Dateien: vom Speicher der Anwendung in den der Sicherungen. */}}
+{{- $files := concat
+  (include "nacho.rcloneRemote" (dict "name" "FILES" "endpoint" (include "nacho.objectStoreEndpoint" .) "region" .Values.objectStore.region "secret" .Values.secrets.objectStore "pathStyle" true) | fromYamlArray)
+  (include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" .Values.secrets.backupStore "pathStyle" true) | fromYamlArray)
+  (list
+    (dict "name" "FILES_BUCKET" "value" .Values.objectStore.bucket)
+    (dict "name" "BACKUP_BUCKET" "value" $b.store.filesBucket)
+    (dict "name" "RETENTION_DAYS" "value" (toString $b.retentionDays))) }}
+{{ include "nacho.backupCronJob" (dict "root" . "component" "backup-files" "schedule" $b.filesSchedule "script" "backup-files.sh" "env" $files) }}
+{{- if $b.offsite.enabled }}
+{{- /* Die Kopie außerhalb: beide Buckets der Sicherung, verschlüsselt. */}}
+{{- $offsite := concat
+  (include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" .Values.secrets.backupStore "pathStyle" true) | fromYamlArray)
+  (include "nacho.rcloneRemote" (dict "name" "OFFSITES3" "endpoint" (required "backup.offsite.endpoint fehlt" $b.offsite.endpoint) "region" $b.offsite.region "secret" .Values.secrets.backupOffsite "pathStyle" $b.offsite.pathStyle) | fromYamlArray)
+  (list
+    (dict "name" "RCLONE_CONFIG_OFFSITE_TYPE" "value" "crypt")
+    (dict "name" "RCLONE_CONFIG_OFFSITE_REMOTE" "value" (printf "offsites3:%s" (required "backup.offsite.bucket fehlt" $b.offsite.bucket)))
+    (dict "name" "CRYPT_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" .Values.secrets.backupOffsite "key" "cryptPassword")))
+    (dict "name" "CRYPT_SALT" "valueFrom" (dict "secretKeyRef" (dict "name" .Values.secrets.backupOffsite "key" "cryptSalt")))
+    (dict "name" "BUCKETS" "value" (printf "%s %s" $b.store.databaseBucket $b.store.filesBucket))) }}
+{{ include "nacho.backupCronJob" (dict "root" . "component" "backup-offsite" "schedule" $b.offsite.schedule "script" "backup-offsite.sh" "env" $offsite) }}
+{{- end }}
+{{- if .Values.postgres.enabled }}
+---
+{{- /* Die Region des Speichers, wie sie die Abgleiche mit rclone auch bekommen. Das Plugin nimmt sie nur aus einem Secret; sie ist kein Geheimnis. Ohne sie signiert es für us-east-1, und ein Dienst, der die Region prüft, lehnt WAL und Vollsicherungen ab. */}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nacho-backup-region
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  region: {{ $region | quote }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: nacho-backup
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  # Vollsicherungen und WAL, die keinen Zeitpunkt der letzten Tage mehr brauchen, entfernt das Plugin.
+  retentionPolicy: {{ printf "%dd" (int $b.retentionDays) | quote }}
+  configuration:
+    destinationPath: s3://{{ $b.store.databaseBucket }}/
+    endpointURL: {{ $endpoint }}
+    s3Credentials:
+      accessKeyId:
+        name: {{ .Values.secrets.backupStore }}
+        key: accessKey
+      secretAccessKey:
+        name: {{ .Values.secrets.backupStore }}
+        key: secretKey
+      region:
+        name: nacho-backup-region
+        key: region
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: nacho-postgres
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $b.databaseSchedule | quote }}
+  # Nicht gleich beim Anlegen: Bei einer frischen Installation fehlen dann womöglich noch die Buckets. Bis zur
+  # ersten Vollsicherung in der Nacht gibt es nichts, das sie bräuchte.
+  backupOwnerReference: self
+  cluster:
+    name: nacho-postgres
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+---
+# Die Probe legt nur ihre eigene Kopie an und löscht nur sie. In die Datenbank kommt sie über das Netz, mit
+# den Logins der Migrationen und von Keycloak, nicht über die Pods. Die Kopie heißt anders als die Probe:
+# CNPG legt für jeden Cluster ServiceAccount, Role und RoleBinding unter dessen Namen an und überschriebe
+# sonst die der Probe.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nacho-restore-check
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nacho-restore-check
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [create]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    resourceNames: [nacho-restore-copy]
+    verbs: [get, list, watch, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nacho-restore-check
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nacho-restore-check
+subjects:
+  - kind: ServiceAccount
+    name: nacho-restore-check
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nacho-restore-check
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
+data:
+  # Die Kopie: eine Instanz wie das Original, aus dessen Sicherung bis ans Ende des WAL. Sie sichert selbst nichts.
+  cluster.yaml: |
+    apiVersion: postgresql.cnpg.io/v1
+    kind: Cluster
+    metadata:
+      name: nacho-restore-copy
+      labels:
+        {{- include "nacho.selectorLabels" (dict "component" "restore-copy") | nindent 8 }}
+    spec:
+      instances: 1
+      imageName: {{ .Values.image.postgres | quote }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      storage:
+        size: {{ .Values.postgres.storage.size }}
+        {{- with .Values.postgres.storage.storageClass }}
+        storageClass: {{ . }}
+        {{- end }}
+      resources:
+        {{- toYaml .Values.postgres.resources | nindent 8 }}
+      bootstrap:
+        recovery:
+          source: origin
+      externalClusters:
+        - name: origin
+          plugin:
+            name: barman-cloud.cloudnative-pg.io
+            parameters:
+              barmanObjectName: nacho-backup
+              serverName: {{ $b.serverName | quote }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nacho-restore-check
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
+spec:
+  schedule: {{ $b.restoreCheck.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Ein zweiter Versuch prüft nichts anderes; ein Fehler soll als Fehler stehen bleiben.
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ add $b.restoreCheck.maxSeconds 1800 }}
+      template:
+        metadata:
+          labels:
+            {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: nacho-restore-check
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "nacho.podSecurityContext" . | nindent 12 }}
+            runAsUser: 65534
+            runAsGroup: 65534
+          initContainers:
+            # Das Image von PostgreSQL bringt psql mit, aber kein kubectl.
+            - name: kubectl
+              image: "{{ .Values.image.kubectl.repository }}:{{ .Values.image.kubectl.tag }}"
+              command: [cp, /usr/local/bin/kubectl, /tools/kubectl]
+              securityContext:
+                {{- include "nacho.containerSecurityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml $b.jobResources | nindent 16 }}
+              volumeMounts:
+                - { name: tools, mountPath: /tools }
+          containers:
+            - name: restore-check
+              image: {{ .Values.image.postgres | quote }}
+              command: [bash, /scripts/restore-check.sh]
+              env:
+                - { name: HOME, value: /tmp }
+                - { name: PGSSLMODE, value: require }
+                - { name: ORIGIN_HOST, value: nacho-postgres-rw }
+                - { name: COPY, value: nacho-restore-copy }
+                - { name: MAX_SECONDS, value: {{ $b.restoreCheck.maxSeconds | quote }} }
+                - { name: REALM, value: {{ .Values.keycloak.realm | quote }} }
+                - name: MIGRATE_USER
+                  valueFrom: { secretKeyRef: { name: {{ .Values.secrets.dbMigrate }}, key: username } }
+                - name: MIGRATE_PASSWORD
+                  valueFrom: { secretKeyRef: { name: {{ .Values.secrets.dbMigrate }}, key: password } }
+                - name: KEYCLOAK_USER
+                  valueFrom: { secretKeyRef: { name: {{ .Values.secrets.dbKeycloak }}, key: username } }
+                - name: KEYCLOAK_PASSWORD
+                  valueFrom: { secretKeyRef: { name: {{ .Values.secrets.dbKeycloak }}, key: password } }
+              securityContext:
+                {{- include "nacho.containerSecurityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml $b.jobResources | nindent 16 }}
+              volumeMounts:
+                - { name: tools, mountPath: /tools, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+                - { name: manifest, mountPath: /etc/nacho-restore, readOnly: true }
+          volumes:
+            - { name: tools, emptyDir: { sizeLimit: 128Mi } }
+            - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+            - { name: scripts, configMap: { name: nacho-backup-scripts } }
+            - { name: manifest, configMap: { name: nacho-restore-check } }
+{{- end }}
+{{- end }}
+
+{{- /* Ein CronJob mit rclone: (dict "root" . "component" … "schedule" … "script" … "env" <Liste>) */}}
+{{- define "nacho.backupCronJob" -}}
+{{- $root := .root }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nacho-{{ .component }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
+spec:
+  schedule: {{ .schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 21600
+      template:
+        metadata:
+          labels:
+            {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          {{- with $root.Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "nacho.podSecurityContext" $root | nindent 12 }}
+            runAsUser: 65534
+            runAsGroup: 65534
+          containers:
+            - name: rclone
+              image: "{{ $root.Values.image.rclone.repository }}:{{ $root.Values.image.rclone.tag }}"
+              command: [sh, /scripts/{{ .script }}]
+              env:
+                - { name: HOME, value: /tmp }
+                {{- toYaml .env | nindent 16 }}
+              securityContext:
+                {{- include "nacho.containerSecurityContext" $root | nindent 16 }}
+              resources:
+                {{- toYaml $root.Values.backup.jobResources | nindent 16 }}
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+          volumes:
+            - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+            - { name: scripts, configMap: { name: nacho-backup-scripts } }
+{{- end }}

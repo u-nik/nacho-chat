@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import * as z from "zod";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { buttonVariants } from "@/components/ui/button";
 import { LOGIN_FAILED_REASONS, loginHref } from "@/lib/auth";
+import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
 
 // Ein unbekannter Grund gilt als „nicht erreichbar“, damit ein älterer Client neue Gründe von api übersteht.

@@ -1,7 +1,9 @@
-import * as z from "zod";
+import * as z from "@/lib/schema";
 
 const schema = z.object({
   build: z.string().min(1),
+  // Kontoseiten von Keycloak für E-Mail-Adresse, Passwort und zweite Faktoren; der Wert wird zu einem Link.
+  accountConsoleUrl: z.url({ protocol: /^https?$/ }),
 });
 
 export type PublicConfig = z.infer<typeof schema>;

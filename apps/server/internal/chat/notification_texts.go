@@ -1,0 +1,190 @@
+package chat
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+)
+
+// What a notification and the e-mail about unread messages say. Like the answers of commands, these are
+// among the few texts the server writes itself: a service worker and a mail program show them where no
+// client of ours runs. German in the informal form the product uses throughout.
+
+// maxNotificationBody is how much of a message a notification shows, in characters.
+const maxNotificationBody = 200
+
+// unknownName stands where a text refers to somebody or something the reader cannot be told the name of.
+const unknownName = "…"
+
+// notificationTitle says who wrote where: author, the channel if there is one (place, with its #), and
+// the space, since an account hears from several.
+func notificationTitle(language string, reply bool, author, place, space string) string {
+	german := language == locale.German
+	switch {
+	case reply && place != "" && german:
+		return fmt.Sprintf("%s im Thread in %s (%s)", author, place, space)
+	case reply && place != "":
+		return fmt.Sprintf("%s in a thread in %s (%s)", author, place, space)
+	case reply && german:
+		return fmt.Sprintf("%s im Thread (%s)", author, space)
+	case reply:
+		return fmt.Sprintf("%s in a thread (%s)", author, space)
+	case place != "":
+		return fmt.Sprintf("%s in %s (%s)", author, place, space)
+	}
+	return fmt.Sprintf("%s (%s)", author, space)
+}
+
+// notificationBody turns a message into the text of its notification: names in place of the ids of
+// mentions, on one line, cut to a length. Markup stays as it was typed. channels are the names of the
+// channels the reader may know. A message without text shows the names of its files.
+func notificationBody(language string, message openapi.Message, channels map[uuid.UUID]string) string {
+	names := make(map[string]string, len(message.Mentions))
+	for _, member := range message.Mentions {
+		names[member.Id.String()] = member.Name
+	}
+	text := memberToken.ReplaceAllStringFunc(message.Body, func(token string) string {
+		if name := names[token[2:len(token)-1]]; name != "" {
+			return "@" + name
+		}
+		return "@" + unknownName
+	})
+	text = channelToken.ReplaceAllStringFunc(text, func(token string) string {
+		if id, err := uuid.Parse(token[2 : len(token)-1]); err == nil && channels[id] != "" {
+			return "#" + channels[id]
+		}
+		return "#" + unknownName
+	})
+	text = everyoneToken.ReplaceAllStringFunc(text, func(token string) string {
+		return "@" + token[2:len(token)-1]
+	})
+	text = strings.Join(strings.Fields(text), " ")
+	if message.Kind == openapi.Action && text != "" {
+		// "/me waves" reads as a sentence about its author.
+		text = message.Author.Name + " " + text
+	}
+	if text == "" && len(message.Attachments) > 0 {
+		files := make([]string, 0, len(message.Attachments))
+		for _, file := range message.Attachments {
+			files = append(files, file.Name)
+		}
+		switch {
+		case language == locale.German && len(files) == 1:
+			text = "Datei: " + files[0]
+		case language == locale.German:
+			text = "Dateien: " + strings.Join(files, ", ")
+		case len(files) == 1:
+			text = "File: " + files[0]
+		default:
+			text = "Files: " + strings.Join(files, ", ")
+		}
+	}
+	if utf8.RuneCountInString(text) > maxNotificationBody {
+		text = string([]rune(text)[:maxNotificationBody-1]) + "…"
+	}
+	return text
+}
+
+// digestLine is one line of the e-mail about unread messages: a conversation, why its messages concern
+// the reader, and how many there are. place is the name of a channel with its #, or the others of a direct
+// message.
+type digestLine struct {
+	place string
+	kind  string
+	count int64
+}
+
+func counted(count int64, one, many string) string {
+	if count == 1 {
+		return one
+	}
+	return strconv.FormatInt(count, 10) + " " + many
+}
+
+func (l digestLine) text(language string) string {
+	german := language == locale.German
+	var what string
+	switch {
+	case l.kind == noteMention && german:
+		what = counted(l.count, "1 Erwähnung", "Erwähnungen")
+	case l.kind == noteMention:
+		what = counted(l.count, "1 mention", "mentions")
+	case l.kind == noteThread && german:
+		what = counted(l.count, "1 Antwort in einem Thread", "Antworten in Threads")
+	case l.kind == noteThread:
+		what = counted(l.count, "1 reply in a thread", "replies in threads")
+	case german:
+		what = counted(l.count, "1 Nachricht", "Nachrichten")
+	default:
+		what = counted(l.count, "1 message", "messages")
+	}
+	return l.place + ": " + what
+}
+
+// digestLetter is the e-mail about what a member has not read in a space. It counts and says where; what
+// was written stays in the application, behind the sign-in. more says that there are conversations the
+// lines leave out.
+func digestLetter(language, space, link string, lines []digestLine, more bool) mail.Letter {
+	list := make([]string, 0, len(lines)+1)
+	for _, line := range lines {
+		list = append(list, line.text(language))
+	}
+	if language == locale.German {
+		if more {
+			list = append(list, "und weitere")
+		}
+		return mail.Letter{
+			Language:   locale.German,
+			Subject:    fmt.Sprintf("Ungelesenes im Space „%s“", space),
+			Greeting:   "Hallo,",
+			Paragraphs: []string{fmt.Sprintf("im Space „%s“ wartet seit einer Weile etwas auf dich:", space)},
+			List:       list,
+			Action:     &mail.Action{Label: "Zum Space", URL: link},
+			Notes: []string{
+				"Was geschrieben wurde, steht nicht in dieser E-Mail: Du liest es nach der Anmeldung.",
+				"Du bekommst diese E-Mail, weil du etwas 15 Minuten lang nicht gelesen hast und in der Zeit nicht bei Nacho warst. In deinem Profil stellst du ein, ob du solche E-Mails bekommst. Worüber dich eine einzelne Konversation benachrichtigt, legst du an der Glocke in ihrer Kopfzeile fest oder mit /mute und /unmute.",
+			},
+		}
+	}
+	if more {
+		list = append(list, "and more")
+	}
+	return mail.Letter{
+		Language:   locale.English,
+		Subject:    fmt.Sprintf("Unread in the space “%s”", space),
+		Greeting:   "Hello,",
+		Paragraphs: []string{fmt.Sprintf("something has been waiting for you in the space “%s” for a while:", space)},
+		List:       list,
+		Action:     &mail.Action{Label: "To the space", URL: link},
+		Notes: []string{
+			"What was written is not in this e-mail: you read it after signing in.",
+			"You get this e-mail because you have not read something for 15 minutes and were not on Nacho in that time. In your profile you choose whether you get such e-mails. What a single conversation notifies you about you choose at the bell in its header, or with /mute and /unmute.",
+		},
+	}
+}
+
+// directPlace names a direct message by the others in it.
+func directPlace(language string, others []string) string {
+	const shown = 3
+	if len(others) == 0 {
+		if language == locale.German {
+			return "Direktnachricht"
+		}
+		return "Direct message"
+	}
+	if len(others) > shown {
+		rest := len(others) - shown
+		if language == locale.German {
+			return strings.Join(others[:shown], ", ") + " und " + strconv.Itoa(rest) + " weitere"
+		}
+		return strings.Join(others[:shown], ", ") + " and " + strconv.Itoa(rest) + " more"
+	}
+	return strings.Join(others, ", ")
+}

@@ -1,0 +1,541 @@
+package spaces
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/jsonstream"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+)
+
+// Information and export, for an account and for a space (docs/spezifikation.md 4.3). An export is one
+// JSON file that goes out piece by piece: the first part is read and checked before the first byte, so
+// that a refusal is still an ordinary error; the rest follows page by page, each in a short transaction
+// of its own. Nothing holds a transaction open for as long as the download takes, and what changes in
+// the meantime is in the file or not yet.
+
+// exportPage is how many rows a page of an export reads.
+const exportPage = 500
+
+// Export is a file that is written after its first part has been checked.
+type Export struct {
+	// Filename is the name the browser saves the file under.
+	Filename string
+	write    func(ctx context.Context, w *jsonstream.Writer) error
+}
+
+// WriteTo writes the file. An error after the first byte cannot become an error response; the caller
+// breaks the connection off instead, so that nobody takes a part for the whole.
+func (e *Export) WriteTo(ctx context.Context, w *jsonstream.Writer) error {
+	if err := e.write(ctx, w); err != nil {
+		return err
+	}
+	return w.Close()
+}
+
+// ExportAccount is what Nacho holds about the account: the profile, its sessions and push subscriptions,
+// and in every space where it is an active member, the membership and what it wrote there.
+func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Export, error) {
+	var (
+		account  openapi.ExportedAccount
+		sessions []openapi.ExportedSession
+		pushes   []openapi.ExportedPushSubscription
+		spaces   []dbgen.ListSpacesForExportRow
+	)
+	err := s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		row, err := work.Queries.GetAccountForExport(ctx, accountID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.Unauthenticated()
+		}
+		if err != nil {
+			return fmt.Errorf("load account: %w", err)
+		}
+		account = openapi.ExportedAccount{
+			Id:            row.ID,
+			Email:         row.Email,
+			Name:          row.Name,
+			Locale:        openapi.Locale(row.Locale),
+			Notifications: openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail},
+			CreatedAt:     row.CreatedAt,
+		}
+		avatar, err := work.Queries.GetAccountAvatar(ctx, accountID)
+		switch {
+		case err == nil:
+			account.Avatar = &openapi.ExportedPicture{MediaType: openapi.ExportedPictureMediaType(avatar.MediaType), Data: avatar.Data}
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("load avatar: %w", err)
+		}
+		sessionRows, err := work.Queries.ListSessionsForExport(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list sessions: %w", err)
+		}
+		sessions = make([]openapi.ExportedSession, 0, len(sessionRows))
+		for _, session := range sessionRows {
+			sessions = append(sessions, openapi.ExportedSession{IdentityProvider: session.IdentityProvider, CreatedAt: session.CreatedAt, ExpiresAt: session.ExpiresAt})
+		}
+		pushRows, err := work.Queries.ListPushSubscriptionsForExport(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list push subscriptions: %w", err)
+		}
+		pushes = make([]openapi.ExportedPushSubscription, 0, len(pushRows))
+		for _, push := range pushRows {
+			pushes = append(pushes, openapi.ExportedPushSubscription{Service: pushService(push.Endpoint), CreatedAt: push.CreatedAt})
+		}
+		if spaces, err = work.Queries.ListSpacesForExport(ctx); err != nil {
+			return fmt.Errorf("list spaces: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	return &Export{
+		Filename: fmt.Sprintf("nacho-account-%s.json", now.UTC().Format(time.DateOnly)),
+		write: func(ctx context.Context, w *jsonstream.Writer) error {
+			w.Object("")
+			w.Value("format", openapi.NachoAccountExport)
+			w.Value("version", openapi.AccountExportVersionN1)
+			w.Value("exportedAt", now)
+			w.Value("account", account)
+			w.Value("sessions", sessions)
+			w.Value("pushSubscriptions", pushes)
+			w.Array("spaces")
+			for _, space := range spaces {
+				if err := s.exportOwnPart(ctx, accountID, space, w); err != nil {
+					return err
+				}
+			}
+			w.End()
+			w.End()
+			return w.Err()
+		},
+	}, nil
+}
+
+// pushService names the push service of an endpoint without the endpoint itself: whoever knows it can
+// wake the browser.
+func pushService(endpoint string) string {
+	address, err := url.Parse(endpoint)
+	if err != nil || address.Host == "" {
+		return ""
+	}
+	return address.Scheme + "://" + address.Host
+}
+
+// exportOwnPart writes what the account is and wrote in one space, also in one that is deleted and can still
+// be restored: what Nacho holds is there until the space is removed for good. A space the account has left
+// since the list was read is left out.
+func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space dbgen.ListSpacesForExportRow, w *jsonstream.Writer) error {
+	var (
+		membership    openapi.ExportedMembership
+		conversations []openapi.ExportedConversationMembership
+		all           []uuid.UUID
+	)
+	err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		row, err := scope.Queries.GetMembershipForExport(ctx, dbgen.GetMembershipForExportParams{SpaceID: space.ID, ID: scope.Member.ID})
+		if err != nil {
+			return fmt.Errorf("load membership: %w", err)
+		}
+		membership = openapi.ExportedMembership{
+			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
+		}
+		rows, err := scope.Queries.ListConversationsForExport(ctx, dbgen.ListConversationsForExportParams{SpaceID: space.ID, MemberID: scope.Member.ID})
+		if err != nil {
+			return fmt.Errorf("list conversations: %w", err)
+		}
+		conversations = []openapi.ExportedConversationMembership{}
+		for _, row := range rows {
+			// What the account wrote counts in every conversation that still exists, also in one it has left.
+			all = append(all, row.ID)
+			if row.JoinedAt == nil {
+				continue
+			}
+			joined := openapi.ExportedConversationMembership{
+				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, JoinedAt: *row.JoinedAt,
+			}
+			if row.LastReadSeq != nil {
+				joined.LastReadSeq = *row.LastReadSeq
+			}
+			if row.NotificationLevel != nil {
+				level := openapi.NotificationLevel(*row.NotificationLevel)
+				joined.NotificationLevel = &level
+			}
+			conversations = append(conversations, joined)
+		}
+		return nil
+	})
+	var refusal *apierror.Error
+	if errors.As(err, &refusal) && refusal.Code == apierror.CodeNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	w.Object("")
+	w.Value("id", space.ID)
+	w.Value("slug", space.Slug)
+	w.Value("name", space.Name)
+	if space.DeletedAt != nil {
+		w.Value("deletedAt", *space.DeletedAt)
+	}
+	w.Value("membership", membership)
+	w.Value("conversations", conversations)
+	w.Array("messages")
+	author := membership.MemberId
+	after := uuid.Nil
+	for len(all) > 0 {
+		var page []openapi.ExportedMessage
+		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+			var err error
+			page, err = exportMessages(ctx, scope, all, &author, after)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for _, message := range page {
+			w.Value("", message)
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		after = page[len(page)-1].Id
+	}
+	w.End()
+	w.Array("reactions")
+	afterMessage, afterEmoji := uuid.Nil, ""
+	for len(all) > 0 {
+		var page []dbgen.ListOwnReactionsForExportRow
+		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnReactionsForExport(ctx, dbgen.ListOwnReactionsForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all,
+				AfterMessage: afterMessage, AfterEmoji: afterEmoji, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own reactions: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, reaction := range page {
+			w.Value("", openapi.ExportedOwnReaction{
+				MessageId: reaction.MessageID, ConversationId: reaction.ConversationID, Emoji: reaction.Emoji, CreatedAt: reaction.CreatedAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterMessage, afterEmoji = page[len(page)-1].MessageID, page[len(page)-1].Emoji
+	}
+	w.End()
+	w.End()
+	return w.Err()
+}
+
+// exportMessages reads a page of the messages and replies in conversations of the scope's space, with
+// their reactions and files; with author only those of this member. A file has an address only while it
+// can be fetched there: released, and in a space that is not deleted (getFileContent).
+func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uuid.UUID, author *uuid.UUID, after uuid.UUID) ([]openapi.ExportedMessage, error) {
+	queries, spaceID := scope.Queries, scope.Space.ID
+	rows, err := queries.ListMessagesForExport(ctx, dbgen.ListMessagesForExportParams{
+		SpaceID: spaceID, ConversationIds: conversations, AuthorID: author, After: after, MaxRows: exportPage,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list messages: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	reactionRows, err := queries.ListReactionsForExport(ctx, dbgen.ListReactionsForExportParams{SpaceID: spaceID, MessageIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list reactions: %w", err)
+	}
+	reactions := map[uuid.UUID][]openapi.ExportedReaction{}
+	for _, row := range reactionRows {
+		groups := reactions[row.MessageID]
+		found := false
+		for i := range groups {
+			if groups[i].Emoji == row.Emoji {
+				groups[i].MemberIds = append(groups[i].MemberIds, row.MemberID)
+				found = true
+				break
+			}
+		}
+		if !found {
+			groups = append(groups, openapi.ExportedReaction{Emoji: row.Emoji, MemberIds: []uuid.UUID{row.MemberID}})
+		}
+		reactions[row.MessageID] = groups
+	}
+	fileRows, err := queries.ListAttachments(ctx, dbgen.ListAttachmentsParams{SpaceID: spaceID, MessageIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list files: %w", err)
+	}
+	files := map[uuid.UUID][]openapi.ExportedFile{}
+	for _, row := range fileRows {
+		if row.MessageID == nil {
+			continue
+		}
+		file := openapi.ExportedFile{
+			Id: row.ID, Name: row.Name, Size: row.Size, MediaType: row.MediaType, Status: openapi.FileStatus(row.Status),
+			UploaderId: row.UploaderID, CreatedAt: row.CreatedAt,
+		}
+		if chat.Downloadable(row.Status) && scope.Space.DeletedAt == nil {
+			address := urls.FileContent(spaceID.String(), row.ID.String(), false)
+			file.ContentPath = &address
+		}
+		files[*row.MessageID] = append(files[*row.MessageID], file)
+	}
+	page := make([]openapi.ExportedMessage, len(rows))
+	for i, row := range rows {
+		page[i] = openapi.ExportedMessage{
+			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Seq: row.Seq,
+			Kind: openapi.MessageKind(row.Kind), AuthorId: row.AuthorID, Body: row.Body,
+			CreatedAt: row.CreatedAt, EditedAt: row.EditedAt,
+			Reactions: reactions[row.ID], Files: files[row.ID],
+		}
+		if page[i].Reactions == nil {
+			page[i].Reactions = []openapi.ExportedReaction{}
+		}
+		if page[i].Files == nil {
+			page[i].Files = []openapi.ExportedFile{}
+		}
+	}
+	return page, nil
+}
+
+// ExportSpace is everything in the space that the owner can read: settings, members, the public channels
+// and the conversations the owner belongs to, with their messages, and the audit log. Only owners export,
+// also from a space that is deleted and can still be restored; the export goes into the audit log. An
+// owner who loses the role meanwhile gets no further page.
+func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID) (*Export, error) {
+	var (
+		exporter      uuid.UUID
+		space         openapi.ExportedSpace
+		conversations []dbgen.ListConversationsForExportRow
+	)
+	err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
+		exporter = scope.Member.ID
+		view := spaceView(scope.Space, scope.Member)
+		space = openapi.ExportedSpace{
+			Id: scope.Space.ID, Slug: scope.Space.Slug, Name: scope.Space.Name, Icon: scope.Space.Icon,
+			Settings: view.Settings, CreatedAt: scope.Space.CreatedAt, DeletedAt: scope.Space.DeletedAt,
+		}
+		icon, err := scope.Queries.GetSpaceIcon(ctx, spaceID)
+		switch {
+		case err == nil:
+			space.IconImage = &openapi.ExportedPicture{MediaType: openapi.ExportedPictureMediaType(icon.MediaType), Data: icon.Data}
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("load icon: %w", err)
+		}
+		rows, err := scope.Queries.ListConversationsForExport(ctx, dbgen.ListConversationsForExportParams{SpaceID: spaceID, MemberID: scope.Member.ID})
+		if err != nil {
+			return fmt.Errorf("list conversations: %w", err)
+		}
+		// The owner exports what they see: every public channel, a private channel or a direct conversation
+		// only as a member of it.
+		for _, row := range rows {
+			if chat.SeesConversation(row.Kind, row.JoinedAt != nil) {
+				conversations = append(conversations, row)
+			}
+		}
+		return audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+			Action: audit.SpaceExported, Actor: scope.Member.ID, TargetType: audit.TargetSpace, Target: spaceID,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	return &Export{
+		Filename: fmt.Sprintf("nacho-%s-%s.json", space.Slug, now.UTC().Format(time.DateOnly)),
+		write: func(ctx context.Context, w *jsonstream.Writer) error {
+			w.Object("")
+			w.Value("format", openapi.NachoSpaceExport)
+			w.Value("version", openapi.SpaceExportVersionN1)
+			w.Value("exportedAt", now)
+			w.Value("exportedBy", exporter)
+			w.Value("space", space)
+			steps := []func(context.Context, uuid.UUID, uuid.UUID, []dbgen.ListConversationsForExportRow, *jsonstream.Writer) error{
+				s.exportMembers, s.exportConversations, s.exportSpaceMessages, s.exportAuditEvents,
+			}
+			for _, step := range steps {
+				if err := step(ctx, accountID, spaceID, conversations, w); err != nil {
+					return err
+				}
+			}
+			w.End()
+			return w.Err()
+		},
+	}, nil
+}
+
+// asExporter runs fn for a part of the export of a space, as long as the account may export it.
+func (s *Service) asExporter(ctx context.Context, accountID, spaceID uuid.UUID, fn func(scope *tenant.Scope) error) error {
+	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+		if !scope.Member.Can(authz.ExportSpace, scope.Settings()) {
+			return apierror.Forbidden()
+		}
+		return fn(scope)
+	})
+}
+
+// exportPages writes the array key page by page: read returns the next page after the last row of the one
+// before (nil at first), and the rows to write.
+func exportPages[T any](ctx context.Context, s *Service, accountID, spaceID uuid.UUID, w *jsonstream.Writer, key string, read func(scope *tenant.Scope, last *T) ([]T, error), item func(T) any) error {
+	w.Array(key)
+	var last *T
+	for {
+		var page []T
+		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
+			var err error
+			page, err = read(scope, last)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for _, row := range page {
+			w.Value("", item(row))
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		last = &page[len(page)-1]
+	}
+	w.End()
+	return w.Err()
+}
+
+func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
+	return exportPages(ctx, s, accountID, spaceID, w, "members",
+		func(scope *tenant.Scope, last *dbgen.ListMembersForExportRow) ([]dbgen.ListMembersForExportRow, error) {
+			after := uuid.Nil
+			if last != nil {
+				after = last.ID
+			}
+			rows, err := scope.Queries.ListMembersForExport(ctx, dbgen.ListMembersForExportParams{SpaceID: spaceID, After: after, MaxRows: exportPage})
+			if err != nil {
+				return nil, fmt.Errorf("list members: %w", err)
+			}
+			return rows, nil
+		},
+		func(row dbgen.ListMembersForExportRow) any {
+			return openapi.ExportedMember{
+				Id: row.ID, Name: row.Name, DisplayName: row.DisplayName, Email: row.Email,
+				Role: openapi.Role(row.Role), Status: openapi.MemberStatus(row.Status), JoinedAt: row.CreatedAt,
+			}
+		})
+}
+
+// exportConversations writes the conversations of the file with their members, a page of conversations
+// at a time.
+func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uuid.UUID, conversations []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
+	w.Array("conversations")
+	for start := 0; start < len(conversations); start += exportPage {
+		batch := conversations[start:min(start+exportPage, len(conversations))]
+		members := make([][]uuid.UUID, len(batch))
+		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
+			for i, conversation := range batch {
+				ids, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
+				if err != nil {
+					return fmt.Errorf("list members of conversation: %w", err)
+				}
+				members[i] = ids
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for i, row := range batch {
+			ids := members[i]
+			if ids == nil {
+				ids = []uuid.UUID{}
+			}
+			w.Value("", openapi.ExportedConversation{
+				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, Topic: row.Topic,
+				Description: row.Description, IsDefault: row.IsDefault, IsMain: row.IsMain, CreatedBy: row.CreatedBy,
+				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+	}
+	w.End()
+	return w.Err()
+}
+
+func (s *Service) exportSpaceMessages(ctx context.Context, accountID, spaceID uuid.UUID, conversations []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
+	ids := make([]uuid.UUID, len(conversations))
+	for i, conversation := range conversations {
+		ids[i] = conversation.ID
+	}
+	return exportPages(ctx, s, accountID, spaceID, w, "messages",
+		func(scope *tenant.Scope, last *openapi.ExportedMessage) ([]openapi.ExportedMessage, error) {
+			after := uuid.Nil
+			if last != nil {
+				after = last.Id
+			}
+			return exportMessages(ctx, scope, ids, nil, after)
+		},
+		func(message openapi.ExportedMessage) any { return message })
+}
+
+func (s *Service) exportAuditEvents(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
+	return exportPages(ctx, s, accountID, spaceID, w, "auditEvents",
+		func(scope *tenant.Scope, last *openapi.ExportedAuditEvent) ([]openapi.ExportedAuditEvent, error) {
+			after := uuid.Nil
+			if last != nil {
+				after = last.Id
+			}
+			rows, err := scope.Queries.ListAuditEventsForExport(ctx, dbgen.ListAuditEventsForExportParams{SpaceID: spaceID, After: after, MaxRows: exportPage})
+			if err != nil {
+				return nil, fmt.Errorf("list audit events: %w", err)
+			}
+			events := make([]openapi.ExportedAuditEvent, len(rows))
+			for i, row := range rows {
+				data := map[string]any{}
+				if err := json.Unmarshal(row.Data, &data); err != nil {
+					return nil, fmt.Errorf("read audit event: %w", err)
+				}
+				events[i] = openapi.ExportedAuditEvent{
+					Id: row.ID, ActorId: row.ActorID, Action: row.Action, TargetType: row.TargetType,
+					TargetId: row.TargetID, Data: data, CreatedAt: row.CreatedAt,
+				}
+			}
+			return events, nil
+		},
+		func(event openapi.ExportedAuditEvent) any { return event })
+}

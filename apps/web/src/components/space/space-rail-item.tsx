@@ -1,0 +1,90 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, useParams } from "@tanstack/react-router";
+import { Trash2 } from "lucide-react";
+import {
+  mentionTotal,
+  spaceMentions,
+  spaceThreads,
+  spaceUnread,
+  unreadBadge,
+  unreadTotal,
+  waitingIn,
+} from "@/lib/conversations";
+import { conversationQueries } from "@/lib/queries/conversations";
+import { unreadQueries } from "@/lib/queries/unread";
+import { useMessages } from "@/messages";
+import type { ConversationList, Space } from "@/types";
+import { SpaceIcon } from "./space-icon";
+
+const selectCounts = (list: ConversationList) => ({
+  unread: unreadTotal(list.items),
+  mentions: mentionTotal(list.items),
+});
+
+// Ein Space in der Space-Leiste; der aktive trägt eine Marke am Rand, ein gelöschter ein Zeichen, Ungelesenes einen Zähler, der bei Erwähnungen diese nennt. Gezählt werden ungelesene Nachrichten und gefolgte Threads mit neuen Antworten.
+export function SpaceRailItem({ space }: { space: Space }) {
+  const messages = useMessages();
+  const deleted = space.deletion != null;
+  const shown = useParams({ strict: false, select: (params) => params.slug === space.slug });
+  // Nur lesen, und nur für den gezeigten Space: Seine Liste halten Events und Abrufe vollständig, ihre Summe ist genauer als der Zähler aller Spaces. Die Listen der anderen beobachtet hier niemand; sie blieben sonst im Cache liegen, ohne dass jemand sie nachlädt.
+  const list = useQuery({
+    ...conversationQueries.list(space.id),
+    enabled: false,
+    subscribed: shown,
+    select: selectCounts,
+  });
+  const listed = shown ? list.data : undefined;
+  const counts = useQuery(unreadQueries.counts()).data;
+  const unread = deleted ? 0 : (listed?.unread ?? spaceUnread(counts, space.id));
+  const mentions = deleted ? 0 : (listed?.mentions ?? spaceMentions(counts, space.id));
+  const threads = deleted ? 0 : spaceThreads(counts, space.id);
+  const total = unread + threads;
+  const name = deleted ? messages.shell.deletedSpace(space.name) : space.name;
+  const waiting = waitingIn(unread, threads, mentions).map((entry) => messages.shell.waiting[entry.kind](entry.count));
+  const label = messages.shell.spaceLabel(name, waiting);
+  return (
+    <Link
+      to="/s/$slug"
+      params={{ slug: space.slug }}
+      aria-label={label}
+      title={label}
+      className="group relative flex rounded-control"
+      data-testid="space-rail-item"
+      data-slug={space.slug}
+      data-icon={space.icon}
+      data-deleted={deleted}
+      data-unread={unread}
+      data-mentions={mentions}
+      data-threads={threads}
+    >
+      <span
+        aria-hidden="true"
+        className="absolute top-1/2 -left-3 hidden h-6 w-1 -translate-y-1/2 rounded-full bg-foreground group-aria-[current=page]:block"
+      />
+      <SpaceIcon
+        name={space.name}
+        icon={space.icon}
+        src={space.iconUrl}
+        className="transition-colors group-hover:bg-surface-raised group-aria-[current=page]:border-foreground group-data-[deleted=true]:opacity-50"
+      />
+      {deleted && (
+        <span
+          aria-hidden="true"
+          className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full border border-border bg-surface text-danger"
+        >
+          <Trash2 className="size-3" />
+        </span>
+      )}
+      {total > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-caption text-accent-foreground"
+          data-testid="space-unread"
+        >
+          {/* Mit Erwähnungen nennt der Zähler sie: In ihnen ist die Person gemeint. */}
+          {mentions > 0 ? `@${unreadBadge(mentions)}` : unreadBadge(total)}
+        </span>
+      )}
+    </Link>
+  );
+}

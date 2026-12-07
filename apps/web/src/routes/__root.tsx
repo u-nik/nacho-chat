@@ -1,19 +1,29 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Link, Outlet, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ErrorView } from "@/components/layout/error-view";
 import { buttonVariants } from "@/components/ui/button";
-import { useMessages } from "@/messages";
+import { useLocale, useMessages } from "@/messages";
 
 interface RouterContext {
   queryClient: QueryClient;
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
-  component: Outlet,
+  component: Root,
   errorComponent: RootError,
   notFoundComponent: NotFound,
 });
+
+function Root() {
+  const locale = useLocale();
+  // Screenreader und Silbentrennung richten sich nach der Sprache des Dokuments; sie folgt der Oberfläche.
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+  return <Outlet />;
+}
 
 function RootError({ error }: { error: unknown }) {
   const router = useRouter();

@@ -1,9 +1,285 @@
 import type { components } from "@/lib/api/schema";
 
-// Die Events der WebSocket-Verbindung stehen in derselben API-Beschreibung wie die Routen.
-export type RealtimeEvent = components["schemas"]["HelloEvent"];
+type Schemas = components["schemas"];
 
-// Unbekannte Typen ergeben null, zusätzliche Felder bleiben unbeachtet: Ein alter Tab übersteht so einen neueren Server.
+// Die Events der WebSocket-Verbindung stehen in derselben API-Beschreibung wie die Routen.
+export type RealtimeEvent =
+  | Schemas["HelloEvent"]
+  | Schemas["ResyncEvent"]
+  | Schemas["MessageEvent"]
+  | Schemas["ConversationChangedEvent"]
+  | Schemas["ConversationsChangedEvent"]
+  | Schemas["ReadStateEvent"]
+  | Schemas["ThreadsChangedEvent"]
+  | Schemas["SpaceChangedEvent"]
+  | Schemas["MembershipsChangedEvent"]
+  | Schemas["TypingEvent"]
+  | Schemas["PresenceEvent"]
+  | Schemas["NotificationEvent"]
+  | Schemas["FileBlockedEvent"];
+
+type Fields = Record<string, unknown>;
+
+function isRecord(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isId(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+function isSeq(value: unknown, min: number): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= min;
+}
+
+function isTime(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+const MEMBER_STATUSES: readonly Schemas["MemberStatus"][] = ["active", "deactivated", "removed"];
+
+function parseMember(value: unknown): Schemas["MemberRef"] | null {
+  if (!isRecord(value) || !isId(value.id) || typeof value.name !== "string") {
+    return null;
+  }
+  const status = MEMBER_STATUSES.find((candidate) => candidate === value.status);
+  const avatarUrl = typeof value.avatarUrl === "string" ? value.avatarUrl : null;
+  return status === undefined ? null : { id: value.id, name: value.name, avatarUrl, status };
+}
+
+function parseMembers(value: unknown): Schemas["MemberRef"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(parseMember).filter((member) => member !== null);
+}
+
+// Die Zähler je Emoji. Ob man selbst reagiert hat, steht nicht in einem Event: Es geht an alle.
+function parseReactions(value: unknown): Schemas["Reaction"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const reactions: Schemas["Reaction"][] = [];
+  for (const entry of value) {
+    if (isRecord(entry) && isId(entry.emoji) && isSeq(entry.count, 1)) {
+      reactions.push({ emoji: entry.emoji, count: entry.count });
+    }
+  }
+  return reactions;
+}
+
+function parseThread(value: unknown): Schemas["ThreadSummary"] | null {
+  if (
+    !isRecord(value) ||
+    !isSeq(value.replyCount, 1) ||
+    !isSeq(value.lastReplySeq, 1) ||
+    typeof value.lastReplyAt !== "string"
+  ) {
+    return null;
+  }
+  return {
+    replyCount: value.replyCount,
+    lastReplySeq: value.lastReplySeq,
+    lastReplyAt: value.lastReplyAt,
+    participants: parseMembers(value.participants),
+  };
+}
+
+const FILE_STATUSES: readonly Schemas["FileStatus"][] = ["uploading", "scanning", "released", "blocked"];
+
+function parseSize(value: unknown): Schemas["ImageSize"] | null {
+  return isRecord(value) && isSeq(value.width, 1) && isSeq(value.height, 1)
+    ? { width: value.width, height: value.height }
+    : null;
+}
+
+// Die Dateien einer Nachricht. Eine, die sich nicht lesen lässt, fällt weg; die Nachricht bleibt.
+function parseFiles(value: unknown): Schemas["File"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const files: Schemas["File"][] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const status = FILE_STATUSES.find((candidate) => candidate === entry.status);
+    if (
+      status === undefined ||
+      !isId(entry.id) ||
+      typeof entry.name !== "string" ||
+      !isSeq(entry.size, 0) ||
+      typeof entry.createdAt !== "string"
+    ) {
+      continue;
+    }
+    const thumbnail = isRecord(entry.thumbnail) ? entry.thumbnail : null;
+    const thumbnailSize = parseSize(thumbnail);
+    files.push({
+      id: entry.id,
+      name: entry.name,
+      size: entry.size,
+      mediaType: typeof entry.mediaType === "string" ? entry.mediaType : "application/octet-stream",
+      status,
+      unscanned: entry.unscanned === true,
+      url: typeof entry.url === "string" ? entry.url : null,
+      image: parseSize(entry.image),
+      thumbnail:
+        thumbnail !== null && thumbnailSize !== null && typeof thumbnail.url === "string"
+          ? { url: thumbnail.url, ...thumbnailSize }
+          : null,
+      createdAt: entry.createdAt,
+    });
+  }
+  return files;
+}
+
+function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {
+  if (!isRecord(value) || !isId(value.emoji) || !isId(value.memberId) || typeof value.added !== "boolean") {
+    return undefined;
+  }
+  return { emoji: value.emoji, memberId: value.memberId, added: value.added };
+}
+
+// Was mit M3 und M4 dazukam (Art, Erwähnungen, Reactions, Thread, Fassung, Dateien), fehlt in Events eines älteren Servers und bekommt dann den Wert einer Nachricht ohne all das.
+function parseMessage(value: unknown): Schemas["Message"] | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const author = parseMember(value.author);
+  if (
+    author === null ||
+    !isId(value.id) ||
+    !isId(value.conversationId) ||
+    !isSeq(value.seq, 1) ||
+    typeof value.clientId !== "string" ||
+    typeof value.body !== "string" ||
+    !isTime(value.editedAt) ||
+    !isTime(value.deletedAt) ||
+    typeof value.createdAt !== "string" ||
+    typeof value.permalink !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: value.id,
+    conversationId: value.conversationId,
+    seq: value.seq,
+    clientId: value.clientId,
+    author,
+    kind: value.kind === "action" ? "action" : "text",
+    body: value.body,
+    mentions: parseMembers(value.mentions),
+    mentionsAll: value.mentionsAll === true,
+    reactions: parseReactions(value.reactions),
+    threadRootId: isId(value.threadRootId) ? value.threadRootId : null,
+    thread: parseThread(value.thread),
+    attachments: parseFiles(value.attachments),
+    revision: isSeq(value.revision, 1) ? value.revision : 1,
+    editedAt: value.editedAt,
+    deletedAt: value.deletedAt,
+    createdAt: value.createdAt,
+    permalink: value.permalink,
+  };
+}
+
+const PRESENCE_STATUSES: readonly Schemas["PresenceStatus"][] = ["online", "away", "offline"];
+
+const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = ["direct", "mention", "thread", "message"];
+
+// Ein Eintrag mit unbekanntem Status entfällt: Für das Mitglied gilt weiter, was der Tab zuletzt wusste.
+function parsePresence(value: unknown): Schemas["MemberPresence"][] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const members: Schemas["MemberPresence"][] = [];
+  for (const entry of value) {
+    const status = isRecord(entry) ? PRESENCE_STATUSES.find((candidate) => candidate === entry.status) : undefined;
+    if (isRecord(entry) && isId(entry.memberId) && status !== undefined) {
+      members.push({ memberId: entry.memberId, status });
+    }
+  }
+  return members;
+}
+
+function parseFields(record: Fields): RealtimeEvent | null {
+  const { type, spaceId, conversationId } = record;
+  switch (type) {
+    case "hello":
+      return typeof record.build === "string" ? { type, build: record.build } : null;
+    case "resync":
+    case "memberships.changed":
+      return { type };
+    case "message.created":
+    case "message.updated": {
+      const message = parseMessage(record.message);
+      // Eine Nachricht gehört in die Konversation, für die das Event sie meldet.
+      if (message === null || !isId(spaceId) || !isId(conversationId) || message.conversationId !== conversationId) {
+        return null;
+      }
+      const reaction = parseReactionChange(record.reaction);
+      return reaction === undefined
+        ? { type, spaceId, conversationId, message }
+        : { type, spaceId, conversationId, message, reaction };
+    }
+    case "threads.changed":
+      return isId(spaceId) && isId(conversationId) && isId(record.messageId)
+        ? { type, spaceId, conversationId, messageId: record.messageId }
+        : null;
+    case "conversation.changed":
+      return isId(spaceId) && isId(conversationId) ? { type, spaceId, conversationId } : null;
+    case "read.updated": {
+      if (!isId(spaceId) || !isId(conversationId) || !isSeq(record.lastReadSeq, 0)) {
+        return null;
+      }
+      const read = { type, spaceId, conversationId, lastReadSeq: record.lastReadSeq } as const;
+      return isSeq(record.mentionCount, 0) ? { ...read, mentionCount: record.mentionCount } : read;
+    }
+    case "conversations.changed":
+    case "space.changed":
+    case "members.changed":
+      return isId(spaceId) ? { type, spaceId } : null;
+    case "typing": {
+      const { member } = record;
+      if (
+        !isId(spaceId) ||
+        !isId(conversationId) ||
+        !isRecord(member) ||
+        !isId(member.id) ||
+        typeof member.name !== "string"
+      ) {
+        return null;
+      }
+      return {
+        type,
+        spaceId,
+        conversationId,
+        threadRootId: isId(record.threadRootId) ? record.threadRootId : null,
+        member: { id: member.id, name: member.name },
+        stopped: record.stopped === true,
+      };
+    }
+    case "presence": {
+      const members = parsePresence(record.members);
+      return isId(spaceId) && members !== null ? { type, spaceId, members } : null;
+    }
+    case "notification.created": {
+      // Ein Grund, den dieser Tab noch nicht kennt, gilt als der allgemeinste: Gemeldet wird trotzdem.
+      const kind = NOTIFICATION_KINDS.find((candidate) => candidate === record.kind) ?? "message";
+      return isId(spaceId) && isId(conversationId) && isId(record.messageId)
+        ? { type, spaceId, conversationId, messageId: record.messageId, kind }
+        : null;
+    }
+    case "file.blocked":
+      return isId(spaceId) && isId(record.fileId)
+        ? { type, spaceId, fileId: record.fileId, ...(isId(conversationId) ? { conversationId } : {}) }
+        : null;
+    default:
+      return null;
+  }
+}
+
+// Unbekannte Typen und Events, denen ein benötigtes Feld fehlt, ergeben null; zusätzliche Felder bleiben unbeachtet: Ein alter Tab übersteht so einen neueren Server.
 export function parseEvent(data: unknown): RealtimeEvent | null {
   if (typeof data !== "string") {
     return null;
@@ -14,12 +290,5 @@ export function parseEvent(data: unknown): RealtimeEvent | null {
   } catch {
     return null;
   }
-  if (typeof value !== "object" || value === null) {
-    return null;
-  }
-  const record = value as Record<string, unknown>;
-  if (record.type === "hello" && typeof record.build === "string") {
-    return { type: "hello", build: record.build };
-  }
-  return null;
+  return isRecord(value) ? parseFields(value) : null;
 }

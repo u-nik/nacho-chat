@@ -12,28 +12,211 @@ import (
 	"github.com/google/uuid"
 )
 
+const accountExistsWithEmail = `-- name: AccountExistsWithEmail :one
+select exists (select 1 from accounts where lower(email) = lower($1::text collate "pg_c_utf8") and deleted_at is null)
+`
+
+func (q *Queries) AccountExistsWithEmail(ctx context.Context, email string) (bool, error) {
+	row := q.db.QueryRow(ctx, accountExistsWithEmail, email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const deleteAccount = `-- name: DeleteAccount :one
+select nacho_delete_account($1)
+`
+
+func (q *Queries) DeleteAccount(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, deleteAccount, id)
+	var nacho_delete_account bool
+	err := row.Scan(&nacho_delete_account)
+	return nacho_delete_account, err
+}
+
 const getAccount = `-- name: GetAccount :one
-select id, email, created_at
+select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
 from accounts
 where id = $1
 `
 
 type GetAccountRow struct {
-	ID        uuid.UUID
-	Email     string
-	CreatedAt time.Time
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Locale        string
+	Version       int32
+	CreatedAt     time.Time
+	NotifyBrowser bool
+	NotifyPush    bool
+	NotifyEmail   bool
+	AvatarID      *uuid.UUID
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
 	row := q.db.QueryRow(ctx, getAccount, id)
 	var i GetAccountRow
-	err := row.Scan(&i.ID, &i.Email, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Locale,
+		&i.Version,
+		&i.CreatedAt,
+		&i.NotifyBrowser,
+		&i.NotifyPush,
+		&i.NotifyEmail,
+		&i.AvatarID,
+	)
 	return i, err
+}
+
+const getAccountBeingDeleted = `-- name: GetAccountBeingDeleted :one
+select keycloak_id, deleted_at
+from accounts
+where id = $1
+`
+
+type GetAccountBeingDeletedRow struct {
+	KeycloakID string
+	DeletedAt  *time.Time
+}
+
+// Der Account, dessen Löschung begonnen hat; keine Zeile, wenn es ihn nicht mehr gibt.
+func (q *Queries) GetAccountBeingDeleted(ctx context.Context, id uuid.UUID) (GetAccountBeingDeletedRow, error) {
+	row := q.db.QueryRow(ctx, getAccountBeingDeleted, id)
+	var i GetAccountBeingDeletedRow
+	err := row.Scan(&i.KeycloakID, &i.DeletedAt)
+	return i, err
+}
+
+const getLocaleByEmail = `-- name: GetLocaleByEmail :one
+select locale
+from accounts
+where lower(email) = lower($1::text collate "pg_c_utf8")
+  and deleted_at is null
+order by id
+limit 1
+`
+
+// Die Sprache, in der jemand E-Mails lesen will, soweit ein Account mit dieser Adresse es festlegt.
+func (q *Queries) GetLocaleByEmail(ctx context.Context, email string) (string, error) {
+	row := q.db.QueryRow(ctx, getLocaleByEmail, email)
+	var locale string
+	err := row.Scan(&locale)
+	return locale, err
+}
+
+const getMailRecipient = `-- name: GetMailRecipient :one
+select id, email, locale, keycloak_id
+from accounts
+where id = $1
+  and deleted_at is null
+`
+
+type GetMailRecipientRow struct {
+	ID         uuid.UUID
+	Email      string
+	Locale     string
+	KeycloakID string
+}
+
+// An wen eine E-Mail an den Account ginge. Ein Account, der gelöscht wird, bekommt keine mehr.
+func (q *Queries) GetMailRecipient(ctx context.Context, id uuid.UUID) (GetMailRecipientRow, error) {
+	row := q.db.QueryRow(ctx, getMailRecipient, id)
+	var i GetMailRecipientRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Locale,
+		&i.KeycloakID,
+	)
+	return i, err
+}
+
+const listAccountsNotBeingDeleted = `-- name: ListAccountsNotBeingDeleted :many
+select id
+from accounts
+where id = any ($1::uuid[])
+  and deleted_at is null
+order by id
+`
+
+// Welche dieser Accounts es gibt, ohne dass ihre Löschung begonnen hat. Für Accounts, deren Löschung der
+// Objektspeicher kennt, heißt das: Die Datenbank ist auf einen Zeitpunkt davor neu aufgebaut (Spezifikation 7.4).
+func (q *Queries) ListAccountsNotBeingDeleted(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAccountsNotBeingDeleted, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAccount = `-- name: LockAccount :one
+select id, email, name, locale
+from accounts
+where id = $1
+  and deleted_at is null
+for update
+`
+
+type LockAccountRow struct {
+	ID     uuid.UUID
+	Email  string
+	Name   string
+	Locale string
+}
+
+// Reiht hintereinander, was die Zahl der Spaces eines Accounts ändert (anlegen, beitreten, wiederherstellen), und
+// das Löschen des Accounts dahinter. Ein Account, dessen Löschung begonnen hat, liefert keine Zeile: Eine Anfrage,
+// die vorher an der Anmeldung vorbeikam und auf die Sperre wartete, macht ihn nirgends mehr zum Mitglied.
+func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) (LockAccountRow, error) {
+	row := q.db.QueryRow(ctx, lockAccount, id)
+	var i LockAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Locale,
+	)
+	return i, err
+}
+
+const markAccountDeleted = `-- name: MarkAccountDeleted :one
+update accounts
+set deleted_at = now(),
+    version    = version + 1,
+    updated_at = now()
+where id = $1
+  and deleted_at is null
+returning keycloak_id
+`
+
+// Beginnt die Löschung (Spezifikation 3.1): Ab jetzt meldet sich der Account nicht mehr an und zählt nirgends
+// mehr als Owner. Den Rest erledigt der Job account_delete.
+func (q *Queries) MarkAccountDeleted(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, markAccountDeleted, id)
+	var keycloak_id string
+	err := row.Scan(&keycloak_id)
+	return keycloak_id, err
 }
 
 const updateAccountEmail = `-- name: UpdateAccountEmail :exec
 update accounts
 set email      = $1,
+    version    = version + 1,
     updated_at = now()
 where id = $2
   and email is distinct from $1
@@ -49,30 +232,103 @@ func (q *Queries) UpdateAccountEmail(ctx context.Context, arg UpdateAccountEmail
 	return err
 }
 
+const updateAccountProfile = `-- name: UpdateAccountProfile :one
+update accounts
+set name           = coalesce($1, name),
+    locale         = coalesce($2, locale),
+    notify_browser = coalesce($3, notify_browser),
+    notify_push    = coalesce($4, notify_push),
+    notify_email   = coalesce($5, notify_email),
+    version        = version + 1,
+    updated_at     = now()
+where id = $6
+  and version = $7
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+`
+
+type UpdateAccountProfileParams struct {
+	Name          *string
+	Locale        *string
+	NotifyBrowser *bool
+	NotifyPush    *bool
+	NotifyEmail   *bool
+	ID            uuid.UUID
+	Version       int32
+}
+
+type UpdateAccountProfileRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Locale        string
+	Version       int32
+	CreatedAt     time.Time
+	NotifyBrowser bool
+	NotifyPush    bool
+	NotifyEmail   bool
+	AvatarID      *uuid.UUID
+}
+
+// Liefert keine Zeile, wenn version nicht mehr der gelesene Stand ist.
+func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountProfileParams) (UpdateAccountProfileRow, error) {
+	row := q.db.QueryRow(ctx, updateAccountProfile,
+		arg.Name,
+		arg.Locale,
+		arg.NotifyBrowser,
+		arg.NotifyPush,
+		arg.NotifyEmail,
+		arg.ID,
+		arg.Version,
+	)
+	var i UpdateAccountProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Locale,
+		&i.Version,
+		&i.CreatedAt,
+		&i.NotifyBrowser,
+		&i.NotifyPush,
+		&i.NotifyEmail,
+		&i.AvatarID,
+	)
+	return i, err
+}
+
 const upsertAccount = `-- name: UpsertAccount :one
-insert into accounts (id, keycloak_id, email)
-values ($1, $2, $3)
+insert into accounts (id, keycloak_id, email, name)
+values ($1, $2, $3, $4)
 on conflict (keycloak_id) do update
     set email      = excluded.email,
-        updated_at = case when accounts.email is distinct from excluded.email then now() else accounts.updated_at end
-returning id, email, created_at
+        name       = case when accounts.name = '' then excluded.name else accounts.name end,
+        version    = accounts.version
+            + case when accounts.email is distinct from excluded.email
+                       or (accounts.name = '' and excluded.name <> '') then 1 else 0 end,
+        updated_at = case when accounts.email is distinct from excluded.email
+                              or (accounts.name = '' and excluded.name <> '') then now() else accounts.updated_at end
+    where accounts.deleted_at is null
+returning id
 `
 
 type UpsertAccountParams struct {
 	ID         uuid.UUID
 	KeycloakID string
 	Email      string
+	Name       string
 }
 
-type UpsertAccountRow struct {
-	ID        uuid.UUID
-	Email     string
-	CreatedAt time.Time
-}
-
-func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (UpsertAccountRow, error) {
-	row := q.db.QueryRow(ctx, upsertAccount, arg.ID, arg.KeycloakID, arg.Email)
-	var i UpsertAccountRow
-	err := row.Scan(&i.ID, &i.Email, &i.CreatedAt)
-	return i, err
+// Der erste Login legt den Account an; jeder weitere gleicht die Adresse ab. Den Namen aus dem ID-Token
+// übernimmt nur ein Account, der noch keinen hat. Ein Account, dessen Löschung begonnen hat, liefert keine
+// Zeile: Er meldet sich nicht mehr an.
+func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, upsertAccount,
+		arg.ID,
+		arg.KeycloakID,
+		arg.Email,
+		arg.Name,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }

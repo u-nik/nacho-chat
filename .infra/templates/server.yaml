@@ -1,11 +1,16 @@
 {{- /*
 Die drei Rollen des Servers. Sie teilen sich Image, Datenbank-Login und Aufbau und unterscheiden sich im
 ersten Argument und in ihren Ports. Keycloak und die Schlüssel kennen api und worker: api meldet an und
-erneuert Tokens, worker beendet abgemeldete Sitzungen bei Keycloak.
+erneuert Tokens, worker beendet abgemeldete Sitzungen bei Keycloak. Die Admin-API von Keycloak spricht nur
+worker an, mit einem eigenen Client. worker sendet außerdem die E-Mails der Anwendung. Den Objektspeicher kennen ebenfalls api und worker: api stellt die Adressen für Upload und
+Download aus, worker prüft Dateien, rechnet Vorschaubilder und räumt auf.
 */}}
 {{- range $role := list "api" "realtime" "worker" }}
 {{- $cfg := index $.Values $role }}
 {{- $serves := ne $role "worker" }}
+{{- $scale := dig $role (dict) $.Values.autoscaling }}
+{{- /* Wie viele Pods der Rolle mindestens laufen: Davon hängt ab, ob ein PodDisruptionBudget Sinn hat. */}}
+{{- $floor := int (ternary $scale.minReplicas $cfg.replicas (eq $scale.enabled true)) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -14,7 +19,10 @@ metadata:
   labels:
     {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
 spec:
+  {{- /* Mit Autoskalierung gehört die Zahl der Pods dem HorizontalPodAutoscaler; stünde sie hier, setzte jeder Rollout sie zurück. */}}
+  {{- if not $scale.enabled }}
   replicas: {{ $cfg.replicas }}
+  {{- end }}
   # Der neue Pod ist bereit, bevor ein alter geht.
   strategy:
     type: RollingUpdate
@@ -91,11 +99,41 @@ spec:
             - name: NACHO_DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.secrets.dbApp }}, key: password }
-            {{- if $serves }}
+            # Die Adresse der Anwendung: api und realtime prüfen daran die Herkunft von Anfragen, worker
+            # baut damit die Links in E-Mails.
             - name: NACHO_PUBLIC_URL
               value: {{ include "nacho.origin" (dict "root" $ "host" $.Values.hosts.app) | quote }}
+            # api und worker melden über NATS, was sich geändert hat (worker: den Stand einer Datei); realtime
+            # hört dort zu.
             - name: NACHO_NATS_URL
               value: {{ include "nacho.natsURL" $ | quote }}
+            {{- with $.Values.observability.traces }}
+            {{- if .endpoint }}
+            # Traces per OTLP an den Observability-Stack (docs/spezifikation.md 4.4); Pod und Namespace stehen
+            # an jedem Span.
+            - name: NACHO_TRACES_ENDPOINT
+              value: {{ .endpoint | quote }}
+            - name: NACHO_TRACES_SAMPLE_RATIO
+              value: {{ .sampleRatio | quote }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.namespace.name={{ $.Release.Namespace }},k8s.pod.name=$(POD_NAME)
+            {{- end }}
+            {{- end }}
+            # Die Grenze des Containers für den Arbeitsspeicher in Bytes: Die Laufzeit von Go hält sich mit
+            # ihrer Speicherbereinigung darunter, bevor Kubernetes den Pod beendet.
+            - name: NACHO_MEMORY_LIMIT
+              valueFrom:
+                resourceFieldRef: { resource: limits.memory }
+            {{- if eq $role "realtime" }}
+            # realtime legt in NATS ab, wer online ist, auf allen Knoten des Clusters.
+            - name: NACHO_NATS_REPLICAS
+              value: {{ include "nacho.natsReplicas" $ | quote }}
+            # So viele Verbindungen hält ein Pod höchstens; den Handshake darüber weist er ab (5.8).
+            - name: NACHO_REALTIME_MAX_CONNECTIONS
+              value: {{ $.Values.realtime.maxConnections | quote }}
             {{- end }}
             {{- if ne $role "realtime" }}
             # api meldet an und hält Sessions; worker beendet abgemeldete Sessions bei Keycloak.
@@ -109,6 +147,84 @@ spec:
             - name: NACHO_SECRET_KEYS
               valueFrom:
                 secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_SECRET_KEYS }
+            {{- end }}
+            {{- if ne $role "realtime" }}
+            # Dateien (docs/spezifikation.md 5.10). Die Rollen sprechen den Speicher im Cluster an; Browser
+            # laden unter NACHO_S3_PUBLIC_URL hoch und herunter, mit Adressen, die api signiert.
+            - name: NACHO_S3_ENDPOINT
+              value: {{ include "nacho.objectStoreEndpoint" $ | quote }}
+            - name: NACHO_S3_PUBLIC_URL
+              value: {{ include "nacho.objectStorePublicURL" $ | quote }}
+            - name: NACHO_S3_REGION
+              value: {{ $.Values.objectStore.region | quote }}
+            - name: NACHO_S3_BUCKET
+              value: {{ required "objectStore.bucket fehlt" $.Values.objectStore.bucket | quote }}
+            - name: NACHO_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.objectStore }}, key: accessKey }
+            - name: NACHO_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.objectStore }}, key: secretKey }
+            {{- if eq $role "api" }}
+            # Den Speicher des Charts richtet api selbst ein: Bucket und die Origins, die hochladen dürfen.
+            # Bei einem fremden Dienst ist beides Sache des Betriebs.
+            - name: NACHO_S3_MANAGE_BUCKET
+              value: {{ $.Values.objectStore.enabled | quote }}
+            {{- with $.Values.objectStore.extraUploadOrigins }}
+            - name: NACHO_S3_UPLOAD_ORIGINS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if and (ne $role "realtime") $.Values.push.enabled }}
+            # Web Push: api nennt den Browsern den öffentlichen Teil des Schlüssels und prüft ihre Adressen,
+            # worker sendet. Beide lesen denselben Schlüssel und dieselbe Liste der Push-Dienste.
+            - name: NACHO_PUSH_VAPID_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.push }}, key: vapidPrivateKey }
+            {{- with $.Values.push.extraHosts }}
+            - name: NACHO_PUSH_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if and (eq $role "api") (ne (int $.Values.api.rateLimitFactor) 1) }}
+            # Mehr Spielraum für häufige Aktionen als in Produktion, etwa für Browser-Tests (docs/spezifikation.md 5.7).
+            - name: NACHO_RATE_LIMIT_FACTOR
+              value: {{ $.Values.api.rateLimitFactor | quote }}
+            {{- end }}
+            {{- if eq $role "worker" }}
+            # Die Admin-API von Keycloak (docs/spezifikation.md 5.3): im Cluster, der Ingress führt nicht dorthin.
+            - name: NACHO_KEYCLOAK_ADMIN_URL
+              value: http://nacho-keycloak:8080
+            - name: NACHO_KEYCLOAK_ADMIN_CLIENT_ID
+              value: {{ $.Values.keycloak.adminClientId | quote }}
+            - name: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET }
+            {{- with include "nacho.clamdAddress" $ }}
+            # Der Virenscan für hochgeladene Dateien (templates/clamav.yaml).
+            - name: NACHO_CLAMD_ADDRESS
+              value: {{ . | quote }}
+            {{- end }}
+            # Derselbe SMTP-Server, über den auch Keycloak sendet (templates/keycloak-realm.yaml).
+            - name: NACHO_SMTP_HOST
+              value: {{ required "smtp.host fehlt" $.Values.smtp.host | quote }}
+            - name: NACHO_SMTP_PORT
+              value: {{ $.Values.smtp.port | quote }}
+            - name: NACHO_SMTP_SECURITY
+              value: {{ $.Values.smtp.security | quote }}
+            {{- if $.Values.smtp.auth }}
+            - name: NACHO_SMTP_USER
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.smtp }}, key: username }
+            - name: NACHO_SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.secrets.smtp }}, key: password }
+            {{- end }}
+            - name: NACHO_MAIL_FROM
+              value: {{ $.Values.smtp.from | quote }}
+            - name: NACHO_MAIL_FROM_NAME
+              value: {{ $.Values.smtp.fromName | quote }}
             {{- end }}
             {{- if $.Values.extraCA.configMap }}
             # Zusätzlich zu den Zertifizierungsstellen des Image.
@@ -163,8 +279,73 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+    {{- if eq $role "api" }}
+    # Für Keycloak, das hier das Ende einer Sitzung meldet (templates/keycloak-realm.yaml). Der Ingress
+    # leitet nur an den Port http weiter.
+    - name: internal
+      port: 9090
+      targetPort: internal
+    {{- end }}
 {{- end }}
-{{- if gt (int $cfg.replicas) 1 }}
+{{- if $scale.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nacho-{{ $role }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nacho-{{ $role }}
+  minReplicas: {{ $scale.minReplicas }}
+  maxReplicas: {{ $scale.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $scale.targetCPUUtilization }}
+    {{- if and (eq $role "realtime") (gt (int $scale.targetConnections) 0) }}
+    {{- $max := int $.Values.realtime.maxConnections }}
+    {{- if and (gt $max 0) (ge (int $scale.targetConnections) $max) }}
+    {{- fail "autoscaling.realtime.targetConnections muss unter realtime.maxConnections liegen: sonst weisen die Pods ab, bevor neue dazukommen" }}
+    {{- end }}
+    # Offene WebSocket-Verbindungen je Pod im Mittel (apps/server/internal/realtime).
+    - type: Pods
+      pods:
+        metric:
+          name: nacho_realtime_connections
+        target:
+          type: AverageValue
+          averageValue: {{ $scale.targetConnections | quote }}
+    {{- end }}
+    {{- if and (eq $role "worker") (gt (int $scale.targetWaitingJobs) 0) }}
+    # Jobs, die auf einen Worker warten, geteilt durch die Zahl der Pods (apps/server/internal/worker). Die
+    # Metrik gilt der ganzen Warteschlange, nicht einem Pod: deshalb extern und nicht je Pod.
+    - type: External
+      external:
+        metric:
+          name: nacho_jobs_waiting
+        target:
+          type: AverageValue
+          averageValue: {{ $scale.targetWaitingJobs | quote }}
+    {{- end }}
+  {{- if eq $role "realtime" }}
+  # Jeder Pod, der geht, trennt seine Verbindungen: selten und einzeln abbauen, zügig aufbauen.
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120
+  {{- end }}
+{{- end }}
+{{- if gt $floor 1 }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

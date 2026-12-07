@@ -1,0 +1,269 @@
+package spaces
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+)
+
+// InvitationEmailArgs sends the e-mail of an invitation. api inserts the job in the transaction that
+// writes the invitation; worker repeats it until the mail server has taken the message.
+type InvitationEmailArgs struct {
+	SpaceID      uuid.UUID `json:"spaceId"`
+	InvitationID uuid.UUID `json:"invitationId"`
+	// Token is the token of the link, sealed (secret.Box). The invitation itself only holds its hash.
+	Token []byte `json:"token"`
+	// Language is what the inviting person reads; it applies unless the invited address belongs to an
+	// account that has chosen a language.
+	Language string `json:"language"`
+}
+
+func (InvitationEmailArgs) Kind() string { return "invitation_email" }
+
+type InvitationEmailWorker struct {
+	river.WorkerDefaults[InvitationEmailArgs]
+	tenants *tenant.Tenants
+	box     *secret.Box
+	public  *urls.Public
+	sender  mail.Sender
+}
+
+func NewInvitationEmailWorker(tenants *tenant.Tenants, box *secret.Box, public *urls.Public, sender mail.Sender) *InvitationEmailWorker {
+	return &InvitationEmailWorker{tenants: tenants, box: box, public: public, sender: sender}
+}
+
+func (w *InvitationEmailWorker) Work(ctx context.Context, job *river.Job[InvitationEmailArgs]) error {
+	token, err := w.box.Open(purposeInvitationToken, job.Args.Token)
+	if err != nil {
+		// No key here opens it; the job is tried again, which helps as soon as the key is back (secret.Box).
+		return errors.New("token of invitation cannot be opened")
+	}
+	hash, ok := secret.HashToken(string(token))
+	if !ok {
+		return river.JobCancel(errors.New("token of invitation is malformed"))
+	}
+
+	var message *mail.Message
+	err = w.tenants.InSpaceAsSystem(ctx, job.Args.SpaceID, func(scope *tenant.Scope) error {
+		invitation, err := scope.Queries.GetInvitationForDelivery(ctx, dbgen.GetInvitationForDeliveryParams{
+			SpaceID: job.Args.SpaceID,
+			ID:      job.Args.InvitationID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Accepted, revoked or run out since, or the space is deleted: nothing to send.
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load invitation: %w", err)
+		}
+		// Sent again since: the link of this job is dead, and the job of the renewal sends the new one.
+		if invitation.Email == nil || !bytes.Equal(invitation.TokenHash, hash) {
+			return nil
+		}
+		setting, err := scope.Queries.GetLocaleByEmail(ctx, *invitation.Email)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("look up language of invited address: %w", err)
+		}
+		built := invitationMail(locale.Resolve(setting, job.Args.Language), *invitation.Email, invitationMailData{
+			Space:     invitation.SpaceName,
+			Inviter:   invitation.InvitedByName,
+			Link:      w.public.Invitation(string(token)),
+			ExpiresAt: invitation.ExpiresAt,
+		})
+		message = &built
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if message == nil {
+		return nil
+	}
+	// Outside of the transaction: a slow mail server must not hold a connection to the database.
+	return deliver(ctx, w.sender, *message)
+}
+
+// deliver sends a message as the last step of a job. What the mail server refuses for good is not tried
+// again: the address does not exist or does not take mail, and a later attempt changes nothing about that.
+func deliver(ctx context.Context, sender mail.Sender, message mail.Message) error {
+	err := sender.Send(ctx, message)
+	if mail.Permanent(err) {
+		return river.JobCancel(err)
+	}
+	return err
+}
+
+// What owners of a space are told about by e-mail, so that nothing among equals happens unnoticed
+// (docs/spezifikation.md 3.3). The values are part of the job arguments.
+const (
+	NoticeOwnerAppointed   = "owner_appointed"
+	NoticeOwnerRevoked     = "owner_revoked"
+	NoticeOwnerDeactivated = "owner_deactivated"
+	NoticeOwnerReactivated = "owner_reactivated"
+	NoticeSpaceDeleted     = "space_deleted"
+	NoticeSpaceRestored    = "space_restored"
+)
+
+// maxNoticeRecipients bounds how many owners one change writes to (ListOwnerAccounts).
+const maxNoticeRecipients = 100
+
+// OwnerNoticeArgs tells one owner about a change. People are named by id only; worker looks up names and
+// the address when it sends.
+type OwnerNoticeArgs struct {
+	SpaceID uuid.UUID `json:"spaceId"`
+	// Recipient is an account.
+	Recipient uuid.UUID `json:"recipient"`
+	Notice    string    `json:"notice"`
+	// Actor is the member who made the change, Subject the member it is about (uuid.Nil if the space itself).
+	Actor    uuid.UUID `json:"actor"`
+	Subject  uuid.UUID `json:"subject"`
+	Language string    `json:"language"`
+}
+
+func (OwnerNoticeArgs) Kind() string { return "owner_notice" }
+
+// notifyOwners queues a notice for every owner of the space, as of this transaction, and for also if given:
+// somebody who just stopped being an owner is told as well.
+func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice string, subject uuid.UUID, also *uuid.UUID, actor Actor) error {
+	language, err := languageOf(ctx, scope.Queries, actor)
+	if err != nil {
+		return err
+	}
+	owners, err := scope.Queries.ListOwnerAccounts(ctx, scope.Space.ID)
+	if err != nil {
+		return fmt.Errorf("list owners: %w", err)
+	}
+	if len(owners) == maxNoticeRecipients {
+		slog.WarnContext(ctx, "space has more owners than a notice reaches", "spaceId", scope.Space.ID, "notice", notice)
+	}
+	recipients := make([]uuid.UUID, 0, len(owners)+1)
+	seen := map[uuid.UUID]bool{}
+	for _, owner := range owners {
+		recipients = append(recipients, owner.ID)
+		seen[owner.ID] = true
+	}
+	if also != nil && !seen[*also] {
+		recipients = append(recipients, *also)
+	}
+	for _, recipient := range recipients {
+		_, err := s.jobs.InsertTx(ctx, scope.Tx, OwnerNoticeArgs{
+			SpaceID:   scope.Space.ID,
+			Recipient: recipient,
+			Notice:    notice,
+			Actor:     scope.Member.ID,
+			Subject:   subject,
+			Language:  language,
+		}, nil)
+		if err != nil {
+			return fmt.Errorf("queue notice to owner: %w", err)
+		}
+	}
+	return nil
+}
+
+type OwnerNoticeWorker struct {
+	river.WorkerDefaults[OwnerNoticeArgs]
+	tenants *tenant.Tenants
+	public  *urls.Public
+	sender  mail.Sender
+	mailbox *auth.Mailbox
+}
+
+func NewOwnerNoticeWorker(tenants *tenant.Tenants, public *urls.Public, sender mail.Sender, mailbox *auth.Mailbox) *OwnerNoticeWorker {
+	return &OwnerNoticeWorker{tenants: tenants, public: public, sender: sender, mailbox: mailbox}
+}
+
+// nameOf returns the name a member goes by; empty for nobody and for a member whose account is gone.
+func nameOf(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (string, error) {
+	if memberID == uuid.Nil {
+		return "", nil
+	}
+	row, err := scope.Queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: scope.Space.ID, ID: memberID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("load member: %w", err)
+	}
+	return memberName(row.DisplayName, row.AccountName), nil
+}
+
+func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNoticeArgs]) error {
+	args := job.Args
+	var message *mail.Message
+	var recipient dbgen.GetMailRecipientRow
+	err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		var err error
+		recipient, err = scope.Queries.GetMailRecipient(ctx, args.Recipient)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load recipient: %w", err)
+		}
+		actor, err := nameOf(ctx, scope, args.Actor)
+		if err != nil {
+			return err
+		}
+		subject, err := nameOf(ctx, scope, args.Subject)
+		if err != nil {
+			return err
+		}
+		// Restored before the notice went out: there is no deadline to name any more, and the notice about
+		// the restoring says the rest.
+		if args.Notice == NoticeSpaceDeleted && scope.Space.PurgeAt == nil {
+			return nil
+		}
+		built, known := ownerNoticeMail(locale.Resolve(recipient.Locale, args.Language), recipient.Email, args.Notice, ownerNoticeData{
+			Space:   scope.Space.Name,
+			Actor:   actor,
+			Subject: subject,
+			Self:    args.Actor == args.Subject,
+			Link:    w.public.Space(scope.Space.Slug),
+			PurgeAt: scope.Space.PurgeAt,
+		})
+		if !known {
+			// A notice of a newer release, queued while both run side by side. It stays in the queue for a
+			// worker that knows it.
+			return fmt.Errorf("unknown notice %q", args.Notice)
+		}
+		message = &built
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if message == nil {
+		return nil
+	}
+	// Outside of the transaction: Keycloak may be slow to answer.
+	address, ok, err := w.mailbox.Address(ctx, recipient.ID, recipient.KeycloakID, recipient.Email)
+	if err != nil {
+		return fmt.Errorf("address of the recipient: %w", err)
+	}
+	if !ok {
+		return nil
+	}
+	message.To = address
+	return deliver(ctx, w.sender, *message)
+}

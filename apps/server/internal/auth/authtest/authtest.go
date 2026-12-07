@@ -28,31 +28,44 @@ type IdentityProvider struct {
 	// connection and never answers.
 	Hang bool
 
+	// LogoutTokens maps a logout token to what it says; any other token is refused.
+	LogoutTokens map[string]auth.LogoutToken
+
 	refreshed []string
 	loggedOut []string
-	lastAuth  AuthRequest
-}
-
-// AuthRequest is what the application put into the address of the sign-in page.
-type AuthRequest struct {
-	State, Nonce, Verifier string
-	Register               bool
+	lastAuth  auth.AuthRequest
 }
 
 var errUnreachable = errors.New("authtest: identity provider is unreachable")
 
-func (p *IdentityProvider) AuthCodeURL(_ context.Context, state, nonce, verifier string, register bool) (string, error) {
+func (p *IdentityProvider) AuthCodeURL(_ context.Context, request auth.AuthRequest) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.Fail {
 		return "", errUnreachable
 	}
-	p.lastAuth = AuthRequest{State: state, Nonce: nonce, Verifier: verifier, Register: register}
-	query := url.Values{"state": {state}}
-	if register {
+	p.lastAuth = request
+	query := url.Values{"state": {request.State}}
+	if request.Register {
 		query.Set("prompt", "create")
 	}
+	if request.LoginHint != "" {
+		query.Set("login_hint", request.LoginHint)
+	}
 	return p.AuthURL + "?" + query.Encode(), nil
+}
+
+func (p *IdentityProvider) VerifyLogoutToken(_ context.Context, raw string) (auth.LogoutToken, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Fail {
+		return auth.LogoutToken{}, errUnreachable
+	}
+	token, ok := p.LogoutTokens[raw]
+	if !ok {
+		return auth.LogoutToken{}, errors.New("authtest: logout token is not one of the provider")
+	}
+	return token, nil
 }
 
 func (p *IdentityProvider) Exchange(_ context.Context, code, verifier, nonce string) (auth.Tokens, error) {
@@ -119,7 +132,7 @@ func (p *IdentityProvider) AddCode(code string, tokens auth.Tokens) {
 }
 
 // LastAuth returns the most recent sign-in the application started.
-func (p *IdentityProvider) LastAuth() AuthRequest {
+func (p *IdentityProvider) LastAuth() auth.AuthRequest {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.lastAuth
@@ -150,4 +163,62 @@ func Tokens(subject, email, refreshToken string) auth.Tokens {
 		AccessExpiry:  now.Add(5 * time.Minute),
 		RefreshExpiry: now.Add(30 * 24 * time.Hour),
 	}
+}
+
+// Directory stands in for the admin API of Keycloak: the users it knows by their ID, which were deleted,
+// and a switch for Keycloak not answering.
+type Directory struct {
+	mu      sync.Mutex
+	users   map[string]auth.DirectoryUser
+	deleted []string
+	fail    bool
+}
+
+func NewDirectory() *Directory {
+	return &Directory{users: map[string]auth.DirectoryUser{}}
+}
+
+func (d *Directory) User(_ context.Context, keycloakID string) (auth.DirectoryUser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.fail {
+		return auth.DirectoryUser{}, errUnreachable
+	}
+	user, ok := d.users[keycloakID]
+	if !ok {
+		return auth.DirectoryUser{}, auth.ErrUnknownUser
+	}
+	return user, nil
+}
+
+func (d *Directory) DeleteUser(_ context.Context, keycloakID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.fail {
+		return errUnreachable
+	}
+	delete(d.users, keycloakID)
+	d.deleted = append(d.deleted, keycloakID)
+	return nil
+}
+
+// SetUser puts a user in place or changes what Keycloak knows of them.
+func (d *Directory) SetUser(keycloakID string, user auth.DirectoryUser) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.users[keycloakID] = user
+}
+
+// SetFail makes every call fail the way an unreachable Keycloak does.
+func (d *Directory) SetFail(fail bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.fail = fail
+}
+
+// Deleted returns the IDs of the users deleted so far, in order.
+func (d *Directory) Deleted() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.deleted...)
 }

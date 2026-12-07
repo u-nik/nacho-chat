@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -11,19 +12,33 @@ var validKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
 func setAPIEnv(t *testing.T, overrides map[string]string) {
 	t.Helper()
 	env := map[string]string{
-		"NACHO_DB_HOST":            "db",
-		"NACHO_DB_NAME":            "nacho",
-		"NACHO_DB_USER":            "nacho_app",
-		"NACHO_DB_PASSWORD":        "database-password",
-		"NACHO_PUBLIC_URL":         "https://app.nacho.example",
-		"NACHO_NATS_URL":           "nats://nats:4222",
-		"NACHO_OIDC_ISSUER_URL":    "https://auth.nacho.example/realms/nacho",
-		"NACHO_OIDC_CLIENT_ID":     "nacho-web",
-		"NACHO_OIDC_CLIENT_SECRET": "client-secret-value",
-		"NACHO_SECRET_KEYS":        validKey,
-		"NACHO_WEB_DIR":            "/app/web",
+		"NACHO_DB_HOST":                      "db",
+		"NACHO_DB_NAME":                      "nacho",
+		"NACHO_DB_USER":                      "nacho_app",
+		"NACHO_DB_PASSWORD":                  "database-password",
+		"NACHO_PUBLIC_URL":                   "https://app.nacho.example",
+		"NACHO_NATS_URL":                     "nats://nats:4222",
+		"NACHO_OIDC_ISSUER_URL":              "https://auth.nacho.example/realms/nacho",
+		"NACHO_OIDC_CLIENT_ID":               "nacho-web",
+		"NACHO_OIDC_CLIENT_SECRET":           "client-secret-value",
+		"NACHO_SECRET_KEYS":                  validKey,
+		"NACHO_WEB_DIR":                      "/app/web",
+		"NACHO_SMTP_HOST":                    "smtp.nacho.example",
+		"NACHO_MAIL_FROM":                    "no-reply@nacho.example",
+		"NACHO_S3_ENDPOINT":                  "http://nacho-object-store:9000",
+		"NACHO_S3_PUBLIC_URL":                "https://files.nacho.example",
+		"NACHO_S3_BUCKET":                    "nacho-files",
+		"NACHO_S3_ACCESS_KEY":                "object-store-key",
+		"NACHO_S3_SECRET_KEY":                "object-store-secret",
+		"NACHO_KEYCLOAK_ADMIN_URL":           "http://nacho-keycloak:8080",
+		"NACHO_KEYCLOAK_ADMIN_CLIENT_ID":     "nacho-worker",
+		"NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET": "worker-secret-value",
 		// Defaults apply when these are unset; an empty value counts as unset.
 		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
+		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
+		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
+		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
+		"NACHO_MEMORY_LIMIT": "", "NACHO_REALTIME_MAX_CONNECTIONS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -125,9 +140,69 @@ func TestSecretKeys(t *testing.T) {
 	}
 }
 
-// worker ends sessions at Keycloak: it needs the client and the keys, but no public address.
+// The object store is one bucket behind two addresses: the one the roles reach it under, and the one
+// browsers are sent to.
+func TestObjectStoreConfiguration(t *testing.T) {
+	setAPIEnv(t, nil)
+	cfg, err := LoadAPI()
+	if err != nil {
+		t.Fatalf("LoadAPI: %v", err)
+	}
+	store := cfg.ObjectStore
+	if store.Endpoint.String() != "http://nacho-object-store:9000" || store.PublicURL.String() != "https://files.nacho.example" {
+		t.Errorf("addresses = %s, %s", store.Endpoint, store.PublicURL)
+	}
+	if store.Region != "us-east-1" || store.Bucket != "nacho-files" || store.ManageBucket {
+		t.Errorf("defaults = region %q, bucket %q, manage %v", store.Region, store.Bucket, store.ManageBucket)
+	}
+	if store.AccessKey != "object-store-key" || store.SecretKey != "object-store-secret" {
+		t.Error("the keys of the object store are not read")
+	}
+
+	setAPIEnv(t, map[string]string{"NACHO_S3_PUBLIC_URL": "https://files.nacho.localhost:8443/", "NACHO_S3_MANAGE_BUCKET": "true", "NACHO_S3_REGION": "eu-central-1"})
+	cfg, err = LoadAPI()
+	if err != nil || cfg.ObjectStore.PublicURL.String() != "https://files.nacho.localhost:8443" || !cfg.ObjectStore.ManageBucket || cfg.ObjectStore.Region != "eu-central-1" {
+		t.Errorf("with port, managed bucket and region: %+v, %v", cfg.ObjectStore, err)
+	}
+
+	if len(cfg.ObjectStore.UploadOrigins) != 0 {
+		t.Errorf("upload origins = %v, want none unless named", cfg.ObjectStore.UploadOrigins)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_S3_UPLOAD_ORIGINS": "https://app.nacho.localhost:5173,https://other.example"})
+	cfg, err = LoadAPI()
+	if err != nil || !slices.Equal(cfg.ObjectStore.UploadOrigins, []string{"https://app.nacho.localhost:5173", "https://other.example"}) {
+		t.Errorf("upload origins = %v, %v", cfg.ObjectStore.UploadOrigins, err)
+	}
+
+	for name, values := range map[string][]string{
+		// Browsers load from there into pages served over HTTPS, and a signature covers the host as sent.
+		"NACHO_S3_PUBLIC_URL":    {"http://files.nacho.example", "files.nacho.example", "https://files.nacho.example/bucket", "https://Files.Nacho.Example", "https://files.nacho.example:443", "https://key@files.nacho.example"},
+		"NACHO_S3_ENDPOINT":      {"nacho-object-store:9000", "ftp://nacho-object-store", "http://nacho-object-store:80", "http://nacho-object-store:9000/bucket"},
+		"NACHO_S3_BUCKET":        {"nacho/files", "nacho files", ""},
+		"NACHO_S3_MANAGE_BUCKET": {"yes", "1"},
+		// An origin is what a browser sends: scheme and host, nothing after it.
+		"NACHO_S3_UPLOAD_ORIGINS": {"app.nacho.localhost:5173", "http://app.nacho.localhost:5173", "https://app.nacho.localhost:5173/", "https://App.Nacho.Localhost", "https://a.example, https://b.example", "*"},
+		"NACHO_S3_ACCESS_KEY":     {""},
+		"NACHO_S3_SECRET_KEY":     {""},
+	} {
+		for _, value := range values {
+			setAPIEnv(t, map[string]string{name: value})
+			_, err := LoadAPI()
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%q: err = %v, want it rejected", name, value, err)
+			}
+			if err != nil && strings.Contains(err.Error(), "object-store-secret") {
+				t.Errorf("the message contains the secret key: %v", err)
+			}
+		}
+	}
+}
+
+// worker ends sessions at Keycloak, sends e-mails and works on uploaded files: it needs the client, the
+// keys, the mail server, the public address its links start at, the object store and NATS, over which it
+// tells browsers what became of a file, but not the web client.
 func TestLoadWorker(t *testing.T) {
-	setAPIEnv(t, map[string]string{"NACHO_PUBLIC_URL": "", "NACHO_NATS_URL": "", "NACHO_WEB_DIR": ""})
+	setAPIEnv(t, map[string]string{"NACHO_WEB_DIR": ""})
 	cfg, err := LoadWorker()
 	if err != nil {
 		t.Fatalf("LoadWorker: %v", err)
@@ -135,11 +210,248 @@ func TestLoadWorker(t *testing.T) {
 	if cfg.OIDC.ClientID != "nacho-web" || cfg.OIDC.IssuerURL == "" || cfg.OIDC.ClientSecret == "" || len(cfg.SecretKeys) != 1 {
 		t.Errorf("worker configuration lacks the identity provider or the keys")
 	}
+	if cfg.PublicURL == nil || cfg.PublicURL.String() != "https://app.nacho.example" {
+		t.Errorf("PublicURL = %v", cfg.PublicURL)
+	}
+	want := Mail{Host: "smtp.nacho.example", Port: 587, Security: "starttls", From: "no-reply@nacho.example", FromName: "Nacho"}
+	if cfg.Mail != want {
+		t.Errorf("Mail = %+v, want the defaults %+v", cfg.Mail, want)
+	}
 
-	setAPIEnv(t, map[string]string{"NACHO_OIDC_CLIENT_SECRET": "", "NACHO_SECRET_KEYS": ""})
+	if cfg.NATSURL != "nats://nats:4222" || cfg.ObjectStore.Bucket != "nacho-files" || cfg.ObjectStore.Endpoint == nil {
+		t.Errorf("worker configuration lacks NATS or the object store")
+	}
+	if d := cfg.Directory; d.URL == nil || d.URL.String() != "http://nacho-keycloak:8080" || d.Realm != "nacho" ||
+		d.ClientID != "nacho-worker" || d.ClientSecret != "worker-secret-value" {
+		t.Errorf("Directory = %v, %q, %q, secret set %v", d.URL, d.Realm, d.ClientID, d.ClientSecret != "")
+	}
+
+	setAPIEnv(t, map[string]string{
+		"NACHO_OIDC_CLIENT_SECRET": "", "NACHO_SECRET_KEYS": "", "NACHO_SMTP_HOST": "", "NACHO_MAIL_FROM": "",
+		"NACHO_NATS_URL": "", "NACHO_S3_ENDPOINT": "", "NACHO_KEYCLOAK_ADMIN_URL": "", "NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET": "",
+	})
 	_, err = LoadWorker()
-	if err == nil || !strings.Contains(err.Error(), "NACHO_OIDC_CLIENT_SECRET") || !strings.Contains(err.Error(), "NACHO_SECRET_KEYS") {
-		t.Errorf("err = %v, want both missing values named", err)
+	for _, name := range []string{
+		"NACHO_OIDC_CLIENT_SECRET", "NACHO_SECRET_KEYS", "NACHO_SMTP_HOST", "NACHO_MAIL_FROM", "NACHO_NATS_URL", "NACHO_S3_ENDPOINT",
+		"NACHO_KEYCLOAK_ADMIN_URL", "NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET",
+	} {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("err = %v, want the missing %s named", err, name)
+		}
+	}
+}
+
+// The realm of the admin API is the one of the issuer; an issuer of another kind does not do.
+func TestDirectoryRealm(t *testing.T) {
+	for issuer, realm := range map[string]string{
+		"https://auth.nacho.example/realms/nacho":      "nacho",
+		"https://auth.nacho.example/realms/nacho/":     "nacho",
+		"https://auth.nacho.example/auth/realms/other": "other",
+		"https://auth.nacho.example/realms/":           "",
+		"https://auth.nacho.example/oidc":              "",
+		"https://auth.nacho.example/rooms/nacho":       "",
+	} {
+		setAPIEnv(t, map[string]string{"NACHO_OIDC_ISSUER_URL": issuer})
+		cfg, err := LoadWorker()
+		if realm == "" {
+			if err == nil || !strings.Contains(err.Error(), "NACHO_OIDC_ISSUER_URL") {
+				t.Errorf("%s: err = %v, want the issuer refused", issuer, err)
+			}
+			continue
+		}
+		if err != nil || cfg.Directory.Realm != realm {
+			t.Errorf("%s: realm %q, %v; want %q", issuer, cfg.Directory.Realm, err, realm)
+		}
+	}
+}
+
+// The scanner is optional: without it worker releases every file as not checked.
+func TestClamdAddress(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadWorker(); err != nil || cfg.ClamdAddress != "" {
+		t.Errorf("without an address: %q, %v", cfg.ClamdAddress, err)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_CLAMD_ADDRESS": "nacho-clamd:3310"})
+	if cfg, err := LoadWorker(); err != nil || cfg.ClamdAddress != "nacho-clamd:3310" {
+		t.Errorf("with an address: %q, %v", cfg.ClamdAddress, err)
+	}
+	for _, value := range []string{"nacho-clamd", ":3310", "nacho-clamd:clamd", "nacho-clamd:0", "nacho-clamd:70000", "tcp://nacho-clamd:3310"} {
+		setAPIEnv(t, map[string]string{"NACHO_CLAMD_ADDRESS": value})
+		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "NACHO_CLAMD_ADDRESS") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// Traces are off without an endpoint; with one, a tenth of the requests and jobs start a trace unless the
+// ratio says otherwise. Every role reads the same two values.
+func TestTracesConfiguration(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadAPI(); err != nil || cfg.Traces.Endpoint != nil || cfg.Traces.SampleRatio != 0.1 {
+		t.Errorf("without an endpoint: %+v, %v", cfg.Traces, err)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_TRACES_ENDPOINT": "http://tempo.monitoring:4318", "NACHO_TRACES_SAMPLE_RATIO": "1"})
+	worker, err := LoadWorker()
+	if err != nil || worker.Traces.Endpoint.String() != "http://tempo.monitoring:4318" || worker.Traces.SampleRatio != 1 {
+		t.Errorf("worker with an endpoint: %+v, %v", worker.Traces, err)
+	}
+	if realtime, err := LoadRealtime(); err != nil || realtime.Traces.Endpoint == nil {
+		t.Errorf("realtime with an endpoint: %+v, %v", realtime.Traces, err)
+	}
+	for name, value := range map[string]string{
+		"NACHO_TRACES_ENDPOINT":     "tempo.monitoring:4318",
+		"NACHO_TRACES_SAMPLE_RATIO": "1.5",
+	} {
+		setAPIEnv(t, map[string]string{name: value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=%q: err = %v", name, value, err)
+		}
+	}
+	for _, value := range []string{"-0.1", "NaN", "all"} {
+		setAPIEnv(t, map[string]string{"NACHO_TRACES_SAMPLE_RATIO": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_TRACES_SAMPLE_RATIO") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+	for _, value := range []string{"http://tempo.monitoring:4318/v1/traces", "http://user:pass@tempo:4318", "grpc://tempo:4317"} {
+		setAPIEnv(t, map[string]string{"NACHO_TRACES_ENDPOINT": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_TRACES_ENDPOINT") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// The rate limits are as they are unless a whole number from 1 to 1000 multiplies them.
+func TestRateLimitFactor(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadAPI(); err != nil || cfg.RateLimitFactor != 1 {
+		t.Errorf("without a factor: %d, %v", cfg.RateLimitFactor, err)
+	}
+	for value, want := range map[string]int{"1": 1, "20": 20, "1000": 1000} {
+		setAPIEnv(t, map[string]string{"NACHO_RATE_LIMIT_FACTOR": value})
+		if cfg, err := LoadAPI(); err != nil || cfg.RateLimitFactor != want {
+			t.Errorf("%q: %d, %v", value, cfg.RateLimitFactor, err)
+		}
+	}
+	for _, value := range []string{"0", "-1", "1001", "2.5", "many"} {
+		setAPIEnv(t, map[string]string{"NACHO_RATE_LIMIT_FACTOR": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_RATE_LIMIT_FACTOR") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// Web Push is optional: without a key the environment offers none. api and worker read the same key.
+func TestPushConfiguration(t *testing.T) {
+	setAPIEnv(t, nil)
+	cfg, err := LoadAPI()
+	if err != nil || cfg.Push.PrivateKey != nil || cfg.Push.Hosts != nil {
+		t.Errorf("without a key: Push = %d bytes and %v, %v", len(cfg.Push.PrivateKey), cfg.Push.Hosts, err)
+	}
+
+	raw := []byte(strings.Repeat("k", 32))
+	for _, encoded := range []string{base64.RawURLEncoding.EncodeToString(raw), base64.URLEncoding.EncodeToString(raw)} {
+		setAPIEnv(t, map[string]string{"NACHO_PUSH_VAPID_PRIVATE_KEY": encoded, "NACHO_PUSH_HOSTS": "push.example,other.example"})
+		api, err := LoadAPI()
+		if err != nil || string(api.Push.PrivateKey) != string(raw) || !slices.Equal(api.Push.Hosts, []string{"push.example", "other.example"}) {
+			t.Errorf("LoadAPI: Push = %d bytes and %v, %v", len(api.Push.PrivateKey), api.Push.Hosts, err)
+		}
+		worker, err := LoadWorker()
+		if err != nil || string(worker.Push.PrivateKey) != string(raw) || len(worker.Push.Hosts) != 2 {
+			t.Errorf("LoadWorker: Push = %d bytes and %v, %v", len(worker.Push.PrivateKey), worker.Push.Hosts, err)
+		}
+	}
+
+	for name, values := range map[string][]string{
+		"NACHO_PUSH_VAPID_PRIVATE_KEY": {"not base64!", base64.RawURLEncoding.EncodeToString(make([]byte, 16)), base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\xff", 32)))},
+		"NACHO_PUSH_HOSTS":             {"https://push.example", "push.example:443", "push.example/path", "Push.Example", "localhost", "*.example", "a.example, b.example"},
+	} {
+		for _, value := range values {
+			setAPIEnv(t, map[string]string{name: value})
+			if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s = %q: err = %v", name, value, err)
+			}
+		}
+	}
+}
+
+func TestMailConfiguration(t *testing.T) {
+	setAPIEnv(t, map[string]string{
+		"NACHO_SMTP_PORT": "465", "NACHO_SMTP_SECURITY": "tls", "NACHO_SMTP_USER": "mailer",
+		"NACHO_SMTP_PASSWORD": "smtp-password", "NACHO_MAIL_FROM_NAME": "Nacho Test",
+	})
+	cfg, err := LoadWorker()
+	if err != nil {
+		t.Fatalf("LoadWorker: %v", err)
+	}
+	want := Mail{
+		Host: "smtp.nacho.example", Port: 465, Security: "tls", User: "mailer", Password: "smtp-password",
+		From: "no-reply@nacho.example", FromName: "Nacho Test",
+	}
+	if cfg.Mail != want {
+		t.Errorf("Mail = %+v, want %+v", cfg.Mail, want)
+	}
+
+	for name, overrides := range map[string]map[string]string{
+		"NACHO_SMTP_PORT":      {"NACHO_SMTP_PORT": "0"},
+		"NACHO_SMTP_SECURITY":  {"NACHO_SMTP_SECURITY": "ssl"},
+		"NACHO_SMTP_USER":      {"NACHO_SMTP_USER": "mailer"},
+		"NACHO_MAIL_FROM":      {"NACHO_MAIL_FROM": "Nacho <no-reply@nacho.example>"},
+		"NACHO_MAIL_FROM_NAME": {"NACHO_MAIL_FROM_NAME": "Nacho\r\nBcc: eve@example.com"},
+	} {
+		setAPIEnv(t, overrides)
+		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%v: err = %v, want %s rejected", overrides, err, name)
+		}
+	}
+	// A password over a connection without TLS is refused at start, not at the first e-mail.
+	setAPIEnv(t, map[string]string{"NACHO_SMTP_SECURITY": "none", "NACHO_SMTP_USER": "mailer", "NACHO_SMTP_PASSWORD": "smtp-password"})
+	_, err = LoadWorker()
+	if err == nil || !strings.Contains(err.Error(), "NACHO_SMTP_SECURITY") || strings.Contains(err.Error(), "smtp-password") {
+		t.Errorf("err = %v, want the unprotected password refused without printing it", err)
+	}
+}
+
+// The store for presence lies on all nodes of NATS, and NATS spreads a stream over one, three or five.
+func TestLoadRealtimeTakesTheNumberOfNodesOfNATS(t *testing.T) {
+	setAPIEnv(t, map[string]string{"NACHO_NATS_REPLICAS": ""})
+	cfg, err := LoadRealtime()
+	if err != nil || cfg.NATSReplicas != 1 {
+		t.Fatalf("without a number: %d nodes, %v; want 1", cfg.NATSReplicas, err)
+	}
+	t.Setenv("NACHO_NATS_REPLICAS", "3")
+	if cfg, err = LoadRealtime(); err != nil || cfg.NATSReplicas != 3 {
+		t.Fatalf("with 3: %d nodes, %v", cfg.NATSReplicas, err)
+	}
+	for _, wrong := range []string{"0", "2", "4", "33", "three"} {
+		t.Setenv("NACHO_NATS_REPLICAS", wrong)
+		if _, err := LoadRealtime(); err == nil || !strings.Contains(err.Error(), "NACHO_NATS_REPLICAS") {
+			t.Errorf("with %q: %v, want the variable named as invalid", wrong, err)
+		}
+	}
+}
+
+// realtime holds as many connections as it is told, or any number; every role learns the memory limit of
+// its container, in bytes as Kubernetes gives it.
+func TestLoadRealtimeTakesItsLimits(t *testing.T) {
+	setAPIEnv(t, nil)
+	cfg, err := LoadRealtime()
+	if err != nil || cfg.MaxConnections != 0 || cfg.MemoryLimit != 0 {
+		t.Fatalf("without limits: %d connections, %d bytes, %v; want 0 and 0", cfg.MaxConnections, cfg.MemoryLimit, err)
+	}
+	t.Setenv("NACHO_REALTIME_MAX_CONNECTIONS", "5000")
+	t.Setenv("NACHO_MEMORY_LIMIT", "1073741824")
+	if cfg, err = LoadRealtime(); err != nil || cfg.MaxConnections != 5000 || cfg.MemoryLimit != 1<<30 {
+		t.Fatalf("with limits: %d connections, %d bytes, %v", cfg.MaxConnections, cfg.MemoryLimit, err)
+	}
+	for _, name := range []string{"NACHO_REALTIME_MAX_CONNECTIONS", "NACHO_MEMORY_LIMIT"} {
+		for _, wrong := range []string{"-1", "1Gi", "many"} {
+			t.Setenv(name, wrong)
+			if _, err := LoadRealtime(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%q: %v, want the variable named as invalid", name, wrong, err)
+			}
+			t.Setenv(name, "")
+		}
 	}
 }
 
