@@ -13,7 +13,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 - Nacho is open source under the Apache License 2.0 and can be self-hosted; in addition, the maintainer will run a hosted service. The entire source is open (1).
 - Documentation is in English.
 - One Helm chart for local development, the hosted service and self-hosted installations, published with every release (7.6).
-- Keycloak is bundled by default; an existing Keycloak from version 26.8.2 on can be used instead, proposed up to the version the release bundles. Other identity providers are not supported (5.3).
+- Keycloak is bundled by default; an existing Keycloak from version 26.8.2 on can be used instead, proposed up to the version the release bundles. Other identity providers are not supported for now (5.3).
 - Every data store can be replaced by an external service (7.1, 7.6). Proposed: names from the release, Gateway API besides Ingress, how releases are published (7.6).
 - Upgrades may skip releases; seamless and lossless is only the step to the next release (7.6).
 - No OpenShift support for now (1.2, 7.6). Proposed: no Kubernetes operator.
@@ -163,7 +163,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 |---|---|---|---|
 | 1 | Product type | Open source for self-hosting; in addition, a hosted service run by the maintainer for many unrelated tenants | confirmed |
 | 2 | Clients | Web only at first | confirmed |
-| 3 | Identity provider | Keycloak with its own user store, without SPI; bundled by default, alternatively an existing Keycloak from 26.8.2 on; no other identity providers (5.3) | confirmed |
+| 3 | Identity provider | Keycloak with its own user store, without SPI; bundled by default, alternatively an existing Keycloak from 26.8.2 on; no other identity providers for now (5.3) | confirmed |
 | 4 | Sign-in model | One realm, one account per email address, one sign-in for all Spaces; email and password, Google, Microsoft | confirmed |
 | 5 | Tenant SSO | Not in v1, but prepared | confirmed |
 | 6 | Scope of v1 | Core plus threads/reactions/mentions, files, search, presence/notifications, built-in slash commands | confirmed |
@@ -219,7 +219,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 - Shared channels between Spaces
 - Native desktop and mobile clients (the web client and API are built so that such clients can connect later)
 - Tenant-owned identity provider (prepared, see 5.3)
-- Identity providers other than Keycloak (not planned; an existing Keycloak can replace the bundled one, 5.3)
+- Identity providers other than Keycloak, for now (an existing Keycloak can replace the bundled one, 5.3)
 - OpenShift; a Kubernetes operator (proposed) (7.6)
 - Subdomain or custom domain per Space (prepared, see 5.13)
 - Billing (plan field and limits per Space are prepared)
@@ -842,14 +842,16 @@ Later native clients sign in as public OIDC clients and send bearer tokens; the 
 
 The theme sets colors, font and texts and otherwise leaves Keycloak's templates untouched, so that updates bring them along. One template is copied: `register.ftl`, because the captcha needs a place in the form. It is compared with the original on every Keycloak update. This cannot be forgotten: the image build checks the checksum of the JAR the template comes from and aborts with a new Keycloak version until someone has compared and updated the checksum (`apps/keycloak/vendor/README.md`). The texts of the pages and of the emails Keycloak sends exist in German and English; the German uses the informal "du", like the application.
 
-**Bundled or existing Keycloak.** The chart brings its own Keycloak by default. Instead, an installation can use a Keycloak that already exists, from version 26.8.2 on: registration relies on the behavior of 26.8 described above, and `worker` on the scope that the admin API requires since 26.8.2. Supported up to the version the release bundles (proposed): the copied template and the captcha extension can break with any newer Keycloak (above), and a release checks them only against its own. Identity providers other than Keycloak are not supported; registration, deleting accounts and the email address through the admin API, the theme and the later tenant SSO through organizations depend on Keycloak. Browsers and pods must reach an existing Keycloak under the same name, as the bundled one (7.2). The minimum version rises only in a release whose release notes say so. So far, the chart can only bring its own; an existing one comes with the chart for existing clusters (9).
+**Bundled or existing Keycloak.** The chart brings its own Keycloak by default. Instead, an installation can use a Keycloak that already exists, from version 26.8.2 on: registration relies on the behavior of 26.8 described above, and `worker` on the scope that the admin API requires since 26.8.2. Supported up to the version the release bundles (proposed): the copied template and the captcha extension can break with any newer Keycloak (above), and a release checks them only against its own. As long as the minimum and the bundled version are the same, as now, that is exactly one version. Identity providers other than Keycloak are not supported for now; registration, deleting accounts and the email address through the admin API, the theme and the later tenant SSO through organizations depend on Keycloak. Browsers and pods must reach an existing Keycloak under the same name, as the bundled one (7.2). The minimum version rises only in a release whose release notes say so. So far, the chart can only bring its own; an existing one comes with the chart for existing clusters (9).
 
 How it works with an existing Keycloak (proposed):
 
 - Nacho gets a realm of its own there. keycloak-config-cli applies it as with the bundled Keycloak, using an admin account of that Keycloak.
-- `worker` reaches the admin API at an address set in the chart instead of the Service of the bundled Keycloak, and Keycloak reports ended sessions to the internal port of `api` as before; both ways must be open, and the NetworkPolicies (7.1) let them through.
+- `worker` reaches the admin API at an address set in the chart instead of the Service of the bundled Keycloak.
+- Keycloak reports ended sessions to the internal port of `api`, which only the cluster reaches (see Sign-out by Keycloak below). For an existing Keycloak in the same cluster, the realm names `api` by its full name with the namespace, and the NetworkPolicies (7.1) let that Keycloak in from its namespace. One outside the cluster cannot report; a sign-out there then reaches Nacho with the next token refresh.
 - The theme and the captcha extension are published with every release as JARs for Keycloak's `providers` folder. Without the theme, the sign-in pages use Keycloak's default theme. The captcha needs both, because only the theme's registration form has a place for it; if one is missing, `keycloak.captcha.enabled=false` takes the captcha out of the flow, otherwise every registration fails.
 - Registration and sign-in do not pass Nacho's Ingress, so the limit per IP address (5.7) and which realms are reachable from outside (7.1) are up to whoever runs that Keycloak. Brute-force protection is part of the realm and stays.
+- Its data is not in Nacho's database. The backup (7.4) and its rehearsal then cover the database `nacho` only and expect no realm in it; the backup of that Keycloak is up to whoever runs it.
 - The alert on failed sign-ins (4.4) needs the event metrics that the bundled image switches on, and the PodMonitor reaches only the chart's own Keycloak; with an existing one, both are up to whoever runs it.
 - CI tests against the bundled version and the minimum version; newer versions than the bundled one are not tested.
 
@@ -1390,7 +1392,7 @@ What comes later, without v1 standing in the way:
 | Go | 1.27 |
 | Node, TypeScript | 22 from 22.18 on (the unit tests load TypeScript directly), 5.9 (TypeScript 7 is not yet compatible with `openapi-typescript`) |
 | React, Vite, Tailwind CSS, Biome | 19, 8, 4, 2 |
-| PostgreSQL, CloudNativePG | 18, 1.30 |
+| PostgreSQL, CloudNativePG | 18, 1.30; an external PostgreSQL from 17 on with ICU (7.6) |
 | NATS | 2.15 |
 | Keycloak, keycloak-config-cli | 26.8, 6.6; an existing Keycloak from 26.8.2 on (5.3) |
 | Kubernetes | kind locally with 1.36; supported versions proposed in 7.6 |
@@ -1455,7 +1457,7 @@ Rust wins where the memory and latency spikes of the connection service determin
 
 ### 7.1 Components in the cluster
 
-An installation runs in one namespace of its choosing; the hosted service uses `nacho`. The chart names its resources `nacho-…`, as in this document; deriving the names from the Helm release is proposed (7.6).
+An installation runs in a namespace of its own, whose name it chooses; the hosted service uses `nacho`. With the NetworkPolicies on (below), their default rule closes every pod in it, not only those of Nacho. The chart names its resources `nacho-…`, as in this document; deriving the names from the Helm release is proposed (7.6).
 
 - Application: deployments `api`, `realtime`, `worker`. The web client is included as static files in the same image and is served by `api`.
 - Autoscaling: `api` by CPU, `realtime` by connection count, `worker` by job backlog. In the chart since M2 for `api` and `realtime`, since M4 for `worker`, to be switched on per role (`autoscaling`) and off locally (proposed):
@@ -1580,16 +1582,16 @@ Confirmed: one chart for every installation, every data store replaceable by an 
 **Fits into existing clusters.**
 
 - Resource names derive from the release name instead of the fixed `nacho-…`. The chart already creates no namespace (7.1).
-- Every component can be switched off and replaced by an external service. Possible today: PostgreSQL (any PostgreSQL with the logins from 7.4), object storage for files and for backups (any S3 service with the features in 7.1), NATS (with JetStream as in 7.1) and ClamAV. Still missing: an existing Keycloak (5.3). SMTP is always external.
+- Every component can be switched off and replaced by an external service. Possible today: PostgreSQL (from version 17 on with ICU, as the migrations need `pg_c_utf8` and ICU collations, and with the logins from 7.4), object storage for files and for backups (any S3 service with the features in 7.1), NATS (with JetStream as in 7.1) and ClamAV. Still missing: an existing Keycloak (5.3). SMTP is always external.
 - Routing through Ingress with any controller, or through Gateway API. The chart sets up the limit per IP address before sign-in (7.1) for Traefik; with other controllers, whoever runs the installation configures it there.
-- Before installing, the chart checks that the APIs it needs exist (CloudNativePG and the Barman Cloud plugin when it runs PostgreSQL with backup, the Prometheus operator when the PodMonitors are on, External Secrets when it creates the secrets through it) and names what is missing.
+- Before installing, the chart checks that the APIs it needs exist (CloudNativePG and the Barman Cloud plugin when it runs PostgreSQL with backup, Traefik's middleware when it sets up the limit before sign-in, the Prometheus operator for PodMonitors and alert rules, External Secrets when it creates the secrets through it) and names what is missing.
 - Secrets exist before the installation and are referenced by name (7.1). The chart generates none: ArgoCD renders the chart without access to the cluster and would generate new values on every sync.
 - The settings existing clusters commonly need: node selection, tolerations, priority class, pod annotations and labels, a registry mirror for images, service accounts. A values schema checks the values before anything is installed.
 - Whatever only the local cluster needs (Mailpit, the development secrets) moves from the chart to `dev/`.
 
 **Supported environments.** The Kubernetes minor versions maintained upstream when a release is cut; CI tests the oldest and the newest. OpenShift is not supported for now.
 
-**Upgrades.** Releases may be skipped: the migrations bring a database from any earlier release to the current schema. Expand/contract (AGENTS.md) keeps a rolling update seamless, and every stored format readable, only between consecutive releases. Whoever skips a release accepts the risks: pods of the old release may fail against the newer schema until the rollout has finished, and what only the skipped release would have converted can be lost or unreadable, such as data copied by a job, the arguments of jobs still waiting, or sessions. The release notes name the contract steps of every release. A guard against skipping releases is deliberately not built.
+**Upgrades.** Releases may be skipped: the migrations run every step since the installed release, in order. Expand/contract (AGENTS.md) keeps a rolling update seamless, and every stored format readable, only between consecutive releases. Whoever skips a release accepts the risks: pods of the old release may fail against the newer schema during the rollout; what only the skipped release would have converted can be lost or unreadable, such as data copied or filled in by a job, the arguments of jobs still waiting, or sessions; and a contract step that relies on such a job can fail, which stops the rollout in the init container until the data has been completed by hand. The release notes name the contract steps of every release and the jobs they rely on. A guard against skipping releases is deliberately not built.
 
 **No operator.** Helm covers installation and upgrade; CloudNativePG and keycloak-config-cli cover the tasks after installation. An operator is reconsidered when the hosted service offers dedicated instances per customer.
 
@@ -1636,7 +1638,7 @@ Open or deliberately not in M5:
 | There is no production environment: domain, cluster, OpenBao and the target of the copy outside the cluster are open (10). The ExternalSecrets are checked only against the External Secrets schema, not against OpenBao; the rules for prometheus-adapter in `docs/operations.md` are unchecked | First environment |
 | After a rebuild of the database to a point in time, the deletions after it are undone as well, and nothing outside the database records which accounts they were (7.4) | Before the first customer, that is M5; done: a marker in object storage records every deletion, and `account_deletions_redo` restarts it after a rebuild (7.4) |
 | Chart for existing clusters (7.6; details proposed): an existing Keycloak, names from the release, Gateway API, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` | Before the first public release (10) |
-| Settings of an installation (3.17): registration and creating Spaces; Google and Microsoft are settings already. "Platform admins only" needs the realm role from 5.4, which neither the realm nor the server has yet | With the chart for existing clusters; plan limits with billing |
+| Settings of an installation (3.17): registration and creating Spaces; Google and Microsoft are settings already. "Platform admins only" needs the realm role from 5.4, which neither the realm nor the server has yet, and a way for `api` to learn it: realm roles are in no token (5.3) | With the chart for existing clusters; plan limits with billing |
 | Releases (7.5, 7.6; details proposed): published images, chart and JARs, signing, tests with several sets of values and Kubernetes versions, the guide for self-hosting | With the first public release (10) |
 | Proposed (decision 30): translating everything outside the documentation that is still German: code comments, texts of the API description, Taskfile, CI, scripts and check scripts with their messages, chart description, comments in the values and error messages, alert texts and the dashboard, titles of the browser and unit tests, error texts in the web client | Before the chart for existing clusters |
 
