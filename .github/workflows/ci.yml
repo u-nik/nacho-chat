@@ -10,6 +10,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Von Hand für einen beliebigen Branch, etwa für die Browser-Tests vor dem Merge: Actions → CI → Run workflow.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -69,6 +71,8 @@ jobs:
 
   e2e:
     name: Browser-Tests im Cluster
+    # Ein Lauf belegt den Runner rund eine halbe Stunde: nur für den Stand von main und von Hand, nicht für jeden PR.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 40
     steps:
