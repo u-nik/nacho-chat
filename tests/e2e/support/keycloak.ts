@@ -165,3 +165,12 @@ export async function expectSignedOutAtKeycloak(page: Page): Promise<void> {
     )
     .toBe("login_required");
 }
+
+/**
+ * Waits until Keycloak refuses a sign-in through a provider because no account exists for its address and the
+ * installation creates none (registration off).
+ */
+export async function expectNoAccountForProvider(page: Page, person: Person): Promise<void> {
+  await expect(page).toHaveURL(new RegExp(`^${AUTH_ORIGIN.replaceAll(".", "\\.")}/`));
+  await expect(page.locator("#kc-error-message")).toContainText(person.email);
+}

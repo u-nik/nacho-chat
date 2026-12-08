@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -35,11 +36,19 @@ type Tokens struct {
 	// with a password.
 	IdentityProvider string
 	// SessionID names the session at Keycloak (claim sid). Keycloak refers to it when it ends the session.
-	SessionID     string
+	SessionID string
+	// PlatformAdmin says whether the person has the realm role PlatformAdminRole. It is nil when the answer
+	// carried no ID token: then it says nothing about the role.
+	PlatformAdmin *bool
 	RefreshToken  string
 	AccessExpiry  time.Time
 	RefreshExpiry time.Time
 }
+
+// PlatformAdminRole is the realm role of platform admins (docs/specification.md 5.4). The realm puts it, and
+// no other realm role, into the ID token of the application as the claim nacho_roles, a list that is missing
+// for whoever has no such role (.infra/templates/keycloak-realm.yaml).
+const PlatformAdminRole = "platform-admin"
 
 // AuthRequest is one sign-in on its way to Keycloak.
 type AuthRequest struct {
@@ -256,8 +265,9 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 		Name          string `json:"name"`
 		// A mapper of the client copies the provider of the session into this claim
 		// (.infra/templates/keycloak-realm.yaml).
-		IdentityProvider string `json:"idp"`
-		SessionID        string `json:"sid"`
+		IdentityProvider string   `json:"idp"`
+		SessionID        string   `json:"sid"`
+		Roles            []string `json:"nacho_roles"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return Tokens{}, fmt.Errorf("read id token claims: %w", err)
@@ -268,6 +278,8 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 	tokens.Name = claims.Name
 	tokens.IdentityProvider = claims.IdentityProvider
 	tokens.SessionID = claims.SessionID
+	platformAdmin := slices.Contains(claims.Roles, PlatformAdminRole)
+	tokens.PlatformAdmin = &platformAdmin
 	return tokens, nil
 }
 

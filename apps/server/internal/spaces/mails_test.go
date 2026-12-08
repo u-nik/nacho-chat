@@ -38,6 +38,28 @@ func TestInvitationMailNamesSpaceInviterLinkAndDeadline(t *testing.T) {
 	}
 }
 
+// Only an address that may register hears that the account is created along the way; where registration
+// is off or limited to other domains, Keycloak would refuse.
+func TestInvitationMailOffersAnAccountOnlyToAnAddressThatMayRegister(t *testing.T) {
+	data := invitationMailData{Space: "Acme", Inviter: "Ada", Link: "https://nacho.example/invitations/token", ExpiresAt: time.Now()}
+	for language, sentences := range map[string][2]string{
+		locale.German:  {"und nur für diese E-Mail-Adresse.", "Hast du noch keinen Account, legst du ihn im selben Schritt an."},
+		locale.English: {"and only for this e-mail address.", "If you do not have an account yet, you create one in the same step."},
+	} {
+		validity, account := sentences[0], sentences[1]
+		for _, mayRegister := range []bool{true, false} {
+			data.MayRegister = mayRegister
+			body := invitationMail(language, "bob@example.com", data).Body
+			if !strings.Contains(body, validity) {
+				t.Errorf("%s, may register %t: the e-mail lacks how long the link is valid:\n%s", language, mayRegister, body)
+			}
+			if strings.Contains(body, account) != mayRegister {
+				t.Errorf("%s, may register %t: the sentence about a new account is there: %t\n%s", language, mayRegister, !mayRegister, body)
+			}
+		}
+	}
+}
+
 func TestOwnerNoticesExistInEveryLanguageForEveryNotice(t *testing.T) {
 	purgeAt := time.Date(2027, time.March, 5, 12, 0, 0, 0, time.UTC)
 	data := ownerNoticeData{Space: "Acme", Actor: "Ada", Subject: "Bob", Link: "https://nacho.example/s/acme", PurgeAt: &purgeAt}

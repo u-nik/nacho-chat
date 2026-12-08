@@ -224,6 +224,7 @@ type Session struct {
 	CreatedAt         time.Time
 	IdentityProvider  string
 	KeycloakSessionID string
+	PlatformAdmin     bool
 }
 
 type Space struct {

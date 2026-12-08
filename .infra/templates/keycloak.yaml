@@ -1,11 +1,15 @@
 {{- /*
-Keycloak keeps logins, passwords, second factors and its sessions in a database of its own on the same
-PostgreSQL. templates/keycloak-config.yaml imports the realm; Keycloak starts without it all the same.
+The bundled Keycloak keeps logins, passwords, second factors and its sessions in a database of its own on the same
+PostgreSQL. templates/keycloak-config.yaml imports the realm; Keycloak starts without it all the same. With an
+existing Keycloak (keycloak.enabled=false) none of this exists.
 */}}
+{{- if .Values.keycloak.enabled }}
+{{- $fullname := include "nacho.fullname" . }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: nacho-keycloak
+  name: {{ $fullname }}-keycloak
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
 spec:
@@ -19,17 +23,17 @@ spec:
       maxUnavailable: 0
   selector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" . "component" "keycloak") | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 8 }}
-    spec:
-      automountServiceAccountToken: false
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
+        {{- include "nacho.podLabels" (dict "root" . "component" "keycloak") | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    spec:
+      {{- include "nacho.podSpec" (dict "root" .) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
       terminationGracePeriodSeconds: 60
@@ -39,7 +43,7 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" . "component" "keycloak") | nindent 14 }}
       containers:
         - name: keycloak
           image: {{ include "nacho.keycloakImage" . | quote }}
@@ -56,7 +60,7 @@ spec:
             # The one name under which browsers and pods reach Keycloak. It is the issuer in every token; the
             # api role compares it (docs/specification.md 7.2).
             - name: KC_HOSTNAME
-              value: {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.auth) | quote }}
+              value: {{ include "nacho.keycloakURL" . | quote }}
             # TLS ends at the Ingress.
             - name: KC_HTTP_ENABLED
               value: "true"
@@ -64,25 +68,25 @@ spec:
               value: xforwarded
             - name: KC_DB_URL
               {{- if .Values.postgres.enabled }}
-              value: jdbc:postgresql://nacho-postgres-rw:5432/keycloak?sslmode={{ .Values.postgres.sslmode }}
+              value: jdbc:postgresql://{{ include "nacho.dbHost" . }}:5432/keycloak?sslmode={{ .Values.postgres.sslmode }}
               {{- else }}
               value: {{ required "keycloak.database.url is missing (postgres.enabled=false)" .Values.keycloak.database.url | quote }}
               {{- end }}
             - name: KC_DB_USERNAME
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.dbKeycloak }}, key: username }
+                secretKeyRef: { name: {{ index $secrets "dbKeycloak" | quote }}, key: username }
             - name: KC_DB_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.dbKeycloak }}, key: password }
+                secretKeyRef: { name: {{ index $secrets "dbKeycloak" | quote }}, key: password }
             - name: KC_DB_POOL_MAX_SIZE
               value: "20"
             # Creates the admin of the master realm at the first start; keycloak-config-cli works with it.
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: username }
+                secretKeyRef: { name: {{ index $secrets "keycloakAdmin" | quote }}, key: username }
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: password }
+                secretKeyRef: { name: {{ index $secrets "keycloakAdmin" | quote }}, key: password }
             # The pods form their cluster over the pod IP instead of the first address found.
             - name: KC_CACHE_EMBEDDED_NETWORK_BIND_ADDRESS
               valueFrom:
@@ -125,12 +129,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: nacho-keycloak
+  name: {{ $fullname }}-keycloak
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
 spec:
   selector:
-    {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 4 }}
+    {{- include "nacho.selectorLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
   ports:
     - name: http
       port: 8080
@@ -140,12 +144,13 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: nacho-keycloak
+  name: {{ $fullname }}-keycloak
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
 spec:
   maxUnavailable: 1
   selector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" . "component" "keycloak") | nindent 6 }}
+{{- end }}
 {{- end }}

@@ -4,8 +4,9 @@ Not another chat, obviously: a multi-tenant chat platform. It is open source, ca
 cluster, and will also be available as a hosted service. What is built and how is defined in
 [docs/specification.md](docs/specification.md); the working rules are in [AGENTS.md](AGENTS.md).
 
-Status: milestones M0 to M5 are implemented (specification 9). There is no release yet. The published Helm chart and a
-guide for self-hosting come with the first public release (specification 7.6).
+Status: milestones M0 to M5 are implemented (specification 9), as is the chart for existing clusters. There is no
+release yet; with the first one, the Helm chart is published as an OCI artifact under `ghcr.io/u-nik/nacho-chat/`
+(specification 7.6). How to install and run it: [Operations](docs/operations.md).
 
 ## Structure
 
@@ -15,9 +16,10 @@ guide for self-hosting come with the first public release (specification 7.6).
 | `apps/web/` | Web client (React, Vite); served by `api` |
 | `apps/keycloak/` | Keycloak image with the theme for the login pages and emails and the captcha for registration |
 | `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
-| `dev/` | Local only: kind, Traefik, values, scripts |
+| `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts |
 | `tests/e2e/` | Browser tests against the running stack |
-| `docs/` | Specification; [Operations](docs/operations.md) of an environment with an example of its values |
+| `tests/chart/` | Sets of values the chart checks render (`task chart:check`) |
+| `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values |
 
 ## Run locally
 
@@ -36,7 +38,7 @@ Then:
 | https://app.nacho.localhost:8443 | Nacho |
 | https://mail.nacho.localhost:8443 | Mailbox for all email from the cluster (Mailpit) |
 | https://files.nacho.localhost:8443 | Object storage; browsers upload and download files there, only with a signed address |
-| https://auth.nacho.localhost:8443/admin/ | Keycloak admin console; login in `dev/values.local.yaml` under `devSecrets.keycloakAdmin` |
+| https://auth.nacho.localhost:8443/admin/ | Keycloak admin console; login in `dev/manifests/secrets.yaml` under `nacho-keycloak-admin` |
 
 To register: enter an address, open the link from the email in the mailbox, set a password. Invitations also land in
 the mailbox.
@@ -67,7 +69,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 
 | Command | Effect |
 |---|---|
-| `task check` | Formatting, linting, types, unit tests, generated code, chart, alert rules with `promtool` from a container; without a cluster |
+| `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches the schemas from the network), alert rules with `promtool` from a container; without a cluster |
 | `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |

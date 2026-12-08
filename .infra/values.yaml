@@ -1,6 +1,18 @@
-# Values of the Nacho chart. Required and not part of the chart: an ingress controller (Traefik), the
-# CloudNativePG operator and the Secrets under `secrets` (docs/specification.md 7.1). Locally,
-# `task up` sets all of this up and layers dev/values.local.yaml on top.
+# Values of the Nacho chart, for every installation: locally, the hosted service and self-hosted ones
+# (docs/specification.md 7.6). Required and not part of the chart: an ingress controller or a Gateway, an SMTP
+# server, the Secrets under `secrets` and, for what is switched on by default, the CloudNativePG operator with
+# the Barman Cloud plugin (docs/specification.md 7.1). Locally, `task up` sets all of this up and layers
+# dev/values.local.yaml on top. values.schema.json checks the values before anything is installed.
+
+# The prefix of all names: the release name, or <release>-nacho if it does not contain "nacho". At most 30
+# characters.
+fullnameOverride: ""
+
+# Before installing, the chart checks that the cluster offers the APIs it needs for what is switched on
+# (CloudNativePG, the Barman Cloud plugin, Traefik's middleware, Gateway API, Prometheus operator, External Secrets,
+# metrics) and names what is missing. Only for rendering without a cluster (helm lint); helm install and ArgoCD
+# pass the cluster's APIs.
+checkAPIs: true
 
 # Public host names. `nacho.example` is a placeholder until the domain is settled (specification 10).
 hosts:
@@ -10,6 +22,11 @@ hosts:
   files: files.nacho.example
 # Set only if the Ingress is not reachable on 443 (locally). The value goes into every public URL.
 publicPort: ""
+
+# Registry for all images of the chart, for a mirror or a cluster without internet access: it replaces the
+# registry of every image below (ghcr.io, docker.io, quay.io), for example registry.example.com/mirror. NATS takes
+# its own (nats.global.image.registry), CloudNativePG the one of image.postgres.
+imageRegistry: ""
 
 image:
   server:
@@ -28,9 +45,6 @@ image:
   objectStore:
     repository: docker.io/rustfs/rustfs
     tag: 1.0.7
-  mailpit:
-    repository: docker.io/axllent/mailpit
-    tag: v1.34.1
   # With the signatures from the day of the build; freshclam fetches newer ones. The Debian image, because the
   # Alpine one exists only for amd64; the tag with `_base` has no signatures and suffices for
   # clamav.signatures=test.
@@ -46,9 +60,24 @@ image:
     repository: docker.io/alpine/kubectl
     tag: 1.36.4
 
-# For every pod of the chart, including those of CloudNativePG (nacho-postgres and the copy of the restore
+# For every pod of the chart, including those of CloudNativePG (<prefix>-postgres and the copy of the restore
 # check); NATS lists them as nats.global.image.pullSecretNames.
 imagePullSecrets: []
+
+# What existing clusters commonly require, for every pod of the chart (docs/specification.md 7.6). The PostgreSQL
+# instances get priority class, node selection, tolerations, annotations and labels as well; NATS takes its own
+# under nats.podTemplate.
+serviceAccount:
+  # One service account for the pods of the chart, named like the prefix; its token stays out of the pods. Off: the
+  # one named here, or the namespace's `default`. The restore check has its own, with the right to create its copy.
+  create: true
+  name: ""
+  annotations: {}
+priorityClassName: ""
+nodeSelector: {}
+tolerations: []
+podAnnotations: {}
+podLabels: {}
 
 logLevel: info
 
@@ -120,24 +149,39 @@ autoscaling:
     maxReplicas: 6
     targetCPUUtilization: 70
 
+# Routing with Ingress objects; alternatively with Gateway API (gateway), never both. With neither, whoever runs
+# the installation routes the host names to the Services themselves. The ingress controller must let WebSocket
+# connections (/ws) stay open and let uploads of up to 100 MB through for 15 minutes (objectStore).
 ingress:
+  enabled: true
   className: traefik
   annotations: {}
-  # Limit per IP address for everything that is reachable before sign-in: Keycloak and the application's /auth/.
-  # A Traefik middleware; with a different ingress controller, switch it off and set it up there.
-  # Counted per second on average, with a burst on top. A Keycloak page loads a good dozen files, and many
-  # people can be behind one address (office, mobile network).
-  signInRateLimit:
-    enabled: true
-    average: 20
-    burst: 100
-    # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's.
-    ipDepth: 0
   # Secret with the certificate per host name. Empty: the ingress controller's default certificate.
   tlsSecrets:
     app: ""
     auth: ""
     files: ""
+
+# Routing with Gateway API: HTTPRoutes attached to a Gateway that already exists. Certificates and timeouts are
+# set on the Gateway; it must accept routes from this namespace.
+gateway:
+  enabled: false
+  # The listeners the routes attach to, for example
+  # [{ name: public, namespace: gateway-system, sectionName: https }].
+  parentRefs: []
+  annotations: {}
+
+# Limit per IP address for everything that is reachable before sign-in: the bundled Keycloak and the application's
+# /auth/ (docs/specification.md 5.7). A Traefik middleware, attached to the Ingresses or, with gateway, to the
+# HTTPRoutes as an ExtensionRef filter; with any other controller or Gateway, switch it off and set it up there.
+# Counted per second on average, with a burst on top. A Keycloak page loads a good dozen files, and many people can
+# be behind one address (office, mobile network).
+signInRateLimit:
+  enabled: true
+  average: 20
+  burst: 100
+  # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's.
+  ipDepth: 0
 
 # PostgreSQL through CloudNativePG with the databases nacho and keycloak. When disabled, the chart expects
 # an external server under `external` on which roles and databases already exist. The application's login
@@ -159,8 +203,8 @@ postgres:
   recovery:
     enabled: false
     # The folder the lost cluster wrote into: its backup.serverName. backup.serverName itself then needs a
-    # new one, because only one cluster writes into a folder.
-    serverName: nacho-postgres
+    # new one, because only one cluster writes into a folder. Empty: <prefix>-postgres.
+    serverName: ""
     # The WAL is replayed up to here, for example "2026-12-06 09:55:00+01:00"; empty: up to its end.
     targetTime: ""
   external:
@@ -168,14 +212,34 @@ postgres:
     port: 5432
     database: nacho
 
+# Keycloak: bundled by default. With enabled=false, an existing Keycloak from version 26.8.2 on in the same
+# cluster takes its place (docs/specification.md 5.3): Nacho gets a realm of its own there, which
+# keycloak-config-cli applies with the admin account from secrets.keycloakAdmin. The theme and the captcha
+# extension come as JARs for its providers folder with every release; without them, set theme to "" and
+# captcha.enabled to false. Most of the following applies to both; replicas, resources and database only to the
+# bundled one.
 keycloak:
+  enabled: true
   replicas: 2
   realm: nacho
+  # Only with enabled=false.
+  external:
+    # How browsers and pods reach it, with its path prefix if it has one, for example https://sso.example.com or
+    # https://example.com/auth. The issuer of every token.
+    url: ""
+    # How keycloak-config-cli and worker reach its admin API inside the cluster, for example
+    # http://keycloak.sso:8080. Empty: url.
+    adminUrl: ""
+    # Where it runs, for the NetworkPolicies: it reports ended sessions to the internal port of api.
+    namespaceSelector: {}
+    podSelector: {}
+  # Theme of the sign-in pages and emails (apps/keycloak/themes). Empty: Keycloak's own.
+  theme: nacho
   clientId: nacho-web
   # The client worker uses to talk to the admin API (templates/keycloak-realm.yaml); its secret is in the
   # Secret secrets.app.
   adminClientId: nacho-worker
-  # The admin console does not belong on the internet; locally it is reachable through the Ingress.
+  # The admin console does not belong on the internet; locally it is reachable through the Ingress. Bundled only.
   exposeAdmin: false
   # Session duration: without activity and in total. A session in Nacho is valid for as long.
   session:
@@ -209,6 +273,19 @@ keycloak:
   resources:
     requests: { cpu: 250m, memory: 768Mi }
     limits: { memory: 1536Mi }
+
+# Settings of the installation (docs/specification.md 3.17).
+registration:
+  # open: anyone may register. domains: only addresses under `domains` (Keycloak checks every address it accepts,
+  # also from Google and Microsoft and when it is changed). off: nobody; whoever runs the installation creates
+  # accounts in Keycloak, and invitations reach only existing accounts.
+  mode: open
+  # Only with mode=domains, for example [example.com, example.org].
+  domains: []
+spaces:
+  # Who may create Spaces: everyone (every account with a confirmed address) or platform-admins (people with the
+  # realm role platform-admin in Keycloak).
+  creation: everyone
 
 # The SMTP server through which Keycloak (sign-in, password) and the worker role (invitations, notices to
 # Owners) send emails.
@@ -277,7 +354,6 @@ objectStore:
 # NATS (subchart). Three nodes without volumes; everything on them is ephemeral.
 nats:
   enabled: true
-  fullnameOverride: nacho-nats
   config:
     cluster:
       enabled: true
@@ -398,9 +474,9 @@ backup:
   databaseSchedule: "0 0 2 * * *"
   # Sync of the files.
   filesSchedule: "30 2 * * *"
-  # The cluster's folder in the database bucket. A rebuilt cluster writes into a new one
+  # The cluster's folder in the database bucket. Empty: <prefix>-postgres. A rebuilt cluster writes into a new one
   # (postgres.recovery), for example nacho-postgres-2.
-  serverName: nacho-postgres
+  serverName: ""
   store:
     enabled: true
     # Buckets for database and files; with storage outside the chart, whoever runs the installation creates
@@ -418,12 +494,12 @@ backup:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { memory: 1Gi }
     # Only with backup.store.enabled=false: an S3 service outside the chart, for example https://s3.example.com.
-    # The syncs and the plugin for WAL and full backups get the region (Secret nacho-backup-region).
+    # The syncs and the plugin for WAL and full backups get the region (Secret <prefix>-backup-region).
     external:
       endpoint: ""
       region: us-east-1
   restoreCheck:
-    # Early on Sundays; at any time with `kubectl create job --from=cronjob/nacho-restore-check`.
+    # Early on Sundays; at any time with `kubectl create job --from=cronjob/<prefix>-restore-check`.
     schedule: "0 4 * * 0"
     # How long the restore may take until the copy is checked.
     maxSeconds: 3600
@@ -441,17 +517,14 @@ backup:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 512Mi }
 
-# Local mailbox for emails; never in production.
-mailpit:
-  enabled: false
-  host: mail.nacho.example
-
 # Names of the Secrets that must exist before the installation (production: External Secrets with OpenBao).
+# Empty: <prefix>-<name>, for example nacho-app, nacho-db-app, nacho-identity-providers.
 #   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET, NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
 #   dbApp, dbMigrate, dbKeycloak: username, password (type kubernetes.io/basic-auth). `username` is always
 #                  nacho_app in dbApp; with CloudNativePG also nacho_migrate and keycloak, because the
-#                  chart creates the roles under these names.
-#   keycloakAdmin: username, password
+#                  chart creates the roles under these names. dbKeycloak only with the bundled Keycloak.
+#   keycloakAdmin: username, password; with an existing Keycloak, an admin account of its realm master for
+#                  keycloak-config-cli
 #   objectStore:   accessKey, secretKey
 #   backupStore:   accessKey, secretKey (only with backup.enabled)
 #   backupOffsite: accessKey, secretKey of the offsite target and cryptPassword, cryptSalt, two long random
@@ -465,18 +538,18 @@ mailpit:
 #   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled)
 #   identityProviders: googleClientSecret, microsoftClientSecret (each only if the provider is enabled)
 secrets:
-  app: nacho-app
-  dbApp: nacho-db-app
-  dbMigrate: nacho-db-migrate
-  dbKeycloak: nacho-db-keycloak
-  keycloakAdmin: nacho-keycloak-admin
-  objectStore: nacho-object-store
-  backupStore: nacho-backup-store
-  backupOffsite: nacho-backup-offsite
-  smtp: nacho-smtp
-  push: nacho-push
-  captcha: nacho-captcha
-  identityProviders: nacho-identity-providers
+  app: ""
+  dbApp: ""
+  dbMigrate: ""
+  dbKeycloak: ""
+  keycloakAdmin: ""
+  objectStore: ""
+  backupStore: ""
+  backupOffsite: ""
+  smtp: ""
+  push: ""
+  captcha: ""
+  identityProviders: ""
 
 # Creates the Secrets above with External Secrets from OpenBao (specification 7.1): one ExternalSecret per
 # Secret that takes over all fields of the entry <prefix>/<name of the Secret>, for example nacho/nacho-app with
@@ -490,10 +563,6 @@ externalSecrets:
   prefix: nacho
   # How often External Secrets syncs; a new value reaches the pods only at their next start.
   refreshInterval: 1h
-
-# Local only: creates the Secrets above from fixed development values (dev/values.local.yaml).
-devSecrets:
-  enabled: false
 
 # ConfigMap with additional certificate authorities (files *.pem) that the server trusts. Locally, the
 # authority that issued the Ingress certificate.
@@ -528,7 +597,8 @@ observability:
 # network plugin must enforce NetworkPolicies; otherwise they have no effect, without getting in the way.
 networkPolicies:
   enabled: true
-  # Where the ingress controller runs; podSelector narrows it down there if it shares the namespace.
+  # Where the ingress controller or the Gateway's proxy runs; podSelector narrows it down there if it shares the
+  # namespace.
   ingressController:
     namespaceSelector:
       matchLabels: { kubernetes.io/metadata.name: traefik }

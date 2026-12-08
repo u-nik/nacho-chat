@@ -26,7 +26,7 @@ func (s *Server) GetBootstrap(ctx context.Context, request openapi.GetBootstrapR
 	if err != nil {
 		return nil, err
 	}
-	account, err := s.accounts.Get(ctx, who.AccountID)
+	account, err := s.accounts.Get(ctx, caller(who))
 	if err != nil {
 		return nil, err
 	}

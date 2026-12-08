@@ -1,11 +1,52 @@
 # Operations
 
-How an environment of Nacho is set up, runs and is rebuilt after a loss. What is built and why is in the
-[specification](specification.md); it prevails in any contradiction. This guide is a proposal from M5: everything here
-has been rehearsed only in the local cluster; there is no production environment yet.
+How an installation of Nacho is set up, runs and is rebuilt after a loss: a self-hosted one as well as the hosted
+service, which is one installation among them. What is built and why is in the [specification](specification.md); it
+prevails in any contradiction. Everything here has been rehearsed only in the local cluster: no release has been
+published yet, and there is no production environment yet.
 
 In the commands, `kubectl` stands for the context of the environment and the namespace `nacho`, for example
-`kubectl --context prod --namespace nacho`.
+`kubectl --context prod --namespace nacho`. The resource names are those of the release `nacho`. Under another release
+name they begin with its prefix instead: the release name if it contains `nacho`, otherwise `<release>-nacho`, for
+example `chat-nacho-api` for the release `chat` (specification 7.1).
+
+## Getting a release
+
+Every release publishes the following, all with the version of the release (specification 7.6):
+
+| What | Where |
+|---|---|
+| Chart | `oci://ghcr.io/u-nik/nacho-chat/nacho` |
+| Images `server` and `keycloak`, for `linux/amd64` and `linux/arm64` | `ghcr.io/u-nik/nacho-chat/server`, `ghcr.io/u-nik/nacho-chat/keycloak`; the chart uses the tag of its own version |
+| Theme and captcha extension for an existing Keycloak | Attached to the release on GitHub: `nacho-keycloak-theme-<version>.jar` and the extension as `keycloak-altcha-<its version>.jar`, each with a signature bundle `.sigstore.json`, and `SHA256SUMS` |
+
+Everything is signed with cosign without a key of its own: the signature names the release workflow of the repository
+for the tag of the release as its identity, and Sigstore's public transparency log records it. Before installing:
+
+```sh
+version=1.0.0
+identity="https://github.com/u-nik/nacho-chat/.github/workflows/release.yml@refs/tags/v$version"
+issuer=https://token.actions.githubusercontent.com
+for artifact in server keycloak nacho; do
+  cosign verify "ghcr.io/u-nik/nacho-chat/$artifact:$version" \
+    --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
+done
+# Only for an existing Keycloak: the JARs downloaded from the release.
+sha256sum --check --ignore-missing SHA256SUMS
+for jar in *.jar; do
+  cosign verify-blob "$jar" --bundle "$jar.sigstore.json" \
+    --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
+done
+```
+
+The chart installs from the registry directly, with Helm or as the source of an ArgoCD application (repository
+`ghcr.io/u-nik/nacho-chat`, chart `nacho`):
+
+```sh
+helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho --values values.yaml
+```
+
+Read the release notes of every release between the installed one and the target before an upgrade (Upgrades).
 
 ## What the cluster must provide
 
@@ -16,13 +57,18 @@ The chart creates only the application and its data stores (specification 7.1). 
 | At least four nodes | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1); without it they have no effect | kindnet |
-| Traefik as Ingress controller | Middleware for the limit per IP address; an entrypoint `readTimeout` of at least 15 minutes for uploads (5.10) | chart 43.0.1 |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in; with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there | Traefik, chart 43.0.1 |
 | cert-manager | Certificates for the three hostnames; the Barman Cloud plugin needs it as well | v1.21.3 |
-| CloudNativePG with the Barman Cloud plugin in the namespace `cnpg-system` | Database and its backup | chart 0.29.2, plugin 0.9.0 |
-| External Secrets with a ClusterSecretStore for OpenBao | All Secrets (below) | fixed development values |
+| CloudNativePG with the Barman Cloud plugin in the namespace `cnpg-system` | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
+| External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (below); otherwise they are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
 | Prometheus Operator, kube-state-metrics, Alertmanager, Grafana with the sidecar for dashboards | `observability` (4.4), for example kube-prometheus-stack in the namespace `monitoring` | nothing |
 | metrics-server and prometheus-adapter | Autoscaling by CPU, connections and backlog (7.1) | nothing |
 | Tempo or an OpenTelemetry Collector with OTLP over HTTP | `observability.traces` (4.4) | nothing |
+
+Before installing, the chart checks that the cluster offers the APIs of what the values switch on (`checkAPIs`) and
+names what is missing; its values schema rejects unknown keys and contradicting settings. Rendered without a cluster
+(`helm template`), it needs the APIs passed with `--api-versions` or `checkAPIs: false`; ArgoCD passes those of the
+target cluster.
 
 The namespace carries Pod Security "restricted"; it is created by whoever sets up the cluster, not by the chart:
 
@@ -49,7 +95,7 @@ spec:
 
 Likewise `nacho-auth-tls` and `nacho-files-tls`. If the issuer validates via HTTP-01, cert-manager creates a solver for
 it in the namespace; the NetworkPolicy `nacho-acme-http01-solver` lets the Ingress controller reach it, and the default
-deny keeps everything else away.
+deny keeps everything else away. With Gateway API, the certificates belong to the listeners of the Gateway instead.
 
 For autoscaling by connections and backlog, prometheus-adapter needs two rules (in the values of its chart). The backlog
 is a number per namespace, not per pod: every `worker` pod counts the whole queue, hence the highest value per queue and
@@ -77,6 +123,108 @@ roles then scale only by CPU. A `realtime` pod holds at most `realtime.maxConnec
 further ones; without the connection metric, `autoscaling.realtime.minReplicas` must therefore suffice for all browsers
 that are open at the same time.
 
+## Existing clusters
+
+The chart fits into a cluster that runs other things as well (specification 7.6). What it offers for that:
+
+- Names from the release (above), or a fixed prefix with `fullnameOverride`. Several installations in one cluster
+  each get a namespace, hostnames and Secrets of their own. With the dashboard switched on, they also need different
+  prefixes: Grafana knows the dashboard by an ID derived from the prefix.
+- For every pod of the chart: `nodeSelector`, `tolerations`, `priorityClassName`, `podAnnotations`, `podLabels` and
+  `imagePullSecrets`. The PostgreSQL instances take them over; NATS takes its own under `nats.podTemplate` and
+  `nats.global.image.pullSecretNames`.
+- `serviceAccount`: one account for all pods of the chart, with annotations for example for a cloud identity, its token
+  not mounted. The restore check keeps its own, with the right to create its copy.
+- `imageRegistry`: a mirror replaces the registry of every image of the chart (`ghcr.io`, `docker.io`, `quay.io`), for
+  example `registry.example.com/mirror` turns `docker.io/rustfs/rustfs` into `registry.example.com/mirror/rustfs/rustfs`.
+  NATS takes its own (`nats.global.image.registry`), CloudNativePG the image in `image.postgres` as written.
+- Routing through Gateway API instead of Ingress. The Gateway exists beforehand, accepts routes from the namespace
+  (`allowedRoutes`) and terminates TLS for the three hostnames; the NetworkPolicies let its proxy in:
+
+  ```yaml
+  ingress:
+    enabled: false
+  gateway:
+    enabled: true
+    parentRefs:
+      - { name: public, namespace: gateway-system, sectionName: https }
+  networkPolicies:
+    ingressController:
+      namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: gateway-system }
+  ```
+
+  With Traefik as the implementation, the limit before sign-in works as with Ingress, as a filter of the routes;
+  otherwise set `signInRateLimit.enabled: false`.
+- `networkPolicies`: where the Ingress controller or the Gateway's proxy, Prometheus and the CloudNativePG operator run.
+  The default rule closes every pod in the namespace, not only those of Nacho.
+
+## External data stores
+
+Every data store of the chart can be replaced by a service outside it (specification 7.1, 7.6). Whoever does that
+backs it up there; the chart's backup covers only what it runs itself.
+
+- PostgreSQL (`postgres.enabled: false`, `postgres.external`): at least version 17 with UTF-8 and ICU, tested with 18.
+  The database `nacho` belongs to the login `nacho_migrate`, which the migrations use; the roles sign in as `nacho_app`,
+  which may not be a superuser, bypass row-level security or be a member of `nacho_migrate` (7.4). The passwords are
+  those of the Secrets `nacho-db-migrate` and `nacho-db-app`. As an administrator of the server:
+
+  ```sql
+  create role nacho_migrate login password '…';
+  create role nacho_app login password '…';
+  create database nacho owner nacho_migrate encoding 'UTF8' template template0;
+  ```
+
+  The bundled Keycloak needs a database of its own there as well, with the login from `nacho-db-keycloak`, and its
+  address in `keycloak.database.url`. With an external PostgreSQL, the chart backs up only the files
+  (`backup.enabled` stays on for them); database backup, point-in-time restore and its rehearsal are up to the service.
+- Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
+  by path and supports conditional writes; create the bucket and allow the application's origin `PUT` with the headers
+  `content-type` and `if-none-match` in its CORS rules (7.1).
+- Backup storage (`backup.store.enabled: false`, `backup.store.external`): create the two buckets `backup.store`
+  names there.
+- NATS (`nats.enabled: false`, `externalNats`): with JetStream in memory, and its number of nodes in
+  `externalNats.replicas`.
+- ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
+  an address, every file shows as "not scanned".
+
+## An existing Keycloak
+
+Instead of the bundled Keycloak, the chart can use one that is already running (specification 5.3): from version 26.8.2
+up to the bundled one, in the same cluster. Checked by hand in the local cluster with 26.8.2 in a namespace of its own.
+Nacho gets a realm of its own there (`keycloak.realm`).
+
+1. Download the JARs of the release and verify them (Getting a release). Put both into Keycloak's `providers` folder; an
+   optimized image needs `kc.sh build` afterwards. Then restart Keycloak. Without the theme, set
+   `keycloak.theme: ""`; without the extension, `keycloak.captcha.enabled: false`, otherwise every registration fails.
+2. Create an admin account in the realm `master` for keycloak-config-cli and put it into the Secret
+   `nacho-keycloak-admin` (`username`, `password`). keycloak-config-cli creates and updates Nacho's realm with it after
+   every installation and upgrade.
+3. Browsers and pods must reach Keycloak under the same address: it is the issuer of every token. The admin API is
+   reached inside the cluster.
+
+   ```yaml
+   keycloak:
+     enabled: false
+     external:
+       # With its path prefix, if it has one, for example https://example.com/auth.
+       url: https://sso.example.com
+       adminUrl: http://keycloak.sso:8080
+       # Where it runs: it reports ended sessions to the internal port of api.
+       namespaceSelector:
+         matchLabels: { kubernetes.io/metadata.name: sso }
+       podSelector:
+         matchLabels: { app.kubernetes.io/name: keycloak }
+   ```
+4. Its own NetworkPolicies, if it has any, must let it reach `nacho-api.<namespace>.svc` on port 9090 (sign-out by
+   Keycloak, 5.3) and the SMTP server, and let `nacho-worker` and the job `nacho-keycloak-config` reach its HTTP port.
+
+What changes compared with the bundled one: the limit per IP address before sign-in and which realms are reachable
+from outside are up to whoever runs that Keycloak, and so are its backup, its metrics and the alert on failed sign-ins.
+Restoring that Keycloak alone brings back deleted accounts and loses new ones; restore Nacho's database to the same
+point in time or an earlier one along with it (5.3, 7.4). Before upgrading Nacho, bring Keycloak to a version that both
+releases support; the release notes name the range.
+
 ## Values
 
 [`values.production.yaml`](values.production.yaml) is the starting point: hostnames, certificates, autoscaling, SMTP,
@@ -93,6 +241,49 @@ To be decided before the first installation:
 - `keycloak.identityProviders`: Google and Microsoft only once the applications have been created there
   (10, question 4).
 - `smtp`: host, port and sender of the provider.
+
+## Settings of the installation
+
+Who may register and who may create Spaces (specification 3.17):
+
+```yaml
+registration:
+  mode: domains            # open, domains or off
+  domains: [example.com]   # only with domains
+spaces:
+  creation: platform-admins   # everyone or platform-admins
+```
+
+With `off`, accounts are created in Keycloak's admin console, realm `nacho`, under Users, with the email address as
+the username; under Credentials, "Credential Reset" with the actions "Verify Email" and "Update Password" sends the
+person the link to set their password. Google and Microsoft then only sign in to these accounts.
+
+Platform admins carry the realm role `platform-admin` (5.4): in the admin console under Users, the person, "Role
+mapping", "Assign role", filtered by realm roles; or with Keycloak's CLI, signed in with `kcadm.sh config credentials`:
+
+```sh
+kcadm.sh add-roles -r nacho --uusername person@example.com --rolename platform-admin
+```
+
+The role takes effect after at most five minutes of use or at the next sign-in, and so does taking it away.
+
+## Sizing
+
+The defaults of the chart request about 2.6 CPU and 9 GiB of memory, without autoscaling:
+
+| Component | Pods | Requested per pod | Memory limit per pod |
+|---|---|---|---|
+| `api`, `realtime`, `worker` | 2 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
+| Keycloak | 2 | 250m, 768 MiB | 1.5 GiB |
+| PostgreSQL | 2 | 250m, 512 MiB | 2 GiB |
+| NATS | 3 | 110m, 400 MiB | 832 MiB |
+| `clamd` with `freshclam` | 2 | 210m, 2.1 GiB | 6 GiB, briefly twice the signatures while they are replaced |
+| Object storage, backup storage | 1 each | 100m, 256 MiB | 1 GiB |
+
+Volumes: 20 GiB per PostgreSQL instance, 20 GiB per pod of the object storage and 100 GiB for the backup; `clamd` uses up
+to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with prometheus-adapter, by connections and backlog
+(above); a `realtime` pod holds at most 5000 connections. The load tests (specification 4.1) measured the roles up to
+10,000 connections; where the limits of an installation lie depends on its activity more than on its number of accounts.
 
 ## Secrets in OpenBao
 
@@ -145,9 +336,9 @@ kubectl get externalsecrets
 
 ## First installation
 
-1. Cluster and namespace as above; create the entries in OpenBao.
-2. Put the values of the environment in its repository and create the Application in ArgoCD. Without ArgoCD,
-   `helm upgrade --install nacho .infra --namespace nacho --values <file>` also works.
+1. Cluster and namespace as above; create the entries in OpenBao, or the Secrets in another way.
+2. Put the values of the environment in its repository and create the Application in ArgoCD with the chart from the
+   registry (Getting a release). Without ArgoCD, `helm install` as shown there.
 3. Wait until everything is ready. Pods that need a Secret wait until External Secrets has created it; CloudNativePG
    creates the database, the three roles migrate it in their init container, and keycloak-config-cli sets up the realm
    after the rollout (hook `PostSync` in ArgoCD, `post-install` in Helm).
@@ -155,7 +346,8 @@ kubectl get externalsecrets
    ```sh
    kubectl get externalsecrets,clusters.postgresql.cnpg.io,pods
    ```
-4. Register once, create a Space, send a message and upload a file. The file must have been checked after a few
+4. Register once (with registration off, create the account in Keycloak), create a Space, send a message and upload a
+   file. The file must have been checked after a few
    seconds; if it stays at "Being checked …", `clamd` has no signatures yet
    (`kubectl logs deploy/nacho-clamd -c freshclam`).
 5. Check the backup right away instead of waiting for the first night: a full backup, a sync of the files and the
@@ -184,6 +376,9 @@ kubectl get externalsecrets
 ## Upgrades
 
 An upgrade is a new state of the values (or of the chart) in the repository of the environment; ArgoCD rolls it out.
+Releases may be skipped, at the risks named in the specification (7.6): seamless and lossless is only the step to the
+next release. The release notes of every release name its contract steps and the jobs they rely on; read those of
+every release in between before the upgrade.
 The roles switch pod by pod. The first new pod of each role migrates the database, the others wait for it
 (`apps/server/internal/migrate`). Schema changes follow expand/contract (4.4), so that the previous build keeps running
 with the new schema. Connections to `realtime` move over in a staggered way (5.8), sessions remain.

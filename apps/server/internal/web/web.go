@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -41,6 +42,9 @@ type PublicConfig struct {
 	Build string `json:"build"`
 	// AccountConsoleURL is where a person changes what Keycloak holds: address, password, second factors.
 	AccountConsoleURL string `json:"accountConsoleUrl"`
+	// Registration says whether anybody may register on this installation; without, the client offers no
+	// registration.
+	Registration bool `json:"registration"`
 }
 
 type Site struct {
@@ -54,7 +58,7 @@ type Site struct {
 
 // NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
 // reach it: the client uploads files there and shows images from there (docs/specification.md 5.10).
-func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string) (*Site, error) {
+func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
@@ -64,7 +68,11 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 		return nil, errors.New("web client: index.html lacks the markers for nonce and public configuration")
 	}
 	// encoding/json escapes <, > and & by default, so the value is safe inside a script element.
-	config, err := json.Marshal(PublicConfig{Build: buildinfo.Build, AccountConsoleURL: accountConsoleURL})
+	config, err := json.Marshal(PublicConfig{
+		Build:             buildinfo.Build,
+		AccountConsoleURL: accountConsoleURL,
+		Registration:      registration.Offered(),
+	})
 	if err != nil {
 		return nil, err
 	}

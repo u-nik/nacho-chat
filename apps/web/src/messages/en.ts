@@ -197,6 +197,8 @@ export const en: Messages = {
     pageTitle: "Start",
     title: (name) => `Welcome, ${name}`,
     text: "You are not in a space yet. Create one or accept an invitation.",
+    textWithoutCreating:
+      "You are not in a space yet. On this installation, only its platform admins create spaces. Accept an invitation to join one.",
     create: "Create a space",
     invitations: "Open invitations",
   },

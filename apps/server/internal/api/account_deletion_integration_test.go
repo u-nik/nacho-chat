@@ -53,7 +53,7 @@ func (a *app) finishDeletion(t *testing.T, who *person) error {
 		t.Fatal(err)
 	}
 	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
-	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store))
+	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store), a.installation)
 	return spaces.NewAccountDeleteWorker(tenants, service, a.directory, a.store).Work(context.Background(), &river.Job[spaces.AccountDeleteArgs]{
 		JobRow: &rivertype.JobRow{ID: 1}, Args: spaces.AccountDeleteArgs{AccountID: who.id},
 	})
@@ -67,7 +67,7 @@ func (a *app) redoDeletions(t *testing.T) error {
 		t.Fatal(err)
 	}
 	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
-	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store))
+	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store), a.installation)
 	return spaces.NewDeletionRedoWorker(tenants, service, a.store).Work(context.Background(), &river.Job[spaces.DeletionRedoArgs]{
 		JobRow: &rivertype.JobRow{ID: 1}, Args: spaces.DeletionRedoArgs{},
 	})

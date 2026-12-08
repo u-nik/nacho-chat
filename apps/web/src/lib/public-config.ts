@@ -4,6 +4,8 @@ const schema = z.object({
   build: z.string().min(1),
   // Keycloak's account pages for email address, password and second factors; the value becomes a link.
   accountConsoleUrl: z.url({ protocol: /^https?$/ }),
+  // Whether anybody may register on this installation; without, no page offers it (Keycloak would refuse).
+  registration: z.boolean(),
 });
 
 export type PublicConfig = z.infer<typeof schema>;

@@ -1,0 +1,37 @@
+# Value set for the chart checks (task chart:check): every data store outside the chart, the bundled Keycloak on the
+# external PostgreSQL, the backup of the files to an external storage and offsite. Whatever contains `example` is a
+# placeholder.
+smtp:
+  host: smtp.mail.example
+postgres:
+  enabled: false
+  external:
+    host: postgres.db.example
+keycloak:
+  database:
+    url: jdbc:postgresql://postgres.db.example:5432/keycloak?sslmode=require
+objectStore:
+  enabled: false
+  external:
+    endpoint: https://s3.files.example
+    publicURL: https://files.nacho.example
+nats:
+  enabled: false
+externalNats:
+  url: nats://nats.queue.example:4222
+  replicas: 3
+clamav:
+  enabled: false
+  external:
+    address: clamd.scan.example:3310
+backup:
+  store:
+    enabled: false
+    external:
+      endpoint: https://s3.backup.example
+      region: eu-central-1
+  offsite:
+    enabled: true
+    endpoint: https://s3.offsite.example
+    region: eu-west-1
+    bucket: nacho-offsite

@@ -202,14 +202,20 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 	}
 }
 
-// actor returns who asks: the account of the session and the language its browser prefers.
+// actor returns who asks: the account of the session, the language its browser prefers and whether the
+// session belongs to a platform admin.
 func actor(ctx context.Context) (spaces.Actor, error) {
 	identity, ok := auth.IdentityFrom(ctx)
 	if !ok {
 		return spaces.Actor{}, apierror.Unauthenticated()
 	}
 	language, _ := ctx.Value(languageKey{}).(string)
-	return spaces.Actor{AccountID: identity.AccountID, Language: language}, nil
+	return spaces.Actor{AccountID: identity.AccountID, Language: language, PlatformAdmin: identity.PlatformAdmin}, nil
+}
+
+// caller returns whose profile a request is about.
+func caller(who spaces.Actor) accounts.Caller {
+	return accounts.Caller{AccountID: who.AccountID, PlatformAdmin: who.PlatformAdmin}
 }
 
 func missingBody() error {
@@ -225,7 +231,7 @@ func (s *Server) GetAccount(ctx context.Context, _ openapi.GetAccountRequestObje
 	if err != nil {
 		return nil, err
 	}
-	account, err := s.accounts.Get(ctx, who.AccountID)
+	account, err := s.accounts.Get(ctx, caller(who))
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +246,7 @@ func (s *Server) UpdateAccount(ctx context.Context, request openapi.UpdateAccoun
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	account, err := s.accounts.Update(ctx, who.AccountID, request.Params.IfMatch, *request.Body)
+	account, err := s.accounts.Update(ctx, caller(who), request.Params.IfMatch, *request.Body)
 	if err != nil {
 		return nil, err
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -54,11 +55,13 @@ type Service struct {
 	// channels follow who comes and goes: the main channel of a new space, the default channels of a new
 	// member, and out of all of them for whoever leaves.
 	channels *chat.Service
-	now      func() time.Time
+	// installation says who may create spaces.
+	installation installation.Settings
+	now          func() time.Time
 }
 
-func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public, channels *chat.Service) *Service {
-	return &Service{tenants: tenants, jobs: jobs, box: box, public: public, channels: channels, now: time.Now}
+func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public, channels *chat.Service, settings installation.Settings) *Service {
+	return &Service{tenants: tenants, jobs: jobs, box: box, public: public, channels: channels, installation: settings, now: time.Now}
 }
 
 // What the browsers of the people concerned hear about a change (docs/specification.md 5.8). The events
@@ -89,6 +92,8 @@ type Actor struct {
 	// Language is what the browser of the request prefers, "de" or "en". It only counts while the account
 	// has not chosen a language itself (languageOf).
 	Language string
+	// PlatformAdmin says whether the session of the request belongs to a platform admin.
+	PlatformAdmin bool
 }
 
 // languageOf returns the language the acting person reads: the one their account has chosen, otherwise

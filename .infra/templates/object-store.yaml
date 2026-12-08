@@ -7,12 +7,13 @@ on different nodes: separateNodes required enforces that, preferred only attempt
 {{- $values := .Values.objectStore }}
 {{- $affinity := dict }}
 {{- if gt (int $values.replicas) 1 }}
-{{- $term := dict "labelSelector" (dict "matchLabels" (include "nacho.selectorLabels" (dict "component" "object-store") | fromYaml)) "topologyKey" "kubernetes.io/hostname" }}
+{{- $term := dict "labelSelector" (dict "matchLabels" (include "nacho.selectorLabels" (dict "root" . "component" "object-store") | fromYaml)) "topologyKey" "kubernetes.io/hostname" }}
 {{- if eq $values.separateNodes "required" }}
 {{- $affinity = dict "podAntiAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (list $term)) }}
 {{- else }}
 {{- $affinity = dict "podAntiAffinity" (dict "preferredDuringSchedulingIgnoredDuringExecution" (list (dict "weight" 100 "podAffinityTerm" $term))) }}
 {{- end }}
 {{- end }}
-{{ include "nacho.rustfs" (dict "root" . "component" "object-store" "secret" .Values.secrets.objectStore "values" $values "affinity" $affinity) }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
+{{ include "nacho.rustfs" (dict "root" . "component" "object-store" "secret" $secrets.objectStore "values" $values "affinity" $affinity) }}
 {{- end }}

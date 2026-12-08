@@ -1,12 +1,20 @@
 {{- /*
 The one realm for all accounts (docs/specification.md 5.3), as a file for keycloak-config-cli
-(templates/keycloak-config.yaml). keycloak-config-cli fills in `$(env:…)` from its environment when importing,
-so that no secret is in this ConfigMap; `${…}` are Keycloak's own placeholders for texts.
+(templates/keycloak-config.yaml), in the bundled Keycloak or in an existing one. keycloak-config-cli fills in
+`$(env:…)` from its environment when importing, so that no secret is in this ConfigMap; `${…}` are Keycloak's own
+placeholders for texts.
 */}}
+{{- $fullname := include "nacho.fullname" . }}
 {{- $app := include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
+{{- $registration := .Values.registration }}
+{{- if not (has $registration.mode (list "open" "domains" "off")) }}
+{{- fail "registration.mode: open, domains or off" }}
+{{- end }}
 {{- $smtp := .Values.smtp }}
 {{- $captcha := .Values.keycloak.captcha }}
 {{- $idps := .Values.keycloak.identityProviders }}
+{{- /* Without registration, Google and Microsoft only sign in to accounts that exist (flows below). */}}
+{{- $firstBrokerLogin := ternary "nacho link existing account" "first broker login" (eq $registration.mode "off") }}
 {{- if not (has $smtp.security (list "starttls" "tls" "none")) }}
 {{- fail "smtp.security: starttls, tls or none" }}
 {{- end }}
@@ -16,7 +24,7 @@ so that no secret is in this ConfigMap; `${…}` are Keycloak's own placeholders
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: nacho-keycloak-realm
+  name: {{ $fullname }}-keycloak-realm
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
 data:
@@ -24,8 +32,9 @@ data:
     realm: {{ .Values.keycloak.realm }}
     enabled: true
     displayName: Nacho
-    loginTheme: nacho
-    emailTheme: nacho
+    # Without a theme of its own, Keycloak's: set explicitly, so that switching the theme off takes effect.
+    loginTheme: {{ .Values.keycloak.theme | default "keycloak.v2" | quote }}
+    emailTheme: {{ .Values.keycloak.theme | default "keycloak" | quote }}
 
     internationalizationEnabled: true
     supportedLocales: [de, en]
@@ -34,7 +43,11 @@ data:
     # Registration: the form asks only for the email address (userProfile below); it is the sign-in name.
     # The person sets the password after confirming the address through the link in the email. Keycloak
     # behaves this way as soon as verifyEmail is on: nobody can set a password for someone else's address.
-    registrationAllowed: true
+    # Who may register is a setting of the installation (registration, docs/specification.md 3.17): with
+    # `domains`, the email attribute below accepts only addresses under them, also from Google and Microsoft; with
+    # `off`, the sign-in page offers no registration, Google and Microsoft create no accounts (flow "nacho link
+    # existing account"), and accounts come from whoever runs the installation.
+    registrationAllowed: {{ ne $registration.mode "off" }}
     registrationEmailAsUsername: true
     loginWithEmailAllowed: true
     duplicateEmailsAllowed: false
@@ -88,13 +101,13 @@ data:
       password: $(env:SMTP_PASSWORD)
       {{- end }}
 
-    {{- if $captcha.enabled }}
 
-    # Registration with captcha: Keycloak's own flow, with ALTCHA in place of reCAPTCHA. Built-in flows
-    # cannot be modified, which is why this is a copy. The extension reads all values of its configuration
-    # unchecked; if one is missing, registration shows an error.
-    registrationFlow: nacho registration
+    # Registration with captcha (keycloak.captcha): Keycloak's own flow, with ALTCHA in place of reCAPTCHA.
+    # Built-in flows cannot be modified, which is why this is a copy. The extension reads all values of its
+    # configuration unchecked; if one is missing, registration shows an error.
+    registrationFlow: {{ ternary "nacho registration" "registration" $captcha.enabled | quote }}
     authenticationFlows:
+      {{- if $captcha.enabled }}
       - alias: nacho registration
         description: Registration with captcha
         providerId: basic-flow
@@ -134,6 +147,93 @@ data:
             requirement: DISABLED
             priority: 70
             userSetupAllowed: false
+      {{- end }}
+      # Sign-in through Google and Microsoft without registration (registration.mode off): Keycloak's flow "first
+      # broker login" without creating an account. Whoever has no account for the address gets an error; an
+      # existing account is linked only after its owner confirms it, through the link to the address or with the
+      # password and, if set up, the one-time code. The flow exists in every mode, so that the browser tests check
+      # it in the local cluster as well (tests/e2e/broker.spec.ts).
+      - alias: nacho link existing account
+        description: Sign-in through an identity provider for existing accounts only
+        providerId: basic-flow
+        topLevel: true
+        builtIn: false
+        authenticationExecutions:
+          - authenticator: idp-detect-existing-broker-user
+            authenticatorFlow: false
+            requirement: REQUIRED
+            priority: 10
+            userSetupAllowed: false
+          - authenticatorFlow: true
+            flowAlias: nacho handle existing account
+            requirement: REQUIRED
+            priority: 20
+            userSetupAllowed: false
+      - alias: nacho handle existing account
+        description: Confirm and verify the link with the existing account
+        providerId: basic-flow
+        topLevel: false
+        builtIn: false
+        authenticationExecutions:
+          - authenticator: idp-confirm-link
+            authenticatorFlow: false
+            requirement: REQUIRED
+            priority: 10
+            userSetupAllowed: false
+          - authenticatorFlow: true
+            flowAlias: nacho verify existing account
+            requirement: REQUIRED
+            priority: 20
+            userSetupAllowed: false
+      - alias: nacho verify existing account
+        description: Through the link to the address or with the password
+        providerId: basic-flow
+        topLevel: false
+        builtIn: false
+        authenticationExecutions:
+          - authenticator: idp-email-verification
+            authenticatorFlow: false
+            requirement: ALTERNATIVE
+            priority: 10
+            userSetupAllowed: false
+          - authenticatorFlow: true
+            flowAlias: nacho verify existing account with password
+            requirement: ALTERNATIVE
+            priority: 20
+            userSetupAllowed: false
+      - alias: nacho verify existing account with password
+        description: Password and, if set up, the one-time code
+        providerId: basic-flow
+        topLevel: false
+        builtIn: false
+        authenticationExecutions:
+          - authenticator: idp-username-password-form
+            authenticatorFlow: false
+            requirement: REQUIRED
+            priority: 10
+            userSetupAllowed: false
+          - authenticatorFlow: true
+            flowAlias: nacho verify existing account with one-time code
+            requirement: CONDITIONAL
+            priority: 20
+            userSetupAllowed: false
+      - alias: nacho verify existing account with one-time code
+        description: One-time code, if the account has one set up
+        providerId: basic-flow
+        topLevel: false
+        builtIn: false
+        authenticationExecutions:
+          - authenticator: conditional-user-configured
+            authenticatorFlow: false
+            requirement: REQUIRED
+            priority: 10
+            userSetupAllowed: false
+          - authenticator: auth-otp-form
+            authenticatorFlow: false
+            requirement: REQUIRED
+            priority: 20
+            userSetupAllowed: false
+    {{- if $captcha.enabled }}
     authenticatorConfig:
       - alias: nacho captcha
         config:
@@ -145,15 +245,14 @@ data:
           display: standard
           minDuration: "500"
           hideFooter: "false"
-    {{- else }}
-    registrationFlow: registration
     {{- end }}
 
     {{- if or $idps.google.enabled $idps.microsoft.enabled }}
 
-    # Sign-in through Google and Microsoft. Keycloak creates the account the first time; if one already exists
-    # for the address, it links the sign-in only after the person has confirmed it (flow "first broker login":
-    # link by email or sign-in with password). Keycloak does not store the providers' tokens.
+    # Sign-in through Google and Microsoft. Keycloak creates the account the first time, unless registration is
+    # off; if one already exists for the address, it links the sign-in only after the person has confirmed it
+    # (flow "first broker login": link by email or sign-in with password). Keycloak does not store the providers'
+    # tokens.
     identityProviders:
       {{- if $idps.google.enabled }}
       # Google verifies the addresses of its accounts itself; Keycloak therefore does not ask again.
@@ -163,7 +262,7 @@ data:
         enabled: true
         trustEmail: true
         storeToken: false
-        firstBrokerLoginFlowAlias: first broker login
+        firstBrokerLoginFlowAlias: {{ $firstBrokerLogin | quote }}
         config:
           clientId: {{ required "keycloak.identityProviders.google.clientId is missing" $idps.google.clientId | quote }}
           clientSecret: $(env:GOOGLE_CLIENT_SECRET)
@@ -179,7 +278,7 @@ data:
         enabled: true
         trustEmail: false
         storeToken: false
-        firstBrokerLoginFlowAlias: first broker login
+        firstBrokerLoginFlowAlias: {{ $firstBrokerLogin | quote }}
         config:
           clientId: {{ required "keycloak.identityProviders.microsoft.clientId is missing" $idps.microsoft.clientId | quote }}
           clientSecret: $(env:MICROSOFT_CLIENT_SECRET)
@@ -193,6 +292,16 @@ data:
     # Explicitly empty: only this way does keycloak-config-cli remove a provider that was switched off.
     identityProviders: []
     {{- end }}
+
+
+    # The message of the domain check (userProfile below) for the sign-in pages and the account console, with
+    # any theme. keycloak-config-cli writes these as the realm's own texts (messageBundles; it ignores Keycloak's
+    # localizationTexts). They exist in every mode; only the check with registration.mode=domains uses them.
+    messageBundles:
+      de:
+        nachoEmailDomainNotAllowed: Adressen dieser Domain sind hier nicht möglich.
+      en:
+        nachoEmailDomainNotAllowed: Addresses under this domain cannot be used here.
 
     attributes:
       # Without this attribute, keycloak-config-cli skips the userProfile section.
@@ -216,6 +325,18 @@ data:
           validations:
             email: {}
             length: { max: 255 }
+            {{- if eq $registration.mode "domains" }}
+            # Only addresses under registration.domains, in any spelling, after the last @ (as api checks them,
+            # apps/server/internal/installation): at registration, through Google and Microsoft, when the address
+            # is changed and when an admin creates an account.
+            {{- $domains := list }}
+            {{- range splitList "," (include "nacho.registrationDomains" .) }}
+            {{- $domains = append $domains (regexQuoteMeta .) }}
+            {{- end }}
+            pattern:
+              pattern: {{ printf `(?i)^.+@(?:%s)$` (join "|" $domains) | quote }}
+              error-message: nachoEmailDomainNotAllowed
+            {{- end }}
           permissions:
             view: [admin, user]
             edit: [admin, user]
@@ -228,7 +349,8 @@ data:
         publicClient: false
         clientAuthenticatorType: client-secret
         secret: $(env:NACHO_OIDC_CLIENT_SECRET)
-        # The application only asks Keycloak who someone is: realm roles belong in no token.
+        # The application asks Keycloak who someone is and whether they are a platform admin: the ID token carries
+        # only the realm role from scopeMappings below, no other.
         fullScopeAllowed: false
         standardFlowEnabled: true
         implicitFlowEnabled: false
@@ -244,8 +366,9 @@ data:
           # If someone signs out at Keycloak (account console) or an admin ends the session, Keycloak tells
           # the api role, and the session in Nacho ends with it. If a session at Keycloak merely expires, no
           # notice comes; api notices that at the next token renewal. The call stays inside the cluster: the
-          # route exists only on api's internal port (templates/server.yaml).
-          backchannel.logout.url: http://nacho-api:9090/auth/backchannel-logout
+          # route exists only on api's internal port (templates/server.yaml), with the namespace in the name for an
+          # existing Keycloak elsewhere in the cluster.
+          backchannel.logout.url: http://{{ $fullname }}-api.{{ .Release.Namespace }}.svc:9090/auth/backchannel-logout
           backchannel.logout.session.required: "true"
           backchannel.logout.revoke.offline.tokens: "false"
         protocolMappers:
@@ -261,6 +384,20 @@ data:
               id.token.claim: "true"
               access.token.claim: "false"
               userinfo.token.claim: "false"
+          # Whether the person is a platform admin (docs/specification.md 5.4): the realm role platform-admin as
+          # the list nacho_roles, missing for everyone else. Only the ID token; api reads it at sign-in and at
+          # every renewal.
+          - name: platform roles
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-realm-role-mapper
+            config:
+              claim.name: nacho_roles
+              multivalued: "true"
+              jsonType.label: String
+              id.token.claim: "true"
+              access.token.claim: "false"
+              userinfo.token.claim: "false"
+              introspection.token.claim: "false"
       # The worker role reads a person's current address through the admin API and deletes people whose
       # account is being deleted (docs/specification.md 5.3). Only client credentials, no browser, no
       # passwords; the service account may view and manage users and nothing else (users and
@@ -288,6 +425,17 @@ data:
       # guess passwords has to go through the sign-in page.
       - clientId: admin-cli
         directAccessGrantsEnabled: false
+
+    # Platform admins (docs/specification.md 5.4): whoever runs the installation assigns the role in Keycloak. With
+    # spaces.creation=platform-admins only they may create Spaces (3.17).
+    roles:
+      realm:
+        - name: platform-admin
+          description: Platform admin of Nacho
+    # The application's client may put this realm role, and no other, into its tokens (fullScopeAllowed is off).
+    scopeMappings:
+      - client: {{ .Values.keycloak.clientId }}
+        roles: [platform-admin]
 
     # The service account of the client for worker: view users (the address before an email) and manage them
     # (delete). Keycloak has no narrower role; the service account cannot grant anyone administration roles it

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -19,6 +20,11 @@ const document = `<!doctype html><html><head>
 </head><body><div id="root"></div></body></html>`
 
 func newSite(t *testing.T, index string) (*Site, error) {
+	t.Helper()
+	return newSiteWith(t, index, installation.Registration{Mode: installation.RegistrationOpen})
+}
+
+func newSiteWith(t *testing.T, index string, registration installation.Registration) (*Site, error) {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
@@ -40,7 +46,7 @@ func newSite(t *testing.T, index string) (*Site, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example")
+	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example", registration)
 }
 
 func serve(site *Site, method, target string) *httptest.ResponseRecorder {
@@ -66,7 +72,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account"}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","registration":true}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")
@@ -145,6 +151,28 @@ func TestStaticFiles(t *testing.T) {
 	}
 	if response := serve(site, http.MethodPost, "/"); response.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST /: status %d, want 405", response.Code)
+	}
+}
+
+// Only where nobody registers does the client hear that there is no registration to offer.
+func TestPublicConfigSaysWhetherAnybodyRegisters(t *testing.T) {
+	for mode, want := range map[installation.RegistrationMode]string{
+		installation.RegistrationOpen:    `"registration":true`,
+		installation.RegistrationDomains: `"registration":true`,
+		installation.RegistrationOff:     `"registration":false`,
+	} {
+		site, err := newSiteWith(t, document, installation.Registration{Mode: mode, Domains: []string{"example.com"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := serve(site, http.MethodGet, "/").Body.String()
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: public configuration lacks %s: %s", mode, want, body)
+		}
+		// Which domains may register is Keycloak's business; the page does not list them.
+		if strings.Contains(body, "example.com") {
+			t.Errorf("%s: the page names the domains: %s", mode, body)
+		}
 	}
 }
 

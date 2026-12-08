@@ -1,21 +1,23 @@
 -- name: CreateSession :exec
 insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
-                      identity_provider, keycloak_session_id)
+                      identity_provider, keycloak_session_id, platform_admin)
 values (@id, @token_hash, @account_id, @refresh_token, @token_expires_at, @expires_at,
-        @identity_provider, @keycloak_session_id);
+        @identity_provider, @keycloak_session_id, @platform_admin);
 
 -- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, a.email
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.platform_admin, a.email
 from sessions s
 join accounts a on a.id = s.account_id
 where s.token_hash = @token_hash
   and s.expires_at > now();
 
 -- name: UpdateSessionTokens :exec
+-- A renewal without an ID token says nothing about the role (null): the session keeps what it knew.
 update sessions
 set refresh_token    = @refresh_token,
     token_expires_at = @token_expires_at,
-    expires_at       = @expires_at
+    expires_at       = @expires_at,
+    platform_admin   = coalesce(sqlc.narg(platform_admin)::boolean, platform_admin)
 where id = @id;
 
 -- name: PostponeSessionRefresh :exec

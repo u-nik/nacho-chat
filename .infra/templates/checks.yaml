@@ -1,0 +1,35 @@
+{{- /*
+Before anything is installed: the APIs of the cluster that the chart needs for what is switched on
+(docs/specification.md 7.6). Renders nothing; it fails with the name of what is missing. checkAPIs=false skips it
+where the chart is rendered without a cluster (helm lint).
+*/}}
+{{- $checks := list }}
+{{- if .Values.postgres.enabled }}
+{{- $checks = append $checks (list "postgresql.cnpg.io/v1/Cluster" "postgres.enabled" "the CloudNativePG operator") }}
+{{- if .Values.backup.enabled }}
+{{- $checks = append $checks (list "barmancloud.cnpg.io/v1/ObjectStore" "backup.enabled" "the Barman Cloud plugin of CloudNativePG") }}
+{{- end }}
+{{- end }}
+{{- if and .Values.signInRateLimit.enabled (or .Values.ingress.enabled .Values.gateway.enabled) }}
+{{- $checks = append $checks (list "traefik.io/v1alpha1/Middleware" "signInRateLimit.enabled" "Traefik with its CRDs") }}
+{{- end }}
+{{- if .Values.gateway.enabled }}
+{{- $checks = append $checks (list "gateway.networking.k8s.io/v1/HTTPRoute" "gateway.enabled" "the Gateway API CRDs") }}
+{{- end }}
+{{- if .Values.observability.podMonitors }}
+{{- $checks = append $checks (list "monitoring.coreos.com/v1/PodMonitor" "observability.podMonitors" "the Prometheus operator") }}
+{{- end }}
+{{- if .Values.observability.alertRules }}
+{{- $checks = append $checks (list "monitoring.coreos.com/v1/PrometheusRule" "observability.alertRules" "the Prometheus operator") }}
+{{- end }}
+{{- if .Values.externalSecrets.enabled }}
+{{- $checks = append $checks (list "external-secrets.io/v1/ExternalSecret" "externalSecrets.enabled" "External Secrets") }}
+{{- end }}
+{{- range $role, $scale := .Values.autoscaling }}
+{{- if $scale.enabled }}
+{{- $checks = append $checks (list "metrics.k8s.io/v1beta1" (printf "autoscaling.%s.enabled" $role) "the metrics-server") }}
+{{- end }}
+{{- end }}
+{{- range $checks }}
+{{- include "nacho.requireAPI" (dict "root" $ "api" (index . 0) "for" (index . 1) "install" (index . 2)) }}
+{{- end }}

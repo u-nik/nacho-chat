@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { buttonVariants } from "@/components/ui/button";
 import { LOGIN_FAILED_REASONS, loginHref } from "@/lib/auth";
+import { publicConfig } from "@/lib/public-config";
 import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
 
@@ -27,9 +28,15 @@ function LoginFailed() {
         <a href={loginHref("/")} className={buttonVariants()}>
           {messages.loginFailed.retry}
         </a>
-        <a href={loginHref("/", "register")} className={buttonVariants({ variant: "secondary" })}>
-          {messages.loginFailed.register}
-        </a>
+        {publicConfig.registration && (
+          <a
+            href={loginHref("/", "register")}
+            className={buttonVariants({ variant: "secondary" })}
+            data-testid="login-failed-register"
+          >
+            {messages.loginFailed.register}
+          </a>
+        )}
       </div>
     </CenteredPage>
   );

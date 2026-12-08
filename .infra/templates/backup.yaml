@@ -1,13 +1,14 @@
 {{- if .Values.backup.enabled }}
 {{- /*
-Backup and rehearsed restore (docs/specification.md 7.4):
-  nacho-backup-store    object storage of its own, not on the nodes of the database and of the single files pod
-  nacho-backup          WAL continuously and a full backup of the database daily (Barman Cloud plugin)
-  nacho-backup-files    daily sync of the files; what disappears stays for retentionDays days
-  nacho-backup-offsite  hourly, encrypted, to a target outside the cluster (only with backup.offsite.enabled)
-  nacho-restore-check   weekly a throwaway copy of the database from the backup (nacho-restore-copy),
-                        checked and timed
+Backup and rehearsed restore (docs/specification.md 7.4), each name after the prefix (nacho-… for the release nacho):
+  backup-store    object storage of its own, not on the nodes of the database and of the single files pod
+  backup          WAL continuously and a full backup of the database daily (Barman Cloud plugin)
+  backup-files    daily sync of the files; what disappears stays for retentionDays days
+  backup-offsite  hourly, encrypted, to a target outside the cluster (only with backup.offsite.enabled)
+  restore-check   weekly a throwaway copy of the database from the backup (restore-copy), checked and timed
 */}}
+{{- $fullname := include "nacho.fullname" . }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
 {{- $b := .Values.backup }}
 {{- /*
 The marks of deleted accounts stay for 90 days (spaces.DeletionMarkKeep): longer than any point in time the database
@@ -30,9 +31,9 @@ it requires one full backup per day. Day, month and weekday therefore stay open.
 Not next to PostgreSQL and not next to the single pod of the file storage. A distributed setup survives the loss of
 a node by itself: the backup may run next to one of its pods, otherwise the cluster would need one more node.
 */}}
-{{- $data := list (dict "labelSelector" (dict "matchLabels" (dict "cnpg.io/cluster" "nacho-postgres")) "topologyKey" "kubernetes.io/hostname") }}
+{{- $data := list (dict "labelSelector" (dict "matchLabels" (dict "cnpg.io/cluster" (printf "%s-postgres" $fullname))) "topologyKey" "kubernetes.io/hostname") }}
 {{- if le (int (.Values.objectStore.replicas | default 1)) 1 }}
-{{- $data = prepend $data (dict "labelSelector" (dict "matchLabels" (include "nacho.selectorLabels" (dict "component" "object-store") | fromYaml)) "topologyKey" "kubernetes.io/hostname") }}
+{{- $data = prepend $data (dict "labelSelector" (dict "matchLabels" (include "nacho.selectorLabels" (dict "root" . "component" "object-store") | fromYaml)) "topologyKey" "kubernetes.io/hostname") }}
 {{- end }}
 {{- $affinity := dict }}
 {{- if eq $b.store.separateNodes "required" }}
@@ -44,14 +45,14 @@ a node by itself: the backup may run next to one of its pods, otherwise the clus
 {{- end }}
 {{- $affinity = dict "podAntiAffinity" (dict "preferredDuringSchedulingIgnoredDuringExecution" $preferred) }}
 {{- end }}
-{{ include "nacho.rustfs" (dict "root" . "component" "backup-store" "secret" .Values.secrets.backupStore "values" $b.store "affinity" $affinity) }}
+{{ include "nacho.rustfs" (dict "root" . "component" "backup-store" "secret" $secrets.backupStore "values" $b.store "affinity" $affinity) }}
 ---
 # Nobody else creates the buckets: neither the WAL nor a full backup writes into one that is missing. After
 # every installation and every upgrade, once the storage is ready; rclone leaves an existing one in place.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: nacho-backup-buckets
+  name: {{ $fullname }}-backup-buckets
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "backup-buckets") | nindent 4 }}
   annotations:
@@ -63,27 +64,27 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "nacho.componentLabels" (dict "root" . "component" "backup-buckets") | nindent 8 }}
-    spec:
-      restartPolicy: Never
-      automountServiceAccountToken: false
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
+        {{- include "nacho.podLabels" (dict "root" . "component" "backup-buckets") | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    spec:
+      restartPolicy: Never
+      {{- include "nacho.podSpec" (dict "root" .) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
         runAsUser: 65534
         runAsGroup: 65534
       containers:
         - name: rclone
-          image: "{{ .Values.image.rclone.repository }}:{{ .Values.image.rclone.tag }}"
+          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.rclone) | quote }}
           command: [sh, -c, 'rclone mkdir "backup:$DATABASE_BUCKET" && rclone mkdir "backup:$FILES_BUCKET"']
           env:
             - { name: HOME, value: /tmp }
             - { name: DATABASE_BUCKET, value: {{ $b.store.databaseBucket | quote }} }
             - { name: FILES_BUCKET, value: {{ $b.store.filesBucket | quote }} }
-            {{- include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" .Values.secrets.backupStore "pathStyle" true) | nindent 12 }}
+            {{- include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" $secrets.backupStore "pathStyle" true) | nindent 12 }}
           securityContext:
             {{- include "nacho.containerSecurityContext" . | nindent 12 }}
           resources:
@@ -97,7 +98,7 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: nacho-backup-scripts
+  name: {{ $fullname }}-backup-scripts
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 data:
@@ -109,8 +110,8 @@ data:
     {{- .Files.Get "files/restore-check.sh" | nindent 4 }}
 {{- /* The files: from the application's storage into the backup storage. */}}
 {{- $files := concat
-  (include "nacho.rcloneRemote" (dict "name" "FILES" "endpoint" (include "nacho.objectStoreEndpoint" .) "region" .Values.objectStore.region "secret" .Values.secrets.objectStore "pathStyle" true) | fromYamlArray)
-  (include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" .Values.secrets.backupStore "pathStyle" true) | fromYamlArray)
+  (include "nacho.rcloneRemote" (dict "name" "FILES" "endpoint" (include "nacho.objectStoreEndpoint" .) "region" .Values.objectStore.region "secret" $secrets.objectStore "pathStyle" true) | fromYamlArray)
+  (include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" $secrets.backupStore "pathStyle" true) | fromYamlArray)
   (list
     (dict "name" "FILES_BUCKET" "value" .Values.objectStore.bucket)
     (dict "name" "BACKUP_BUCKET" "value" $b.store.filesBucket)
@@ -119,13 +120,13 @@ data:
 {{- if $b.offsite.enabled }}
 {{- /* The offsite copy: both backup buckets, encrypted. */}}
 {{- $offsite := concat
-  (include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" .Values.secrets.backupStore "pathStyle" true) | fromYamlArray)
-  (include "nacho.rcloneRemote" (dict "name" "OFFSITES3" "endpoint" (required "backup.offsite.endpoint is missing" $b.offsite.endpoint) "region" $b.offsite.region "secret" .Values.secrets.backupOffsite "pathStyle" $b.offsite.pathStyle) | fromYamlArray)
+  (include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" $secrets.backupStore "pathStyle" true) | fromYamlArray)
+  (include "nacho.rcloneRemote" (dict "name" "OFFSITES3" "endpoint" (required "backup.offsite.endpoint is missing" $b.offsite.endpoint) "region" $b.offsite.region "secret" $secrets.backupOffsite "pathStyle" $b.offsite.pathStyle) | fromYamlArray)
   (list
     (dict "name" "RCLONE_CONFIG_OFFSITE_TYPE" "value" "crypt")
     (dict "name" "RCLONE_CONFIG_OFFSITE_REMOTE" "value" (printf "offsites3:%s" (required "backup.offsite.bucket is missing" $b.offsite.bucket)))
-    (dict "name" "CRYPT_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" .Values.secrets.backupOffsite "key" "cryptPassword")))
-    (dict "name" "CRYPT_SALT" "valueFrom" (dict "secretKeyRef" (dict "name" .Values.secrets.backupOffsite "key" "cryptSalt")))
+    (dict "name" "CRYPT_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" $secrets.backupOffsite "key" "cryptPassword")))
+    (dict "name" "CRYPT_SALT" "valueFrom" (dict "secretKeyRef" (dict "name" $secrets.backupOffsite "key" "cryptSalt")))
     (dict "name" "BUCKETS" "value" (printf "%s %s" $b.store.databaseBucket $b.store.filesBucket))) }}
 {{ include "nacho.backupCronJob" (dict "root" . "component" "backup-offsite" "schedule" $b.offsite.schedule "script" "backup-offsite.sh" "env" $offsite) }}
 {{- end }}
@@ -138,7 +139,7 @@ Without it, the plugin signs for us-east-1, and a service that checks the region
 apiVersion: v1
 kind: Secret
 metadata:
-  name: nacho-backup-region
+  name: {{ $fullname }}-backup-region
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 type: Opaque
@@ -148,7 +149,7 @@ stringData:
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
-  name: nacho-backup
+  name: {{ $fullname }}-backup
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
@@ -159,13 +160,13 @@ spec:
     endpointURL: {{ $endpoint }}
     s3Credentials:
       accessKeyId:
-        name: {{ .Values.secrets.backupStore }}
+        name: {{ $secrets.backupStore | quote }}
         key: accessKey
       secretAccessKey:
-        name: {{ .Values.secrets.backupStore }}
+        name: {{ $secrets.backupStore | quote }}
         key: secretKey
       region:
-        name: nacho-backup-region
+        name: {{ $fullname }}-backup-region
         key: region
     wal:
       compression: gzip
@@ -175,7 +176,7 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
-  name: nacho-postgres
+  name: {{ $fullname }}-postgres
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
@@ -184,26 +185,26 @@ spec:
   # backup at night there is nothing that would need one.
   backupOwnerReference: self
   cluster:
-    name: nacho-postgres
+    name: {{ $fullname }}-postgres
   method: plugin
   pluginConfiguration:
     name: barman-cloud.cloudnative-pg.io
 ---
 # The restore check creates only its own copy and deletes only that. It reaches the database over the network,
-# with the logins of the migrations and of Keycloak, not through the pods. The copy is named differently from the
+# with the logins of the migrations and of the bundled Keycloak, not through the pods. The copy is named differently from the
 # restore check: CNPG creates a ServiceAccount, Role and RoleBinding under each cluster's name and would otherwise
 # overwrite those of the restore check.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: nacho-restore-check
+  name: {{ $fullname }}-restore-check
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: nacho-restore-check
+  name: {{ $fullname }}-restore-check
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
 rules:
@@ -212,27 +213,27 @@ rules:
     verbs: [create]
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
-    resourceNames: [nacho-restore-copy]
+    resourceNames: [{{ $fullname }}-restore-copy]
     verbs: [get, list, watch, patch, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: nacho-restore-check
+  name: {{ $fullname }}-restore-check
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: nacho-restore-check
+  name: {{ $fullname }}-restore-check
 subjects:
   - kind: ServiceAccount
-    name: nacho-restore-check
+    name: {{ $fullname }}-restore-check
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: nacho-restore-check
+  name: {{ $fullname }}-restore-check
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
 data:
@@ -241,16 +242,13 @@ data:
     apiVersion: postgresql.cnpg.io/v1
     kind: Cluster
     metadata:
-      name: nacho-restore-copy
+      name: {{ $fullname }}-restore-copy
       labels:
-        {{- include "nacho.selectorLabels" (dict "component" "restore-copy") | nindent 8 }}
+        {{- include "nacho.selectorLabels" (dict "root" . "component" "restore-copy") | nindent 8 }}
     spec:
       instances: 1
-      imageName: {{ .Values.image.postgres | quote }}
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
+      {{- include "nacho.postgresPodSettings" . | nindent 6 }}
       storage:
         size: {{ .Values.postgres.storage.size }}
         {{- with .Values.postgres.storage.storageClass }}
@@ -266,13 +264,13 @@ data:
           plugin:
             name: barman-cloud.cloudnative-pg.io
             parameters:
-              barmanObjectName: nacho-backup
-              serverName: {{ $b.serverName | quote }}
+              barmanObjectName: {{ $fullname }}-backup
+              serverName: {{ include "nacho.backupServerName" . | quote }}
 ---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: nacho-restore-check
+  name: {{ $fullname }}-restore-check
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 4 }}
 spec:
@@ -288,14 +286,14 @@ spec:
       template:
         metadata:
           labels:
-            {{- include "nacho.componentLabels" (dict "root" . "component" "restore-check") | nindent 12 }}
-        spec:
-          restartPolicy: Never
-          serviceAccountName: nacho-restore-check
-          {{- with .Values.imagePullSecrets }}
-          imagePullSecrets:
+            {{- include "nacho.podLabels" (dict "root" . "component" "restore-check") | nindent 12 }}
+          {{- with .Values.podAnnotations }}
+          annotations:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+        spec:
+          restartPolicy: Never
+          {{- include "nacho.podSpec" (dict "root" . "serviceAccount" (printf "%s-restore-check" $fullname) "token" true) | nindent 10 }}
           securityContext:
             {{- include "nacho.podSecurityContext" . | nindent 12 }}
             runAsUser: 65534
@@ -303,7 +301,7 @@ spec:
           initContainers:
             # The PostgreSQL image includes psql, but not kubectl.
             - name: kubectl
-              image: "{{ .Values.image.kubectl.repository }}:{{ .Values.image.kubectl.tag }}"
+              image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.kubectl) | quote }}
               command: [cp, /usr/local/bin/kubectl, /tools/kubectl]
               securityContext:
                 {{- include "nacho.containerSecurityContext" . | nindent 16 }}
@@ -313,23 +311,25 @@ spec:
                 - { name: tools, mountPath: /tools }
           containers:
             - name: restore-check
-              image: {{ .Values.image.postgres | quote }}
+              image: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
               command: [bash, /scripts/restore-check.sh]
               env:
                 - { name: HOME, value: /tmp }
                 - { name: PGSSLMODE, value: require }
-                - { name: ORIGIN_HOST, value: nacho-postgres-rw }
-                - { name: COPY, value: nacho-restore-copy }
+                - { name: ORIGIN_HOST, value: {{ $fullname }}-postgres-rw }
+                - { name: COPY, value: {{ $fullname }}-restore-copy }
                 - { name: MAX_SECONDS, value: {{ $b.restoreCheck.maxSeconds | quote }} }
-                - { name: REALM, value: {{ .Values.keycloak.realm | quote }} }
                 - name: MIGRATE_USER
-                  valueFrom: { secretKeyRef: { name: {{ .Values.secrets.dbMigrate }}, key: username } }
+                  valueFrom: { secretKeyRef: { name: {{ $secrets.dbMigrate | quote }}, key: username } }
                 - name: MIGRATE_PASSWORD
-                  valueFrom: { secretKeyRef: { name: {{ .Values.secrets.dbMigrate }}, key: password } }
+                  valueFrom: { secretKeyRef: { name: {{ $secrets.dbMigrate | quote }}, key: password } }
+                {{- if .Values.keycloak.enabled }}
+                - { name: REALM, value: {{ .Values.keycloak.realm | quote }} }
                 - name: KEYCLOAK_USER
-                  valueFrom: { secretKeyRef: { name: {{ .Values.secrets.dbKeycloak }}, key: username } }
+                  valueFrom: { secretKeyRef: { name: {{ $secrets.dbKeycloak | quote }}, key: username } }
                 - name: KEYCLOAK_PASSWORD
-                  valueFrom: { secretKeyRef: { name: {{ .Values.secrets.dbKeycloak }}, key: password } }
+                  valueFrom: { secretKeyRef: { name: {{ $secrets.dbKeycloak | quote }}, key: password } }
+                {{- end }}
               securityContext:
                 {{- include "nacho.containerSecurityContext" . | nindent 16 }}
               resources:
@@ -342,19 +342,20 @@ spec:
           volumes:
             - { name: tools, emptyDir: { sizeLimit: 128Mi } }
             - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
-            - { name: scripts, configMap: { name: nacho-backup-scripts } }
-            - { name: manifest, configMap: { name: nacho-restore-check } }
+            - { name: scripts, configMap: { name: {{ $fullname }}-backup-scripts } }
+            - { name: manifest, configMap: { name: {{ $fullname }}-restore-check } }
 {{- end }}
 {{- end }}
 
 {{- /* A CronJob with rclone: (dict "root" . "component" … "schedule" … "script" … "env" <list>) */}}
 {{- define "nacho.backupCronJob" -}}
 {{- $root := .root }}
+{{- $fullname := include "nacho.fullname" $root }}
 ---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: nacho-{{ .component }}
+  name: {{ $fullname }}-{{ .component }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
 spec:
@@ -369,21 +370,21 @@ spec:
       template:
         metadata:
           labels:
-            {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 12 }}
-        spec:
-          restartPolicy: Never
-          automountServiceAccountToken: false
-          {{- with $root.Values.imagePullSecrets }}
-          imagePullSecrets:
+            {{- include "nacho.podLabels" (dict "root" $root "component" .component) | nindent 12 }}
+          {{- with $root.Values.podAnnotations }}
+          annotations:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+        spec:
+          restartPolicy: Never
+          {{- include "nacho.podSpec" (dict "root" $root) | nindent 10 }}
           securityContext:
             {{- include "nacho.podSecurityContext" $root | nindent 12 }}
             runAsUser: 65534
             runAsGroup: 65534
           containers:
             - name: rclone
-              image: "{{ $root.Values.image.rclone.repository }}:{{ $root.Values.image.rclone.tag }}"
+              image: {{ include "nacho.imageOf" (dict "root" $root "image" $root.Values.image.rclone) | quote }}
               command: [sh, /scripts/{{ .script }}]
               env:
                 - { name: HOME, value: /tmp }
@@ -397,5 +398,5 @@ spec:
                 - { name: scripts, mountPath: /scripts, readOnly: true }
           volumes:
             - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
-            - { name: scripts, configMap: { name: nacho-backup-scripts } }
+            - { name: scripts, configMap: { name: {{ $fullname }}-backup-scripts } }
 {{- end }}

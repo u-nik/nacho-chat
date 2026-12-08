@@ -16,6 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
@@ -25,12 +26,30 @@ type Service struct {
 	pool    *pgxpool.Pool
 	queries *dbgen.Queries
 	push    *push.Sender
+	// spaceCreation says who may create spaces, which the profile tells the web client.
+	spaceCreation installation.SpaceCreation
 }
 
 // NewService builds the service. pushSender says whether the environment offers Web Push and which
 // addresses of browsers it takes.
-func NewService(pool *pgxpool.Pool, pushSender *push.Sender) *Service {
-	return &Service{pool: pool, queries: dbgen.New(pool), push: pushSender}
+func NewService(pool *pgxpool.Pool, pushSender *push.Sender, spaceCreation installation.SpaceCreation) *Service {
+	return &Service{pool: pool, queries: dbgen.New(pool), push: pushSender, spaceCreation: spaceCreation}
+}
+
+// Caller is whose profile it is: the account of a session, and whether the session belongs to a platform
+// admin.
+type Caller struct {
+	AccountID     uuid.UUID
+	PlatformAdmin bool
+}
+
+// view returns the profile as the caller sees it. Whether they may create spaces depends on their session,
+// so every answer with the profile says it, not only the first.
+func (s *Service) view(caller Caller, row dbgen.GetAccountRow) openapi.Account {
+	view := accountView(row)
+	mayCreate := s.spaceCreation.Allows(caller.PlatformAdmin)
+	view.CanCreateSpaces = &mayCreate
+	return view
 }
 
 func accountView(row dbgen.GetAccountRow) openapi.Account {
@@ -65,19 +84,19 @@ func (s *Service) load(ctx context.Context, accountID uuid.UUID) (dbgen.GetAccou
 }
 
 // Get returns the profile of the account.
-func (s *Service) Get(ctx context.Context, accountID uuid.UUID) (openapi.Account, error) {
-	row, err := s.load(ctx, accountID)
+func (s *Service) Get(ctx context.Context, caller Caller) (openapi.Account, error) {
+	row, err := s.load(ctx, caller.AccountID)
 	if err != nil {
 		return openapi.Account{}, err
 	}
-	return accountView(row), nil
+	return s.view(caller, row), nil
 }
 
 // Update changes name, language and notification channels of the profile, based on the state the caller
 // has read.
-func (s *Service) Update(ctx context.Context, accountID uuid.UUID, ifMatch *string, body openapi.AccountUpdate) (openapi.Account, error) {
+func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, body openapi.AccountUpdate) (openapi.Account, error) {
 	fields := &validate.Fields{}
-	update := dbgen.UpdateAccountProfileParams{ID: accountID}
+	update := dbgen.UpdateAccountProfileParams{ID: caller.AccountID}
 	if body.Name != nil {
 		name := fields.Line("name", *body.Name, 1, validate.MaxNameLength)
 		update.Name = &name
@@ -103,7 +122,7 @@ func (s *Service) Update(ctx context.Context, accountID uuid.UUID, ifMatch *stri
 	}
 	update.Version = version
 
-	current, err := s.load(ctx, accountID)
+	current, err := s.load(ctx, caller.AccountID)
 	if err != nil {
 		return openapi.Account{}, err
 	}
@@ -113,7 +132,7 @@ func (s *Service) Update(ctx context.Context, accountID uuid.UUID, ifMatch *stri
 	same := func(wanted *bool, is bool) bool { return wanted == nil || *wanted == is }
 	if (update.Name == nil || *update.Name == current.Name) && (update.Locale == nil || *update.Locale == current.Locale) &&
 		same(update.NotifyBrowser, current.NotifyBrowser) && same(update.NotifyPush, current.NotifyPush) && same(update.NotifyEmail, current.NotifyEmail) {
-		return accountView(current), nil
+		return s.view(caller, current), nil
 	}
 	// The version is part of the condition again: another tab may have saved since the read above.
 	row, err := s.queries.UpdateAccountProfile(ctx, update)
@@ -123,5 +142,5 @@ func (s *Service) Update(ctx context.Context, accountID uuid.UUID, ifMatch *stri
 	if err != nil {
 		return openapi.Account{}, fmt.Errorf("update account: %w", err)
 	}
-	return accountView(dbgen.GetAccountRow(row)), nil
+	return s.view(caller, dbgen.GetAccountRow(row)), nil
 }

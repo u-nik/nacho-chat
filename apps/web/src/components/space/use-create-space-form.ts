@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
+import { accountQueries } from "@/lib/queries/account";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { slugFromName, slugProblem } from "@/lib/slug";
 import { withSpace } from "@/lib/spaces";
@@ -55,6 +56,13 @@ export function useCreateSpaceForm(): CreateSpaceForm {
       await navigate({ to: "/s/$slug", params: { slug: space.slug } });
       toast.success(messages.createSpace.created(space.name), { testId: "toast-space-created" });
       closeDialog();
+    },
+    onError: (error) => {
+      // The platform admin role was taken away in the meantime: the account says so, and the ways to create disappear.
+      // The dialog stays with the error.
+      if (hasErrorCode(error, "forbidden")) {
+        void queryClient.invalidateQueries({ queryKey: accountQueries.current().queryKey });
+      }
     },
   });
 

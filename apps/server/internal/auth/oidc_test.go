@@ -30,6 +30,9 @@ type keycloak struct {
 	// keys is the key set the provider publishes; a test that verifies signatures sets it before its first
 	// request.
 	keys string
+	// token is the answer of the token endpoint; a test that needs the address of the provider in it sets it
+	// before its first request.
+	token answer
 }
 
 type answer struct {
@@ -41,7 +44,7 @@ type answer struct {
 // holdDiscovery the discovery waits for release.
 func newKeycloak(t *testing.T, token, endSession answer, holdDiscovery bool) *keycloak {
 	t.Helper()
-	fake := &keycloak{discovered: make(chan struct{}, 16), forms: make(chan url.Values, 16), release: func() {}}
+	fake := &keycloak{discovered: make(chan struct{}, 16), forms: make(chan url.Values, 16), release: func() {}, token: token}
 	if holdDiscovery {
 		fake.hold = make(chan struct{})
 		fake.release = sync.OnceFunc(func() { close(fake.hold) })
@@ -82,7 +85,7 @@ func newKeycloak(t *testing.T, token, endSession answer, holdDiscovery bool) *ke
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, fake.keys)
 	})
-	mux.HandleFunc("POST /token", reply(token))
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) { reply(fake.token)(w, r) })
 	mux.HandleFunc("POST /logout", reply(endSession))
 	fake.Server = httptest.NewServer(mux)
 	// Close waits for running requests, so a discovery still held has to go first.
@@ -227,7 +230,52 @@ func TestRefreshTellsAnEndedSessionFromAnOutage(t *testing.T) {
 		if form := <-fake.forms; form.Get("grant_type") != "refresh_token" || form.Get("refresh_token") != "refresh-token" {
 			t.Errorf("token endpoint was asked with the fields %v", fieldNames(form))
 		}
+		if tokens.PlatformAdmin != nil {
+			t.Errorf("an answer without an ID token says the person is platform admin: %t", *tokens.PlatformAdmin)
+		}
 	})
+}
+
+// The realm puts the realm role of platform admins, and no other, into the ID token as a list; without the
+// role the claim is missing.
+func TestIDTokenSaysWhetherThePersonIsAPlatformAdmin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		roles any
+		want  bool
+	}{
+		"the role":             {[]string{"platform-admin"}, true},
+		"the role among more":  {[]string{"other", "platform-admin"}, true},
+		"another role":         {[]string{"platform-admins"}, false},
+		"an empty list":        {[]string{}, false},
+		"no claim":             {nil, false},
+		"a client role's name": {[]string{"nacho-web:platform-admin"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newKeycloak(t, answer{}, answer{}, false)
+			key := newSigner(t, "realm-key")
+			fake.keys = key.keySet()
+			claims := map[string]any{
+				"iss": fake.URL, "aud": "nacho", "sub": "kc-ada", "sid": "session-1",
+				"iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix(),
+				"email": "ada@example.com", "email_verified": true,
+			}
+			if tc.roles != nil {
+				claims["nacho_roles"] = tc.roles
+			}
+			fake.token = answer{http.StatusOK, `{
+				"access_token": "access", "token_type": "Bearer", "expires_in": 300,
+				"refresh_token": "next", "refresh_expires_in": 1800, "id_token": "` + key.sign(t, claims) + `"
+			}`}
+
+			tokens, err := fake.client().Refresh(context.Background(), "refresh-token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tokens.PlatformAdmin == nil || *tokens.PlatformAdmin != tc.want {
+				t.Errorf("PlatformAdmin = %v, want %t", tokens.PlatformAdmin, tc.want)
+			}
+		})
+	}
 }
 
 // fieldNames lists what a form carried without its values, which are credentials.

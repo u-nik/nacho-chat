@@ -33,6 +33,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
@@ -75,6 +76,8 @@ type app struct {
 	// limits brakes frequent actions once a test puts rules in place; until then nothing is braked, as
 	// many tests send long histories in a moment.
 	limits *testLimits
+	// installation is who may register and who may create spaces, for api and worker alike.
+	installation installation.Settings
 }
 
 // testLimits are the rate limits of the API in a test: none, or a set the test puts in place.
@@ -189,6 +192,15 @@ func (p *presence) fail(down bool) {
 
 func newApp(t *testing.T) *app {
 	t.Helper()
+	return newAppWith(t, installation.Settings{
+		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
+		SpaceCreation: installation.SpaceCreationEveryone,
+	})
+}
+
+// newAppWith runs api with the settings of an installation other than the default.
+func newAppWith(t *testing.T, settings installation.Settings) *app {
+	t.Helper()
 	database := testenv.Database(t)
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 
@@ -218,11 +230,11 @@ func newApp(t *testing.T) *app {
 	tenants := tenant.New(database.Pool, events.NewPublisher(bus, prometheus.NewRegistry()))
 	store := testenv.ObjectStore(t, server.URL)
 	chatService := chat.NewService(tenants, jobs, public, store)
-	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)
+	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, settings)
 	signIn := auth.NewHandlers(sessions, idp, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
-	})
+	}, settings.Registration)
 	pushes := newPushService(t)
 	// Any key will do: the stand-in for the push service does not check who signs.
 	pusher, err := push.NewSender(push.Config{
@@ -235,7 +247,7 @@ func newApp(t *testing.T) *app {
 	mux := http.NewServeMux()
 	signIn.Register(mux)
 	limits := &testLimits{}
-	api.Register(mux, sessions, public, limits, accounts.NewService(database.Pool, pusher), spaceService, chatService)
+	api.Register(mux, sessions, public, limits, accounts.NewService(database.Pool, pusher, settings.SpaceCreation), spaceService, chatService)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)
@@ -246,7 +258,7 @@ func newApp(t *testing.T) *app {
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
 		outbox: &mailtest.Outbox{}, directory: authtest.NewDirectory(), box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
-		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits,
+		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings,
 	}
 }
 
@@ -263,7 +275,7 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
 		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store,
-		Presence: a.presence, Push: a.pusher, Scanner: a.scanner,
+		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

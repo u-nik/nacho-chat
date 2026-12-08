@@ -38,7 +38,7 @@ func (s *Server) PutAccountAvatar(ctx context.Context, request openapi.PutAccoun
 	if err != nil {
 		return nil, err
 	}
-	account, err := s.accounts.SetAvatar(ctx, who.AccountID, upload)
+	account, err := s.accounts.SetAvatar(ctx, caller(who), upload)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func (s *Server) DeleteAccountAvatar(ctx context.Context, _ openapi.DeleteAccoun
 	if err != nil {
 		return nil, err
 	}
-	account, err := s.accounts.RemoveAvatar(ctx, who.AccountID)
+	account, err := s.accounts.RemoveAvatar(ctx, caller(who))
 	if err != nil {
 		return nil, err
 	}

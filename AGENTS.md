@@ -5,10 +5,8 @@ Guide for AI agents that work in this repository.
 Status: milestones M0 (foundation), M1 (accounts, Spaces, invitations, tenant isolation), M2 (channels, direct messages,
 messages in real time, read state), M3 (threads, reactions, mentions, slash commands, typing indicator, presence), M4
 (files, search, notifications, avatar and icon as an image), and M5 (virus scan, rate limits, backup, NetworkPolicies,
-export and deletion) are implemented, so all rules here apply; what is still open is in section 9 of
-`docs/specification.md`. Texts outside the documentation (comments, messages, test titles; the full list is in
-specification 9) are still partly German; translating them before the work on the chart for existing clusters is
-proposed.
+export and deletion) are implemented, so all rules here apply, as is the chart for existing clusters; what is still
+open is in section 9 of `docs/specification.md`.
 
 ## Goal and architecture
 
@@ -30,12 +28,13 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 
 - `apps/`: everything that ships: `server`, `web`, `keycloak`.
 - `.infra/`: Helm chart for every installation. ArgoCD expects it at this path; releases publish it from here.
-- `dev/`: only for local development, never in production: kind configuration, values, and scripts for the local
-  cluster. `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
-- `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`.
+- `dev/`: only for local development, never in production: kind configuration, values, manifests (mailbox, development
+  secrets), and scripts for the local cluster. `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
+- `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
+  chart checks render in `tests/chart/`.
 - `docs/`: specification and domain documentation.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI.
+- `.github/`: CI and the release workflow.
 
 ## Configuration and secrets
 
@@ -44,9 +43,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Each role reads its configuration in exactly one place and checks it at startup.
 - One image serves every environment; differences live in values files and runtime configuration, never in the build.
 - The chart serves installations nobody here knows: every data store can be switched off and replaced by an external
-  service, and so can Keycloak once the chart for existing clusters is done (specification 9); every value is
-  described in `values.yaml`, and nothing in the chart assumes the hosted service. Further rules for the chart are
-  proposed in specification 7.6.
+  service, and so can Keycloak; every value is described in `values.yaml` and in `values.schema.json`, and nothing in
+  the chart assumes the hosted service. Resource names come from `nacho.fullname`, never a fixed `nacho-`, and every
+  pod gets the cluster settings through the helpers in `_helpers.tpl` (specification 7.1, 7.6).
 
 ## Development and verification
 

@@ -1,0 +1,153 @@
+{{- /*
+How browsers reach the installation (docs/specification.md 7.6): as Ingresses (ingress.enabled) or as HTTPRoutes on
+an existing Gateway (gateway.enabled), from the same list of routes.
+
+One host name for the application: /ws goes to realtime, everything else to api (REST, sign-in, web client). /ws is
+a prefix, not exact: Traefik orders Ingress rules by their length and would otherwise prefer `/`; of two prefixes,
+the longer one wins with every controller and every Gateway. The bundled Keycloak has its own host name and exposes
+only what browsers need, realms other than the application's only with the admin console; an existing Keycloak
+brings its own routing. Traefik rate limits what is reachable before sign-in (the bundled Keycloak and the
+application's /auth/) per IP address (docs/specification.md 5.7); exempt is what api and worker fetch from Keycloak
+themselves. The chart's object storage has a third one: browsers upload and download files there, bypassing the
+application, and only with an address that api signed for exactly that file (docs/specification.md 5.10).
+*/}}
+{{- $fullname := include "nacho.fullname" . }}
+{{- $limit := .Values.signInRateLimit.enabled }}
+{{- if and .Values.ingress.enabled .Values.gateway.enabled }}
+{{- fail "ingress.enabled and gateway.enabled: the routes are either Ingresses or HTTPRoutes" }}
+{{- end }}
+{{- $routes := list }}
+{{- $routes = append $routes (dict "name" "app" "host" .Values.hosts.app "tls" .Values.ingress.tlsSecrets.app "paths" (list
+  (dict "path" "/ws" "type" "Prefix" "service" "realtime" "port" 8080 "portName" "http")
+  (dict "path" "/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
+) ) }}
+{{- if $limit }}
+{{- /* Sign-in, registration and the way back from Keycloak: the same target, but with the limit. The longer prefix wins. */}}
+{{- $routes = append $routes (dict "name" "app-sign-in" "host" .Values.hosts.app "tls" .Values.ingress.tlsSecrets.app "limit" true "paths" (list
+  (dict "path" "/auth/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
+) ) }}
+{{- end }}
+{{- if .Values.keycloak.enabled }}
+{{- /* With the admin console, all realms: master and whatever an admin creates, such as the provider of the browser tests. */}}
+{{- $prefixes := list (printf "/realms/%s/" .Values.keycloak.realm) "/resources/" }}
+{{- if .Values.keycloak.exposeAdmin }}
+{{- $prefixes = list "/realms/" "/resources/" "/admin/" }}
+{{- end }}
+{{- $paths := list }}
+{{- range $prefixes }}
+{{- $paths = append $paths (dict "path" . "type" "Prefix" "service" "keycloak" "port" 8080 "portName" "http") }}
+{{- end }}
+{{- $routes = append $routes (dict "name" "auth" "host" .Values.hosts.auth "tls" .Values.ingress.tlsSecrets.auth "limit" $limit "paths" $paths) }}
+{{- if $limit }}
+{{- /*
+What api and worker fetch from Keycloak themselves, without the limit per IP address: all their pods come from few
+addresses, every session renews its token every five minutes, and worker signs out ended sessions there. Nothing
+can be guessed here: the code and the refresh token only work with the client's secret, and no client of the realm
+can sign in with a password at the token endpoint (templates/keycloak-realm.yaml).
+*/}}
+{{- $paths = list }}
+{{- range list "/.well-known/openid-configuration" "/protocol/openid-connect/token" "/protocol/openid-connect/certs" "/protocol/openid-connect/logout" }}
+{{- $paths = append $paths (dict "path" (printf "/realms/%s%s" $.Values.keycloak.realm .) "type" "Exact" "service" "keycloak" "port" 8080 "portName" "http") }}
+{{- end }}
+{{- $routes = append $routes (dict "name" "auth-backchannel" "host" .Values.hosts.auth "tls" .Values.ingress.tlsSecrets.auth "paths" $paths) }}
+{{- end }}
+{{- end }}
+{{- if .Values.objectStore.enabled }}
+{{- /* Only the application's bucket: whatever else the storage offers (list of buckets, administration) stays inside the cluster. */}}
+{{- $routes = append $routes (dict "name" "files" "host" .Values.hosts.files "tls" .Values.ingress.tlsSecrets.files "paths" (list
+  (dict "path" (printf "/%s/" (required "objectStore.bucket is missing" .Values.objectStore.bucket)) "type" "Prefix" "service" "object-store" "port" 9000 "portName" "s3")
+) ) }}
+{{- end }}
+
+{{- range $route := $routes }}
+{{- if $.Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}-{{ $route.name }}
+  labels:
+    {{- include "nacho.labels" $ | nindent 4 }}
+  {{- $annotations := $.Values.ingress.annotations }}
+  {{- if $route.limit }}
+  {{- $annotations = include "nacho.signInAnnotations" $ | fromYaml }}
+  {{- end }}
+  {{- with $annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $.Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $route.host | quote }}]
+      {{- with $route.tls }}
+      secretName: {{ . }}
+      {{- end }}
+  rules:
+    - host: {{ $route.host | quote }}
+      http:
+        paths:
+          {{- range $route.paths }}
+          - path: {{ .path }}
+            pathType: {{ .type }}
+            backend:
+              service:
+                name: {{ $fullname }}-{{ .service }}
+                port: { name: {{ .portName }} }
+          {{- end }}
+{{- else if $.Values.gateway.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-{{ $route.name }}
+  labels:
+    {{- include "nacho.labels" $ | nindent 4 }}
+  {{- with $.Values.gateway.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml (required "gateway.parentRefs is missing (gateway.enabled)" $.Values.gateway.parentRefs) | nindent 4 }}
+  hostnames: [{{ $route.host | quote }}]
+  rules:
+    {{- range $route.paths }}
+    - matches:
+        - path:
+            type: {{ ternary "PathPrefix" "Exact" (eq .type "Prefix") }}
+            value: {{ .path }}
+      {{- if $route.limit }}
+      # Traefik's middleware with the limit (below).
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: {{ include "nacho.signInLimitName" $ }}
+      {{- end }}
+      backendRefs:
+        - name: {{ $fullname }}-{{ .service }}
+          port: {{ .port }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- if and $limit (or .Values.ingress.enabled .Values.gateway.enabled) }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "nacho.signInLimitName" . }}
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  rateLimit:
+    average: {{ .Values.signInRateLimit.average }}
+    burst: {{ .Values.signInRateLimit.burst }}
+    period: 1s
+    sourceCriterion:
+      ipStrategy:
+        depth: {{ .Values.signInRateLimit.ipDepth }}
+{{- end }}

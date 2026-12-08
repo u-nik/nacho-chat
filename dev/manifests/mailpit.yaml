@@ -1,0 +1,121 @@
+# Local mailbox (Mailpit): accepts every email from Keycloak and worker and shows it in the browser under
+# https://mail.nacho.localhost:8443. For the local kind cluster only; elsewhere, smtp names an SMTP provider.
+# `task deploy` applies it before the chart.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nacho-mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mailpit
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mailpit
+          image: docker.io/axllent/mailpit:v1.34.1
+          ports:
+            - name: smtp
+              containerPort: 1025
+            - name: http
+              containerPort: 8025
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            # The messages are in a file under /tmp and are gone with the pod.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nacho-mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+spec:
+  selector:
+    app.kubernetes.io/name: mailpit
+  ports:
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+    - name: http
+      port: 8025
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nacho-mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [mail.nacho.localhost]
+  rules:
+    - host: mail.nacho.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nacho-mailpit
+                port: { name: http }
+---
+# The chart's default deny covers every pod of the namespace: worker and Keycloak send, the browser reads through
+# Traefik.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nacho-mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nacho
+              app.kubernetes.io/instance: nacho
+              app.kubernetes.io/component: worker
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nacho
+              app.kubernetes.io/instance: nacho
+              app.kubernetes.io/component: keycloak
+      ports:
+        - port: smtp
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: traefik }
+      ports:
+        - port: http

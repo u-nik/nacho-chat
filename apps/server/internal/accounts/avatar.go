@@ -17,12 +17,12 @@ import (
 // noteAvatar says at the account which picture counts, nil for none, and lets change store or remove the
 // picture itself in the same transaction. The account comes first: of two uploads at the same moment the
 // second waits there, and what it brings counts in both places.
-func (s *Service) noteAvatar(ctx context.Context, accountID uuid.UUID, picture *uuid.UUID, change func(*dbgen.Queries) error) (openapi.Account, error) {
+func (s *Service) noteAvatar(ctx context.Context, caller Caller, picture *uuid.UUID, change func(*dbgen.Queries) error) (openapi.Account, error) {
 	var row dbgen.NoteAccountAvatarRow
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		queries := s.queries.WithTx(tx)
 		var err error
-		row, err = queries.NoteAccountAvatar(ctx, dbgen.NoteAccountAvatarParams{ID: accountID, AvatarID: picture})
+		row, err = queries.NoteAccountAvatar(ctx, dbgen.NoteAccountAvatarParams{ID: caller.AccountID, AvatarID: picture})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// The session outlived its account.
 			return apierror.Unauthenticated()
@@ -35,19 +35,19 @@ func (s *Service) noteAvatar(ctx context.Context, accountID uuid.UUID, picture *
 	if err != nil {
 		return openapi.Account{}, err
 	}
-	return accountView(dbgen.GetAccountRow(row)), nil
+	return s.view(caller, dbgen.GetAccountRow(row)), nil
 }
 
 // SetAvatar makes the uploaded image the picture of the account, in every space it is a member of. Others
 // see it the next time they load members or messages, like a new name.
-func (s *Service) SetAvatar(ctx context.Context, accountID uuid.UUID, upload []byte) (openapi.Account, error) {
+func (s *Service) SetAvatar(ctx context.Context, caller Caller, upload []byte) (openapi.Account, error) {
 	picture, err := pictures.New(upload)
 	if err != nil {
 		return openapi.Account{}, err
 	}
-	return s.noteAvatar(ctx, accountID, &picture.ID, func(queries *dbgen.Queries) error {
+	return s.noteAvatar(ctx, caller, &picture.ID, func(queries *dbgen.Queries) error {
 		err := queries.SetAccountAvatar(ctx, dbgen.SetAccountAvatarParams{
-			AccountID: accountID, ID: picture.ID, MediaType: picture.ContentType, Data: picture.Data,
+			AccountID: caller.AccountID, ID: picture.ID, MediaType: picture.ContentType, Data: picture.Data,
 		})
 		if err != nil {
 			return fmt.Errorf("store avatar: %w", err)
@@ -57,9 +57,9 @@ func (s *Service) SetAvatar(ctx context.Context, accountID uuid.UUID, upload []b
 }
 
 // RemoveAvatar takes the picture of the account away; without one nothing changes.
-func (s *Service) RemoveAvatar(ctx context.Context, accountID uuid.UUID) (openapi.Account, error) {
-	return s.noteAvatar(ctx, accountID, nil, func(queries *dbgen.Queries) error {
-		if err := queries.DeleteAccountAvatar(ctx, accountID); err != nil {
+func (s *Service) RemoveAvatar(ctx context.Context, caller Caller) (openapi.Account, error) {
+	return s.noteAvatar(ctx, caller, nil, func(queries *dbgen.Queries) error {
+		if err := queries.DeleteAccountAvatar(ctx, caller.AccountID); err != nil {
 			return fmt.Errorf("remove avatar: %w", err)
 		}
 		return nil

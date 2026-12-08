@@ -220,6 +220,8 @@ export const de = {
     pageTitle: "Start",
     title: (name: string) => `Willkommen, ${name}`,
     text: "Du bist noch in keinem Space. Lege einen an oder nimm eine Einladung an.",
+    textWithoutCreating:
+      "Du bist noch in keinem Space. Auf dieser Installation legen nur ihre Plattform-Admins Spaces an. Nimm eine Einladung an, um einem beizutreten.",
     create: "Space anlegen",
     invitations: "Offene Einladungen",
   },

@@ -171,7 +171,7 @@ func runAPI(ctx context.Context) error {
 	}
 	sessions := auth.NewManager(pool, idp, box, nats, jobs)
 	store := objectStore(cfg.ObjectStore)
-	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin())
+	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration)
 	if err != nil {
 		return err
 	}
@@ -180,7 +180,7 @@ func runAPI(ctx context.Context) error {
 		go prepareBucket(ctx, store, append(public.AllowedOrigins(), cfg.ObjectStore.UploadOrigins...))
 	}
 	chatService := chat.NewService(tenants, jobs, public, store)
-	spaceService := spaces.NewService(tenants, jobs, box, public, chatService)
+	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, cfg.Installation)
 	// api only hands out the public key and checks addresses; worker sends.
 	pusher, err := pushSender(cfg.Push, public)
 	if err != nil {
@@ -191,13 +191,13 @@ func runAPI(ctx context.Context) error {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
 	}
-	signIn := auth.NewHandlers(sessions, idp, box, public, invited)
+	signIn := auth.NewHandlers(sessions, idp, box, public, invited, cfg.Installation.Registration)
 
 	mux := http.NewServeMux()
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
-	api.Register(mux, sessions, public, limits, accounts.NewService(pool, pusher), spaceService, chatService)
+	api.Register(mux, sessions, public, limits, accounts.NewService(pool, pusher, cfg.Installation.SpaceCreation), spaceService, chatService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -340,9 +340,10 @@ func runWorker(ctx context.Context) error {
 		Store:            store,
 		Marks:            store,
 		// Who is at a browser decides whether a push or an e-mail goes out; worker only reads it.
-		Presence: realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
-		Push:     pusher,
-		Scanner:  scanner,
+		Presence:     realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
+		Push:         pusher,
+		Scanner:      scanner,
+		Installation: cfg.Installation,
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
 			Port:     cfg.Mail.Port,
