@@ -1,0 +1,41 @@
+# Value set for the chart checks (task chart:check): an existing Keycloak instead of the bundled one, routing through
+# Gateway API, the settings of an installation for an organization and those existing clusters commonly need. The
+# checks render it under a release name without "nacho", so that every name comes from the release. Whatever
+# contains `example` is a placeholder.
+smtp:
+  host: smtp.mail.example
+keycloak:
+  enabled: false
+  external:
+    url: https://sso.example.com/auth
+    adminUrl: http://keycloak.sso.svc:8080/auth
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: sso }
+ingress:
+  enabled: false
+gateway:
+  enabled: true
+  parentRefs:
+    - { name: public, namespace: gateway-system, sectionName: https }
+registration:
+  mode: domains
+  domains: [example.com, example.org]
+spaces:
+  creation: platform-admins
+imageRegistry: registry.example.com/mirror
+imagePullSecrets:
+  - name: registry-mirror
+serviceAccount:
+  annotations: { iam.example.com/role: nacho }
+priorityClassName: business-critical
+nodeSelector: { node.example.com/pool: apps }
+tolerations:
+  - { key: node.example.com/dedicated, operator: Equal, value: apps, effect: NoSchedule }
+podAnnotations: { example.com/team: chat }
+podLabels: { example.com/cost-center: chat }
+observability:
+  podMonitors: true
+  alertRules: true
+  dashboard: true
+externalSecrets:
+  enabled: true

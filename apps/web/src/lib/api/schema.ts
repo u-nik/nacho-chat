@@ -312,7 +312,9 @@ export interface paths {
         /**
          * Create a Space
          * @description Creates a Space; the account becomes its first owner. This is not possible without a name in the
-         *     profile (`name_required`): in the Space, the person appears under their name.
+         *     profile (`name_required`): in the Space, the person appears under their name. Where the installation
+         *     lets only platform admins create Spaces, everyone else gets `forbidden` (`canCreateSpaces` of the
+         *     account says so beforehand).
          */
         post: operations["createSpace"];
         delete?: never;
@@ -1423,6 +1425,13 @@ export interface components {
             notifications: components["schemas"]["NotificationChannels"];
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description Whether this session may create Spaces (`createSpace`): always where the installation lets every
+             *     account create them, otherwise only for platform admins, whom Keycloak names by a realm role. It
+             *     belongs to the session, not to the profile, and has no part in its version. Missing in the answers
+             *     of a pod of an earlier release; a client then takes it as true.
+             */
+            canCreateSpaces?: boolean;
         };
         /** @description Through which channels the account wants to be notified. Each one applies to all Spaces. */
         NotificationChannels: {

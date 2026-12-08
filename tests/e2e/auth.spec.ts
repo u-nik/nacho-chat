@@ -93,6 +93,14 @@ test("a response from Keycloak without a started sign-in shows the error page", 
   await expect(page.getByTestId("login-failed-reason")).toHaveAttribute("data-reason", "expired");
 });
 
+test("where everybody may register, the error page of the sign-in offers registration", async ({ page }) => {
+  // The local cluster runs with open registration (docs/specification.md 3.17); without it, the link is missing.
+  await page.goto("/login-failed?reason=denied");
+
+  await expect(page.getByTestId("login-failed-reason")).toHaveAttribute("data-reason", "denied");
+  await expect(page.getByTestId("login-failed-register")).toHaveAttribute("href", "/auth/register?returnTo=%2F");
+});
+
 test("while the account loads, a loading state shows instead of an empty page", async ({ page, guard }) => {
   guard.allowSignedOut();
   let release = () => {};

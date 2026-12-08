@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
 
 var validKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
@@ -38,7 +40,8 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
 		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
-		"NACHO_MEMORY_LIMIT": "", "NACHO_REALTIME_MAX_CONNECTIONS": "",
+		"NACHO_MEMORY_LIMIT": "", "NACHO_REALTIME_MAX_CONNECTIONS": "", "NACHO_REGISTRATION": "",
+		"NACHO_REGISTRATION_DOMAINS": "", "NACHO_SPACE_CREATION": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -336,6 +339,99 @@ func TestRateLimitFactor(t *testing.T) {
 	for _, value := range []string{"0", "-1", "1001", "2.5", "many"} {
 		setAPIEnv(t, map[string]string{"NACHO_RATE_LIMIT_FACTOR": value})
 		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_RATE_LIMIT_FACTOR") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// Without settings, everybody registers and every account creates Spaces; api and worker read the same.
+func TestInstallationDefaults(t *testing.T) {
+	setAPIEnv(t, nil)
+	api, err := LoadAPI()
+	if err != nil {
+		t.Fatalf("LoadAPI: %v", err)
+	}
+	worker, err := LoadWorker()
+	if err != nil {
+		t.Fatalf("LoadWorker: %v", err)
+	}
+	want := installation.Settings{
+		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
+		SpaceCreation: installation.SpaceCreationEveryone,
+	}
+	for role, got := range map[string]installation.Settings{"api": api.Installation, "worker": worker.Installation} {
+		if got.Registration.Mode != want.Registration.Mode || got.Registration.Domains != nil || got.SpaceCreation != want.SpaceCreation {
+			t.Errorf("%s: %+v, want %+v", role, got, want)
+		}
+	}
+}
+
+func TestRegistration(t *testing.T) {
+	for _, mode := range []installation.RegistrationMode{installation.RegistrationOpen, installation.RegistrationOff} {
+		setAPIEnv(t, map[string]string{"NACHO_REGISTRATION": string(mode)})
+		cfg, err := LoadAPI()
+		if err != nil || cfg.Installation.Registration.Mode != mode || cfg.Installation.Registration.Domains != nil {
+			t.Errorf("%s: %+v, %v", mode, cfg.Installation.Registration, err)
+		}
+	}
+	// Each entry is trimmed and lowered; punycode stands for the other scripts.
+	setAPIEnv(t, map[string]string{
+		"NACHO_REGISTRATION":         "domains",
+		"NACHO_REGISTRATION_DOMAINS": " Example.COM,example.org , xn--bcher-kva.example,a-b.c1.example",
+	})
+	cfg, err := LoadWorker()
+	if err != nil {
+		t.Fatalf("domains: %v", err)
+	}
+	want := []string{"example.com", "example.org", "xn--bcher-kva.example", "a-b.c1.example"}
+	if got := cfg.Installation.Registration; got.Mode != installation.RegistrationDomains || !slices.Equal(got.Domains, want) {
+		t.Errorf("domains: %+v, want %v", got, want)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		env     map[string]string
+		problem string
+	}{
+		{"unknown mode", map[string]string{"NACHO_REGISTRATION": "invite-only"}, "NACHO_REGISTRATION:"},
+		{"mode in upper case", map[string]string{"NACHO_REGISTRATION": "Open"}, "NACHO_REGISTRATION:"},
+		{"domains without a list", map[string]string{"NACHO_REGISTRATION": "domains"}, "NACHO_REGISTRATION_DOMAINS"},
+		{"list without domains", map[string]string{"NACHO_REGISTRATION_DOMAINS": "example.com"}, "NACHO_REGISTRATION_DOMAINS"},
+		{"list while off", map[string]string{"NACHO_REGISTRATION": "off", "NACHO_REGISTRATION_DOMAINS": "example.com"}, "NACHO_REGISTRATION_DOMAINS"},
+	} {
+		setAPIEnv(t, tc.env)
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), tc.problem) {
+			t.Errorf("%s: err = %v", tc.name, err)
+		}
+	}
+	for _, list := range []string{
+		"example", "example.com,", ",example.com", "example.com,,example.org", "exa mple.com", "example..com", ".example.com",
+		"-example.com", "example-.com", "bücher.example", "example.com.", "ada@example.com", "*.example.com",
+		"https://example.com", "10.0.0.1", "example.com,EXAMPLE.com", strings.Repeat("a", 64) + ".example",
+		strings.Repeat(strings.Repeat("a", 60)+".", 5) + "example",
+	} {
+		setAPIEnv(t, map[string]string{"NACHO_REGISTRATION": "domains", "NACHO_REGISTRATION_DOMAINS": list})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_REGISTRATION_DOMAINS") {
+			t.Errorf("%q: err = %v", list, err)
+		}
+	}
+	// The message says which entry is wrong.
+	setAPIEnv(t, map[string]string{"NACHO_REGISTRATION": "domains", "NACHO_REGISTRATION_DOMAINS": "example.com,example"})
+	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "entry 2") {
+		t.Errorf("second entry wrong: err = %v", err)
+	}
+}
+
+func TestSpaceCreation(t *testing.T) {
+	for _, setting := range []installation.SpaceCreation{installation.SpaceCreationEveryone, installation.SpaceCreationPlatformAdmins} {
+		setAPIEnv(t, map[string]string{"NACHO_SPACE_CREATION": string(setting)})
+		if cfg, err := LoadAPI(); err != nil || cfg.Installation.SpaceCreation != setting {
+			t.Errorf("%s: %q, %v", setting, cfg.Installation.SpaceCreation, err)
+		}
+	}
+	for _, value := range []string{"admins", "platform-admin", "Everyone", "nobody"} {
+		setAPIEnv(t, map[string]string{"NACHO_SPACE_CREATION": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_SPACE_CREATION") {
 			t.Errorf("%q: err = %v", value, err)
 		}
 	}

@@ -8,14 +8,15 @@ import { Area } from "@/components/layout/area";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { CreateSpaceDialog } from "@/components/space/create-space-dialog";
 import { Button } from "@/components/ui/button";
+import { canCreateSpaces } from "@/lib/permissions";
 import { accountQueries } from "@/lib/queries/account";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { startSpace } from "@/lib/spaces";
 import { readAccountValue } from "@/lib/storage";
 import { useMessages } from "@/messages";
 
-// The start page leads into the last opened Space, otherwise into the first; without a Space it offers creating one and
-// invitations.
+// The start page leads into the last opened Space, otherwise into the first; without a Space it offers creating one, where
+// the account may, and invitations.
 export const Route = createFileRoute("/_app/")({
   loader: async ({ context }) => {
     const [account, spaces] = await Promise.all([
@@ -40,15 +41,20 @@ function Start() {
   if (target !== null) {
     return <Navigate to="/s/$slug" params={{ slug: target.slug }} replace />;
   }
+  const mayCreate = canCreateSpaces(account);
   return (
     <CenteredPage title={messages.start.title(account.name)} windowTitle={messages.start.pageTitle} testId="start">
-      <p className="text-muted">{messages.start.text}</p>
-      <div>
-        <Button onClick={() => setCreating(true)} data-testid="start-create-space">
-          <Plus aria-hidden="true" />
-          {messages.start.create}
-        </Button>
-      </div>
+      <p className="text-muted" data-testid="start-text">
+        {mayCreate ? messages.start.text : messages.start.textWithoutCreating}
+      </p>
+      {mayCreate && (
+        <div>
+          <Button onClick={() => setCreating(true)} data-testid="start-create-space">
+            <Plus aria-hidden="true" />
+            {messages.start.create}
+          </Button>
+        </div>
+      )}
       <section aria-labelledby="start-invitations" className="flex flex-col gap-3 border-t border-border pt-4">
         <h2 id="start-invitations" className="text-heading">
           {messages.start.invitations}

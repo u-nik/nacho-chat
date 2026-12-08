@@ -1,0 +1,1466 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Values of the Nacho chart",
+  "description": "Checks the values before anything is installed (docs/specification.md 7.6). Every setting is described in values.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "fullnameOverride": {
+      "type": "string",
+      "maxLength": 30,
+      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
+    },
+    "checkAPIs": {
+      "type": "boolean"
+    },
+    "hosts": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?)+$"
+        },
+        "auth": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?)+$"
+        },
+        "files": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?)+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "app",
+        "auth",
+        "files"
+      ]
+    },
+    "publicPort": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "pattern": "^([0-9]{1,5})?$"
+    },
+    "imageRegistry": {
+      "type": "string",
+      "pattern": "^([^/\\s]+(/[^/\\s]+)*)?$"
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string"
+            },
+            "pullPolicy": {
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repository"
+          ]
+        },
+        "keycloak": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string"
+            },
+            "pullPolicy": {
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repository"
+          ]
+        },
+        "keycloakConfigCli": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "tag"
+          ]
+        },
+        "postgres": {
+          "type": "string",
+          "minLength": 1
+        },
+        "objectStore": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "tag"
+          ]
+        },
+        "clamav": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "tag"
+          ]
+        },
+        "rclone": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "tag"
+          ]
+        },
+        "kubectl": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "tag"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "server",
+        "keycloak",
+        "keycloakConfigCli",
+        "postgres",
+        "objectStore",
+        "clamav",
+        "rclone",
+        "kubectl"
+      ]
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "create"
+      ]
+    },
+    "priorityClassName": {
+      "type": "string"
+    },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "tolerations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "podAnnotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "logLevel": {
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    },
+    "api": {
+      "type": "object",
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        },
+        "rateLimitFactor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "replicas",
+        "resources"
+      ]
+    },
+    "realtime": {
+      "type": "object",
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        },
+        "maxConnections": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "replicas",
+        "resources"
+      ]
+    },
+    "worker": {
+      "type": "object",
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "replicas",
+        "resources"
+      ]
+    },
+    "autoscaling": {
+      "type": "object",
+      "properties": {
+        "api": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "targetCPUUtilization": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "minReplicas",
+            "maxReplicas",
+            "targetCPUUtilization"
+          ]
+        },
+        "realtime": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "targetCPUUtilization": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "targetConnections": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "minReplicas",
+            "maxReplicas",
+            "targetCPUUtilization"
+          ]
+        },
+        "worker": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "targetCPUUtilization": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "targetWaitingJobs": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "minReplicas",
+            "maxReplicas",
+            "targetCPUUtilization"
+          ]
+        },
+        "clamd": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "targetCPUUtilization": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "minReplicas",
+            "maxReplicas",
+            "targetCPUUtilization"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tlsSecrets": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string"
+            },
+            "auth": {
+              "type": "string"
+            },
+            "files": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "gateway": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "parentRefs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "parentRefs": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "signInRateLimit": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "average": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "burst": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ipDepth": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "postgres": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "instances": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "storage": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "storageClass": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "size"
+          ]
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        },
+        "sslmode": {
+          "enum": [
+            "disable",
+            "allow",
+            "prefer",
+            "require",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "recovery": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "serverName": {
+              "type": "string"
+            },
+            "targetTime": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "external": {
+          "type": "object",
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "database": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "keycloak": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "realm": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][-a-zA-Z0-9_]*$"
+        },
+        "external": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^(https?://.+)?$"
+            },
+            "adminUrl": {
+              "type": "string",
+              "pattern": "^(https?://.+)?$"
+            },
+            "namespaceSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector."
+            },
+            "podSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector."
+            }
+          },
+          "additionalProperties": false
+        },
+        "theme": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "adminClientId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exposeAdmin": {
+          "type": "boolean"
+        },
+        "session": {
+          "type": "object",
+          "properties": {
+            "idleSeconds": {
+              "type": "integer",
+              "minimum": 60
+            },
+            "maxSeconds": {
+              "type": "integer",
+              "minimum": 60
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "idleSeconds",
+            "maxSeconds"
+          ]
+        },
+        "captcha": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "complexity": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expireSeconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled"
+          ]
+        },
+        "identityProviders": {
+          "type": "object",
+          "properties": {
+            "google": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "clientId": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "enabled"
+              ]
+            },
+            "microsoft": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "clientId": {
+                  "type": "string"
+                },
+                "tenant": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "enabled"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "database": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "realm",
+        "clientId",
+        "adminClientId"
+      ],
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "external": {
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "minLength": 1
+              }
+            }
+          },
+          "exposeAdmin": {
+            "const": false
+          }
+        }
+      }
+    },
+    "registration": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "open",
+            "domains",
+            "off"
+          ]
+        },
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?)*\\.[a-zA-Z][-a-zA-Z0-9]*$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "domains"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "domains": {
+            "minItems": 1
+          }
+        },
+        "required": [
+          "domains"
+        ]
+      },
+      "else": {
+        "properties": {
+          "domains": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    "spaces": {
+      "type": "object",
+      "properties": {
+        "creation": {
+          "enum": [
+            "everyone",
+            "platform-admins"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "creation"
+      ]
+    },
+    "smtp": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "from": {
+          "type": "string",
+          "minLength": 3
+        },
+        "fromName": {
+          "type": "string"
+        },
+        "security": {
+          "enum": [
+            "starttls",
+            "tls",
+            "none"
+          ]
+        },
+        "auth": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "port",
+        "from",
+        "security",
+        "auth"
+      ]
+    },
+    "push": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "extraHosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "objectStore": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1
+        },
+        "extraUploadOrigins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^https?://"
+          }
+        },
+        "replicas": {
+          "anyOf": [
+            {
+              "const": 1
+            },
+            {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 16
+            }
+          ]
+        },
+        "separateNodes": {
+          "enum": [
+            "required",
+            "preferred"
+          ]
+        },
+        "storage": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "storageClass": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "size"
+          ]
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        },
+        "external": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "type": "string",
+              "pattern": "^(https?://.+)?$"
+            },
+            "publicURL": {
+              "type": "string",
+              "pattern": "^(https://.+)?$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "bucket"
+      ]
+    },
+    "nats": {
+      "type": "object",
+      "description": "Values of the NATS subchart.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "externalNats": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^(nats://.+)?$"
+        },
+        "replicas": {
+          "enum": [
+            1,
+            3,
+            5
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "clamav": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "signatures": {
+          "enum": [
+            "official",
+            "test"
+          ]
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        },
+        "freshclamResources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        },
+        "tmpSize": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "external": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string",
+              "pattern": "^([^:\\s]+:[0-9]{1,5})?$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "backup": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 85
+        },
+        "databaseSchedule": {
+          "type": "string"
+        },
+        "filesSchedule": {
+          "type": "string"
+        },
+        "serverName": {
+          "type": "string"
+        },
+        "store": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "databaseBucket": {
+              "type": "string",
+              "minLength": 3
+            },
+            "filesBucket": {
+              "type": "string",
+              "minLength": 3
+            },
+            "separateNodes": {
+              "enum": [
+                "required",
+                "preferred"
+              ]
+            },
+            "storage": {
+              "type": "object",
+              "properties": {
+                "size": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "storageClass": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "size"
+              ]
+            },
+            "resources": {
+              "type": "object",
+              "description": "Kubernetes resources: requests and limits."
+            },
+            "external": {
+              "type": "object",
+              "properties": {
+                "endpoint": {
+                  "type": "string",
+                  "pattern": "^(https?://.+)?$"
+                },
+                "region": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled"
+          ]
+        },
+        "restoreCheck": {
+          "type": "object",
+          "properties": {
+            "schedule": {
+              "type": "string"
+            },
+            "maxSeconds": {
+              "type": "integer",
+              "minimum": 60
+            }
+          },
+          "additionalProperties": false
+        },
+        "offsite": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "schedule": {
+              "type": "string"
+            },
+            "endpoint": {
+              "type": "string",
+              "pattern": "^(https?://.+)?$"
+            },
+            "region": {
+              "type": "string"
+            },
+            "bucket": {
+              "type": "string"
+            },
+            "pathStyle": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled"
+          ]
+        },
+        "jobResources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "dbApp": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "dbMigrate": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "dbKeycloak": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "keycloakAdmin": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "objectStore": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "backupStore": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "backupOffsite": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "smtp": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "push": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "captcha": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "identityProviders": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "externalSecrets": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "storeRef": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "SecretStore",
+                "ClusterSecretStore"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "refreshInterval": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "extraCA": {
+      "type": "object",
+      "properties": {
+        "configMap": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "observability": {
+      "type": "object",
+      "properties": {
+        "podMonitors": {
+          "type": "boolean"
+        },
+        "alertRules": {
+          "type": "boolean"
+        },
+        "dashboard": {
+          "type": "boolean"
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "dashboardLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "traces": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "type": "string",
+              "pattern": "^(https?://.+)?$"
+            },
+            "sampleRatio": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "networkPolicies": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "ingressController": {
+          "type": "object",
+          "properties": {
+            "namespaceSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector."
+            },
+            "podSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector."
+            }
+          },
+          "additionalProperties": false
+        },
+        "monitoring": {
+          "type": "object",
+          "properties": {
+            "namespaceSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector."
+            }
+          },
+          "additionalProperties": false
+        },
+        "postgresOperator": {
+          "type": "object",
+          "properties": {
+            "namespaceSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector."
+            }
+          },
+          "additionalProperties": false
+        },
+        "privateNetworks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    }
+  },
+  "required": [
+    "hosts",
+    "image",
+    "keycloak",
+    "registration",
+    "spaces",
+    "smtp",
+    "secrets"
+  ],
+  "if": {
+    "properties": {
+      "ingress": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "gateway": {
+        "properties": {
+          "enabled": {
+            "const": false,
+            "description": "ingress.enabled and gateway.enabled exclude each other"
+          }
+        }
+      }
+    }
+  }
+}

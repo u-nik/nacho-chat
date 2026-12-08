@@ -4,6 +4,7 @@ NetworkPolicies (docs/specification.md 4.2, 7.1): only what a rule here allows g
 every component accepts connections only from those that need it. Only clamd is restricted for outgoing traffic.
 The kubelet's probes bypass the rules; every network plugin that supports NetworkPolicies does that.
 */}}
+{{- $fullname := include "nacho.fullname" . }}
 {{- $np := .Values.networkPolicies }}
 {{- $ingressController := dict "namespaceSelector" $np.ingressController.namespaceSelector }}
 {{- if $np.ingressController.podSelector }}
@@ -13,7 +14,7 @@ The kubelet's probes bypass the rules; every network plugin that supports Networ
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-default-deny
+  name: {{ $fullname }}-default-deny
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
@@ -26,7 +27,7 @@ certificate would be issued or renewed. */}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-acme-http01-solver
+  name: {{ $fullname }}-acme-http01-solver
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
@@ -48,13 +49,13 @@ for Keycloak.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-{{ $role }}
+  name: {{ $fullname }}-{{ $role }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $ "component" $role) | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     {{- if ne $role "worker" }}
@@ -67,24 +68,39 @@ spec:
         - {{ toYaml $monitoring | nindent 10 | trim }}
         {{- if eq $role "api" }}
         # Keycloak reports ended sessions through the back channel (docs/specification.md 5.3).
+        {{- if $.Values.keycloak.enabled }}
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" "keycloak") | nindent 14 }}
+        {{- else }}
+        {{- $peer := dict }}
+        {{- with $.Values.keycloak.external.namespaceSelector }}
+        {{- $_ := set $peer "namespaceSelector" . }}
+        {{- end }}
+        {{- with $.Values.keycloak.external.podSelector }}
+        {{- $_ := set $peer "podSelector" . }}
+        {{- end }}
+        {{- if not $peer }}
+        {{- fail "keycloak.external.namespaceSelector or podSelector is missing: with networkPolicies, the existing Keycloak needs them to reach api and end sessions" }}
+        {{- end }}
+        - {{ toYaml $peer | nindent 10 | trim }}
+        {{- end }}
         {{- end }}
       ports:
         - port: internal
 {{- end }}
+{{- if .Values.keycloak.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-keycloak
+  name: {{ $fullname }}-keycloak
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $ "component" "keycloak") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     # Browsers and api come through the Ingress; keycloak-config-cli and worker with the admin API through the
@@ -94,7 +110,7 @@ spec:
         {{- range $component := list "keycloak-config" "worker" }}
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" $component) | nindent 14 }}
         {{- end }}
       ports:
         - port: http
@@ -106,32 +122,37 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" "keycloak") | nindent 14 }}
+{{- end }}
 {{- if .Values.postgres.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-postgres
+  name: {{ $fullname }}-postgres
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      cnpg.io/cluster: nacho-postgres
+      cnpg.io/cluster: {{ $fullname }}-postgres
   policyTypes: [Ingress]
   ingress:
-    # The roles (and their migrations) and Keycloak; the instances among each other for replication; the restore
-    # check for its mark.
+    # The roles (and their migrations) and the bundled Keycloak; the instances among each other for replication; the
+    # restore check for its mark.
     - from:
-        {{- range $component := list "api" "realtime" "worker" "keycloak" "restore-check" }}
+        {{- $clients := list "api" "realtime" "worker" "restore-check" }}
+        {{- if .Values.keycloak.enabled }}
+        {{- $clients = append $clients "keycloak" }}
+        {{- end }}
+        {{- range $component := $clients }}
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" $component) | nindent 14 }}
         {{- end }}
         - podSelector:
             matchLabels:
-              cnpg.io/cluster: nacho-postgres
+              cnpg.io/cluster: {{ $fullname }}-postgres
       ports:
         - port: 5432
     # The operator asks every instance for its status.
@@ -150,19 +171,19 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-restore-copy
+  name: {{ $fullname }}-restore-copy
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "restore-copy") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      cnpg.io/cluster: nacho-restore-copy
+      cnpg.io/cluster: {{ $fullname }}-restore-copy
   policyTypes: [Ingress]
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "restore-check") | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" "restore-check") | nindent 14 }}
       ports:
         - port: 5432
     - from:
@@ -177,7 +198,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-nats
+  name: {{ $fullname }}-nats
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
@@ -192,7 +213,7 @@ spec:
         {{- range $role := list "api" "realtime" "worker" }}
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" $role) | nindent 14 }}
         {{- end }}
       ports:
         - port: 4222
@@ -215,13 +236,13 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-object-store
+  name: {{ $fullname }}-object-store
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "object-store") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "object-store") | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $ "component" "object-store") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     # api and worker inside the cluster, browsers through the Ingress (hosts.files), the sync into the backup; in a
@@ -234,7 +255,7 @@ spec:
         {{- range $component := $clients }}
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" $component) | nindent 14 }}
         {{- end }}
         - {{ toYaml $ingressController | nindent 10 | trim }}
       ports:
@@ -245,13 +266,13 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-backup-store
+  name: {{ $fullname }}-backup-store
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "backup-store") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "backup-store") | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $ "component" "backup-store") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     # The PostgreSQL instances write WAL and full backups, the copy of the restore check reads them; in addition
@@ -260,11 +281,11 @@ spec:
     - from:
         - podSelector:
             matchExpressions:
-              - { key: cnpg.io/cluster, operator: In, values: [nacho-postgres, nacho-restore-copy] }
+              - { key: cnpg.io/cluster, operator: In, values: [{{ $fullname }}-postgres, {{ $fullname }}-restore-copy] }
         {{- range $component := list "backup-buckets" "backup-files" "backup-offsite" }}
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" $component) | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" $component) | nindent 14 }}
         {{- end }}
       ports:
         - port: s3
@@ -274,20 +295,20 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: nacho-clamd
+  name: {{ $fullname }}-clamd
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $ "component" "clamd") | nindent 6 }}
   policyTypes: [Ingress, Egress]
   # clamd has no sign-in: only worker hands it files.
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "worker") | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" "worker") | nindent 14 }}
       ports:
         - port: clamd
   {{- if eq .Values.clamav.signatures "official" }}
@@ -308,33 +329,5 @@ spec:
   # Only the test signature: clamd and the pod need no connection to the outside.
   egress: []
   {{- end }}
-{{- end }}
-{{- if .Values.mailpit.enabled }}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: nacho-mailpit
-  labels:
-    {{- include "nacho.componentLabels" (dict "root" . "component" "mailpit") | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "mailpit") | nindent 6 }}
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "worker") | nindent 14 }}
-        - podSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "keycloak") | nindent 14 }}
-      ports:
-        - port: smtp
-    - from:
-        - {{ toYaml $ingressController | nindent 10 | trim }}
-      ports:
-        - port: http
 {{- end }}
 {{- end }}

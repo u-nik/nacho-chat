@@ -334,7 +334,7 @@ func TestAnExportEndsWhenTheOwnerLosesTheRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
-	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store))
+	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store), a.installation)
 	export, err := service.ExportSpace(t.Context(), ada.id, acme.Id)
 	if err != nil {
 		t.Fatal(err)

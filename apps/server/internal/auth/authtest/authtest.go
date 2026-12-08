@@ -121,6 +121,13 @@ func (p *IdentityProvider) SetFail(fail bool) {
 	p.Fail = fail
 }
 
+// SetOnRefresh replaces OnRefresh. Unlike the field it may be called while requests or jobs run.
+func (p *IdentityProvider) SetOnRefresh(answer func(refreshToken string) (auth.Tokens, error)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.OnRefresh = answer
+}
+
 // AddCode makes Exchange answer code with tokens. Unlike the fields it may be called while requests run.
 func (p *IdentityProvider) AddCode(code string, tokens auth.Tokens) {
 	p.mu.Lock()
@@ -152,13 +159,15 @@ func (p *IdentityProvider) LoggedOut() []string {
 	return append([]string(nil), p.loggedOut...)
 }
 
-// Tokens returns an answer as Keycloak gives it for a verified account.
+// Tokens returns an answer as Keycloak gives it for a verified account that is no platform admin.
 func Tokens(subject, email, refreshToken string) auth.Tokens {
 	now := time.Now()
+	platformAdmin := false
 	return auth.Tokens{
 		Subject:       subject,
 		Email:         email,
 		EmailVerified: true,
+		PlatformAdmin: &platformAdmin,
 		RefreshToken:  refreshToken,
 		AccessExpiry:  now.Add(5 * time.Minute),
 		RefreshExpiry: now.Add(30 * 24 * time.Hour),

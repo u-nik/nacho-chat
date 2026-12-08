@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -26,6 +28,12 @@ const signInOpen = time.Hour
 // The paths tested here end before the first database access, so the manager gets no pool.
 func newHandlers(t *testing.T, idp *authtest.IdentityProvider, configure ...func(*auth.Handlers)) http.Handler {
 	t.Helper()
+	return newHandlersWith(t, idp, nil, installation.Registration{}, configure...)
+}
+
+// newHandlersWith builds the routes with a lookup of invitations and the registration of the installation.
+func newHandlersWith(t *testing.T, idp *authtest.IdentityProvider, invited auth.InvitationLookup, registration installation.Registration, configure ...func(*auth.Handlers)) http.Handler {
+	t.Helper()
 	box, err := secret.NewBox([][]byte{bytes.Repeat([]byte{7}, 32)})
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +43,7 @@ func newHandlers(t *testing.T, idp *authtest.IdentityProvider, configure ...func
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	handlers := auth.NewHandlers(auth.NewManager(nil, idp, box, nil, nil), idp, box, urls.New(origin), nil)
+	handlers := auth.NewHandlers(auth.NewManager(nil, idp, box, nil, nil), idp, box, urls.New(origin), invited, registration)
 	for _, apply := range configure {
 		apply(handlers)
 	}
@@ -116,6 +124,61 @@ func TestRegisterOpensTheRegistrationForm(t *testing.T) {
 
 	if location(t, response).Query().Get("prompt") != "create" || !idp.LastAuth().Register {
 		t.Fatal("/auth/register did not ask the provider for the registration form")
+	}
+}
+
+// Where nobody registers, Keycloak would refuse the form: an old link to the registration signs in instead.
+func TestRegisterSignsInWhereNobodyRegisters(t *testing.T) {
+	for mode, register := range map[installation.RegistrationMode]bool{
+		installation.RegistrationOpen: true, installation.RegistrationDomains: true, installation.RegistrationOff: false,
+	} {
+		idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
+		registration := installation.Registration{Mode: mode, Domains: []string{"example.com"}}
+		response := get(newHandlersWith(t, idp, nil, registration), "/auth/register?returnTo=/s/acme")
+
+		target := location(t, response)
+		if got := target.Query().Get("prompt") == "create"; got != register || idp.LastAuth().Register != register {
+			t.Errorf("%s: registration form %t, want %t", mode, got, register)
+		}
+		if cookieNamed(response, loginCookie) == nil {
+			t.Errorf("%s: no sign-in started", mode)
+		}
+	}
+}
+
+// An invitation by e-mail opens the registration form for its address only if nobody has an account with it
+// and the address may register; otherwise the sign-in form, with the address preset.
+func TestInvitationOpensRegistrationOnlyForAnAddressThatMayRegister(t *testing.T) {
+	invitation := "/invitations/" + strings.Repeat("A", 43)
+	for _, tc := range []struct {
+		name         string
+		registration installation.Registration
+		email        string
+		registered   bool
+		register     bool
+	}{
+		{"open", installation.Registration{Mode: installation.RegistrationOpen}, "new@other.example", false, true},
+		{"open, with an account", installation.Registration{Mode: installation.RegistrationOpen}, "bob@other.example", true, false},
+		{"listed domain", installation.Registration{Mode: installation.RegistrationDomains, Domains: []string{"example.com"}}, "New@Example.com", false, true},
+		{"other domain", installation.Registration{Mode: installation.RegistrationDomains, Domains: []string{"example.com"}}, "new@other.example", false, false},
+		{"other domain, with an account", installation.Registration{Mode: installation.RegistrationDomains, Domains: []string{"example.com"}}, "bob@other.example", true, false},
+		{"off", installation.Registration{Mode: installation.RegistrationOff}, "new@example.com", false, false},
+	} {
+		for _, path := range []string{"/auth/login", "/auth/register"} {
+			idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
+			invited := func(_ context.Context, token string) (string, bool, bool, error) {
+				return tc.email, tc.registered, token == strings.Repeat("A", 43), nil
+			}
+			response := get(newHandlersWith(t, idp, invited, tc.registration), path+"?returnTo="+url.QueryEscape(invitation))
+
+			query := location(t, response).Query()
+			if query.Get("login_hint") != tc.email {
+				t.Errorf("%s, %s: login hint %q, want %q", tc.name, path, query.Get("login_hint"), tc.email)
+			}
+			if got := query.Get("prompt") == "create"; got != tc.register || idp.LastAuth().Register != tc.register {
+				t.Errorf("%s, %s: registration form %t, want %t", tc.name, path, got, tc.register)
+			}
+		}
 	}
 }
 

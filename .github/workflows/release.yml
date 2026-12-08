@@ -1,0 +1,158 @@
+# Publishes a release (docs/specification.md 7.6) when a tag vMAJOR.MINOR.PATCH is pushed: the images server and
+# keycloak for amd64 and arm64 and the chart as an OCI artifact under ghcr.io/u-nik/nacho-chat/, all signed with cosign
+# keyless through the OIDC identity of this workflow, plus the theme and the captcha extension as JARs for an existing
+# Keycloak, signed as well. Chart and application share the version of the tag. The release on GitHub stays a draft:
+# its notes name the contract steps of the release and the jobs they rely on (7.6), which only a person writes.
+#
+# Verifying a signature, for example of the server image:
+#   cosign verify ghcr.io/u-nik/nacho-chat/server:<version> \
+#     --certificate-identity-regexp '^https://github.com/u-nik/nacho-chat/.github/workflows/release.yml@refs/tags/v' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io/u-nik/nacho-chat
+  HELM_VERSION: v4.3.2
+  COSIGN_VERSION: v3.1.5
+
+jobs:
+  version:
+    name: Version from the tag
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Semantic versioning, optionally with a pre-release such as 1.2.0-rc.1; no build metadata, which OCI
+          # tags cannot carry.
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::The tag $TAG is not a version vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: Image ${{ matrix.image }}
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      matrix:
+        include:
+          - image: server
+            context: .
+            file: apps/server/Dockerfile
+          - image: keycloak
+            context: apps/keycloak
+            file: apps/keycloak/Dockerfile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          # The build identifier of the server image (apps/server/Dockerfile): the version, so that open tabs notice
+          # the new release. The Keycloak image ignores it.
+          build-args: BUILD=${{ needs.version.outputs.version }}
+          tags: ${{ env.REGISTRY }}/${{ matrix.image }}:${{ needs.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+          push: true
+      - uses: sigstore/cosign-installer@v4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      # By digest: a tag could point elsewhere by now.
+      - env:
+          IMAGE: ${{ matrix.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$REGISTRY/$IMAGE@$DIGEST"
+
+  chart:
+    name: Chart and JARs
+    needs: [version, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: sigstore/cosign-installer@v4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Package and push the chart
+        id: chart
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          helm repo add nats https://nats-io.github.io/k8s/helm/charts/
+          helm dependency build .infra
+          # Version and appVersion from the tag; the images of this release carry the same tag.
+          helm package .infra --version "$VERSION" --app-version "$VERSION" --destination dist
+          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GH_ACTOR" --password-stdin
+          helm push "dist/nacho-$VERSION.tgz" "oci://$REGISTRY" 2>&1 | tee push.log
+          digest=$(sed -n 's/^Digest: //p' push.log)
+          test -n "$digest" || { echo "::error::helm push reported no digest"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Sign the chart
+        env:
+          DIGEST: ${{ steps.chart.outputs.digest }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | cosign login ghcr.io --username "$GH_ACTOR" --password-stdin
+          cosign sign --yes "$REGISTRY/nacho@$DIGEST"
+      - name: Build and sign the JARs
+        run: |
+          apps/keycloak/build-jars.sh dist "$VERSION"
+          cd dist
+          for file in *.jar; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          done
+          sha256sum -- *.jar *.tgz > SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=()
+          [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+          gh release create "$TAG" --verify-tag --draft --generate-notes --title "Nacho $VERSION" "${prerelease[@]}" \
+            dist/*.jar dist/*.sigstore.json dist/*.tgz dist/SHA256SUMS

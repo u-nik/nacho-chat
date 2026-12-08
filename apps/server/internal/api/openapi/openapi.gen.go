@@ -646,8 +646,14 @@ func (e ListMembersParamsStatus) Valid() bool {
 type Account struct {
 	// AvatarUrl Where the browser fetches the picture of the account (`getAccountAvatar`), relative to the
 	// application; empty without a picture. The address changes with every new picture.
-	AvatarUrl *string   `json:"avatarUrl"`
-	CreatedAt time.Time `json:"createdAt"`
+	AvatarUrl *string `json:"avatarUrl"`
+
+	// CanCreateSpaces Whether this session may create Spaces (`createSpace`): always where the installation lets every
+	// account create them, otherwise only for platform admins, whom Keycloak names by a realm role. It
+	// belongs to the session, not to the profile, and has no part in its version. Missing in the answers
+	// of a pod of an earlier release; a client then takes it as true.
+	CanCreateSpaces *bool     `json:"canCreateSpaces,omitempty"`
+	CreatedAt       time.Time `json:"createdAt"`
 
 	// Email Copy of the email address confirmed at Keycloak.
 	Email string `json:"email"`

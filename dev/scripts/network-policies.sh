@@ -9,18 +9,19 @@ context=$2
 namespace=$3
 kubectl=(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace")
 
-# Per line: name of the pod, its labels and what it should reach (offen, open) or not (zu, closed).
+# Per line: name of the pod, its labels and what it should reach (open) or not (closed). The labels are those of
+# the release nacho (task deploy).
 checks=$(
   cat <<'EOF'
-probe-stranger run=nacho-network-probe nacho-api:9090=zu nacho-clamd:3310=zu nacho-postgres-rw:5432=zu nacho-nats:4222=zu nacho-object-store:9000=zu nacho-keycloak:8080=zu nacho-mailpit:1025=zu nacho-backup-store:9000=zu
-probe-worker app.kubernetes.io/name=nacho,app.kubernetes.io/component=worker nacho-clamd:3310=offen nacho-postgres-rw:5432=offen nacho-nats:4222=offen nacho-object-store:9000=offen nacho-mailpit:1025=offen nacho-keycloak:8080=offen nacho-api:9090=zu nacho-backup-store:9000=zu
-probe-api app.kubernetes.io/name=nacho,app.kubernetes.io/component=api nacho-postgres-rw:5432=offen nacho-nats:4222=offen nacho-object-store:9000=offen nacho-clamd:3310=zu nacho-mailpit:1025=zu nacho-keycloak:8080=zu nacho-backup-store:9000=zu
-probe-realtime app.kubernetes.io/name=nacho,app.kubernetes.io/component=realtime nacho-postgres-rw:5432=offen nacho-nats:4222=offen nacho-object-store:9000=zu nacho-clamd:3310=zu
-probe-keycloak app.kubernetes.io/name=nacho,app.kubernetes.io/component=keycloak nacho-api:9090=offen nacho-postgres-rw:5432=offen nacho-mailpit:1025=offen nacho-nats:4222=zu
-probe-config app.kubernetes.io/name=nacho,app.kubernetes.io/component=keycloak-config nacho-keycloak:8080=offen nacho-postgres-rw:5432=zu
-probe-backup-files app.kubernetes.io/name=nacho,app.kubernetes.io/component=backup-files nacho-object-store:9000=offen nacho-backup-store:9000=offen nacho-postgres-rw:5432=zu
-probe-backup-offsite app.kubernetes.io/name=nacho,app.kubernetes.io/component=backup-offsite nacho-backup-store:9000=offen nacho-object-store:9000=zu nacho-postgres-rw:5432=zu
-probe-restore-check app.kubernetes.io/name=nacho,app.kubernetes.io/component=restore-check nacho-postgres-rw:5432=offen nacho-backup-store:9000=zu nacho-object-store:9000=zu
+probe-stranger run=nacho-network-probe nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-keycloak:8080=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
+probe-worker app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=worker nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open nacho-keycloak:8080=open nacho-api:9090=closed nacho-backup-store:9000=closed
+probe-api app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=api nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-keycloak:8080=closed nacho-backup-store:9000=closed
+probe-realtime app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=realtime nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=closed nacho-clamd:3310=closed
+probe-keycloak app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=keycloak nacho-api:9090=open nacho-postgres-rw:5432=open nacho-mailpit:1025=open nacho-nats:4222=closed
+probe-config app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=keycloak-config nacho-keycloak:8080=open nacho-postgres-rw:5432=closed
+probe-backup-files app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=backup-files nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
+probe-backup-offsite app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=backup-offsite nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
+probe-restore-check app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=restore-check nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
 EOF
 )
 
@@ -45,7 +46,7 @@ while read -r name labels expectations; do
   script=""
   for entry in $expectations; do
     target=${entry%=*}
-    script+="if nc -z -w 3 ${target%:*} ${target#*:}; then echo $target=offen; else echo $target=zu; fi; "
+    script+="if nc -z -w 3 ${target%:*} ${target#*:}; then echo $target=open; else echo $target=closed; fi; "
   done
   got=$(probe "$name" "$labels" "$script")
   for entry in $expectations; do
@@ -66,8 +67,8 @@ trap '"${kubectl[@]}" delete pod "$solver" --ignore-not-found --wait=false >/dev
   --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"probe-acme-solver","image":"busybox:1.37","command":["nc","-lk","-p","8089","-e","true"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' >/dev/null
 "${kubectl[@]}" wait --for=condition=Ready "pod/$solver" --timeout=120s >/dev/null
 address=$("${kubectl[@]}" get pod "$solver" -o jsonpath='{.status.podIP}')
-check="if nc -z -w 3 $address 8089; then echo offen; else echo zu; fi"
-for expectation in "traefik probe-ingress offen" "$namespace probe-stranger zu"; do
+check="if nc -z -w 3 $address 8089; then echo open; else echo closed; fi"
+for expectation in "traefik probe-ingress open" "$namespace probe-stranger closed"; do
   read -r in name want <<<"$expectation"
   got=$(probe_in "$in" "$name" run=nacho-network-probe "$check")
   if [ "$got" != "$want" ]; then

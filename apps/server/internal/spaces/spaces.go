@@ -85,6 +85,10 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 	if err := fields.Err(); err != nil {
 		return openapi.Space{}, err
 	}
+	// The installation may leave creating spaces to its platform admins (docs/specification.md 3.17).
+	if !s.installation.SpaceCreation.Allows(actor.PlatformAdmin) {
+		return openapi.Space{}, apierror.Forbidden()
+	}
 	spaceID, err := uuid.NewV7()
 	if err != nil {
 		return openapi.Space{}, err

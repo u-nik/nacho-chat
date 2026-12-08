@@ -3,9 +3,9 @@
 # from the backup that must carry the mark, and all of it in at most MAX_SECONDS. If anything fails, the job
 # ends with an error; the alert depends on that. The copy is removed in every case.
 #
-# Environment: ORIGIN_HOST, COPY (name of the copy), MAX_SECONDS, MIGRATE_USER, MIGRATE_PASSWORD, KEYCLOAK_USER,
-# KEYCLOAK_PASSWORD, REALM; the manifest of the copy is at /etc/nacho-restore/cluster.yaml, kubectl is in
-# /tools.
+# Environment: ORIGIN_HOST, COPY (name of the copy), MAX_SECONDS, MIGRATE_USER, MIGRATE_PASSWORD, and with the
+# bundled Keycloak KEYCLOAK_USER, KEYCLOAK_PASSWORD, REALM; the manifest of the copy is at
+# /etc/nacho-restore/cluster.yaml, kubectl is in /tools.
 set -euo pipefail
 export PATH="/tools:$PATH"
 
@@ -61,8 +61,11 @@ copy="$COPY-rw"
   fail "the copy lacks the mark $mark: it does not reach the end of the archived WAL"
 [ "$(sql "$copy" nacho "$MIGRATE_USER" "$MIGRATE_PASSWORD" "select max(version_id) from goose_db_version")" = "$version" ] ||
   fail "the schema of the copy is not at version $version"
-[ "$(sql "$copy" keycloak "$KEYCLOAK_USER" "$KEYCLOAK_PASSWORD" "select count(*) from realm where name = '$REALM'")" = 1 ] ||
-  fail "the copy lacks the Keycloak realm $REALM"
+# An existing Keycloak keeps its database elsewhere: then there is no realm in this backup.
+if [ -n "${KEYCLOAK_USER:-}" ]; then
+  [ "$(sql "$copy" keycloak "$KEYCLOAK_USER" "$KEYCLOAK_PASSWORD" "select count(*) from realm where name = '$REALM'")" = 1 ] ||
+    fail "the copy lacks the Keycloak realm $REALM"
+fi
 
 duration=$((SECONDS - started))
 [ "$duration" -le "$MAX_SECONDS" ] || fail "the restore took $duration seconds, $MAX_SECONDS are allowed"

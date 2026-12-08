@@ -13,6 +13,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
@@ -40,10 +41,12 @@ type InvitationEmailWorker struct {
 	box     *secret.Box
 	public  *urls.Public
 	sender  mail.Sender
+	// registration says whether the invited address may register, which the e-mail tells.
+	registration installation.Registration
 }
 
-func NewInvitationEmailWorker(tenants *tenant.Tenants, box *secret.Box, public *urls.Public, sender mail.Sender) *InvitationEmailWorker {
-	return &InvitationEmailWorker{tenants: tenants, box: box, public: public, sender: sender}
+func NewInvitationEmailWorker(tenants *tenant.Tenants, box *secret.Box, public *urls.Public, sender mail.Sender, registration installation.Registration) *InvitationEmailWorker {
+	return &InvitationEmailWorker{tenants: tenants, box: box, public: public, sender: sender, registration: registration}
 }
 
 func (w *InvitationEmailWorker) Work(ctx context.Context, job *river.Job[InvitationEmailArgs]) error {
@@ -79,10 +82,11 @@ func (w *InvitationEmailWorker) Work(ctx context.Context, job *river.Job[Invitat
 			return fmt.Errorf("look up language of invited address: %w", err)
 		}
 		built := invitationMail(locale.Resolve(setting, job.Args.Language), *invitation.Email, invitationMailData{
-			Space:     invitation.SpaceName,
-			Inviter:   invitation.InvitedByName,
-			Link:      w.public.Invitation(string(token)),
-			ExpiresAt: invitation.ExpiresAt,
+			Space:       invitation.SpaceName,
+			Inviter:     invitation.InvitedByName,
+			Link:        w.public.Invitation(string(token)),
+			ExpiresAt:   invitation.ExpiresAt,
+			MayRegister: w.registration.Allows(*invitation.Email),
 		})
 		message = &built
 		return nil

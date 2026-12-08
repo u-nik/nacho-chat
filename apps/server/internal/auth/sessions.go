@@ -44,6 +44,8 @@ var ErrNoSession = errors.New("auth: no valid session")
 type Identity struct {
 	SessionID uuid.UUID
 	AccountID uuid.UUID
+	// PlatformAdmin is what the session last heard from Keycloak about the realm role PlatformAdminRole.
+	PlatformAdmin bool
 }
 
 type identityKey struct{}
@@ -92,7 +94,7 @@ func (s *Store) Lookup(ctx context.Context, r *http.Request) (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
-	return Identity{SessionID: row.ID, AccountID: row.AccountID}, nil
+	return Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: row.PlatformAdmin}, nil
 }
 
 func (s *Store) Active(ctx context.Context, sessionID uuid.UUID) (bool, error) {
@@ -141,25 +143,28 @@ func (m *Manager) Authenticate(ctx context.Context, r *http.Request) (Identity, 
 	if err != nil {
 		return Identity{}, err
 	}
-	identity := Identity{SessionID: row.ID, AccountID: row.AccountID}
+	identity := Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: row.PlatformAdmin}
 	if m.now().Before(row.TokenExpiresAt) {
 		return identity, nil
 	}
 	// Requests of one session that arrive together share one renewal; it finishes even if the request
 	// that started it is cancelled.
-	_, err, _ = m.refreshes.Do(row.ID.String(), func() (any, error) {
-		return nil, m.refresh(context.WithoutCancel(ctx), hash)
+	renewed, err, _ := m.refreshes.Do(row.ID.String(), func() (any, error) {
+		return m.refresh(context.WithoutCancel(ctx), hash)
 	})
 	if err != nil {
 		return Identity{}, err
 	}
+	// The renewal may have brought news about the role; the request already goes by it.
+	identity.PlatformAdmin = renewed.(bool)
 	return identity, nil
 }
 
-// refresh renews the token of a session. Two pods may do this for the same session at once: both get
-// valid tokens and the later write wins. That holds only while the realm does not rotate refresh tokens
-// (revokeRefreshToken stays off, .infra/templates/keycloak-realm.yaml).
-func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
+// refresh renews the token of a session and returns whether the session belongs to a platform admin
+// afterwards. Two pods may do this for the same session at once: both get valid tokens and the later write
+// wins. That holds only while the realm does not rotate refresh tokens (revokeRefreshToken stays off,
+// .infra/templates/keycloak-realm.yaml).
+func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 	// Keycloak and the database each get their own time: a provider that used up its share must not take
 	// away the time to record that.
 	loadCtx, cancel := context.WithTimeout(ctx, storeTimeout)
@@ -168,22 +173,22 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
 	// Read again: a renewal that just finished has already stored a fresh token.
 	row, err := m.queries.GetSessionByTokenHash(loadCtx, tokenHash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNoSession
+		return false, ErrNoSession
 	}
 	if err != nil {
-		return fmt.Errorf("load session: %w", err)
+		return false, fmt.Errorf("load session: %w", err)
 	}
 	if m.now().Before(row.TokenExpiresAt) {
-		return nil
+		return row.PlatformAdmin, nil
 	}
 
 	refreshToken, err := m.box.Open(purposeRefreshToken, row.RefreshToken)
 	if err != nil {
 		slog.ErrorContext(ctx, "refresh token of session cannot be opened; ending session", "sessionId", row.ID)
 		if err := m.remove(loadCtx, row.ID); err != nil {
-			return err
+			return false, err
 		}
-		return ErrNoSession
+		return false, ErrNoSession
 	}
 
 	idpCtx, cancel := context.WithTimeout(ctx, m.idpTimeout)
@@ -194,15 +199,15 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
 	defer cancel()
 	if errors.Is(err, ErrSessionEnded) {
 		if err := m.remove(ctx, row.ID); err != nil {
-			return err
+			return false, err
 		}
-		return ErrNoSession
+		return false, ErrNoSession
 	}
 	if err != nil {
 		// Keycloak did not answer. The session stays valid so that a Keycloak outage does not sign
 		// everybody out; the next attempt follows shortly.
 		slog.WarnContext(ctx, "token renewal failed; session stays valid", "sessionId", row.ID, "error", err)
-		return m.queries.PostponeSessionRefresh(ctx, dbgen.PostponeSessionRefreshParams{
+		return row.PlatformAdmin, m.queries.PostponeSessionRefresh(ctx, dbgen.PostponeSessionRefreshParams{
 			ID:             row.ID,
 			TokenExpiresAt: m.now().Add(refreshRetryDelay),
 		})
@@ -210,7 +215,7 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
 
 	tx, err := m.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("store renewed session: %w", err)
+		return false, fmt.Errorf("store renewed session: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	queries := m.queries.WithTx(tx)
@@ -219,21 +224,26 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
 		RefreshToken:   m.box.Seal(purposeRefreshToken, []byte(tokens.RefreshToken)),
 		TokenExpiresAt: tokens.AccessExpiry,
 		ExpiresAt:      tokens.RefreshExpiry,
+		// Nil without an ID token: the session keeps what it knew.
+		PlatformAdmin: tokens.PlatformAdmin,
 	})
 	if err != nil {
-		return fmt.Errorf("store renewed session: %w", err)
+		return false, fmt.Errorf("store renewed session: %w", err)
 	}
 	// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified.
 	if tokens.Email != "" && tokens.EmailVerified && tokens.Email != row.Email {
 		err = queries.UpdateAccountEmail(ctx, dbgen.UpdateAccountEmailParams{ID: row.AccountID, Email: tokens.Email})
 		if err != nil {
-			return fmt.Errorf("store e-mail address: %w", err)
+			return false, fmt.Errorf("store e-mail address: %w", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("store renewed session: %w", err)
+		return false, fmt.Errorf("store renewed session: %w", err)
 	}
-	return nil
+	if tokens.PlatformAdmin != nil {
+		return *tokens.PlatformAdmin, nil
+	}
+	return row.PlatformAdmin, nil
 }
 
 // ErrAccountDeleted means the account of a sign-in is being deleted (docs/specification.md 3.1).
@@ -280,6 +290,8 @@ func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
 		ExpiresAt:         tokens.RefreshExpiry,
 		IdentityProvider:  claimedIdentifier(tokens.IdentityProvider),
 		KeycloakSessionID: claimedIdentifier(tokens.SessionID),
+		// A sign-in always carries an ID token (OIDC.Exchange); nil only where a stand-in leaves it out.
+		PlatformAdmin: tokens.PlatformAdmin != nil && *tokens.PlatformAdmin,
 	})
 	if err != nil {
 		return "", fmt.Errorf("store session: %w", err)

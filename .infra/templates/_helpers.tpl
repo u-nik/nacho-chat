@@ -1,18 +1,131 @@
-{{- define "nacho.labels" -}}
+{{- /*
+The prefix of every name the chart creates: the release name, or <release>-nacho if the release name does not
+contain "nacho"; fullnameOverride replaces it. A release named nacho thus keeps the names nacho-api, nacho-postgres
+and so on, and two releases in one namespace do not collide (docs/specification.md 7.6). The longest names built
+from it (the CronJob <prefix>-backup-offsite and its jobs) must stay within Kubernetes' limits, hence 30 characters.
+*/}}
+{{- define "nacho.fullname" -}}
+{{- $name := .Values.fullnameOverride -}}
+{{- if not $name -}}
+{{- $name = ternary .Release.Name (printf "%s-nacho" .Release.Name) (contains "nacho" .Release.Name) -}}
+{{- end -}}
+{{- if gt (len $name) 30 -}}
+{{- fail (printf "the name prefix %q is longer than 30 characters: choose a shorter release name or set fullnameOverride" $name) -}}
+{{- end -}}
+{{- $name -}}
+{{- end }}
+
+{{- /* Labels every resource of the chart carries. */}}
+{{- define "nacho.commonLabels" -}}
 app.kubernetes.io/part-of: nacho
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end }}
 
-{{/* Labels of a component: (dict "root" . "component" "api") */}}
-{{- define "nacho.componentLabels" -}}
-{{ include "nacho.selectorLabels" . }}
-{{ include "nacho.labels" .root }}
+{{- /* Labels of a resource that belongs to no single component. */}}
+{{- define "nacho.labels" -}}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{ include "nacho.commonLabels" . }}
 {{- end }}
 
+{{- /* What selects the pods of a component: (dict "root" . "component" "api") */}}
 {{- define "nacho.selectorLabels" -}}
 app.kubernetes.io/name: nacho
+app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
+{{- end }}
+
+{{- /* Labels of a component's resources: (dict "root" . "component" "api") */}}
+{{- define "nacho.componentLabels" -}}
+{{ include "nacho.selectorLabels" . }}
+{{ include "nacho.commonLabels" .root }}
+{{- end }}
+
+{{- /* Labels of a component's pods: those of the component and podLabels. (dict "root" . "component" "api") */}}
+{{- define "nacho.podLabels" -}}
+{{ include "nacho.componentLabels" . }}
+{{- with .root.Values.podLabels }}
+{{ toYaml . }}
+{{- end }}
+{{- end }}
+
+{{- /*
+What every pod of the chart gets from the values for existing clusters (docs/specification.md 7.6): its service
+account, pull secrets, priority class, node selection and tolerations. (dict "root" . "serviceAccount" <name>
+"token" <bool>): without serviceAccount the chart's own, and its token stays out of the pod unless token is true.
+*/}}
+{{- define "nacho.podSpec" -}}
+{{- $root := .root -}}
+serviceAccountName: {{ .serviceAccount | default (include "nacho.serviceAccountName" $root) }}
+automountServiceAccountToken: {{ .token | default false }}
+{{- with $root.Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $root.Values.priorityClassName }}
+priorityClassName: {{ . }}
+{{- end }}
+{{- with $root.Values.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $root.Values.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{- define "nacho.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create -}}
+{{ .Values.serviceAccount.name | default (include "nacho.fullname" .) }}
+{{- else -}}
+{{ .Values.serviceAccount.name | default "default" }}
+{{- end -}}
+{{- end }}
+
+{{- /*
+An image reference, with imageRegistry in place of its registry if that is set: (dict "root" . "ref"
+"docker.io/rustfs/rustfs:1.0.7"). The first part of the path counts as registry if it contains a dot or a colon or
+is localhost, as Docker reads it.
+*/}}
+{{- define "nacho.image" -}}
+{{- $ref := .ref -}}
+{{- with .root.Values.imageRegistry -}}
+{{- $parts := splitList "/" $ref -}}
+{{- $first := first $parts -}}
+{{- if and (gt (len $parts) 1) (or (contains "." $first) (contains ":" $first) (eq $first "localhost")) -}}
+{{- $ref = join "/" (rest $parts) -}}
+{{- end -}}
+{{- $ref = printf "%s/%s" (trimSuffix "/" .) $ref -}}
+{{- end -}}
+{{- $ref -}}
+{{- end }}
+
+{{- /* An image from repository and tag under image: (dict "root" . "image" .Values.image.rclone) */}}
+{{- define "nacho.imageOf" -}}
+{{- include "nacho.image" (dict "root" .root "ref" (printf "%s:%s" .image.repository .image.tag)) -}}
+{{- end }}
+
+{{- define "nacho.serverImage" -}}
+{{- $tag := .Values.image.server.tag | default .Chart.AppVersion -}}
+{{- include "nacho.image" (dict "root" . "ref" (printf "%s:%s" .Values.image.server.repository $tag)) -}}
+{{- end }}
+
+{{- define "nacho.keycloakImage" -}}
+{{- $tag := .Values.image.keycloak.tag | default .Chart.AppVersion -}}
+{{- include "nacho.image" (dict "root" . "ref" (printf "%s:%s" .Values.image.keycloak.repository $tag)) -}}
+{{- end }}
+
+{{- /*
+Fails with a clear message if the cluster lacks an API the chart needs for what is switched on:
+(dict "root" . "api" "postgresql.cnpg.io/v1/Cluster" "for" "postgres.enabled" "install" "the CloudNativePG
+operator"). checkAPIs=false skips it where the chart is rendered without a cluster (helm lint); ArgoCD and
+helm install pass the cluster's APIs.
+*/}}
+{{- define "nacho.requireAPI" -}}
+{{- if and .root.Values.checkAPIs (not (.root.Capabilities.APIVersions.Has .api)) -}}
+{{- fail (printf "%s needs %s, but the cluster does not offer %s. Install it or switch the setting off (docs/specification.md 7.1)." .for .install .api) -}}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -24,29 +137,55 @@ Public origin of a host name as a browser sends it, that is, without the default
 https://{{ .host | lower }}{{ if and $port (ne $port "443") }}:{{ $port }}{{ end }}
 {{- end }}
 
+{{- /*
+Keycloak as browsers and pods reach it: the chart's own under hosts.auth, or an existing one under
+keycloak.external.url, with its path prefix if it has one (docs/specification.md 5.3).
+*/}}
+{{- define "nacho.keycloakURL" -}}
+{{- if .Values.keycloak.enabled -}}
+{{ include "nacho.origin" (dict "root" . "host" .Values.hosts.auth) }}
+{{- else -}}
+{{ required "keycloak.external.url is missing (keycloak.enabled=false)" .Values.keycloak.external.url | trimSuffix "/" }}
+{{- end -}}
+{{- end }}
+
 {{- define "nacho.issuer" -}}
-{{ include "nacho.origin" (dict "root" . "host" .Values.hosts.auth) }}/realms/{{ .Values.keycloak.realm }}
+{{ include "nacho.keycloakURL" . }}/realms/{{ .Values.keycloak.realm }}
 {{- end }}
 
-{{- define "nacho.serverImage" -}}
-{{ .Values.image.server.repository }}:{{ .Values.image.server.tag | default .Chart.AppVersion }}
-{{- end }}
-
-{{- define "nacho.keycloakImage" -}}
-{{ .Values.image.keycloak.repository }}:{{ .Values.image.keycloak.tag | default .Chart.AppVersion }}
+{{- /*
+Where keycloak-config-cli and worker reach Keycloak's admin API: inside the cluster, past the Ingress, which does not
+lead there.
+*/}}
+{{- define "nacho.keycloakAdminURL" -}}
+{{- if .Values.keycloak.enabled -}}
+http://{{ include "nacho.fullname" . }}-keycloak:8080
+{{- else -}}
+{{ .Values.keycloak.external.adminUrl | default (include "nacho.keycloakURL" .) | trimSuffix "/" }}
+{{- end -}}
 {{- end }}
 
 {{- define "nacho.dbHost" -}}
 {{- if .Values.postgres.enabled -}}
-nacho-postgres-rw
+{{ include "nacho.fullname" . }}-postgres-rw
 {{- else -}}
 {{ required "postgres.external.host is missing (postgres.enabled=false)" .Values.postgres.external.host }}
 {{- end -}}
 {{- end }}
 
+{{- /* The name of the NATS subchart's resources, built the way the subchart builds it. */}}
+{{- define "nacho.natsName" -}}
+{{- if .Values.nats.fullnameOverride -}}
+{{ .Values.nats.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else -}}
+{{- $name := default "nats" .Values.nats.nameOverride -}}
+{{ ternary .Release.Name (printf "%s-%s" .Release.Name $name) (contains $name .Release.Name) | trunc 63 | trimSuffix "-" }}
+{{- end -}}
+{{- end }}
+
 {{- define "nacho.natsURL" -}}
 {{- if .Values.nats.enabled -}}
-nats://{{ .Values.nats.fullnameOverride }}:4222
+nats://{{ include "nacho.natsName" . }}:4222
 {{- else -}}
 {{ required "externalNats.url is missing (nats.enabled=false)" .Values.externalNats.url }}
 {{- end -}}
@@ -55,7 +194,7 @@ nats://{{ .Values.nats.fullnameOverride }}:4222
 {{/* How api and worker reach the object storage. */}}
 {{- define "nacho.objectStoreEndpoint" -}}
 {{- if .Values.objectStore.enabled -}}
-http://nacho-object-store:9000
+http://{{ include "nacho.fullname" . }}-object-store:9000
 {{- else -}}
 {{ required "objectStore.external.endpoint is missing (objectStore.enabled=false)" .Values.objectStore.external.endpoint }}
 {{- end -}}
@@ -99,7 +238,7 @@ http://nacho-object-store:9000
 {{- /* Where worker reaches clamd; empty without a virus scan. */}}
 {{- define "nacho.clamdAddress" -}}
 {{- if .Values.clamav.enabled -}}
-nacho-clamd:3310
+{{ include "nacho.fullname" . }}-clamd:3310
 {{- else -}}
 {{- .Values.clamav.external.address -}}
 {{- end -}}
@@ -118,6 +257,11 @@ capabilities:
   drop: [ALL]
 {{- end }}
 
+{{- /* The Traefik middleware with the limit per IP address before sign-in (templates/routes.yaml). */}}
+{{- define "nacho.signInLimitName" -}}
+{{ include "nacho.fullname" . }}-sign-in-limit
+{{- end }}
+
 {{- /*
 The annotations of an Ingress with the limit per IP address: those from ingress.annotations and the limit's
 middleware. If ingress.annotations already names middlewares, the limit comes after them: a middleware before it
@@ -130,7 +274,7 @@ that, for example, corrects the sender's address thus also takes effect for the 
 {{- with get $annotations $key }}
 {{- $middlewares = append $middlewares . }}
 {{- end }}
-{{- $middlewares = append $middlewares (printf "%s-nacho-sign-in-limit@kubernetescrd" .Release.Namespace) }}
+{{- $middlewares = append $middlewares (printf "%s-%s@kubernetescrd" .Release.Namespace (include "nacho.signInLimitName" .)) }}
 {{- $_ := set $annotations $key (join "," $middlewares) }}
 {{- toYaml $annotations }}
 {{- end }}
@@ -146,6 +290,7 @@ resources and replicas> "affinity" <affinity of the pod or nothing>)
 */}}
 {{- define "nacho.rustfs" -}}
 {{- $root := .root }}
+{{- $name := printf "%s-%s" (include "nacho.fullname" $root) .component }}
 {{- $replicas := int (.values.replicas | default 1) }}
 {{- if or (lt $replicas 1) (and (gt $replicas 1) (lt $replicas 4)) (gt $replicas 16) }}
 {{- fail (printf "%s: replicas is 1 or 4 to 16; RustFS forms a distributed setup only from four pods on" .component) }}
@@ -153,31 +298,31 @@ resources and replicas> "affinity" <affinity of the pod or nothing>)
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: nacho-{{ .component }}
+  name: {{ $name }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
 spec:
   replicas: {{ $replicas }}
   {{- if gt $replicas 1 }}
-  serviceName: nacho-{{ .component }}-peers
+  serviceName: {{ $name }}-peers
   # A pod only becomes ready once it reaches the others: started one after the other, none would come up.
   podManagementPolicy: Parallel
   {{- else }}
-  serviceName: nacho-{{ .component }}
+  serviceName: {{ $name }}
   {{- end }}
   selector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" .component) | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $root "component" .component) | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 8 }}
-    spec:
-      automountServiceAccountToken: false
-      {{- with $root.Values.imagePullSecrets }}
-      imagePullSecrets:
+        {{- include "nacho.podLabels" (dict "root" $root "component" .component) | nindent 8 }}
+      {{- with $root.Values.podAnnotations }}
+      annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    spec:
+      {{- include "nacho.podSpec" (dict "root" $root) | nindent 6 }}
       {{- with .affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
@@ -190,14 +335,14 @@ spec:
         fsGroup: 10001
       containers:
         - name: rustfs
-          image: "{{ $root.Values.image.objectStore.repository }}:{{ $root.Values.image.objectStore.tag }}"
+          image: {{ include "nacho.imageOf" (dict "root" $root "image" $root.Values.image.objectStore) | quote }}
           ports:
             - name: s3
               containerPort: 9000
           env:
             - name: RUSTFS_VOLUMES
               {{- if gt $replicas 1 }}
-              value: "http://nacho-{{ .component }}-{0...{{ sub $replicas 1 }}}.nacho-{{ .component }}-peers.{{ $root.Release.Namespace }}.svc:9000/data"
+              value: "http://{{ $name }}-{0...{{ sub $replicas 1 }}}.{{ $name }}-peers.{{ $root.Release.Namespace }}.svc:9000/data"
               {{- else }}
               value: /data
               {{- end }}
@@ -254,12 +399,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: nacho-{{ .component }}
+  name: {{ $name }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
 spec:
   selector:
-    {{- include "nacho.selectorLabels" (dict "component" .component) | nindent 4 }}
+    {{- include "nacho.selectorLabels" (dict "root" $root "component" .component) | nindent 4 }}
   ports:
     - name: s3
       port: 9000
@@ -270,14 +415,14 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: nacho-{{ .component }}-peers
+  name: {{ $name }}-peers
   labels:
     {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
-    {{- include "nacho.selectorLabels" (dict "component" .component) | nindent 4 }}
+    {{- include "nacho.selectorLabels" (dict "root" $root "component" .component) | nindent 4 }}
   ports:
     - name: s3
       port: 9000
@@ -288,21 +433,21 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: nacho-{{ .component }}
+  name: {{ $name }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $root "component" .component) | nindent 4 }}
 spec:
   maxUnavailable: 1
   selector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" .component) | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $root "component" .component) | nindent 6 }}
 {{- end }}
 {{- end }}
 
 {{/* How the backups reach their object storage. */}}
 {{- define "nacho.backupStoreEndpoint" -}}
 {{- if .Values.backup.store.enabled -}}
-http://nacho-backup-store:9000
+http://{{ include "nacho.fullname" . }}-backup-store:9000
 {{- else -}}
 {{ required "backup.store.external.endpoint is missing (backup.store.enabled=false)" .Values.backup.store.external.endpoint }}
 {{- end -}}
@@ -329,4 +474,76 @@ An rclone remote for S3 storage, from the environment:
 - name: RCLONE_CONFIG_{{ .name }}_SECRET_ACCESS_KEY
   valueFrom:
     secretKeyRef: { name: {{ .secret }}, key: secretKey }
+{{- end }}
+
+{{- /*
+The names of the Secrets from `secrets`, as YAML: each the value, or <prefix>-<suffix> if it is empty. Templates
+read them with `$secrets := include "nacho.secrets" . | fromYaml`.
+*/}}
+{{- define "nacho.secrets" -}}
+{{- $prefix := include "nacho.fullname" . -}}
+{{- $suffixes := dict "app" "app" "dbApp" "db-app" "dbMigrate" "db-migrate" "dbKeycloak" "db-keycloak" "keycloakAdmin" "keycloak-admin" "objectStore" "object-store" "backupStore" "backup-store" "backupOffsite" "backup-offsite" "smtp" "smtp" "push" "push" "captcha" "captcha" "identityProviders" "identity-providers" -}}
+{{- range $key, $suffix := $suffixes }}
+{{ $key }}: {{ get $.Values.secrets $key | default (printf "%s-%s" $prefix $suffix) | quote }}
+{{- end }}
+{{- end }}
+
+{{- /*
+registration.domains in lower case, comma-separated, for api and worker; the realm builds its check from the same
+list (templates/keycloak-realm.yaml).
+*/}}
+{{- define "nacho.registrationDomains" -}}
+{{- $domains := list -}}
+{{- range .Values.registration.domains -}}
+{{- $domains = append $domains (lower (trim .)) -}}
+{{- end -}}
+{{- if not $domains -}}
+{{- fail "registration.domains is empty, but registration.mode is domains" -}}
+{{- end -}}
+{{- join "," $domains -}}
+{{- end }}
+
+{{- /* The cluster's folder in the database bucket (backup.serverName), and that of a lost cluster (postgres.recovery). */}}
+{{- define "nacho.backupServerName" -}}
+{{ .Values.backup.serverName | default (printf "%s-postgres" (include "nacho.fullname" .)) }}
+{{- end }}
+
+{{- define "nacho.recoveryServerName" -}}
+{{ .Values.postgres.recovery.serverName | default (printf "%s-postgres" (include "nacho.fullname" .)) }}
+{{- end }}
+
+{{- /*
+What CloudNativePG passes on to the pods of a cluster from the values for existing clusters: priority class, node
+selection, tolerations, pod labels and annotations (inheritedMetadata reaches every object it creates for the cluster).
+*/}}
+{{- define "nacho.postgresPodSettings" -}}
+{{- with .Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.priorityClassName }}
+priorityClassName: {{ . }}
+{{- end }}
+{{- if or .Values.nodeSelector .Values.tolerations }}
+affinity:
+  {{- with .Values.nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.tolerations }}
+  tolerations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- if or .Values.podLabels .Values.podAnnotations }}
+inheritedMetadata:
+  {{- with .Values.podLabels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.podAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
 {{- end }}

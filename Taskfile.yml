@@ -18,13 +18,17 @@ vars:
     helm --kubeconfig {{.KUBECONFIG_FILE}} --kube-context {{.CONTEXT}}
     --repository-config {{.LOCAL}}/helm/repositories.yaml --repository-cache {{.LOCAL}}/helm/cache
   ORIGIN: https://app.nacho.localhost:8443
-  # secrets.keycloakAdmin from .infra/values.yaml
+  # secrets.keycloakAdmin of the release nacho (dev/manifests/secrets.yaml)
   KEYCLOAK_ADMIN_SECRET: nacho-keycloak-admin
   OAPI_CODEGEN: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   SQLC: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
   GOLANGCI_LINT: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
   # The Prometheus image, for promtool to check the alert rules (chart:rules).
   PROMETHEUS_IMAGE: prom/prometheus:v3.16.0
+  # Validates the rendered chart against the Kubernetes API (chart:validate).
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0
+  # The oldest and the newest Kubernetes minor version maintained upstream (docs/specification.md 7.6).
+  KUBERNETES_VERSIONS: 1.34.0 1.36.0
 
 
 tasks:
@@ -60,6 +64,8 @@ tasks:
       - docker build --quiet -t nacho/keycloak:{{.KEYCLOAK_BUILD}} apps/keycloak
       - kind load docker-image --name {{.CLUSTER}} nacho/server:{{.SERVER_BUILD}} nacho/keycloak:{{.KEYCLOAK_BUILD}}
       - task: chart:deps
+      # What only the local cluster needs and the chart does not bring: its Secrets and the mailbox.
+      - "{{.KUBECTL}} --namespace {{.NAMESPACE}} apply --filename dev/manifests"
       - >-
         {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}} --values dev/values.local.yaml
         --set image.server.tag={{.SERVER_BUILD}} --set image.keycloak.tag={{.KEYCLOAK_BUILD}}
@@ -73,7 +79,7 @@ tasks:
         cat <<'TEXT'
 
         Nacho      {{.ORIGIN}}
-        Keycloak   https://auth.nacho.localhost:8443/admin/   (Login: dev/values.local.yaml, devSecrets.keycloakAdmin)
+        Keycloak   https://auth.nacho.localhost:8443/admin/   (Login: dev/manifests/secrets.yaml, nacho-keycloak-admin)
         Mailbox    https://mail.nacho.localhost:8443
         TEXT
 
@@ -197,37 +203,49 @@ tasks:
       - npm run build
 
   chart:check:
-    desc: Check the Helm chart
+    desc: Check the Helm chart (needs Docker and the network for the schemas)
     deps: [chart:deps]
     cmds:
       # Once with the defaults, once with the example of a production environment, once with the local values,
       # once with every template autoscaling has, once with the backup outside the chart and the rebuild of the
-      # database from it, once with everything for the observability stack: switched off, as by default, the
-      # check would never see them.
+      # database from it, once with everything for the observability stack, once with every data store outside the
+      # chart, once with an existing Keycloak and Gateway API: switched off, as by default, the check would never see
+      # them. helm lint knows no cluster: checkAPIs is off here, chart:validate passes the APIs.
       - >-
-        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
       - >-
-        {{.HELM}} lint .infra --strict --values docs/values.production.yaml
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values docs/values.production.yaml
       - >-
-        {{.HELM}} lint .infra --strict --values dev/values.local.yaml
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values dev/values.local.yaml
       - >-
-        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set autoscaling.api.enabled=true
         --set autoscaling.realtime.enabled=true --set autoscaling.realtime.targetConnections=2000
         --set autoscaling.worker.enabled=true --set autoscaling.worker.targetWaitingJobs=100
         --set autoscaling.clamd.enabled=true
       - >-
-        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set backup.store.enabled=false --set backup.store.external.endpoint=https://s3.backup.example
         --set backup.offsite.enabled=true --set backup.offsite.endpoint=https://s3.offsite.example
         --set backup.offsite.bucket=nacho
         --set postgres.recovery.enabled=true --set postgres.recovery.targetTime="2026-12-06 09:55:00+01:00"
         --set backup.serverName=nacho-postgres-2
       - >-
-        {{.HELM}} lint .infra --strict --set smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set observability.podMonitors=true --set observability.alertRules=true --set observability.dashboard=true
         --set observability.labels.release=kube-prometheus-stack
+      - >-
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/external.yaml
+      - >-
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/existing-keycloak.yaml
+      - task: chart:validate
       - task: chart:rules
+
+  chart:validate:
+    desc: Render the chart with every value set and validate it against the oldest and newest Kubernetes (needs Docker)
+    deps: [chart:deps]
+    cmds:
+      - dev/scripts/chart-validate.sh "{{.HELM}}" {{.KUBECONFORM_IMAGE}} {{.KUBERNETES_VERSIONS}}
 
   chart:rules:
     desc: Check alert rules and dashboard with promtool and run through the rule cases (needs Docker)

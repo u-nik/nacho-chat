@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
@@ -88,6 +89,8 @@ type Dependencies struct {
 	Push *push.Sender
 	// Scanner checks uploaded files for malware; nil where the environment has no scanner.
 	Scanner chat.Scanner
+	// Installation says who may register, which the e-mail of an invitation tells.
+	Installation installation.Settings
 }
 
 const (
@@ -136,7 +139,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
-	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService)
+	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
 	// E-mail to an account goes to the address Keycloak holds now (docs/specification.md 5.3).
 	mailbox := auth.NewMailbox(deps.Directory, dbgen.New(pool))
 	workers := river.NewWorkers()
@@ -146,7 +149,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.IdentityProvider, deps.Box)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail, deps.Installation.Registration)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail, mailbox)); err != nil {

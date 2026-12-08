@@ -15,9 +15,10 @@ ingress:
     app: nacho-app-tls
     auth: nacho-auth-tls
     files: nacho-files-tls
-  signInRateLimit:
-    # If there is a proxy in front of Traefik that passes on the address only in X-Forwarded-For: how many (7.1).
-    ipDepth: 0
+
+signInRateLimit:
+  # If there is a proxy in front of Traefik that passes on the address only in X-Forwarded-For: how many (7.1).
+  ipDepth: 0
 
 # Both metrics require prometheus-adapter with the rules from docs/operations.md; without it, 0.
 autoscaling:
@@ -41,6 +42,12 @@ postgres:
 # space of all volumes is usable.
 objectStore:
   replicas: 4
+
+# Who may register and who may create Spaces (docs/specification.md 3.17); the defaults suit a public service.
+registration:
+  mode: open
+spaces:
+  creation: everyone
 
 smtp:
   host: smtp.mail.example

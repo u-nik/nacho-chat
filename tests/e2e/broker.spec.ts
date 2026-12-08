@@ -4,12 +4,14 @@ import { expect, test } from "./support/fixtures.ts";
 import {
   confirmAddress,
   expectAccountExists,
+  expectNoAccountForProvider,
   linkExistingAccount,
   newPerson,
   type Person,
   signInThrough,
 } from "./support/keycloak.ts";
 import {
+  accountExists,
   adminAccess,
   createProviderAccount,
   newProvider,
@@ -114,3 +116,34 @@ for (const [level, alias] of [
     await expectShell(later, person);
   });
 }
+
+// With registration off (docs/specification.md 3.17), Google and Microsoft sign in to existing accounts only. The
+// local cluster allows registration; the stand-in uses the flow of the installations without it.
+test("without registration, a provider creates no account for an unknown address", async ({ page }) => {
+  const person = newPerson();
+  await createProviderAccount(provider, person);
+
+  await page.goto("/auth/login");
+  await signInThrough(page, provider.linkOnly, provider.realm, person);
+
+  await expectNoAccountForProvider(page, person);
+  expect(await accountExists(person)).toBe(false);
+});
+
+test("without registration, a provider signs in to an existing account once the link sent to its address confirms it", async ({
+  page,
+  newSession,
+}) => {
+  const person = newPerson();
+  await signUp(page, person);
+  await createProviderAccount(provider, person);
+
+  const other = await newSession();
+  await other.goto("/auth/login");
+  await signInThrough(other, provider.linkOnly, provider.realm, person);
+  await expectAccountExists(other);
+  await linkExistingAccount(other, person);
+
+  await expectShell(other, person);
+  await expectName(other, person);
+});

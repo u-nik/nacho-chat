@@ -32,10 +32,17 @@ type invitationMailData struct {
 	Inviter   string
 	Link      string
 	ExpiresAt time.Time
+	// MayRegister says whether the invited address may register on this installation: only then does the
+	// e-mail say that an account is created along the way.
+	MayRegister bool
 }
 
 func invitationMail(language, to string, data invitationMailData) mail.Message {
 	if language == locale.German {
+		validity := fmt.Sprintf("Der Link gilt bis zum %s und nur für diese E-Mail-Adresse.", date(language, data.ExpiresAt))
+		if data.MayRegister {
+			validity += " Hast du noch keinen Account, legst du ihn im selben Schritt an."
+		}
 		return mail.Letter{
 			Language: locale.German,
 			Subject:  fmt.Sprintf("Einladung in den Space „%s“", data.Space),
@@ -45,10 +52,14 @@ func invitationMail(language, to string, data invitationMailData) mail.Message {
 			},
 			Action: &mail.Action{Label: "Einladung annehmen", URL: data.Link},
 			Notes: []string{
-				fmt.Sprintf("Der Link gilt bis zum %s und nur für diese E-Mail-Adresse. Hast du noch keinen Account, legst du ihn im selben Schritt an.", date(language, data.ExpiresAt)),
+				validity,
 				"Wenn du diese Einladung nicht erwartet hast, kannst du die E-Mail ignorieren.",
 			},
 		}.Message(to)
+	}
+	validity := fmt.Sprintf("The link is valid until %s and only for this e-mail address.", date(language, data.ExpiresAt))
+	if data.MayRegister {
+		validity += " If you do not have an account yet, you create one in the same step."
 	}
 	return mail.Letter{
 		Language: locale.English,
@@ -59,7 +70,7 @@ func invitationMail(language, to string, data invitationMailData) mail.Message {
 		},
 		Action: &mail.Action{Label: "Accept the invitation", URL: data.Link},
 		Notes: []string{
-			fmt.Sprintf("The link is valid until %s and only for this e-mail address. If you do not have an account yet, you create one in the same step.", date(language, data.ExpiresAt)),
+			validity,
 			"If you did not expect this invitation, you can ignore this e-mail.",
 		},
 	}.Message(to)

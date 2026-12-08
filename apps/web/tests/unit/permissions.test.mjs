@@ -4,6 +4,7 @@ import {
   assignableRoles,
   canAddToChannel,
   canCreateChannel,
+  canCreateSpaces,
   canDeleteMessage,
   canDeleteSpace,
   canDescribeChannel,
@@ -21,6 +22,12 @@ import {
 } from "../../src/lib/permissions.ts";
 
 const ROLES = ["owner", "admin", "member"];
+
+test("whoever the account does not deny creates Spaces, also with an api of the previous release", () => {
+  assert.equal(canCreateSpaces({ canCreateSpaces: true }), true);
+  assert.equal(canCreateSpaces({ canCreateSpaces: false }), false);
+  assert.equal(canCreateSpaces({}), true);
+});
 
 test("owners and admins change the settings, only owners delete and export", () => {
   assert.deepEqual(ROLES.map(canEditSpaceSettings), [true, true, false]);

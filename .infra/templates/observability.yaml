@@ -1,14 +1,16 @@
 {{- /*
 For the existing observability stack with Prometheus Operator and Grafana (docs/specification.md 4.4):
-PodMonitor, alert rules and dashboard. Each part has its own switch under `observability`.
+PodMonitor, alert rules and dashboard. Each part has its own switch under `observability`. Alert rules and dashboard
+name the resources nacho-…; for another prefix the chart puts that one in.
 */}}
+{{- $fullname := include "nacho.fullname" . }}
 {{- $o := .Values.observability }}
 {{- if $o.podMonitors }}
-# The three roles and Keycloak. The label component names the role; the alert rules need it on `up`.
+# The three roles and the bundled Keycloak. The label component names the role; the alert rules need it on `up`.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: nacho
+  name: {{ $fullname }}
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
     {{- with $o.labels }}
@@ -16,13 +18,13 @@ metadata:
     {{- end }}
 spec:
   selector:
+    matchLabels:
+      app.kubernetes.io/name: nacho
+      app.kubernetes.io/instance: {{ .Release.Name }}
     matchExpressions:
-      - key: app.kubernetes.io/name
-        operator: In
-        values: [nacho]
       - key: app.kubernetes.io/component
         operator: In
-        values: [api, realtime, worker, keycloak]
+        values: [api, realtime, worker{{ if .Values.keycloak.enabled }}, keycloak{{ end }}]
   podMetricsEndpoints:
     {{- /* A pod without the port yields no target: api, realtime and worker have internal, Keycloak has management. */}}
     {{- range $port := list "internal" "management" }}
@@ -35,11 +37,11 @@ spec:
 {{- if .Values.postgres.enabled }}
 ---
 # The PostgreSQL instances with the metrics of CloudNativePG and of the Barman Cloud plugin. The throwaway copy
-# of the restore check (nacho-restore-copy) is left out.
+# of the restore check (restore-copy) is left out.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: nacho-postgres
+  name: {{ $fullname }}-postgres
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
     {{- with $o.labels }}
@@ -48,7 +50,7 @@ metadata:
 spec:
   selector:
     matchLabels:
-      cnpg.io/cluster: nacho-postgres
+      cnpg.io/cluster: {{ $fullname }}-postgres
       cnpg.io/podRole: instance
   podMetricsEndpoints:
     - port: metrics
@@ -62,26 +64,31 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
-  name: nacho
+  name: {{ $fullname }}
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
     {{- with $o.labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
-  {{- .Files.Get "files/prometheus-rules.yaml" | nindent 2 }}
+  {{- .Files.Get "files/prometheus-rules.yaml" | replace "nacho-" (printf "%s-" $fullname) | nindent 2 }}
 {{- end }}
 {{- if $o.dashboard }}
 ---
-# For Grafana's sidecar, which collects ConfigMaps with the label from observability.dashboardLabels.
+# For Grafana's sidecar, which collects ConfigMaps with the label from observability.dashboardLabels. Every
+# installation gets a dashboard of its own; uid, title and file name must differ for that.
+{{- $dashboard := .Files.Get "files/grafana-dashboard.json" }}
+{{- if ne $fullname "nacho" }}
+{{- $dashboard = $dashboard | replace "nacho-" (printf "%s-" $fullname) | replace "\"uid\": \"nacho\"," (printf "\"uid\": %q," $fullname) | replace "\"title\": \"Nacho\"," (printf "\"title\": \"Nacho (%s)\"," $fullname) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: nacho-dashboard
+  name: {{ $fullname }}-dashboard
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
     {{- toYaml $o.dashboardLabels | nindent 4 }}
 data:
-  nacho.json: |-
-    {{- .Files.Get "files/grafana-dashboard.json" | nindent 4 }}
+  {{ $fullname }}.json: |-
+    {{- $dashboard | nindent 4 }}
 {{- end }}

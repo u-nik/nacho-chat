@@ -3,6 +3,7 @@
 Virus scan (docs/specification.md 5.10): clamd behind a Service for worker. freshclam in the same pod fetches
 new ClamAV signatures several times a day, and clamd loads them without a pause.
 */}}
+{{- $fullname := include "nacho.fullname" . }}
 {{- $official := eq .Values.clamav.signatures "official" }}
 {{- /* How many pods run at least: whether a PodDisruptionBudget makes sense depends on it. */}}
 {{- $floor := int (ternary .Values.autoscaling.clamd.minReplicas .Values.clamav.replicas .Values.autoscaling.clamd.enabled) }}
@@ -12,7 +13,7 @@ new ClamAV signatures several times a day, and clamd loads them without a pause.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: nacho-clamav
+  name: {{ $fullname }}-clamav
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
 data:
@@ -30,7 +31,7 @@ data:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: nacho-clamd
+  name: {{ $fullname }}-clamd
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
 spec:
@@ -39,20 +40,19 @@ spec:
   {{- end }}
   selector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" . "component" "clamd") | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 8 }}
+        {{- include "nacho.podLabels" (dict "root" . "component" "clamd") | nindent 8 }}
       annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
         # A new setting restarts the pods; clamd reads it only at startup.
         checksum/config: {{ printf "%s%s%s" (.Files.Get "files/clamd.conf") (.Files.Get "files/freshclam.conf") (.Files.Get "files/clamav-test.hdb") | sha256sum }}
     spec:
-      automountServiceAccountToken: false
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "nacho.podSpec" (dict "root" .) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
         # The image's user.
@@ -66,13 +66,13 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" . "component" "clamd") | nindent 14 }}
       {{- if $official }}
       initContainers:
         # The signatures from the image are the starting point, with their age: until freshclam has fetched newer
         # ones, clamd does not report ready if they are older than two days.
         - name: signatures
-          image: "{{ .Values.image.clamav.repository }}:{{ .Values.image.clamav.tag }}"
+          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.clamav) | quote }}
           # Along with the signatures, their digital signatures (`.sign`), which ClamAV has also checked since 1.5.
           command: [find, /var/lib/clamav, -maxdepth, "1", "(", -name, "*.cvd", -o, -name, "*.sign", ")", -exec, cp, -p, "{}", /var/lib/nacho-clamav/, ";"]
           securityContext:
@@ -85,7 +85,7 @@ spec:
       {{- end }}
       containers:
         - name: clamd
-          image: "{{ .Values.image.clamav.repository }}:{{ .Values.image.clamav.tag }}"
+          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.clamav) | quote }}
           command: [clamd, --config-file=/etc/nacho-clamav/clamd.conf]
           ports:
             - name: clamd
@@ -124,7 +124,7 @@ spec:
               mountPath: /tmp
         {{- if $official }}
         - name: freshclam
-          image: "{{ .Values.image.clamav.repository }}:{{ .Values.image.clamav.tag }}"
+          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.clamav) | quote }}
           command: [freshclam, --daemon, --config-file=/etc/nacho-clamav/freshclam.conf]
           securityContext:
             {{- include "nacho.containerSecurityContext" . | nindent 12 }}
@@ -142,7 +142,7 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: nacho-clamav
+            name: {{ $fullname }}-clamav
             items:
               - { key: clamd.conf, path: clamd.conf }
               {{- if $official }}
@@ -153,7 +153,7 @@ spec:
           emptyDir: {}
           {{- else }}
           configMap:
-            name: nacho-clamav
+            name: {{ $fullname }}-clamav
             items:
               - { key: nacho-test.hdb, path: nacho-test.hdb }
           {{- end }}
@@ -165,12 +165,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: nacho-clamd
+  name: {{ $fullname }}-clamd
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
 spec:
   selector:
-    {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 4 }}
+    {{- include "nacho.selectorLabels" (dict "root" . "component" "clamd") | nindent 4 }}
   ports:
     - name: clamd
       port: 3310
@@ -180,28 +180,28 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: nacho-clamd
+  name: {{ $fullname }}-clamd
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
 spec:
   maxUnavailable: 1
   selector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" "clamd") | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" . "component" "clamd") | nindent 6 }}
 {{- end }}
 {{- if .Values.autoscaling.clamd.enabled }}
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: nacho-clamd
+  name: {{ $fullname }}-clamd
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "clamd") | nindent 4 }}
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: nacho-clamd
+    name: {{ $fullname }}-clamd
   minReplicas: {{ .Values.autoscaling.clamd.minReplicas }}
   maxReplicas: {{ .Values.autoscaling.clamd.maxReplicas }}
   metrics:

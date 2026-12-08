@@ -15,6 +15,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -72,17 +73,21 @@ type Handlers struct {
 	box      *secret.Box
 	public   *urls.Public
 	invited  InvitationLookup
-	now      func() time.Time
+	// registration is who may register. Keycloak enforces it; the sign-in only does not open a form that
+	// would refuse.
+	registration installation.Registration
+	now          func() time.Time
 }
 
 // NewHandlers builds the routes of the sign-in. invited may be nil; then nobody is preset.
-func NewHandlers(sessions *Manager, idp IdentityProvider, box *secret.Box, public *urls.Public, invited InvitationLookup) *Handlers {
-	return &Handlers{sessions: sessions, idp: idp, box: box, public: public, invited: invited, now: time.Now}
+func NewHandlers(sessions *Manager, idp IdentityProvider, box *secret.Box, public *urls.Public, invited InvitationLookup, registration installation.Registration) *Handlers {
+	return &Handlers{sessions: sessions, idp: idp, box: box, public: public, invited: invited, registration: registration, now: time.Now}
 }
 
 func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/login", func(w http.ResponseWriter, r *http.Request) { h.begin(w, r, false) })
-	mux.HandleFunc("GET /auth/register", func(w http.ResponseWriter, r *http.Request) { h.begin(w, r, true) })
+	// Where nobody registers, an old link or bookmark to the registration leads to the sign-in.
+	mux.HandleFunc("GET /auth/register", func(w http.ResponseWriter, r *http.Request) { h.begin(w, r, h.registration.Offered()) })
 	mux.HandleFunc("GET "+CallbackPath, h.callback)
 }
 
@@ -155,8 +160,9 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 }
 
 // presetInvited adjusts a sign-in that leads to an invitation by e-mail: the form opens with the invited
-// address, and as registration if nobody has an account with it yet (docs/specification.md 3.4). Whoever
-// holds the link has got it from the e-mail to that address. A failed lookup only costs the convenience.
+// address, and as registration if nobody has an account with it yet and the address may register
+// (docs/specification.md 3.4, 3.17). Whoever holds the link has got it from the e-mail to that address. A
+// failed lookup only costs the convenience.
 func (h *Handlers) presetInvited(ctx context.Context, returnTo string, request *AuthRequest) {
 	token, ok := urls.InvitationToken(returnTo)
 	if !ok || h.invited == nil {
@@ -173,7 +179,7 @@ func (h *Handlers) presetInvited(ctx context.Context, returnTo string, request *
 		return
 	}
 	request.LoginHint = email
-	request.Register = !registered
+	request.Register = !registered && h.registration.Allows(email)
 }
 
 // BackchannelLogout returns the handler for BackchannelLogoutPath. Keycloak calls it without a browser in

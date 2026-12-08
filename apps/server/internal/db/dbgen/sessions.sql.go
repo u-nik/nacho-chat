@@ -14,9 +14,9 @@ import (
 
 const createSession = `-- name: CreateSession :exec
 insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
-                      identity_provider, keycloak_session_id)
+                      identity_provider, keycloak_session_id, platform_admin)
 values ($1, $2, $3, $4, $5, $6,
-        $7, $8)
+        $7, $8, $9)
 `
 
 type CreateSessionParams struct {
@@ -28,6 +28,7 @@ type CreateSessionParams struct {
 	ExpiresAt         time.Time
 	IdentityProvider  string
 	KeycloakSessionID string
+	PlatformAdmin     bool
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
@@ -40,6 +41,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.ExpiresAt,
 		arg.IdentityProvider,
 		arg.KeycloakSessionID,
+		arg.PlatformAdmin,
 	)
 	return err
 }
@@ -155,7 +157,7 @@ func (q *Queries) DeleteSessionsOfProviderSession(ctx context.Context, keycloakS
 }
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, a.email
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.platform_admin, a.email
 from sessions s
 join accounts a on a.id = s.account_id
 where s.token_hash = $1
@@ -167,6 +169,7 @@ type GetSessionByTokenHashRow struct {
 	AccountID      uuid.UUID
 	RefreshToken   []byte
 	TokenExpiresAt time.Time
+	PlatformAdmin  bool
 	Email          string
 }
 
@@ -178,6 +181,7 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.AccountID,
 		&i.RefreshToken,
 		&i.TokenExpiresAt,
+		&i.PlatformAdmin,
 		&i.Email,
 	)
 	return i, err
@@ -214,22 +218,26 @@ const updateSessionTokens = `-- name: UpdateSessionTokens :exec
 update sessions
 set refresh_token    = $1,
     token_expires_at = $2,
-    expires_at       = $3
-where id = $4
+    expires_at       = $3,
+    platform_admin   = coalesce($4::boolean, platform_admin)
+where id = $5
 `
 
 type UpdateSessionTokensParams struct {
 	RefreshToken   []byte
 	TokenExpiresAt time.Time
 	ExpiresAt      time.Time
+	PlatformAdmin  *bool
 	ID             uuid.UUID
 }
 
+// A renewal without an ID token says nothing about the role (null): the session keeps what it knew.
 func (q *Queries) UpdateSessionTokens(ctx context.Context, arg UpdateSessionTokensParams) error {
 	_, err := q.db.Exec(ctx, updateSessionTokens,
 		arg.RefreshToken,
 		arg.TokenExpiresAt,
 		arg.ExpiresAt,
+		arg.PlatformAdmin,
 		arg.ID,
 	)
 	return err

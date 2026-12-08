@@ -34,6 +34,11 @@ export interface Provider {
   trusted: string;
   /** Alias under which Keycloak has the address confirmed itself, as with Microsoft. */
   untrusted: string;
+  /**
+   * Alias with trust in the addresses that creates no accounts, as Google and Microsoft do when an installation has
+   * registration off (flow "nacho link existing account", .infra/templates/keycloak-realm.yaml).
+   */
+  linkOnly: string;
 }
 
 type Method = "GET" | "POST" | "DELETE";
@@ -110,7 +115,12 @@ function identityProviderPath(alias: string): string {
   return `/realms/${REALM}/identity-provider/instances/${alias}`;
 }
 
-function identityProvider(realm: string, alias: string, secret: string, trustEmail: boolean) {
+function identityProvider(
+  realm: string,
+  alias: string,
+  secret: string,
+  { trustEmail, firstBrokerLogin = "first broker login" }: { trustEmail: boolean; firstBrokerLogin?: string },
+) {
   const endpoints = `/realms/${realm}/protocol/openid-connect`;
   return {
     alias,
@@ -119,7 +129,7 @@ function identityProvider(realm: string, alias: string, secret: string, trustEma
     enabled: true,
     trustEmail,
     storeToken: false,
-    firstBrokerLoginFlowAlias: "first broker login",
+    firstBrokerLoginFlowAlias: firstBrokerLogin,
     config: {
       clientId: BROKER_CLIENT,
       clientSecret: secret,
@@ -141,12 +151,17 @@ function identityProvider(realm: string, alias: string, secret: string, trustEma
 /** The names of a provider that exists only for this run. Nothing is created by this yet. */
 export function newProvider(): Provider {
   const id = unique();
-  return { realm: `${PREFIX}${id}`, trusted: `${PREFIX}${id}-trusted`, untrusted: `${PREFIX}${id}-untrusted` };
+  return {
+    realm: `${PREFIX}${id}`,
+    trusted: `${PREFIX}${id}-trusted`,
+    untrusted: `${PREFIX}${id}-untrusted`,
+    linkOnly: `${PREFIX}${id}-link-only`,
+  };
 }
 
 /**
- * Sets up the provider, once with and once without trust in its addresses. If a step fails, `removeProvider` also
- * removes what is half done.
+ * Sets up the provider, once with and once without trust in its addresses, and once without creating accounts. If a
+ * step fails, `removeProvider` also removes what is half done.
  */
 export async function setUpProvider(provider: Provider): Promise<void> {
   const secret = randomUUID();
@@ -159,15 +174,22 @@ export async function setUpProvider(provider: Provider): Promise<void> {
         secret,
         publicClient: false,
         standardFlowEnabled: true,
-        redirectUris: [provider.trusted, provider.untrusted].map(
+        redirectUris: [provider.trusted, provider.untrusted, provider.linkOnly].map(
           (alias) => `${AUTH_ORIGIN}/realms/${REALM}/broker/${alias}/endpoint`,
         ),
       },
     ],
   });
   const instances = `/realms/${REALM}/identity-provider/instances`;
-  await create(instances, identityProvider(provider.realm, provider.trusted, secret, true));
-  await create(instances, identityProvider(provider.realm, provider.untrusted, secret, false));
+  await create(instances, identityProvider(provider.realm, provider.trusted, secret, { trustEmail: true }));
+  await create(instances, identityProvider(provider.realm, provider.untrusted, secret, { trustEmail: false }));
+  await create(
+    instances,
+    identityProvider(provider.realm, provider.linkOnly, secret, {
+      trustEmail: true,
+      firstBrokerLogin: "nacho link existing account",
+    }),
+  );
 }
 
 /**
@@ -178,6 +200,7 @@ export async function removeProvider(provider: Provider): Promise<void> {
   const failed = await remove([
     identityProviderPath(provider.trusted),
     identityProviderPath(provider.untrusted),
+    identityProviderPath(provider.linkOnly),
     `/realms/${provider.realm}`,
   ]);
   if (failed.length > 0) {
@@ -226,6 +249,14 @@ export async function createProviderAccount(
     emailVerified,
     credentials: [{ type: "password", value: person.password, temporary: false }],
   });
+}
+
+/** Whether the realm of Nacho has an account for the address of the person. */
+export async function accountExists(person: Person): Promise<boolean> {
+  const users = await list<{ id: string }>(
+    `/realms/${REALM}/users?${new URLSearchParams({ email: person.email, exact: "true" })}`,
+  );
+  return users.length > 0;
 }
 
 /** How the realm of Nacho handles events: whether it stores them and which listeners it passes them to. */

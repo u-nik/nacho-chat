@@ -3,31 +3,30 @@
 PostgreSQL for everything persistent (CloudNativePG). Three logins, separated by task:
   nacho_migrate  owner of the database nacho; changes the schema, only in the init container
   nacho_app      login of the three roles; cannot bypass row-level security
-  keycloak       owner of the database keycloak
+  keycloak       owner of the database keycloak, only with the bundled Keycloak
 Continuous backup and rehearsed restore: templates/backup.yaml (docs/specification.md 7.4).
 */}}
+{{- $fullname := include "nacho.fullname" . }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
 {{- $recovery := .Values.postgres.recovery }}
 {{- if $recovery.enabled }}
 {{- if not .Values.backup.enabled }}
 {{- fail "postgres.recovery needs backup.enabled: templates/backup.yaml describes the backup the cluster is created from" }}
 {{- end }}
-{{- if eq $recovery.serverName .Values.backup.serverName }}
+{{- if eq (include "nacho.recoveryServerName" .) (include "nacho.backupServerName" .) }}
 {{- fail "postgres.recovery.serverName and backup.serverName must differ: only one cluster writes into a folder of the backup" }}
 {{- end }}
 {{- end }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: nacho-postgres
+  name: {{ $fullname }}-postgres
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
   instances: {{ .Values.postgres.instances }}
-  imageName: {{ .Values.image.postgres | quote }}
-  {{- with .Values.imagePullSecrets }}
-  imagePullSecrets:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
+  imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
+  {{- include "nacho.postgresPodSettings" . | nindent 2 }}
   storage:
     size: {{ .Values.postgres.storage.size }}
     {{- with .Values.postgres.storage.storageClass }}
@@ -42,8 +41,8 @@ spec:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
       parameters:
-        barmanObjectName: nacho-backup
-        serverName: {{ .Values.backup.serverName | quote }}
+        barmanObjectName: {{ $fullname }}-backup
+        serverName: {{ include "nacho.backupServerName" . | quote }}
   {{- end }}
   bootstrap:
     {{- if $recovery.enabled }}
@@ -55,7 +54,7 @@ spec:
       database: nacho
       owner: nacho_migrate
       secret:
-        name: {{ .Values.secrets.dbMigrate }}
+        name: {{ $secrets.dbMigrate | quote }}
       {{- with $recovery.targetTime }}
       recoveryTarget:
         targetTime: {{ . | quote }}
@@ -65,7 +64,7 @@ spec:
       database: nacho
       owner: nacho_migrate
       secret:
-        name: {{ .Values.secrets.dbMigrate }}
+        name: {{ $secrets.dbMigrate | quote }}
     {{- end }}
   {{- if $recovery.enabled }}
   externalClusters:
@@ -73,8 +72,8 @@ spec:
       plugin:
         name: barman-cloud.cloudnative-pg.io
         parameters:
-          barmanObjectName: nacho-backup
-          serverName: {{ $recovery.serverName | quote }}
+          barmanObjectName: {{ $fullname }}-backup
+          serverName: {{ include "nacho.recoveryServerName" . | quote }}
   {{- end }}
   managed:
     roles:
@@ -82,22 +81,26 @@ spec:
         ensure: present
         login: true
         passwordSecret:
-          name: {{ .Values.secrets.dbApp }}
+          name: {{ $secrets.dbApp | quote }}
+      {{- if .Values.keycloak.enabled }}
       - name: keycloak
         ensure: present
         login: true
         passwordSecret:
-          name: {{ .Values.secrets.dbKeycloak }}
+          name: {{ $secrets.dbKeycloak | quote }}
+      {{- end }}
+{{- if .Values.keycloak.enabled }}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
-  name: nacho-keycloak
+  name: {{ $fullname }}-keycloak
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
   cluster:
-    name: nacho-postgres
+    name: {{ $fullname }}-postgres
   name: keycloak
   owner: keycloak
+{{- end }}
 {{- end }}

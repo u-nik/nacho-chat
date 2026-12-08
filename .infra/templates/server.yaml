@@ -5,6 +5,8 @@ ends signed-out sessions at Keycloak. Only worker talks to Keycloak's admin API,
 also sends the application's emails. api and worker also know the object storage: api issues the addresses for
 upload and download, worker scans files, renders thumbnails and cleans up.
 */}}
+{{- $fullname := include "nacho.fullname" . }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
 {{- range $role := list "api" "realtime" "worker" }}
 {{- $cfg := index $.Values $role }}
 {{- $serves := ne $role "worker" }}
@@ -15,7 +17,7 @@ upload and download, worker scans files, renders thumbnails and cleans up.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: nacho-{{ $role }}
+  name: {{ $fullname }}-{{ $role }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
 spec:
@@ -34,17 +36,17 @@ spec:
       maxUnavailable: 0
   selector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $ "component" $role) | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 8 }}
-    spec:
-      automountServiceAccountToken: false
-      {{- with $.Values.imagePullSecrets }}
-      imagePullSecrets:
+        {{- include "nacho.podLabels" (dict "root" $ "component" $role) | nindent 8 }}
+      {{- with $.Values.podAnnotations }}
+      annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    spec:
+      {{- include "nacho.podSpec" (dict "root" $) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" $ | nindent 8 }}
       # preStop, then 20 s for running requests (shutdownGrace in the server), with headroom.
@@ -55,7 +57,7 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
-              {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 14 }}
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" $role) | nindent 14 }}
       initContainers:
         # Brings the database to the schema of this build, under a login of its own. Every role does this
         # before it starts; if several pods start at once, one migrates and the others wait
@@ -70,10 +72,10 @@ spec:
             {{- include "nacho.dbEnv" $ | nindent 12 }}
             - name: NACHO_MIGRATE_DB_USER
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.dbMigrate }}, key: username }
+                secretKeyRef: { name: {{ index $secrets "dbMigrate" | quote }}, key: username }
             - name: NACHO_MIGRATE_DB_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.dbMigrate }}, key: password }
+                secretKeyRef: { name: {{ index $secrets "dbMigrate" | quote }}, key: password }
           securityContext:
             {{- include "nacho.containerSecurityContext" $ | nindent 12 }}
           resources:
@@ -98,10 +100,10 @@ spec:
             {{- include "nacho.dbEnv" $ | nindent 12 }}
             - name: NACHO_DB_USER
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.dbApp }}, key: username }
+                secretKeyRef: { name: {{ index $secrets "dbApp" | quote }}, key: username }
             - name: NACHO_DB_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.dbApp }}, key: password }
+                secretKeyRef: { name: {{ index $secrets "dbApp" | quote }}, key: password }
             # The application's address: api and realtime check the origin of requests against it, worker
             # builds the links in emails with it.
             - name: NACHO_PUBLIC_URL
@@ -146,10 +148,10 @@ spec:
               value: {{ $.Values.keycloak.clientId | quote }}
             - name: NACHO_OIDC_CLIENT_SECRET
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_OIDC_CLIENT_SECRET }
+                secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_OIDC_CLIENT_SECRET }
             - name: NACHO_SECRET_KEYS
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_SECRET_KEYS }
+                secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_SECRET_KEYS }
             {{- end }}
             {{- if ne $role "realtime" }}
             # Files (docs/specification.md 5.10). The roles talk to the storage inside the cluster; browsers
@@ -164,10 +166,10 @@ spec:
               value: {{ required "objectStore.bucket is missing" $.Values.objectStore.bucket | quote }}
             - name: NACHO_S3_ACCESS_KEY
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.objectStore }}, key: accessKey }
+                secretKeyRef: { name: {{ index $secrets "objectStore" | quote }}, key: accessKey }
             - name: NACHO_S3_SECRET_KEY
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.objectStore }}, key: secretKey }
+                secretKeyRef: { name: {{ index $secrets "objectStore" | quote }}, key: secretKey }
             {{- if eq $role "api" }}
             # api sets up the chart's storage itself: the bucket and the origins that may upload.
             # With an external service, both are up to whoever runs the installation.
@@ -179,12 +181,25 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- if ne $role "realtime" }}
+            # Who may register and who may create Spaces (docs/specification.md 3.17). Keycloak enforces
+            # registration with the same values (templates/keycloak-realm.yaml); api stops offering what would
+            # fail there, worker words invitations accordingly.
+            - name: NACHO_REGISTRATION
+              value: {{ $.Values.registration.mode | quote }}
+            {{- if eq $.Values.registration.mode "domains" }}
+            - name: NACHO_REGISTRATION_DOMAINS
+              value: {{ include "nacho.registrationDomains" $ | quote }}
+            {{- end }}
+            - name: NACHO_SPACE_CREATION
+              value: {{ $.Values.spaces.creation | quote }}
+            {{- end }}
             {{- if and (ne $role "realtime") $.Values.push.enabled }}
             # Web Push: api gives browsers the public part of the key and checks their addresses, worker
             # sends. Both read the same key and the same list of push services.
             - name: NACHO_PUSH_VAPID_PRIVATE_KEY
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.push }}, key: vapidPrivateKey }
+                secretKeyRef: { name: {{ index $secrets "push" | quote }}, key: vapidPrivateKey }
             {{- with $.Values.push.extraHosts }}
             - name: NACHO_PUSH_HOSTS
               value: {{ join "," . | quote }}
@@ -197,14 +212,14 @@ spec:
               value: {{ $.Values.api.rateLimitFactor | quote }}
             {{- end }}
             {{- if eq $role "worker" }}
-            # Keycloak's admin API (docs/specification.md 5.3): inside the cluster; the Ingress does not lead there.
+            # Keycloak's admin API (docs/specification.md 5.3): inside the cluster, past the Ingress.
             - name: NACHO_KEYCLOAK_ADMIN_URL
-              value: http://nacho-keycloak:8080
+              value: {{ include "nacho.keycloakAdminURL" $ | quote }}
             - name: NACHO_KEYCLOAK_ADMIN_CLIENT_ID
               value: {{ $.Values.keycloak.adminClientId | quote }}
             - name: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.app }}, key: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET }
+                secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET }
             {{- with include "nacho.clamdAddress" $ }}
             # The virus scan for uploaded files (templates/clamav.yaml).
             - name: NACHO_CLAMD_ADDRESS
@@ -220,10 +235,10 @@ spec:
             {{- if $.Values.smtp.auth }}
             - name: NACHO_SMTP_USER
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.smtp }}, key: username }
+                secretKeyRef: { name: {{ index $secrets "smtp" | quote }}, key: username }
             - name: NACHO_SMTP_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ $.Values.secrets.smtp }}, key: password }
+                secretKeyRef: { name: {{ index $secrets "smtp" | quote }}, key: password }
             {{- end }}
             - name: NACHO_MAIL_FROM
               value: {{ $.Values.smtp.from | quote }}
@@ -273,12 +288,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: nacho-{{ $role }}
+  name: {{ $fullname }}-{{ $role }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
 spec:
   selector:
-    {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 4 }}
+    {{- include "nacho.selectorLabels" (dict "root" $ "component" $role) | nindent 4 }}
   ports:
     - name: http
       port: 8080
@@ -296,14 +311,14 @@ spec:
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: nacho-{{ $role }}
+  name: {{ $fullname }}-{{ $role }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: nacho-{{ $role }}
+    name: {{ $fullname }}-{{ $role }}
   minReplicas: {{ $scale.minReplicas }}
   maxReplicas: {{ $scale.maxReplicas }}
   metrics:
@@ -354,13 +369,13 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: nacho-{{ $role }}
+  name: {{ $fullname }}-{{ $role }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
 spec:
   maxUnavailable: 1
   selector:
     matchLabels:
-      {{- include "nacho.selectorLabels" (dict "component" $role) | nindent 6 }}
+      {{- include "nacho.selectorLabels" (dict "root" $ "component" $role) | nindent 6 }}
 {{- end }}
 {{- end }}

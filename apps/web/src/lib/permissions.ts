@@ -6,6 +6,12 @@ type MemberStatus = components["schemas"]["MemberStatus"];
 
 // The permissions table from the specification (3.3). The UI shows what it allows; the server enforces it.
 
+// Creating Spaces (3.17): the installation may leave it to its platform admins, and the account says whether its session
+// may. An api pod of the previous release does not say; then it may, as before.
+export function canCreateSpaces(account: { canCreateSpaces?: boolean }): boolean {
+  return account.canCreateSpaces !== false;
+}
+
 export function canEditSpaceSettings(role: Role): boolean {
   return role === "owner" || role === "admin";
 }

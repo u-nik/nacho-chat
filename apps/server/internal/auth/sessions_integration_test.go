@@ -235,6 +235,83 @@ func TestAuthenticateRenewsExpiredTokenAndFollowsTheAddress(t *testing.T) {
 	f.expectNotEnded(t, identity.SessionID)
 }
 
+// platformAdmin reads the flag of a session from the database, as the next request finds it.
+func (f *fixture) platformAdmin(t *testing.T, sessionID uuid.UUID) bool {
+	t.Helper()
+	var admin bool
+	if err := f.db.Pool.QueryRow(context.Background(), "select platform_admin from sessions where id = $1", sessionID).Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+	return admin
+}
+
+// The session takes from the ID token of the sign-in whether the person is a platform admin.
+func TestStartNotesWhetherThePersonIsAPlatformAdmin(t *testing.T) {
+	f := newFixture(t)
+	admin := authtest.Tokens("kc-root", "root@example.com", "refresh-root")
+	yes := true
+	admin.PlatformAdmin = &yes
+
+	_, root := f.start(t, admin)
+	_, ada := f.start(t, authtest.Tokens("kc-ada", "ada@example.com", "refresh-ada"))
+	// A stand-in that leaves the role out entirely signs in nobody as a platform admin.
+	unknown := authtest.Tokens("kc-bob", "bob@example.com", "refresh-bob")
+	unknown.PlatformAdmin = nil
+	_, bob := f.start(t, unknown)
+
+	if !root.PlatformAdmin || !f.platformAdmin(t, root.SessionID) {
+		t.Errorf("session of a platform admin: identity %t, stored %t", root.PlatformAdmin, f.platformAdmin(t, root.SessionID))
+	}
+	for name, identity := range map[string]auth.Identity{"ada": ada, "bob": bob} {
+		if identity.PlatformAdmin || f.platformAdmin(t, identity.SessionID) {
+			t.Errorf("session of %s counts as a platform admin's", name)
+		}
+	}
+}
+
+// Every renewal that carries an ID token says anew whether the person is a platform admin, and the request
+// that renews already goes by it. One without an ID token says nothing, and the session keeps what it knew.
+func TestRenewalFollowsThePlatformAdminRole(t *testing.T) {
+	f := newFixture(t)
+	yes, no := true, false
+	signIn := expired("kc-root", "root@example.com", "refresh-1")
+	signIn.PlatformAdmin = &yes
+	token, identity := f.start(t, signIn)
+
+	for i, step := range []struct {
+		name   string
+		answer *bool
+		want   bool
+	}{
+		{"without an ID token", nil, true},
+		{"role taken away", &no, false},
+		{"without an ID token again", nil, false},
+		{"role given again", &yes, true},
+	} {
+		f.idp.OnRefresh = func(refreshToken string) (auth.Tokens, error) {
+			tokens := expired("kc-root", "root@example.com", refreshToken+"+")
+			tokens.PlatformAdmin = step.answer
+			return tokens, nil
+		}
+		got, err := f.manager.Authenticate(context.Background(), requestWith(token))
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if n := len(f.idp.Refreshed()); n != i+1 {
+			t.Fatalf("%s: %d renewals, want %d", step.name, n, i+1)
+		}
+		if got.SessionID != identity.SessionID || got.PlatformAdmin != step.want {
+			t.Errorf("%s: identity %+v, want platform admin %t", step.name, got, step.want)
+		}
+		if stored := f.platformAdmin(t, identity.SessionID); stored != step.want {
+			t.Errorf("%s: stored %t, want %t", step.name, stored, step.want)
+		}
+		if looked, err := f.manager.Lookup(context.Background(), requestWith(token)); err != nil || looked.PlatformAdmin != step.want {
+			t.Errorf("%s: Lookup = %+v, %v", step.name, looked, err)
+		}
+	}
+}
+
 func TestRenewalIgnoresUnverifiedAddress(t *testing.T) {
 	f := newFixture(t)
 	token, identity := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))

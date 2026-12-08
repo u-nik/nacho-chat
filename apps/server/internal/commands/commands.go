@@ -131,7 +131,7 @@ func find(name string) (command, bool) {
 // language returns the language the acting person reads: what their account has chosen, otherwise what
 // their browser prefers.
 func (s *Service) language(ctx context.Context, actor spaces.Actor) (string, error) {
-	account, err := s.accounts.Get(ctx, actor.AccountID)
+	account, err := s.accounts.Get(ctx, accounts.Caller{AccountID: actor.AccountID, PlatformAdmin: actor.PlatformAdmin})
 	if err != nil {
 		return "", err
 	}

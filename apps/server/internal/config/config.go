@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
 
 // Database describes one PostgreSQL login. The parts stay separate so that a password never has to be
@@ -104,6 +106,8 @@ type API struct {
 	// RateLimitFactor multiplies the rate limits of frequent actions (ratelimit.Rules.Scaled); 1 in
 	// production. Locally the browser tests fill long histories in seconds.
 	RateLimitFactor int
+	// Installation is who may register and who may create Spaces.
+	Installation installation.Settings
 }
 
 type Realtime struct {
@@ -148,6 +152,8 @@ type Worker struct {
 	// ClamdAddress is host:port of clamd. Empty: there is no scanner, and worker releases every file as not
 	// checked.
 	ClamdAddress string
+	// Installation is who may register, which the e-mail of an invitation tells, and who may create Spaces.
+	Installation installation.Settings
 }
 
 type Migrate struct {
@@ -459,6 +465,7 @@ func LoadAPI() (API, error) {
 		Push:        r.push(),
 	}
 	cfg.RateLimitFactor = r.factor("NACHO_RATE_LIMIT_FACTOR")
+	cfg.Installation = r.installation()
 	return cfg, r.err()
 }
 
@@ -494,8 +501,88 @@ func LoadWorker() (Worker, error) {
 		ObjectStore:  r.objectStore(),
 		Push:         r.push(),
 		ClamdAddress: r.address("NACHO_CLAMD_ADDRESS"),
+		Installation: r.installation(),
 	}
 	return cfg, r.err()
+}
+
+// installation reads who may register and who may create Spaces (docs/specification.md 3.17).
+func (r *reader) installation() installation.Settings {
+	return installation.Settings{Registration: r.registration(), SpaceCreation: r.spaceCreation()}
+}
+
+// registration reads who may register. Keycloak enforces it with the same values from the chart; the
+// application uses them only to stop offering what would fail there.
+func (r *reader) registration() installation.Registration {
+	const modeName, domainsName = "NACHO_REGISTRATION", "NACHO_REGISTRATION_DOMAINS"
+	cfg := installation.Registration{
+		Mode: installation.RegistrationMode(r.optional(modeName, string(installation.RegistrationOpen))),
+	}
+	raw := r.optional(domainsName, "")
+	switch cfg.Mode {
+	case installation.RegistrationOpen, installation.RegistrationOff:
+		if raw != "" {
+			r.fail(domainsName, "set only together with NACHO_REGISTRATION=domains")
+		}
+		return cfg
+	case installation.RegistrationDomains:
+	default:
+		r.fail(modeName, "expected open, domains or off")
+		return installation.Registration{Mode: installation.RegistrationOpen}
+	}
+	if raw == "" {
+		r.fail(domainsName, "expected at least one e-mail domain with NACHO_REGISTRATION=domains")
+		return cfg
+	}
+	for i, entry := range strings.Split(raw, ",") {
+		domain := strings.ToLower(strings.TrimSpace(entry))
+		switch {
+		case !domainName(domain):
+			r.fail(domainsName, fmt.Sprintf("entry %d is not a domain name such as example.com (ASCII, punycode for others)", i+1))
+		case slices.Contains(cfg.Domains, domain):
+			r.fail(domainsName, fmt.Sprintf("entry %d repeats an earlier one", i+1))
+		default:
+			cfg.Domains = append(cfg.Domains, domain)
+		}
+	}
+	return cfg
+}
+
+// domainName reports whether domain is a domain name as an e-mail address ends in, in lower case: labels of
+// ASCII letters, digits and hyphens, at least two of them, and a top label that is not a number.
+func domainName(domain string) bool {
+	if len(domain) > 253 {
+		return false
+	}
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, label := range labels {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range []byte(label) {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	_, err := strconv.Atoi(labels[len(labels)-1])
+	return err != nil
+}
+
+// spaceCreation reads who may create Spaces.
+func (r *reader) spaceCreation() installation.SpaceCreation {
+	const name = "NACHO_SPACE_CREATION"
+	setting := installation.SpaceCreation(r.optional(name, string(installation.SpaceCreationEveryone)))
+	switch setting {
+	case installation.SpaceCreationEveryone, installation.SpaceCreationPlatformAdmins:
+		return setting
+	default:
+		r.fail(name, "expected everyone or platform-admins")
+		return installation.SpaceCreationPlatformAdmins
+	}
 }
 
 // factor reads a whole number from 1 to 1000; without the variable it is 1.

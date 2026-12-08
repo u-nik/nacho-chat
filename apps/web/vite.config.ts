@@ -15,7 +15,8 @@ const DEV_HOST = "app.nacho.localhost";
 const CLUSTER_ORIGIN = process.env.NACHO_DEV_CLUSTER_ORIGIN ?? `https://${DEV_HOST}:8443`;
 const CERT_DIR = fileURLToPath(new URL("../../dev/.local/certs/", import.meta.url));
 
-// Only `task web`: Keycloak's account pages in the local cluster; otherwise api provides the value.
+// Only `task web`: Keycloak's account pages in the local cluster and its registration, which is open there; otherwise
+// api provides the values.
 const DEV_ACCOUNT_CONSOLE_URL = "https://auth.nacho.localhost:8443/realms/nacho/account";
 
 function devPublicConfig(): Plugin {
@@ -23,7 +24,10 @@ function devPublicConfig(): Plugin {
     name: "nacho-dev-public-config",
     apply: "serve",
     transformIndexHtml: (html) =>
-      html.replace(CONFIG_PLACEHOLDER, JSON.stringify({ build: "dev", accountConsoleUrl: DEV_ACCOUNT_CONSOLE_URL })),
+      html.replace(
+        CONFIG_PLACEHOLDER,
+        JSON.stringify({ build: "dev", accountConsoleUrl: DEV_ACCOUNT_CONSOLE_URL, registration: true }),
+      ),
   };
 }
 

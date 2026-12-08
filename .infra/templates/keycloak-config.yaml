@@ -1,12 +1,15 @@
 {{- /*
 Applies templates/keycloak-realm.yaml to the running Keycloak through the admin API: the first time,
 keycloak-config-cli creates the realm, afterwards it changes it in place (clients keep their IDs, sessions
-remain) and skips an unchanged file. It deletes only what it created itself.
+remain) and skips an unchanged file. It deletes only what it created itself. With an existing Keycloak it works
+the same way, with the admin account from secrets.keycloakAdmin, and touches no realm but Nacho's.
 */}}
+{{- $fullname := include "nacho.fullname" . }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: nacho-keycloak-config
+  name: {{ $fullname }}-keycloak-config
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak-config") | nindent 4 }}
   annotations:
@@ -23,28 +26,28 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak-config") | nindent 8 }}
-    spec:
-      automountServiceAccountToken: false
-      restartPolicy: Never
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
+        {{- include "nacho.podLabels" (dict "root" . "component" "keycloak-config") | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    spec:
+      {{- include "nacho.podSpec" (dict "root" .) | nindent 6 }}
+      restartPolicy: Never
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
       containers:
         - name: config
-          image: "{{ .Values.image.keycloakConfigCli.repository }}:{{ .Values.image.keycloakConfigCli.tag }}"
+          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.keycloakConfigCli) | quote }}
           env:
             - name: KEYCLOAK_URL
-              value: http://nacho-keycloak:8080
+              value: {{ include "nacho.keycloakAdminURL" . | quote }}
             - name: KEYCLOAK_USER
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: username }
+                secretKeyRef: { name: {{ index $secrets "keycloakAdmin" | quote }}, key: username }
             - name: KEYCLOAK_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.keycloakAdmin }}, key: password }
+                secretKeyRef: { name: {{ index $secrets "keycloakAdmin" | quote }}, key: password }
             # Waits for Keycloak, for example after the first installation.
             - name: KEYCLOAK_AVAILABILITYCHECK_ENABLED
               value: "true"
@@ -57,32 +60,32 @@ spec:
               value: "true"
             - name: NACHO_OIDC_CLIENT_SECRET
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.app }}, key: NACHO_OIDC_CLIENT_SECRET }
+                secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_OIDC_CLIENT_SECRET }
             - name: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.app }}, key: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET }
+                secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET }
             {{- if .Values.smtp.auth }}
             - name: SMTP_USERNAME
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.smtp }}, key: username }
+                secretKeyRef: { name: {{ index $secrets "smtp" | quote }}, key: username }
             - name: SMTP_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.smtp }}, key: password }
+                secretKeyRef: { name: {{ index $secrets "smtp" | quote }}, key: password }
             {{- end }}
             {{- if .Values.keycloak.captcha.enabled }}
             - name: CAPTCHA_HMAC_KEY
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.captcha }}, key: hmacKey }
+                secretKeyRef: { name: {{ index $secrets "captcha" | quote }}, key: hmacKey }
             {{- end }}
             {{- if .Values.keycloak.identityProviders.google.enabled }}
             - name: GOOGLE_CLIENT_SECRET
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.identityProviders }}, key: googleClientSecret }
+                secretKeyRef: { name: {{ index $secrets "identityProviders" | quote }}, key: googleClientSecret }
             {{- end }}
             {{- if .Values.keycloak.identityProviders.microsoft.enabled }}
             - name: MICROSOFT_CLIENT_SECRET
               valueFrom:
-                secretKeyRef: { name: {{ .Values.secrets.identityProviders }}, key: microsoftClientSecret }
+                secretKeyRef: { name: {{ index $secrets "identityProviders" | quote }}, key: microsoftClientSecret }
             {{- end }}
           securityContext:
             {{- include "nacho.containerSecurityContext" . | nindent 12 }}
@@ -98,6 +101,6 @@ spec:
       volumes:
         - name: realm
           configMap:
-            name: nacho-keycloak-realm
+            name: {{ $fullname }}-keycloak-realm
         - name: tmp
           emptyDir: {}
