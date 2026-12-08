@@ -1,5 +1,7 @@
+import type { Route } from "@playwright/test";
 import {
   apiError,
+  confirmAlert,
   conversationUrl,
   createSpace,
   expectInSpace,
@@ -234,6 +236,54 @@ test('after closing the "Create a space" dialog, focus is back on its trigger', 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("create-space-dialog")).toBeHidden();
   await expect(page.getByTestId("start-create-space")).toBeFocused();
+});
+
+test('if the right to create Spaces is gone while the dialog is open, focus stays nearby after closing', async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  // The installation now leaves creating Spaces to platform admins (docs/specification.md 3.17): the server refuses, and
+  // the account the page loads again afterwards says so. Both are played to the page while the dialog is open.
+  guard.allowStatus(403, /^\/api\/v1\/spaces$/);
+  const refuse = (route: Route) =>
+    route.request().method() === "POST" ? route.fulfill(apiError(403, "forbidden")) : route.fallback();
+  const withoutRight = async (route: Route) => {
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), canCreateSpaces: false } });
+  };
+  const restrict = async () => {
+    await page.route("**/api/v1/spaces", refuse);
+    await page.route("**/api/v1/account", withoutRight);
+  };
+  const submitRefused = async () => {
+    await submitSpace(page, newSpace());
+    await expect(page.getByTestId("create-space-error")).toHaveAttribute("data-code", "forbidden");
+    await expect(page.getByTestId("create-space")).toHaveCount(0);
+    await expect(page.getByTestId("start-create-space")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await confirmAlert(page);
+    await expect(page.getByTestId("create-space-dialog")).toBeHidden();
+  };
+
+  // Opened from the Space rail: focus goes to the first usable element of the rail instead of the button.
+  await page.getByTestId("create-space").click();
+  await restrict();
+  await submitRefused();
+  await expect(page.getByTestId("space-rail").locator(":focus")).toHaveCount(1);
+
+  // Opened from the start page without an invitation: the section of the invitations holds focus.
+  await page.unroute("**/api/v1/spaces", refuse);
+  await page.unroute("**/api/v1/account", withoutRight);
+  await page.reload();
+  await expect(page.getByTestId("account-invitations-empty")).toBeVisible();
+  await page.getByTestId("start-create-space").click();
+  await restrict();
+  await submitRefused();
+  await expect(page.getByRole("region", { name: "Offene Einladungen" })).toBeFocused();
 });
 
 test('unsaved input in the "Create a space" dialog: closing asks for confirmation', async ({ page }) => {

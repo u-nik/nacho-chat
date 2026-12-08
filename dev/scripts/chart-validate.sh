@@ -2,8 +2,13 @@
 # Renders the chart with every value set of the chart checks and validates the output against the Kubernetes API of
 # the oldest and the newest supported version (docs/specification.md 7.6), with kubeconform in Docker. The schemas of
 # the CRDs the chart uses come from the CRDs catalog; kubeconform fetches them, like those of Kubernetes, over the
-# network. Usage: chart-validate.sh <helm command> <kubeconform image> <Kubernetes versions...>
+# network, both from a fixed commit so that the check stays the same until the commits are moved on; a newer
+# Kubernetes version in KUBERNETES_VERSIONS (Taskfile.yml) needs a commit of the Kubernetes schemas that contains it.
+# Usage: chart-validate.sh <helm command> <kubeconform image> <Kubernetes versions...>
 set -euo pipefail
+
+kubernetes_schemas=https://raw.githubusercontent.com/yannh/kubernetes-json-schema/e62c03bd5a52fd34ff6ac28d083e2a300e0ae7c1
+crd_schemas=https://raw.githubusercontent.com/datreeio/CRDs-catalog/b47880ea17febcd167ee477066b2dee882a5c37a
 
 helm=$1
 image=$2
@@ -41,8 +46,8 @@ for version in "$@"; do
     # shellcheck disable=SC2086 # the helm command is a word list on purpose
     if ! $helm template "${args[0]}" .infra --namespace "${args[0]}" --kube-version "$version" "${api_args[@]}" "${args[@]:1}" |
       docker run --rm -i "$image" -strict -summary -kubernetes-version "$version" \
-        -schema-location default \
-        -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+        -schema-location "$kubernetes_schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
+        -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
         -; then
       failed=1
     fi

@@ -12,6 +12,8 @@ interface FormDialogProps {
   title: string;
   description: string;
   testId: string;
+  // Where focus goes on closing if the element that opened the dialog has disappeared (DialogContent).
+  fallbackFocus?: () => HTMLElement | null;
   // Mounted only on opening: every new dialog starts with an empty state.
   children: ReactNode;
 }
@@ -25,7 +27,15 @@ function FormDialogFailure({ error, onRetry }: { error: unknown; onRetry: () => 
 }
 
 // Dialog with a form: closing with unsaved input asks first; while saving, it stays open.
-export function FormDialog({ open, onOpenChange, title, description, testId, children }: FormDialogProps) {
+export function FormDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  testId,
+  fallbackFocus,
+  children,
+}: FormDialogProps) {
   const messages = useMessages();
   const guard = useRef(IDLE);
   const asking = useRef(false);
@@ -63,7 +73,7 @@ export function FormDialog({ open, onOpenChange, title, description, testId, chi
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : void requestClose())}>
-      <DialogContent closeLabel={messages.common.close} data-testid={testId}>
+      <DialogContent closeLabel={messages.common.close} fallbackFocus={fallbackFocus} data-testid={testId}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

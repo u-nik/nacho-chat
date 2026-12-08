@@ -106,7 +106,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   from, and a view whose error display gives way to loading on retry, sit inside `FocusKeeper` (`keepFocusIn` from
   `src/lib/focus.ts`): focus goes to the same spot in the next row or to whatever is there after loading. `Dialog` and
   `AlertDialog` return it on close to the element that had it before, even if a state opened them; for a menu item, to
-  the menu's button.
+  the menu's button. A dialog whose button can disappear while it is open, with a permission for example, names an
+  area with `fallbackFocus`: focus then goes to its first usable element, or to the area itself (`tabIndex={-1}`).
 - `openapi-typescript` generates `src/lib/api/schema.ts` from `../server/openapi/openapi.yaml` (`npm run api:generate`),
   and `scripts/api-error-codes.mjs` generates `src/lib/api/error-codes.ts` next to it. Neither is ever edited by hand;
   Biome ignores both. `npm run api:check` fails as soon as they no longer match the API description. The WebSocket event
