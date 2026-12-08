@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Compass, Plus } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { CreateChannelDialog } from "@/components/channel/create-channel-dialog";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { NewDirectDialog } from "@/components/direct/new-direct-dialog";
@@ -66,13 +66,14 @@ export function ConversationNav({ space }: { space: Space }) {
   const sections = conversationSections(data.items, nameOf, locale);
   useConversationHotkeys(space, [...sections.channels, ...sections.directs]);
   const [dialog, setDialog] = useState<"channel" | "direct" | null>(null);
+  const nav = useRef<HTMLDivElement>(null);
   const close = (open: boolean) => {
     if (!open) {
       setDialog(null);
     }
   };
   return (
-    <div className="flex flex-col gap-4" data-testid="conversation-nav">
+    <div ref={nav} className="flex flex-col gap-4" data-testid="conversation-nav">
       <Section
         space={space}
         title={messages.sidebar.channels}
@@ -122,7 +123,12 @@ export function ConversationNav({ space }: { space: Space }) {
           </Button>
         }
       />
-      <CreateChannelDialog space={space} open={dialog === "channel"} onOpenChange={close} />
+      <CreateChannelDialog
+        space={space}
+        open={dialog === "channel"}
+        onOpenChange={close}
+        fallbackFocus={() => nav.current}
+      />
       <NewDirectDialog space={space} open={dialog === "direct"} onOpenChange={close} />
     </div>
   );

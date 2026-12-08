@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate, redirect } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AccountInvitationList } from "@/components/account/account-invitation-list";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Area } from "@/components/layout/area";
@@ -36,6 +36,7 @@ function Start() {
   const account = useSignedInAccount();
   const { data: spaces } = useSuspenseQuery(spaceQueries.list());
   const [creating, setCreating] = useState(false);
+  const invitations = useRef<HTMLElement>(null);
   // The list can change while the page is open, for example through joining in another tab.
   const target = startSpace(spaces.items, readAccountValue(account.id, "last-space"));
   if (target !== null) {
@@ -55,7 +56,13 @@ function Start() {
           </Button>
         </div>
       )}
-      <section aria-labelledby="start-invitations" className="flex flex-col gap-3 border-t border-border pt-4">
+      {/* Holds focus after the dialog for a new Space if its button is gone and no invitation is there either. */}
+      <section
+        ref={invitations}
+        tabIndex={-1}
+        aria-labelledby="start-invitations"
+        className="flex flex-col gap-3 border-t border-border pt-4"
+      >
         <h2 id="start-invitations" className="text-heading">
           {messages.start.invitations}
         </h2>
@@ -63,7 +70,7 @@ function Start() {
           <AccountInvitationList />
         </Area>
       </section>
-      <CreateSpaceDialog open={creating} onOpenChange={setCreating} />
+      <CreateSpaceDialog open={creating} onOpenChange={setCreating} fallbackFocus={() => invitations.current} />
     </CenteredPage>
   );
 }

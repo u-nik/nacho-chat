@@ -277,8 +277,9 @@ keycloak:
 # Settings of the installation (docs/specification.md 3.17).
 registration:
   # open: anyone may register. domains: only addresses under `domains` (Keycloak checks every address it accepts,
-  # also from Google and Microsoft and when it is changed). off: nobody; whoever runs the installation creates
-  # accounts in Keycloak, and invitations reach only existing accounts.
+  # also from Google and Microsoft and when it is changed; existing accounts under other domains keep signing in, but
+  # their profile cannot be saved until their address is under one of them). off: nobody; whoever runs the
+  # installation creates accounts in Keycloak, and invitations reach only existing accounts.
   mode: open
   # Only with mode=domains, for example [example.com, example.org].
   domains: []

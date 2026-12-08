@@ -7,9 +7,12 @@ interface CreateChannelDialogProps {
   space: Space;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  // Where focus goes on closing if the button that opened the dialog is gone: members can lose the right to create
+  // channels while the dialog is open (membersMayCreateChannels).
+  fallbackFocus: () => HTMLElement | null;
 }
 
-export function CreateChannelDialog({ space, open, onOpenChange }: CreateChannelDialogProps) {
+export function CreateChannelDialog({ space, open, onOpenChange, fallbackFocus }: CreateChannelDialogProps) {
   const texts = useMessages().channel.create;
   return (
     <FormDialog
@@ -18,6 +21,7 @@ export function CreateChannelDialog({ space, open, onOpenChange }: CreateChannel
       title={texts.title}
       description={texts.description}
       testId="create-channel-dialog"
+      fallbackFocus={fallbackFocus}
     >
       <CreateChannelForm space={space} />
     </FormDialog>

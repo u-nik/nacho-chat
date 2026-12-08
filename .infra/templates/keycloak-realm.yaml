@@ -352,6 +352,13 @@ data:
         # The application asks Keycloak who someone is and whether they are a platform admin: the ID token carries
         # only the realm role from scopeMappings below, no other.
         fullScopeAllowed: false
+        # Without Keycloak's scope `roles`, which would put the realm roles into the access token as well
+        # (realm_access): the role reaches only the ID token, through the mapper below. basic carries sub, profile
+        # and email the name and the address. No optional scopes: the authorization request passes through the browser,
+        # and scope=offline_access would make the session outlive Keycloak's, microprofile-jwt would put the role into
+        # the access token.
+        defaultClientScopes: [basic, acr, profile, email]
+        optionalClientScopes: []
         standardFlowEnabled: true
         implicitFlowEnabled: false
         directAccessGrantsEnabled: false
@@ -421,7 +428,7 @@ data:
         redirectUris: []
         webOrigins: []
       # Keycloak creates admin-cli in every realm, with password sign-in at the token endpoint. Nobody needs it
-      # here, and the token endpoint has no limit per IP address (templates/ingress.yaml): whoever wants to
+      # here, and the token endpoint has no limit per IP address (templates/routes.yaml): whoever wants to
       # guess passwords has to go through the sign-in page.
       - clientId: admin-cli
         directAccessGrantsEnabled: false

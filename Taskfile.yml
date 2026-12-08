@@ -238,6 +238,11 @@ tasks:
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/external.yaml
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/existing-keycloak.yaml
+      # registration.domains reaches api, worker and the realm in lower case and without duplicates (3.17).
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        --set registration.mode=domains --set 'registration.domains={Example.COM,example.com,example.org}'
+        | grep -c -F -e 'value: "example.com,example.org"' -e '(?:example\\.com|example\\.org)$')" = 3
       - task: chart:validate
       - task: chart:rules
 

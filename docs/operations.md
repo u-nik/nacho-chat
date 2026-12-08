@@ -254,6 +254,10 @@ spaces:
   creation: platform-admins   # everyone or platform-admins
 ```
 
+With `domains`, accounts that already exist under other domains keep signing in, but Keycloak refuses to save their
+profile, also in the admin console and even when nothing changes, until their address is under one of the domains:
+change the address in the same step, or delete the account. Resetting the password still works.
+
 With `off`, accounts are created in Keycloak's admin console, realm `nacho`, under Users, with the email address as
 the username; under Credentials, "Credential Reset" with the actions "Verify Email" and "Update Password" sends the
 person the link to set their password. Google and Microsoft then only sign in to these accounts.

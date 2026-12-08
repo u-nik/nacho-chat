@@ -1,5 +1,5 @@
 import { Plus, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AccountInvitationsButton } from "@/components/account/account-invitations-button";
 import { AccountMenu } from "@/components/account/account-menu";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
@@ -17,8 +17,10 @@ export function SpaceRail() {
   const messages = useMessages();
   const account = useSignedInAccount();
   const [creating, setCreating] = useState(false);
+  const rail = useRef<HTMLElement>(null);
   return (
     <nav
+      ref={rail}
       aria-label={messages.shell.spaces}
       className="flex w-16 shrink-0 flex-col items-center gap-2 border-r border-border bg-sunken py-3"
       data-testid="space-rail"
@@ -60,7 +62,7 @@ export function SpaceRail() {
           <AccountMenu />
         </Area>
       </div>
-      <CreateSpaceDialog open={creating} onOpenChange={setCreating} />
+      <CreateSpaceDialog open={creating} onOpenChange={setCreating} fallbackFocus={() => rail.current} />
     </nav>
   );
 }

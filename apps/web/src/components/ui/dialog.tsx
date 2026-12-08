@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
-import { returnFocus } from "@/lib/focus";
+import { focusFirstIn, returnFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
 import { HotkeyScope } from "./hotkey-scope";
@@ -28,9 +28,20 @@ interface DialogContentProps extends ComponentProps<typeof DialogPrimitive.Conte
   // Label of the close button; the primitive itself contains no texts. null: without a button, where a selection,
   // Escape or a click outside closes it.
   closeLabel: string | null;
+  // Where focus goes on closing if the element that opened the dialog has disappeared meanwhile: to the first usable
+  // element in it, or to the element itself if nothing in it accepts focus (with tabIndex -1). Without it, focus is then
+  // at the start of the document.
+  fallbackFocus?: (() => HTMLElement | null) | undefined;
 }
 
-export function DialogContent({ className, children, closeLabel, onCloseAutoFocus, ...props }: DialogContentProps) {
+export function DialogContent({
+  className,
+  children,
+  closeLabel,
+  fallbackFocus,
+  onCloseAutoFocus,
+  ...props
+}: DialogContentProps) {
   const origin = useDialogOrigin();
   return (
     <DialogPrimitive.Portal>
@@ -43,6 +54,15 @@ export function DialogContent({ className, children, closeLabel, onCloseAutoFocu
         )}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
+          if (!event.defaultPrevented && fallbackFocus !== undefined && origin !== null && !origin.isConnected) {
+            event.preventDefault();
+            const fallback = fallbackFocus();
+            focusFirstIn(fallback);
+            if (fallback !== null && !fallback.contains(document.activeElement)) {
+              fallback.focus();
+            }
+            return;
+          }
           returnFocus(event, origin);
         }}
         {...props}

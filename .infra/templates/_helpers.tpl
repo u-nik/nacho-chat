@@ -495,12 +495,18 @@ list (templates/keycloak-realm.yaml).
 {{- define "nacho.registrationDomains" -}}
 {{- $domains := list -}}
 {{- range .Values.registration.domains -}}
-{{- $domains = append $domains (lower (trim .)) -}}
+{{- $domain := lower (trim .) -}}
+{{- /* What api and worker accept (apps/server/internal/config): otherwise they would not start. */ -}}
+{{- if or (gt (len $domain) 253) (not (regexMatch "^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\\.)+[a-z]([-a-z0-9]{0,61}[a-z0-9])?$" $domain)) -}}
+{{- fail (printf "registration.domains: %q is not a domain name such as example.com (ASCII, punycode for others)" .) -}}
+{{- end -}}
+{{- $domains = append $domains $domain -}}
 {{- end -}}
 {{- if not $domains -}}
 {{- fail "registration.domains is empty, but registration.mode is domains" -}}
 {{- end -}}
-{{- join "," $domains -}}
+{{- /* The same domain in another spelling counts once. */ -}}
+{{- join "," (uniq $domains) -}}
 {{- end }}
 
 {{- /* The cluster's folder in the database bucket (backup.serverName), and that of a lost cluster (postgres.recovery). */}}
