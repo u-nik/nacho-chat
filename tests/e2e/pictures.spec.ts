@@ -30,6 +30,8 @@ const INVITATION_ICON_PATH = /^\/api\/v1\/(account\/)?invitations\/[^/]+\/icon$/
 
 // The picture of a member in a Space.
 const MEMBER_PICTURE_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+\/avatar$/;
+// The messages of a conversation, where a new one is sent.
+const MESSAGE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages$/;
 
 // Two pictures smaller than the side the server cuts them to: their width tells them apart in the browser.
 const PROFILE_SIDE = 64;
@@ -52,6 +54,17 @@ function shownWidth(avatar: Locator): Promise<number> {
     const image = element.querySelector("img");
     return image?.complete ? image.naturalWidth : 0;
   });
+}
+
+/** Chooses a picture of one's own in the Space the page is in, through the dialog at one's own row of members. */
+async function choosePictureInSpace(page: Page, side: number): Promise<void> {
+  await openView(page, "members");
+  await ownMemberRow(page).getByTestId("member-menu").click();
+  await page.getByTestId("member-rename").click();
+  await page.getByTestId("member-picture-input").setInputFiles(pngFile("hier.png", side, side));
+  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("display-name-dialog")).toBeHidden();
 }
 
 test("a picture in the profile shows next to one's own name, for others without reloading, and can be removed", async ({
@@ -340,4 +353,38 @@ test("while the picture in a Space is saving, the dialog waits for it, and a fai
   await page.getByTestId("display-name-submit").click();
   await expect(page.getByTestId("toast-display-name-saved")).toBeVisible();
   await expect(page.getByTestId("display-name-dialog")).toBeHidden();
+});
+
+test("messages show the picture in the Space, also one the server has not confirmed", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { main, bensPage } = await spaceWithTwo(page, newSession);
+  await choosePictureInSpace(page, SPACE_SIDE);
+  await openConversation(page, main.name);
+  await sendMessage(page, "Hallo Ben");
+  await expect.poll(() => shownWidth(messageAt(page, 1).getByTestId("avatar"))).toBe(SPACE_SIDE);
+  await expect.poll(() => shownWidth(messageAt(bensPage, 1).getByTestId("avatar"))).toBe(SPACE_SIDE);
+  // Ben answers, so that Anna's next message starts a group of its own and shows her picture.
+  await sendMessage(bensPage, "Hallo Anna");
+  await expect(messageAt(page, 2)).toBeVisible();
+
+  // The next message does not get out: it stays with the picture in the Space, not the initials of the account.
+  guard.allowConsole(/net::ERR_FAILED/);
+  await page.route(
+    (url) => MESSAGE_LIST_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.abort("failed");
+    },
+  );
+  await page.getByTestId("composer-input").fill("Kommt nicht an");
+  await page.getByTestId("composer-input").press("Enter");
+  const outgoing = page.getByTestId("outgoing-message");
+  await expect(outgoing).toHaveAttribute("data-status", "failed");
+  await expect.poll(() => shownWidth(outgoing.getByTestId("avatar"))).toBe(SPACE_SIDE);
 });

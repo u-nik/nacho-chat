@@ -12,9 +12,7 @@ interface MemberProfileProps {
   member: Member;
 }
 
-// The content of the dialog "Your profile in this Space": the picture, which takes effect immediately, and the display
-// name, which saving takes over and closes the dialog. While one of them is saving, the other waits and the dialog stays
-// open, so that the outcome has a place to show.
+// While picture or name is saving, the other waits and the dialog stays open: the outcome needs its place.
 export function MemberProfile({ space, member }: MemberProfileProps) {
   const texts = useMessages().members.profile;
   const picture = useMemberAvatarControl(space, member);

@@ -142,6 +142,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 		t.Errorf("membership %+v", own.Membership)
 	}
 	// The picture of her own in the space, as the server stored and serves it.
+	if inAcme.AvatarUrl == nil {
+		t.Fatal("the member carries no avatarUrl after setting a picture in the space")
+	}
 	served, _ := a.shown(t, ada, *inAcme.AvatarUrl)
 	picture := own.Membership.Avatar
 	if picture == nil {
@@ -289,6 +292,9 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 		t.Errorf("%d members, with the addresses %v", len(export.Members), emails)
 	}
 	// A picture of one's own in the space belongs to the space; the avatar of an account does not.
+	if cyInAcme.AvatarUrl == nil {
+		t.Fatal("the member carries no avatarUrl after setting a picture in the space")
+	}
 	served, _ := a.shown(t, ada, *cyInAcme.AvatarUrl)
 	for _, member := range export.Members {
 		switch {

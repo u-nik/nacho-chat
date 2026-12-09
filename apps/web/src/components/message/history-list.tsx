@@ -99,7 +99,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
     }
   }, [lastQueuedAt]);
 
-  // How the person appears in the Space, for their messages the server has not confirmed yet.
+  // For messages the server has not confirmed yet; the account only if nothing from the person is loaded.
   const ownAuthor =
     lastAuthor(history.messages, ownMemberId) ??
     conversation.participants.find((participant) => participant.id === ownMemberId) ??

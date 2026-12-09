@@ -23,9 +23,7 @@ export interface DisplayNameForm {
   error: unknown;
 }
 
-// The person's own display name in a Space; when empty, the name from the profile applies again. Saving closes the
-// dialog; while the picture next to it is saving (`waiting`), it does not start, so that the picture's outcome still has
-// a place to show.
+// The person's own display name in a Space; when empty, the name from the profile applies again.
 export function useDisplayNameForm(space: Space, member: Member, waiting: boolean): DisplayNameForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
@@ -67,6 +65,7 @@ export function useDisplayNameForm(space: Space, member: Member, waiting: boolea
     },
     submit: (event) => {
       event.preventDefault();
+      // Saving closes the dialog, which would take the picture's outcome with it.
       if (waiting) {
         return;
       }

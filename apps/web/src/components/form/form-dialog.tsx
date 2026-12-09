@@ -76,16 +76,18 @@ export function FormDialog({
       <DialogContent
         closeLabel={messages.common.close}
         fallbackFocus={fallbackFocus}
-        // On opening, focus goes to the first usable element, unless the content marks another one with
-        // `data-autofocus`. React's own autoFocus does not hold: the menu that opened the dialog still keeps focus then.
+        // `data-autofocus` instead of React's autoFocus, which loses against the menu that opened the dialog.
         onOpenAutoFocus={(event) => {
           const preferred =
             event.currentTarget instanceof HTMLElement
               ? event.currentTarget.querySelector<HTMLElement>("[data-autofocus]")
               : null;
-          if (preferred !== null) {
+          preferred?.focus();
+          if (preferred !== null && document.activeElement === preferred) {
             event.preventDefault();
-            preferred.focus();
+            if (preferred instanceof HTMLInputElement) {
+              preferred.select();
+            }
           }
         }}
         data-testid={testId}

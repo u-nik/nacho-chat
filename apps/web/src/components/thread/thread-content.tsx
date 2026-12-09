@@ -93,9 +93,9 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     }),
     [thread.root],
   );
-  // How the person appears in the Space, for their messages the server has not confirmed yet.
+  // For replies the server has not confirmed yet; the account only if nothing from the person is loaded.
   const ownAuthor =
-    lastAuthor(thread.replies, ownMemberId) ??
+    lastAuthor([thread.root, ...thread.replies], ownMemberId) ??
     conversation.participants.find((participant) => participant.id === ownMemberId) ??
     account;
   const archived = conversation.archivedAt !== null;
