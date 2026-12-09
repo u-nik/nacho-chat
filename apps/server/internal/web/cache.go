@@ -28,8 +28,10 @@ func newCache(limit int) *cache {
 	return &cache{limit: limit, order: list.New(), entries: map[string]*list.Element{}}
 }
 
+// cost is the memory an entry holds: of its content, all that was allocated for it, which may be more than the
+// file is long.
 func (e *cacheEntry) cost() int {
-	return len(e.name) + len(e.data) + entryCost
+	return len(e.name) + cap(e.data) + entryCost
 }
 
 // get returns the content of a file the cache keeps.

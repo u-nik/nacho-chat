@@ -41,6 +41,12 @@ func TestTheCacheStaysWithinItsBytesAndDropsTheLeastRecentlyUsedFirst(t *testing
 	if data, _ := c.get("a"); data[0] != 'A' || c.size != size {
 		t.Errorf("replacing: first byte %q, size %d, want %d", data[0], c.size, size)
 	}
+	// What counts is the memory an entry holds, not only how long the file is.
+	short := newCache(1 << 10)
+	short.put("short", make([]byte, 10, 512))
+	if short.size != len("short")+512+entryCost {
+		t.Errorf("10 bytes in an allocation of 512 count %d bytes, want %d", short.size, len("short")+512+entryCost)
+	}
 	// An empty file is a file, and counts with its name.
 	small := newCache(1 << 10)
 	small.put("empty", nil)

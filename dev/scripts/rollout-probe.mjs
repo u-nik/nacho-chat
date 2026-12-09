@@ -3,13 +3,14 @@
 // once a document of build B has come, for every file of B as well, as a browser that got that document. After
 // every round it writes the number of rounds to <progress>; on SIGTERM it ends after the round in progress and
 // exits with 1 if a single answer was not the file, byte for byte, under a type a browser accepts for it.
-// Usage: node rollout-probe.mjs <origin> <ca> <entry script of B> <assets/ of A> <assets/ of B> <progress>
+// Usage: node rollout-probe.mjs <origin> <ca> <entry script of A> <entry script of B> <assets/ of A> <assets/ of B>
+//        <progress>
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import { extname, join } from "node:path";
 
-const [origin, caFile, entryB, dirA, dirB, progress] = process.argv.slice(2);
+const [origin, caFile, entryA, entryB, dirA, dirB, progress] = process.argv.slice(2);
 const target = new URL(origin);
 const ca = readFileSync(caFile);
 const digest = (data) => createHash("sha256").update(data).digest("hex");
@@ -128,13 +129,16 @@ async function fetchAll(paths) {
 while (!stopping) {
   const document = await get("/");
   requests++;
-  if (document.status !== 200) {
+  if (document.status !== 200 || essence(document.type) !== "text/html") {
     fail("/", document);
   } else if (document.body.includes(`/assets/${entryB}`)) {
     documentsB++;
     seenB = true;
-  } else {
+  } else if (document.body.includes(`/assets/${entryA}`)) {
     documentsA++;
+  } else {
+    // An empty page, or that of some other build: a browser would show nothing of either.
+    fail("/", document, "document of neither build");
   }
   await fetchAll([...assetsA, ...(seenB ? assetsB : [])].map((name) => `/assets/${name}`));
   rounds++;

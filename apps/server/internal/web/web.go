@@ -227,7 +227,7 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.assets.serve(w, r, file)
 			return
 		}
-		http.NotFound(w, r)
+		notThere(w, r)
 		return
 	}
 	if name != "" && name != "index.html" && path.Ext(name) != "" {
@@ -239,7 +239,7 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.files.ServeHTTP(w, r)
 			return
 		}
-		http.NotFound(w, r)
+		notThere(w, r)
 		return
 	}
 

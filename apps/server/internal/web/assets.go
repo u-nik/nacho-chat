@@ -217,8 +217,8 @@ func assetHeaders(header http.Header, name string) {
 	}
 }
 
-// contentType is what a file under assets/ is served as: by its extension, as the file server does for the
-// files of the pod's own build.
+// contentType is what a file under assets/ is put into the object store as: by its extension. What it is served
+// as, serve decides like the file server does for the files of the pod's own build.
 func contentType(name string) string {
 	if kind := mime.TypeByExtension(path.Ext(name)); kind != "" {
 		return kind
@@ -237,21 +237,29 @@ func (a *Assets) serve(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	case errors.Is(err, storage.ErrNotFound):
 		a.answers.WithLabelValues(resultMissing).Inc()
-		http.NotFound(w, r)
+		notThere(w, r)
 		return
 	default:
 		a.answers.WithLabelValues(resultError).Inc()
 		if a.failures.Due(a.now(), time.Minute) {
 			slog.WarnContext(r.Context(), "file of another build of the web client not read from the object store", "error", err)
 		}
-		http.NotFound(w, r)
+		notThere(w, r)
 		return
 	}
 	a.answers.WithLabelValues(resultServed).Inc()
-	header := w.Header()
-	assetHeaders(header, name)
-	header.Set("Content-Type", contentType(name))
+	assetHeaders(w.Header(), name)
+	// The type as the file server gives it to a file of the pod's own build: by the extension, and for one it
+	// does not know by the content. Which pod answers makes no difference.
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+}
+
+// notThere answers 404 for a file this pod cannot give. During a rollout it may be a file of the other build: one
+// under assets/ that a pod of that build publishes a moment later, or one under a fixed name that only the new
+// pods have. No cache between here and the browser may keep this answer.
+func notThere(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.NotFound(w, r)
 }
 
 // load returns the content of a file of another build: from the cache, or from the object store.
@@ -275,12 +283,7 @@ func (a *Assets) load(ctx context.Context, name string) ([]byte, error) {
 	// After a rollout, many browsers ask for the same file at once: one request to the object store answers
 	// all of them. It runs on its own, so that a browser that leaves does not end it for the others.
 	result := a.flight.DoChan(name, func() (any, error) {
-		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
-		defer cancel()
-		data, err := a.read(readCtx, name, key)
-		if err == nil {
-			a.files.put(name, data)
-		}
+		data, err := a.shared(ctx, name, key)
 		return data, err
 	})
 	select {
@@ -302,38 +305,61 @@ func (a *Assets) find(ctx context.Context, name string) (string, error) {
 			return key, nil
 		}
 	}
-	return a.locate(ctx, name, "", came)
-}
-
-// locate asks a list of the object store where the newest copy of a file lies: the first list that names a
-// copy other than gone, or else, with "", the first that began at since or later.
-func (a *Assets) locate(ctx context.Context, name, gone string, since time.Time) (string, error) {
 	for {
 		current, err := a.list(ctx)
 		if err != nil {
 			return "", err
 		}
-		if key := current.key(name); key != "" && key != gone {
+		// A list that names the file will do, also one that was under way already. That the store lacks the file,
+		// only a list begun after the request came can say.
+		if key := current.key(name); key != "" || !current.started.Before(came) {
 			return key, nil
-		}
-		if !current.started.Before(since) {
-			return "", nil
 		}
 	}
 }
 
+// listSince returns a list of the object store that began at since or later.
+func (a *Assets) listSince(ctx context.Context, since time.Time) (*listing, error) {
+	for {
+		current, err := a.list(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !current.started.Before(since) {
+			return current, nil
+		}
+	}
+}
+
+// shared is the read of a file that all requests for it share at a time. A request that found nothing in the
+// cache a moment ago may get here after the read of another has ended: it takes what that one kept.
+func (a *Assets) shared(ctx context.Context, name, key string) ([]byte, error) {
+	if data, found := a.files.get(name); found {
+		return data, nil
+	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+	defer cancel()
+	data, err := a.read(readCtx, name, key)
+	if err == nil {
+		a.files.put(name, data)
+	}
+	return data, err
+}
+
 // read reads the copy of a file that a list named. That list may be old, and the copy gone since: the cleanup
 // removes a period that ended long ago, while a build that has the file again has put it into the current one.
-// So a copy that is gone is looked up once more, in a list made now.
+// So a copy that is gone is looked up once more, in a list made after it was found gone. One that was under
+// way already may name another copy that is gone as well.
 func (a *Assets) read(ctx context.Context, name, key string) ([]byte, error) {
 	data, err := a.fetch(ctx, key)
 	if !errors.Is(err, storage.ErrNotFound) {
 		return data, err
 	}
-	newer, err := a.locate(ctx, name, key, time.Now())
+	current, err := a.listSince(ctx, time.Now())
 	if err != nil {
 		return nil, err
 	}
+	newer := current.key(name)
 	if newer == "" {
 		return nil, storage.ErrNotFound
 	}

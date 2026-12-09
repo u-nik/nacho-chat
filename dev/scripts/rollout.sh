@@ -88,10 +88,14 @@ files_of "$image" "$work/a"
 files_of "nacho/server:$build_b" "$work/b"
 ls "$work/a/assets" >"$work/files-a"
 ls "$work/b/assets" >"$work/files-b"
-entry_b=$(grep -o 'src="/assets/index-[^"]*\.js"' "$work/b/index.html" | sed 's|src="/assets/||; s|"$||')
+# The entry script a document names; nothing if it names none, which the check below reports.
+entry_of() { grep -o 'src="/assets/index-[^"]*\.js"' "$1/index.html" | sed 's|src="/assets/||; s|"$||' || true; }
+entry_a=$(entry_of "$work/a")
+entry_b=$(entry_of "$work/b")
 only_a=$(comm -23 "$work/files-a" "$work/files-b" | wc -l | tr -d ' ')
 only_b=$(comm -13 "$work/files-a" "$work/files-b" | wc -l | tr -d ' ')
-if [ "$only_a" -eq 0 ] || [ "$only_b" -eq 0 ] || [ -z "$entry_b" ]; then
+if [ "$only_a" -eq 0 ] || [ "$only_b" -eq 0 ] || [ -z "$entry_a" ] || [ -z "$entry_b" ] ||
+  [ "$entry_a" = "$entry_b" ]; then
   echo "rollout.sh: build B has the same files as A; the test would check nothing" >&2
   exit 1
 fi
@@ -102,7 +106,8 @@ changed=1
 upgrade --set api.replicas=2
 
 echo "== Probe: a page of A is open"
-node dev/scripts/rollout-probe.mjs "$origin" "$ca" "$entry_b" "$work/a/assets" "$work/b/assets" "$work/progress" &
+node dev/scripts/rollout-probe.mjs "$origin" "$ca" "$entry_a" "$entry_b" "$work/a/assets" "$work/b/assets" \
+  "$work/progress" &
 probe=$!
 rounds() { cat "$work/progress" 2>/dev/null || echo 0; }
 # Waits until the probe has finished $1 more rounds.

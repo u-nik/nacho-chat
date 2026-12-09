@@ -333,6 +333,13 @@ func TestOnlyANameABuildCouldHaveWrittenIsAskedOfTheObjectStore(t *testing.T) {
 	if opens := bucket.count("open"); opens != 0 {
 		t.Errorf("%d requests reached the object store", opens)
 	}
+	// No cache on the way keeps a 404 for a file: after a rollout it may be there, also one under a fixed name
+	// that only the new build has.
+	for _, target := range []string{"/assets/logo.png", "/later.webmanifest"} {
+		if response := serve(site, http.MethodGet, target); response.Code != http.StatusNotFound || response.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: status %d, Cache-Control %q, want 404 and no-store", target, response.Code, response.Header().Get("Cache-Control"))
+		}
+	}
 	if lists := bucket.count("list"); lists != 0 {
 		t.Errorf("%d lists of the object store for names no build writes", lists)
 	}
@@ -368,8 +375,13 @@ func TestAPodKeepsTheFilesTheObjectStoreAnsweredWith(t *testing.T) {
 
 	lists := bucket.count("list")
 	for range 3 {
-		if response := serve(siteA, http.MethodGet, "/assets/later-CCCCCCCC.js"); response.Code != http.StatusNotFound {
+		response := serve(siteA, http.MethodGet, "/assets/later-CCCCCCCC.js")
+		if response.Code != http.StatusNotFound {
 			t.Fatalf("status %d", response.Code)
+		}
+		// No cache on the way may keep the answer: the file may be there a moment later.
+		if got := response.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("a missing file is answered with Cache-Control %q, want no-store", got)
 		}
 	}
 	if opens, listed := bucket.count("open"), bucket.count("list")-lists; opens != 1 || listed != 3 {
@@ -562,8 +574,9 @@ func TestWithoutTheObjectStoreAFileOfAnotherBuildIs404(t *testing.T) {
 	bucket.fail = errors.New("connection refused")
 	site, assets := buildSite(t, buildA, bucket, newClock())
 	for range 2 {
-		if response := serve(site, http.MethodGet, "/assets/index-BBBBBBBB.js"); response.Code != http.StatusNotFound {
-			t.Errorf("status %d, want 404", response.Code)
+		response := serve(site, http.MethodGet, "/assets/index-BBBBBBBB.js")
+		if response.Code != http.StatusNotFound || response.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("status %d, Cache-Control %q, want 404 and no-store", response.Code, response.Header().Get("Cache-Control"))
 		}
 	}
 	if failed := testutil.ToFloat64(assets.answers.WithLabelValues(resultError)); failed != 2 {
@@ -796,22 +809,29 @@ func TestAFileANewBuildHasAgainIsFoundWhenItsOldCopyIsGone(t *testing.T) {
 	}
 }
 
-// A list that was already running when the copy turned out to be gone began before the cleanup and names that
-// copy again: it does not count, the pod waits for one made after.
+// A list that was already running when the copy turned out to be gone began before the cleanup: it names another
+// copy that is gone as well. It does not count, the pod waits for one made after.
 func TestACopyThatIsGoneIsLookedUpInAListMadeAfterwards(t *testing.T) {
 	bucket := newMemoryBucket()
 	at := newClock()
 	shared := "shared-SSSSSSSS.js"
 	siteA, _ := buildSite(t, buildA, bucket, at)
 	publishOnce(t, siteA)
-	other, _ := buildSite(t, map[string]string{"assets/index-CCCCCCCC.js": "c"}, bucket, at)
+	first := keyAt(at.Now(), shared)
+	// The pod's list names the copy of the first period.
+	other, assets := buildSite(t, map[string]string{"assets/index-CCCCCCCC.js": "c"}, bucket, at)
 	if response := serve(other, http.MethodGet, "/assets/index-AAAAAAAA.js"); response.Code != http.StatusOK {
 		t.Fatalf("status %d", response.Code)
 	}
+	// Build A runs on into the next period, then both periods end, long ago.
+	at.Advance(assetPeriod)
+	publishOnce(t, siteA)
+	second := keyAt(at.Now(), shared)
 	at.Advance(AssetKeep + 2*assetPeriod)
 	siteB, _ := buildSite(t, buildB, bucket, at)
 
-	// A list of the pod is under way, with the old copy in it, while build B publishes and the cleanup runs.
+	// A list of the pod is under way, with the copy of the second period in it, while build B publishes and
+	// the cleanup removes both.
 	listing, release := make(chan struct{}), make(chan struct{})
 	var held atomic.Bool
 	bucket.afterList = func(prefix string) {
@@ -828,6 +848,12 @@ func TestACopyThatIsGoneIsLookedUpInAListMadeAfterwards(t *testing.T) {
 	if err := runCleanup(t, bucket, at.Now()); err != nil {
 		t.Fatal(err)
 	}
+	if bucket.has(first) || bucket.has(second) || first == second {
+		t.Fatal("the cleanup did not remove the copies of both old periods")
+	}
+	if key := assets.listing.Load().key(shared); key != first {
+		t.Fatalf("the pod's list names %q, want the copy of the first period", key)
+	}
 	found := make(chan *httptest.ResponseRecorder)
 	go func() { found <- serve(other, http.MethodGet, "/assets/"+shared) }()
 	// The request has found its copy gone and waits for the list under way.
@@ -839,6 +865,52 @@ func TestACopyThatIsGoneIsLookedUpInAListMadeAfterwards(t *testing.T) {
 	}
 	if response := <-found; response.Code != http.StatusOK || response.Body.String() != buildB["assets/"+shared] {
 		t.Errorf("status %d, body %q, want the file from the current period", response.Code, response.Body.String())
+	}
+}
+
+// Two requests find nothing in the cache; the read of the first has ended by the time the second gets to it. The
+// second takes what the first kept and reads nothing again.
+func TestARequestAfterTheSharedReadTakesWhatItKept(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	_, assets := buildSite(t, buildA, bucket, at)
+	siteB, _ := buildSite(t, buildB, bucket, at)
+	publishOnce(t, siteB)
+	key := keyAt(at.Now(), "index-BBBBBBBB.js")
+	for range 2 {
+		data, err := assets.shared(context.Background(), "index-BBBBBBBB.js", key)
+		if err != nil || string(data) != buildB["assets/index-BBBBBBBB.js"] {
+			t.Fatalf("%q, %v", data, err)
+		}
+	}
+	if opens := bucket.count("open"); opens != 1 {
+		t.Errorf("%d reads from the object store, want 1", opens)
+	}
+}
+
+// A file is served under the same type whichever pod answers: by its extension, and for one nobody knows by its
+// content, as the file server does for the files of the pod's own build.
+func TestAFileHasTheSameTypeFromItsOwnPodAndFromAnother(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	files := map[string]string{
+		"assets/index-AAAAAAAA.js":          "console.log('a')",
+		"assets/icon-abcdefgh.nachounknown": "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 32),
+	}
+	own, _ := buildSite(t, files, bucket, at)
+	publishOnce(t, own)
+	other, _ := buildSite(t, buildB, bucket, at)
+	for name := range files {
+		fromOwn, fromOther := serve(own, http.MethodGet, "/"+name), serve(other, http.MethodGet, "/"+name)
+		if fromOther.Code != http.StatusOK || fromOther.Body.String() != fromOwn.Body.String() {
+			t.Errorf("%s: status %d from the other pod", name, fromOther.Code)
+		}
+		if got, want := fromOther.Header().Get("Content-Type"), fromOwn.Header().Get("Content-Type"); got != want || want == "" {
+			t.Errorf("%s: type %q from the other pod, %q from its own", name, got, want)
+		}
+	}
+	if got := serve(other, http.MethodGet, "/assets/icon-abcdefgh.nachounknown").Header().Get("Content-Type"); got != "image/png" {
+		t.Errorf("a file of an unknown extension: type %q, want it by its content", got)
 	}
 }
 
