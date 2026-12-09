@@ -57,8 +57,9 @@ type IdentityProvider struct {
 }
 
 // Directory is the client of worker at the admin API of Keycloak: it may view and delete users of the realm
-// and nothing else (docs/specification.md 5.3). URL is how worker reaches Keycloak inside the cluster; the
-// ingress does not lead to the admin API. Realm is the realm of the application, taken from the issuer.
+// and nothing else (docs/specification.md 5.3). URL is how worker reaches Keycloak inside the cluster, with the
+// path prefix an existing Keycloak may be served under; the ingress does not lead to the admin API. Realm is the
+// realm of the application, taken from the issuer.
 type Directory struct {
 	URL          *url.URL
 	Realm        string
@@ -294,7 +295,7 @@ func (r *reader) identityProvider() IdentityProvider {
 // …/realms/<name>, as Keycloak builds it.
 func (r *reader) directory() Directory {
 	cfg := Directory{
-		URL:          r.endpoint("NACHO_KEYCLOAK_ADMIN_URL", "http", "https"),
+		URL:          r.keycloak("NACHO_KEYCLOAK_ADMIN_URL"),
 		ClientID:     r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_ID"),
 		ClientSecret: r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET"),
 	}
@@ -414,6 +415,28 @@ func (r *reader) endpoint(name string, schemes ...string) *url.URL {
 		return nil
 	}
 	u.Path = ""
+	return u
+}
+
+// keycloak reads where Keycloak is reached: scheme and host, and the path prefix it may be served under
+// (keycloak.external.url, for example https://example.com/auth), without the trailing slash. Its own paths
+// such as /admin and /realms lie below it.
+func (r *reader) keycloak(name string) *url.URL {
+	raw := r.required(name)
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil {
+		r.fail(name, "expected scheme, host and an optional path prefix, e.g. http://keycloak:8080/auth")
+		return nil
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		r.fail(name, "expected the scheme http or https")
+		return nil
+	}
+	u.Path = strings.TrimSuffix(u.Path, "/")
+	u.RawPath = ""
 	return u
 }
 

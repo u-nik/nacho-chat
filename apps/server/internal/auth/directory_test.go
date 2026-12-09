@@ -101,6 +101,25 @@ func TestTheDirectoryReadsAndDeletesUsersWithOneTokenWhileItLasts(t *testing.T) 
 	}
 }
 
+// An existing Keycloak may be served under a path prefix (docs/specification.md 5.3): token endpoint and admin
+// API lie below it.
+func TestTheDirectoryReachesAKeycloakUnderAPathPrefix(t *testing.T) {
+	keycloak := &fakeKeycloak{users: map[string]DirectoryUser{"kc-ada": {Email: "ada@example.com"}}}
+	server := httptest.NewServer(http.StripPrefix("/auth", keycloak))
+	t.Cleanup(server.Close)
+	base, err := url.Parse(server.URL + "/auth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := NewKeycloakDirectory(base, "nacho", "nacho-worker", "worker-secret")
+	if user, err := directory.User(context.Background(), "kc-ada"); err != nil || user.Email != "ada@example.com" {
+		t.Fatalf("User = %+v, %v", user, err)
+	}
+	if err := directory.DeleteUser(context.Background(), "kc-ada"); err != nil || keycloak.tokens != 1 {
+		t.Errorf("DeleteUser: %v, %d tokens", err, keycloak.tokens)
+	}
+}
+
 func TestTheDirectoryFetchesANewTokenOnceWhenKeycloakRefusesTheOld(t *testing.T) {
 	keycloak := &fakeKeycloak{users: map[string]DirectoryUser{"kc-ada": {Email: "ada@example.com"}}}
 	directory := newDirectory(t, keycloak)

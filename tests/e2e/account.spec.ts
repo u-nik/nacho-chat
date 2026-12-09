@@ -70,7 +70,7 @@ test("if two Owners delete their accounts shortly after each other, only one goe
   await expect(bensPage.getByTestId("delete-account-confirmation")).toHaveCount(0);
 });
 
-test("a deleted account leaves its Spaces, what it wrote stays without a name, and it can no longer sign in", async ({
+test("a deleted account leaves its Spaces, what it wrote stays without a name, and it can no longer sign in", { tag: "@keycloak" }, async ({
   page,
   newSession,
   guard,

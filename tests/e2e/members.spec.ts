@@ -19,6 +19,7 @@ import {
 } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, type Person } from "./support/keycloak.ts";
+import { linkIn, mailWithLinkTo } from "./support/mailbox.ts";
 
 // The calls on a single member, the member list of a Space, and the list of its conversations.
 const MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
@@ -83,6 +84,23 @@ test("roles: once appointed Admin, a member sees the settings", async ({ page, n
   await expect(memberRow(bensPage, anna).getByTestId("member-email")).toHaveText(anna.email);
   await expect(ownMemberRow(bensPage).getByTestId("member-menu")).toBeVisible();
   await expect(memberRow(bensPage, anna).getByTestId("member-menu")).toHaveCount(0);
+});
+
+test("appointing an Owner tells every Owner by email, at the address Keycloak holds", { tag: "@keycloak" }, async ({
+  page,
+  newSession,
+}) => {
+  const { anna, ben, space } = await spaceWithMember(page, newSession);
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "owner").click();
+  await expect(page.getByTestId("toast-role-changed")).toBeVisible();
+
+  // Before every email to an account, worker asks Keycloak's admin API for the address (specification 5.3): without
+  // an answer there, the notice does not go out.
+  const link = `${new URL(page.url()).origin}/s/${space.slug}`;
+  for (const person of [anna, ben]) {
+    expect(linkIn(await mailWithLinkTo(person.email, link), link)).toBe(link);
+  }
 });
 
 test("the response to an action shows in the list immediately, even if the reload hangs", async ({

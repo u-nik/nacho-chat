@@ -1,0 +1,34 @@
+# Layered over dev/values.local.yaml and tests/chart/existing-keycloak.yaml for task test:install:keycloak: the
+# Keycloak that dev/scripts/existing-keycloak.sh runs in the namespace `sso` (dev/install/keycloak.yaml), under a path
+# prefix as in the value set. What a kind cluster lacks goes back to the local cluster: Ingress instead of Gateway API,
+# images without a mirror, no node pool or priority class, the Secrets from dev/manifests instead of External
+# Secrets, no Prometheus operator. The rest of the value set stays, including the namespaceSelector for the
+# NetworkPolicies and registration limited to domains.
+smtp:
+  # In the application's namespace, for worker and for Keycloak in its own.
+  host: nacho-mailpit.nacho.svc
+keycloak:
+  external:
+    url: https://auth.nacho.localhost:8443/auth
+    adminUrl: http://keycloak.sso.svc:8080/auth
+  # Only for the bundled one (dev/values.local.yaml).
+  exposeAdmin: false
+ingress:
+  enabled: true
+gateway:
+  enabled: false
+imageRegistry: ""
+imagePullSecrets: []
+priorityClassName: ""
+# Helm merges maps: an empty one would keep the node pool of the value set, null drops it.
+nodeSelector: null
+tolerations: []
+externalSecrets:
+  enabled: false
+observability:
+  podMonitors: false
+  alertRules: false
+  dashboard: false
+# The browser tests create Spaces as anyone.
+spaces:
+  creation: everyone

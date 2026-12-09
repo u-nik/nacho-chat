@@ -4,6 +4,8 @@ version: "3"
 set: [errexit, nounset, pipefail]
 
 vars:
+  # The local cluster; the installations of test:install run in clusters of their own, which they name here
+  # (task CLUSTER=… recomputes everything below).
   CLUSTER: nacho
   NAMESPACE: nacho
   LOCAL: "{{.ROOT_DIR}}/dev/.local"
@@ -29,6 +31,17 @@ vars:
   KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0
   # The oldest and the newest Kubernetes minor version maintained upstream (docs/specification.md 7.6).
   KUBERNETES_VERSIONS: 1.34.0 1.36.0
+  # kind's node image of the oldest of them (test:install:oldest), from the release of kind that CI installs; the
+  # newest is in dev/kind-config.yaml. chart:check compares both with KUBERNETES_VERSIONS.
+  KIND_IMAGE_OLDEST: kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d
+  # The node image of the cluster; empty: the one in dev/kind-config.yaml.
+  KIND_IMAGE: ""
+  # Values files layered over dev/values.local.yaml (deploy), for the installations of test:install.
+  VALUES: ""
+  # What runs where, for test:network: bundled, external or existing-keycloak.
+  INSTALLATION: bundled
+  # Where the browser tests reach Keycloak (test:e2e); an existing one has a path prefix.
+  AUTH_ORIGIN: https://auth.nacho.localhost:8443
 
 
 tasks:
@@ -67,7 +80,7 @@ tasks:
       # What only the local cluster needs and the chart does not bring: its Secrets and the mailbox.
       - "{{.KUBECTL}} --namespace {{.NAMESPACE}} apply --filename dev/manifests"
       - >-
-        {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}} --values dev/values.local.yaml
+        {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}} --values dev/values.local.yaml {{.VALUES}}
         --set image.server.tag={{.SERVER_BUILD}} --set image.keycloak.tag={{.KEYCLOAK_BUILD}}
         --wait --timeout 15m
 
@@ -102,20 +115,20 @@ tasks:
     cmds:
       - npm run dev
 
+  # cluster and platform are not internal: the tasks test:install call them for clusters of their own.
   cluster:
-    internal: true
     cmds:
       - mkdir -p {{.LOCAL}}
       - >-
         kind get clusters 2>/dev/null | grep -qx {{.CLUSTER}}
-        || kind create cluster --config dev/kind-config.yaml --kubeconfig {{.KUBECONFIG_FILE}} --wait 180s
+        || kind create cluster --config dev/kind-config.yaml --name {{.CLUSTER}} {{with .KIND_IMAGE}}--image {{.}}{{end}}
+        --kubeconfig {{.KUBECONFIG_FILE}} --wait 180s
       # Also when the cluster already existed and dev/.local is missing.
       - kind export kubeconfig --name {{.CLUSTER}} --kubeconfig {{.KUBECONFIG_FILE}}
 
   # What the chart requires (docs/specification.md 7.1), in a lean form: ingress controller, operator for
   # PostgreSQL, certificate, Keycloak's name inside the cluster.
   platform:
-    internal: true
     cmds:
       - dev/scripts/certs.sh {{.LOCAL}}/certs
       - for ns in traefik {{.NAMESPACE}}; do {{.KUBECTL}} create namespace $ns --dry-run=client -o yaml | {{.KUBECTL}} apply -f -; done
@@ -238,11 +251,31 @@ tasks:
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/external.yaml
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/existing-keycloak.yaml
+      # The same two as test:install installs them in a kind cluster.
+      - >-
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values dev/values.local.yaml
+        --values tests/chart/external.yaml --values tests/chart/install/external.yaml
+      - >-
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values dev/values.local.yaml
+        --values tests/chart/existing-keycloak.yaml --values tests/chart/install/existing-keycloak.yaml
       # registration.domains reaches api, worker and the realm in lower case and without duplicates (3.17).
       - >-
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set registration.mode=domains --set 'registration.domains={Example.COM,example.com,example.org}'
         | grep -c -F -e 'value: "example.com,example.org"' -e '(?:example\\.com|example\\.org)$')" = 3
+      # The docs name the minimum version of an existing Keycloak from .infra/Chart.yaml (specification 5.3).
+      - dev/scripts/keycloak-version.sh check
+      # kind's node images are those of the oldest and the newest version the chart is validated against.
+      - |
+        minor() { sed -E 's/.*kindest\/node:v([0-9]+\.[0-9]+)\..*/\1/'; }
+        oldest=$(echo "{{.KIND_IMAGE_OLDEST}}" | minor)
+        newest=$(grep -m 1 'image: kindest/node:' dev/kind-config.yaml | minor)
+        want_oldest=$(echo "{{.KUBERNETES_VERSIONS}}" | awk '{ print $1 }' | cut -d . -f 1,2)
+        want_newest=$(echo "{{.KUBERNETES_VERSIONS}}" | awk '{ print $NF }' | cut -d . -f 1,2)
+        if [ "$oldest" != "$want_oldest" ] || [ "$newest" != "$want_newest" ]; then
+          echo "kind runs $oldest (KIND_IMAGE_OLDEST) and $newest (dev/kind-config.yaml), KUBERNETES_VERSIONS names $want_oldest and $want_newest" >&2
+          exit 1
+        fi
       - task: chart:validate
       - task: chart:rules
 
@@ -285,7 +318,7 @@ tasks:
   test:network:
     desc: Checks the NetworkPolicies in the running local cluster with short-lived pods per role
     cmds:
-      - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
+      - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.INSTALLATION}}
 
   test:load:
     desc: "Load test against the running local cluster, with Docker Desktop; options after --, for example -- -members 5000 (see nacho-load -h)"
@@ -317,6 +350,7 @@ tasks:
     deps: [e2e:install]
     env:
       NACHO_E2E_ORIGIN: "{{.ORIGIN}}"
+      NACHO_E2E_AUTH_ORIGIN: "{{.AUTH_ORIGIN}}"
       # Node does not know the local certificate authority by itself; the browser takes it from the system.
       NODE_EXTRA_CA_CERTS: "{{.LOCAL}}/certs/ca.pem"
       # The test of sign-in through an external provider (tests/e2e/broker.spec.ts) sets that provider up itself
@@ -335,6 +369,54 @@ tasks:
         silent: true
       - npx playwright install chromium
       - npx playwright test {{.CLI_ARGS}}
+
+  # --- Installations (docs/specification.md 7.5) -----------------------------------------------------
+  # Each in a kind cluster of its own, which never touches the local cluster but takes the same port on the machine:
+  # stop or delete the local cluster first. A run starts with a new cluster and deletes it once everything has
+  # passed; after a failure it stays for inspection (task CLUSTER=<name> status) until task CLUSTER=<name> down or
+  # task test:install:down.
+
+  test:install:down:
+    desc: Delete the clusters of the installations that a failed or interrupted run left behind; the local cluster stays
+    cmds:
+      - for: [nacho-oldest, nacho-external, nacho-keycloak]
+        cmd: kind delete cluster --name {{.ITEM}}
+
+  test:install:oldest:
+    desc: The bundled installation on the oldest supported Kubernetes, with the network check and every browser test, in the cluster nacho-oldest (needs Docker, about half an hour)
+    cmds:
+      - "{{.TASK_EXE}} CLUSTER=nacho-oldest KIND_IMAGE={{.KIND_IMAGE_OLDEST}} down up test:network test:e2e"
+      - "{{.TASK_EXE}} CLUSTER=nacho-oldest down"
+
+  test:install:external:
+    desc: Every data store outside the chart (tests/chart/external.yaml), with the network check and the browser tests tagged @stores, in the cluster nacho-external (needs Docker)
+    vars:
+      CLUSTER: nacho-external
+    cmds:
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down cluster platform"
+      - >-
+        dev/scripts/external-stores.sh {{.KUBECONFIG_FILE}} kind-{{.CLUSTER}} stores {{.NAMESPACE}}
+        {{.LOCAL}}/certs/ca.pem
+      - >-
+        {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=external
+        VALUES="--values tests/chart/external.yaml --values tests/chart/install/external.yaml"
+        deploy test:network test:e2e -- --grep @stores
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
+
+  test:install:keycloak:
+    desc: "An existing Keycloak (tests/chart/existing-keycloak.yaml), with the network check and the browser tests tagged @keycloak, in the cluster nacho-keycloak; the version: task test:install:keycloak -- minimum (default), bundled or for example 26.9.0 (needs Docker)"
+    vars:
+      CLUSTER: nacho-keycloak
+      IMAGE:
+        sh: dev/scripts/keycloak-version.sh image {{.CLI_ARGS | default "minimum"}}
+    cmds:
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down cluster platform"
+      - dev/scripts/existing-keycloak.sh {{.KUBECONFIG_FILE}} kind-{{.CLUSTER}} sso {{.NAMESPACE}} {{.IMAGE}}
+      - >-
+        {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=existing-keycloak AUTH_ORIGIN=https://auth.nacho.localhost:8443/auth
+        VALUES="--values tests/chart/existing-keycloak.yaml --values tests/chart/install/existing-keycloak.yaml"
+        deploy test:network test:e2e -- --grep @keycloak
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   e2e:install:
     internal: true

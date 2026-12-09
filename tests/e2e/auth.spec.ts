@@ -10,7 +10,9 @@ import {
 } from "./support/keycloak.ts";
 import { adminAccess, realmEvents, signInErrors } from "./support/keycloak-admin.ts";
 
-test("registration with a confirmed email address leads into the application", async ({ page }) => {
+test("registration with a confirmed email address leads into the application", { tag: ["@stores", "@keycloak"] }, async ({
+  page,
+}) => {
   const person = newPerson();
   await signUp(page, person);
 
@@ -25,7 +27,11 @@ test("without a session, the application leads to sign-in", async ({ page, guard
   await expectSignInPage(page);
 });
 
-test("signing out ends the session in every tab and at Keycloak", async ({ context, page, guard }) => {
+test("signing out ends the session in every tab and at Keycloak", { tag: "@keycloak" }, async ({
+  context,
+  page,
+  guard,
+}) => {
   guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);
@@ -47,7 +53,11 @@ test("signing out ends the session in every tab and at Keycloak", async ({ conte
   await expectShell(secondTab, person);
 });
 
-test("if Keycloak signs the person out, the session ends in Nacho too", async ({ context, page, guard }) => {
+test("if Keycloak signs the person out, the session ends in Nacho too", { tag: "@keycloak" }, async ({
+  context,
+  page,
+  guard,
+}) => {
   guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);

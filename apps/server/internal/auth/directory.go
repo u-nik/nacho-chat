@@ -57,8 +57,9 @@ type KeycloakDirectory struct {
 	expiry time.Time
 }
 
-// NewKeycloakDirectory builds the client. base is scheme and host of Keycloak, such as
-// http://nacho-keycloak:8080; realm is the realm of the application.
+// NewKeycloakDirectory builds the client. base is scheme and host of Keycloak, with the path prefix it may be
+// served under, such as http://nacho-keycloak:8080 or http://keycloak.sso:8080/auth; realm is the realm of the
+// application.
 func NewKeycloakDirectory(base *url.URL, realm, clientID, clientSecret string) *KeycloakDirectory {
 	return &KeycloakDirectory{
 		base:         strings.TrimSuffix(base.String(), "/"),

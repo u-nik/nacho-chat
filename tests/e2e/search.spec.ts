@@ -24,7 +24,7 @@ const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 // One member of a Space.
 const MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
 
-test("the search finds words in every form of their stem, highlights them and leads to the message", async ({
+test("the search finds words in every form of their stem, highlights them and leads to the message", { tag: "@stores" }, async ({
   page,
   newSession,
 }) => {

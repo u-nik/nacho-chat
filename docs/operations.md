@@ -123,6 +123,22 @@ roles then scale only by CPU. A `realtime` pod holds at most `realtime.maxConnec
 further ones; without the connection metric, `autoscaling.realtime.minReplicas` must therefore suffice for all browsers
 that are open at the same time.
 
+## Tested combinations
+
+Before a release, CI installs the chart in kind clusters and runs the check of the NetworkPolicies and browser tests
+against each (specification 7.5); a version tag publishes nothing from a commit on which one of them failed.
+
+| Installation | Kubernetes | Outside the chart | Browser tests |
+|---|---|---|---|
+| Everything bundled | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
+| Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
+| An existing Keycloak (`tests/chart/existing-keycloak.yaml`) | The newest | Keycloak from the official image with the JARs of the release, in a namespace of its own and under a path prefix; once at the minimum and once at the bundled version | Registration with captcha, sign-in, sign-out through the back channel, deleting an account, an email to the address from the admin API |
+
+What these sets of values switch on and kind lacks (Gateway API, a registry mirror, node pools and a priority class,
+External Secrets, the Prometheus operator) is rendered and validated against the Kubernetes API, not installed. Locally,
+with the local cluster stopped: `task test:install:oldest`, `task test:install:external` and
+`task test:install:keycloak -- minimum` (or `bundled`, or a version), each in a kind cluster of its own.
+
 ## Existing clusters
 
 The chart fits into a cluster that runs other things as well (specification 7.6). What it offers for that:
@@ -164,7 +180,7 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
 Every data store of the chart can be replaced by a service outside it (specification 7.1, 7.6). Whoever does that
 backs it up there; the chart's backup covers only what it runs itself.
 
-- PostgreSQL (`postgres.enabled: false`, `postgres.external`): at least version 17 with UTF-8 and ICU, tested with 18.
+- PostgreSQL (`postgres.enabled: false`, `postgres.external`): at least version 17 with UTF-8 and ICU, tested with 17 and 18.
   The database `nacho` belongs to the login `nacho_migrate`, which the migrations use; the roles sign in as `nacho_app`,
   which may not be a superuser, bypass row-level security or be a member of `nacho_migrate` (7.4). The passwords are
   those of the Secrets `nacho-db-migrate` and `nacho-db-app`. As an administrator of the server:
@@ -192,7 +208,7 @@ backs it up there; the chart's backup covers only what it runs itself.
 ## An existing Keycloak
 
 Instead of the bundled Keycloak, the chart can use one that is already running (specification 5.3): from version 26.8.2
-up to the bundled one, in the same cluster. Checked by hand in the local cluster with 26.8.2 in a namespace of its own.
+up to the bundled one, in the same cluster. CI tests both ends of the range (Tested combinations).
 Nacho gets a realm of its own there (`keycloak.realm`).
 
 1. Download the JARs of the release and verify them (Getting a release). Put both into Keycloak's `providers` folder; an
@@ -210,6 +226,7 @@ Nacho gets a realm of its own there (`keycloak.realm`).
      external:
        # With its path prefix, if it has one, for example https://example.com/auth.
        url: https://sso.example.com
+       # Inside the cluster, with the path Keycloak itself is served under (http-relative-path), if not /.
        adminUrl: http://keycloak.sso:8080
        # Where it runs: it reports ended sessions to the internal port of api.
        namespaceSelector:
