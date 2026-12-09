@@ -1,38 +1,86 @@
 #!/usr/bin/env bash
 # Checks the NetworkPolicies in the local cluster (docs/specification.md 7.1): short-lived pods with the labels of a
 # role try to reach the components, and every result must match the expectation. A pod without a
-# role reaches nothing. Usage: network-policies.sh <kubeconfig> <context> <namespace>
+# role reaches nothing. The installation says what runs where: bundled (task up), external (every data store in the
+# namespace `stores`, task test:install:external) or existing-keycloak (Keycloak in the namespace `sso`, task
+# test:install:keycloak).
+# Usage: network-policies.sh <kubeconfig> <context> <namespace> [bundled|external|existing-keycloak]
 set -euo pipefail
 
 kubeconfig=$1
 context=$2
 namespace=$3
+installation=${4:-bundled}
 kubectl=(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace")
 
-# Per line: name of the pod, its labels and what it should reach (open) or not (closed). The labels are those of
-# the release nacho (task deploy).
-checks=$(
-  cat <<'EOF'
-probe-stranger run=nacho-network-probe nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-keycloak:8080=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
-probe-worker app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=worker nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open nacho-keycloak:8080=open nacho-api:9090=closed nacho-backup-store:9000=closed
-probe-api app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=api nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-keycloak:8080=closed nacho-backup-store:9000=closed
-probe-realtime app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=realtime nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=closed nacho-clamd:3310=closed
-probe-keycloak app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=keycloak nacho-api:9090=open nacho-postgres-rw:5432=open nacho-mailpit:1025=open nacho-nats:4222=closed
-probe-config app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=keycloak-config nacho-keycloak:8080=open nacho-postgres-rw:5432=closed
-probe-backup-files app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=backup-files nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
-probe-backup-offsite app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=backup-offsite nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
-probe-restore-check app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=restore-check nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
-EOF
-)
-
-# A pod that may start under Pod Security "restricted" and tries every target once. It carries the labels
-# of the role so that the role's NetworkPolicies apply to it, and it never reports ready: this way the Services of
-# these labels get no endpoint that listens to nothing, even if the E2E suite runs alongside.
-probe() {
-  probe_in "$namespace" "$@"
+# The labels of a role of the release nacho (task deploy).
+role() {
+  echo "app.kubernetes.io/name=nacho,app.kubernetes.io/instance=nacho,app.kubernetes.io/component=$1"
 }
+stranger=run=nacho-network-probe
 
-# probe in another namespace, for example that of the ingress controller.
+# Per line: the namespace of the pod (. for the application's), its name, its labels and what it should reach (open)
+# or not (closed). From another namespace, the application's Services carry its name.
+case "$installation" in
+  bundled)
+    checks=$(
+      cat <<EOF
+. probe-stranger $stranger nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-keycloak:8080=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
+. probe-worker $(role worker) nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open nacho-keycloak:8080=open nacho-api:9090=closed nacho-backup-store:9000=closed
+. probe-api $(role api) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-keycloak:8080=closed nacho-backup-store:9000=closed
+. probe-realtime $(role realtime) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=closed nacho-clamd:3310=closed
+. probe-keycloak $(role keycloak) nacho-api:9090=open nacho-postgres-rw:5432=open nacho-mailpit:1025=open nacho-nats:4222=closed
+. probe-config $(role keycloak-config) nacho-keycloak:8080=open nacho-postgres-rw:5432=closed
+. probe-backup-files $(role backup-files) nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
+. probe-backup-offsite $(role backup-offsite) nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
+. probe-restore-check $(role restore-check) nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
+EOF
+    )
+    ;;
+  # The stores have no NetworkPolicies of the chart: the roles reach them, and they reach nothing of the
+  # application.
+  external)
+    checks=$(
+      cat <<EOF
+. probe-stranger $stranger nacho-api:9090=closed nacho-keycloak:8080=closed nacho-mailpit:1025=closed
+. probe-worker $(role worker) postgres.stores:5432=open nats.stores:4222=open object-store.stores:9000=open clamd.stores:3310=open nacho-mailpit:1025=open nacho-keycloak:8080=open nacho-api:9090=closed
+. probe-api $(role api) postgres.stores:5432=open nats.stores:4222=open object-store.stores:9000=open nacho-mailpit:1025=closed nacho-keycloak:8080=closed
+. probe-realtime $(role realtime) postgres.stores:5432=open nats.stores:4222=open nacho-keycloak:8080=closed
+. probe-keycloak $(role keycloak) nacho-api:9090=open postgres.stores:5432=open nacho-mailpit:1025=open
+. probe-config $(role keycloak-config) nacho-keycloak:8080=open nacho-api:9090=closed
+. probe-backup-files $(role backup-files) object-store.stores:9000=open backup-store.stores:9000=open nacho-keycloak:8080=closed
+. probe-backup-offsite $(role backup-offsite) backup-store.stores:9000=open nacho-api:9090=closed
+stores probe-store $stranger nacho-api.$namespace:9090=closed nacho-keycloak.$namespace:8080=closed nacho-mailpit.$namespace:1025=closed
+EOF
+    )
+    ;;
+  # keycloak.external.namespaceSelector lets every pod of the namespace sso reach api's internal port, nobody else
+  # outside the application's namespace; worker and keycloak-config-cli reach Keycloak.
+  existing-keycloak)
+    checks=$(
+      cat <<EOF
+. probe-stranger $stranger nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
+. probe-worker $(role worker) nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open keycloak.sso:8080=open nacho-api:9090=closed nacho-backup-store:9000=closed
+. probe-api $(role api) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
+. probe-realtime $(role realtime) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=closed nacho-clamd:3310=closed
+. probe-config $(role keycloak-config) keycloak.sso:8080=open nacho-postgres-rw:5432=closed
+. probe-backup-files $(role backup-files) nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
+. probe-backup-offsite $(role backup-offsite) nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
+. probe-restore-check $(role restore-check) nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
+sso probe-sso $stranger nacho-api.$namespace:9090=open nacho-api.$namespace:8080=closed nacho-postgres-rw.$namespace:5432=closed nacho-nats.$namespace:4222=closed nacho-object-store.$namespace:9000=closed
+default probe-elsewhere $stranger nacho-api.$namespace:9090=closed nacho-postgres-rw.$namespace:5432=closed
+EOF
+    )
+    ;;
+  *)
+    echo "network-policies.sh: unknown installation $installation (bundled, external or existing-keycloak)" >&2
+    exit 2
+    ;;
+esac
+
+# A pod in the given namespace that may start under Pod Security "restricted" and tries every target once. It carries
+# the labels of the role so that the role's NetworkPolicies apply to it, and it never reports ready: this way the
+# Services of these labels get no endpoint that listens to nothing, even if the E2E suite runs alongside.
 probe_in() {
   local in=$1 name=$2 labels=$3 script=$4
   local overrides
@@ -42,16 +90,17 @@ probe_in() {
 }
 
 failed=0
-while read -r name labels expectations; do
+while read -r in name labels expectations; do
+  [ "$in" != . ] || in=$namespace
   script=""
   for entry in $expectations; do
     target=${entry%=*}
     script+="if nc -z -w 3 ${target%:*} ${target#*:}; then echo $target=open; else echo $target=closed; fi; "
   done
-  got=$(probe "$name" "$labels" "$script")
+  got=$(probe_in "$in" "$name" "$labels" "$script")
   for entry in $expectations; do
     if ! grep -qx "$entry" <<<"$got"; then
-      echo "$name: expected $entry, was $(grep "^${entry%=*}=" <<<"$got" || echo 'nothing')" >&2
+      echo "$name in $in: expected $entry, was $(grep "^${entry%=*}=" <<<"$got" || echo 'nothing')" >&2
       failed=1
     fi
   done
@@ -77,13 +126,16 @@ for expectation in "traefik probe-ingress open" "$namespace probe-stranger close
   fi
 done
 
-# In the tests, clamd knows only the test signature and reaches nothing, neither inside the cluster nor outside.
-for target in nacho-postgres-rw/5432 1.1.1.1/443; do
-  if "${kubectl[@]}" exec deploy/nacho-clamd -c clamd -- timeout 3 bash -c "</dev/tcp/$target" 2>/dev/null; then
-    echo "clamd reaches $target" >&2
-    failed=1
-  fi
-done
+# In the tests, clamd knows only the test signature and reaches nothing, neither inside the cluster nor outside. Only
+# where the chart runs it.
+if [ "$installation" != external ]; then
+  for target in nacho-postgres-rw/5432 1.1.1.1/443; do
+    if "${kubectl[@]}" exec deploy/nacho-clamd -c clamd -- timeout 3 bash -c "</dev/tcp/$target" 2>/dev/null; then
+      echo "clamd reaches $target" >&2
+      failed=1
+    fi
+  done
+fi
 
 if [ "$failed" -ne 0 ]; then
   exit 1

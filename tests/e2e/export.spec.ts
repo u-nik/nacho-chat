@@ -34,7 +34,9 @@ async function downloadFrom<T>(page: Page, testId: string): Promise<{ name: stri
   return { name: download.suggestedFilename(), content: JSON.parse(await readFile(path, "utf8")) as T };
 }
 
-test("the data export of one's own account comes as a file with profile and written messages", async ({ page }) => {
+test("the data export of one's own account comes as a file with profile and written messages", { tag: "@stores" }, async ({
+  page,
+}) => {
   const person = newPerson();
   await signUp(page, person);
   const space = await createSpace(page);
@@ -56,7 +58,7 @@ test("the data export of one's own account comes as a file with profile and writ
   await expect(page.getByTestId("account-export-button-error")).toHaveCount(0);
 });
 
-test("an Owner exports their Space, even after deleting it", async ({ page }) => {
+test("an Owner exports their Space, even after deleting it", { tag: "@stores" }, async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);
   const space = await createSpace(page);
