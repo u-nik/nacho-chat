@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HISTORY_PAGE_SIZE } from "../../src/constants/chat.ts";
+import { HISTORY_PAGE_SIZE, HISTORY_PAGES_MAX } from "../../src/constants/chat.ts";
 import {
   aroundBefore,
   aroundParam,
   arrivedSince,
   coversSeq,
   findMessage,
+  HISTORY_WINDOW,
   historyBounds,
   historyMessages,
   historyRows,
   isLastContent,
   lastAuthor,
+  latestPage,
   newerMessage,
   newerParam,
   olderParam,
@@ -19,6 +21,7 @@ import {
   openingSeq,
   placeMessage,
   prependOf,
+  resizedByTrim,
   startParam,
   summarize,
   withoutFile,
@@ -116,6 +119,42 @@ test("upward the window loads up to the first message, downward it asks after it
   assert.equal(olderParam(history([]).pages), undefined);
   assert.deepEqual(newerParam(history([51, 52], [53]).pages), { after: 53 });
   assert.deepEqual(newerParam(history([]).pages), { after: 0 });
+});
+
+test("a window pages with the limit and the cursors of what is loaded", () => {
+  const { pages } = history([51, 52], [53]);
+  assert.equal(HISTORY_WINDOW.maxPages, HISTORY_PAGES_MAX);
+  assert.deepEqual(HISTORY_WINDOW.getPreviousPageParam(pages[0], pages), { before: 51 });
+  assert.deepEqual(HISTORY_WINDOW.getNextPageParam(pages[1], pages), { after: 53 });
+  // At the first message there is nothing older to load.
+  const start = history([1, 2]).pages;
+  assert.equal(HISTORY_WINDOW.getPreviousPageParam(start[0], start), undefined);
+});
+
+test("of a window nobody shows, the newest messages stay as one page", () => {
+  const numbers = (from, count) => Array.from({ length: count }, (_, index) => from + index);
+  // One page that is no longer than a page stays what it is.
+  const short = history([7, 8, 9]);
+  assert.equal(latestPage(short), short);
+  const full = history(numbers(1, HISTORY_PAGE_SIZE));
+  assert.equal(latestPage(full), full);
+
+  // Several pages: the newest messages across them, as many as a page holds, fetched like the end.
+  const several = history(numbers(1, HISTORY_PAGE_SIZE), numbers(HISTORY_PAGE_SIZE + 1, HISTORY_PAGE_SIZE), [
+    2 * HISTORY_PAGE_SIZE + 1,
+    2 * HISTORY_PAGE_SIZE + 2,
+  ]);
+  several.pageParams = [{ before: HISTORY_PAGE_SIZE + 1 }, {}, { after: 2 * HISTORY_PAGE_SIZE }];
+  const kept = latestPage(several);
+  assert.deepEqual(seqs(kept), [numbers(HISTORY_PAGE_SIZE + 3, HISTORY_PAGE_SIZE)]);
+  assert.deepEqual(kept.pageParams, [{}]);
+  assert.equal(several.pages.length, 3, "the window itself is left as it was");
+
+  // One page that grew with what arrived: its end.
+  const grown = history(numbers(1, 3 * HISTORY_PAGE_SIZE));
+  assert.deepEqual(seqs(latestPage(grown)), [numbers(2 * HISTORY_PAGE_SIZE + 1, HISTORY_PAGE_SIZE)]);
+  // An empty page at the end says that nothing follows; the messages before it stay.
+  assert.deepEqual(seqs(latestPage(history([4, 5], []))), [[4, 5]]);
 });
 
 test("the window contains a position if it lies between its bounds", () => {
@@ -389,6 +428,24 @@ test("loading more at the top counts what came before the old first row and whet
   assert.equal(prependOf(loaded[0], loaded), null);
   assert.equal(prependOf(loaded[0], historyRows([message(7)], [], OPTIONS)), null);
   assert.equal(prependOf(null, loaded), null);
+});
+
+test("dropping rows at the top tells whether the row that is first now changes height", () => {
+  const all = [message(1), message(2), message(3, { createdAt: at(1) }), message(4, { createdAt: at(2) })];
+  const loaded = historyRows(all, [], OPTIONS);
+  // The same person on the same day: the new first row gains date and header.
+  const trimmed = historyRows(all.slice(2), [], OPTIONS);
+  assert.equal(resizedByTrim(loaded, trimmed), "id-3");
+  // It already started its day and its group: it stays as it is.
+  const yesterday = { author: BEN, createdAt: at(-24 * 60) };
+  const days = [message(1, yesterday), message(2, yesterday), message(3), message(4, { createdAt: at(1) })];
+  const others = { ...OPTIONS, ownMemberId: "m-niemand" };
+  assert.equal(resizedByTrim(historyRows(days, [], others), historyRows(days.slice(2), [], others)), null);
+  // Nothing was dropped before it, it was not there before, or nothing is left.
+  assert.equal(resizedByTrim(loaded, loaded), null);
+  assert.equal(resizedByTrim(trimmed, loaded), null);
+  assert.equal(resizedByTrim(loaded, historyRows([message(7)], [], OPTIONS)), null);
+  assert.equal(resizedByTrim(loaded, []), null);
 });
 
 test("only new messages from others that still exist are announced", () => {

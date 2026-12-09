@@ -75,6 +75,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   or reply (`aroundParam`; for a reply once more by its bound, `aroundBefore`, if the thread outgrew that page before
   the answer) and to the end. Only at the end of the thread does the view follow new replies; at the end of a slice
   that stops earlier, the next page is added below and the reading position stays.
+- Both slices keep at most `HISTORY_PAGES_MAX` pages (`HISTORY_WINDOW` in `src/lib/messages.ts`): a page loaded at one
+  end drops the one at the other, and the reading position stays put. Without its newest page a slice no longer reaches
+  the end: new messages do not join it, and the jump to the end loads it afresh. Whatever a view remembers per row
+  (measured heights) goes with the row, and a thread holds its place by a reply, not by its distance from an end. When
+  its view goes, a slice sheds its pages (`trimUnlessShown` in `src/lib/queries/changes.ts` with `latestPage`): its
+  newest stays, or nothing if it no longer reached the end.
 - What is the person's own about a message (unread replies in a thread they follow) is not in the message: an event
   carries the same message to everyone. The history joins it from a query of its own (`useUnreadReplies`) and says
   with `data-thread-marks` whether that has loaded: a browser test waits for it before it expects a mark to be absent.

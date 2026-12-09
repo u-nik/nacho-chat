@@ -109,6 +109,41 @@ export function adoptResponse(
   }
 }
 
+// A query that nobody shows any more keeps only what `trim` leaves of its data. Without a `trim`, nothing of it is of
+// use to the next view: it goes and loads fresh then.
+export async function trimUnlessShown<T>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  trim: ((data: T) => T) | null,
+): Promise<void> {
+  // A fetch still in flight (a loader reloading the query for whoever comes next) writes all it fetched when it ends:
+  // only then is there something to trim.
+  await fetchSettled(queryClient, queryKey);
+  const query = queryClient.getQueryCache().find<T>({ queryKey, exact: true });
+  // Someone shows it again, or a fetch is waiting for the network.
+  if (query === undefined || query.isActive() || query.state.fetchStatus !== "idle") {
+    return;
+  }
+  const data = query.state.data;
+  if (data === undefined) {
+    return;
+  }
+  if (trim === null) {
+    queryClient.removeQueries({ queryKey, exact: true, type: "inactive" });
+    return;
+  }
+  const kept = trim(data);
+  if (kept === data) {
+    return;
+  }
+  // Writing by hand would remove a "stale" mark; the query still loads the next time it is shown.
+  const stale = query.state.isInvalidated;
+  queryClient.setQueryData<T>(queryKey, kept);
+  if (stale) {
+    void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
+  }
+}
+
 // What may have changed under these prefixes without an event saying so: what nobody shows is dropped and loads fresh
 // the next time it is shown; what is visible reloads. If a loader is fetching some of it right now, its fetch stays,
 // because discarding would abort it, and afterwards the query counts as stale.
