@@ -39,8 +39,9 @@ done
 
 # The JARs as a release publishes them; the version in their names does not matter here.
 apps/keycloak/build-jars.sh "$work/providers" install-test >/dev/null
+# Applied on the server: kubectl apply would copy the JARs into an annotation, whose limit they nearly reach.
 "${kubectl[@]}" --namespace "$keycloak" create configmap keycloak-providers --from-file "$work/providers" \
-  --dry-run=client -o yaml | "${kubectl[@]}" apply -f -
+  --dry-run=client -o yaml | "${kubectl[@]}" apply --server-side --force-conflicts -f -
 
 sed "s|KEYCLOAK_IMAGE|$image|" dev/install/keycloak.yaml | "${kubectl[@]}" --namespace "$keycloak" apply -f -
 # Whoever runs the mailbox lets this Keycloak send through it (docs/operations.md, step 4): the chart's default deny

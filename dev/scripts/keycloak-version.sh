@@ -52,12 +52,14 @@ image() {
 }
 
 # The range is stated as "from (version) X.Y.Z on", "from X.Y.Z to" or "from version X.Y.Z up to", across line
-# breaks. Each file must state it at least once, so that a rewording cannot let the check pass without looking.
+# breaks. Each file must state it at least once, so that a rewording cannot let the check pass without looking. The
+# section "## Changes" of the specification is left out: its entries keep the minimum of their time.
 check() {
   local want failed=0 file found
   want=$(minimum)
   for file in docs/specification.md docs/operations.md .infra/values.yaml; do
-    found=$(tr -s ' \n#' ' ' <"$file" | grep -oE 'from (version )?[0-9]+\.[0-9]+\.[0-9]+ (on|to|up to)' || true)
+    found=$(awk '/^## / { changes = ($0 == "## Changes") } !changes' "$file" | tr -s ' \n#' ' ' |
+      grep -oE 'from (version )?[0-9]+\.[0-9]+\.[0-9]+ (on|to|up to)' || true)
     if [ -z "$found" ]; then
       echo "$file no longer states the range of an existing Keycloak (from version $want on)" >&2
       failed=1

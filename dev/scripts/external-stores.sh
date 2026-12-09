@@ -90,13 +90,14 @@ s3() {
 cors="<CORSConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><CORSRule><AllowedOrigin>$origin</AllowedOrigin>"
 cors+="<AllowedMethod>PUT</AllowedMethod><AllowedHeader>content-type</AllowedHeader><AllowedHeader>if-none-match</AllowedHeader>"
 cors+="<MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>"
-# Traefik routes the new Ingress within seconds.
+# Traefik routes the new Ingress within seconds. 409: the bucket is there from an earlier run of this script.
 for ((tries = 0; ; tries++)); do
-  if s3 --request PUT --output /dev/null "$files/$bucket"; then
-    break
-  fi
+  status=$(s3 --request PUT --output /dev/null --write-out '%{http_code}' "$files/$bucket" 2>/dev/null || true)
+  case "$status" in
+    200 | 409) break ;;
+  esac
   if [ "$tries" -ge 30 ]; then
-    echo "external-stores.sh: no bucket at $files after 30 attempts" >&2
+    echo "external-stores.sh: no bucket at $files after 30 attempts (last answer: ${status:-none})" >&2
     exit 1
   fi
   sleep 2

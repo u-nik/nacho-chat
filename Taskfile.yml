@@ -364,7 +364,14 @@ tasks:
   # --- Installations (docs/specification.md 7.5) -----------------------------------------------------
   # Each in a kind cluster of its own, which never touches the local cluster but takes the same port on the machine:
   # stop or delete the local cluster first. A run starts with a new cluster and deletes it once everything has
-  # passed; after a failure it stays for inspection (task CLUSTER=<name> status) until task CLUSTER=<name> down.
+  # passed; after a failure it stays for inspection (task CLUSTER=<name> status) until task CLUSTER=<name> down or
+  # task test:install:down.
+
+  test:install:down:
+    desc: Delete the clusters of the installations that a failed or interrupted run left behind; the local cluster stays
+    cmds:
+      - for: [nacho-oldest, nacho-external, nacho-keycloak]
+        cmd: kind delete cluster --name {{.ITEM}}
 
   test:install:oldest:
     desc: The bundled installation on the oldest supported Kubernetes, with the network check and every browser test, in the cluster nacho-oldest (needs Docker, about half an hour)
