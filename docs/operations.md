@@ -198,7 +198,9 @@ backs it up there; the chart's backup covers only what it runs itself.
   by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and
   allow the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1).
   Whoever may write to the bucket can serve scripts on the application's origin through `web/` (specification 4.2): give
-  its key to Nacho alone.
+  its key to Nacho alone. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the
+  same cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart
+  accepts `http`, for a service in the cluster.
 - Backup storage (`backup.store.enabled: false`, `backup.store.external`): create the two buckets `backup.store`
   names there. A restore of the files brings `web/` back with them, so the same holds for its key: Nacho's alone.
 - NATS (`nats.enabled: false`, `externalNats`): with JetStream in memory, and its number of nodes in

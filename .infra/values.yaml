@@ -349,7 +349,9 @@ objectStore:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
   external:
-    # How api and worker reach the service, for example https://s3.example.com.
+    # How api and worker reach the service, for example https://s3.example.com. Over https, unless the service
+    # runs in this cluster: api serves the web client's files of other builds from there as scripts (specification
+    # 4.2), and whoever can change its answers on the way could serve one as well.
     endpoint: ""
     # How browsers reach it (https only). Empty: same as endpoint.
     publicURL: ""
