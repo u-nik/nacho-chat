@@ -165,6 +165,38 @@ func (q *Queries) ListAccountsNotBeingDeleted(ctx context.Context, ids []uuid.UU
 	return items, nil
 }
 
+const listAccountsWithEmail = `-- name: ListAccountsWithEmail :many
+select id
+from accounts
+where lower(email) = lower($1::text collate "pg_c_utf8")
+  and deleted_at is null
+order by id
+limit 10
+`
+
+// The accounts an invitation by email is addressed to. Keycloak verified the address of each before it signed
+// in (specification 5.3); an account whose deletion has begun is left out. Keycloak holds an address once, so
+// there is one at most, unless the copy of a changed address is not yet up to date.
+func (q *Queries) ListAccountsWithEmail(ctx context.Context, email string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAccountsWithEmail, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAccount = `-- name: LockAccount :one
 select id, email, name, locale
 from accounts

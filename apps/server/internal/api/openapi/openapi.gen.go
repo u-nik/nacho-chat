@@ -240,6 +240,21 @@ func (e InvitationKind) Valid() bool {
 	}
 }
 
+// Defines values for InvitationsChangedEventType.
+const (
+	InvitationsChanged InvitationsChangedEventType = "invitations.changed"
+)
+
+// Valid indicates whether the value is a known member of the InvitationsChangedEventType enum.
+func (e InvitationsChangedEventType) Valid() bool {
+	switch e {
+	case InvitationsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Locale.
 const (
 	LocaleAuto Locale = "auto"
@@ -294,6 +309,21 @@ func (e MemberUpdateStatus) Valid() bool {
 	case MemberUpdateStatusActive:
 		return true
 	case MemberUpdateStatusDeactivated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberUpdatedEventType.
+const (
+	MemberUpdated MemberUpdatedEventType = "member.updated"
+)
+
+// Valid indicates whether the value is a known member of the MemberUpdatedEventType enum.
+func (e MemberUpdatedEventType) Valid() bool {
+	switch e {
+	case MemberUpdated:
 		return true
 	default:
 		return false
@@ -1376,6 +1406,21 @@ type InvitationPreview struct {
 	Space InvitedSpace `json:"space"`
 }
 
+// InvitationsChangedEvent An invitation has been created, renewed, accepted or revoked. With `spaceId`, the open invitations
+// of this Space have changed (`listInvitations`); the event goes to every active member who may see
+// them (owners, admins, and members where the Space lets them invite), on their own devices, never to
+// the whole Space. Without `spaceId`, the invitations to the address of the account have changed
+// (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
+// names, if one exists. An invitation that runs out changes nothing in the database and comes as no
+// event: the lists show until when each one is valid.
+type InvitationsChangedEvent struct {
+	SpaceId *openapi_types.UUID         `json:"spaceId,omitempty"`
+	Type    InvitationsChangedEventType `json:"type"`
+}
+
+// InvitationsChangedEventType defines model for InvitationsChangedEvent.Type.
+type InvitationsChangedEventType string
+
 // InvitedSpace What someone sees of a Space they are invited to.
 type InvitedSpace struct {
 	Icon string `json:"icon"`
@@ -1459,8 +1504,24 @@ type MemberUpdate struct {
 // MemberUpdateStatus defines model for MemberUpdate.Status.
 type MemberUpdateStatus string
 
+// MemberUpdatedEvent The name or the picture of a member has changed: their display name in the Space, or the name or
+// the avatar of their account, which shows in every Space where they are an active member. Goes to all
+// members of the Space, once per Space of the account. A client that holds the member anywhere loads
+// it once (`getMember`), after a random delay of up to one second, and replaces name and picture
+// wherever it shows them; it reloads no list for it.
+type MemberUpdatedEvent struct {
+	MemberId openapi_types.UUID     `json:"memberId"`
+	SpaceId  openapi_types.UUID     `json:"spaceId"`
+	Type     MemberUpdatedEventType `json:"type"`
+}
+
+// MemberUpdatedEventType defines model for MemberUpdatedEvent.Type.
+type MemberUpdatedEventType string
+
 // MembershipsChangedEvent The account is a member in different Spaces than before, its role in one has changed, or it has set
-// itself away there; the client reloads its Spaces. Goes only to this account.
+// itself away there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
+// restored, every active member of it hears this, whoever restored it at once and the others shortly
+// after through a job.
 type MembershipsChangedEvent struct {
 	Type MembershipsChangedEventType `json:"type"`
 }
@@ -1837,12 +1898,13 @@ type Space struct {
 }
 
 // SpaceChangedEvent Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
-// members, their roles, their status or their names (`members.changed`). The client reloads what it
-// shows of it; with `members.changed` also the list of its conversations, because with a member of the
-// Space, members of its channels come and go as well, and direct messages show the names and status of
-// their participants. Goes to all members of the Space. Restoring a deleted Space reports no
-// `space.changed`: nobody is connected to a deleted Space. Whoever brings it back hears
-// `memberships.changed`.
+// members, their roles, their status or their display names in the Space (`members.changed`). The
+// client reloads what it shows of it; with `members.changed` also the list of its conversations,
+// because with a member of the Space, members of its channels come and go as well, and direct messages
+// show the names and status of their participants. Goes to all members of the Space. Restoring a
+// deleted Space reports no `space.changed`: nobody is connected to a deleted Space. Every active member
+// hears `memberships.changed` instead. A new display name also comes as `member.updated`; from the next
+// release on, only that way.
 type SpaceChangedEvent struct {
 	SpaceId openapi_types.UUID    `json:"spaceId"`
 	Type    SpaceChangedEventType `json:"type"`

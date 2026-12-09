@@ -1,4 +1,4 @@
-import { isCancelledError, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { isCancelledError, type Query, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { hasErrorCode } from "@/lib/api/errors";
 import {
@@ -16,6 +16,7 @@ import {
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
+import { type MemberLook, showsMember, withMember } from "@/lib/members";
 import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { withOwnChange } from "@/lib/reactions";
@@ -488,4 +489,39 @@ export function dropConversation(queryClient: QueryClient, spaceId: string, conv
     void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
   }
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
+}
+
+// The Space a query belongs to: `$api` puts the parameters of the path into the key, and every route that shows the
+// Space's members has it there.
+function spaceOfKey(queryKey: QueryKey): string | null {
+  const init: unknown = queryKey[2];
+  const params = typeof init === "object" && init !== null && "params" in init ? init.params : null;
+  const path = typeof params === "object" && params !== null && "path" in params ? params.path : null;
+  return typeof path === "object" && path !== null && "spaceId" in path && typeof path.spaceId === "string"
+    ? path.spaceId
+    : null;
+}
+
+function queriesOf(queryClient: QueryClient, spaceId: string): Query[] {
+  return queryClient.getQueryCache().findAll({ predicate: (query) => spaceOfKey(query.queryKey) === spaceId });
+}
+
+// Whether the cache shows the member anywhere in the Space: in a history or thread, among who reacted, in a list of
+// members or as a participant of a direct message.
+export function cachesMember(queryClient: QueryClient, spaceId: string, memberId: string): boolean {
+  return queriesOf(queryClient, spaceId).some((query) => showsMember(query.state.data, memberId));
+}
+
+// The member's name and picture as they are now, wherever the cache shows them in the Space. Nothing reloads for it: a
+// list loaded later brings them anyway. Only a fetch already in flight may bring the old ones, and its query counts as
+// stale afterwards.
+export function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
+  for (const query of queriesOf(queryClient, spaceId)) {
+    const shown = query.state.data;
+    const next = withMember(shown, member);
+    if (next !== shown) {
+      writeKeepingStale(queryClient, query.queryKey, () => queryClient.setQueryData(query.queryKey, next));
+      reloadAfterFetch(queryClient, query.queryKey);
+    }
+  }
 }

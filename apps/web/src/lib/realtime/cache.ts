@@ -1,15 +1,19 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
+import { accountQueries } from "@/lib/queries/account";
 import { fetchSettled, isObserved, reloadAfterFetch } from "@/lib/queries/changes";
 import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { highlightKeys } from "@/lib/queries/highlight";
+import { invitationQueries } from "@/lib/queries/invitations";
 import { memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
+  applyMember,
   applyMessage,
   applyReadState,
+  cachesMember,
   forgetList,
   reloadConversation,
   reloadUnread,
@@ -134,6 +138,29 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   });
 }
 
+// A member has a new name or picture. Every browser of the Space hears this at the same moment; one that shows the member
+// anywhere loads them after its own delay and replaces name and picture wherever it shows them. No list reloads for it.
+function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
+  spread(() => {
+    if (!isMemberOf(queryClient, spaceId) || !cachesMember(queryClient, spaceId, memberId)) {
+      return;
+    }
+    queryClient.fetchQuery({ ...memberQueries.one(spaceId, memberId), staleTime: 0 }).then(
+      (member) => applyMember(queryClient, spaceId, member),
+      // Nothing to replace: what is shown gets the new name the next time it loads.
+      () => {},
+    );
+  });
+}
+
+// The open invitations of a Space, which the person may see, or those to their own address, which the Space switcher
+// offers. Only what is shown reloads.
+function invitationsChanged(queryClient: QueryClient, spaceId: string | undefined): void {
+  const queryKey =
+    spaceId === undefined ? accountQueries.invitations().queryKey : invitationQueries.list(spaceId).queryKey;
+  void queryClient.invalidateQueries({ queryKey, exact: true });
+}
+
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
@@ -187,6 +214,12 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "members.changed":
       membersChanged(queryClient, event.spaceId);
+      return;
+    case "member.updated":
+      memberUpdated(queryClient, event.spaceId, event.memberId);
+      return;
+    case "invitations.changed":
+      invitationsChanged(queryClient, event.spaceId);
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

@@ -204,7 +204,7 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
-	api.Register(mux, sessions, public, limits, accounts.NewService(pool, pusher, cfg.Installation.SpaceCreation), spaceService, chatService)
+	api.Register(mux, sessions, public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")

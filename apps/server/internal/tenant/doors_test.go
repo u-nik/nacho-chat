@@ -42,6 +42,7 @@ var doors = map[string][]string{
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
 		"internal/spaces/purge.go: PurgeWorker.Work",
+		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
 	},
 	// The invitation behind a token, for somebody who is not a member yet.
 	"PresentInvitationToken": {

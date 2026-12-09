@@ -358,7 +358,12 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if moved && lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
 		}
+		// members.changed reports a new display name for one more release: tabs of the previous one know no
+		// other event for it (docs/specification.md 5.8).
 		membersChanged(scope.Outbox, spaceID)
+		if next.DisplayName != target.DisplayName {
+			memberUpdated(scope.Outbox, spaceID, memberID)
+		}
 		if moved && !lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
 		}

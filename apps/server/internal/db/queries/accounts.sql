@@ -52,6 +52,17 @@ where id = @id
 -- name: AccountExistsWithEmail :one
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);
 
+-- name: ListAccountsWithEmail :many
+-- The accounts an invitation by email is addressed to. Keycloak verified the address of each before it signed
+-- in (specification 5.3); an account whose deletion has begun is left out. Keycloak holds an address once, so
+-- there is one at most, unless the copy of a changed address is not yet up to date.
+select id
+from accounts
+where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+  and deleted_at is null
+order by id
+limit 10;
+
 -- name: LockAccount :one
 -- Serializes what changes the number of Spaces of an account (create, join, restore), and the deletion of the
 -- account after it. An account whose deletion has begun returns no row: a request that got past the sign-in

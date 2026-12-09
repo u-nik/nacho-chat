@@ -403,8 +403,13 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if err != nil {
 			return err
 		}
-		// Nobody is connected to a deleted space; the other tabs of whoever brings it back hear of it.
+		// Nobody is connected to a deleted space: the accounts of its members hear that it is back. The other
+		// tabs of whoever brings it back at once, everybody else through a job that goes through the members
+		// a page at a time, however large the space is.
 		membershipsChanged(scope.Outbox, &actor.AccountID)
+		if _, err := s.jobs.InsertTx(ctx, scope.Tx, RestoreNotifyArgs{SpaceID: spaceID, RestoredBy: actor.AccountID}, nil); err != nil {
+			return fmt.Errorf("queue notice to members of restored space: %w", err)
+		}
 		return s.notifyOwners(ctx, scope, NoticeSpaceRestored, uuid.Nil, nil, actor)
 	})
 }

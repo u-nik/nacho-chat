@@ -255,6 +255,9 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 			if err := recordInvitation(ctx, scope, audit.InvitationCreated, invitation); err != nil {
 				return err
 			}
+			if err := invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, nil); err != nil {
+				return err
+			}
 			view = invitationView(invitation)
 			link := s.public.Invitation(token)
 			view.Url = &link
@@ -283,6 +286,9 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 			return err
 		}
 		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor); err != nil {
+			return err
+		}
+		if err := invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, invitation.Email); err != nil {
 			return err
 		}
 		view = invitationView(invitation)
@@ -328,19 +334,23 @@ func (s *Service) RevokeInvitation(ctx context.Context, actor Actor, spaceID, in
 		if !scope.Member.Can(authz.Invite, scope.Settings()) {
 			return apierror.Forbidden()
 		}
-		revoked, err := scope.Queries.RevokeInvitation(ctx, dbgen.RevokeInvitationParams{SpaceID: spaceID, ID: invitationID})
+		email, err := scope.Queries.RevokeInvitation(ctx, dbgen.RevokeInvitationParams{SpaceID: spaceID, ID: invitationID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		}
 		if err != nil {
 			return fmt.Errorf("revoke invitation: %w", err)
 		}
-		if revoked == 0 {
-			return apierror.NotFound()
-		}
-		return audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 			Action:     audit.InvitationRevoked,
 			Actor:      scope.Member.ID,
 			TargetType: audit.TargetInvitation,
 			Target:     invitationID,
 		})
+		if err != nil {
+			return err
+		}
+		return invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, email)
 	})
 }
 
@@ -388,6 +398,9 @@ func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, in
 			return err
 		}
 		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor); err != nil {
+			return err
+		}
+		if err := invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, invitation.Email); err != nil {
 			return err
 		}
 		view = invitationView(invitation)
@@ -527,6 +540,11 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		return none, false, apierror.NameRequired()
 	}
 	if err := checkMembershipLimit(ctx, queries); err != nil {
+		return none, false, err
+	}
+	// The invitation is used once more: who may see the invitations of the space hears of it, as of before
+	// the new member is one of them, and so does the account an invitation by e-mail is for.
+	if err := invitationsChanged(ctx, queries, work.Outbox, space, invitation.Email); err != nil {
 		return none, false, err
 	}
 

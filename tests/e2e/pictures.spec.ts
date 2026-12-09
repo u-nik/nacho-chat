@@ -1,23 +1,21 @@
 import type { Page } from "@playwright/test";
-import { cancelAlert, confirmAlert, memberRow, openProfile, openView, railItem, signUp } from "./support/app.ts";
-import { expectConversation, messageAt, openConversation, sendMessage, spaceWithTwo } from "./support/chat.ts";
+import {
+  cancelAlert,
+  confirmAlert,
+  countReads,
+  memberRow,
+  openProfile,
+  openView,
+  railItem,
+  signUp,
+} from "./support/app.ts";
+import { messageAt, openConversation, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expectImageLoaded, pngFile, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
 // Where a picture goes: the avatar of the account and the icon of a Space.
 const PICTURE_PATH = /^\/api\/v1\/(account\/avatar|spaces\/[^/]+\/icon)$/;
-
-/** Counts how often the page reads what is under this path from now on. */
-function countReads(page: Page, path: RegExp): () => number {
-  let reads = 0;
-  page.on("request", (request) => {
-    if (request.method() === "GET" && path.test(new URL(request.url()).pathname)) {
-      reads += 1;
-    }
-  });
-  return () => reads;
-}
 
 /** Counts how often the page sends a picture to the server. */
 function countUploads(page: Page): () => number {
@@ -30,7 +28,7 @@ function countUploads(page: Page): () => number {
   return () => uploads;
 }
 
-test("a picture in the profile shows next to one's own name, for others after the next load, and can be removed", async ({
+test("a picture in the profile shows next to one's own name, for others without reloading, and can be removed", async ({
   page,
   newSession,
 }) => {
@@ -58,9 +56,7 @@ test("a picture in the profile shows next to one's own name, for others after th
   await openConversation(page, main.name);
   await expectImageLoaded(messageAt(page, 1).getByTestId("avatar"));
 
-  // A new picture sends no event: Ben sees it as soon as he reloads, in the history and among the members.
-  await bensPage.reload();
-  await expectConversation(bensPage, main.name);
+  // Ben sees it without reloading: at the message already on his screen, and among the members.
   await expectImageLoaded(messageAt(bensPage, 1).getByTestId("avatar"));
   await openView(bensPage, "members");
   await expectImageLoaded(memberRow(bensPage, anna).getByTestId("avatar"));
@@ -80,8 +76,7 @@ test("a picture in the profile shows next to one's own name, for others after th
   // The button the dialog returned focus to went with the picture: focus is now on choosing a new one.
   await expect(page.getByTestId("profile-picture-choose")).toBeFocused();
 
-  await bensPage.reload();
-  await expect(memberRow(bensPage, anna)).toBeVisible();
+  // Ben's list of members loses it just as well, without reloading.
   await expect(memberRow(bensPage, anna).getByTestId("avatar")).not.toHaveAttribute("data-picture");
 });
 

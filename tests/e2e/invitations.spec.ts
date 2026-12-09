@@ -16,6 +16,7 @@ import {
   invitationRow,
   inviteByEmail,
   linkRow,
+  loseEvents,
   memberRow,
   muteEvents,
   openView,
@@ -327,8 +328,7 @@ test("an open invitation to one's own address can be accepted from the Space rai
   await openView(page, "invitations");
   await inviteByEmail(page, ben.email);
 
-  // Without a new real-time event in M1, Ben sees the invitation after reloading: on the start page and on the counter.
-  await bensPage.reload();
+  // Ben sees the invitation without reloading, on the counter in the Space rail.
   await expect(button).toHaveAttribute("data-count", "1");
   await button.click();
   const dialog = bensPage.getByTestId("account-invitations-dialog");
@@ -517,6 +517,9 @@ test("a link just created also disappears when another tab has already revoked i
   page,
   guard,
 }) => {
+  // The first tab misses the event about the revocation, as with a connection that lost it: it learns of it only
+  // from its own attempt.
+  await loseEvents(page, "invitations.changed");
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "invitations");

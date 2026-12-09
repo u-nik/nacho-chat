@@ -468,7 +468,7 @@ func (q *Queries) RenewEmailInvitation(ctx context.Context, arg RenewEmailInvita
 	return i, err
 }
 
-const revokeInvitation = `-- name: RevokeInvitation :execrows
+const revokeInvitation = `-- name: RevokeInvitation :one
 update invitations
 set revoked_at = now()
 where space_id = $1
@@ -476,6 +476,7 @@ where space_id = $1
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+returning email
 `
 
 type RevokeInvitationParams struct {
@@ -483,12 +484,12 @@ type RevokeInvitationParams struct {
 	ID      uuid.UUID
 }
 
-func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeInvitation, arg.SpaceID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Returns no row if the invitation is no longer open; email is the invited address, empty for a link.
+func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationParams) (*string, error) {
+	row := q.db.QueryRow(ctx, revokeInvitation, arg.SpaceID, arg.ID)
+	var email *string
+	err := row.Scan(&email)
+	return email, err
 }
 
 const upsertEmailInvitation = `-- name: UpsertEmailInvitation :one
