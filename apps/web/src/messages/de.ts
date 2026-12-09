@@ -10,6 +10,7 @@ import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { ConnectionStatus } from "@/lib/realtime/store";
 import type {
   ConversationKind,
+  EmojiSkinTone,
   LocaleSetting,
   MemberStatus,
   NotificationLevel,
@@ -576,6 +577,22 @@ export const de = {
       8: "Symbole",
       9: "Flaggen",
     } satisfies Record<EmojiGroup, string>,
+    skinTone: {
+      // The label of the button in the picker's header names the current setting.
+      label: (tone: string) => `Hautfarbe: ${tone}`,
+      title: "Hautfarbe der Emoji",
+      tones: {
+        none: "Neutral",
+        light: "Hell",
+        "medium-light": "Mittelhell",
+        medium: "Mittel",
+        "medium-dark": "Mitteldunkel",
+        dark: "Dunkel",
+      } satisfies Record<EmojiSkinTone, string>,
+      failed: "Die Hautfarbe wurde nicht gespeichert",
+      // What a long press or a right click on an emoji offers.
+      variants: (label: string) => `Hautfarben für ${label}`,
+    },
   },
   reactions: {
     label: "Reaktionen",

@@ -1,3 +1,41 @@
+import type { EmojiSkinTone } from "../types/index.ts";
+
+// The settings in the order of Unicode, the neutral one first: the position is how the emoji data numbers the tones
+// (1 to 5).
+export const SKIN_TONES = [
+  "none",
+  "light",
+  "medium-light",
+  "medium",
+  "medium-dark",
+  "dark",
+] as const satisfies readonly EmojiSkinTone[];
+
+// The emoji that shows a tone in the picker's header: a raised hand.
+export const SKIN_TONE_SAMPLES: Record<EmojiSkinTone, string> = {
+  none: "✋",
+  light: "✋🏻",
+  "medium-light": "✋🏼",
+  medium: "✋🏽",
+  "medium-dark": "✋🏾",
+  dark: "✋🏿",
+};
+
+// The setting an account carries. A pod of an earlier release does not name it, and a newer server may know more than
+// this client: both count as the neutral one.
+export function skinToneOf(account: { emojiSkinTone?: string }): EmojiSkinTone {
+  return SKIN_TONES.find((tone) => tone === account.emojiSkinTone) ?? "none";
+}
+
+// A variant of an emoji in a skin tone, as the emoji data lists it.
+export interface EmojiSkinRecord {
+  emoji: string;
+  label: string;
+  // 1 to 5 from the lightest to the darkest; a list where the people shown differ.
+  tone?: number | readonly number[];
+  version: number;
+}
+
 // An entry of the emoji data (emojibase-data), as far as the picker needs it.
 export interface EmojiRecord {
   emoji: string;
@@ -8,14 +46,25 @@ export interface EmojiRecord {
   order?: number;
   // The emoji version the character came with.
   version: number;
+  skins?: readonly EmojiSkinRecord[];
 }
 
-export interface EmojiEntry {
+// An emoji as it is shown and inserted: on its own or in a skin tone.
+export interface EmojiVariant {
   emoji: string;
   label: string;
+}
+
+export interface EmojiSkin extends EmojiVariant {
+  tone: number | readonly number[];
+}
+
+export interface EmojiEntry extends EmojiVariant {
   group: EmojiGroup;
   // Name and keywords in lowercase, which the search goes by.
   terms: readonly string[];
+  // The variants in skin tones, in Unicode order; empty for an emoji that has none.
+  skins: readonly EmojiSkin[];
 }
 
 // The picker's groups in their order; group 2 are building blocks (skin tones, hair) that show nothing on their own.
@@ -31,7 +80,7 @@ function isGroup(group: number | undefined): group is EmojiGroup {
   return EMOJI_GROUPS.some((candidate) => candidate === group);
 }
 
-// What can be picked, in Unicode order. The picker does not offer skin tone variants.
+// What can be picked, in Unicode order, each with its variants in skin tones.
 export function pickableEmoji(records: readonly EmojiRecord[]): EmojiEntry[] {
   const entries: (EmojiEntry & { order: number })[] = [];
   for (const record of records) {
@@ -43,12 +92,55 @@ export function pickableEmoji(records: readonly EmojiRecord[]): EmojiEntry[] {
       label: record.label,
       group: record.group,
       terms: [record.label, ...(record.tags ?? [])].map((term) => term.toLocaleLowerCase()),
+      skins: (record.skins ?? []).flatMap(({ emoji, label, tone, version }) =>
+        tone === undefined || version > EMOJI_MAX_VERSION ? [] : [{ emoji, label, tone }],
+      ),
       order: record.order ?? Number.MAX_SAFE_INTEGER,
     });
   }
   return entries
     .sort((left, right) => left.order - right.order)
-    .map(({ emoji, label, group, terms }) => ({ emoji, label, group, terms }));
+    .map(({ emoji, label, group, terms, skins }) => ({ emoji, label, group, terms, skins }));
+}
+
+// The emoji in the preferred skin tone: the variant in which everybody shown has it. An emoji without skin tones, or
+// without this one, stays as it is.
+export function inSkinTone(entry: EmojiEntry, tone: EmojiSkinTone): EmojiVariant {
+  const number = SKIN_TONES.indexOf(tone);
+  return (number > 0 ? entry.skins.find((skin) => skin.tone === number) : undefined) ?? entry;
+}
+
+// An emoji as the picker offers it.
+export interface EmojiOption extends EmojiVariant {
+  // What the picker recognizes the option by, whichever skin tone it shows: the emoji without one.
+  id: string;
+  // Whether a long press or a right click offers skin tones.
+  toned: boolean;
+}
+
+// The emoji in the preferred skin tone, as the picker offers them.
+export function emojiOptions(entries: readonly EmojiEntry[], tone: EmojiSkinTone): EmojiOption[] {
+  return entries.map((entry) => {
+    const { emoji, label } = inSkinTone(entry, tone);
+    return { id: entry.emoji, emoji, label, toned: entry.skins.length > 0 };
+  });
+}
+
+// What a long press or a right click on an emoji offers: the emoji itself and each of its skin tones.
+export function skinVariants(entry: EmojiEntry): EmojiOption[] {
+  return [entry, ...entry.skins].map(({ emoji, label }) => ({ id: emoji, emoji, label, toned: false }));
+}
+
+// Where an arrow key leads from position `at` in a grid of `count` buttons with this many per row; null if the key is
+// no arrow key or leads out of the grid.
+export function arrowTarget(key: string, at: number, count: number, columns: number): number | null {
+  const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns };
+  const step = steps[key];
+  if (step === undefined || at < 0) {
+    return null;
+  }
+  const target = at + step;
+  return target >= 0 && target < count ? target : null;
 }
 
 // How well an emoji matches a word: the name starts with it, a keyword starts with it, it occurs somewhere; null: not

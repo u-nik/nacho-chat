@@ -1,84 +1,55 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
-import { EMOJI_SEARCH_RESULTS } from "@/constants/chat";
+import { EMOJI_COLUMNS, EMOJI_SEARCH_RESULTS } from "@/constants/chat";
 import { isComposing } from "@/lib/composer";
-import { type EmojiEntry, emojiByGroup, searchEmoji } from "@/lib/emoji";
+import { arrowTarget, emojiByGroup, emojiOptions, searchEmoji } from "@/lib/emoji";
 import { emojiQueries } from "@/lib/queries/emoji";
 import { useLocale, useMessages } from "@/messages";
+import { EmojiButtons } from "./emoji-buttons";
+import { EmojiVariants } from "./emoji-variants";
+import { SkinToneMenu } from "./skin-tone-menu";
+import { useEmojiSkinTone } from "./use-emoji-skin-tone";
+import { useSkinVariants } from "./use-skin-variants";
 
-const COLUMNS = 8;
-const STEPS: Record<string, number> = {
-  ArrowLeft: -1,
-  ArrowRight: 1,
-  ArrowUp: -COLUMNS,
-  ArrowDown: COLUMNS,
-};
-
-interface EmojiButtonsProps {
-  entries: readonly EmojiEntry[];
-  // The one emoji of the picker that is in the Tab order.
-  tabStop: string | null;
-  onPick: (emoji: string) => void;
-  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
-}
-
-function EmojiButtons({ entries, tabStop, onPick, onKeyDown }: EmojiButtonsProps) {
-  return (
-    <div className="grid grid-cols-8 gap-1">
-      {entries.map((entry) => (
-        <button
-          key={entry.emoji}
-          type="button"
-          title={entry.label}
-          aria-label={entry.label}
-          tabIndex={entry.emoji === tabStop ? 0 : -1}
-          className="flex size-8 items-center justify-center rounded-control text-title hover:bg-surface-raised"
-          onClick={() => onPick(entry.emoji)}
-          onKeyDown={onKeyDown}
-          data-testid="emoji-option"
-          data-emoji={entry.emoji}
-        >
-          {entry.emoji}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-// The emoji to choose from: at the top the search across names and keywords, below it all of them by group. The arrow
-// keys move through the grid; only one emoji is in the Tab order.
+// The emoji to choose from: at the top the search across names and keywords and the preferred skin tone, below it all
+// of them by group, each in that tone. The arrow keys move through the grid; only one emoji is in the Tab order. A long
+// press or a right click on an emoji offers its other skin tones.
 export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
   const texts = useMessages().emoji;
   const locale = useLocale();
   const { data: entries } = useSuspenseQuery(emojiQueries.all(locale));
+  const { tone, choose, pending } = useEmojiSkinTone();
+  const variants = useSkinVariants(entries);
   const [search, setSearch] = useState("");
   const gridRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
-  const sections = useMemo(() => emojiByGroup(entries), [entries]);
-  const found = useMemo(() => searchEmoji(entries, search, EMOJI_SEARCH_RESULTS), [entries, search]);
+  const sections = useMemo(
+    () =>
+      emojiByGroup(entries).map((section) => ({ group: section.group, options: emojiOptions(section.entries, tone) })),
+    [entries, tone],
+  );
+  const found = useMemo(
+    () => emojiOptions(searchEmoji(entries, search, EMOJI_SEARCH_RESULTS), tone),
+    [entries, search, tone],
+  );
   const searching = search.trim() !== "";
-  const first = searching ? found[0] : sections[0]?.entries[0];
+  const first = searching ? found[0] : sections[0]?.options[0];
 
   const options = () => Array.from(gridRef.current?.querySelectorAll<HTMLButtonElement>("button[data-emoji]") ?? []);
 
   const move = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const step = STEPS[event.key];
-    if (step === undefined) {
-      return;
-    }
     const all = options();
-    const at = all.indexOf(event.currentTarget);
-    const target = all[at + step];
-    if (at >= 0 && target !== undefined) {
+    const target = arrowTarget(event.key, all.indexOf(event.currentTarget), all.length, EMOJI_COLUMNS);
+    if (target !== null) {
       event.preventDefault();
-      target.focus();
+      all[target]?.focus();
     }
   };
 
   return (
     <div className="flex flex-col" data-testid="emoji-grid">
-      <div className="border-b border-border p-2">
+      <div className="flex items-center gap-2 border-b border-border p-2">
         <Input
           type="search"
           value={search}
@@ -105,15 +76,27 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
           }}
           data-testid="emoji-search"
         />
+        <SkinToneMenu tone={tone} pending={pending} onChoose={choose} />
       </div>
-      <div ref={gridRef} className="flex max-h-72 flex-col gap-3 overflow-y-auto p-2" data-testid="emoji-options">
+      <div
+        ref={gridRef}
+        className="flex max-h-72 flex-col gap-3 overflow-y-auto p-2"
+        {...variants.handlers}
+        data-testid="emoji-options"
+      >
         {searching ? (
           found.length === 0 ? (
             <p role="status" className="p-4 text-center text-label text-muted" data-testid="emoji-none">
               {texts.none}
             </p>
           ) : (
-            <EmojiButtons entries={found} tabStop={first?.emoji ?? null} onPick={onPick} onKeyDown={move} />
+            <EmojiButtons
+              options={found}
+              columns={EMOJI_COLUMNS}
+              tabStop={first?.id ?? null}
+              onPick={onPick}
+              onKeyDown={move}
+            />
           )
         ) : (
           sections.map((section) => (
@@ -125,11 +108,18 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
               <h3 id={`${headingId}-${section.group}`} className="px-1 text-caption text-muted">
                 {texts.groups[section.group]}
               </h3>
-              <EmojiButtons entries={section.entries} tabStop={first?.emoji ?? null} onPick={onPick} onKeyDown={move} />
+              <EmojiButtons
+                options={section.options}
+                columns={EMOJI_COLUMNS}
+                tabStop={first?.id ?? null}
+                onPick={onPick}
+                onKeyDown={move}
+              />
             </section>
           ))
         )}
       </div>
+      <EmojiVariants offer={variants.offer} onPick={onPick} onClose={variants.close} />
     </div>
   );
 }

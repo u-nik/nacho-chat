@@ -158,6 +158,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   through the Markdown plugin `markMentions` and the `Mention` component. Nothing is translated inside code
   (`codeRanges` from `src/lib/markdown-syntax.ts`), and a command whose arguments know no mentions receives the text as
   typed (`commandText`).
+- Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
+  `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
+  `:`. The emoji of reactions are compared by `emojiKey` from `src/lib/reactions.ts`, as the server compares them, never
+  as text: a message may carry "❤" where the picker offers "❤️".
 - A list whose matches the server searches keeps showing the previous matches while typing continues
   (`keepPreviousData`), but only as far as they still match what was typed (`stillMatching`): Enter must not insert
   anything unrelated to what was typed.

@@ -2,6 +2,18 @@ import type { components } from "./api/schema";
 
 type Schemas = components["schemas"];
 type Message = Schemas["Message"];
+type Reaction = Schemas["Reaction"];
+
+// What two spellings of an emoji share: the emoji without variation selectors. The server compares reactions the same
+// way (`EmojiKey` in apps/server/internal/validate); a skin tone stays part of it.
+export function emojiKey(emoji: string): string {
+  return emoji.replace(/[\uFE0E\uFE0F]/gu, "");
+}
+
+function carried(message: Pick<Message, "reactions">, emoji: string): Reaction | undefined {
+  const key = emojiKey(emoji);
+  return message.reactions.find((reaction) => emojiKey(reaction.emoji) === key);
+}
 
 // An event names who added or removed which emoji. If it was the person themselves (in another tab), this settles
 // whether they reacted that way.
@@ -13,10 +25,11 @@ export function withOwnChange(
   if (change === undefined || change.memberId !== ownMemberId) {
     return message;
   }
+  const changed = carried(message, change.emoji);
   return {
     ...message,
     reactions: message.reactions.map((reaction) =>
-      reaction.emoji === change.emoji ? { ...reaction, reacted: change.added } : reaction,
+      reaction === changed ? { ...reaction, reacted: change.added } : reaction,
     ),
   };
 }
@@ -24,8 +37,8 @@ export function withOwnChange(
 // The person's own reaction is removed; the response to that carries nothing. If the event for it has already replaced
 // the message, nothing changes any more.
 export function withoutOwnReaction(message: Message, emoji: string): Message {
-  const own = message.reactions.find((reaction) => reaction.emoji === emoji && reaction.reacted === true);
-  if (own === undefined) {
+  const own = carried(message, emoji);
+  if (own === undefined || own.reacted !== true) {
     return message;
   }
   return {
@@ -39,6 +52,9 @@ export function withoutOwnReaction(message: Message, emoji: string): Message {
   };
 }
 
-export function hasReacted(message: Pick<Message, "reactions">, emoji: string): boolean {
-  return message.reactions.some((reaction) => reaction.emoji === emoji && reaction.reacted === true);
+// What picking an emoji on a message means. The message carries an emoji under the spelling that arrived first, and a
+// pick names that one: a server of the previous release still tells the spellings apart.
+export function reactionWith(message: Pick<Message, "reactions">, emoji: string): { emoji: string; reacted: boolean } {
+  const shown = carried(message, emoji);
+  return { emoji: shown?.emoji ?? emoji, reacted: shown?.reacted === true };
 }

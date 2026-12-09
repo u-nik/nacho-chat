@@ -4,6 +4,7 @@ import {
   controlEvents,
   createSpace,
   expectInSpace,
+  expectShell,
   holdReads,
   holdResponses,
   memberRow,
@@ -36,6 +37,8 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import {
+  chooseSkinTone,
+  emojiOption,
   inHistory,
   openThread,
   pickEmoji,
@@ -50,7 +53,7 @@ import {
   thread,
   threadInput,
 } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { expectSignInPage, newPerson, signIn } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
 
 // The request that runs a slash command.
@@ -1927,6 +1930,110 @@ test("emoji reach the composer through a keyword after a colon and through the p
   await expect(input).toBeFocused();
   await input.press("Enter");
   await expect(bodyAt(page, 1)).toHaveText("Start 🚀 👍");
+});
+
+test("the preferred skin tone changes what the picker and the keyword insert, and follows the account", async ({
+  page,
+  newSession,
+}) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+  const picker = page.getByTestId("emoji-picker");
+  const search = picker.getByTestId("emoji-search");
+
+  // Without a choice, the picker offers every emoji in its neutral tone.
+  await page.getByTestId("composer-emoji").click();
+  await expect(picker.getByTestId("emoji-skin-tone")).toHaveAttribute("data-tone", "none");
+  await search.fill("daumen");
+  await expect(emojiOption(page, "👍")).toBeVisible();
+
+  // The tone is chosen in the picker's header; from then on an emoji that has skin tones comes in it.
+  await chooseSkinTone(page, "medium");
+  await expect(emojiOption(page, "👍🏽")).toBeVisible();
+  await expect(emojiOption(page, "👍")).toHaveCount(0);
+  await emojiOption(page, "👍🏽").click();
+  await expect(picker).toBeHidden();
+  await expect(input).toHaveValue("👍🏽 ");
+  // An emoji without skin tones stays what it is.
+  await page.getByTestId("composer-emoji").click();
+  await pickEmoji(page, "rakete", "🚀");
+  await expect(input).toHaveValue("👍🏽 🚀 ");
+
+  // The keyword after a colon offers the same tone.
+  await input.pressSequentially(":daumen");
+  await expect(suggestion(page, "emoji:👍🏽")).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 ");
+
+  // A right click on one emoji offers its other tones, whichever is preferred; Escape closes only that layer.
+  await page.getByTestId("composer-emoji").click();
+  await search.fill("daumen");
+  await emojiOption(page, "👍🏽").click({ button: "right" });
+  const variants = page.getByTestId("emoji-variants");
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(variants.locator('[data-emoji="👍🏻"]')).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(variants).toBeHidden();
+  await expect(picker).toBeVisible();
+  await expect(emojiOption(page, "👍🏽")).toBeFocused();
+  await emojiOption(page, "👍🏽").click({ button: "right" });
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  await variants.locator('[data-emoji="👍🏿"]').click();
+  await expect(picker).toBeHidden();
+  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
+  await expect(input).toBeFocused();
+
+  // A finger that stays on an emoji asks for the tones too, and lifting it picks nothing.
+  await page.getByTestId("composer-emoji").click();
+  await search.fill("daumen");
+  const thumb = emojiOption(page, "👍🏽");
+  await thumb.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true });
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  await thumb.dispatchEvent("pointerup", { pointerType: "touch", isPrimary: true });
+  await thumb.dispatchEvent("click", { detail: 1 });
+  await expect(variants).toBeVisible();
+  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
+  await page.keyboard.press("Escape");
+  await expect(variants).toBeHidden();
+  // An emoji without skin tones offers none.
+  await search.fill("rakete");
+  await expect(emojiOption(page, "🚀")).toBeVisible();
+  await emojiOption(page, "🚀").dispatchEvent("contextmenu");
+  await expect(picker).toBeVisible();
+  await expect(variants).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await input.press("Enter");
+  await expect(bodyAt(page, 1)).toHaveText("👍🏽 🚀 👍🏽 👍🏿");
+
+  // The setting belongs to the account: whoever signs in in another browser finds it there.
+  const elsewhere = await newSession();
+  await elsewhere.goto("/");
+  await expectSignInPage(elsewhere);
+  await signIn(elsewhere, person);
+  await expectShell(elsewhere, person);
+  await railItem(elsewhere, space.slug).click();
+  await openConversation(elsewhere, main.name);
+  await elsewhere.getByTestId("composer-emoji").click();
+  await expect(elsewhere.getByTestId("emoji-picker").getByTestId("emoji-skin-tone")).toHaveAttribute(
+    "data-tone",
+    "medium",
+  );
+  await elsewhere.getByTestId("emoji-picker").getByTestId("emoji-search").fill("daumen");
+  await expect(emojiOption(elsewhere, "👍🏽")).toBeVisible();
+  // Back to the neutral tone there; the first browser learns of it the next time it loads.
+  await chooseSkinTone(elsewhere, "none");
+  await expect(emojiOption(elsewhere, "👍")).toBeVisible();
+  await page.reload();
+  await expectConversation(page, main.name);
+  await page.getByTestId("composer-emoji").click();
+  await expect(picker.getByTestId("emoji-skin-tone")).toHaveAttribute("data-tone", "none");
 });
 
 test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({

@@ -1727,9 +1727,12 @@ paths:
       tags: [messages]
       summary: React with an emoji
       description: |
-        Once per member and emoji; whoever has already reacted that way gets the message back unchanged. A
-        message carries at most 20 different emoji (`limit_reached`). Nobody reacts to a deleted message
-        (`not_found`); in an archived channel everything stays as it is (`conversation_archived`).
+        Once per member and emoji; whoever has already reacted that way gets the message back unchanged. Two
+        spellings of an emoji, with and without a variation selector (U+FE0F, U+FE0E), are the same reaction:
+        the message carries it under the spelling that arrived first. An emoji in another skin tone is
+        another reaction. A message carries at most 20 different emoji (`limit_reached`). Nobody reacts to a
+        deleted message (`not_found`); in an archived channel everything stays as it is
+        (`conversation_archived`).
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1753,6 +1756,7 @@ paths:
       operationId: deleteReaction
       tags: [messages]
       summary: Take back one's own reaction
+      description: Whichever spelling of the emoji the path names (`putReaction`).
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -2446,6 +2450,13 @@ components:
             account create them, otherwise only for platform admins, whom Keycloak names by a realm role. It
             belongs to the session, not to the profile, and has no part in its version. Missing in the answers
             of a pod of an earlier release; a client then takes it as true.
+        emojiSkinTone:
+          allOf:
+            - $ref: "#/components/schemas/EmojiSkinTone"
+          description: |
+            The skin tone in which the emoji picker and the completion after `:` offer emoji that have one, on
+            every device of the account. Missing in the answers of a pod of an earlier release; a client then
+            takes it as `none`.
     NotificationChannels:
       type: object
       description: Through which channels the account wants to be notified. Each one applies to all Spaces.
@@ -2480,6 +2491,12 @@ components:
       type: string
       enum: [auto, de, en]
       description: Language of the interface and the emails; `auto` follows the browser.
+    EmojiSkinTone:
+      type: string
+      enum: [none, light, medium-light, medium, medium-dark, dark]
+      description: |
+        The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
+        own, the others are the five tones of Unicode from the lightest to the darkest.
     AccountUpdate:
       type: object
       properties:
@@ -2491,6 +2508,8 @@ components:
           $ref: "#/components/schemas/Locale"
         notifications:
           $ref: "#/components/schemas/NotificationChannelsUpdate"
+        emojiSkinTone:
+          $ref: "#/components/schemas/EmojiSkinTone"
     PushConfiguration:
       type: object
       required: [applicationServerKey]
@@ -2732,7 +2751,7 @@ components:
             $ref: "#/components/schemas/AccountExportSpace"
     ExportedAccount:
       type: object
-      required: [id, email, name, locale, notifications, avatar, createdAt]
+      required: [id, email, name, locale, notifications, emojiSkinTone, avatar, createdAt]
       properties:
         id:
           type: string
@@ -2746,6 +2765,8 @@ components:
           $ref: "#/components/schemas/Locale"
         notifications:
           $ref: "#/components/schemas/NotificationChannels"
+        emojiSkinTone:
+          $ref: "#/components/schemas/EmojiSkinTone"
         avatar:
           allOf:
             - $ref: "#/components/schemas/ExportedPicture"
@@ -3691,6 +3712,7 @@ components:
       properties:
         emoji:
           type: string
+          description: The spelling under which the first of them reacted (`putReaction`).
         count:
           type: integer
           format: int64
@@ -4225,6 +4247,9 @@ components:
       properties:
         emoji:
           type: string
+          description: |
+            The emoji as the message carries it (`Reaction.emoji`), whichever spelling the member sent. A
+            reaction that was the last of its emoji is no longer in the message.
         memberId:
           type: string
           format: uuid

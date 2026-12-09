@@ -74,6 +74,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			Name:          row.Name,
 			Locale:        openapi.Locale(row.Locale),
 			Notifications: openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail},
+			EmojiSkinTone: openapi.EmojiSkinTone(row.EmojiSkinTone),
 			CreatedAt:     row.CreatedAt,
 		}
 		avatar, err := work.Queries.GetAccountAvatar(ctx, accountID)

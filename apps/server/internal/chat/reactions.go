@@ -18,11 +18,15 @@ import (
 
 // A reaction is one emoji of one member on a message (docs/specification.md 3.9). Reacting locks the
 // message alone, not its conversation: a channel in which many react at once keeps taking messages.
+//
+// Two spellings of an emoji, with and without a variation selector, are one reaction: they share a key
+// (validate.EmojiKey), and the message carries the emoji under the spelling that arrived first for it.
 
 // react runs change on a message the acting member may react to and tells the conversation if it changed
-// something. added says which way the change goes.
+// something. change gets the key of the emoji and returns the spelling the message carries it under; added
+// says which way the change goes.
 func (s *Service) react(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, emoji string, added bool,
-	change func(scope *tenant.Scope) (changed bool, err error)) (openapi.Message, error) {
+	change func(scope *tenant.Scope, key string) (spelling string, changed bool, err error)) (openapi.Message, error) {
 	if !validate.IsEmoji(emoji) {
 		return openapi.Message{}, invalidField("emoji", apierror.FieldInvalid)
 	}
@@ -42,7 +46,7 @@ func (s *Service) react(ctx context.Context, accountID, spaceID, conversationID,
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
-		changed, err := change(scope)
+		spelling, changed, err := change(scope, validate.EmojiKey(emoji))
 		if err != nil {
 			return err
 		}
@@ -55,50 +59,69 @@ func (s *Service) react(ctx context.Context, accountID, spaceID, conversationID,
 			return err
 		}
 		if changed {
-			emitMessage(scope, openapi.MessageUpdated, result, &openapi.ReactionChange{Emoji: emoji, MemberId: scope.Member.ID, Added: added})
+			emitMessage(scope, openapi.MessageUpdated, result, &openapi.ReactionChange{Emoji: spelling, MemberId: scope.Member.ID, Added: added})
 		}
 		return nil
 	})
 	return result, err
 }
 
-// AddReaction puts an emoji of the acting member on a message. Whoever has reacted that way already gets
-// the message as it is.
+// spellingOf returns the spelling under which the locked message carries the emoji with this key, and
+// whether it carries it at all.
+func spellingOf(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, key string) (string, bool, error) {
+	spelling, err := scope.Queries.GetReactionSpelling(ctx, dbgen.GetReactionSpellingParams{SpaceID: scope.Space.ID, MessageID: messageID, EmojiKey: key})
+	if isNoRows(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("look up emoji on message: %w", err)
+	}
+	return spelling, true, nil
+}
+
+// AddReaction puts an emoji of the acting member on a message. Whoever has reacted that way already, under
+// whichever spelling, gets the message as it is.
 func (s *Service) AddReaction(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, emoji string) (openapi.Message, error) {
-	return s.react(ctx, accountID, spaceID, conversationID, messageID, emoji, true, func(scope *tenant.Scope) (bool, error) {
-		known, err := scope.Queries.HasReactionEmoji(ctx, dbgen.HasReactionEmojiParams{SpaceID: spaceID, MessageID: messageID, Emoji: emoji})
+	return s.react(ctx, accountID, spaceID, conversationID, messageID, emoji, true, func(scope *tenant.Scope, key string) (string, bool, error) {
+		spelling, known, err := spellingOf(ctx, scope, messageID, key)
 		if err != nil {
-			return false, fmt.Errorf("look up emoji on message: %w", err)
+			return "", false, err
 		}
 		if !known {
 			distinct, err := scope.Queries.CountReactionEmoji(ctx, dbgen.CountReactionEmojiParams{SpaceID: spaceID, MessageID: messageID})
 			if err != nil {
-				return false, fmt.Errorf("count emoji on message: %w", err)
+				return "", false, fmt.Errorf("count emoji on message: %w", err)
 			}
 			if distinct >= MaxReactionsPerMessage {
-				return false, apierror.LimitReached("a message takes no more different emoji")
+				return "", false, apierror.LimitReached("a message takes no more different emoji")
 			}
+			spelling = emoji
 		}
 		rows, err := scope.Queries.AddReaction(ctx, dbgen.AddReactionParams{
-			SpaceID: spaceID, MessageID: messageID, Emoji: emoji, MemberID: scope.Member.ID,
+			SpaceID: spaceID, MessageID: messageID, Emoji: spelling, EmojiKey: key, MemberID: scope.Member.ID,
 		})
 		if err != nil {
-			return false, fmt.Errorf("store reaction: %w", err)
+			return "", false, fmt.Errorf("store reaction: %w", err)
 		}
-		return rows > 0, nil
+		return spelling, rows > 0, nil
 	})
 }
 
-// RemoveReaction takes an emoji of the acting member off a message.
+// RemoveReaction takes an emoji of the acting member off a message, whichever spelling it names.
 func (s *Service) RemoveReaction(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, emoji string) error {
-	_, err := s.react(ctx, accountID, spaceID, conversationID, messageID, emoji, false, func(scope *tenant.Scope) (bool, error) {
+	_, err := s.react(ctx, accountID, spaceID, conversationID, messageID, emoji, false, func(scope *tenant.Scope, key string) (string, bool, error) {
+		// Read before the row goes: the last reaction with an emoji takes its spelling with it.
+		spelling, known, err := spellingOf(ctx, scope, messageID, key)
+		if err != nil || !known {
+			return "", false, err
+		}
 		rows, err := scope.Queries.RemoveReaction(ctx, dbgen.RemoveReactionParams{
-			SpaceID: spaceID, MessageID: messageID, Emoji: emoji, MemberID: scope.Member.ID,
+			SpaceID: spaceID, MessageID: messageID, EmojiKey: key, MemberID: scope.Member.ID,
 		})
 		if err != nil {
-			return false, fmt.Errorf("remove reaction: %w", err)
+			return "", false, fmt.Errorf("remove reaction: %w", err)
 		}
-		return rows > 0, nil
+		return spelling, rows > 0, nil
 	})
 	return err
 }

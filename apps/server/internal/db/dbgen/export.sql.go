@@ -13,7 +13,7 @@ import (
 )
 
 const getAccountForExport = `-- name: GetAccountForExport :one
-select id, email, name, locale, notify_browser, notify_push, notify_email, created_at
+select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, created_at
 from accounts
 where id = $1
   and deleted_at is null
@@ -27,6 +27,7 @@ type GetAccountForExportRow struct {
 	NotifyBrowser bool
 	NotifyPush    bool
 	NotifyEmail   bool
+	EmojiSkinTone string
 	CreatedAt     time.Time
 }
 
@@ -41,6 +42,7 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 		&i.NotifyBrowser,
 		&i.NotifyPush,
 		&i.NotifyEmail,
+		&i.EmojiSkinTone,
 		&i.CreatedAt,
 	)
 	return i, err

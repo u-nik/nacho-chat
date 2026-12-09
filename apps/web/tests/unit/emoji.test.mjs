@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EMOJI_MAX_VERSION, emojiByGroup, pickableEmoji, searchEmoji } from "../../src/lib/emoji.ts";
+import {
+  arrowTarget,
+  EMOJI_MAX_VERSION,
+  emojiByGroup,
+  emojiOptions,
+  inSkinTone,
+  pickableEmoji,
+  SKIN_TONE_SAMPLES,
+  SKIN_TONES,
+  searchEmoji,
+  skinToneOf,
+  skinVariants,
+} from "../../src/lib/emoji.ts";
 
 const RECORDS = [
   { emoji: "🎉", label: "Konfettibombe", tags: ["feiern", "Party"], group: 6, order: 30, version: 0.6 },
@@ -46,4 +58,119 @@ test("an entry whose name starts with the input comes before one where it only o
   assert.deepEqual(found("gesicht"), ["🫩", "😀", "😆"]);
   assert.deepEqual(found("gesicht lachen"), ["😀", "😆"]);
   assert.deepEqual(found("gesicht müde"), ["🫩"]);
+});
+
+// As the emoji data lists skin tones: five per emoji, and for two people every pairing, of which five show both in the
+// same tone.
+const skins = (emoji, label, version = 1) =>
+  ["🏻", "🏼", "🏽", "🏾", "🏿"].map((modifier, index) => ({
+    emoji: emoji + modifier,
+    label: `${label}: ${index + 1}`,
+    tone: index + 1,
+    version,
+  }));
+const TONED = [
+  {
+    emoji: "👍",
+    label: "Daumen hoch",
+    tags: ["gut"],
+    group: 1,
+    order: 1,
+    version: 0.6,
+    skins: skins("👍", "Daumen hoch"),
+  },
+  {
+    emoji: "🤝",
+    label: "Handschlag",
+    group: 1,
+    order: 2,
+    version: 3,
+    skins: [
+      ...skins("🤝", "Handschlag", 14),
+      { emoji: "🫱🏻\u200D🫲🏽", label: "Handschlag: 1, 3", tone: [1, 3], version: 14 },
+      { emoji: "🫱🏽\u200D🫲🏽", label: "Handschlag: zu neu", tone: [3, 3], version: EMOJI_MAX_VERSION + 1 },
+    ],
+  },
+  { emoji: "🎉", label: "Konfettibombe", group: 6, order: 3, version: 0.6 },
+];
+
+test("an emoji keeps its skin tones as far as the server knows them", () => {
+  const [thumb, handshake, party] = pickableEmoji(TONED);
+  assert.deepEqual(
+    thumb.skins.map((skin) => skin.emoji),
+    ["👍🏻", "👍🏼", "👍🏽", "👍🏾", "👍🏿"],
+  );
+  assert.deepEqual(thumb.skins[2], { emoji: "👍🏽", label: "Daumen hoch: 3", tone: 3 });
+  assert.equal(handshake.skins.length, 6);
+  assert.deepEqual(party.skins, []);
+});
+
+test("the preferred skin tone applies to every emoji that has it, and to none that has not", () => {
+  const [thumb, handshake, party] = pickableEmoji(TONED);
+  assert.deepEqual(inSkinTone(thumb, "medium"), { emoji: "👍🏽", label: "Daumen hoch: 3", tone: 3 });
+  assert.equal(inSkinTone(thumb, "light").emoji, "👍🏻");
+  assert.equal(inSkinTone(thumb, "dark").emoji, "👍🏿");
+  assert.equal(inSkinTone(thumb, "none"), thumb);
+  assert.equal(inSkinTone(party, "medium"), party);
+  // Two people: the variant in which both have the tone, never a mixed one.
+  assert.equal(inSkinTone(handshake, "medium").emoji, "🤝🏽");
+  assert.equal(inSkinTone({ ...handshake, skins: handshake.skins.slice(5) }, "light").emoji, "🤝");
+});
+
+test("the picker offers each emoji in the preferred tone and recognizes it by the emoji without one", () => {
+  const entries = pickableEmoji(TONED);
+  assert.deepEqual(emojiOptions(entries, "medium-dark"), [
+    { id: "👍", emoji: "👍🏾", label: "Daumen hoch: 4", toned: true },
+    { id: "🤝", emoji: "🤝🏾", label: "Handschlag: 4", toned: true },
+    { id: "🎉", emoji: "🎉", label: "Konfettibombe", toned: false },
+  ]);
+  assert.deepEqual(
+    emojiOptions(entries, "none").map((option) => option.emoji),
+    ["👍", "🤝", "🎉"],
+  );
+  // The search finds an emoji by its own name whichever tone it is shown in.
+  assert.deepEqual(
+    emojiOptions(searchEmoji(entries, "gut", 10), "light").map((option) => option.emoji),
+    ["👍🏻"],
+  );
+});
+
+test("a long press offers the emoji itself and each of its skin tones", () => {
+  const [thumb, handshake] = pickableEmoji(TONED);
+  assert.deepEqual(
+    skinVariants(thumb).map((option) => option.emoji),
+    ["👍", "👍🏻", "👍🏼", "👍🏽", "👍🏾", "👍🏿"],
+  );
+  assert.deepEqual(skinVariants(thumb)[3], { id: "👍🏽", emoji: "👍🏽", label: "Daumen hoch: 3", toned: false });
+  assert.equal(skinVariants(handshake).at(-1).emoji, "🫱🏻\u200D🫲🏽");
+});
+
+test("the settings are the neutral tone and the five of Unicode, each shown by a hand", () => {
+  assert.deepEqual(SKIN_TONES, ["none", "light", "medium-light", "medium", "medium-dark", "dark"]);
+  assert.equal(SKIN_TONE_SAMPLES.none, "✋");
+  SKIN_TONES.slice(1).forEach((tone, index) => {
+    assert.equal(SKIN_TONE_SAMPLES[tone], `✋${String.fromCodePoint(0x1f3fb + index)}`);
+  });
+});
+
+test("an account without a known skin tone counts as neutral", () => {
+  assert.equal(skinToneOf({ emojiSkinTone: "medium-light" }), "medium-light");
+  assert.equal(skinToneOf({ emojiSkinTone: "none" }), "none");
+  // A pod of an earlier release does not name it; a newer one may know more.
+  assert.equal(skinToneOf({}), "none");
+  assert.equal(skinToneOf({ emojiSkinTone: "green" }), "none");
+});
+
+test("the arrow keys move through a grid and stop at its edges", () => {
+  assert.equal(arrowTarget("ArrowRight", 0, 20, 8), 1);
+  assert.equal(arrowTarget("ArrowLeft", 1, 20, 8), 0);
+  assert.equal(arrowTarget("ArrowDown", 3, 20, 8), 11);
+  assert.equal(arrowTarget("ArrowUp", 11, 20, 8), 3);
+  assert.equal(arrowTarget("ArrowDown", 3, 20, 6), 9);
+  assert.equal(arrowTarget("ArrowLeft", 0, 20, 8), null);
+  assert.equal(arrowTarget("ArrowUp", 3, 20, 8), null);
+  assert.equal(arrowTarget("ArrowDown", 15, 20, 8), null);
+  assert.equal(arrowTarget("ArrowRight", 19, 20, 8), null);
+  assert.equal(arrowTarget("Enter", 3, 20, 8), null);
+  assert.equal(arrowTarget("ArrowRight", -1, 20, 8), null);
 });

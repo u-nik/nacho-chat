@@ -94,6 +94,10 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 		t.Fatalf("avatar: status %d, body %q", got.status, got.body)
 	}
 	inAcme := into[openapi.Member](t, a.setPicture(t, ada, memberPath(acme, acme.Membership.MemberId)+"/avatar", pngOf(t, 48, 48)), http.StatusOK)
+	profile, _ := a.account(t, ada)
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light"}, ifMatch(profile.Etag)); got.status != http.StatusOK {
+		t.Fatalf("skin tone: status %d, body %q", got.status, got.body)
+	}
 	general := a.mainChannel(t, ada, acme)
 	hello := a.say(t, ada, acme, general.Id, "hello")
 	hi := a.say(t, bob, acme, general.Id, "hi")
@@ -130,6 +134,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	if export.Account.Id != ada.id || export.Account.Email != ada.email || export.Account.Avatar == nil || len(export.Account.Avatar.Data) == 0 {
 		t.Errorf("account %+v", export.Account)
+	}
+	if export.Account.EmojiSkinTone != "light" {
+		t.Errorf("skin tone in the export = %q, want light", export.Account.EmojiSkinTone)
 	}
 	if len(export.Sessions) != 1 {
 		t.Errorf("%d sessions, want 1", len(export.Sessions))

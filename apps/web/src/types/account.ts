@@ -2,6 +2,8 @@ import type { Schema } from "./schema";
 
 export type Account = Schema<"Account">;
 export type LocaleSetting = Schema<"Locale">;
+// The skin tone in which an account wants emoji that have one; `none` is the neutral one.
+export type EmojiSkinTone = Schema<"EmojiSkinTone">;
 export type AccountInvitation = Schema<"AccountInvitation">;
 export type AccountDeletionCheck = Schema<"AccountDeletionCheck">;
 

@@ -548,6 +548,20 @@ export const en: Messages = {
       8: "Symbols",
       9: "Flags",
     },
+    skinTone: {
+      label: (tone) => `Skin tone: ${tone}`,
+      title: "Skin tone of emoji",
+      tones: {
+        none: "Neutral",
+        light: "Light",
+        "medium-light": "Medium-light",
+        medium: "Medium",
+        "medium-dark": "Medium-dark",
+        dark: "Dark",
+      },
+      failed: "The skin tone was not saved",
+      variants: (label) => `Skin tones for ${label}`,
+    },
   },
   reactions: {
     label: "Reactions",

@@ -90,6 +90,11 @@ export const THREAD_SUMMARY_LENGTH = 200;
 // This many matches are shown by the emoji picker's search, this many by the composer's suggestion list.
 export const EMOJI_SEARCH_RESULTS = 64;
 export const EMOJI_SUGGESTIONS = 8;
+// The picker's grid has this many emoji per row, the skin tones of one emoji this many.
+export const EMOJI_COLUMNS = 8;
+export const EMOJI_VARIANT_COLUMNS = 6;
+// A finger or a pen held this long on an emoji asks for its skin tones, as a right click does.
+export const LONG_PRESS_MS = 500;
 // A composer suggestion list shows at most this many entries; whoever needs more keeps typing.
 export const SUGGESTIONS_MAX = 8;
 // This many targets per group are shown by the quick switcher.

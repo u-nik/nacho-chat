@@ -119,6 +119,66 @@ func TestProfileChangesAreBasedOnTheStateThatWasRead(t *testing.T) {
 	}
 }
 
+// The skin tone for emoji is a setting of the account like the language: saved with the profile against the
+// state that was read, and the same on every device (docs/specification.md 3.9).
+func TestTheSkinToneForEmojiIsPartOfTheProfile(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	tone := func(account openapi.Account) string {
+		t.Helper()
+		if account.EmojiSkinTone == nil {
+			t.Fatalf("the profile names no skin tone: %+v", account)
+		}
+		return string(*account.EmojiSkinTone)
+	}
+	account, _ := a.account(t, ada)
+	if got := tone(account); got != "none" {
+		t.Fatalf("skin tone of a new account = %q, want none", got)
+	}
+
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "medium"}); !got.failed(t, http.StatusPreconditionRequired, "precondition_required") {
+		t.Errorf("without If-Match: status %d, body %q", got.status, got.body)
+	}
+	updated := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "medium-dark"}, ifMatch(account.Etag)), http.StatusOK)
+	if tone(updated) != "medium-dark" || updated.Etag == account.Etag || updated.Name != account.Name || updated.Locale != account.Locale {
+		t.Fatalf("after the change: %+v (etag before %s)", updated, account.Etag)
+	}
+	// It counts as a change of the profile: whoever still holds the state before it does not overwrite it.
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light"}, ifMatch(account.Etag)); !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
+		t.Errorf("change based on the replaced state: status %d, body %q", got.status, got.body)
+	}
+	// Another device of the account reads the same.
+	phone := &person{client: a.browser(t)}
+	a.signIn(t, phone.client, "kc-ada", ada.email)
+	if seen, _ := a.account(t, phone); tone(seen) != "medium-dark" || seen.Etag != updated.Etag {
+		t.Errorf("the other device sees %+v", seen)
+	}
+	// Saving what is there already changes nothing, and a change of something else leaves the tone.
+	same := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "medium-dark"}, ifMatch(updated.Etag)), http.StatusOK)
+	if same.Etag != updated.Etag {
+		t.Errorf("a change without effect moved the etag from %s to %s", updated.Etag, same.Etag)
+	}
+	renamed := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Countess"}, ifMatch(updated.Etag)), http.StatusOK)
+	if tone(renamed) != "medium-dark" || renamed.Name != "Countess" {
+		t.Errorf("after a new name: %+v", renamed)
+	}
+
+	for name, value := range map[string]any{"unknown tone": "green", "empty": "", "a number": 3, "a modifier": "🏽"} {
+		got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": value}, ifMatch(renamed.Etag))
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "green"}, ifMatch(renamed.Etag)); !slices.Equal(got.fields(t), []string{"emojiSkinTone: invalid"}) {
+		t.Errorf("unknown tone: fields %v", got.fields(t))
+	}
+	// Back to the neutral one.
+	reset := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "none"}, ifMatch(renamed.Etag)), http.StatusOK)
+	if tone(reset) != "none" || reset.Etag == renamed.Etag {
+		t.Errorf("after the reset: %+v", reset)
+	}
+}
+
 func (a *app) backchannelLogout(token string) *httptest.ResponseRecorder {
 	form := url.Values{}
 	if token != "" {

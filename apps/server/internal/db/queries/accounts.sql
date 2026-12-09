@@ -16,7 +16,8 @@ on conflict (keycloak_id) do update
 returning id;
 
 -- name: GetAccount :one
-select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+       emoji_skin_tone
 from accounts
 where id = @id;
 
@@ -30,16 +31,18 @@ where id = @id
 -- name: UpdateAccountProfile :one
 -- Returns no row if version is no longer the state that was read.
 update accounts
-set name           = coalesce(sqlc.narg('name'), name),
-    locale         = coalesce(sqlc.narg('locale'), locale),
-    notify_browser = coalesce(sqlc.narg('notify_browser'), notify_browser),
-    notify_push    = coalesce(sqlc.narg('notify_push'), notify_push),
-    notify_email   = coalesce(sqlc.narg('notify_email'), notify_email),
-    version        = version + 1,
-    updated_at     = now()
+set name            = coalesce(sqlc.narg('name'), name),
+    locale          = coalesce(sqlc.narg('locale'), locale),
+    notify_browser  = coalesce(sqlc.narg('notify_browser'), notify_browser),
+    notify_push     = coalesce(sqlc.narg('notify_push'), notify_push),
+    notify_email    = coalesce(sqlc.narg('notify_email'), notify_email),
+    emoji_skin_tone = coalesce(sqlc.narg('emoji_skin_tone'), emoji_skin_tone),
+    version         = version + 1,
+    updated_at      = now()
 where id = @id
   and version = @version
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id;
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+          emoji_skin_tone;
 
 -- name: UpdateAccountEmail :exec
 update accounts

@@ -77,6 +77,7 @@ func (s *Service) view(caller Caller, row dbgen.GetAccountRow) openapi.Account {
 }
 
 func accountView(row dbgen.GetAccountRow) openapi.Account {
+	skinTone := openapi.EmojiSkinTone(row.EmojiSkinTone)
 	view := openapi.Account{
 		Id:     row.ID,
 		Etag:   etag.Of(row.Version),
@@ -86,7 +87,8 @@ func accountView(row dbgen.GetAccountRow) openapi.Account {
 		Notifications: openapi.NotificationChannels{
 			Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail,
 		},
-		CreatedAt: row.CreatedAt,
+		EmojiSkinTone: &skinTone,
+		CreatedAt:     row.CreatedAt,
 	}
 	if row.AvatarID != nil {
 		address := urls.AccountAvatar(row.AvatarID.String())
@@ -116,8 +118,8 @@ func (s *Service) Get(ctx context.Context, caller Caller) (openapi.Account, erro
 	return s.view(caller, row), nil
 }
 
-// Update changes name, language and notification channels of the profile, based on the state the caller
-// has read.
+// Update changes name, language, notification channels and the skin tone for emoji of the profile, based on
+// the state the caller has read.
 func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, body openapi.AccountUpdate) (openapi.Account, error) {
 	fields := &validate.Fields{}
 	update := dbgen.UpdateAccountProfileParams{ID: caller.AccountID}
@@ -137,6 +139,13 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		update.NotifyPush = body.Notifications.Push
 		update.NotifyEmail = body.Notifications.Email
 	}
+	if body.EmojiSkinTone != nil {
+		if !body.EmojiSkinTone.Valid() {
+			fields.Add("emojiSkinTone", apierror.FieldInvalid)
+		}
+		skinTone := string(*body.EmojiSkinTone)
+		update.EmojiSkinTone = &skinTone
+	}
 	if err := fields.Err(); err != nil {
 		return openapi.Account{}, err
 	}
@@ -155,6 +164,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 	}
 	same := func(wanted *bool, is bool) bool { return wanted == nil || *wanted == is }
 	if (update.Name == nil || *update.Name == current.Name) && (update.Locale == nil || *update.Locale == current.Locale) &&
+		(update.EmojiSkinTone == nil || *update.EmojiSkinTone == current.EmojiSkinTone) &&
 		same(update.NotifyBrowser, current.NotifyBrowser) && same(update.NotifyPush, current.NotifyPush) && same(update.NotifyEmail, current.NotifyEmail) {
 		return s.view(caller, current), nil
 	}
