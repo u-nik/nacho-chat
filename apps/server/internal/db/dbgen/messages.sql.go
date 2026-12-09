@@ -268,7 +268,8 @@ type DeleteThreadSubscriptionsLeftInParams struct {
 }
 
 // What members who no longer belong to the conversation still follow there: rows from before leaving a
-// channel removed them. Before everyone is added to the channel at once.
+// channel removed them. Before everyone is added to the channel at once. No index leads to the
+// subscriptions of a conversation: the statement reads those of the Space, once per such change.
 func (q *Queries) DeleteThreadSubscriptionsLeftIn(ctx context.Context, arg DeleteThreadSubscriptionsLeftInParams) error {
 	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsLeftIn, arg.SpaceID, arg.ConversationID)
 	return err

@@ -672,11 +672,23 @@ func TestWhoComesBackToAChannelFollowsNothingLeftBehindThere(t *testing.T) {
 	}
 
 	// The other way back: a channel that becomes a default one takes everybody in at once. Whoever was out
-	// of it follows nothing there afterwards; whoever was in it keeps what is theirs.
+	// of it follows nothing there afterwards and has no notification from before; whoever was in it keeps
+	// what is theirs.
+	again := a.say(t, ada, acme, side.Id, mention(bobMember.Id)+" one more word")
+	a.notify(t, acme, again.Id, 500)
+	toAda := a.say(t, bob, acme, side.Id, mention(acme.Membership.MemberId)+" and one for you")
+	a.notify(t, acme, toAda.Id, 500)
 	a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
 	a.sql(t, "update conversations set member_count = member_count - 1 where space_id = $1 and id = $2", acme.Id, side.Id)
-	if threads := rows("thread_subscriptions"); threads != 1 {
-		t.Fatalf("out of the channel again bob left %d threads behind, want 1", threads)
+	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 1 || told != 1 {
+		t.Fatalf("out of the channel again bob left %d threads and %d notifications behind, want 1 and 1", threads, told)
+	}
+	adas := func(table string) int {
+		t.Helper()
+		return a.count(t, "select count(*) from "+table+" where space_id = $1 and member_id = $2 and conversation_id = $3", acme.Id, acme.Membership.MemberId, side.Id)
+	}
+	if threads, told := adas("thread_subscriptions"), adas("notifications"); threads != 1 || told != 1 {
+		t.Fatalf("ada follows %d threads of the channel and has %d notifications from it, want 1 and 1", threads, told)
 	}
 	current := a.conversation(t, ada, acme, side.Id)
 	if got := a.patchChannel(t, ada, acme, current, object{"default": true, "addExistingMembers": true}); got.status != http.StatusOK {
@@ -688,8 +700,8 @@ func TestWhoComesBackToAChannelFollowsNothingLeftBehindThere(t *testing.T) {
 	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 0 || told != 0 {
 		t.Errorf("put back into the channel bob has %d threads and %d notifications from before, want none", threads, told)
 	}
-	if got := a.thread(t, ada, acme, side.Id, root.Id); !got.Following {
-		t.Errorf("ada, who was in the channel all along, no longer follows the thread: %+v", got)
+	if threads, told := adas("thread_subscriptions"), adas("notifications"); threads != 1 || told != 1 {
+		t.Errorf("ada, who was in the channel all along, has %d threads and %d notifications there, want 1 and 1", threads, told)
 	}
 }
 

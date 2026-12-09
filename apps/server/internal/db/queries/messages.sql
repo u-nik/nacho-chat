@@ -300,7 +300,8 @@ where space_id = @space_id
 
 -- name: DeleteThreadSubscriptionsLeftIn :exec
 -- What members who no longer belong to the conversation still follow there: rows from before leaving a
--- channel removed them. Before everyone is added to the channel at once.
+-- channel removed them. Before everyone is added to the channel at once. No index leads to the
+-- subscriptions of a conversation: the statement reads those of the Space, once per such change.
 delete from thread_subscriptions ts
 where ts.space_id = @space_id
   and ts.conversation_id = @conversation_id
