@@ -111,7 +111,7 @@ prompt: |
   - Run nacho-release and resolve findings.
 
   ## 4. Finish
-  - Push and open a draft pull request that contains "Closes #{{.issue.number}}", a short summary and how you tested it.
+  - Push and open a pull request that contains "Closes #{{.issue.number}}", a short summary and how you tested it.
   - Set the status to "{{.status.review}}".
   - Comment on the issue with a link to the pull request.
 
