@@ -24,8 +24,9 @@ afterEach(() => {
   delete globalThis.window;
 });
 
-const draft = (text, picks = []) => ({ text, picks });
+const draft = (text, ranges = [], known = []) => ({ text, mentions: { ranges, known } });
 const ADA = { kind: "member", id: "m-ada", name: "Ada" };
+const TWIN = { kind: "member", id: "m-twin", name: "Ada" };
 
 test("a draft belongs to its conversation and to its account", () => {
   writeDraft("a1", "c1", draft("halb fertig"));
@@ -42,9 +43,38 @@ test("the composer of a thread has its own draft", () => {
   assert.equal(readDraft("a1", { conversationId: "c1", threadRootId: "n2" }).text, "");
 });
 
-test("whoever the draft mentions is kept with it", () => {
-  writeDraft("a1", "c1", draft("Hallo @Ada", [ADA]));
-  assert.deepEqual(readDraft("a1", "c1"), draft("Hallo @Ada", [ADA]));
+test("whoever the draft mentions is kept with it, at their place", () => {
+  const twins = draft(
+    "@Ada und @Ada",
+    [
+      { ...ADA, at: 0 },
+      { ...TWIN, at: 9 },
+    ],
+    [TWIN, ADA],
+  );
+  writeDraft("a1", "c1", twins);
+  assert.deepEqual(readDraft("a1", "c1"), twins);
+  // The previous version reads the picks.
+  assert.deepEqual(JSON.parse(window.localStorage.getItem("nacho-a1-draft:c1")).picks, [TWIN, ADA]);
+});
+
+test("a draft of the previous version, with picks only, has them at their names", () => {
+  window.localStorage.setItem("nacho-a1-draft:c1", JSON.stringify({ text: "Hallo @Ada", picks: [ADA] }));
+  assert.deepEqual(readDraft("a1", "c1"), draft("Hallo @Ada", [{ ...ADA, at: 6 }], [ADA]));
+});
+
+test("a range that does not stand where it says is dropped on read", () => {
+  const stored = {
+    text: "Hallo @Ada",
+    picks: [ADA],
+    ranges: [
+      { ...ADA, at: 0 },
+      { ...ADA, at: 6 },
+      { ...ADA, at: 6.5 },
+    ],
+  };
+  window.localStorage.setItem("nacho-a1-draft:c1", JSON.stringify(stored));
+  assert.deepEqual(readDraft("a1", "c1"), draft("Hallo @Ada", [{ ...ADA, at: 6 }], [ADA]));
 });
 
 test("a draft from before mentions is its text, even if it looks like JSON", () => {
@@ -59,7 +89,7 @@ test("a draft from before mentions is its text, even if it looks like JSON", () 
 test("a pick that is not a valid one is dropped on read", () => {
   const stored = { text: "x", picks: [ADA, { kind: "bot", id: "b", name: "B" }, null, { kind: "member", id: 5 }] };
   window.localStorage.setItem("nacho-a1-draft:c1", JSON.stringify(stored));
-  assert.deepEqual(readDraft("a1", "c1"), draft("x", [ADA]));
+  assert.deepEqual(readDraft("a1", "c1"), draft("x", [], [ADA]));
 });
 
 test("a cleared field leaves no entry", () => {

@@ -1487,7 +1487,10 @@ paths:
       description: |
         Only whoever wrote the message. Afterwards it carries `editedAt`. The same text again is no edit:
         `editedAt` stays, and nobody hears of it. In an archived channel everything stays as it is
-        (`conversation_archived`).
+        (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
+        (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
+        notified if the message is unread for them; whoever it no longer names loses the notification that
+        only the mention gave them.
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -4334,7 +4337,9 @@ components:
         members of the Space join a channel (new main channel), to the whole Space. If a conversation is
         added, this is the last event of the change: the connection hears the new conversation before the
         client learns of it. If one is dropped, it is the first, and the member no longer hears what the
-        departure triggers there.
+        departure triggers there. Also when an edit changes in how many unread messages a member is
+        mentioned: to each such member on their own subject, or, beyond 500 of them, once to the members of
+        the conversation; the client then reloads the counters as well.
       required: [type, spaceId]
       properties:
         type:

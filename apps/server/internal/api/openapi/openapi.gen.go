@@ -1043,7 +1043,9 @@ type ConversationUpdate struct {
 // members of the Space join a channel (new main channel), to the whole Space. If a conversation is
 // added, this is the last event of the change: the connection hears the new conversation before the
 // client learns of it. If one is dropped, it is the first, and the member no longer hears what the
-// departure triggers there.
+// departure triggers there. Also when an edit changes in how many unread messages a member is
+// mentioned: to each such member on their own subject, or, beyond 500 of them, once to the members of
+// the conversation; the client then reloads the counters as well.
 type ConversationsChangedEvent struct {
 	SpaceId openapi_types.UUID            `json:"spaceId"`
 	Type    ConversationsChangedEventType `json:"type"`

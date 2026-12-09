@@ -660,6 +660,62 @@ func (q *Queries) ListMemberRefs(ctx context.Context, arg ListMemberRefsParams) 
 	return items, nil
 }
 
+const listMentionCountChanges = `-- name: ListMentionCountChanges :many
+select cm.member_id
+from conversation_members cm
+where cm.space_id = $1
+  and cm.conversation_id = $2
+  and cm.member_id <> $3
+  and cm.last_read_seq < $4
+  and ($5::boolean or cm.member_id = any ($6::uuid[]))
+  and not (cm.member_id = any ($7::uuid[]))
+order by cm.member_id
+limit $8
+`
+
+type ListMentionCountChangesParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	AuthorID       uuid.UUID
+	Seq            int64
+	Everyone       bool
+	MemberIds      []uuid.UUID
+	ExceptIds      []uuid.UUID
+	MaxRows        int32
+}
+
+// Whose number of unread mentions in the conversation an edit of a message of the history changes: members of the
+// conversation for whom it is unread and who did not write it, among member_ids or, with everyone, all of them;
+// except_ids counted it before the edit as well as after. max_rows is one more than the caller tells one by one.
+func (q *Queries) ListMentionCountChanges(ctx context.Context, arg ListMentionCountChangesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listMentionCountChanges,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.AuthorID,
+		arg.Seq,
+		arg.Everyone,
+		arg.MemberIds,
+		arg.ExceptIds,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var member_id uuid.UUID
+		if err := rows.Scan(&member_id); err != nil {
+			return nil, err
+		}
+		items = append(items, member_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMessagesAfter = `-- name: ListMessagesAfter :many
 select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
 from messages

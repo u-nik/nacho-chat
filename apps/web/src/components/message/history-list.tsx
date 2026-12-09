@@ -160,6 +160,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                       <MessageRow
                         row={row}
                         space={space}
+                        conversation={conversation}
                         archived={archived}
                         anchor={row.message.id === anchorId}
                         highlighted={row.message.id === anchorId && scroll.highlighted}

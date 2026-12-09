@@ -228,6 +228,70 @@ func (q *Queries) ForgetLeftChannels(ctx context.Context, maxRows int32) (int32,
 	return removed, err
 }
 
+const forgetMentionNotifications = `-- name: ForgetMentionNotifications :exec
+with left_over as (
+    select n.member_id,
+           case
+               when n.thread_root_id is not null then
+                   case when exists (select 1
+                                     from thread_subscriptions ts
+                                     where ts.space_id = n.space_id
+                                       and ts.root_id = n.thread_root_id
+                                       and ts.member_id = n.member_id)
+                        then 'thread' end
+               when $3::boolean then 'mention'
+               when coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end) = 'all'
+                   then case when c.kind in ('dm', 'group_dm') then 'direct' else 'message' end
+           end as reason
+    from notifications n
+    join conversations c on c.space_id = n.space_id and c.id = n.conversation_id
+    left join conversation_members cm
+      on cm.space_id = n.space_id and cm.conversation_id = n.conversation_id and cm.member_id = n.member_id
+    where n.space_id = $1
+      and n.message_id = $2
+      and n.kind = 'mention'
+      and not (n.member_id = any ($4::uuid[]))
+),
+dropped as (
+    delete from notifications n
+    using left_over l
+    where n.space_id = $1
+      and n.message_id = $2
+      and n.member_id = l.member_id
+      and l.reason is null
+)
+update notifications n
+set kind = l.reason
+from left_over l
+where n.space_id = $1
+  and n.message_id = $2
+  and n.member_id = l.member_id
+  and l.reason is not null
+  and l.reason <> n.kind
+`
+
+type ForgetMentionNotificationsParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	Everyone  bool
+	NamedIds  []uuid.UUID
+}
+
+// After an edit, for whom the message mentioned and now no longer names (named_ids are those it names): a
+// notification that only the mention gave them goes, one that another reason still gives them takes that reason
+// (3.14). The reasons are those of the job that notifies: a reply concerns whoever follows its thread; a message of
+// the history whoever it still addresses with everyone (everyone), and whoever wants to hear everything in the
+// conversation.
+func (q *Queries) ForgetMentionNotifications(ctx context.Context, arg ForgetMentionNotificationsParams) error {
+	_, err := q.db.Exec(ctx, forgetMentionNotifications,
+		arg.SpaceID,
+		arg.MessageID,
+		arg.Everyone,
+		arg.NamedIds,
+	)
+	return err
+}
+
 const getMessageByID = `-- name: GetMessageByID :one
 select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
 from messages
@@ -386,7 +450,7 @@ func (q *Queries) HoldMessage(ctx context.Context, arg HoldMessageParams) (uuid.
 }
 
 const listNotificationCandidates = `-- name: ListNotificationCandidates :many
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, cm.last_read_seq,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x
                where x.space_id = cm.space_id and x.message_id = $1 and x.member_id = cm.member_id) as named,
@@ -428,6 +492,7 @@ type ListNotificationCandidatesRow struct {
 	AccountID   uuid.UUID
 	NotifyPush  bool
 	NotifyEmail bool
+	LastReadSeq int64
 	Level       string
 	Named       bool
 	HasPush     bool
@@ -437,7 +502,7 @@ type ListNotificationCandidatesRow struct {
 // conversation, whom it names and, when it addresses everyone (everyone), each member for whom it is not
 // muted. level is the level of the member, named whether the message names it. Paged by member; after_id is
 // the last one of the previous page. named_only only lets through whom the message names: they get their turn
-// first, so that the limit of the job hits none of them.
+// first, so that the limit of the job hits none of them. last_read_seq says whether the member has read it.
 func (q *Queries) ListNotificationCandidates(ctx context.Context, arg ListNotificationCandidatesParams) ([]ListNotificationCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listNotificationCandidates,
 		arg.MessageID,
@@ -461,6 +526,7 @@ func (q *Queries) ListNotificationCandidates(ctx context.Context, arg ListNotifi
 			&i.AccountID,
 			&i.NotifyPush,
 			&i.NotifyEmail,
+			&i.LastReadSeq,
 			&i.Level,
 			&i.Named,
 			&i.HasPush,
@@ -648,7 +714,7 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, arg ListPushSubscri
 }
 
 const listThreadNotificationCandidates = `-- name: ListThreadNotificationCandidates :many
-select ts.member_id, a.id as account_id, a.notify_push, a.notify_email,
+select ts.member_id, a.id as account_id, a.notify_push, a.notify_email, ts.last_read_seq,
        exists (select 1 from mentions x
                where x.space_id = ts.space_id and x.message_id = $1 and x.member_id = ts.member_id) as named,
        exists (select 1 from push_subscriptions p where p.account_id = a.id) as has_push
@@ -684,13 +750,14 @@ type ListThreadNotificationCandidatesRow struct {
 	AccountID   uuid.UUID
 	NotifyPush  bool
 	NotifyEmail bool
+	LastReadSeq int64
 	Named       bool
 	HasPush     bool
 }
 
 // Whom a reply concerns, except whoever wrote it: who follows the thread, still belongs to its conversation and
 // has not muted it. Whoever a reply names already follows the thread (3.8); named_only only lets those
-// through.
+// through. last_read_seq is the read state of the member in the thread.
 func (q *Queries) ListThreadNotificationCandidates(ctx context.Context, arg ListThreadNotificationCandidatesParams) ([]ListThreadNotificationCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listThreadNotificationCandidates,
 		arg.MessageID,
@@ -713,6 +780,7 @@ func (q *Queries) ListThreadNotificationCandidates(ctx context.Context, arg List
 			&i.AccountID,
 			&i.NotifyPush,
 			&i.NotifyEmail,
+			&i.LastReadSeq,
 			&i.Named,
 			&i.HasPush,
 		); err != nil {

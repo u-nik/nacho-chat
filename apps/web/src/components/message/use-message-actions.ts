@@ -5,7 +5,8 @@ import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
 import { memberLabel } from "@/lib/members";
-import { closedEdit, editedBody, type MessageEdit, startedEdit, typedEdit } from "@/lib/message-edit";
+import { copiedMentions, type MentionPick, type Trigger } from "@/lib/mentions";
+import { closedEdit, editedBody, type MessageEdit, pickedEdit, startedEdit, typedEdit } from "@/lib/message-edit";
 import { isLastContent, withoutFile } from "@/lib/messages";
 import { reportMutationError } from "@/lib/queries/client";
 import { cachedChannelName } from "@/lib/queries/conversations";
@@ -38,7 +39,17 @@ export interface MessageActionHandlers {
   startEdit: (message: Message) => void;
   // Whether this message's field should take focus: once per edit that is started.
   takeEditFocus: (message: Message) => boolean;
-  changeEdit: (message: Message, text: string) => void;
+  // `caret` is where the caret is after the change.
+  changeEdit: (message: Message, text: string, caret: number | null) => void;
+  // What was picked from a suggestion list replaces what was typed.
+  insertEdit: (
+    message: Message,
+    range: Pick<Trigger, "start" | "end">,
+    inserted: string,
+    pick: MentionPick | null,
+  ) => void;
+  // Part of the field was copied or cut: pasted, its names mean the same people again.
+  copyEdit: (message: Message, start: number, end: number) => void;
   // `body` is the text as the server would store it.
   saveEdit: (message: Message, body: string) => void;
   cancelEdit: () => void;
@@ -249,7 +260,15 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
         return due;
       },
-      changeEdit: (message, text) => setEdit((current) => typedEdit(current, message.id, text)),
+      changeEdit: (message, text, caret) => setEdit((current) => typedEdit(current, message.id, text, caret)),
+      insertEdit: (message, range, inserted, pick) =>
+        setEdit((current) => pickedEdit(current, message.id, range, inserted, pick)),
+      copyEdit: (message, start, end) =>
+        setEdit((current) =>
+          current === null || current.messageId !== message.id
+            ? current
+            : { ...current, mentions: copiedMentions(current.mentions, start, end) },
+        ),
       saveEdit: (message, body) => {
         // The same text is not an edit.
         if (body === message.body) {

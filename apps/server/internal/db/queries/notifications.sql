@@ -17,8 +17,8 @@ where space_id = @space_id
 -- conversation, whom it names and, when it addresses everyone (everyone), each member for whom it is not
 -- muted. level is the level of the member, named whether the message names it. Paged by member; after_id is
 -- the last one of the previous page. named_only only lets through whom the message names: they get their turn
--- first, so that the limit of the job hits none of them.
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+-- first, so that the limit of the job hits none of them. last_read_seq says whether the member has read it.
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, cm.last_read_seq,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x
                where x.space_id = cm.space_id and x.message_id = @message_id and x.member_id = cm.member_id) as named,
@@ -46,8 +46,8 @@ limit @max_rows;
 -- name: ListThreadNotificationCandidates :many
 -- Whom a reply concerns, except whoever wrote it: who follows the thread, still belongs to its conversation and
 -- has not muted it. Whoever a reply names already follows the thread (3.8); named_only only lets those
--- through.
-select ts.member_id, a.id as account_id, a.notify_push, a.notify_email,
+-- through. last_read_seq is the read state of the member in the thread.
+select ts.member_id, a.id as account_id, a.notify_push, a.notify_email, ts.last_read_seq,
        exists (select 1 from mentions x
                where x.space_id = ts.space_id and x.message_id = @message_id and x.member_id = ts.member_id) as named,
        exists (select 1 from push_subscriptions p where p.account_id = a.id) as has_push
@@ -119,6 +119,52 @@ returning member_id;
 delete from notifications
 where space_id = @space_id
   and message_id = @message_id;
+
+-- name: ForgetMentionNotifications :exec
+-- After an edit, for whom the message mentioned and now no longer names (named_ids are those it names): a
+-- notification that only the mention gave them goes, one that another reason still gives them takes that reason
+-- (3.14). The reasons are those of the job that notifies: a reply concerns whoever follows its thread; a message of
+-- the history whoever it still addresses with everyone (everyone), and whoever wants to hear everything in the
+-- conversation.
+with left_over as (
+    select n.member_id,
+           case
+               when n.thread_root_id is not null then
+                   case when exists (select 1
+                                     from thread_subscriptions ts
+                                     where ts.space_id = n.space_id
+                                       and ts.root_id = n.thread_root_id
+                                       and ts.member_id = n.member_id)
+                        then 'thread' end
+               when @everyone::boolean then 'mention'
+               when coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end) = 'all'
+                   then case when c.kind in ('dm', 'group_dm') then 'direct' else 'message' end
+           end as reason
+    from notifications n
+    join conversations c on c.space_id = n.space_id and c.id = n.conversation_id
+    left join conversation_members cm
+      on cm.space_id = n.space_id and cm.conversation_id = n.conversation_id and cm.member_id = n.member_id
+    where n.space_id = @space_id
+      and n.message_id = @message_id
+      and n.kind = 'mention'
+      and not (n.member_id = any (@named_ids::uuid[]))
+),
+dropped as (
+    delete from notifications n
+    using left_over l
+    where n.space_id = @space_id
+      and n.message_id = @message_id
+      and n.member_id = l.member_id
+      and l.reason is null
+)
+update notifications n
+set kind = l.reason
+from left_over l
+where n.space_id = @space_id
+  and n.message_id = @message_id
+  and n.member_id = l.member_id
+  and l.reason is not null
+  and l.reason <> n.kind;
 
 -- name: GetNotification :one
 select kind, conversation_id, thread_root_id, created_at

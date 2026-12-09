@@ -2,18 +2,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MARKDOWN_DEPTH_MAX, MARKDOWN_LENGTH_MAX } from "../../src/constants/chat.ts";
 import {
+  changeOf,
   commandName,
   commandText,
+  copiedMentions,
+  decodedMentions,
   decodeMentions,
   encodeMentions,
   insertAt,
+  insertMention,
+  mentionedMembers,
   mentionToken,
+  NO_MENTIONS,
   pickText,
+  placePicks,
   splitMentions,
   submissionOf,
+  trackMentions,
   triggerAt,
-  usedPicks,
-  withPick,
 } from "../../src/lib/mentions.ts";
 
 const ADA_ID = "11111111-1111-4111-8111-111111111111";
@@ -22,6 +28,11 @@ const DEV_ID = "33333333-3333-4333-8333-333333333333";
 const ADA = { kind: "member", id: ADA_ID, name: "Ada Lovelace" };
 const ANNA = { kind: "member", id: ANNA_ID, name: "Ada" };
 const DEV = { kind: "channel", id: DEV_ID, name: "entwicklung" };
+
+// The text as it goes out when the picks stand at their names, as a draft of an older version reads them.
+function encode(text, picks, broadcast) {
+  return encodeMentions(text, placePicks(text, picks), broadcast);
+}
 
 test("a text splits into text and the IDs in it", () => {
   assert.deepEqual(splitMentions(`Hallo <@${ADA_ID}>, siehe <#${DEV_ID}> <@channel><@here>!`), [
@@ -53,76 +64,78 @@ test("what is not an ID stays text", () => {
 
 test("names from the picks become IDs on send", () => {
   assert.equal(
-    encodeMentions("Hallo @Ada Lovelace, siehe #entwicklung.", [ADA, DEV], false),
+    encode("Hallo @Ada Lovelace, siehe #entwicklung.", [ADA, DEV], false),
     `Hallo <@${ADA_ID}>, siehe <#${DEV_ID}>.`,
   );
-  assert.equal(encodeMentions("@Ada Lovelace @Ada Lovelace", [ADA], false), `<@${ADA_ID}> <@${ADA_ID}>`);
+  assert.equal(encode("@Ada Lovelace @Ada Lovelace", [ADA], false), `<@${ADA_ID}> <@${ADA_ID}>`);
 });
 
 test("the longer name takes precedence over the shorter one contained in it", () => {
-  assert.equal(encodeMentions("@Ada Lovelace und @Ada", [ANNA, ADA], false), `<@${ADA_ID}> und <@${ANNA_ID}>`);
+  assert.equal(encode("@Ada Lovelace und @Ada", [ANNA, ADA], false), `<@${ADA_ID}> und <@${ANNA_ID}>`);
 });
 
 test("a name counts only as a whole word and not inside an address", () => {
-  assert.equal(encodeMentions("@Adam", [ANNA], false), "@Adam");
-  assert.equal(encodeMentions("post@Ada", [ANNA], false), "post@Ada");
-  assert.equal(encodeMentions("(@Ada)", [ANNA], false), `(<@${ANNA_ID}>)`);
-  assert.equal(encodeMentions("@Ada's", [ANNA], false), `<@${ANNA_ID}>'s`);
-  assert.equal(encodeMentions("c#entwicklung", [DEV], false), "c#entwicklung");
+  assert.equal(encode("@Adam", [ANNA], false), "@Adam");
+  assert.equal(encode("post@Ada", [ANNA], false), "post@Ada");
+  assert.equal(encode("(@Ada)", [ANNA], false), `(<@${ANNA_ID}>)`);
+  assert.equal(encode("@Ada's", [ANNA], false), `<@${ANNA_ID}>'s`);
+  assert.equal(encode("c#entwicklung", [DEV], false), "c#entwicklung");
 });
 
 test("whoever nobody picked stays text: names are not unique", () => {
-  assert.equal(encodeMentions("Hallo @Ada", [], false), "Hallo @Ada");
-  assert.equal(encodeMentions("#entwicklung", [], false), "#entwicklung");
+  assert.equal(encode("Hallo @Ada", [], false), "Hallo @Ada");
+  assert.equal(encode("#entwicklung", [], false), "#entwicklung");
 });
 
 test("@channel and @here become IDs only where the person may use them", () => {
-  assert.equal(encodeMentions("@channel und @here!", [], true), "<@channel> und <@here>!");
-  assert.equal(encodeMentions("@channel und @here!", [], false), "@channel und @here!");
-  assert.equal(encodeMentions("@channels @hereby x@here", [], true), "@channels @hereby x@here");
+  assert.equal(encode("@channel und @here!", [], true), "<@channel> und <@here>!");
+  assert.equal(encode("@channel und @here!", [], false), "@channel und @here!");
+  assert.equal(encode("@channels @hereby x@here", [], true), "@channels @hereby x@here");
 });
 
-test("for editing, IDs become names again, and the picks come along", () => {
+test("for editing, IDs become names again, each with its place", () => {
   const body = `Hallo <@${ADA_ID}>, siehe <#${DEV_ID}> <@channel> <@${ADA_ID}>`;
   const decoded = decodeMentions(body, [{ id: ADA_ID, name: "Ada Lovelace" }], (id) =>
     id === DEV_ID ? "entwicklung" : null,
   );
   assert.equal(decoded.text, "Hallo @Ada Lovelace, siehe #entwicklung @channel @Ada Lovelace");
-  assert.deepEqual(decoded.picks, [ADA, DEV]);
-  assert.equal(encodeMentions(decoded.text, decoded.picks, true), body);
+  assert.deepEqual(decoded.ranges, [
+    { ...ADA, at: 6 },
+    { ...DEV, at: 27 },
+    { ...ADA, at: 49 },
+  ]);
+  assert.equal(encodeMentions(decoded.text, decoded.ranges, true), body);
+  assert.deepEqual(decodedMentions(decoded).known, [ADA, DEV]);
 });
 
 test("an ID without a known name stays and goes out again unchanged", () => {
   const body = `<@${ADA_ID}> <#${DEV_ID}>`;
   const decoded = decodeMentions(body, [{ id: ADA_ID, name: "" }], () => null);
-  assert.deepEqual(decoded, { text: body, picks: [] });
-  assert.equal(encodeMentions(decoded.text, decoded.picks, false), body);
+  assert.deepEqual(decoded, { text: body, ranges: [] });
+  assert.equal(encodeMentions(decoded.text, decoded.ranges, false), body);
 });
 
 test("in code, what was typed stays: the history shows no names for IDs there", () => {
   const anna = `<@${ANNA_ID}>`;
   assert.equal(
-    encodeMentions("Im Skript steht `notify('@here')`, also @here", [], true),
+    encode("Im Skript steht `notify('@here')`, also @here", [], true),
     "Im Skript steht `notify('@here')`, also <@here>",
   );
-  assert.equal(encodeMentions("`@Ada` und @Ada", [ANNA], false), `\`@Ada\` und ${anna}`);
+  assert.equal(encode("`@Ada` und @Ada", [ANNA], false), `\`@Ada\` und ${anna}`);
   assert.equal(
-    encodeMentions("```\n@Ada in #entwicklung\n```\n@Ada", [ANNA, DEV], false),
+    encode("```\n@Ada in #entwicklung\n```\n@Ada", [ANNA, DEV], false),
     `\`\`\`\n@Ada in #entwicklung\n\`\`\`\n${anna}`,
   );
   // Two backticks only close two; a single one in between belongs to the code.
-  assert.equal(encodeMentions("``a ` @Ada`` @Ada", [ANNA], false), `\`\`a \` @Ada\`\` ${anna}`);
+  assert.equal(encode("``a ` @Ada`` @Ada", [ANNA], false), `\`\`a \` @Ada\`\` ${anna}`);
   // A backtick without a counterpart is text, and inline code does not reach across a blank line.
-  assert.equal(encodeMentions("`offen @Ada", [ANNA], false), `\`offen ${anna}`);
-  assert.equal(encodeMentions("`a\n\n@Ada `b", [ANNA], false), `\`a\n\n${anna} \`b`);
+  assert.equal(encode("`offen @Ada", [ANNA], false), `\`offen ${anna}`);
+  assert.equal(encode("`a\n\n@Ada `b", [ANNA], false), `\`a\n\n${anna} \`b`);
   // A fence that nobody closes reaches to the end; tildes only close tildes.
-  assert.equal(encodeMentions("```js\n@here", [], true), "```js\n@here");
-  assert.equal(
-    encodeMentions("~~~\n@here\n```\n@here\n~~~~\n@here", [], true),
-    "~~~\n@here\n```\n@here\n~~~~\n<@here>",
-  );
+  assert.equal(encode("```js\n@here", [], true), "```js\n@here");
+  assert.equal(encode("~~~\n@here\n```\n@here\n~~~~\n@here", [], true), "~~~\n@here\n```\n@here\n~~~~\n<@here>");
   // Three backticks in the middle of a line are not a fence.
-  assert.equal(encodeMentions("text ``` @Ada", [ANNA], false), `text \`\`\` ${anna}`);
+  assert.equal(encode("text ``` @Ada", [ANNA], false), `text \`\`\` ${anna}`);
   // A fence can also be on the line of a list item or quote; its content is then indented like that of the container.
   for (const [open, inside, close] of [
     ["- ```", "  ", "  ```"],
@@ -136,60 +149,60 @@ test("in code, what was typed stays: the history shows no names for IDs there", 
     ["   ```", "", "   ```"],
   ]) {
     assert.equal(
-      encodeMentions(`${open}\n${inside}@Ada\n${close}\n@Ada`, [ANNA], false),
+      encode(`${open}\n${inside}@Ada\n${close}\n@Ada`, [ANNA], false),
       `${open}\n${inside}@Ada\n${close}\n${anna}`,
       open,
     );
   }
   // An open fence ends with its container: what follows the quote or the list item is text again. A blank line ends
   // a quote, but not a list item.
-  assert.equal(encodeMentions("> ```\n> code\n@Ada", [ANNA], false), `> \`\`\`\n> code\n${anna}`);
-  assert.equal(encodeMentions("> ```\n> code\n\n@Ada", [ANNA], false), `> \`\`\`\n> code\n\n${anna}`);
-  assert.equal(encodeMentions("- ```\n@Ada", [ANNA], false), `- \`\`\`\n${anna}`);
-  assert.equal(encodeMentions("- ```\n  code\n\n  @Ada\n@Ada", [ANNA], false), `- \`\`\`\n  code\n\n  @Ada\n${anna}`);
-  assert.equal(encodeMentions("> > ```\n> > @Ada\n> @Ada", [ANNA], false), `> > \`\`\`\n> > @Ada\n> ${anna}`);
+  assert.equal(encode("> ```\n> code\n@Ada", [ANNA], false), `> \`\`\`\n> code\n${anna}`);
+  assert.equal(encode("> ```\n> code\n\n@Ada", [ANNA], false), `> \`\`\`\n> code\n\n${anna}`);
+  assert.equal(encode("- ```\n@Ada", [ANNA], false), `- \`\`\`\n${anna}`);
+  assert.equal(encode("- ```\n  code\n\n  @Ada\n@Ada", [ANNA], false), `- \`\`\`\n  code\n\n  @Ada\n${anna}`);
+  assert.equal(encode("> > ```\n> > @Ada\n> @Ada", [ANNA], false), `> > \`\`\`\n> > @Ada\n> ${anna}`);
   // A fence on its own line below the list item belongs to it: indented by four columns it is a fence there, and if
   // open it ends with the item.
   assert.equal(
-    encodeMentions("1. Bauen:\n\n    ```sh\n    git log --author=@here\n\n    make\n    ```\n@here", [], true),
+    encode("1. Bauen:\n\n    ```sh\n    git log --author=@here\n\n    make\n    ```\n@here", [], true),
     "1. Bauen:\n\n    ```sh\n    git log --author=@here\n\n    make\n    ```\n<@here>",
   );
   assert.equal(
-    encodeMentions("- erstens\n  ```\n  @Ada\n- zweitens @Ada", [ANNA], false),
+    encode("- erstens\n  ```\n  @Ada\n- zweitens @Ada", [ANNA], false),
     `- erstens\n  \`\`\`\n  @Ada\n- zweitens ${anna}`,
   );
   // What only its indentation makes code is code too.
-  assert.equal(encodeMentions("    @Ada\n\n@Ada", [ANNA], false), `    @Ada\n\n${anna}`);
+  assert.equal(encode("    @Ada\n\n@Ada", [ANNA], false), `    @Ada\n\n${anna}`);
   // A text that cannot be rendered as Markdown is shown as text: then nothing in it is code either.
   const deep = "- ".repeat(MARKDOWN_DEPTH_MAX);
-  assert.equal(encodeMentions(`${deep}\`@Ada\``, [ANNA], false), `${deep}\`${anna}\``);
+  assert.equal(encode(`${deep}\`@Ada\``, [ANNA], false), `${deep}\`${anna}\``);
   const long = "x".repeat(MARKDOWN_LENGTH_MAX);
-  assert.equal(encodeMentions(`\`@Ada\` ${long}`, [ANNA], false), `\`${anna}\` ${long}`);
+  assert.equal(encode(`\`@Ada\` ${long}`, [ANNA], false), `\`${anna}\` ${long}`);
   // Inside a fence, a list item line is code and closes nothing; neither does a line indented further.
-  assert.equal(encodeMentions("```\n- ```\n@Ada\n```\n@Ada", [ANNA], false), `\`\`\`\n- \`\`\`\n@Ada\n\`\`\`\n${anna}`);
+  assert.equal(encode("```\n- ```\n@Ada\n```\n@Ada", [ANNA], false), `\`\`\`\n- \`\`\`\n@Ada\n\`\`\`\n${anna}`);
   assert.equal(
-    encodeMentions("```\ntext\n    ```\n@Ada\n```\n@Ada", [ANNA], false),
+    encode("```\ntext\n    ```\n@Ada\n```\n@Ada", [ANNA], false),
     `\`\`\`\ntext\n    \`\`\`\n@Ada\n\`\`\`\n${anna}`,
   );
   // Indented by four spaces, it is not a fence that would reach to the end of the text.
-  assert.equal(encodeMentions("      ```\n@Ada", [ANNA], false), `      \`\`\`\n${anna}`);
-  assert.equal(encodeMentions("Hallo\n    ``` @Ada bitte", [ANNA], false), `Hallo\n    \`\`\` ${anna} bitte`);
+  assert.equal(encode("      ```\n@Ada", [ANNA], false), `      \`\`\`\n${anna}`);
+  assert.equal(encode("Hallo\n    ``` @Ada bitte", [ANNA], false), `Hallo\n    \`\`\` ${anna} bitte`);
   // A dash or a number without a space after it does not start a list.
-  assert.equal(encodeMentions("-``` @Ada", [ANNA], false), `-\`\`\` ${anna}`);
+  assert.equal(encode("-``` @Ada", [ANNA], false), `-\`\`\` ${anna}`);
   // An escaped backtick is a character and does not start code; an escaped backslash escapes nothing.
-  assert.equal(encodeMentions("\\`@Ada\\`", [ANNA], false), `\\\`${anna}\\\``);
-  assert.equal(encodeMentions("\\\\`@Ada`", [ANNA], false), "\\\\`@Ada`");
+  assert.equal(encode("\\`@Ada\\`", [ANNA], false), `\\\`${anna}\\\``);
+  assert.equal(encode("\\\\`@Ada`", [ANNA], false), "\\\\`@Ada`");
   // Three backslashes: an escaped backslash and an escaped backtick. The second backtick stays without a counterpart.
-  assert.equal(encodeMentions("\\\\\\`@Ada` @Ada", [ANNA], false), `\\\\\\\`${anna}\` ${anna}`);
+  assert.equal(encode("\\\\\\`@Ada` @Ada", [ANNA], false), `\\\\\\\`${anna}\` ${anna}`);
   // In code a backslash has no effect: the backtick after it closes.
-  assert.equal(encodeMentions("`a\\` @Ada", [ANNA], false), `\`a\\\` ${anna}`);
+  assert.equal(encode("`a\\` @Ada", [ANNA], false), `\`a\\\` ${anna}`);
 });
 
 test("a character in a name that just became an ID does not start a second one", () => {
   const odd = { kind: "member", id: ADA_ID, name: "Ada @here" };
-  assert.equal(encodeMentions("@Ada @here und @here", [odd], true), `<@${ADA_ID}> und <@here>`);
+  assert.equal(encode("@Ada @here und @here", [odd], true), `<@${ADA_ID}> und <@here>`);
   const channel = { kind: "channel", id: DEV_ID, name: "a#b" };
-  assert.equal(encodeMentions("#a#b", [channel, { kind: "channel", id: ANNA_ID, name: "b" }], false), `<#${DEV_ID}>`);
+  assert.equal(encode("#a#b", [channel, { kind: "channel", id: ANNA_ID, name: "b" }], false), `<#${DEV_ID}>`);
 });
 
 test("an ID appears in the text as it was read", () => {
@@ -202,28 +215,141 @@ test("an ID in code stays when editing too: saved unchanged, it is the same text
   const body = `<@${ADA_ID}> schrieb \`<@${ADA_ID}>\` und\n\`\`\`\n<#${DEV_ID}> <@here>\n\`\`\``;
   const decoded = decodeMentions(body, [{ id: ADA_ID, name: "Ada Lovelace" }], () => "entwicklung");
   assert.equal(decoded.text, `@Ada Lovelace schrieb \`<@${ADA_ID}>\` und\n\`\`\`\n<#${DEV_ID}> <@here>\n\`\`\``);
-  assert.deepEqual(decoded.picks, [ADA]);
-  assert.equal(encodeMentions(decoded.text, decoded.picks, true), body);
+  assert.deepEqual(decoded.ranges, [{ ...ADA, at: 0 }]);
+  assert.equal(encodeMentions(decoded.text, decoded.ranges, true), body);
 });
 
-test("of the picks, what is still in the text remains", () => {
-  assert.deepEqual(usedPicks("Hallo @Ada Lovelace", [ADA, DEV]), [ADA]);
-  assert.deepEqual(usedPicks("Hallo @Ada Lovelac", [ADA]), []);
-  assert.deepEqual(usedPicks("#entwicklung", [ADA, DEV]), [DEV]);
-  assert.deepEqual(withPick([ADA], ADA), [ADA]);
-  assert.deepEqual(withPick([ADA], DEV), [ADA, DEV]);
+test("a name is the sign and the name", () => {
   assert.equal(pickText(ADA), "@Ada Lovelace");
   assert.equal(pickText(DEV), "#entwicklung");
 });
 
-test("under one name, whoever was picked last applies", () => {
-  const other = { kind: "member", id: ANNA_ID, name: "Ada Lovelace" };
-  // The name was deleted and picked again: the second person is meant, and the first is not remembered.
-  assert.deepEqual(withPick([ADA, DEV], other), [DEV, other]);
-  assert.equal(encodeMentions("@Ada Lovelace", withPick([ADA], other), false), `<@${ANNA_ID}>`);
-  // A channel and a member with the same name have different prefixes.
-  const channel = { kind: "channel", id: DEV_ID, name: "Ada Lovelace" };
-  assert.deepEqual(withPick([ADA], channel), [ADA, channel]);
+test("picks stand at their names: the longest first, of the same name the first", () => {
+  const twin = { kind: "member", id: DEV_ID, name: "Ada" };
+  assert.deepEqual(placePicks("@Ada Lovelace und @Ada", [ANNA, ADA, twin]), [
+    { ...ADA, at: 0 },
+    { ...ANNA, at: 18 },
+  ]);
+  // Only what lies wholly in the span counts.
+  assert.deepEqual(placePicks("@Ada und @Ada", [ANNA], 1), [{ ...ANNA, at: 9 }]);
+  assert.deepEqual(placePicks("@Ada und @Ada", [ANNA], 0, 3), []);
+});
+
+// The field after typing: `edit` is the text with the caret marked by `|`.
+function typed(mentions, before, edit) {
+  const caret = edit.indexOf("|");
+  const after = edit.replace("|", "");
+  return { text: after, mentions: trackMentions(mentions, before, after, caret) };
+}
+
+const TWIN = { kind: "member", id: DEV_ID, name: "Ada" };
+const TWINS = `<@${ANNA_ID}> und <@${DEV_ID}>`;
+
+function twins() {
+  const decoded = decodeMentions(TWINS, [ANNA, TWIN], () => null);
+  return { text: decoded.text, mentions: decodedMentions(decoded) };
+}
+
+test("two people of the same name stay two people", () => {
+  const field = twins();
+  assert.equal(field.text, "@Ada und @Ada");
+  assert.equal(encodeMentions(field.text, field.mentions.ranges, false), TWINS);
+  // Text between them changes nothing about who is who.
+  const edited = typed(field.mentions, field.text, "@Ada und auch| @Ada");
+  assert.equal(encodeMentions(edited.text, edited.mentions.ranges, false), `<@${ANNA_ID}> und auch <@${DEV_ID}>`);
+});
+
+test("a name moves along with what is inserted or deleted before it, and stays with what happens after it", () => {
+  const field = { text: "@Ada", mentions: { ranges: [{ ...ANNA, at: 0 }], known: [ANNA] } };
+  const before = typed(field.mentions, field.text, "Hallo |@Ada");
+  assert.deepEqual(before.mentions.ranges, [{ ...ANNA, at: 6 }]);
+  const after = typed(before.mentions, before.text, "Hallo @Ada, wie geht's?|");
+  assert.deepEqual(after.mentions.ranges, [{ ...ANNA, at: 6 }]);
+  const deleted = typed(after.mentions, after.text, "Hal|@Ada, wie geht's?");
+  assert.deepEqual(deleted.mentions.ranges, [{ ...ANNA, at: 3 }]);
+});
+
+test("a name whose text is changed loses its ID, and typing it again does not bring it back", () => {
+  const field = { text: "@Ada!", mentions: { ranges: [{ ...ANNA, at: 0 }], known: [ANNA] } };
+  const inside = typed(field.mentions, field.text, "@Ad|!");
+  assert.deepEqual(inside.mentions.ranges, []);
+  const again = typed(inside.mentions, inside.text, "@Ada|!");
+  assert.equal(encodeMentions(again.text, again.mentions.ranges, false), "@Ada!");
+  // The same for a letter typed into the middle of the name.
+  assert.deepEqual(typed(field.mentions, field.text, "@Adxa|!").mentions.ranges, []);
+});
+
+test("which of two equal characters changed is told by the caret", () => {
+  // `@Adaa`: deleting the second a belongs to the name, deleting the third does not.
+  const field = { text: "@Adaa", mentions: { ranges: [{ ...ANNA, at: 0 }], known: [ANNA] } };
+  assert.deepEqual(changeOf("@Adaa", "@Ada", 3), { start: 3, removed: 1, inserted: 0 });
+  assert.deepEqual(typed(field.mentions, field.text, "@Ad|a").mentions.ranges, []);
+  assert.deepEqual(typed(field.mentions, field.text, "@Ada|").mentions.ranges, [{ ...ANNA, at: 0 }]);
+  // Without a caret that fits, the change is read from both ends.
+  assert.deepEqual(changeOf("abc", "aXc", null), { start: 1, removed: 1, inserted: 1 });
+});
+
+test("a name cut and pasted elsewhere means the same person again, even next to a namesake", () => {
+  const field = twins();
+  const cut = typed(field.mentions, field.text, "@Ada und |");
+  assert.deepEqual(cut.mentions.ranges, [{ ...ANNA, at: 0 }]);
+  const pasted = typed(cut.mentions, cut.text, "Erst @Ada|, @Ada und ");
+  assert.equal(encodeMentions(pasted.text, pasted.mentions.ranges, false), `Erst <@${DEV_ID}>, <@${ANNA_ID}> und `);
+});
+
+test("a copied name, pasted, means whom it meant where it was copied", () => {
+  const field = twins();
+  const copied = { text: field.text, mentions: copiedMentions(field.mentions, 0, 4) };
+  const pasted = typed(copied.mentions, copied.text, "@Ada und @Ada @Ada|");
+  assert.equal(encodeMentions(pasted.text, pasted.mentions.ranges, false), `${TWINS} <@${ANNA_ID}>`);
+  // Copying what names nobody changes nothing.
+  assert.equal(copiedMentions(field.mentions, 4, 8), field.mentions);
+});
+
+test("a name nobody picked stays text, even pasted", () => {
+  const pasted = typed(NO_MENTIONS, "Hallo ", "Hallo @Ada|");
+  assert.deepEqual(pasted.mentions.ranges, []);
+});
+
+test("an empty field forgets whom it named", () => {
+  const field = twins();
+  assert.equal(typed(field.mentions, field.text, "|").mentions, NO_MENTIONS);
+});
+
+test("a name counts only while it stands alone; its place is kept meanwhile", () => {
+  const field = { text: "@Ada", mentions: { ranges: [{ ...ANNA, at: 0 }], known: [ANNA] } };
+  const joined = typed(field.mentions, field.text, "@Adam|");
+  assert.deepEqual(joined.mentions.ranges, [{ ...ANNA, at: 0 }]);
+  assert.equal(encodeMentions(joined.text, joined.mentions.ranges, false), "@Adam");
+  const apart = typed(joined.mentions, joined.text, "@Ada|");
+  assert.equal(encodeMentions(apart.text, apart.mentions.ranges, false), `<@${ANNA_ID}>`);
+});
+
+test("what is picked from a list means whom it was picked for; what it replaces loses its ID", () => {
+  const field = twins();
+  // The second name is being typed anew: its last letter is gone, and the list offers another person.
+  const typing = typed(field.mentions, field.text, "@Ada und @Ad|");
+  const picked = insertMention(typing.mentions, typing.text, { start: 9, end: 12 }, "@Ada Lovelace", ADA);
+  assert.equal(picked.text, "@Ada und @Ada Lovelace ");
+  assert.equal(picked.caret, 23);
+  assert.deepEqual(picked.mentions.ranges, [
+    { ...ANNA, at: 0 },
+    { ...ADA, at: 9 },
+  ]);
+  assert.deepEqual(picked.mentions.known[0], ADA);
+  // Inserted before a name, it moves the name along.
+  const before = insertMention(field.mentions, field.text, { start: 0, end: 0 }, "😀", null);
+  assert.equal(encodeMentions(before.text, before.mentions.ranges, false), `😀 ${TWINS}`);
+});
+
+test("the members a message names, with the names the field showed", () => {
+  const field = twins();
+  const body = encodeMentions(field.text, field.mentions.ranges, false);
+  assert.deepEqual(mentionedMembers(body, field.mentions.ranges), [
+    { id: ANNA_ID, name: "Ada" },
+    { id: DEV_ID, name: "Ada" },
+  ]);
+  assert.deepEqual(mentionedMembers("`@Ada`", field.mentions.ranges), []);
 });
 
 function trigger(text) {
@@ -304,7 +430,7 @@ test("a command carries IDs only where its arguments name members and channels",
     { name: "topic", mentions: false },
   ];
   const typed = "/topic Fragen an @Ada, sonst @here";
-  const encoded = encodeMentions(typed, [ANNA], true);
+  const encoded = encode(typed, [ANNA], true);
   assert.equal(commandText(typed, encoded, commands), typed);
   assert.equal(commandText("/TOPIC @here", "/TOPIC <@here>", commands), "/TOPIC @here");
   assert.equal(commandText("/invite @Ada", `/invite <@${ANNA_ID}>`, commands), `/invite <@${ANNA_ID}>`);

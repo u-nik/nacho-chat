@@ -102,6 +102,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
   const replyCount = thread.root.thread?.replyCount ?? 0;
   const rowProps = (messageId: string) => ({
     space,
+    conversation,
     archived,
     // The thread itself shows what is new in it; a reply has no thread of its own.
     unreadReplies: 0,

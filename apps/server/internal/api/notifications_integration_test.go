@@ -37,7 +37,7 @@ const pushSubscriptionPath = "/api/v1/session/push-subscription"
 func (a *app) told(t *testing.T) {
 	t.Helper()
 	eventually(t, "the notifications of what was said", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'message_notify' and state <> 'completed'") == 0
+		return a.count(t, "select count(*) from river.river_job where kind in ('message_notify', 'message_notify_named') and state <> 'completed'") == 0
 	})
 }
 
