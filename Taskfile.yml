@@ -297,6 +297,15 @@ tasks:
     cmds:
       - dev/scripts/restore.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
+  test:rollout:
+    desc: Rolls out a second build with other client files in the running local cluster while browsers of both builds load their files (needs Docker)
+    cmds:
+      # Build A: what the sources hold now.
+      - task: deploy
+      - >-
+        dev/scripts/rollout.sh "{{.HELM}}" {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.CLUSTER}} {{.ORIGIN}}
+        {{.LOCAL}}/certs/ca.pem
+
   test:object-store-failover:
     desc: Failure test of RustFS as a four-node distributed setup in throwaway containers (needs Docker, a few minutes)
     cmds:

@@ -401,8 +401,13 @@ with `replicas: 4` and re-enable the sync, restart `api` so that it creates the 
 `Detected multi-drive local set host failure risk`; RustFS reports this for every distributed setup, it says nothing
 about its layout.
 
-Still open: during a rollout, every `api` pod serves only the web client files of its own build (specification 9,
-"Client files across a release"). This must be solved before the second release.
+During a rollout, browsers of both builds keep loading the web client: before a new `api` pod reports ready, it puts
+the files of its build into the object storage under `web/`, and every pod answers a request for a file of the other
+build from there (specification 5.12). Without the object storage, a new pod reports ready after 30 seconds anyway;
+until its files are there, a browser that gets the page from it and its scripts from an old pod sees a blank page, as
+before. `nacho_web_assets_fallback_total{result="error"}` counts the requests a pod could not answer from the object
+storage. The files of a build stay there for 90 days after a pod of it last ran; a tab that has not been reloaded for
+longer no longer finds its chunks.
 
 ## Rotating keys
 

@@ -25,6 +25,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+	"github.com/u-nik/nacho-chat/apps/server/internal/web"
 )
 
 const (
@@ -83,6 +84,8 @@ type Dependencies struct {
 	Store  chat.Store
 	// Marks are the marks of deleted accounts in the object store, which outlive a rebuild of the database.
 	Marks spaces.MarkStore
+	// WebAssets are the files of the builds of the web client in the object store; the old ones go.
+	WebAssets web.Bucket
 	// Presence says who is at a browser: nobody there gets a push or an e-mail about what they see anyway.
 	Presence chat.Presence
 	// Push sends Web Push; switched off where the environment has no key for it.
@@ -200,6 +203,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, push.NewWakeWorker(dbgen.New(pool), deps.Push)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, web.NewAssetCleanupWorker(deps.WebAssets)); err != nil {
+		return nil, err
+	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema:     db.JobSchema,
 		Logger:     slog.Default(),
@@ -214,6 +220,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 			periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
 			periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
 			periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
+			periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
 		},
 	})
 }

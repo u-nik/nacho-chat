@@ -74,6 +74,7 @@ func (f *fixture) run(t *testing.T) (stop func()) {
 		Mail:             f.outbox,
 		Store:            store,
 		Marks:            store,
+		WebAssets:        store,
 		Presence:         realtime.NewPresenceReader(events.OpenPresenceStore(testenv.NATS(t)), prometheus.NewRegistry()),
 		Push:             pusher,
 	})

@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Rollout test in the local cluster (docs/specification.md 5.12): with build A running, it rolls out build B,
+# whose files under assets/ differ, while dev/scripts/rollout-probe.mjs asks the Ingress, like browsers of both
+# builds, for the document and the files of A and B. Not a single answer may fail, and after the rollout, when
+# only pods of B are left, a tab of A must still load all its files. At the end, A runs again as before.
+#
+# A is what runs (task deploy before this). B is the same source with one line more in the client's entry
+# module: its hash changes, and with it the names of the chunks that import from it. api runs with two pods
+# during the test, so that both builds answer side by side for a while.
+# Usage: rollout.sh <helm command> <kubeconfig> <context> <namespace> <cluster> <origin> <ca>
+set -euo pipefail
+
+helm=$1
+kubeconfig=$2
+context=$3
+namespace=$4
+cluster=$5
+origin=$6
+ca=$7
+kubectl=(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace")
+release=nacho
+api=nacho-api
+
+image=$("${kubectl[@]}" get deployment "$api" -o jsonpath='{.spec.template.spec.containers[0].image}')
+build_a=${image##*:}
+build_b="$build_a-rollout"
+replicas=$("${kubectl[@]}" get deployment "$api" -o jsonpath='{.spec.replicas}')
+work=$(mktemp -d)
+probe=""
+cleanup() {
+  if [ -n "$probe" ]; then kill "$probe" 2>/dev/null || true; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+echo "== Build B from the sources of A ($build_a) with another entry module"
+mkdir "$work/src"
+git ls-files -z -co --exclude-standard -- apps/server apps/web .dockerignore | tar --null -T - -cf - | tar -xf - -C "$work/src"
+printf '\n// Only in the rollout test: build B differs from A in the names of its files.\ndocument.documentElement.dataset.rollout = "%s";\n' \
+  "$build_b" >>"$work/src/apps/web/src/main.tsx"
+docker build --quiet -f "$work/src/apps/server/Dockerfile" --build-arg "BUILD=$build_b" -t "nacho/server:$build_b" "$work/src" >/dev/null
+kind load docker-image --name "$cluster" "nacho/server:$build_b"
+
+# The files of each build, from its image.
+files_of() {
+  local image=$1 dir=$2 container
+  container=$(docker create "$image")
+  docker cp --quiet "$container:/app/web" "$dir"
+  docker rm "$container" >/dev/null
+}
+files_of "$image" "$work/a"
+files_of "nacho/server:$build_b" "$work/b"
+ls "$work/a/assets" >"$work/files-a"
+ls "$work/b/assets" >"$work/files-b"
+entry_b=$(grep -o 'src="/assets/index-[^"]*\.js"' "$work/b/index.html" | sed 's|src="/assets/||; s|"$||')
+only_a=$(comm -23 "$work/files-a" "$work/files-b" | wc -l | tr -d ' ')
+only_b=$(comm -13 "$work/files-a" "$work/files-b" | wc -l | tr -d ' ')
+if [ "$only_a" -eq 0 ] || [ "$only_b" -eq 0 ] || [ -z "$entry_b" ]; then
+  echo "rollout.sh: build B has the same files as A; the test would check nothing" >&2
+  exit 1
+fi
+echo "A has $(wc -l <"$work/files-a" | tr -d ' ') files, B $(wc -l <"$work/files-b" | tr -d ' '); $only_a only in A, $only_b only in B"
+
+echo "== Two pods of api with A"
+$helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set api.replicas=2 --wait --timeout 10m >/dev/null
+
+echo "== Probe: a page of A is open"
+node dev/scripts/rollout-probe.mjs "$origin" "$ca" "$entry_b" "$work/files-a" "$work/files-b" "$work/progress" &
+probe=$!
+rounds() { cat "$work/progress" 2>/dev/null || echo 0; }
+# Waits until the probe has finished $1 more rounds.
+await_rounds() {
+  local want=$(($(rounds) + $1))
+  for _ in $(seq 1 600); do
+    if [ "$(rounds)" -ge "$want" ]; then return; fi
+    if ! kill -0 "$probe" 2>/dev/null; then echo "rollout.sh: the probe stopped" >&2; exit 1; fi
+    sleep 0.1
+  done
+  echo "rollout.sh: the probe finished no round within a minute" >&2
+  exit 1
+}
+await_rounds 2
+
+echo "== Rollout to B"
+$helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set "image.server.tag=$build_b" --wait --timeout 10m >/dev/null
+"${kubectl[@]}" rollout status "deployment/$api" --timeout 5m >/dev/null
+# Only pods of B answer now: every file of A comes from the object store, as for a tab of A that is still open.
+await_rounds 3
+
+kill -TERM "$probe"
+status=0
+wait "$probe" || status=$?
+probe=""
+
+echo "== Back to A"
+$helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set "image.server.tag=$build_a" \
+  --set "api.replicas=$replicas" --wait --timeout 10m >/dev/null
+docker image rm "nacho/server:$build_b" >/dev/null || true
+
+if [ "$status" -ne 0 ]; then
+  echo "rollout.sh: requests failed during or after the rollout" >&2
+  exit 1
+fi
+echo "No request failed during the rollout, and a tab of A still loads its files."

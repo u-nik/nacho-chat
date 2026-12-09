@@ -16,7 +16,7 @@ import (
 
 const document = `<!doctype html><html><head>
 <script id="public-config" type="application/json">"__NACHO_PUBLIC_CONFIG__"</script>
-<script type="module" nonce="__NACHO_CSP_NONCE__" src="/assets/index-abc123.js"></script>
+<script type="module" nonce="__NACHO_CSP_NONCE__" src="/assets/index-abc12345.js"></script>
 </head><body><div id="root"></div></body></html>`
 
 func newSite(t *testing.T, index string) (*Site, error) {
@@ -28,10 +28,10 @@ func newSiteWith(t *testing.T, index string, registration installation.Registrat
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"index.html":             index,
-		"favicon.svg":            "<svg/>",
-		"sw.js":                  "self.skipWaiting()",
-		"assets/index-abc123.js": "console.log(1)",
+		"index.html":               index,
+		"favicon.svg":              "<svg/>",
+		"sw.js":                    "self.skipWaiting()",
+		"assets/index-abc12345.js": "console.log(1)",
 	}
 	for name, content := range files {
 		path := filepath.Join(dir, name)
@@ -46,7 +46,7 @@ func newSiteWith(t *testing.T, index string, registration installation.Registrat
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example", registration)
+	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example", registration, nil)
 }
 
 func serve(site *Site, method, target string) *httptest.ResponseRecorder {
@@ -117,7 +117,7 @@ func TestStaticFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	asset := serve(site, http.MethodGet, "/assets/index-abc123.js")
+	asset := serve(site, http.MethodGet, "/assets/index-abc12345.js")
 	if asset.Code != http.StatusOK || asset.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
 		t.Errorf("asset: status %d, cache %q", asset.Code, asset.Header().Get("Cache-Control"))
 	}
