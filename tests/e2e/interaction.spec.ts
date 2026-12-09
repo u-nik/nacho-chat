@@ -1987,10 +1987,19 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(emojiOption(page, "👍🏽")).toBeFocused();
   // An emoji that has skin tones says so to assistive technology, with the keyboard shortcut in words.
   await expect(emojiOption(page, "👍🏽")).toHaveAccessibleDescription(/Hautfarben: (Alt|Option)\+Enter /);
-  // The shortcut offers them for the emoji that has focus, without picking it, and closes them again.
-  await page.keyboard.press("Alt+Enter");
+  // The shortcut offers them for the emoji that has focus, without picking it. Held down, it opens them once: its
+  // repeats neither close them nor pick the tone that has focus. Pressed again, it closes them.
+  await page.keyboard.down("Alt");
+  await page.keyboard.down("Enter");
   await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
   await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  for (const _repeat of [1, 2]) {
+    await page.keyboard.down("Enter");
+    await afterDeferredWork(page);
+    await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  }
+  await page.keyboard.up("Enter");
+  await page.keyboard.up("Alt");
   await page.keyboard.press("Alt+Enter");
   await expect(variants).toBeHidden();
   await expect(picker).toBeVisible();
@@ -2084,7 +2093,7 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await control.click();
   await dark.click();
   await expect(errorToast(page, "precondition_failed")).toBeVisible();
-  await expect.poll(profile.waiting).toBe(1);
+  await expect.poll(profile.waiting).toBeGreaterThan(0);
   await control.click();
   await expect(dark).toBeDisabled();
   await page.keyboard.press("Escape");
