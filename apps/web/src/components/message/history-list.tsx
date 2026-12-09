@@ -19,6 +19,7 @@ import { useHistory } from "./use-history";
 import { useHistoryScroll } from "./use-history-scroll";
 import { useMessageActions } from "./use-message-actions";
 import { useReadState } from "./use-read-state";
+import { useUnreadReplies } from "./use-unread-replies";
 
 const STATUS_PILL =
   "absolute left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-caption text-muted shadow-raised";
@@ -28,13 +29,16 @@ interface HistoryListProps {
   conversation: Conversation;
   // The message at which a permalink opens the history.
   anchorId: string | null;
+  // The thread the person is reading at its end next to the history: what arrives there is read at once, and its
+  // message is not marked as having new replies for the moment in between.
+  readThreadId: string | null;
   onOpenThread: (message: Message) => void;
 }
 
 // A conversation's messages. Only the rows around the visible range are in the document; date, "New" divider and the
 // start of the conversation belong to the row of the message they stand before, so that loading more at the top does
 // not shift the reading position.
-export function HistoryList({ space, conversation, anchorId, onOpenThread }: HistoryListProps) {
+export function HistoryList({ space, conversation, anchorId, readThreadId, onOpenThread }: HistoryListProps) {
   const messages = useMessages();
   const texts = messages.history;
   const account = useSignedInAccount();
@@ -76,6 +80,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   });
   const outgoing = useSendMessage(space.id, conversation.id);
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
+  const unreadReplies = useUnreadReplies(space.id, conversation.id);
 
   // Whoever sends keeps reading at the end: the view jumps there, even from older history.
   const onSent = useEffectEvent(() => {
@@ -156,6 +161,9 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                         archived={archived}
                         anchor={row.message.id === anchorId}
                         highlighted={row.message.id === anchorId && scroll.highlighted}
+                        unreadReplies={
+                          row.message.id === readThreadId ? 0 : (unreadReplies.counts.get(row.message.id) ?? 0)
+                        }
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
                         editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
                         saving={actions.savingId === row.message.id}
@@ -214,6 +222,20 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
             <ErrorNote error={history.error} />
           </div>
           <Button variant="secondary" size="sm" onClick={history.retry} data-testid="history-retry">
+            {messages.errorView.retry}
+          </Button>
+        </div>
+      )}
+      {unreadReplies.error !== null && (
+        <div
+          className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-6 py-2"
+          data-testid="thread-marks-error"
+        >
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="text-label">{texts.threadMarksFailed}</p>
+            <ErrorNote error={unreadReplies.error} />
+          </div>
+          <Button variant="secondary" size="sm" onClick={unreadReplies.retry} data-testid="thread-marks-retry">
             {messages.errorView.retry}
           </Button>
         </div>

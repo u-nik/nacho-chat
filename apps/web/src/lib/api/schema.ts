@@ -938,7 +938,10 @@ export interface paths {
          * Replies of a thread
          * @description The replies to a message, ascending by `seq`. The sequence counts per thread without gaps from 1; the
          *     newest reply carries `thread.lastReplySeq` of the root message. Paging works as in the history, with
-         *     `before` and `after`. A reply has no thread of its own (`not_found`).
+         *     `before` and `after`: without either, the newest replies. `around` returns the page that holds one
+         *     reply in its middle, for the permalink of a reply: half a page before it, the reply and what follows
+         *     it; from there, `before` and `after` load more in both directions. At most one of the three is given
+         *     (`invalid_request`). A reply has no thread of its own (`not_found`).
          */
         get: operations["listReplies"];
         put?: never;
@@ -1365,6 +1368,9 @@ export interface paths {
         /**
          * Threads the member follows
          * @description The newest reply first. Only threads from conversations the member still belongs to are included.
+         *     `conversationId` narrows the list to the threads of one conversation: the history of a conversation
+         *     marks with it the messages whose thread has unread replies. For a conversation the member does not
+         *     belong to, it answers as reading it would (`forbidden` for a public channel, otherwise `not_found`).
          */
         get: operations["listThreads"];
         put?: never;
@@ -4277,6 +4283,12 @@ export interface operations {
                 before?: number;
                 /** @description Only replies with a larger sequence number. */
                 after?: number;
+                /**
+                 * @description The replies around this sequence number, the reply itself among them: the page begins half a page
+                 *     before it. For a number beyond the newest reply, that is what there is of this half page, or
+                 *     nothing.
+                 */
+                around?: number;
                 /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };
@@ -4869,6 +4881,8 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
+                /** @description Only threads of this conversation. */
+                conversationId?: string;
             };
             header?: never;
             path: {

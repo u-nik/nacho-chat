@@ -1,32 +1,37 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { HISTORY_PAGE_SIZE } from "@/constants/chat";
 import { $api, api } from "@/lib/api/client";
-import { clientError } from "@/lib/api/errors";
+import { clientError, hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
-import { type HistoryParam, newerParam, olderParam } from "@/lib/messages";
+import { coversSeq, findMessage, newerParam, olderParam } from "@/lib/messages";
 import type { OutgoingMessage } from "@/lib/outbox";
+import { type RepliesParam, repliesStart } from "@/lib/threads";
 import type { MessageList } from "@/types";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
+import { messageQueries, settleStored, showSliceAt } from "./messages";
 
 const MESSAGE = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}";
 const REPLIES_PATH = `${MESSAGE}/replies` satisfies keyof paths;
 const THREAD_PATH = `${MESSAGE}/thread` satisfies keyof paths;
 const THREADS_PATH = "/api/v1/spaces/{spaceId}/threads" satisfies keyof paths;
 
+// A page of a thread's replies. What it contains no longer waits in the thread's outbox (settleStored).
 async function fetchRepliesPage(
+  queryClient: QueryClient,
   spaceId: string,
   conversationId: string,
   messageId: string,
-  param: HistoryParam,
-  signal: AbortSignal,
+  param: RepliesParam,
+  signal?: AbortSignal,
 ): Promise<MessageList> {
   const { data } = await api.GET(REPLIES_PATH, {
     params: { path: { spaceId, conversationId, messageId }, query: { ...param, limit: HISTORY_PAGE_SIZE } },
-    signal,
+    ...(signal === undefined ? {} : { signal }),
   });
   if (data === undefined) {
     throw clientError("unknown", "Response without body");
   }
+  settleStored(queryClient, threadQueries.outbox(spaceId, conversationId, messageId).queryKey, spaceId, data);
   return data;
 }
 
@@ -38,16 +43,18 @@ export const threadQueries = {
       // Events keep it current (src/lib/realtime); it reloads after an interruption, not after a time.
       staleTime: Number.POSITIVE_INFINITY,
     }),
-  // A thread's replies: the slice starts at the end and grows upward; events append new replies.
+  // A thread's replies: a slice that grows in both directions, like a conversation's history. It starts at the end
+  // unless a reply's permalink has moved it (openThread); events append new replies.
   replies: (spaceId: string, conversationId: string, messageId: string) =>
     infiniteQueryOptions({
       queryKey: $api.queryOptions("get", REPLIES_PATH, { params: { path: { spaceId, conversationId, messageId } } })
         .queryKey,
-      queryFn: ({ pageParam, signal }) => fetchRepliesPage(spaceId, conversationId, messageId, pageParam, signal),
-      initialPageParam: {} as HistoryParam,
-      // Only for reloading: it fetches the pages from the oldest on and attaches each to the one before.
-      getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
-      getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
+      queryFn: ({ client, pageParam, signal }) =>
+        fetchRepliesPage(client, spaceId, conversationId, messageId, pageParam, signal),
+      initialPageParam: {} as RepliesParam,
+      getNextPageParam: (_lastPage: MessageList, pages: MessageList[]): RepliesParam => newerParam(pages),
+      getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]): RepliesParam | undefined =>
+        olderParam(pages),
       staleTime: Number.POSITIVE_INFINITY,
     }),
   // The threads the person follows in the Space, newest reply first.
@@ -57,6 +64,19 @@ export const threadQueries = {
       async (cursor, signal) => {
         const { data } = await api.GET(THREADS_PATH, {
           params: { path: { spaceId }, query: cursorQuery(cursor) },
+          signal,
+        });
+        return data;
+      },
+    ),
+  // The threads the person follows in one conversation: its history marks with them the messages whose thread has
+  // unread replies.
+  inConversation: (spaceId: string, conversationId: string) =>
+    cursorQueryOptions(
+      $api.queryOptions("get", THREADS_PATH, { params: { path: { spaceId }, query: { conversationId } } }).queryKey,
+      async (cursor, signal) => {
+        const { data } = await api.GET(THREADS_PATH, {
+          params: { path: { spaceId }, query: { conversationId, ...cursorQuery(cursor) } },
           signal,
         });
         return data;
@@ -78,4 +98,77 @@ export const threadKeys = {
   replies: () => ["get", REPLIES_PATH] as const,
   // Every thread loaded individually.
   details: () => ["get", THREAD_PATH] as const,
+  // The followed threads of a Space's conversations, each conversation's on its own (threadQueries.inConversation);
+  // the Space's own list is not among them.
+  inConversations: (spaceId: string) => ["get", THREADS_PATH, { params: { path: { spaceId }, query: {} } }] as const,
 };
+
+// The reply's sequence number in the thread; null if it is none of this thread's or does not exist for the person.
+async function linkedReplySeq(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  rootId: string,
+  replyId: string,
+): Promise<number | null> {
+  try {
+    const reply = await queryClient.ensureQueryData(messageQueries.detail(spaceId, conversationId, replyId));
+    return reply.threadRootId === rootId ? reply.seq : null;
+  } catch (error) {
+    if (hasErrorCode(error, "not_found") || hasErrorCode(error, "invalid_request")) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+// Whether the slice in the cache already contains the position where the thread opens: the linked reply, otherwise
+// the end. Without a slice the thread loads from its end by itself.
+export function threadOpensAt(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  rootId: string,
+  replyId: string | null,
+): boolean {
+  const slice = queryClient.getQueryData(threadQueries.replies(spaceId, conversationId, rootId).queryKey);
+  if (replyId !== null) {
+    return findMessage(slice, replyId) !== null;
+  }
+  if (slice === undefined) {
+    return true;
+  }
+  const thread = queryClient.getQueryData(threadQueries.detail(spaceId, conversationId, rootId).queryKey);
+  return thread !== undefined && coversSeq(slice, thread.root.thread?.lastReplySeq ?? 0);
+}
+
+// Moves the slice of a thread's replies to the page around a position if the slice does not contain it.
+export function showRepliesAt(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  rootId: string,
+  targetSeq: number,
+  param: RepliesParam,
+): Promise<void> {
+  const repliesKey = threadQueries.replies(spaceId, conversationId, rootId).queryKey;
+  return showSliceAt(queryClient, repliesKey, targetSeq, param, (from) =>
+    fetchRepliesPage(queryClient, spaceId, conversationId, rootId, from),
+  );
+}
+
+// Fetches the slice at which the thread opens: around the linked reply, however far back it is, otherwise the end. A
+// linked reply that does not exist or belongs to another thread opens it as if there were no link.
+export async function openThread(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  rootId: string,
+  replyId: string | null,
+): Promise<void> {
+  const thread = await queryClient.ensureQueryData(threadQueries.detail(spaceId, conversationId, rootId));
+  const anchorSeq =
+    replyId === null ? null : await linkedReplySeq(queryClient, spaceId, conversationId, rootId, replyId);
+  const lastReplySeq = thread.root.thread?.lastReplySeq ?? 0;
+  await showRepliesAt(queryClient, spaceId, conversationId, rootId, anchorSeq ?? lastReplySeq, repliesStart(anchorSeq));
+}

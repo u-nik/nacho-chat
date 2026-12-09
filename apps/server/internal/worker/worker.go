@@ -203,6 +203,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewNotificationCleanupWorker(chatService)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, chat.NewLeftChannelCleanupWorker(chatService)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, push.NewWakeWorker(dbgen.New(pool), deps.Push)); err != nil {
 		return nil, err
 	}

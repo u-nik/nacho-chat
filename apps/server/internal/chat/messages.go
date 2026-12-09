@@ -164,15 +164,20 @@ type stream struct {
 	rootID         *uuid.UUID
 }
 
-// pageBounds checks from where a page of messages is read.
-func pageBounds(before, after *int64) error {
+// pageBounds checks from where a page of messages is read: before a sequence number, after one or, in a
+// thread, around one, never two of them.
+func pageBounds(before, after, around *int64) error {
 	switch {
 	case before != nil && after != nil:
 		return invalidField("after", apierror.FieldNotAllowed)
+	case around != nil && (before != nil || after != nil):
+		return invalidField("around", apierror.FieldNotAllowed)
 	case before != nil && *before < 1:
 		return invalidField("before", apierror.FieldInvalid)
 	case after != nil && *after < 0:
 		return invalidField("after", apierror.FieldInvalid)
+	case around != nil && *around < 1:
+		return invalidField("around", apierror.FieldInvalid)
 	}
 	return nil
 }
@@ -222,7 +227,7 @@ func (s *Service) ListMessages(ctx context.Context, accountID, spaceID, conversa
 	if err != nil {
 		return list, err
 	}
-	if err := pageBounds(before, after); err != nil {
+	if err := pageBounds(before, after, nil); err != nil {
 		return list, err
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {

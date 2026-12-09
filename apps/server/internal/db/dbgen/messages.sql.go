@@ -269,6 +269,25 @@ func (q *Queries) DeleteThreadSubscriptionsOfMember(ctx context.Context, arg Del
 	return err
 }
 
+const deleteThreadSubscriptionsOfMemberIn = `-- name: DeleteThreadSubscriptionsOfMemberIn :exec
+delete from thread_subscriptions
+where space_id = $1
+  and conversation_id = $2
+  and member_id = $3
+`
+
+type DeleteThreadSubscriptionsOfMemberInParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// Whoever leaves a channel no longer follows any thread in it; back in the channel, they follow nothing.
+func (q *Queries) DeleteThreadSubscriptionsOfMemberIn(ctx context.Context, arg DeleteThreadSubscriptionsOfMemberInParams) error {
+	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsOfMemberIn, arg.SpaceID, arg.ConversationID, arg.MemberID)
+	return err
+}
+
 const followThread = `-- name: FollowThread :execrows
 insert into thread_subscriptions (space_id, root_id, member_id, conversation_id, last_read_seq)
 values ($1, $2, $3, $4, $5)
@@ -853,8 +872,9 @@ type ListThreadFollowersParams struct {
 	RootID  uuid.UUID
 }
 
-// Who follows the thread and still belongs to its conversation: whoever has left it keeps the row but hears
-// nothing more of what happens there.
+// Who follows the thread and still belongs to its conversation. Whoever leaves a channel loses the row
+// (DeleteThreadSubscriptionsOfMemberIn); the join covers the rows from before that was so, until
+// left_channel_cleanup has removed them.
 func (q *Queries) ListThreadFollowers(ctx context.Context, arg ListThreadFollowersParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listThreadFollowers, arg.SpaceID, arg.RootID)
 	if err != nil {
@@ -885,17 +905,19 @@ join conversation_members cm
   on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = ts.member_id
 where ts.space_id = $1
   and ts.member_id = $2
-  and (coalesce(r.last_reply_at, r.created_at), r.id) < ($3::timestamptz, $4::uuid)
+  and ($3::uuid is null or ts.conversation_id = $3)
+  and (coalesce(r.last_reply_at, r.created_at), r.id) < ($4::timestamptz, $5::uuid)
 order by coalesce(r.last_reply_at, r.created_at) desc, r.id desc
-limit $5
+limit $6
 `
 
 type ListThreadsOfMemberParams struct {
-	SpaceID  uuid.UUID
-	MemberID uuid.UUID
-	BeforeAt time.Time
-	BeforeID uuid.UUID
-	MaxRows  int32
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID *uuid.UUID
+	BeforeAt       time.Time
+	BeforeID       uuid.UUID
+	MaxRows        int32
 }
 
 type ListThreadsOfMemberRow struct {
@@ -904,12 +926,14 @@ type ListThreadsOfMemberRow struct {
 	MovedAt     time.Time
 }
 
-// The threads the member follows, the newest reply first; only from conversations it still belongs to.
-// before_at and before_id are the last entry of the previous page.
+// The threads the member follows, the newest reply first; only from conversations it still belongs to, and
+// with conversation_id only those of that conversation. before_at and before_id are the last entry of the
+// previous page.
 func (q *Queries) ListThreadsOfMember(ctx context.Context, arg ListThreadsOfMemberParams) ([]ListThreadsOfMemberRow, error) {
 	rows, err := q.db.Query(ctx, listThreadsOfMember,
 		arg.SpaceID,
 		arg.MemberID,
+		arg.ConversationID,
 		arg.BeforeAt,
 		arg.BeforeID,
 		arg.MaxRows,

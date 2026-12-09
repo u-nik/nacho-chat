@@ -264,15 +264,28 @@ func (s *Service) SetThreadReadState(ctx context.Context, accountID, spaceID, co
 	})
 }
 
-// ListReplies returns a page of the answers in a thread, in the order they were given.
-func (s *Service) ListReplies(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, before, after *int64, limit *int) (openapi.MessageList, error) {
+// aroundStart returns the sequence number after which the page begins that holds the answer around in its
+// middle. The sequence of a thread has no gap (docs/specification.md 3.8), so the page is counted, not
+// searched: half of it comes before the answer.
+func aroundStart(around int64, size int) int64 {
+	return max(around-int64(size/2), 1) - 1
+}
+
+// ListReplies returns a page of the answers in a thread, in the order they were given: the latest ones,
+// those before a sequence number, those after one or those around one, which the permalink of an answer
+// opens the thread at.
+func (s *Service) ListReplies(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, before, after, around *int64, limit *int) (openapi.MessageList, error) {
 	list := openapi.MessageList{Items: []openapi.Message{}}
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
 	}
-	if err := pageBounds(before, after); err != nil {
+	if err := pageBounds(before, after, around); err != nil {
 		return list, err
+	}
+	if around != nil {
+		start := aroundStart(*around, size)
+		after = &start
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {
@@ -300,8 +313,9 @@ type threadCursor struct {
 	ID uuid.UUID `json:"i"`
 }
 
-// ListThreads returns a page of the threads the acting member follows, the latest answer first.
-func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int) (openapi.ThreadList, error) {
+// ListThreads returns a page of the threads the acting member follows, the latest answer first: all of the
+// space, or with conversationID those of one conversation.
+func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID, conversationID *uuid.UUID, cursor *string, limit *int) (openapi.ThreadList, error) {
 	list := openapi.ThreadList{Items: []openapi.Thread{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -317,8 +331,16 @@ func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID,
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Whoever names a conversation hears what reading it would say: that it does not exist, or that
+		// they do not belong to it.
+		if conversationID != nil {
+			if _, err := readable(ctx, scope, *conversationID); err != nil {
+				return err
+			}
+		}
 		rows, err := scope.Queries.ListThreadsOfMember(ctx, dbgen.ListThreadsOfMemberParams{
-			SpaceID: spaceID, MemberID: scope.Member.ID, BeforeAt: position.At, BeforeID: position.ID, MaxRows: int32(size + 1),
+			SpaceID: spaceID, MemberID: scope.Member.ID, ConversationID: conversationID,
+			BeforeAt: position.At, BeforeID: position.ID, MaxRows: int32(size + 1),
 		})
 		if err != nil {
 			return fmt.Errorf("list threads: %w", err)

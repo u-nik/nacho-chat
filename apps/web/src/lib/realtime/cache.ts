@@ -17,6 +17,7 @@ import {
   markFetchesStale,
   reloadConversation,
   reloadMember,
+  reloadThreadsOf,
   reloadUnread,
   showsList,
 } from "@/lib/queries/sync";
@@ -82,6 +83,10 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
   // A thread counts only while one belongs to its conversation.
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  // Whoever left a conversation follows nothing there any more: the followed threads per conversation that nobody
+  // shows are dropped. One in view belongs to a conversation that is still the person's, where it stays right, or to
+  // one they just left, whose view goes away with the new list; asking for it again would only bring an error.
+  queryClient.removeQueries({ queryKey: threadKeys.inConversations(spaceId), type: "inactive" });
   // Which channels the person belongs to also shows under "Browse channels".
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // The Space's histories count as stale and load the next time they are shown. What is visible right now loads only
@@ -177,9 +182,12 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
     // opens. From it, the "New" line would appear in the wrong place or not at all.
     queryClient.removeQueries(detail);
   }
-  // Everyone who follows a busy thread hears a reply in it at the same moment; each asks for the counters after its own
-  // delay.
-  spread(() => reloadUnread(queryClient));
+  // Everyone who follows a busy thread hears a reply in it at the same moment; each asks for the counters and for the
+  // marks in the conversation's history after its own delay.
+  spread(() => {
+    reloadUnread(queryClient);
+    reloadThreadsOf(queryClient, spaceId, conversationId);
+  });
 }
 
 // The only place that transfers events into the query cache. `hello` carries nothing for the cache; ephemeral state

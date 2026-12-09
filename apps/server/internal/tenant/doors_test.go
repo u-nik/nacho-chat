@@ -55,6 +55,7 @@ var doors = map[string][]string{
 	"Unbound": {
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
 		"internal/chat/file_jobs.go: queueWaitingScans",
+		"internal/chat/left_channels.go: LeftChannelCleanupWorker.Work",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",

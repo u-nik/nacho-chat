@@ -131,6 +131,25 @@ func (q *Queries) DeleteNotificationsOfMember(ctx context.Context, arg DeleteNot
 	return err
 }
 
+const deleteNotificationsOfMemberIn = `-- name: DeleteNotificationsOfMemberIn :exec
+delete from notifications
+where space_id = $1
+  and conversation_id = $2
+  and member_id = $3
+`
+
+type DeleteNotificationsOfMemberInParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// Whoever leaves a channel no longer sees their notifications from it; they go with them.
+func (q *Queries) DeleteNotificationsOfMemberIn(ctx context.Context, arg DeleteNotificationsOfMemberInParams) error {
+	_, err := q.db.Exec(ctx, deleteNotificationsOfMemberIn, arg.SpaceID, arg.ConversationID, arg.MemberID)
+	return err
+}
+
 const deleteNotificationsOfMessage = `-- name: DeleteNotificationsOfMessage :exec
 delete from notifications
 where space_id = $1
@@ -173,6 +192,18 @@ type DropPushSubscriptionParams struct {
 func (q *Queries) DropPushSubscription(ctx context.Context, arg DropPushSubscriptionParams) error {
 	_, err := q.db.Exec(ctx, dropPushSubscription, arg.SessionID, arg.Endpoint)
 	return err
+}
+
+const forgetLeftChannels = `-- name: ForgetLeftChannels :one
+select nacho_forget_left_channels($1)::integer as removed
+`
+
+// Across all Spaces; the schema answers this through a function of its own.
+func (q *Queries) ForgetLeftChannels(ctx context.Context, maxRows int32) (int32, error) {
+	row := q.db.QueryRow(ctx, forgetLeftChannels, maxRows)
+	var removed int32
+	err := row.Scan(&removed)
+	return removed, err
 }
 
 const getMessageByID = `-- name: GetMessageByID :one

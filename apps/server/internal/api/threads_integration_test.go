@@ -3,6 +3,8 @@
 package api_test
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,8 +14,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/pressly/goose/v3"
+	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/migrations"
+	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 )
 
 func threadPath(space openapi.Space, conversation, root uuid.UUID, rest ...string) string {
@@ -423,12 +431,241 @@ func TestAThreadTellsNothingToWhoLeftItsConversation(t *testing.T) {
 	adaTab.hears(t, "message.created", "message.updated", "threads.changed")
 	l.quiet(t, adaTab, bobTab)
 
-	// Back in the channel the thread is his again, and he hears of it.
+	// Back in the channel he follows nothing there: an answer reaches him as it reaches the channel, and
+	// no thread of his has moved.
 	a.joinChannel(t, ada, acme, team.Id, bobMember.Id)
 	bobTab.hears(t, "conversations.changed")
 	a.reply(t, ada, acme, team.Id, root.Id, "welcome back")
-	if got := bobTab.hears(t, "message.created", "message.updated", "threads.changed")[2]; got.MessageID != root.Id {
-		t.Errorf("back in the channel bob heard of the thread as %+v", got)
+	bobTab.hears(t, "message.created", "message.updated")
+	l.quiet(t, bobTab)
+	if got := a.thread(t, bob, acme, team.Id, root.Id); got.Following || got.UnreadCount != 0 {
+		t.Errorf("back in the channel bob follows the thread again: %+v", got)
+	}
+}
+
+// Leaving a channel, or being removed from it, takes along what only the member saw of it: the threads
+// they followed there and their notifications from it. What they have in other conversations stays.
+func TestWhoLeavesAChannelFollowsNothingThereAndIsToldNothingOfIt(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember, cyMember := a.join(t, ada, acme, bob, "member"), a.join(t, ada, acme, cy, "member")
+	general := a.mainChannel(t, ada, acme)
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	a.joinChannel(t, cy, acme, side.Id, cyMember.Id)
+
+	// Both follow a thread in each channel, and each was told of a message and of an answer there.
+	kept := map[uuid.UUID]openapi.NotificationKind{}
+	var sideRoot openapi.Message
+	for _, channel := range []uuid.UUID{general.Id, side.Id} {
+		root := a.say(t, ada, acme, channel, mention(bobMember.Id)+" and "+mention(cyMember.Id)+", a word")
+		a.reply(t, bob, acme, channel, root.Id, "yes?")
+		a.reply(t, cy, acme, channel, root.Id, "here")
+		answer := a.reply(t, ada, acme, channel, root.Id, "thanks, both")
+		a.notify(t, acme, root.Id, 500)
+		a.notify(t, acme, answer.Id, 500)
+		if channel == general.Id {
+			kept[root.Id], kept[answer.Id] = openapi.NotificationKindMention, openapi.NotificationKindThread
+		} else {
+			sideRoot = root
+		}
+	}
+	rows := func(table string, member uuid.UUID, conversation uuid.UUID) int {
+		t.Helper()
+		return a.count(t, "select count(*) from "+table+" where space_id = $1 and member_id = $2 and conversation_id = $3", acme.Id, member, conversation)
+	}
+	for _, member := range []uuid.UUID{bobMember.Id, cyMember.Id} {
+		for _, channel := range []uuid.UUID{general.Id, side.Id} {
+			if threads, told := rows("thread_subscriptions", member, channel), rows("notifications", member, channel); threads != 1 || told != 2 {
+				t.Fatalf("before anybody leaves, a member follows %d threads of a channel and has %d notifications from it, want 1 and 2", threads, told)
+			}
+		}
+	}
+
+	// Bob leaves, cy is removed.
+	if got := a.call(t, bob, http.MethodDelete, conversationPath(acme, side.Id, "/members/", bobMember.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, side.Id, "/members/", cyMember.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	for name, member := range map[string]uuid.UUID{"who left": bobMember.Id, "who was removed": cyMember.Id} {
+		if threads, told := rows("thread_subscriptions", member, side.Id), rows("notifications", member, side.Id); threads != 0 || told != 0 {
+			t.Errorf("%s keeps %d threads of the channel and %d notifications from it", name, threads, told)
+		}
+		if threads, told := rows("thread_subscriptions", member, general.Id), rows("notifications", member, general.Id); threads != 1 || told != 2 {
+			t.Errorf("%s has %d threads and %d notifications left in the channel they stayed in, want 1 and 2", name, threads, told)
+		}
+	}
+	a.hears(t, bob, kept)
+	a.hears(t, cy, kept)
+	// Ada stays, and with her what is hers.
+	if got := rows("thread_subscriptions", acme.Membership.MemberId, side.Id); got != 1 {
+		t.Errorf("ada, who stays, follows %d threads of the channel, want 1", got)
+	}
+
+	// Back in the channel bob follows nothing: the thread is not listed, counts nothing and tells him
+	// nothing, until he writes in it again.
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	if got := a.thread(t, bob, acme, side.Id, sideRoot.Id); got.Following || got.UnreadCount != 0 || got.LastReadSeq != 0 {
+		t.Errorf("back in the channel bob sees the thread as %+v", got)
+	}
+	later := a.reply(t, ada, acme, side.Id, sideRoot.Id, "anybody still here?")
+	a.notify(t, acme, later.Id, 500)
+	a.hears(t, bob, kept)
+	if got := a.unread(t, bob, acme).ThreadCount; got != 1 {
+		t.Errorf("bob has %d threads with something new, want the one of the channel he stayed in", got)
+	}
+	a.reply(t, bob, acme, side.Id, sideRoot.Id, "me")
+	if got := a.thread(t, bob, acme, side.Id, sideRoot.Id); !got.Following || got.LastReadSeq != 5 {
+		t.Errorf("after answering again bob sees the thread as %+v", got)
+	}
+}
+
+// What members left behind in channels before leaving removed it is removed by a job, once: rows of who
+// is not in the conversation any more, and nothing of anybody who is.
+func TestWhatMembersLeftBehindInChannelsIsRemoved(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	eve := a.person(t, "eve")
+	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	bobInGlobex := a.join(t, eve, globex, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	lobby := a.channel(t, eve, globex, "lobby", nil)
+	a.joinChannel(t, bob, globex, lobby.Id, bobInGlobex.Id)
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+
+	type place struct {
+		space        openapi.Space
+		owner        *person
+		conversation uuid.UUID
+		member       uuid.UUID
+	}
+	places := map[string]place{
+		"the channel he left":                   {acme, ada, side.Id, bobMember.Id},
+		"the channel he left in another space":  {globex, eve, lobby.Id, bobInGlobex.Id},
+		"the channel he is in":                  {acme, ada, general.Id, bobMember.Id},
+		"the direct conversation he is part of": {acme, ada, direct.Id, bobMember.Id},
+	}
+	for _, at := range places {
+		root := a.say(t, at.owner, at.space, at.conversation, mention(at.member)+" a word")
+		a.reply(t, bob, at.space, at.conversation, root.Id, "yes?")
+		answer := a.reply(t, at.owner, at.space, at.conversation, root.Id, "thanks")
+		a.notify(t, at.space, root.Id, 500)
+		a.notify(t, at.space, answer.Id, 500)
+	}
+	// A pod of the release before took a member out of a channel like this: the membership alone.
+	for _, name := range []string{"the channel he left", "the channel he left in another space"} {
+		at := places[name]
+		a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", at.space.Id, at.conversation, at.member)
+		a.sql(t, "update conversations set member_count = member_count - 1 where space_id = $1 and id = $2", at.space.Id, at.conversation)
+	}
+	rows := func(table string, at place, member uuid.UUID) int {
+		t.Helper()
+		return a.count(t, "select count(*) from "+table+" where space_id = $1 and member_id = $2 and conversation_id = $3", at.space.Id, member, at.conversation)
+	}
+	for name, at := range places {
+		if threads, told := rows("thread_subscriptions", at, at.member), rows("notifications", at, at.member); threads != 1 || told != 2 {
+			t.Fatalf("before the job, bob has %d threads and %d notifications in %s, want 1 and 2", threads, told, name)
+		}
+	}
+
+	job := chat.NewLeftChannelCleanupWorker(a.chat(t))
+	// A second run finds nothing and changes nothing.
+	for range 2 {
+		if err := job.Work(context.Background(), &river.Job[chat.LeftChannelCleanupArgs]{}); err != nil {
+			t.Fatal(err)
+		}
+		for name, at := range places {
+			want := [2]int{1, 2}
+			if strings.HasPrefix(name, "the channel he left") {
+				want = [2]int{0, 0}
+			}
+			if got := [2]int{rows("thread_subscriptions", at, at.member), rows("notifications", at, at.member)}; got != want {
+				t.Errorf("after the job, bob has %d threads and %d notifications in %s, want %d and %d", got[0], got[1], name, want[0], want[1])
+			}
+			// Whoever stayed keeps what is theirs, also where bob left.
+			if got := rows("thread_subscriptions", at, at.space.Membership.MemberId); got != 1 {
+				t.Errorf("after the job, the owner follows %d threads in %s, want 1", got, name)
+			}
+		}
+	}
+}
+
+// The migration that brings the function of the job also inserts the job, once and an hour ahead, and
+// worker works what it inserted.
+func TestTheMigrationQueuesTheCleanupOfLeftChannelsOnce(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	root := a.say(t, ada, acme, side.Id, "plans?")
+	a.reply(t, bob, acme, side.Id, root.Id, "none")
+	a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
+	const kind = "left_channel_cleanup"
+	if got := (chat.LeftChannelCleanupArgs{}).Kind(); got != kind {
+		t.Fatalf("the job is of kind %q, the migration inserts %q", got, kind)
+	}
+	// A database that is set up has no job queue when the migration runs, and nothing to remove.
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", kind); n != 0 {
+		t.Fatalf("a fresh database has %d jobs of the kind, want none", n)
+	}
+
+	// The step from the release before: the queue is there, and so may be rows of who left.
+	conn, err := sql.Open("pgx", db.DSN(a.database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := provider.DownTo(ctx, 14); err != nil {
+		t.Fatalf("down to 14: %v", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1 and state = 'scheduled' and queue = 'default'"+
+		" and scheduled_at between now() + interval '55 minutes' and now() + interval '65 minutes'", kind); n != 1 {
+		t.Fatalf("after the migration %d jobs of the kind wait an hour ahead, want 1", n)
+	}
+	// Going back takes the job along that has not run.
+	if _, err := provider.DownTo(ctx, 14); err != nil {
+		t.Fatalf("down to 14 again: %v", err)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", kind); n != 0 {
+		t.Fatalf("after going back %d jobs of the kind are left", n)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	// The application role lost its right on the function with it; migrate.Run grants nothing of the kind,
+	// the migration does.
+	if err := migrate.Run(ctx, a.database.Migrate); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	// The hour is over.
+	a.sql(t, "update river.river_job set scheduled_at = now() where kind = $1", kind)
+	a.startWorker(t)
+	eventually(t, "the job the migration inserted", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = $1 and state = 'completed'", kind) == 1
+	})
+	if n := a.count(t, "select count(*) from thread_subscriptions where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
+		t.Errorf("after the job bob follows %d threads of the channel he is not in", n)
+	}
+	if n := a.count(t, "select count(*) from thread_subscriptions where space_id = $1 and member_id = $2", acme.Id, acme.Membership.MemberId); n != 1 {
+		t.Errorf("after the job ada follows %d threads, want 1", n)
 	}
 }
 
@@ -496,7 +733,35 @@ func TestTheThreadsSomebodyFollowsAreListedByTheirLatestAnswer(t *testing.T) {
 		}
 	}
 
-	// A thread of a channel one has left is neither listed nor counted; back in the channel it is there again.
+	// Of one conversation alone, in the same order and in pages.
+	inGeneral := "?conversationId=" + general.Id.String()
+	if got := list(bob, inGeneral); !slices.Equal(topics(got.Items), []string{"topic 1", "topic 3"}) || got.NextCursor != nil {
+		t.Errorf("bob's threads in the main channel = %v, cursor %v", topics(got.Items), got.NextCursor)
+	}
+	if got := topics(list(bob, "?conversationId="+side.Id.String()).Items); !slices.Equal(got, []string{"topic 2"}) {
+		t.Errorf("bob's threads in the other channel = %v", got)
+	}
+	first := list(bob, inGeneral+"&limit=1")
+	if !slices.Equal(topics(first.Items), []string{"topic 1"}) || first.NextCursor == nil {
+		t.Fatalf("the first page of bob's threads in the main channel = %v, cursor %v", topics(first.Items), first.NextCursor)
+	}
+	if got := list(bob, inGeneral+"&limit=1&cursor="+url.QueryEscape(*first.NextCursor)); !slices.Equal(topics(got.Items), []string{"topic 3"}) || got.NextCursor != nil {
+		t.Errorf("the second page of bob's threads in the main channel = %v, cursor %v", topics(got.Items), got.NextCursor)
+	}
+	// Ada follows the threads she started, and in a conversation without one nobody follows anything.
+	if got := topics(list(ada, "?conversationId="+side.Id.String()).Items); !slices.Equal(got, []string{"topic 2"}) {
+		t.Errorf("ada's threads in the other channel = %v", got)
+	}
+	empty := a.channel(t, ada, acme, "empty", nil)
+	if got := list(ada, "?conversationId="+empty.Id.String()); len(got.Items) != 0 || got.NextCursor != nil {
+		t.Errorf("the threads of a channel without one = %+v", got)
+	}
+	if got := a.call(t, bob, http.MethodGet, spacePath(acme, "/threads")+"?conversationId=nonsense", nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("threads of a conversation that is no id: status %d, body %q", got.status, got.body)
+	}
+
+	// A thread of a channel one has left is neither listed nor counted, and back in the channel one follows
+	// nothing there.
 	a.reply(t, ada, acme, side.Id, roots[1].Id, "one more")
 	if got := a.unread(t, bob, acme).ThreadCount; got != 2 {
 		t.Fatalf("bob has %d threads with something new, want 2", got)
@@ -510,9 +775,146 @@ func TestTheThreadsSomebodyFollowsAreListedByTheirLatestAnswer(t *testing.T) {
 	if got := a.unread(t, bob, acme).ThreadCount; got != 1 {
 		t.Errorf("after leaving the channel bob has %d threads with something new, want 1", got)
 	}
+	// Its threads are not his to ask for either, as its messages are not.
+	if got := a.call(t, bob, http.MethodGet, spacePath(acme, "/threads")+"?conversationId="+side.Id.String(), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("threads of a public channel bob left: status %d, body %q", got.status, got.body)
+	}
 	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
-	if got := topics(list(bob, "").Items); !slices.Equal(got, []string{"topic 2", "topic 1", "topic 3"}) {
+	if got := topics(list(bob, "").Items); !slices.Equal(got, []string{"topic 1", "topic 3"}) {
 		t.Errorf("back in the channel bob lists %v", got)
+	}
+	if got := list(bob, "?conversationId="+side.Id.String()); len(got.Items) != 0 {
+		t.Errorf("back in the channel bob follows %v there", topics(got.Items))
+	}
+	if got := a.unread(t, bob, acme).ThreadCount; got != 1 {
+		t.Errorf("back in the channel bob has %d threads with something new, want 1", got)
+	}
+}
+
+// The threads of a conversation are told to who reads it: of a private channel or a direct conversation
+// one is not in, and of a conversation of another space, there is as little to learn as of one that does
+// not exist.
+func TestTheThreadsOfAConversationAreOnlyForWhoIsInIt(t *testing.T) {
+	a := newApp(t)
+	ada, bob, sam, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "sam"), a.person(t, "eve")
+	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	// An admin is the member of the space who may do the most without being in the conversation.
+	a.join(t, ada, acme, sam, "admin")
+	general := a.mainChannel(t, ada, acme)
+	secret := a.channel(t, ada, acme, "secret", object{"private": true})
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+	for _, conversation := range []uuid.UUID{general.Id, secret.Id, direct.Id} {
+		root := a.say(t, ada, acme, conversation, "between us")
+		a.reply(t, ada, acme, conversation, root.Id, "still between us")
+	}
+	threads := func(who *person, space openapi.Space, conversation uuid.UUID) answer {
+		t.Helper()
+		return a.call(t, who, http.MethodGet, spacePath(space, "/threads")+"?conversationId="+conversation.String(), nil)
+	}
+	if got := into[openapi.ThreadList](t, threads(ada, acme, secret.Id), http.StatusOK); len(got.Items) != 1 {
+		t.Fatalf("ada follows %d threads in her private channel, want 1", len(got.Items))
+	}
+
+	nowhere := threads(sam, acme, uuid.New())
+	if !nowhere.failed(t, http.StatusNotFound, "not_found") {
+		t.Fatalf("threads of a conversation that does not exist: status %d, body %q", nowhere.status, nowhere.body)
+	}
+	for name, got := range map[string]answer{
+		"a private channel by an admin who is not in it":           threads(sam, acme, secret.Id),
+		"a direct conversation by an admin who is not in it":       threads(sam, acme, direct.Id),
+		"a channel of another space, asked for in one's own space": threads(eve, globex, general.Id),
+		"a private channel of another space, in one's own space":   threads(eve, globex, secret.Id),
+	} {
+		if !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("threads of %s: status %d, body %q, want 404 not_found", name, got.status, got.body)
+			continue
+		}
+		if withoutRequestID(t, got.body) != withoutRequestID(t, nowhere.body) {
+			t.Errorf("threads of %s answer %q, a conversation that does not exist answers %q", name, got.body, nowhere.body)
+		}
+	}
+	// In the space of the conversation an outsider gets the answer of a space that does not exist.
+	outside := threads(eve, acme, general.Id)
+	gone := a.call(t, eve, http.MethodGet, "/api/v1/spaces/"+uuid.NewString()+"/threads?conversationId="+general.Id.String(), nil)
+	if !outside.failed(t, http.StatusNotFound, "not_found") || withoutRequestID(t, outside.body) != withoutRequestID(t, gone.body) {
+		t.Errorf("threads of a channel by an outsider of its space: status %d, body %q; a space that does not exist answers %q", outside.status, outside.body, gone.body)
+	}
+	// A public channel shows itself to everybody in the space, what is said in it after joining.
+	if got := threads(sam, acme, general.Id); got.status != http.StatusOK {
+		t.Errorf("threads of the main channel by a member of it: status %d, body %q", got.status, got.body)
+	}
+	open := a.channel(t, ada, acme, "open", nil)
+	if got := threads(sam, acme, open.Id); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("threads of a public channel by somebody who has not joined: status %d, body %q", got.status, got.body)
+	}
+}
+
+// The permalink of an answer opens a long thread at that answer: the page around it, and from there more
+// in both directions.
+func TestAThreadIsReadInPagesAroundAnAnswer(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	root := a.say(t, ada, acme, general.Id, "count with me")
+	const total = 500
+	for i := 1; i <= total; i++ {
+		if sent := a.reply(t, ada, acme, general.Id, root.Id, fmt.Sprintf("%d", i)); sent.Seq != int64(i) {
+			t.Fatalf("answer %d has the sequence number %d", i, sent.Seq)
+		}
+	}
+	span := func(from, to int64) []int64 {
+		var want []int64
+		for seq := from; seq <= to; seq++ {
+			want = append(want, seq)
+		}
+		return want
+	}
+	read := func(query string) []int64 {
+		t.Helper()
+		return seqs(a.replies(t, ada, acme, general.Id, root.Id, query))
+	}
+
+	// In the middle: half a page before the answer, the answer, and the rest of the page after it.
+	middle := a.replies(t, ada, acme, general.Id, root.Id, "?around=250")
+	if got := seqs(middle); !slices.Equal(got, span(225, 274)) {
+		t.Fatalf("the page around answer 250 = %v, want 225 to 274", got)
+	}
+	if got := middle[25]; got.Seq != 250 || got.Body != "250" {
+		t.Errorf("the answer in the middle of the page = %d %q, want 250", got.Seq, got.Body)
+	}
+	// From its edges the thread is read on in both directions, without an answer twice or missing.
+	if got := read("?before=225"); !slices.Equal(got, span(175, 224)) {
+		t.Errorf("the page before = %v, want 175 to 224", got)
+	}
+	if got := read("?after=274"); !slices.Equal(got, span(275, 324)) {
+		t.Errorf("the page after = %v, want 275 to 324", got)
+	}
+	for query, want := range map[string][]int64{
+		"?around=250&limit=10":  span(245, 254),
+		"?around=250&limit=1":   span(250, 250),
+		"?around=250&limit=100": span(200, 299),
+		// At the start the page begins with the first answer, at the end it ends with the last.
+		"?around=1":           span(1, 50),
+		"?around=20":          span(1, 50),
+		"?around=26":          span(1, 50),
+		"?around=27":          span(2, 51),
+		"?around=500":         span(475, 500),
+		"?around=490&limit=4": span(488, 491),
+		// A number no answer has yet: what there is of the half page before it.
+		"?around=501": span(476, 500),
+		"?around=526": nil,
+	} {
+		if got := read(query); !slices.Equal(got, want) {
+			t.Errorf("answers %s = %v, want %v", query, got, want)
+		}
+	}
+	for _, query := range []string{"?around=0", "?around=-3", "?around=x", "?around=250&before=300", "?around=250&after=200", "?around=250&limit=0"} {
+		if got := a.call(t, ada, http.MethodGet, messagePath(acme, general.Id, root.Id)+"/replies"+query, nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("answers %s: status %d, body %q", query, got.status, got.body)
+		}
 	}
 }
 

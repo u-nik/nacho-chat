@@ -20,9 +20,11 @@ import {
   messageAt,
   openConversation,
   openDirect,
+  numbered,
   openMessageMenu,
   ownMemberId,
   postMessages,
+  postReplies,
   railUnread,
   removeFromChannel,
   sendMessage,
@@ -203,6 +205,69 @@ test("replies appear in the thread, count for those who follow it, and drop when
   await expect(rail).toHaveAttribute("data-threads", "0");
 });
 
+test("new replies in a followed thread are marked on its message in the channel until the thread is read", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await sendMessage(page, "Wann treffen wir uns?");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  const annas = messageAt(page, 1).getByTestId("thread-summary");
+
+  // Ben replies in the thread. Anna wrote the root message and follows the thread from the first reply on: without
+  // opening anything she sees on the message that there is something new for her, and how much.
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await replyInThread(bensPage, "Um zehn");
+  await expect(annas).toHaveAttribute("data-replies", "1");
+  await expect(annas).toHaveAttribute("data-unread", "1");
+  await expect(annas.getByTestId("thread-summary-unread")).toHaveText("1 neu");
+  await replyInThread(bensPage, "Oder um elf");
+  await expect(annas).toHaveAttribute("data-unread", "2");
+  await expect(annas.getByTestId("thread-summary-unread")).toHaveText("2 neu");
+  // The channel itself still counts nothing, and for Ben, who wrote the replies, nothing is new.
+  await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+  const bens = inHistory(bensPage, 1).getByTestId("thread-summary");
+  await expect(bens).toHaveAttribute("data-replies", "2");
+  await expect(bens).toHaveAttribute("data-unread", "0");
+  await expect(bens.getByTestId("thread-summary-unread")).toHaveCount(0);
+
+  // The mark comes from the server, not only from the events: it is there again after a reload.
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(annas).toHaveAttribute("data-unread", "2");
+  await expect(annas.getByTestId("thread-summary-unread")).toHaveText("2 neu");
+
+  // Anna opens the thread and reads it to its end: the mark clears, here and for Ben nothing changes.
+  await annas.click();
+  await expect(replyAt(page, 2).getByTestId("message-body")).toHaveText("Oder um elf");
+  await expect(inHistory(page, 1).getByTestId("thread-summary")).toHaveAttribute("data-unread", "0");
+  await expect(inHistory(page, 1).getByTestId("thread-summary-unread")).toHaveCount(0);
+  await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+
+  // She closes the thread: it is read, not merely unmarked while it was open. The next reply marks the message again.
+  await thread(page).getByTestId("thread-close").click();
+  await expect(thread(page)).toHaveCount(0);
+  await expect(annas).toHaveAttribute("data-unread", "0");
+  await replyInThread(bensPage, "Elf passt");
+  await expect(annas).toHaveAttribute("data-replies", "3");
+  await expect(annas).toHaveAttribute("data-unread", "1");
+
+  // Whoever stops following sees the number of replies as before, and nothing marked: asked fresh from the server.
+  await annas.click();
+  await expect(replyAt(page, 3).getByTestId("message-body")).toHaveText("Elf passt");
+  await thread(page).getByTestId("thread-follow").click();
+  await expect(thread(page).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
+  await thread(page).getByTestId("thread-close").click();
+  await expect(thread(page)).toHaveCount(0);
+  await replyInThread(bensPage, "Bis dann");
+  await expect(annas).toHaveAttribute("data-replies", "4");
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(annas).toHaveAttribute("data-replies", "4");
+  await expect(annas).toHaveAttribute("data-unread", "0");
+  await expect(annas.getByTestId("thread-summary-unread")).toHaveCount(0);
+});
+
 test("for whoever is removed from a channel, its thread stops counting at once", async ({
   page,
   newSession,
@@ -347,6 +412,72 @@ test("the permalink of a reply opens its thread and highlights it", async ({
   await inHistory(bensPage, 1).getByTestId("thread-summary").click();
   await expect(thread(bensPage)).toHaveAttribute("data-root-id", rootId ?? "");
   await expect(bensPage).toHaveURL(new RegExp(`/m/${rootId}\\?thread=${rootId}$`));
+});
+
+test("the permalink of an old reply opens a long thread at that reply, and the thread loads on from there", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(150, "Antwort"));
+  const linked = replies[59];
+  if (linked === undefined) {
+    throw new Error("the linked reply was not stored");
+  }
+  expect(linked.seq).toBe(60);
+
+  // Ben follows the link to a reply far before the end of the thread: the thread opens at it, and it is highlighted.
+  await bensPage.goto(linked.permalink);
+  await expectConversation(bensPage, main.name);
+  await expect(thread(bensPage)).toHaveAttribute("data-root-id", root.id);
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(replyAt(bensPage, 60)).toHaveAttribute("data-highlighted", "true");
+  await expect(replyAt(bensPage, 60).getByTestId("message-body")).toHaveText("Antwort 60");
+  await expect(replyAt(bensPage, 60)).toBeInViewport();
+  // What is loaded is the page around the reply, not the end of the thread.
+  await expect(scroller).toHaveAttribute("data-first-seq", "35");
+  await expect(scroller).toHaveAttribute("data-last-seq", "84");
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  await expect(replyAt(bensPage, 150)).toHaveCount(0);
+
+  // Older replies load on request, and the reply stays where it was.
+  await thread(bensPage).getByTestId("thread-load-older").click();
+  await expect(scroller).toHaveAttribute("data-first-seq", "1");
+  await expect(thread(bensPage).getByTestId("thread-load-older")).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-last-seq", "84");
+  await expect(replyAt(bensPage, 60)).toBeInViewport();
+
+  // At the end of what is loaded the next replies load, below what Ben reads: the view does not jump to them.
+  await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(scroller).toHaveAttribute("data-last-seq", "134");
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  await expect(replyAt(bensPage, 84)).toBeInViewport();
+  await expect(replyAt(bensPage, 134)).not.toBeInViewport();
+
+  // "Jump to latest" leads to the end of the thread, from wherever.
+  await scroller.evaluate((element) => element.scrollTo(0, 0));
+  await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  await thread(bensPage).getByTestId("thread-jump-latest").click();
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(scroller).toHaveAttribute("data-last-seq", "150");
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  await expect(replyAt(bensPage, 150)).toBeInViewport();
+  await expect(thread(bensPage).getByTestId("thread-jump-latest")).toHaveCount(0);
+  // From the end the thread follows what is added, as always.
+  await postReplies(page, main, root, ["Noch eine"]);
+  await expect(replyAt(bensPage, 151).getByTestId("message-body")).toHaveText("Noch eine");
+  await expect(replyAt(bensPage, 151)).toBeInViewport();
+
+  // The same link again, now from the end of the thread: it leads back to the reply.
+  await bensPage.goto(linked.permalink);
+  await expectConversation(bensPage, main.name);
+  await expect(replyAt(bensPage, 60)).toHaveAttribute("data-highlighted", "true");
+  await expect(replyAt(bensPage, 60)).toBeInViewport();
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
 });
 
 test("a mention from the suggestion list goes out as an ID, is highlighted, and counts separately", async ({

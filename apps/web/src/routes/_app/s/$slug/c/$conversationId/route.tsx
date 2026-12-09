@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, Outlet, useNavigate, useParams } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
 import { Composer } from "@/components/composer/composer";
@@ -72,6 +72,10 @@ function ConversationRoute() {
   );
   const openThread = useCallback((message: Message) => void showThread({ thread: message.id }), [showThread]);
   const closeThread = () => void showThread({});
+  // Whether the person is reading the open thread at its end: the history then does not mark its message as having
+  // new replies for the moment until the read state is reported.
+  const [readingThread, setReadingThread] = useState(false);
+  const readThreadId = readingThread && thread !== undefined ? thread : null;
 
   const conversation = (
     <main
@@ -86,7 +90,13 @@ function ConversationRoute() {
         pending={<ConversationPending space={space} />}
         fallback={(error, retry) => <ConversationFailed space={space} error={error} onRetry={retry} />}
       >
-        <Content space={space} conversationId={conversationId} anchorId={messageId ?? null} onOpenThread={openThread} />
+        <Content
+          space={space}
+          conversationId={conversationId}
+          anchorId={messageId ?? null}
+          readThreadId={readThreadId}
+          onOpenThread={openThread}
+        />
       </Area>
       <Outlet />
     </main>
@@ -97,6 +107,7 @@ function ConversationRoute() {
       conversationId={conversationId}
       rootId={thread}
       anchorId={reply ?? null}
+      onReading={setReadingThread}
       onClose={closeThread}
     />
   );
@@ -190,10 +201,12 @@ interface ContentProps {
   space: Space;
   conversationId: string;
   anchorId: string | null;
+  // The thread the person is reading at its end next to the history; null if none.
+  readThreadId: string | null;
   onOpenThread: (message: Message) => void;
 }
 
-function Content({ space, conversationId, anchorId, onOpenThread }: ContentProps) {
+function Content({ space, conversationId, anchorId, readThreadId, onOpenThread }: ContentProps) {
   const messages = useMessages();
   const navigate = useNavigate();
   const actions = useChannelActions(space);
@@ -227,7 +240,13 @@ function Content({ space, conversationId, anchorId, onOpenThread }: ContentProps
       <ConversationHeader space={space} conversation={conversation} actions={actions} />
       {/* Another permalink reopens the history at its message. */}
       <Area key={anchorId} pending={<HistoryPending />}>
-        <MessageHistory space={space} conversation={conversation} anchorId={anchorId} onOpenThread={onOpenThread} />
+        <MessageHistory
+          space={space}
+          conversation={conversation}
+          anchorId={anchorId}
+          readThreadId={readThreadId}
+          onOpenThread={onOpenThread}
+        />
       </Area>
       <Area>
         {conversation.archivedAt !== null ? <ArchivedNotice /> : <Composer space={space} conversation={conversation} />}

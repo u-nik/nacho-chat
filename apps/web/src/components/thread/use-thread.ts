@@ -1,15 +1,18 @@
 import { useQuery, useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { $api } from "@/lib/api/client";
 import { type HistoryRow, historyMessages, historyRows } from "@/lib/messages";
-import { isSending, pendingOutgoing } from "@/lib/outbox";
+import { isSending, type OutgoingMessage, pendingOutgoing } from "@/lib/outbox";
+import { reportMutationError } from "@/lib/queries/client";
 import { adoptThread, dropThreadFollow } from "@/lib/queries/sync";
-import { threadQueries } from "@/lib/queries/threads";
+import { showRepliesAt, threadQueries } from "@/lib/queries/threads";
 import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
 const SUBSCRIPTION_PATH =
   "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription";
+
+const NOTHING_OUTGOING: OutgoingMessage[] = [];
 
 export interface ThreadView {
   root: Message;
@@ -28,16 +31,23 @@ export interface ThreadView {
   lastQueuedAt: string | null;
   sending: boolean;
   loadingOlder: boolean;
+  loadingNewer: boolean;
+  // No fetch is running and none has failed: reaching the end of what is loaded may load more.
+  idle: boolean;
   // What loading more failed on last; null if nothing failed.
   error: unknown;
   loadOlder: () => void;
+  loadNewer: () => void;
   retry: () => void;
+  // Sets the slice to the end of the thread and tells whether it got there; a failure is reported here.
+  showLatest: () => Promise<boolean>;
   setFollowing: (following: boolean) => void;
   changingFollow: boolean;
 }
 
-// A thread: the root message, how the person relates to it, and its replies. The range starts at the end and grows
-// upward; events append new replies.
+// A thread: the root message, how the person relates to it, and its replies. The slice loads more in both directions,
+// like a conversation's history: it starts at the end, or around the reply a permalink links to (useThreadOpening);
+// events append new replies.
 export function useThread(spaceId: string, ownMemberId: string, conversationId: string, rootId: string): ThreadView {
   const texts = useMessages().thread;
   const queryClient = useQueryClient();
@@ -47,16 +57,20 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   const { pages } = query.data;
   // Counts only on opening: the "New" divider does not move with the read state.
   const [unreadAfterSeq] = useState(() => (thread.following && thread.unreadCount > 0 ? thread.lastReadSeq : null));
+  // How many jumps to the end are on their way.
+  const [jumping, setJumping] = useState(0);
 
   const replies = useMemo(() => historyMessages(query.data), [query.data]);
   const firstSeq = replies[0]?.seq ?? 0;
   const lastSeq = replies.at(-1)?.seq ?? 0;
-  const hasOlder = firstSeq > 1 && !(pages.length > 1 && pages[0]?.items.length === 0);
   const lastReplySeq = thread.root.thread?.lastReplySeq ?? 0;
-  const atEnd = lastSeq >= lastReplySeq;
+  // An empty page at the edge is the server's statement that nothing more comes there; it takes precedence over what
+  // the root message thinks.
+  const hasOlder = firstSeq > 1 && !(pages.length > 1 && pages[0]?.items.length === 0);
+  const atEnd = lastSeq >= lastReplySeq || (pages.length > 1 && pages.at(-1)?.items.length === 0);
 
   const outgoing = useMemo(
-    () => (atEnd ? pendingOutgoing(outbox, replies, ownMemberId) : []),
+    () => (atEnd ? pendingOutgoing(outbox, replies, ownMemberId) : NOTHING_OUTGOING),
     [atEnd, outbox, replies, ownMemberId],
   );
   const rows = useMemo(
@@ -65,13 +79,22 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   );
 
   const { fetchNextPage, fetchPreviousPage, refetch, isFetching, isError } = query;
-  // The thread reaches further than what is loaded (after an interruption, or the reply's event is still missing): the
-  // missing part is loaded.
-  useEffect(() => {
-    if (!atEnd && !isFetching && !isError) {
-      void fetchNextPage();
+  const loadOlder = useCallback(() => void fetchPreviousPage(), [fetchPreviousPage]);
+  const loadNewer = useCallback(() => void fetchNextPage(), [fetchNextPage]);
+
+  const loadFailed = texts.loadFailed;
+  const showLatest = useCallback(async () => {
+    setJumping((running) => running + 1);
+    try {
+      await showRepliesAt(queryClient, spaceId, conversationId, rootId, lastReplySeq, {});
+      return true;
+    } catch (error) {
+      reportMutationError(loadFailed, error);
+      return false;
+    } finally {
+      setJumping((running) => running - 1);
     }
-  }, [atEnd, isFetching, isError, fetchNextPage]);
+  }, [queryClient, spaceId, conversationId, rootId, lastReplySeq, loadFailed]);
 
   const target = { params: { path: { spaceId, conversationId, messageId: rootId } } };
   const follow = $api.useMutation("put", SUBSCRIPTION_PATH, {
@@ -98,8 +121,13 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
     lastQueuedAt: outbox.at(-1)?.createdAt ?? null,
     sending: isSending(outbox),
     loadingOlder: query.isFetchingPreviousPage,
+    loadingNewer: query.isFetchingNextPage,
+    // During the jump, reaching the end loads nothing more: every fetch of the old slice would restore it as soon as it
+    // answers.
+    idle: !isFetching && !isError && jumping === 0,
     error: isError ? query.error : null,
-    loadOlder: () => void fetchPreviousPage(),
+    loadOlder,
+    loadNewer,
     retry: () => {
       if (query.isFetchPreviousPageError) {
         void fetchPreviousPage();
@@ -109,6 +137,7 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
         void refetch();
       }
     },
+    showLatest,
     setFollowing: (following) => (following ? follow.mutate(target) : unfollow.mutate(target)),
     changingFollow: follow.isPending || unfollow.isPending,
   };

@@ -142,6 +142,7 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 
 // RemoveConversationMember takes a member out of a channel: oneself to leave it, somebody else to remove
 // them. A private channel that nobody belongs to any more could never be entered again; it is deleted.
+// With the membership goes what only the member saw of the channel (forgetChannel).
 func (s *Service) RemoveConversationMember(ctx context.Context, accountID, spaceID, conversationID, memberID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
@@ -176,6 +177,9 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 		if err != nil {
 			return fmt.Errorf("remove member from conversation: %w", err)
 		}
+		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
+			return err
+		}
 		if err := countMembers(ctx, scope.Queries, &conversation, -1); err != nil {
 			return err
 		}
@@ -198,4 +202,26 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 		conversationMembersChanged(scope.Outbox, conversation)
 		return nil
 	})
+}
+
+// forgetChannel removes what only the member saw of a channel they leave: the threads they followed there
+// and their notifications from it. Whoever comes back follows nothing and starts afresh, as after leaving
+// the space (ForgetMember). The caller holds the lock of the conversation, behind the one of the space:
+// everything that makes somebody follow a thread or notifies them about a message takes that lock or holds
+// the conversation against it (HoldConversation), so nothing of the member's is written next to this and
+// left behind.
+func forgetChannel(ctx context.Context, queries *dbgen.Queries, spaceID, conversationID, memberID uuid.UUID) error {
+	err := queries.DeleteThreadSubscriptionsOfMemberIn(ctx, dbgen.DeleteThreadSubscriptionsOfMemberInParams{
+		SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
+	})
+	if err != nil {
+		return fmt.Errorf("forget threads of member in channel: %w", err)
+	}
+	err = queries.DeleteNotificationsOfMemberIn(ctx, dbgen.DeleteNotificationsOfMemberInParams{
+		SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
+	})
+	if err != nil {
+		return fmt.Errorf("forget notifications of member in channel: %w", err)
+	}
+	return nil
 }

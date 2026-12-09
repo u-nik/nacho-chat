@@ -1,5 +1,6 @@
 import { MessagesSquare } from "lucide-react";
 import { Avatar } from "@/components/account/avatar";
+import { Badge } from "@/components/ui/badge";
 import { listNames } from "@/lib/conversations";
 import { formatRecent } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
@@ -8,12 +9,14 @@ import type { Message } from "@/types";
 
 interface ThreadSummaryProps {
   message: Message;
+  // How many replies the person has not read in this thread; 0 if they do not follow it or have read all of it.
+  unread: number;
   onOpen: (message: Message) => void;
 }
 
-// A message's thread in one line: who replied last, how many replies there are and when the last one came. A click
-// opens it.
-export function ThreadSummary({ message, onOpen }: ThreadSummaryProps) {
+// A message's thread in one line: who replied last, how many replies there are, how many of them are new to whoever
+// follows it, and when the last one came. A click opens it.
+export function ThreadSummary({ message, unread, onOpen }: ThreadSummaryProps) {
   const messages = useMessages();
   const texts = messages.thread;
   const locale = useLocale();
@@ -32,6 +35,7 @@ export function ThreadSummary({ message, onOpen }: ThreadSummaryProps) {
       onClick={() => onOpen(message)}
       data-testid="thread-summary"
       data-replies={thread.replyCount}
+      data-unread={unread}
     >
       <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
       {thread.participants.length > 0 && (
@@ -45,6 +49,11 @@ export function ThreadSummary({ message, onOpen }: ThreadSummaryProps) {
         </span>
       )}
       {texts.replies(thread.replyCount)}
+      {unread > 0 && (
+        <Badge variant="accent" data-testid="thread-summary-unread">
+          {texts.unread(unread)}
+        </Badge>
+      )}
       <span className="text-caption text-muted">
         {texts.lastReply(formatRecent(locale, thread.lastReplyAt, new Date()))}
       </span>

@@ -273,3 +273,14 @@ limit @max_rows;
 delete from notifications
 where space_id = @space_id
   and member_id = @member_id;
+
+-- name: DeleteNotificationsOfMemberIn :exec
+-- Whoever leaves a channel no longer sees their notifications from it; they go with them.
+delete from notifications
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and member_id = @member_id;
+
+-- name: ForgetLeftChannels :one
+-- Across all Spaces; the schema answers this through a function of its own.
+select nacho_forget_left_channels(@max_rows)::integer as removed;

@@ -1467,7 +1467,10 @@ paths:
       description: |
         The replies to a message, ascending by `seq`. The sequence counts per thread without gaps from 1; the
         newest reply carries `thread.lastReplySeq` of the root message. Paging works as in the history, with
-        `before` and `after`. A reply has no thread of its own (`not_found`).
+        `before` and `after`: without either, the newest replies. `around` returns the page that holds one
+        reply in its middle, for the permalink of a reply: half a page before it, the reply and what follows
+        it; from there, `before` and `after` load more in both directions. At most one of the three is given
+        (`invalid_request`). A reply has no thread of its own (`not_found`).
       x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
       parameters:
         - name: before
@@ -1484,6 +1487,16 @@ paths:
             type: integer
             format: int64
             minimum: 0
+        - name: around
+          in: query
+          description: |
+            The replies around this sequence number, the reply itself among them: the page begins half a page
+            before it. For a number beyond the newest reply, that is what there is of this half page, or
+            nothing.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
@@ -2089,10 +2102,19 @@ paths:
       summary: Threads the member follows
       description: |
         The newest reply first. Only threads from conversations the member still belongs to are included.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+        `conversationId` narrows the list to the threads of one conversation: the history of a conversation
+        marks with it the messages whose thread has unread replies. For a conversation the member does not
+        belong to, it answers as reading it would (`forbidden` for a public channel, otherwise `not_found`).
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
+        - name: conversationId
+          in: query
+          description: Only threads of this conversation.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: One page of the threads
