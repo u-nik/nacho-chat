@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Page, type Worker } from "@playwright/test";
+import { type BrowserContext, expect, type Page, type Worker } from "@playwright/test";
 
 /** What a test sets up for the browser of the page. */
 export interface BrowserSetup {
@@ -24,13 +24,24 @@ export interface ShownNotification {
   title: string;
   body: string;
   tag: string;
-  data: { spaceId: string; conversationId: string; messageId: string; url: string };
+  badge?: string;
+  icon?: string;
+  actions?: { action: string; title: string }[];
+  data: {
+    spaceId: string;
+    conversationId: string;
+    messageId: string;
+    url: string;
+    seq?: number;
+    threadRootId?: string | null;
+  };
 }
 
 interface FakeBrowser {
   access: "default" | "granted" | "denied";
   focused: boolean;
   shown: ShownNotification[];
+  played: number;
 }
 
 // Under this name `fakeBrowser` stores its state on the page.
@@ -42,9 +53,9 @@ const UNSUBSCRIBED = "nachoE2eUnsubscribed";
 /**
  * From its next load on, imitates the browser of the page where the browser of the tests cannot do it itself: without a
  * window Chromium allows no notifications and knows no push service, and Playwright gives every page the focus.
- * Permission, focus, showing notifications and the subscription at the push service therefore come from the test. The
- * service worker, the events and every API request stay real. The address of the push service uses a host name that
- * the local values allow and that nobody answers on (dev/values.local.yaml).
+ * Permission, focus, showing notifications, playing a sound and the subscription at the push service therefore come
+ * from the test. The service worker, the events and every API request stay real. The address of the push service uses
+ * a host name that the local values allow and that nobody answers on (dev/values.local.yaml).
  */
 export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise<string> {
   const endpoint = setup.endpoint ?? `https://push.nacho.localhost/${randomUUID()}`;
@@ -59,7 +70,7 @@ export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise
     unsubscribed: UNSUBSCRIBED,
   };
   await page.addInitScript((given) => {
-    const state: FakeBrowser = { access: given.access, focused: given.focused, shown: [] };
+    const state: FakeBrowser = { access: given.access, focused: given.focused, shown: [], played: 0 };
     Object.defineProperty(window, given.name, { value: state });
     Object.defineProperty(Notification, "permission", { configurable: true, get: () => state.access });
     Notification.requestPermission = async () => {
@@ -71,12 +82,14 @@ export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise
       Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: () => "hidden" });
       Object.defineProperty(Document.prototype, "hidden", { configurable: true, get: () => true });
     }
+    // The page shows no notification itself: whatever it would show, the test finds here.
     ServiceWorkerRegistration.prototype.showNotification = async (title: string, options?: NotificationOptions) => {
       state.shown.push({ title, ...options } as ShownNotification);
     };
-    // What is already shown for a message: the page asks for it before it only gives a general notice.
-    ServiceWorkerRegistration.prototype.getNotifications = async (filter?: GetNotificationOptions) =>
-      state.shown.filter((shown) => filter?.tag === undefined || shown.tag === filter.tag) as unknown as Notification[];
+    // The browser plays the sound only in a page the person has used; whether it would, the application asks itself.
+    HTMLMediaElement.prototype.play = async () => {
+      state.played += 1;
+    };
     let subscription: PushSubscription | null = null;
     PushManager.prototype.getSubscription = async () => subscription;
     PushManager.prototype.subscribe = async (options?: PushSubscriptionOptionsInit) => {
@@ -103,12 +116,13 @@ export async function fakeBrowser(page: Page, setup: BrowserSetup = {}): Promise
 }
 
 /**
- * Records for which messages the page fetches the text of a notification. What it does not want to show it does not
- * even request: the fact that nothing was shown would not prove that on its own.
+ * Records for which messages the browser fetches the text of a notification: the service worker does, for every tab of
+ * the context. What it does not want to show it does not even request: the fact that nothing was shown would not prove
+ * that on its own.
  */
-export function textRequests(page: Page): string[] {
+export function textRequests(context: BrowserContext): string[] {
   const asked: string[] = [];
-  page.on("request", (request) => {
+  context.on("request", (request) => {
     const match = /^\/api\/v1\/spaces\/[^/]+\/notifications\/([^/]+)$/.exec(new URL(request.url()).pathname);
     if (match?.[1] !== undefined) {
       asked.push(match[1]);
@@ -122,32 +136,28 @@ export function unsubscribedBy(page: Page): Promise<number> {
   return page.evaluate((name) => Number(sessionStorage.getItem(name) ?? "0"), UNSUBSCRIBED);
 }
 
-/** What the page has given the browser to show so far, in this order. */
+/** What the page has given the browser to show itself so far, in this order. */
 export function shownBy(page: Page): Promise<ShownNotification[]> {
   return page.evaluate((name) => (window as unknown as Record<string, FakeBrowser>)[name]?.shown ?? [], STATE);
 }
 
-/** Puts someone in front of the window or takes them away. */
-export async function setFocused(page: Page, focused: boolean): Promise<void> {
-  await page.evaluate(
-    ({ name, value }) => {
-      const state = (window as unknown as Record<string, FakeBrowser>)[name];
-      if (state !== undefined) {
-        state.focused = value;
-      }
-    },
-    { name: STATE, value: focused },
-  );
+/** How often the page has played the sound of a notification. */
+export function playedBy(page: Page): Promise<number> {
+  return page.evaluate((name) => (window as unknown as Record<string, FakeBrowser>)[name]?.played ?? 0, STATE);
 }
 
 // What the service worker of the application carries on its global object (apps/web/public/sw.js) and what the test
 // stores there.
 interface WorkerScope {
   registration: { showNotification: (title: string, options?: object) => Promise<void> };
+  clients: { matchAll: (options?: object) => Promise<object[]> };
   announce: () => Promise<void>;
   open: (data: unknown) => Promise<void>;
+  markRead: (notification: { data: unknown; close: () => void }) => Promise<void>;
+  inTurn: (run: () => Promise<void>) => Promise<void>;
   readState: () => Promise<{ account: string | null; known: { id: string }[] }>;
   nachoE2eShown?: ShownNotification[];
+  nachoE2eLooking?: boolean;
 }
 
 /** The service worker of the application in the browser of the page, as soon as it runs. */
@@ -175,6 +185,74 @@ export async function recordIn(worker: Worker): Promise<void> {
       shown.push({ title, ...options } as ShownNotification);
     };
   });
+}
+
+/**
+ * Makes the service worker see the windows of the application as the test says: whether the person sits in front of
+ * one of them. Playwright gives every page the focus, and its tabs in the background are not hidden.
+ */
+export async function setLooking(worker: Worker, looking: boolean): Promise<void> {
+  await worker.evaluate((value) => {
+    const scope = globalThis as unknown as WorkerScope;
+    const faked = scope.nachoE2eLooking !== undefined;
+    scope.nachoE2eLooking = value;
+    if (faked) {
+      return;
+    }
+    const real = scope.clients.matchAll.bind(scope.clients);
+    scope.clients.matchAll = async (options) =>
+      (await real(options)).map(
+        (client) =>
+          new Proxy(client, {
+            get(target, property) {
+              if (property === "focused") {
+                return scope.nachoE2eLooking;
+              }
+              if (property === "visibilityState") {
+                return scope.nachoE2eLooking ? "visible" : "hidden";
+              }
+              const found: unknown = Reflect.get(target, property, target);
+              return typeof found === "function" ? found.bind(target) : found;
+            },
+          }),
+      );
+  }, looking);
+}
+
+// What waits in the service worker for the end of an interval: a binding of its script, not a property of its global
+// object.
+declare const held: unknown;
+
+/**
+ * Waits until the service worker has decided everything that pages handed it so far: nothing is in line, and nothing
+ * waits for the end of an interval. Only then does the fact that it showed nothing prove anything.
+ */
+export async function expectSettled(worker: Worker): Promise<void> {
+  await expect
+    .poll(() =>
+      worker.evaluate(async () => {
+        await (globalThis as unknown as WorkerScope).inTurn(async () => {});
+        return held === null;
+      }),
+    )
+    .toBe(true);
+}
+
+/**
+ * "Mark as read" on a notification, as the browser hands the action to the service worker. Returns whether the
+ * notification was closed.
+ */
+export async function markRead(worker: Worker, notification: ShownNotification): Promise<boolean> {
+  return worker.evaluate(async (data) => {
+    let closed = false;
+    await (globalThis as unknown as WorkerScope).markRead({
+      data,
+      close: () => {
+        closed = true;
+      },
+    });
+    return closed;
+  }, notification.data);
 }
 
 /** What the service worker has shown since `recordIn`, in this order. */

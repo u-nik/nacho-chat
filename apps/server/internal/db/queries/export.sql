@@ -1,5 +1,5 @@
 -- name: GetAccountForExport :one
-select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, created_at
+select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, created_at
 from accounts
 where id = @id
   and deleted_at is null;

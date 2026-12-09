@@ -1,4 +1,4 @@
-import type { MessageNotification, NotificationLevel } from "../types/index.ts";
+import type { NotificationLevel } from "../types/index.ts";
 
 // A conversation's levels, from loud to quiet.
 export const NOTIFICATION_LEVELS = ["all", "mentions", "muted"] as const satisfies readonly NotificationLevel[];
@@ -41,11 +41,29 @@ export function pushStep(input: {
 }
 
 // What the service worker learns from the page and what it tells the page (public/sw.js): what the page has heard
-// about, who is signed in and when the person signs out.
+// about, who is signed in and when the person signs out. The page hands over what it heard of (`heard`) for the worker
+// to decide whether it is shown, with what the page knows of the switches in the profile; where the browser shows
+// nothing anyway, it only reports it (`seen`).
 export type WorkerNotice =
+  | HeardNotice
   | { type: "seen"; messageId: string }
   | { type: "account"; accountId: string }
   | { type: "forget" };
+export interface HeardNotice {
+  type: "heard";
+  spaceId: string;
+  conversationId: string;
+  messageId: string;
+  browser: boolean;
+  sound: boolean;
+}
+// What the service worker answers to `heard`: whether it showed the notification, and whether this page plays the
+// sound for it.
+export interface WorkerVerdict {
+  shown: boolean;
+  sound: boolean;
+}
+export const QUIET_VERDICT: WorkerVerdict = { shown: false, sound: false };
 export interface WorkerRequest {
   type: "open";
   spaceId: string;
@@ -62,32 +80,31 @@ export function isWorkerGo(data: unknown): boolean {
   return typeof data === "object" && data !== null && (data as Record<string, unknown>).type === "go";
 }
 
-// The pace at which an open page shows notifications: at most one per interval, and of what arrives during the
-// interval, only the newest. `busy`: one is being shown, or its interval is still running.
-export interface Pace<T> {
-  waiting: T | null;
-  busy: boolean;
+// The service worker confirms at once that it has taken a notification (`heard`); its verdict follows. A worker of the
+// previous build does not know the request and says nothing.
+export function isWorkerTaken(data: unknown): boolean {
+  return typeof data === "object" && data !== null && (data as Record<string, unknown>).type === "taken";
 }
 
-export function idlePace<T>(): Pace<T> {
-  return { waiting: null, busy: false };
+// Nobody has checked what the service worker answers: anything else than a verdict counts as nothing shown.
+export function parseWorkerVerdict(data: unknown): WorkerVerdict {
+  if (typeof data !== "object" || data === null) {
+    return QUIET_VERDICT;
+  }
+  const { shown, sound } = data as Record<string, unknown>;
+  return shown === true ? { shown, sound: sound === true } : QUIET_VERDICT;
 }
 
-// Something new arrives. `start` says whether the page shows what is waiting now; otherwise it gets its turn after the
-// running interval and replaces whatever was waiting until then.
-export function offered<T>(pace: Pace<T>, item: T): { pace: Pace<T>; start: boolean } {
-  return { pace: { waiting: item, busy: true }, start: !pace.busy };
+// Only where the browser may show notifications does the page ask the service worker to show one; elsewhere it only
+// tells the worker what it heard of.
+export function asksToShow(access: NotificationAccess): boolean {
+  return access === "granted";
 }
 
-// The interval is over, or the page starts: `item` is what to show now; null if nothing is waiting. The pace then goes
-// idle.
-export function taken<T>(pace: Pace<T>): { pace: Pace<T>; item: T | null } {
-  return { pace: { waiting: null, busy: pace.waiting !== null }, item: pace.waiting };
-}
-
-// Only a window nobody is sitting in front of shows a notification: whoever is looking sees the counters.
-export function showsNotification(access: NotificationAccess, enabled: boolean, focused: boolean): boolean {
-  return access === "granted" && enabled && !focused;
+// The page plays the sound only for what the worker showed at its request, with the switch on, and not in a page the
+// person has never interacted with: the browser would refuse. `activated` is undefined where the browser does not say.
+export function playsSound(verdict: WorkerVerdict, activated: boolean | undefined): boolean {
+  return verdict.shown && verdict.sound && activated !== false;
 }
 
 // Web Push needs the browser's permission and the switch in the profile.
@@ -125,21 +142,6 @@ export function sameKey(current: ArrayBuffer | null | undefined, key: Uint8Array
   }
   const bytes = new Uint8Array(current);
   return bytes.every((byte, index) => byte === key[index]);
-}
-
-// What the browser shows for a notification and what its click receives. The service worker (public/sw.js) gives it the
-// same shape.
-export function notificationOptions(notification: MessageNotification): NotificationOptions {
-  return {
-    body: notification.body,
-    tag: notification.messageId,
-    data: {
-      spaceId: notification.spaceId,
-      conversationId: notification.conversationId,
-      messageId: notification.messageId,
-      url: notification.permalink,
-    },
-  };
 }
 
 function isId(value: unknown): value is string {

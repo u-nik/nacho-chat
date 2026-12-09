@@ -1056,11 +1056,9 @@ export const de = {
       email: "E-Mail",
       emailHint:
         "Wenn etwas 15 Minuten ungelesen bleibt und du nicht bei Nacho bist. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde.",
-    },
-    // Die Benachrichtigung zu einer Nachricht, deren Text gerade nicht zu holen war; denselben Text zeigt der Service Worker (public/sw.js).
-    fallback: {
-      title: "Nacho",
-      body: "Es gibt Neues für dich.",
+      sound: "Ton abspielen",
+      soundHint:
+        "Bei einer Benachrichtigung im Browser, in einem Tab, den du benutzt hast. Benachrichtigungen per Web Push klingen, wie du es in deinem System eingestellt hast.",
     },
     device: {
       title: "Dieser Browser",

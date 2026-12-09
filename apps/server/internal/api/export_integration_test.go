@@ -147,6 +147,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if export.Account.EmojiSkinTone != "light" {
 		t.Errorf("skin tone in the export = %q, want light", export.Account.EmojiSkinTone)
 	}
+	if sound := export.Account.Notifications.Sound; sound == nil || *sound {
+		t.Errorf("the switch for the sound is exported as %v, want false", sound)
+	}
 	if len(export.Sessions) != 1 {
 		t.Errorf("%d sessions, want 1", len(export.Sessions))
 	}

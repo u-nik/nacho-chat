@@ -1,19 +1,23 @@
-import { PUSH_SUBSCRIBE_MS, WORKER_RETRY_MS } from "../constants/chat.ts";
-import type { MessageNotification } from "../types/index.ts";
+import { PUSH_SUBSCRIBE_MS, WORKER_RETRY_MS, WORKER_TAKEN_MS, WORKER_VERDICT_MS } from "../constants/chat.ts";
 import {
+  type HeardNotice,
   isWorkerGo,
+  isWorkerTaken,
   keyBytes,
   type NotificationAccess,
-  notificationOptions,
   parseWorkerRequest,
+  parseWorkerVerdict,
+  QUIET_VERDICT,
   sameKey,
   type WorkerAnswer,
   type WorkerNotice,
   type WorkerRequest,
+  type WorkerVerdict,
 } from "./notifications.ts";
 
 // The only place that talks to the service worker and to the browser's notifications. Notifications exist only with a
-// service worker: without it a phone shows none, and only the service worker opens the app on a click.
+// service worker: without it a phone shows none, and only the service worker opens the app on a click. The page shows
+// none itself: it hands the worker what it hears of, and the worker decides for all tabs.
 const WORKER_PATH = "/sw.js";
 
 let registered: Promise<ServiceWorkerRegistration | null> | undefined;
@@ -107,33 +111,54 @@ export function watchNotificationAccess(changed: (access: NotificationAccess) =>
   };
 }
 
-export async function showMessageNotification(notification: MessageNotification): Promise<void> {
-  const registration = await workerRegistration();
-  await registration?.showNotification(notification.title, notificationOptions(notification));
-}
-
-// The notification for a message whose text could not be fetched just now: it only says that there is something new.
-// The click opens the message in an open window, otherwise the app. If one is already shown for the message (another
-// tab or the service worker had the text), that one stays.
-export async function showPlainNotification(
-  title: string,
-  body: string,
-  about: { spaceId: string; conversationId: string; messageId: string },
-): Promise<void> {
-  const registration = await workerRegistration();
-  if (registration === null || (await registration.getNotifications({ tag: about.messageId })).length > 0) {
-    return;
-  }
-  await registration.showNotification(title, {
-    body,
-    tag: about.messageId,
-    data: { spaceId: about.spaceId, conversationId: about.conversationId, messageId: about.messageId, url: "/" },
-  });
-}
-
 export async function tellWorker(notice: WorkerNotice): Promise<void> {
   const registration = await workerRegistration();
   registration?.active?.postMessage(notice);
+}
+
+// Hands the service worker a notification the page heard of. The worker shows it or not and answers on the channel;
+// without a worker, or without an answer in time, nothing was shown for this page. A worker of the previous build
+// stays with the browser while its check for a new one reached a pod of that build during a rollout: it does not take
+// the notification. The page then tells it what it heard of, as that build's pages did, and has the browser fetch the
+// current worker for the next one.
+export async function handToWorker(notice: HeardNotice): Promise<WorkerVerdict> {
+  const registration = await workerRegistration();
+  const worker = registration?.active;
+  if (registration == null || worker == null) {
+    return QUIET_VERDICT;
+  }
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const finish = (verdict: WorkerVerdict) => {
+      clearTimeout(untaken);
+      clearTimeout(unanswered);
+      channel.port1.close();
+      resolve(verdict);
+    };
+    const untaken = setTimeout(() => {
+      try {
+        (registration.active ?? worker).postMessage({
+          type: "seen",
+          messageId: notice.messageId,
+        } satisfies WorkerNotice);
+      } catch {
+        // The worker has been replaced in the meantime and takes no more messages.
+      }
+      registration.update().catch(() => {
+        // The next page load asks again.
+      });
+      finish(QUIET_VERDICT);
+    }, WORKER_TAKEN_MS);
+    const unanswered = setTimeout(() => finish(QUIET_VERDICT), WORKER_VERDICT_MS);
+    channel.port1.onmessage = (event: MessageEvent<unknown>) => {
+      if (isWorkerTaken(event.data)) {
+        clearTimeout(untaken);
+        return;
+      }
+      finish(parseWorkerVerdict(event.data));
+    };
+    worker.postMessage(notice, [channel.port2]);
+  });
 }
 
 // After a click on a notification, the service worker asks all windows whether they can open the message and then asks

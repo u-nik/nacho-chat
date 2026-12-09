@@ -21,10 +21,14 @@ import {
   accountOf,
   clickNotification,
   expectNotified,
+  expectSettled,
   fakeBrowser,
   knownTo,
+  markRead,
+  playedBy,
   recordIn,
-  setFocused,
+  type ShownNotification,
+  setLooking,
   shownBy,
   shownIn,
   textRequests,
@@ -34,7 +38,6 @@ import {
 } from "./support/notifications.ts";
 
 const SUBSCRIPTION_PATH = "/api/v1/session/push-subscription";
-const ACCOUNT_PATH = "/api/v1/account";
 // The request for what the notification shows for a message.
 const TEXT_PATH = /^\/api\/v1\/spaces\/[^/]+\/notifications\/[^/]+$/;
 
@@ -334,13 +337,17 @@ test("the notification methods are in the profile and belong to the account", as
   const browser = page.getByTestId("profile-notify-browser");
   const push = page.getByTestId("profile-notify-push");
   const email = page.getByTestId("profile-notify-email");
+  const sound = page.getByTestId("profile-notify-sound");
 
-  // A new account is notified through every method.
+  // A new account is notified through every method, without a sound.
   for (const way of [browser, push, email]) {
     await expect(way).toHaveAttribute("aria-checked", "true");
   }
+  await expect(sound).toHaveAttribute("aria-checked", "false");
   await email.click();
+  await sound.click();
   await expect(email).toHaveAttribute("aria-checked", "false");
+  await expect(sound).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("profile-unsaved")).toBeVisible();
   await page.getByTestId("profile-save").click();
   await expect(page.getByTestId("toast-profile-saved")).toBeVisible();
@@ -348,6 +355,7 @@ test("the notification methods are in the profile and belong to the account", as
 
   await page.reload();
   await expect(email).toHaveAttribute("aria-checked", "false");
+  await expect(sound).toHaveAttribute("aria-checked", "true");
   await expect(browser).toHaveAttribute("aria-checked", "true");
   await expect(push).toHaveAttribute("aria-checked", "true");
 
@@ -367,118 +375,214 @@ test("the browser reports what concerns the person while they are not looking an
 }) => {
   const { anna, ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
-  await fakeBrowser(bensPage, { access: "granted", focused: false });
+  await fakeBrowser(bensPage, { access: "granted" });
   await bensPage.reload();
   await expectConversation(bensPage, main.name);
   const worker = await workerOf(bensPage);
-  const asked = textRequests(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
+  const asked = textRequests(bensPage.context());
 
-  // A channel reports only mentions: one of the two messages comes through.
+  // A channel reports only mentions: one of the two messages comes through. The page hands it to the service worker,
+  // which shows it with the badge of the application; Anna has no picture.
   const [, mention] = await postMessages(page, main, ["nur so", `<@${bensId}> schau mal`]);
-  await expect.poll(() => shownBy(bensPage)).toHaveLength(1);
+  await expect.poll(() => shownIn(worker)).toHaveLength(1);
   expect(asked).toEqual([mention?.id]);
-  expect(await shownBy(bensPage)).toEqual([
-    {
-      title: `${anna.name} in #${main.name} (${space.name})`,
-      body: `@${ben.name} schau mal`,
-      tag: mention?.id,
-      data: { spaceId: main.spaceId, conversationId: main.id, messageId: mention?.id, url: mention?.permalink },
+  const [shown] = await shownIn(worker);
+  expect(shown).toMatchObject({
+    title: `${anna.name} in #${main.name} (${space.name})`,
+    body: `@${ben.name} schau mal`,
+    tag: mention?.id,
+    badge: "/badge.png",
+    data: {
+      spaceId: main.spaceId,
+      conversationId: main.id,
+      messageId: mention?.id,
+      url: mention?.permalink,
+      seq: mention?.seq,
+      threadRootId: null,
     },
-  ]);
+  });
+  expect(shown?.icon).toBeUndefined();
+  expect(shown?.actions, "Chromium shows actions").toEqual([{ action: "read", title: "Als gelesen markieren" }]);
+  expect(await shownBy(bensPage), "the page shows nothing itself").toEqual([]);
 
-  // When Ben sits in front of the window, he sees the counters: the page hears of the message and does not report it.
-  await setFocused(bensPage, true);
+  // "Mark as read": the worker sets Ben's read state up to the message with his session, and the notification closes.
+  // His page is not in front, so it has not reported the message as read itself.
+  const conversationPath = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}`;
+  const lastRead = async () =>
+    ((await (await bensPage.request.get(conversationPath)).json()) as { membership: { lastReadSeq: number } })
+      .membership.lastReadSeq;
+  expect(await lastRead()).toBeLessThan(mention?.seq ?? 0);
+  expect(await markRead(worker, shown as ShownNotification)).toBe(true);
+  expect(await lastRead()).toBe(mention?.seq);
+
+  // When Ben sits in front of a window of the application, he sees the counters: the worker hears of the message and
+  // does not report it.
+  await setLooking(worker, true);
   const [watched] = await postMessages(page, main, [`<@${bensId}> und das`]);
   await expect.poll(() => knownTo(worker)).toContain(watched?.id);
-  expect(await shownBy(bensPage)).toHaveLength(1);
-  expect(asked, "the page fetches no text for someone who is looking").toEqual([mention?.id]);
+  await expectSettled(worker);
+  expect(await shownIn(worker)).toHaveLength(1);
+  expect(asked, "the worker fetches no text for someone who is looking").toEqual([mention?.id]);
 
   // Without the switch in the profile it stays quiet as well.
-  await setFocused(bensPage, false);
   await openProfile(bensPage);
   await bensPage.getByTestId("profile-notify-browser").click();
   await bensPage.getByTestId("profile-save").click();
   await expect(bensPage.getByTestId("toast-profile-saved")).toBeVisible();
+  await setLooking(worker, false);
   const [unwanted] = await postMessages(page, main, [`<@${bensId}> und noch eins`]);
   await expect.poll(() => knownTo(worker)).toContain(unwanted?.id);
-  expect(await shownBy(bensPage)).toHaveLength(1);
-  expect(asked, "without the switch the page fetches no text").toEqual([mention?.id]);
+  await expectSettled(worker);
+  expect(await shownIn(worker)).toHaveLength(1);
+  expect(asked, "without the switch the worker fetches no text").toEqual([mention?.id]);
+
+  // With the switch and the sound on, the page that handed the notification over plays the sound: Ben has used it.
+  await bensPage.getByTestId("profile-notify-browser").click();
+  await bensPage.getByTestId("profile-notify-sound").click();
+  await expect(bensPage.getByTestId("profile-unsaved")).toBeVisible();
+  await bensPage.getByTestId("profile-save").click();
+  // The toast of the first save may still be there; the form being saved again is what counts.
+  await expect(bensPage.getByTestId("profile-unsaved")).toHaveCount(0);
+  expect(await playedBy(bensPage)).toBe(0);
+  const [loud] = await postMessages(page, main, [`<@${bensId}> mit Ton`]);
+  await expect.poll(async () => (await shownIn(worker)).map((notification) => notification.tag)).toEqual([
+    mention?.id,
+    loud?.id,
+  ]);
+  await expect.poll(() => playedBy(bensPage)).toBe(1);
 });
 
-test("if another tab turns notifications off in the profile, the tab in the background stays quiet too", async ({
+test("however many tabs are open, each message is reported once, and not while the person looks at one of them", async ({
   page,
   newSession,
 }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
-  await fakeBrowser(bensPage, { access: "granted", focused: false });
+  await fakeBrowser(bensPage, { access: "granted" });
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  // A second tab of the same browser, on another page of the application.
+  const second = await bensPage.context().newPage();
+  await fakeBrowser(second, { access: "granted" });
+  await second.goto(spacePath(space.slug));
+  await openProfile(second);
+  await expect(second.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  const worker = await workerOf(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
+  const asked = textRequests(bensPage.context());
+
+  // Both tabs hear of each message and hand it over; the worker shows each once and fetches its text once.
+  const [first] = await postMessages(page, main, [`<@${bensId}> eins`]);
+  await expect.poll(() => shownIn(worker)).toHaveLength(1);
+  const [then] = await postMessages(page, main, [`<@${bensId}> zwei`]);
+  await expect.poll(() => shownIn(worker)).toHaveLength(2);
+  // Whatever a tab would still hand over afterwards, the next message comes after it.
+  const [third] = await postMessages(page, main, [`<@${bensId}> drei`]);
+  await expect.poll(() => shownIn(worker)).toHaveLength(3);
+  expect((await shownIn(worker)).map((notification) => notification.tag)).toEqual([first?.id, then?.id, third?.id]);
+  expect(asked).toEqual([first?.id, then?.id, third?.id]);
+  for (const tab of [bensPage, second]) {
+    expect(await shownBy(tab), "no tab shows anything itself").toEqual([]);
+  }
+
+  // Ben sits in front of one of the windows, whichever conversation it shows: neither tab has anything shown.
+  await setLooking(worker, true);
+  const [watched] = await postMessages(page, main, [`<@${bensId}> vier`]);
+  await expect.poll(() => knownTo(worker)).toContain(watched?.id);
+  await expectSettled(worker);
+  expect(await shownIn(worker)).toHaveLength(3);
+  expect(asked).toEqual([first?.id, then?.id, third?.id]);
+  // Once he looks away, the next one comes through: the worker was holding nothing back.
+  await setLooking(worker, false);
+  const [away] = await postMessages(page, main, [`<@${bensId}> fünf`]);
+  await expect.poll(async () => (await shownIn(worker)).map((notification) => notification.tag)).toEqual([
+    first?.id,
+    then?.id,
+    third?.id,
+    away?.id,
+  ]);
+});
+
+test("if another tab turns notifications off or on in the profile, the worker follows at once", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  await fakeBrowser(bensPage, { access: "granted" });
   await bensPage.reload();
   await expectConversation(bensPage, main.name);
   // The tab in the background shows the profile: its switch shows what the tab knows about the account.
   await openProfile(bensPage);
   const known = bensPage.getByTestId("profile-notify-browser");
   await expect(known).toHaveAttribute("aria-checked", "true");
-  const [first] = await postMessages(page, main, [`<@${bensId}> eins`]);
-  await expect.poll(() => shownBy(bensPage)).toHaveLength(1);
+  const worker = await workerOf(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
+  const asked = textRequests(bensPage.context());
 
-  // A second tab of the same browser, which Ben sits in front of: he turns notifications off there.
+  // A second tab of the same browser: Ben turns notifications off there and leaves the window.
   const front = await bensPage.context().newPage();
-  await fakeBrowser(front, { access: "granted", focused: true });
+  await fakeBrowser(front, { access: "granted" });
   await front.goto(spacePath(space.slug));
   await openProfile(front);
-  await front.getByTestId("profile-notify-browser").click();
+  const switched = front.getByTestId("profile-notify-browser");
+  await switched.click();
   await front.getByTestId("profile-save").click();
   await expect(front.getByTestId("toast-profile-saved")).toBeVisible();
   // The tab in the background hears nothing of the save.
   await expect(known).toHaveAttribute("aria-checked", "true");
 
-  // It asks before it shows anything: with the next message it knows and stays quiet. The account arrives only after
-  // the text: when the switch flips, everything a notification would need is there, and the notification would already
-  // be shown if the page did not check again after the fetches.
-  const textAnswered = bensPage.waitForResponse((response) => TEXT_PATH.test(new URL(response.url()).pathname));
-  await bensPage.route(
-    (url) => url.pathname === ACCOUNT_PATH,
-    async (route) => {
-      if (route.request().method() === "GET") {
-        await textAnswered;
-      }
-      await route.fallback();
-    },
-  );
-  await postMessages(page, main, [`<@${bensId}> zwei`]);
-  await textAnswered;
-  await expect(known).toHaveAttribute("aria-checked", "false");
-  expect((await shownBy(bensPage)).map((notification) => notification.tag)).toEqual([first?.id]);
+  // The worker asks for the account before it shows anything: it stays quiet, whatever the tabs know.
+  const [quiet] = await postMessages(page, main, [`<@${bensId}> eins`]);
+  await expect.poll(() => knownTo(worker)).toContain(quiet?.id);
+  await expectSettled(worker);
+  expect(await shownIn(worker)).toEqual([]);
+  expect(asked).toEqual([]);
+
+  // Turned on again, the next message comes through, although the second tab still knows it as off.
+  await switched.click();
+  await expect(front.getByTestId("profile-unsaved")).toBeVisible();
+  await front.getByTestId("profile-save").click();
+  // The toast of the first save may still be there; the form being saved again is what counts.
+  await expect(front.getByTestId("profile-unsaved")).toHaveCount(0);
+  await expect(switched).toHaveAttribute("aria-checked", "true");
+  const [loud] = await postMessages(page, main, [`<@${bensId}> zwei`]);
+  await expect.poll(async () => (await shownIn(worker)).map((notification) => notification.tag)).toEqual([loud?.id]);
 });
 
-test("if the text cannot be fetched, the page only says that there is something new", async ({
+test("if the text cannot be fetched, the worker only says that there is something new", async ({
   page,
   newSession,
-  guard,
 }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
-  // The tab is in the background: there every retry of a fetch waits until the tab is in front again.
-  await fakeBrowser(bensPage, { access: "granted", focused: false, hidden: true });
+  await fakeBrowser(bensPage, { access: "granted", hidden: true });
   await bensPage.reload();
   await expectConversation(bensPage, main.name);
-  const asked = textRequests(bensPage);
-  guard.allowStatus(503, TEXT_PATH);
-  guard.allowStatus(404, TEXT_PATH);
+  const worker = await workerOf(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
+  const asked = textRequests(bensPage.context());
   let answer: ReturnType<typeof refusal> | null = refusal(503, "internal");
-  await bensPage.route(
+  // The service worker fetches the text: only the context sees its requests.
+  await bensPage.context().route(
     (url) => TEXT_PATH.test(url.pathname),
     (route) => (answer === null ? route.fallback() : route.fulfill(answer)),
   );
 
   const [failed] = await postMessages(page, main, [`<@${bensId}> eins`]);
   await expect
-    .poll(() => shownBy(bensPage))
+    .poll(() => shownIn(worker))
     .toEqual([
       {
         title: "Nacho",
         body: "Es gibt Neues für dich.",
         tag: failed?.id,
+        badge: "/badge.png",
         data: { spaceId: main.spaceId, conversationId: main.id, messageId: failed?.id, url: "/" },
       },
     ]);
@@ -490,7 +594,7 @@ test("if the text cannot be fetched, the page only says that there is something 
   answer = null;
   const [third] = await postMessages(page, main, [`<@${bensId}> drei`]);
   await expect
-    .poll(async () => (await shownBy(bensPage)).map((notification) => notification.tag))
+    .poll(async () => (await shownIn(worker)).map((notification) => notification.tag))
     .toEqual([failed?.id, third?.id]);
 });
 
@@ -722,14 +826,22 @@ test("a push shows what is new; the click opens the message in the open window",
   await expectNotified(bensPage, [second?.id ?? "", first?.id ?? ""]);
   // A device's first push shows only the newest notification, not everything that has accumulated.
   await wake(worker);
-  expect(await shownIn(worker)).toEqual([
-    {
-      title: `${anna.name} in #${main.name} (${space.name})`,
-      body: `@${ben.name} zwei`,
-      tag: second?.id,
-      data: { spaceId: main.spaceId, conversationId: main.id, messageId: second?.id, url: second?.permalink },
+  const [pushed, ...others] = await shownIn(worker);
+  expect(others).toEqual([]);
+  expect(pushed).toMatchObject({
+    title: `${anna.name} in #${main.name} (${space.name})`,
+    body: `@${ben.name} zwei`,
+    tag: second?.id,
+    badge: "/badge.png",
+    data: {
+      spaceId: main.spaceId,
+      conversationId: main.id,
+      messageId: second?.id,
+      url: second?.permalink,
+      seq: second?.seq,
+      threadRootId: null,
     },
-  ]);
+  });
   // The device knows what that push found: the first message does not come later as new.
   expect(await knownTo(worker)).toEqual([first?.id, second?.id]);
 
