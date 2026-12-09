@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
-import { fetchSettled, isObserved, reloadAfterFetch } from "@/lib/queries/changes";
+import { fetchSettled, isObserved, reloadAfterFetch, reloadShownOrDrop } from "@/lib/queries/changes";
 import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { highlightKeys } from "@/lib/queries/highlight";
@@ -37,9 +37,15 @@ export function reloadAfterInterruption(queryClient: QueryClient): void {
   // read.
   queryClient.removeQueries({ queryKey: threadKeys.details(), type: "inactive" });
   // Likewise the followed threads per conversation: old ones would mark the wrong messages as having new replies.
-  queryClient.removeQueries({ queryKey: threadKeys.inConversations(), type: "inactive" });
+  // They reload on their own: a first fetch still in flight went out before the interruption and cannot be replaced.
+  const followed = queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations() });
+  for (const query of followed) {
+    reloadShownOrDrop(queryClient, query.queryKey, { replace: true });
+  }
   queryClient.removeQueries({ queryKey: conversationKeys.lists(), type: "inactive" });
-  void queryClient.invalidateQueries({ predicate: (query) => !LOCAL.includes(query.queryKey[0]) });
+  void queryClient.invalidateQueries({
+    predicate: (query) => !LOCAL.includes(query.queryKey[0]) && !followed.includes(query),
+  });
 }
 
 // Whether the Space is in the person's list. In one they no longer belong to or are deactivated in, there is nothing to
@@ -121,13 +127,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
       // Even a fetch that is already running may have started before the connection followed: it is superseded.
       const history = { queryKey: messageQueries.history(spaceId, entry.id).queryKey, exact: true };
       void queryClient.refetchQueries({ ...history, type: "active" });
-      const followed = { queryKey: threadQueries.inConversation(spaceId, entry.id).queryKey, exact: true };
-      if (queryClient.isFetching(followed) > 0) {
-        // A first fetch in flight cannot be replaced: after it, the threads count as stale.
-        reloadAfterFetch(queryClient, followed.queryKey);
-      } else {
-        void queryClient.refetchQueries({ ...followed, type: "active" });
-      }
+      // The followed threads likewise; those whose history has closed since the event go.
+      reloadShownOrDrop(queryClient, threadQueries.inConversation(spaceId, entry.id).queryKey);
     }
   })();
 }

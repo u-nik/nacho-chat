@@ -53,9 +53,14 @@ export function historyMessages(history: History | undefined): Message[] {
   return [...bySeq.values()].sort((left, right) => left.seq - right.seq);
 }
 
+// The bound of the page that holds a message in its middle: half a page behind it.
+export function aroundBefore(seq: number): number {
+  return seq + Math.floor(HISTORY_PAGE_SIZE / 2) + 1;
+}
+
 // The section around a message: it sits in the middle of the page, with context before and after it.
 export function aroundParam(seq: number, lastSeq: number): HistoryParam {
-  const before = seq + Math.floor(HISTORY_PAGE_SIZE / 2) + 1;
+  const before = aroundBefore(seq);
   return before > lastSeq ? {} : { before };
 }
 

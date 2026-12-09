@@ -3,7 +3,7 @@ import { $api } from "@/lib/api/client";
 import { shownSpace } from "@/lib/spaces";
 import type { Account, ConversationList, SpaceList } from "@/types";
 import { accountQueries } from "./account";
-import { reloadAfterFetch } from "./changes";
+import { reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationQueries, fetchConversations } from "./conversations";
 import { messageKeys } from "./messages";
 import { fetchSpaces, spaceQueries } from "./spaces";
@@ -104,12 +104,9 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
   void queryClient.invalidateQueries(histories, { cancelRefetch: false });
   // Likewise the followed threads per conversation, from which a history marks unread replies: a reply in the gap
   // would otherwise stay unmarked.
-  const followed = { queryKey: threadKeys.inConversations() };
-  queryClient.removeQueries({ ...followed, type: "inactive" });
-  for (const query of queryClient.getQueryCache().findAll(followed)) {
-    reloadAfterFetch(queryClient, query.queryKey);
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations() })) {
+    reloadShownOrDrop(queryClient, query.queryKey);
   }
-  void queryClient.invalidateQueries(followed, { cancelRefetch: false });
   const listKey = shown === null ? null : conversationQueries.list(shown.id).queryKey;
   const sentAt = Date.now();
   try {

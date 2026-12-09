@@ -23,10 +23,11 @@ export function useUnreadReplies(spaceId: string, conversationId: string): Unrea
   const query = useInfiniteQuery(threadQueries.inConversation(spaceId, conversationId));
   const { data, hasNextPage, isFetching, isError, fetchNextPage, refetch } = query;
 
-  // The list comes in pages, and a thread with something unread can be on any of them: all of them load.
+  // The list comes in pages, and a thread with something unread can be on any of them: all of them load. A reload that
+  // started since this was rendered is not given up for the next page: what is loaded would then count as current.
   useEffect(() => {
     if (hasNextPage && !isFetching && !isError) {
-      void fetchNextPage();
+      void fetchNextPage({ cancelRefetch: false });
     }
   }, [hasNextPage, isFetching, isError, fetchNextPage]);
 

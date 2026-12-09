@@ -3,7 +3,15 @@ import { HISTORY_PAGE_SIZE } from "@/constants/chat";
 import { $api, api } from "@/lib/api/client";
 import { clientError, hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
-import { aroundParam, coversSeq, findMessage, type HistoryParam, newerParam, olderParam } from "@/lib/messages";
+import {
+  aroundBefore,
+  aroundParam,
+  coversSeq,
+  findMessage,
+  type HistoryParam,
+  newerParam,
+  olderParam,
+} from "@/lib/messages";
 import type { OutgoingMessage } from "@/lib/outbox";
 import type { MessageList } from "@/types";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
@@ -172,4 +180,9 @@ export async function openThread(
   const lastReplySeq = thread.root.thread?.lastReplySeq ?? 0;
   const param = anchorSeq === null ? {} : aroundParam(anchorSeq, lastReplySeq);
   await showRepliesAt(queryClient, spaceId, conversationId, rootId, anchorSeq ?? lastReplySeq, param);
+  if (anchorSeq !== null && param.before === undefined) {
+    // Near the end of the thread that was its newest page. If so many replies arrived before the answer that the page
+    // no longer holds the linked one, the page by the reply's own bound does; otherwise there is nothing to fetch.
+    await showRepliesAt(queryClient, spaceId, conversationId, rootId, anchorSeq, { before: aroundBefore(anchorSeq) });
+  }
 }

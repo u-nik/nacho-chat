@@ -21,7 +21,7 @@ import { findMessage, type History, newerMessage, placeMessage } from "@/lib/mes
 import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
-import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
+import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
@@ -194,16 +194,7 @@ function applyRoot(queryClient: QueryClient, spaceId: string, message: Message):
 // would say. Whoever shows them reloads them; otherwise they are dropped instead of marking the wrong messages for a
 // moment the next time the conversation opens.
 export function reloadThreadsOf(queryClient: QueryClient, spaceId: string, conversationId: string): void {
-  const queryKey = threadQueries.inConversation(spaceId, conversationId).queryKey;
-  if (queryClient.isFetching({ queryKey, exact: true }) > 0) {
-    // A fetch in flight started before the change. The first fetch of a history that is just appearing cannot be
-    // replaced by a new one, and its response would count as current: after it, the query counts as stale.
-    reloadAfterFetch(queryClient, queryKey);
-  } else if (isObserved(queryClient, queryKey)) {
-    void queryClient.invalidateQueries({ queryKey, exact: true });
-  } else {
-    queryClient.removeQueries({ queryKey, exact: true });
-  }
+  reloadShownOrDrop(queryClient, threadQueries.inConversation(spaceId, conversationId).queryKey);
 }
 
 // The thread from the response to one of the person's own actions (follow, read). What depends on it reloads: the

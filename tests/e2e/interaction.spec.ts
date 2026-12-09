@@ -372,6 +372,82 @@ test("a reply that arrives while the followed threads load for the first time is
   await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
 });
 
+test("the marks of a history that closes before its followed threads have loaded again are not kept", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+
+  // Ben replies again, and the page asks for the followed threads once more. Before the answer, Anna looks elsewhere
+  // in the Space: the question ends with the history.
+  const followed = (url: URL) => url.searchParams.has("conversationId");
+  const release = await holdReads(page, THREAD_LIST_PATH, followed);
+  const asked = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return request.method() === "GET" && THREAD_LIST_PATH.test(url.pathname) && followed(url);
+  });
+  await postReplies(bensPage, main, root, ["Oder um elf"]);
+  await asked;
+  await openView(page, "members");
+
+  // Back in the conversation, while the threads are on their way: the mark from before the reply is not shown from
+  // memory.
+  await openConversation(page, main.name);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
+  await expect(summary).toHaveAttribute("data-replies", "2");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await release();
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary).toHaveAttribute("data-unread", "2");
+});
+
+test("followed threads asked for before an interruption are asked for again after it", async ({ page, newSession }) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const side = await createChannel(page, space, `runde-${unique()}`);
+  await joinChannel(bensPage, space, side);
+  const [root] = await postMessages(page, side, ["Wer bringt Kuchen mit?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await postReplies(bensPage, side, root, ["Ich"]);
+  const line = await controlEvents(page);
+  await page.reload();
+  await expectConversation(page, main.name);
+  // What the first hello reloads has been answered by now: none of it is held back below, and the interruption is
+  // the only one to ask again.
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+
+  // Anna opens the channel for the first time in this page. The server has answered that a reply is new to her; the
+  // answer is still on its way when the connection breaks.
+  const first = await holdResponses(page, THREAD_LIST_PATH);
+  await openConversation(page, side.name);
+  await expect.poll(() => first.waiting()).toBe(1);
+  await line.cut();
+  await expect(page.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
+  // Meanwhile she reads the thread on another device: this page hears nothing of it.
+  await readThread(page, side, root, 1);
+  line.restore();
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open", { timeout: 30_000 });
+  await first.release();
+
+  // The answer from before the interruption is not the last word: the page asks again, and nothing is marked.
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary.getByTestId("thread-summary-unread")).toHaveCount(0);
+});
+
 test("leaving a channel and coming back on another device clears the marks of a history that stays in view", async ({
   page,
   newSession,
@@ -681,6 +757,42 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(scroller).toHaveAttribute("data-first-seq", "103");
   await expect(scroller).toHaveAttribute("data-last-seq", "152");
   await expect(replyAt(bensPage, 152)).toBeInViewport();
+});
+
+test("the permalink of a reply near the end of its thread still shows it if the thread grows before the answer", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(40, "Antwort"));
+  const linked = replies[34];
+  if (linked === undefined) {
+    throw new Error("the linked reply was not stored");
+  }
+
+  // Ben follows the link to reply 35 of 40. While his question for the replies is on its way, the thread grows by
+  // more than a page.
+  const release = await holdReads(bensPage, REPLY_LIST_PATH);
+  const asked = bensPage.waitForRequest(
+    (request) => request.method() === "GET" && REPLY_LIST_PATH.test(new URL(request.url()).pathname),
+  );
+  await bensPage.goto(linked.permalink);
+  await asked;
+  await postReplies(page, main, root, numbered(60, "Später"));
+  await release();
+
+  // The page that arrives is the one around the linked reply, not the newest one, which no longer holds it.
+  await expectConversation(bensPage, main.name);
+  await expect(replyAt(bensPage, 35)).toHaveAttribute("data-highlighted", "true");
+  await expect(replyAt(bensPage, 35).getByTestId("message-body")).toHaveText("Antwort 35");
+  await expect(replyAt(bensPage, 35)).toBeInViewport();
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(scroller).toHaveAttribute("data-first-seq", "11");
+  await expect(scroller).toHaveAttribute("data-last-seq", "60");
 });
 
 test("a reply sent from the middle of a long thread stays in reach if neither the way to its end nor the reply gets through", async ({

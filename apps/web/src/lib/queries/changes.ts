@@ -49,6 +49,46 @@ export function reloadAfterFetch(queryClient: QueryClient, queryKey: QueryKey): 
   void settled.then(() => queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false }));
 }
 
+// A query that nobody shows and nothing is fetching goes, instead of being shown as it was the next time.
+function dropUnlessShown(queryClient: QueryClient, queryKey: QueryKey): void {
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+  if (query !== undefined && !query.isActive() && query.state.fetchStatus === "idle") {
+    queryClient.removeQueries({ queryKey, exact: true });
+  }
+}
+
+// For a query that must not be shown again as it was once it is out of date (a conversation's followed threads): whoever
+// shows it reloads it, after a fetch in flight, whose answer may be from before; if nobody shows it, now or when the
+// request ends with its view, it goes. `replace` gives up a refetch in flight instead of awaiting it: it may hang.
+export function reloadShownOrDrop(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  { replace = false }: { replace?: boolean } = {},
+): void {
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+  if (query === undefined) {
+    return;
+  }
+  const reload = (cancelRefetch: boolean) =>
+    queryClient
+      .invalidateQueries({ queryKey, exact: true }, { cancelRefetch })
+      .then(() => dropUnlessShown(queryClient, queryKey));
+  // A first fetch cannot be replaced, and what a loader fetches for a view yet to come is left to it.
+  const replaceable = replace && query.state.data !== undefined && query.isActive();
+  if (query.state.fetchStatus !== "idle" && !replaceable) {
+    const settled = Promise.resolve(query.promise).then(
+      () => undefined,
+      () => undefined,
+    );
+    // Several changes during one fetch share the reload that follows it.
+    void settled.then(() => reload(false));
+  } else if (query.isActive()) {
+    void reload(replaceable);
+  } else {
+    queryClient.removeQueries({ queryKey, exact: true });
+  }
+}
+
 // What may have changed under these prefixes without an event saying so: what nobody shows is dropped and loads fresh
 // the next time it is shown; what is visible reloads. If a loader is fetching some of it right now, its fetch stays,
 // because discarding would abort it, and afterwards the query counts as stale.

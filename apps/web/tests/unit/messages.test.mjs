@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { HISTORY_PAGE_SIZE } from "../../src/constants/chat.ts";
 import {
+  aroundBefore,
   aroundParam,
   arrivedSince,
   authorName,
@@ -85,6 +86,10 @@ test("the bounds of the window span all pages; without messages there are none",
 test("the window around a message has it in the middle; near the end it is the end", () => {
   const half = Math.floor(HISTORY_PAGE_SIZE / 2);
   assert.deepEqual(aroundParam(100, 500), { before: 100 + half + 1 });
+  // The bound itself does not depend on where the end was a moment ago: a page asked for by it holds the message
+  // however much is added before the answer.
+  assert.equal(aroundBefore(100), 100 + half + 1);
+  assert.equal(aroundBefore(500), 500 + half + 1);
   // The newest messages come without a parameter; that way the window is attached to the end right away.
   assert.deepEqual(aroundParam(500 - half, 500), {});
   assert.deepEqual(aroundParam(500, 500), {});

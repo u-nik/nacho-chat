@@ -7,6 +7,7 @@ import {
   isObserved,
   noteChange,
   reloadAfterFetch,
+  reloadShownOrDrop,
   reloadUnder,
 } from "../../src/lib/queries/changes.ts";
 
@@ -144,6 +145,290 @@ test("after a failed fetch the query counts as stale too", async () => {
   const state = queryClient.getQueryState(KEY);
   assert.equal(state?.status, "error");
   assert.equal(state?.isInvalidated, true);
+});
+
+// Shows the query through a request that ends with its last view, as the API client's requests do: reading the signal
+// is what makes it so.
+function showThroughRequest(queryClient, respond, staleTime = Number.POSITIVE_INFINITY) {
+  const observer = new QueryObserver(queryClient, {
+    queryKey: KEY,
+    queryFn: ({ signal }) => (signal.aborted ? Promise.reject(new Error("aborted")) : respond()),
+    staleTime,
+  });
+  return observer.subscribe(() => {});
+}
+
+test("what is not kept out of date goes at once if nobody shows it", () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  reloadShownOrDrop(queryClient, KEY);
+  assert.equal(queryClient.getQueryState(KEY), undefined);
+  // Where nothing is cached, there is nothing to do.
+  reloadShownOrDrop(queryClient, KEY);
+  assert.equal(queryClient.getQueryState(KEY), undefined);
+});
+
+test("whoever shows what is not kept out of date reloads it", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  let calls = 0;
+  const hide = show(queryClient, () => {
+    calls += 1;
+    return Promise.resolve({ n: calls });
+  });
+  await turn();
+  assert.equal(calls, 0, "what is cached is shown as it is");
+  reloadShownOrDrop(queryClient, KEY);
+  await turn();
+  await turn();
+  assert.equal(calls, 1);
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 1 });
+  hide();
+});
+
+test("a reload that ends because its view closed leaves nothing from before behind", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  const response = pending();
+  const hide = showThroughRequest(queryClient, () => response.promise);
+  reloadShownOrDrop(queryClient, KEY);
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "fetching");
+  hide();
+  await turn();
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY), undefined, "the data from before the change is gone");
+});
+
+test("a first fetch that someone shows is followed by a second one when something arrived during it", async () => {
+  const queryClient = client();
+  const first = pending();
+  let calls = 0;
+  const hide = show(queryClient, () => {
+    calls += 1;
+    return calls === 1 ? first.promise : Promise.resolve({ n: 2 });
+  });
+  // A first fetch cannot be replaced: invalidating it now would be lost with its response.
+  reloadShownOrDrop(queryClient, KEY);
+  await turn();
+  assert.equal(calls, 1, "the fetch in flight is not started again");
+  first.answer({ n: 1 });
+  await turn();
+  await fetchSettled(queryClient, KEY);
+  await turn();
+  assert.equal(calls, 2);
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 2 });
+  hide();
+});
+
+test("if nobody shows the query any more when its fetch ends, it is dropped instead of kept stale", async () => {
+  const queryClient = client();
+  const response = pending();
+  const hide = show(queryClient, () => response.promise);
+  reloadShownOrDrop(queryClient, KEY);
+  hide();
+  response.answer({ n: 1 });
+  await turn();
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY), undefined);
+});
+
+test("a refresh in flight that ends because its view closed leaves no old data behind either", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  const response = pending();
+  // What is cached is old enough to be asked for again when it appears.
+  const hide = showThroughRequest(queryClient, () => response.promise, 0);
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "fetching");
+  reloadShownOrDrop(queryClient, KEY);
+  hide();
+  await turn();
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY), undefined, "the data from before the change is gone");
+});
+
+test("the reload that follows a fetch in flight leaves nothing behind either if its view closes", async () => {
+  const queryClient = client();
+  const first = pending();
+  const second = pending();
+  let calls = 0;
+  const hide = showThroughRequest(queryClient, () => {
+    calls += 1;
+    return calls === 1 ? first.promise : second.promise;
+  });
+  reloadShownOrDrop(queryClient, KEY);
+  first.answer({ n: 1 });
+  await turn();
+  await turn();
+  assert.equal(calls, 2, "the answer from before the change is asked for again");
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 1 });
+  hide();
+  await turn();
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY), undefined, "the answer from before the change is gone");
+});
+
+test("a refetch in flight is awaited like a first fetch: its answer may be from before", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  const first = pending();
+  let calls = 0;
+  // What is cached is old enough to be asked for again when it appears.
+  const hide = showThroughRequest(
+    queryClient,
+    () => {
+      calls += 1;
+      return calls === 1 ? first.promise : Promise.resolve({ n: 2 });
+    },
+    0,
+  );
+  await turn();
+  reloadShownOrDrop(queryClient, KEY);
+  await turn();
+  assert.equal(calls, 1, "the refetch in flight is neither given up nor joined");
+  first.answer({ n: 1 });
+  await turn();
+  await turn();
+  assert.equal(calls, 2);
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 2 });
+  assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, false);
+  hide();
+});
+
+test("several changes during one fetch are followed by one reload", async () => {
+  const queryClient = client();
+  const first = pending();
+  const second = pending();
+  let calls = 0;
+  const hide = showThroughRequest(queryClient, () => {
+    calls += 1;
+    return calls === 1 ? first.promise : second.promise;
+  });
+  reloadShownOrDrop(queryClient, KEY);
+  reloadShownOrDrop(queryClient, KEY);
+  reloadShownOrDrop(queryClient, KEY);
+  first.answer({ n: 1 });
+  await turn();
+  await turn();
+  assert.equal(calls, 2, "none of them gives up the reload another one started");
+  second.answer({ n: 2 });
+  await turn();
+  await turn();
+  assert.equal(calls, 2);
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 2 });
+  hide();
+});
+
+test("where a refetch may hang, it is given up for a new one at once; a first fetch is awaited all the same", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  const responses = [];
+  const respond = () => {
+    const response = pending();
+    responses.push(response);
+    return response.promise;
+  };
+  const hide = showThroughRequest(queryClient, respond, 0);
+  await turn();
+  assert.equal(responses.length, 1);
+  reloadShownOrDrop(queryClient, KEY, { replace: true });
+  await turn();
+  assert.equal(responses.length, 2, "the new request does not wait for the one that hangs");
+  responses[1]?.answer({ n: 2 });
+  await turn();
+  await turn();
+  responses[0]?.answer({ n: 1 });
+  await turn();
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 2 }, "the answer of the request given up does not count");
+  hide();
+  await turn();
+  await turn();
+
+  const fresh = client();
+  const calls = [];
+  const hideFresh = showThroughRequest(fresh, () => {
+    const response = pending();
+    calls.push(response);
+    return response.promise;
+  });
+  reloadShownOrDrop(fresh, KEY, { replace: true });
+  await turn();
+  assert.equal(calls.length, 1, "a first fetch cannot be replaced");
+  calls[0]?.answer({ n: 1 });
+  await turn();
+  await turn();
+  assert.equal(calls.length, 2);
+  calls[1]?.answer({ n: 2 });
+  await turn();
+  await turn();
+  assert.deepEqual(fresh.getQueryData(KEY), { n: 2 });
+  hideFresh();
+});
+
+test("a reload given up for a new one leaves nothing behind either if its view closes", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  const hide = showThroughRequest(queryClient, () => pending().promise, 0);
+  await turn();
+  reloadShownOrDrop(queryClient, KEY, { replace: true });
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "fetching");
+  hide();
+  await turn();
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY), undefined);
+});
+
+test("what a loader fetches while nobody shows it is left to it and goes after the answer", async () => {
+  const queryClient = client();
+  const response = pending();
+  const loading = queryClient.fetchQuery({ queryKey: KEY, queryFn: () => response.promise, staleTime: 0 });
+  await turn();
+  reloadShownOrDrop(queryClient, KEY);
+  assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "fetching", "the fetch is not taken from the loader");
+  response.answer({ n: 1 });
+  assert.deepEqual(await loading, { n: 1 });
+  await turn();
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY), undefined);
+
+  // Likewise where a refetch would be given up for a new one: nobody is there to ask again.
+  queryClient.setQueryData(KEY, { n: 0 });
+  const again = pending();
+  const reloading = queryClient.fetchQuery({ queryKey: KEY, queryFn: () => again.promise, staleTime: 0 });
+  await turn();
+  reloadShownOrDrop(queryClient, KEY, { replace: true });
+  assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "fetching", "the fetch is not taken from the loader");
+  again.answer({ n: 2 });
+  assert.deepEqual(await reloading, { n: 2 });
+  await turn();
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY), undefined);
+});
+
+test("a view that closes and opens again at once keeps what it reloads", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  const responses = [];
+  const respond = () => {
+    const response = pending();
+    responses.push(response);
+    return response.promise;
+  };
+  const hide = showThroughRequest(queryClient, respond);
+  reloadShownOrDrop(queryClient, KEY);
+  await turn();
+  hide();
+  const hideAgain = showThroughRequest(queryClient, respond, 0);
+  await turn();
+  await turn();
+  assert.notEqual(queryClient.getQueryState(KEY), undefined, "what somebody shows is not dropped");
+  responses.at(-1)?.answer({ n: 1 });
+  await turn();
+  await turn();
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 1 });
+  hideAgain();
 });
 
 test("if a second fetch replaces the first, the second counts", async () => {
