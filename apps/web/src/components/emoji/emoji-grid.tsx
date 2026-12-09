@@ -74,14 +74,16 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
             if (isComposing(event.nativeEvent)) {
               return;
             }
+            // A key with a modifier may be a keyboard shortcut, such as the one for the skin tones of the emoji that
+            // has focus: it neither picks nor moves.
+            const modified = event.altKey || event.ctrlKey || event.metaKey;
             if (event.key === "Enter") {
               event.preventDefault();
-              // Enter takes the first match; without a search it does not choose anything by accident, and neither
-              // does Enter with a modifier, such as the shortcut for the skin tones of the emoji that has focus.
-              if (searching && first !== undefined && !event.altKey && !event.ctrlKey && !event.metaKey) {
+              // Enter takes the first match; without a search it does not choose anything by accident.
+              if (searching && first !== undefined && !modified) {
                 onPick(first.emoji);
               }
-            } else if (event.key === "ArrowDown") {
+            } else if (event.key === "ArrowDown" && !modified) {
               event.preventDefault();
               options()[0]?.focus();
             }

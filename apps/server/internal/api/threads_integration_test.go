@@ -1446,7 +1446,8 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	other := a.say(t, ada, acme, general.Id, "untouched")
 	// Another space with the same kind of rows: the job reaches every space, each on its own.
 	globex := a.space(t, bob, "globex")
-	elsewhere := a.say(t, bob, globex, a.mainChannel(t, bob, globex).Id, "there")
+	lobby := a.mainChannel(t, bob, globex)
+	elsewhere := a.say(t, bob, globex, lobby.Id, "there")
 
 	old := func(space openapi.Space, target, member uuid.UUID, emoji string, minutesAgo int) {
 		t.Helper()
@@ -1572,6 +1573,12 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji_key is null", full.Id); n != 20 {
 		t.Errorf("%d rows without a key after a refused reaction, want all 20", n)
 	}
+	// More messages than the job takes in one batch, every third of them merged already: the job walks the
+	// Space batch by batch and leaves none out.
+	a.bulk(t, globex, lobby.Id, globex.Membership.MemberId, 1100)
+	a.sql(t, `insert into reactions (space_id, message_id, emoji, emoji_key, member_id)
+		select space_id, id, $2, case when seq % 3 = 0 then $2 end, author_id
+		from messages where space_id = $1 and body like 'bulk %'`, globex.Id, plain)
 	revision := a.shownAs(t, ada, acme, general.Id, message.Id).Revision
 
 	a.startWorker(t)
@@ -1614,6 +1621,10 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	}
 	if got := rows(elsewhere.Id); !slices.Equal(got, []string{plain + " " + plain + " Bob 10"}) {
 		t.Errorf("rows of the other space after the job = %q", got)
+	}
+	if n := a.count(t, `select count(*) from reactions r join messages m on m.space_id = r.space_id and m.id = r.message_id
+		where r.space_id = $1 and m.body like 'bulk %' and r.emoji_key = $2`, globex.Id, plain); n != 1100 {
+		t.Errorf("%d of 1100 reactions across several batches carry their key", n)
 	}
 	// Nobody saw a difference, so the message did not change, and what carried its key was left alone.
 	if got := a.shownAs(t, ada, acme, general.Id, message.Id).Revision; got != revision {
