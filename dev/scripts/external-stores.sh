@@ -92,12 +92,12 @@ cors+="<AllowedMethod>PUT</AllowedMethod><AllowedHeader>content-type</AllowedHea
 cors+="<MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>"
 # Traefik routes the new Ingress within seconds. 409: the bucket is there from an earlier run of this script.
 for ((tries = 0; ; tries++)); do
-  status=$(s3 --request PUT --output /dev/null --write-out '%{http_code}' "$files/$bucket" 2>/dev/null || true)
-  case "$status" in
+  answer=$(s3 --request PUT --output /dev/null --write-out '%{http_code} %{errormsg}' "$files/$bucket" 2>/dev/null || true)
+  case "${answer%% *}" in
     200 | 409) break ;;
   esac
   if [ "$tries" -ge 30 ]; then
-    echo "external-stores.sh: no bucket at $files after 30 attempts (last answer: ${status:-none})" >&2
+    echo "external-stores.sh: no bucket at $files after 30 attempts (last answer: ${answer:-none})" >&2
     exit 1
   fi
   sleep 2

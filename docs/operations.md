@@ -225,7 +225,7 @@ Nacho gets a realm of its own there (`keycloak.realm`).
      external:
        # With its path prefix, if it has one, for example https://example.com/auth.
        url: https://sso.example.com
-       # Inside the cluster, with the same path prefix.
+       # Inside the cluster, with the path Keycloak itself is served under (http-relative-path), if not /.
        adminUrl: http://keycloak.sso:8080
        # Where it runs: it reports ended sessions to the internal port of api.
        namespaceSelector:
