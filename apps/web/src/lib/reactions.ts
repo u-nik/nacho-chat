@@ -10,9 +10,14 @@ export function emojiKey(emoji: string): string {
   return emoji.replace(/[\uFE0E\uFE0F]/gu, "");
 }
 
+// The entry under which a message carries an emoji. The exact spelling comes first: a pod of the previous release
+// still lists two spellings side by side.
 function carried(message: Pick<Message, "reactions">, emoji: string): Reaction | undefined {
   const key = emojiKey(emoji);
-  return message.reactions.find((reaction) => emojiKey(reaction.emoji) === key);
+  return (
+    message.reactions.find((reaction) => reaction.emoji === emoji) ??
+    message.reactions.find((reaction) => emojiKey(reaction.emoji) === key)
+  );
 }
 
 // An event names who added or removed which emoji. If it was the person themselves (in another tab), this settles

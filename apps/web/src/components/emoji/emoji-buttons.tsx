@@ -11,11 +11,13 @@ interface EmojiButtonsProps {
   tabStop: string | null;
   onPick: (emoji: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  // The element that says how to get at the skin tones of an emoji that has some.
+  tonedHintId?: string;
 }
 
 // A grid of emoji to pick from. A button says through `data-toned` that the emoji comes in skin tones; whoever shows the
 // grid offers them (`useSkinVariants`).
-export function EmojiButtons({ options, columns, tabStop, onPick, onKeyDown }: EmojiButtonsProps) {
+export function EmojiButtons({ options, columns, tabStop, onPick, onKeyDown, tonedHintId }: EmojiButtonsProps) {
   return (
     <div className={cn("grid gap-1", COLUMNS[columns])}>
       {options.map((option) => (
@@ -24,6 +26,7 @@ export function EmojiButtons({ options, columns, tabStop, onPick, onKeyDown }: E
           type="button"
           title={option.label}
           aria-label={option.label}
+          aria-describedby={option.toned ? tonedHintId : undefined}
           tabIndex={option.id === tabStop ? 0 : -1}
           // A finger that stays on the emoji asks for its skin tones, not for the browser's text selection.
           className="flex size-8 items-center justify-center rounded-control text-title select-none hover:bg-surface-raised"

@@ -99,3 +99,21 @@ test("two spellings of an emoji are one reaction, under the spelling the message
     { emoji: PLAIN, count: 2, reacted: true },
   ]);
 });
+
+test("where a server of the previous release lists two spellings, each is its own entry", () => {
+  const shown = message([
+    { emoji: PLAIN, count: 1, reacted: false },
+    { emoji: PICTURE, count: 1, reacted: true },
+  ]);
+  // The own chip means its own entry, not the first one with the same key.
+  assert.deepEqual(reactionWith(shown, PICTURE), { emoji: PICTURE, reacted: true });
+  assert.deepEqual(reactionWith(shown, PLAIN), { emoji: PLAIN, reacted: false });
+  assert.deepEqual(
+    withoutOwnReaction(shown, PICTURE).reactions.map((reaction) => reaction.emoji),
+    [PLAIN],
+  );
+  assert.deepEqual(withOwnChange(shown, { emoji: PICTURE, memberId: "ich", added: false }, "ich").reactions, [
+    { emoji: PLAIN, count: 1, reacted: false },
+    { emoji: PICTURE, count: 1, reacted: false },
+  ]);
+});

@@ -1,8 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
-import { ERROR_TOAST_MS } from "@/constants/app";
 import { $api } from "@/lib/api/client";
+import { hasErrorCode } from "@/lib/api/errors";
 import { skinToneOf } from "@/lib/emoji";
 import { accountQueries } from "@/lib/queries/account";
 import { useMessages } from "@/messages";
@@ -24,16 +23,16 @@ export function useEmojiSkinTone(): EmojiSkinToneChoice {
   const tone = skinToneOf(account);
   const { mutate, isPending } = $api.useMutation("patch", "/api/v1/account", {
     meta: { errorToast: messages.emoji.skinTone.failed },
-    onSuccess: (saved, variables) => {
+    onSuccess: (saved) => {
       queryClient.setQueryData(accountKey, saved);
-      // During a rollout, a pod of the previous release answers without having stored the tone.
-      if (skinToneOf(saved) !== variables.body.emojiSkinTone) {
-        toast.error(messages.emoji.skinTone.failed, { duration: ERROR_TOAST_MS, testId: "toast-skin-tone-unsaved" });
+    },
+    onError: async (error) => {
+      // The profile was saved elsewhere in the meantime: the choice stays locked until the newer state is here, with
+      // the version the next attempt is based on.
+      if (hasErrorCode(error, "precondition_failed")) {
+        await queryClient.invalidateQueries({ queryKey: accountKey });
       }
     },
-    // Usually another tab has saved the profile in the meantime: the newer state carries the version the next attempt
-    // is based on.
-    onError: () => void queryClient.invalidateQueries({ queryKey: accountKey, exact: true }),
   });
   return {
     tone,

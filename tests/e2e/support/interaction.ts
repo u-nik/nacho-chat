@@ -74,6 +74,19 @@ export async function chooseSkinTone(page: Page, tone: string): Promise<void> {
   await expect(control).toHaveAttribute("data-tone", tone);
 }
 
+/**
+ * Waits until the page has done what it put off at this moment: the effects of the last render and the timers they
+ * set. A layer that closes hands focus on that way; only afterwards does a test see where focus stays.
+ */
+export async function afterDeferredWork(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      }),
+  );
+}
+
 /** Reacts to a message through the emoji picker on it. */
 export async function react(page: Page, message: Locator, query: string, emoji: string): Promise<void> {
   await message.hover();

@@ -37,6 +37,7 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import {
+  afterDeferredWork,
   chooseSkinTone,
   emojiOption,
   inHistory,
@@ -1935,6 +1936,7 @@ test("emoji reach the composer through a keyword after a colon and through the p
 test("the preferred skin tone changes what the picker and the keyword insert, and follows the account", async ({
   page,
   newSession,
+  guard,
 }) => {
   const person = newPerson();
   await signUp(page, person);
@@ -1982,6 +1984,25 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(variants).toBeHidden();
   await expect(picker).toBeVisible();
   await expect(emojiOption(page, "👍🏽")).toBeFocused();
+  // The keyboard shortcut offers them for the emoji that has focus, without picking it.
+  await page.keyboard.press("Alt+Enter");
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  // Whoever clicks elsewhere in the picker closes the tones and goes on there: focus does not jump back to the emoji.
+  // The tones cover the start of the search field above the first row, so the click goes to its end.
+  const field = await search.boundingBox();
+  await search.click({ position: { x: (field?.width ?? 0) - 12, y: (field?.height ?? 0) / 2 } });
+  await expect(variants).toBeHidden();
+  await afterDeferredWork(page);
+  await page.keyboard.type(" hoch");
+  await expect(search).toHaveValue("daumen hoch");
+  await expect(search).toBeFocused();
+  // A right click on another emoji moves the tones there, and they stay.
+  await emojiOption(page, "👍🏽").click({ button: "right" });
+  await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  await emojiOption(page, "👎🏽").click({ button: "right" });
+  await expect(variants.locator('[data-emoji="👎"]')).toBeFocused();
+  await afterDeferredWork(page);
+  await expect(variants.locator('[data-emoji="👎"]')).toBeFocused();
   await emojiOption(page, "👍🏽").click({ button: "right" });
   await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
   await variants.locator('[data-emoji="👍🏿"]').click();
@@ -1996,7 +2017,10 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await thumb.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true });
   await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
   await thumb.dispatchEvent("pointerup", { pointerType: "touch", isPrimary: true });
+  // The browser then focuses the emoji under the finger and sends the click of a tap.
+  await thumb.focus();
   await thumb.dispatchEvent("click", { detail: 1 });
+  await afterDeferredWork(page);
   await expect(variants).toBeVisible();
   await expect(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
   await page.keyboard.press("Escape");
@@ -2013,6 +2037,7 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(bodyAt(page, 1)).toHaveText("👍🏽 🚀 👍🏽 👍🏿");
 
   // The setting belongs to the account: whoever signs in in another browser finds it there.
+  guard.allowSignedOut();
   const elsewhere = await newSession();
   await elsewhere.goto("/");
   await expectSignInPage(elsewhere);

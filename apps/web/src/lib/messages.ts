@@ -135,12 +135,13 @@ function keepOwnReactions(current: Message, next: Message): Message {
   if (next.reactions.every((reaction) => reaction.reacted !== undefined)) {
     return next;
   }
-  const known = new Map(current.reactions.map((reaction) => [emojiKey(reaction.emoji), reaction.reacted]));
+  const spelled = new Map(current.reactions.map((reaction) => [reaction.emoji, reaction.reacted]));
+  const keyed = new Map(current.reactions.map((reaction) => [emojiKey(reaction.emoji), reaction.reacted]));
   return {
     ...next,
     reactions: next.reactions.map((reaction) =>
       reaction.reacted === undefined
-        ? { ...reaction, reacted: known.get(emojiKey(reaction.emoji)) ?? false }
+        ? { ...reaction, reacted: spelled.get(reaction.emoji) ?? keyed.get(emojiKey(reaction.emoji)) ?? false }
         : reaction,
     ),
   };

@@ -1,7 +1,7 @@
 import { defineAppHotkeys } from "@tanstack/react-hotkeys";
 
 // The groups in which the shortcuts dialog shows the keyboard shortcuts, in this order.
-export const HOTKEY_GROUPS = ["navigation", "help"] as const;
+export const HOTKEY_GROUPS = ["navigation", "emoji", "help"] as const;
 export type HotkeyGroup = (typeof HOTKEY_GROUPS)[number];
 
 // Every keyboard shortcut of the application with its default; name and group are in the texts (`hotkeys.names`). The
@@ -31,6 +31,8 @@ export const HOTKEYS = defineAppHotkeys({
   },
   "threads.open": { hotkey: "Mod+Shift+Y", meta: { group: "navigation" } },
   "search.open": { hotkey: "Mod+Shift+F", meta: { group: "navigation" } },
+  // In the emoji picker, for the emoji that has focus: what a right click offers with a mouse.
+  "emoji.skinTones": { hotkey: "Alt+Enter", meta: { group: "emoji" } },
   "shortcuts.show": { hotkey: "Mod+/", meta: { group: "help" } },
 });
 

@@ -584,14 +584,19 @@ export const de = {
       tones: {
         none: "Neutral",
         light: "Hell",
-        "medium-light": "Mittelhell",
+        medium_light: "Mittelhell",
         medium: "Mittel",
-        "medium-dark": "Mitteldunkel",
+        medium_dark: "Mitteldunkel",
         dark: "Dunkel",
       } satisfies Record<EmojiSkinTone, string>,
       failed: "Die Hautfarbe wurde nicht gespeichert",
       // What a long press or a right click on an emoji offers.
       variants: (label: string) => `Hautfarben für ${label}`,
+      // Read out with an emoji that has skin tones; `keys` is the keyboard shortcut, null if it is not bound.
+      hint: (keys: string | null) =>
+        keys === null
+          ? "Gibt es in mehreren Hautfarben: Ein Rechtsklick zeigt sie."
+          : `Gibt es in mehreren Hautfarben: ${keys} oder ein Rechtsklick zeigt sie.`,
     },
   },
   reactions: {
@@ -733,6 +738,7 @@ export const de = {
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
+      emoji: "Emoji",
       help: "Hilfe",
     } satisfies Record<HotkeyGroup, string>,
     names: {
@@ -743,6 +749,7 @@ export const de = {
       "conversation.nextUnread": "Nächste ungelesene Konversation",
       "threads.open": "Threads öffnen",
       "search.open": "Suche öffnen",
+      "emoji.skinTones": "Hautfarben eines Emoji zeigen",
       "shortcuts.show": "Tastenkürzel anzeigen",
     } satisfies Record<HotkeyId, string>,
     unbound: "Nicht belegt",

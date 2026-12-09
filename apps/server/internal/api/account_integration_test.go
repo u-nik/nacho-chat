@@ -139,8 +139,8 @@ func TestTheSkinToneForEmojiIsPartOfTheProfile(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "medium"}); !got.failed(t, http.StatusPreconditionRequired, "precondition_required") {
 		t.Errorf("without If-Match: status %d, body %q", got.status, got.body)
 	}
-	updated := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "medium-dark"}, ifMatch(account.Etag)), http.StatusOK)
-	if tone(updated) != "medium-dark" || updated.Etag == account.Etag || updated.Name != account.Name || updated.Locale != account.Locale {
+	updated := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "medium_dark"}, ifMatch(account.Etag)), http.StatusOK)
+	if tone(updated) != "medium_dark" || updated.Etag == account.Etag || updated.Name != account.Name || updated.Locale != account.Locale {
 		t.Fatalf("after the change: %+v (etag before %s)", updated, account.Etag)
 	}
 	// It counts as a change of the profile: whoever still holds the state before it does not overwrite it.
@@ -150,16 +150,16 @@ func TestTheSkinToneForEmojiIsPartOfTheProfile(t *testing.T) {
 	// Another device of the account reads the same.
 	phone := &person{client: a.browser(t)}
 	a.signIn(t, phone.client, "kc-ada", ada.email)
-	if seen, _ := a.account(t, phone); tone(seen) != "medium-dark" || seen.Etag != updated.Etag {
+	if seen, _ := a.account(t, phone); tone(seen) != "medium_dark" || seen.Etag != updated.Etag {
 		t.Errorf("the other device sees %+v", seen)
 	}
 	// Saving what is there already changes nothing, and a change of something else leaves the tone.
-	same := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "medium-dark"}, ifMatch(updated.Etag)), http.StatusOK)
+	same := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "medium_dark"}, ifMatch(updated.Etag)), http.StatusOK)
 	if same.Etag != updated.Etag {
 		t.Errorf("a change without effect moved the etag from %s to %s", updated.Etag, same.Etag)
 	}
 	renamed := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Countess"}, ifMatch(updated.Etag)), http.StatusOK)
-	if tone(renamed) != "medium-dark" || renamed.Name != "Countess" {
+	if tone(renamed) != "medium_dark" || renamed.Name != "Countess" {
 		t.Errorf("after a new name: %+v", renamed)
 	}
 

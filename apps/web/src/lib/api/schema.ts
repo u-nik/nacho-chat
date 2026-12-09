@@ -1134,11 +1134,11 @@ export interface paths {
         get?: never;
         /**
          * React with an emoji
-         * @description Once per member and emoji; whoever has already reacted that way gets the message back unchanged. Two
-         *     spellings of an emoji, with and without a variation selector (U+FE0F, U+FE0E), are the same reaction:
-         *     the message carries it under the spelling that arrived first. An emoji in another skin tone is
-         *     another reaction. A message carries at most 20 different emoji (`limit_reached`). Nobody reacts to a
-         *     deleted message (`not_found`); in an archived channel everything stays as it is
+         * @description Once per member and emoji; whoever has already reacted that way gets the message back unchanged. The
+         *     two spellings of an emoji, with and without the variation selector U+FE0F ("❤️" and "❤"), are the same
+         *     reaction: the message carries it under the spelling that arrived first. An emoji in another skin tone
+         *     is another reaction. A message carries at most 20 different emoji (`limit_reached`). Nobody reacts to
+         *     a deleted message (`not_found`); in an archived channel everything stays as it is
          *     (`conversation_archived`).
          */
         put: operations["putReaction"];
@@ -1560,7 +1560,7 @@ export interface components {
          *     own, the others are the five tones of Unicode from the lightest to the darkest.
          * @enum {string}
          */
-        EmojiSkinTone: "none" | "light" | "medium-light" | "medium" | "medium-dark" | "dark";
+        EmojiSkinTone: "none" | "light" | "medium_light" | "medium" | "medium_dark" | "dark";
         AccountUpdate: {
             name?: string;
             locale?: components["schemas"]["Locale"];

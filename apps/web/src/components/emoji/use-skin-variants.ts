@@ -18,6 +18,8 @@ export interface SkinVariantOffer {
 interface SkinVariants {
   // The emoji whose skin tones are on offer; null: none.
   offer: SkinVariantOffer | null;
+  // Offers the skin tones of the emoji this element is the button of, if it has any.
+  open: (target: EventTarget | null) => boolean;
   close: () => void;
   // For the element around the emoji buttons.
   handlers: {
@@ -31,8 +33,8 @@ interface SkinVariants {
 }
 
 // Offers the skin tones of one emoji next to it: after a right click or the context-menu key (both arrive as
-// `contextmenu`) and after a long press with a finger or a pen. The buttons say through `data-toned` which emoji have
-// skin tones; any other keeps what the browser does there.
+// `contextmenu`) and after a long press with a finger or a pen; the keyboard shortcut calls `open` itself. The buttons
+// say through `data-toned` which emoji have skin tones; any other keeps what the browser does there.
 export function useSkinVariants(entries: readonly EmojiEntry[]): SkinVariants {
   const [offer, setOffer] = useState<SkinVariantOffer | null>(null);
   const byEmoji = useMemo(() => new Map(entries.map((entry) => [entry.emoji, entry])), [entries]);
@@ -56,7 +58,7 @@ export function useSkinVariants(entries: readonly EmojiEntry[]): SkinVariants {
     [],
   );
 
-  const open = (target: EventTarget): boolean => {
+  const open = (target: EventTarget | null): boolean => {
     const button = target instanceof Element ? target.closest<HTMLButtonElement>("button[data-toned]") : null;
     const entry = button === null ? undefined : byEmoji.get(button.dataset.id ?? "");
     if (button === null || entry === undefined) {
@@ -68,6 +70,7 @@ export function useSkinVariants(entries: readonly EmojiEntry[]): SkinVariants {
 
   return {
     offer,
+    open,
     close: () => setOffer(null),
     handlers: {
       onContextMenu: (event) => {

@@ -122,8 +122,8 @@ const (
 	Dark        EmojiSkinTone = "dark"
 	Light       EmojiSkinTone = "light"
 	Medium      EmojiSkinTone = "medium"
-	MediumDark  EmojiSkinTone = "medium-dark"
-	MediumLight EmojiSkinTone = "medium-light"
+	MediumDark  EmojiSkinTone = "medium_dark"
+	MediumLight EmojiSkinTone = "medium_light"
 	None        EmojiSkinTone = "none"
 )
 

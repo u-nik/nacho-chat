@@ -35,7 +35,7 @@ grant execute on function nacho_spaces_with_unkeyed_reactions(integer) to nacho_
 -- The skin tone in which the account wants emoji that have one (specification 3.9). A constant default
 -- rewrites no rows.
 alter table accounts add column emoji_skin_tone text not null default 'none'
-    check (emoji_skin_tone in ('none', 'light', 'medium-light', 'medium', 'medium-dark', 'dark'));
+    check (emoji_skin_tone in ('none', 'light', 'medium_light', 'medium', 'medium_dark', 'dark'));
 
 -- +goose Down
 alter table accounts drop column emoji_skin_tone;

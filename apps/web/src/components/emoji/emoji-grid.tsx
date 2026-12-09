@@ -1,7 +1,10 @@
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
 import { Input } from "@/components/ui/input";
 import { EMOJI_COLUMNS, EMOJI_SEARCH_RESULTS } from "@/constants/chat";
+import { HOTKEYS } from "@/constants/hotkeys";
 import { isComposing } from "@/lib/composer";
 import { arrowTarget, emojiByGroup, emojiOptions, searchEmoji } from "@/lib/emoji";
 import { emojiQueries } from "@/lib/queries/emoji";
@@ -14,7 +17,7 @@ import { useSkinVariants } from "./use-skin-variants";
 
 // The emoji to choose from: at the top the search across names and keywords and the preferred skin tone, below it all
 // of them by group, each in that tone. The arrow keys move through the grid; only one emoji is in the Tab order. A long
-// press or a right click on an emoji offers its other skin tones.
+// press, a right click or the keyboard shortcut offers the other skin tones of an emoji.
 export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
   const texts = useMessages().emoji;
   const locale = useLocale();
@@ -24,6 +27,11 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
   const [search, setSearch] = useState("");
   const gridRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
+  const tonedHintId = useId();
+  const tonesKeys = useHotkeyLabel("emoji.skinTones");
+  useHotkey(HOTKEYS["emoji.skinTones"], () => {
+    variants.open(document.activeElement);
+  });
   const sections = useMemo(
     () =>
       emojiByGroup(entries).map((section) => ({ group: section.group, options: emojiOptions(section.entries, tone) })),
@@ -78,6 +86,9 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
         />
         <SkinToneMenu tone={tone} pending={pending} onChoose={choose} />
       </div>
+      <p id={tonedHintId} className="sr-only">
+        {texts.skinTone.hint(tonesKeys)}
+      </p>
       <div
         ref={gridRef}
         className="flex max-h-72 flex-col gap-3 overflow-y-auto p-2"
@@ -96,6 +107,7 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
               tabStop={first?.id ?? null}
               onPick={onPick}
               onKeyDown={move}
+              tonedHintId={tonedHintId}
             />
           )
         ) : (
@@ -114,6 +126,7 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
                 tabStop={first?.id ?? null}
                 onPick={onPick}
                 onKeyDown={move}
+                tonedHintId={tonedHintId}
               />
             </section>
           ))

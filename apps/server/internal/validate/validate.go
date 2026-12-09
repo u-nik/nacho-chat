@@ -371,8 +371,9 @@ func IsEmoji(value string) bool {
 
 // EmojiKey returns what the spellings of one emoji share: the emoji without its variation selectors. "❤" and
 // "❤️" are the same picture, and whoever compares emoji compares their keys (docs/specification.md 3.9). A skin
-// tone stays: it makes another emoji. The function nacho_emoji_key of the schema does the same for rows that
-// carry no key yet.
+// tone stays: it makes another emoji. The key drops both selectors, although oneEmoji lets only the one for the
+// picture through: it would stay the same if the plain form were ever let in. The function nacho_emoji_key of
+// the schema does the same for rows that carry no key yet.
 func EmojiKey(emoji string) string {
 	return strings.Map(func(r rune) rune {
 		if r == variationSelector || r == textSelector {

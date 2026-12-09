@@ -554,13 +554,17 @@ export const en: Messages = {
       tones: {
         none: "Neutral",
         light: "Light",
-        "medium-light": "Medium-light",
+        medium_light: "Medium-light",
         medium: "Medium",
-        "medium-dark": "Medium-dark",
+        medium_dark: "Medium-dark",
         dark: "Dark",
       },
       failed: "The skin tone was not saved",
       variants: (label) => `Skin tones for ${label}`,
+      hint: (keys) =>
+        keys === null
+          ? "Comes in several skin tones: a right click shows them."
+          : `Comes in several skin tones: ${keys} or a right click shows them.`,
     },
   },
   reactions: {
@@ -702,6 +706,7 @@ export const en: Messages = {
     open: "Keyboard shortcuts",
     groups: {
       navigation: "Navigation",
+      emoji: "Emoji",
       help: "Help",
     },
     names: {
@@ -712,6 +717,7 @@ export const en: Messages = {
       "conversation.nextUnread": "Next unread conversation",
       "threads.open": "Open threads",
       "search.open": "Open search",
+      "emoji.skinTones": "Show the skin tones of an emoji",
       "shortcuts.show": "Show keyboard shortcuts",
     },
     unbound: "Not assigned",

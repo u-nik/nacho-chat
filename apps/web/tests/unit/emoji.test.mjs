@@ -119,7 +119,7 @@ test("the preferred skin tone applies to every emoji that has it, and to none th
 
 test("the picker offers each emoji in the preferred tone and recognizes it by the emoji without one", () => {
   const entries = pickableEmoji(TONED);
-  assert.deepEqual(emojiOptions(entries, "medium-dark"), [
+  assert.deepEqual(emojiOptions(entries, "medium_dark"), [
     { id: "👍", emoji: "👍🏾", label: "Daumen hoch: 4", toned: true },
     { id: "🤝", emoji: "🤝🏾", label: "Handschlag: 4", toned: true },
     { id: "🎉", emoji: "🎉", label: "Konfettibombe", toned: false },
@@ -146,7 +146,7 @@ test("a long press offers the emoji itself and each of its skin tones", () => {
 });
 
 test("the settings are the neutral tone and the five of Unicode, each shown by a hand", () => {
-  assert.deepEqual(SKIN_TONES, ["none", "light", "medium-light", "medium", "medium-dark", "dark"]);
+  assert.deepEqual(SKIN_TONES, ["none", "light", "medium_light", "medium", "medium_dark", "dark"]);
   assert.equal(SKIN_TONE_SAMPLES.none, "✋");
   SKIN_TONES.slice(1).forEach((tone, index) => {
     assert.equal(SKIN_TONE_SAMPLES[tone], `✋${String.fromCodePoint(0x1f3fb + index)}`);
@@ -154,7 +154,7 @@ test("the settings are the neutral tone and the five of Unicode, each shown by a
 });
 
 test("an account without a known skin tone counts as neutral", () => {
-  assert.equal(skinToneOf({ emojiSkinTone: "medium-light" }), "medium-light");
+  assert.equal(skinToneOf({ emojiSkinTone: "medium_light" }), "medium_light");
   assert.equal(skinToneOf({ emojiSkinTone: "none" }), "none");
   // A pod of an earlier release does not name it; a newer one may know more.
   assert.equal(skinToneOf({}), "none");

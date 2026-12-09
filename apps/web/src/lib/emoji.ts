@@ -5,9 +5,9 @@ import type { EmojiSkinTone } from "../types/index.ts";
 export const SKIN_TONES = [
   "none",
   "light",
-  "medium-light",
+  "medium_light",
   "medium",
-  "medium-dark",
+  "medium_dark",
   "dark",
 ] as const satisfies readonly EmojiSkinTone[];
 
@@ -15,9 +15,9 @@ export const SKIN_TONES = [
 export const SKIN_TONE_SAMPLES: Record<EmojiSkinTone, string> = {
   none: "✋",
   light: "✋🏻",
-  "medium-light": "✋🏼",
+  medium_light: "✋🏼",
   medium: "✋🏽",
-  "medium-dark": "✋🏾",
+  medium_dark: "✋🏾",
   dark: "✋🏿",
 };
 
