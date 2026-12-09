@@ -3,8 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -35,34 +33,39 @@ import (
 //
 // The prefix web/ in the bucket belongs to no Space:
 //
-//	web/assets/<file>         a file under assets/ of some build; the hash in its name makes its content unique
-//	web/builds/<day>/<build>  the names of the files of one build, on every day a pod of it publishes them
+//	web/assets/<period>/<file>  a file under assets/ of some build, once in every period in which a pod of
+//	                            that build ran; the hash in its name makes its content unique
 //
-// web_assets_cleanup removes the files that no mark of the last AssetKeep names (cleanup.go).
+// A period lasts assetPeriod and is named by the day it began. A pod writes only into the current one, and
+// web_assets_cleanup removes only whole periods that ended AssetKeep ago or longer (cleanup.go): the two never
+// meet at a key, so neither has to know of the other.
 
 const (
 	webPrefix   = "web/"
 	assetPrefix = webPrefix + "assets/"
-	buildPrefix = webPrefix + "builds/"
+
+	// assetPeriod is how long the files of the builds go into the same directory of the object store: a build
+	// that runs longer puts its files into the next one as well, a few megabytes every time.
+	assetPeriod = 30 * 24 * time.Hour
 
 	// maxAssetSize bounds a file under assets/: what a pod reads of another build's file from the object store
 	// and keeps in memory to answer it. The build's largest is below one MiB; NewSite refuses a larger one.
 	maxAssetSize = 8 << 20
 	// cacheSize bounds what a pod keeps of other builds' files: several builds' worth of what a page loads.
 	cacheSize = 32 << 20
-	// missesSize bounds what a pod keeps of names the object store lacks, apart from the files: the route needs
-	// no session, and a flood of made-up names must not push out the files (some thousand names).
-	missesSize = 1 << 20
 	// listInterval is how often a pod lists the files in the object store at most, to learn of a file it does not
-	// know yet: made-up names cost this one list, however many come, and no request for each.
+	// know yet: made-up names cost this one list, however many come, and no request for each. A list is one
+	// request per thousand files of all periods.
 	listInterval = time.Second
+	// readsAtOnce is how many files a pod reads from the object store at the same time: the route needs no
+	// session, and the store also holds the files of the Spaces. Whatever comes, a pod asks no more of it than
+	// this and a list every listInterval.
+	readsAtOnce = 8
 	// maxNameLength bounds the name of a file under assets/: the build's longest has 35 characters, and a key in
 	// the object store at most 1024 bytes.
 	maxNameLength = 128
-	// missTTL is how long a pod remembers that the object store lacks a file: a pod of its build may still be
-	// about to publish it.
-	missTTL = 30 * time.Second
-	// fetchTimeout bounds reading a file of another build from the object store.
+	// fetchTimeout bounds reading a file of another build from the object store, the wait for one of
+	// readsAtOnce included.
 	fetchTimeout = 10 * time.Second
 	// uploadsAtOnce is how many files a pod puts into the object store at the same time.
 	uploadsAtOnce = 4
@@ -74,8 +77,8 @@ const (
 	// publishRetry is how soon a failed publication is tried again at most: after one second at first, then
 	// twice as long each time. On a new installation the bucket appears a moment after the pod starts.
 	publishRetry = 15 * time.Second
-	// publishInterval is how often a running pod publishes again: its build's mark stays fresh for as long as
-	// it runs, and a file that went missing returns.
+	// publishInterval is how often a running pod publishes again: its files reach every period it runs in, and
+	// a file that went missing returns.
 	publishInterval = time.Hour
 
 	resultServed  = "served"
@@ -87,10 +90,50 @@ const (
 // Vite writes it, eight characters of base64url.
 var assetName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*-[A-Za-z0-9_-]{8}(\.[a-z0-9]+)+$`)
 
+// errNoBucket is a list of a bucket that is not there. The object store answers it like a read of a file that is
+// not there, but it is not a file that is missing: nothing can be answered.
+var errNoBucket = errors.New("the bucket does not exist")
+
 // isAssetName says whether the build could have written a file of this name under assets/. The object store is
 // asked only for such a name.
 func isAssetName(name string) bool {
 	return len(name) <= maxNameLength && assetName.MatchString(name)
+}
+
+// periodStart returns when the period of the files that t falls into began: periods of assetPeriod, side by
+// side since the zero time, each from midnight UTC on.
+func periodStart(t time.Time) time.Time {
+	return t.UTC().Truncate(assetPeriod)
+}
+
+// periodName names a period in a key: the day it began.
+func periodName(start time.Time) string {
+	return start.Format(time.DateOnly)
+}
+
+// assetKey is where a file lies in the object store, in the period of this name.
+func assetKey(period, name string) string {
+	return assetPrefix + period + "/" + name
+}
+
+// splitAssetKey reads the period and what lies in it from a key under web/assets/: for a file a pod put there,
+// its name. Every directory named by a day counts as a period, whichever day: a later release may count them
+// differently, and its pods run beside these during a rollout. ok is false for a key in no such directory:
+// nobody here put it there, and nobody here reads or removes it.
+func splitAssetKey(key string) (period, name string, start time.Time, ok bool) {
+	rest, found := strings.CutPrefix(key, assetPrefix)
+	if !found {
+		return "", "", time.Time{}, false
+	}
+	period, name, found = strings.Cut(rest, "/")
+	if !found || name == "" {
+		return "", "", time.Time{}, false
+	}
+	start, err := time.Parse(time.DateOnly, period)
+	if err != nil {
+		return "", "", time.Time{}, false
+	}
+	return period, name, start, true
 }
 
 // Bucket is what the files of the client need of the object store (storage.Store).
@@ -106,10 +149,12 @@ type Bucket interface {
 // (prometheus.Collector).
 type Assets struct {
 	bucket Bucket
-	// files keeps the files the object store has, misses the names it lacks.
+	// files keeps files the object store answered with. That it lacks a file is not kept: the next list says so
+	// again, and a file a pod has published in the meantime is found at once.
 	files  *cache
-	misses *cache
 	flight singleflight.Group
+	// reads holds a place for every read from the object store that is running, readsAtOnce at most.
+	reads chan struct{}
 	// listing is what the object store had under web/assets/ at the last list; lists makes one list at a time
 	// for all requests, and listStarted is when the last one began, at most one every listEvery.
 	listing     atomic.Pointer[listing]
@@ -125,7 +170,17 @@ type Assets struct {
 // listing is a list of the files in the object store, and when it began.
 type listing struct {
 	started time.Time
-	names   map[string]bool
+	// periods names the newest period that has a file, by the name of the file: the copy that stays longest.
+	periods map[string]string
+}
+
+// key returns where the newest copy of a file lies, "" if the list names none.
+func (l *listing) key(name string) string {
+	period, ok := l.periods[name]
+	if !ok {
+		return ""
+	}
+	return assetKey(period, name)
 }
 
 func NewAssets(bucket Bucket) *Assets {
@@ -139,8 +194,8 @@ func NewAssets(bucket Bucket) *Assets {
 	}
 	return &Assets{
 		bucket:    bucket,
-		files:     newCache(cacheSize, missTTL),
-		misses:    newCache(missesSize, missTTL),
+		files:     newCache(cacheSize),
+		reads:     make(chan struct{}, readsAtOnce),
 		listEvery: listInterval,
 		answers:   answers,
 		now:       time.Now,
@@ -202,37 +257,29 @@ func (a *Assets) serve(w http.ResponseWriter, r *http.Request, name string) {
 // load returns the content of a file of another build: from the cache, or from the object store.
 // storage.ErrNotFound means the store lacks it.
 func (a *Assets) load(ctx context.Context, name string) ([]byte, error) {
-	now := a.now()
-	if data, found := a.files.get(name, now); found {
+	if data, found := a.files.get(name); found {
 		return data, nil
 	}
-	if _, found := a.misses.get(name, now); found {
-		return nil, storage.ErrNotFound
-	}
-	// The read below goes on without the browser; one that has left already starts none.
+	// The list and the read below go on without the browser; one that has left already starts neither.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	// Only a file the object store has is asked for: a made-up name costs no request of its own.
-	known, err := a.knows(ctx, name)
+	key, err := a.find(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if !known {
-		a.misses.put(name, nil, a.now())
+	if key == "" {
 		return nil, storage.ErrNotFound
 	}
 	// After a rollout, many browsers ask for the same file at once: one request to the object store answers
 	// all of them. It runs on its own, so that a browser that leaves does not end it for the others.
 	result := a.flight.DoChan(name, func() (any, error) {
-		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
 		defer cancel()
-		data, err := a.fetch(fetchCtx, name)
-		switch {
-		case err == nil:
-			a.files.put(name, data, a.now())
-		case errors.Is(err, storage.ErrNotFound):
-			a.misses.put(name, nil, a.now())
+		data, err := a.read(readCtx, name, key)
+		if err == nil {
+			a.files.put(name, data)
 		}
 		return data, err
 	})
@@ -245,23 +292,52 @@ func (a *Assets) load(ctx context.Context, name string) ([]byte, error) {
 	}
 }
 
-// knows says whether the object store has a file of this name. The last list may be older than the file, which
-// a pod of its build may have published a moment ago: for a name it does not name, knows waits for a list that
-// began after the request came.
-func (a *Assets) knows(ctx context.Context, name string) (bool, error) {
+// find returns where the newest copy of a file lies in the object store, "" if it has none. The last list may
+// be older than the file, which a pod of its build may have published a moment ago: for a name it does not
+// name, find waits for a list that began after the request came.
+func (a *Assets) find(ctx context.Context, name string) (string, error) {
 	came := time.Now()
-	if last := a.listing.Load(); last != nil && last.names[name] {
-		return true, nil
+	if last := a.listing.Load(); last != nil {
+		if key := last.key(name); key != "" {
+			return key, nil
+		}
 	}
+	return a.locate(ctx, name, "", came)
+}
+
+// locate asks a list of the object store where the newest copy of a file lies: the first list that names a
+// copy other than gone, or else, with "", the first that began at since or later.
+func (a *Assets) locate(ctx context.Context, name, gone string, since time.Time) (string, error) {
 	for {
 		current, err := a.list(ctx)
 		if err != nil {
-			return false, err
+			return "", err
 		}
-		if current.names[name] || !current.started.Before(came) {
-			return current.names[name], nil
+		if key := current.key(name); key != "" && key != gone {
+			return key, nil
+		}
+		if !current.started.Before(since) {
+			return "", nil
 		}
 	}
+}
+
+// read reads the copy of a file that a list named. That list may be old, and the copy gone since: the cleanup
+// removes a period that ended long ago, while a build that has the file again has put it into the current one.
+// So a copy that is gone is looked up once more, in a list made now.
+func (a *Assets) read(ctx context.Context, name, key string) ([]byte, error) {
+	data, err := a.fetch(ctx, key)
+	if !errors.Is(err, storage.ErrNotFound) {
+		return data, err
+	}
+	newer, err := a.locate(ctx, name, key, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if newer == "" {
+		return nil, storage.ErrNotFound
+	}
+	return a.fetch(ctx, newer)
 }
 
 // list lists the files in the object store: one list at a time for all requests, at most one every listEvery,
@@ -284,9 +360,12 @@ func (a *Assets) list(ctx context.Context) (*listing, error) {
 		if err != nil {
 			return nil, fmt.Errorf("list files of the web client: %w", err)
 		}
-		current := &listing{started: started, names: make(map[string]bool, len(keys))}
+		current := &listing{started: started, periods: make(map[string]string, len(keys))}
 		for _, key := range keys {
-			current.names[strings.TrimPrefix(key, assetPrefix)] = true
+			// The same file lies in every period a pod of its build ran in; a date sorts like its text.
+			if period, name, _, ok := splitAssetKey(key); ok && period > current.periods[name] {
+				current.periods[name] = period
+			}
 		}
 		a.listing.Store(current)
 		return current, nil
@@ -302,8 +381,15 @@ func (a *Assets) list(ctx context.Context) (*listing, error) {
 	}
 }
 
-func (a *Assets) fetch(ctx context.Context, name string) ([]byte, error) {
-	body, err := a.bucket.Open(ctx, assetPrefix+name)
+// fetch reads what lies under a key, as one of readsAtOnce reads at a time.
+func (a *Assets) fetch(ctx context.Context, key string) ([]byte, error) {
+	select {
+	case a.reads <- struct{}{}:
+		defer func() { <-a.reads }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("read file of the web client: %w", ctx.Err())
+	}
+	body, err := a.bucket.Open(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -315,45 +401,7 @@ func (a *Assets) fetch(ctx context.Context, name string) ([]byte, error) {
 	if len(data) > maxAssetSize {
 		return nil, fmt.Errorf("file of the web client larger than %d bytes", maxAssetSize)
 	}
-	// A file the object store has is never nil, even when empty: nil in the cache means a miss.
-	if data == nil {
-		data = []byte{}
-	}
 	return data, nil
-}
-
-// buildMark is the key of the mark of a build with these files on the given day. The build is named by its
-// files, not by its build identifier: two builds with the same files are the same build here.
-func buildMark(names []string, day time.Time) string {
-	sum := sha256.Sum256([]byte(strings.Join(names, "\n")))
-	return buildPrefix + day.UTC().Format(time.DateOnly) + "/" + hex.EncodeToString(sum[:8])
-}
-
-// parseBuildMark reads the day from the key of a mark; ok is false for any other key.
-func parseBuildMark(key string) (day time.Time, ok bool) {
-	rest, found := strings.CutPrefix(key, buildPrefix)
-	if !found {
-		return time.Time{}, false
-	}
-	date, build, found := strings.Cut(rest, "/")
-	if !found || build == "" || strings.Contains(build, "/") {
-		return time.Time{}, false
-	}
-	day, err := time.Parse(time.DateOnly, date)
-	return day, err == nil
-}
-
-// present returns the keys under web/.
-func (a *Assets) present(ctx context.Context) (map[string]bool, error) {
-	keys, err := listAll(ctx, a.bucket, webPrefix)
-	if err != nil {
-		return nil, fmt.Errorf("list files of the web client: %w", err)
-	}
-	present := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		present[key] = true
-	}
-	return present, nil
 }
 
 // listAll returns every key under prefix, a page at a time.
@@ -362,6 +410,9 @@ func listAll(ctx context.Context, bucket Bucket, prefix string) ([]string, error
 	after := ""
 	for {
 		keys, more, err := bucket.ListAfter(ctx, prefix, after)
+		if errors.Is(err, storage.ErrNotFound) {
+			return nil, errNoBucket
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -373,38 +424,27 @@ func listAll(ctx context.Context, bucket Bucket, prefix string) ([]string, error
 	}
 }
 
-// publish makes sure the files of a build lie in the object store: names, under assets/ of root. A list of web/
-// says what is there, one request per thousand keys; usually that is everything, and publishing costs no more.
-// Otherwise the build is marked for today first, web/ is listed again, and every file that is missing is put
-// there, each only if its key is still free: the cleanup lists the files before the marks, so it never sees a
-// file this build put there without its mark. publish says how many files it put there.
+// publish makes sure the files of a build lie in the current period of the object store: names, under assets/
+// of root. A list of the period says what is there, one request per thousand keys; usually that is everything,
+// and publishing costs no more. Every file that is missing is put there, only if its key is still free. A file
+// of an earlier period is not counted as there: that period ends, and the cleanup removes it without looking at
+// who still needs it. publish says how many files it put there.
 func (a *Assets) publish(ctx context.Context, root fs.FS, names []string) (int, error) {
-	present, err := a.present(ctx)
+	period := periodName(periodStart(a.now()))
+	keys, err := listAll(ctx, a.bucket, assetKey(period, ""))
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("list files of the web client: %w", err)
 	}
-	mark := buildMark(names, a.now())
-	if !present[mark] {
-		var manifest strings.Builder
-		for _, name := range names {
-			manifest.WriteString(name + "\n")
-		}
-		err := a.bucket.Create(ctx, mark, "text/plain; charset=utf-8", []byte(manifest.String()))
-		if err != nil && !errors.Is(err, storage.ErrExists) {
-			return 0, fmt.Errorf("mark build of the web client: %w", err)
-		}
-		// What is missing is decided on a list made after the mark: the cleanup may be removing a file of
-		// this build that only older marks named. It looks at the marks again after it removed a file, and puts
-		// the file back if a new one names it; a file found there before the mark could be gone unnoticed.
-		if present, err = a.present(ctx); err != nil {
-			return 0, err
-		}
+	present := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		present[key] = true
 	}
 	var uploaded atomic.Int64
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(uploadsAtOnce)
 	for _, name := range names {
-		if present[assetPrefix+name] {
+		key := assetKey(period, name)
+		if present[key] {
 			continue
 		}
 		group.Go(func() error {
@@ -412,7 +452,7 @@ func (a *Assets) publish(ctx context.Context, root fs.FS, names []string) (int, 
 			if err != nil {
 				return fmt.Errorf("read file of the web client: %w", err)
 			}
-			err = a.bucket.Create(groupCtx, assetPrefix+name, contentType(name), data)
+			err = a.bucket.Create(groupCtx, key, contentType(name), data)
 			// Another pod was faster; the name says it put the same bytes there.
 			if errors.Is(err, storage.ErrExists) {
 				return nil

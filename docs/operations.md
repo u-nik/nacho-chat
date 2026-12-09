@@ -195,7 +195,7 @@ backs it up there; the chart's backup covers only what it runs itself.
   address in `keycloak.database.url`. With an external PostgreSQL, the chart backs up only the files
   (`backup.enabled` stays on for them); database backup, point-in-time restore and its rehearsal are up to the service.
 - Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
-  by path, supports conditional writes and lists every write and removal at once, as AWS S3 does; create the bucket and
+  by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and
   allow the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1).
   Whoever may write to the bucket can serve scripts on the application's origin through `web/` (specification 4.2): give
   its key to Nacho alone.
@@ -425,11 +425,16 @@ files of its build into the object storage under `web/`, and every pod answers a
 from there (specification 5.12). A new pod reports ready after 30 seconds even if its files are not all there yet,
 whether the object storage is down, slow or refuses the uploads; until they are, a browser that gets the page from it
 and its scripts from an old pod sees a blank page, as before. A failed attempt shows in its log ("files of the web
-client are not in the object store yet"), and the result in `nacho_web_assets_fallback_total` of the old pods:
-`result="missing"` counts the requests for a file the object storage does not have, `result="error"` those it could not
-answer; both are `404` for the browser, and a rise of either during a rollout means browsers that do not get their
-files. The files of a build stay there for 90 days after a pod of it last ran; a tab that has not been reloaded for
-longer no longer finds its chunks, and counts as `missing`.
+client are not in the object store yet", at most once a minute), and the result in `nacho_web_assets_fallback_total` of
+the old pods: `result="missing"` counts the requests for a file that no list of the object storage named,
+`result="error"` those for which it could not be listed or read, a bucket that is not there included; both are `404` for
+the browser, and a rise of either during a rollout means browsers that do not get their files. A pod keeps no such
+answer: it lists again for the next request, at most once a second, and finds a file as soon as it has arrived. The
+files lie under `web/assets/<period>/`, in periods of 30 days, and a period goes 90 days after it ended: the files of a
+build stay for at least 90 and at most about 120 days after a pod of it last published them, which a running pod does
+every hour; a tab that has not been reloaded for longer no longer finds its chunks, and counts as `missing`. Whatever
+comes, an `api` pod reads at most 8 of these files at a time from the object storage and lists them at most once a
+second, with one request per thousand files.
 
 ## Rotating keys
 

@@ -3,7 +3,8 @@ The three roles of the server. They share image, database login and structure an
 argument and in their ports. api and worker know Keycloak and the keys: api signs in and renews tokens, worker
 ends signed-out sessions at Keycloak. Only worker talks to Keycloak's admin API, with a client of its own. worker
 also sends the application's emails. api and worker also know the object storage: api issues the addresses for
-upload and download, worker scans files, renders thumbnails and cleans up.
+upload and download and keeps the web client's files there for pods of other builds (specification 5.12), worker
+scans files, renders thumbnails and cleans up.
 */}}
 {{- $fullname := include "nacho.fullname" . }}
 {{- $secrets := include "nacho.secrets" . | fromYaml }}
@@ -255,6 +256,8 @@ spec:
             preStop:
               sleep:
                 seconds: 5
+          # A new api pod is ready once the web client's files are in the object storage, and without it after
+          # 30 s (publishWait in the server, specification 5.12): this window must stay longer.
           startupProbe:
             httpGet: { path: /readyz, port: internal }
             periodSeconds: 2

@@ -2,12 +2,12 @@
 // asks the Ingress for the document and for every file of build A, as a tab of A that loads its chunks, and,
 // once a document of build B has come, for every file of B as well, as a browser that got that document. After
 // every round it writes the number of rounds to <progress>; on SIGTERM it ends after the round in progress and
-// exits with 1 if a single answer was not the file, byte for byte.
+// exits with 1 if a single answer was not the file, byte for byte, under a type a browser accepts for it.
 // Usage: node rollout-probe.mjs <origin> <ca> <entry script of B> <assets/ of A> <assets/ of B> <progress>
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import https from "node:https";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 const [origin, caFile, entryB, dirA, dirB, progress] = process.argv.slice(2);
 const target = new URL(origin);
@@ -22,6 +22,31 @@ const names = (dir) =>
   });
 const assetsA = names(dirA);
 const assetsB = names(dirB);
+// What a browser takes a script or a stylesheet as. Under any other type it refuses a module script, and with
+// nosniff, as api answers, every script and stylesheet: the right bytes alone would still be a blank page.
+const types = {
+  ".js": new Set([
+    "application/ecmascript",
+    "application/javascript",
+    "application/x-ecmascript",
+    "application/x-javascript",
+    "text/ecmascript",
+    "text/javascript",
+    "text/javascript1.0",
+    "text/javascript1.1",
+    "text/javascript1.2",
+    "text/javascript1.3",
+    "text/javascript1.4",
+    "text/javascript1.5",
+    "text/jscript",
+    "text/livescript",
+    "text/x-ecmascript",
+    "text/x-javascript",
+  ]),
+  ".css": new Set(["text/css"]),
+};
+// The type without its parameters, as a browser compares it.
+const essence = (type) => type.split(";")[0].trim().toLowerCase();
 // The hostname resolves to 127.0.0.1 in a browser, but not everywhere in Node: the probe connects to the address
 // and names the host for TLS and HTTP, as vite.config.ts does.
 const agent = new https.Agent({ keepAlive: true, maxSockets: 16 });
@@ -86,9 +111,12 @@ async function fetchAll(paths) {
       const path = paths[next++];
       const answer = await get(path);
       requests++;
+      const accepted = types[extname(path)];
       // A file under assets/ must never be answered with the document: a script tag would load HTML.
-      if (answer.status !== 200 || answer.type.startsWith("text/html")) {
+      if (answer.status !== 200 || essence(answer.type) === "text/html") {
         fail(path, answer);
+      } else if (accepted && !accepted.has(essence(answer.type))) {
+        fail(path, answer, "type a browser refuses");
       } else if (digest(answer.raw) !== expected.get(path.slice("/assets/".length))) {
         fail(path, answer, "other content");
       }

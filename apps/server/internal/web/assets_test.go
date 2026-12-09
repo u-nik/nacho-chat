@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,8 +34,9 @@ type memoryBucket struct {
 	calls   map[string]int
 	// page is how many keys a list returns at most.
 	page int
-	// fail makes every call fail with it.
-	fail error
+	// fail makes every call fail with it, failOn the calls of one kind: create, list, open or delete.
+	fail   error
+	failOn map[string]error
 	// afterList runs after every list, with its prefix; beforeOpen and beforeDelete before every read and
 	// removal, with its key. Like a real store, a list or read whose context has ended by then fails.
 	afterList    func(prefix string)
@@ -55,7 +58,20 @@ func (b *memoryBucket) begin(operation string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls[operation]++
-	return b.fail
+	if b.fail != nil {
+		return b.fail
+	}
+	return b.failOn[operation]
+}
+
+// failing makes the calls of one kind fail with err from now on; nil ends that.
+func (b *memoryBucket) failing(operation string, err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.failOn == nil {
+		b.failOn = map[string]error{}
+	}
+	b.failOn[operation] = err
 }
 
 func (b *memoryBucket) has(key string) bool {
@@ -229,6 +245,12 @@ func newClock() *clock {
 	return &clock{now: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
 }
 
+// keyAt is where a pod that publishes at this time puts a file: file is its name under assets/, or its path
+// from the root of the build ("assets/…"), as buildA and buildB name it.
+func keyAt(at time.Time, file string) string {
+	return assetKey(periodName(periodStart(at)), strings.TrimPrefix(file, "assets/"))
+}
+
 // While old and new pods run side by side, each answers for the files of the other: the document of the new
 // build names scripts an old pod lacks, and a tab of the old build loads a chunk from a new pod.
 func TestAPodAnswersForTheFilesOfAnotherBuildFromTheObjectStore(t *testing.T) {
@@ -294,9 +316,10 @@ func firstKey(names []string) string {
 // document always comes from the pod's own build.
 func TestOnlyANameABuildCouldHaveWrittenIsAskedOfTheObjectStore(t *testing.T) {
 	bucket := newMemoryBucket()
-	bucket.put(assetPrefix+"index.html", []byte("<p>not this</p>"))
-	bucket.put(assetPrefix+"logo.png", []byte("png"))
-	site, _ := buildSite(t, buildA, bucket, newClock())
+	at := newClock()
+	bucket.put(keyAt(at.Now(), "index.html"), []byte("<p>not this</p>"))
+	bucket.put(keyAt(at.Now(), "logo.png"), []byte("png"))
+	site, _ := buildSite(t, buildA, bucket, at)
 	for _, target := range []string{
 		"/assets/index.html", "/assets/logo.png", "/assets/gone-000.js", "/assets/x-1234567.js",
 		"/assets/.hidden-abcdefgh.js", "/assets/sub/x-abcdefgh.js", "/assets/x-abcdefgh.JS", "/assets/x-abcdefgh",
@@ -315,7 +338,7 @@ func TestOnlyANameABuildCouldHaveWrittenIsAskedOfTheObjectStore(t *testing.T) {
 	}
 	// The longest name allowed is asked for.
 	longest := strings.Repeat("a", maxNameLength-12) + "-abcdefgh.js"
-	bucket.put(assetPrefix+longest, []byte("export {}"))
+	bucket.put(keyAt(at.Now(), longest), []byte("export {}"))
 	if response := serve(site, http.MethodGet, "/assets/"+longest); response.Code != http.StatusOK {
 		t.Errorf("a name of %d characters: status %d", maxNameLength, response.Code)
 	}
@@ -325,9 +348,9 @@ func TestOnlyANameABuildCouldHaveWrittenIsAskedOfTheObjectStore(t *testing.T) {
 	}
 }
 
-// What the object store answered stays in the pod for a while: a file it has, and that it lacks one, until a
-// pod of that build may have published it.
-func TestAPodKeepsWhatTheObjectStoreAnsweredForAWhile(t *testing.T) {
+// A file the object store answered with stays in the pod. That the store lacks a file does not: the next list
+// says so again, and a file a pod has published in the meantime is found at once, not after a while.
+func TestAPodKeepsTheFilesTheObjectStoreAnsweredWith(t *testing.T) {
 	bucket := newMemoryBucket()
 	at := newClock()
 	siteA, assets := buildSite(t, buildA, bucket, at)
@@ -349,17 +372,16 @@ func TestAPodKeepsWhatTheObjectStoreAnsweredForAWhile(t *testing.T) {
 			t.Fatalf("status %d", response.Code)
 		}
 	}
-	if opens, listed := bucket.count("open"), bucket.count("list")-lists; opens != 1 || listed != 1 {
-		t.Errorf("three requests for a missing file: %d reads and %d lists of the object store, want no read and one list", opens-1, listed)
+	if opens, listed := bucket.count("open"), bucket.count("list")-lists; opens != 1 || listed != 3 {
+		t.Errorf("three requests for a missing file: %d reads and %d lists of the object store, want no read and a list each", opens-1, listed)
 	}
 	if missing := testutil.ToFloat64(assets.answers.WithLabelValues(resultMissing)); missing != 3 {
 		t.Errorf("missing = %v, want 3", missing)
 	}
-	// The pod of the new build publishes after all; after missTTL the pod asks again.
-	bucket.put(assetPrefix+"later-CCCCCCCC.js", []byte("export {}"))
-	at.Advance(missTTL)
+	// Someone asked for the file before its build published it: the next request finds it all the same.
+	bucket.put(keyAt(at.Now(), "later-CCCCCCCC.js"), []byte("export {}"))
 	if response := serve(siteA, http.MethodGet, "/assets/later-CCCCCCCC.js"); response.Code != http.StatusOK {
-		t.Errorf("after missTTL: status %d, want the file", response.Code)
+		t.Errorf("a file published after it was asked for: status %d, want the file", response.Code)
 	}
 }
 
@@ -449,7 +471,7 @@ func TestABrowserThatLeavesEndsNoListOrReadForTheOthers(t *testing.T) {
 		}
 	}
 	listStarted, listRelease, listHook := held(func(prefix string) bool { return prefix == assetPrefix })
-	readStarted, readRelease, readHook := held(func(key string) bool { return key == assetPrefix+"lazy_b-Bb2_-yY8.js" })
+	readStarted, readRelease, readHook := held(func(key string) bool { return key == keyAt(at.Now(), "lazy_b-Bb2_-yY8.js") })
 	bucket.afterList, bucket.beforeOpen = listHook, readHook
 
 	for _, c := range []struct {
@@ -471,41 +493,49 @@ func TestABrowserThatLeavesEndsNoListOrReadForTheOthers(t *testing.T) {
 	}
 }
 
-// The route needs no session: a flood of made-up names is kept apart from the files and never pushes them out.
-func TestMadeUpNamesDoNotPushOutTheFilesOfAnotherBuild(t *testing.T) {
+// A browser that has left before its file was looked up starts no list and no read: both would run on without it.
+// And one that leaves while its file is read is neither answered nor counted.
+func TestABrowserThatHasLeftStartsNoListAndNoRead(t *testing.T) {
 	bucket := newMemoryBucket()
 	at := newClock()
 	siteA, assets := buildSite(t, buildA, bucket, at)
 	siteB, _ := buildSite(t, buildB, bucket, at)
 	publishOnce(t, siteB)
-	// Room for this one file only.
-	assets.files = newCache(len("index-BBBBBBBB.js")+len(buildB["assets/index-BBBBBBBB.js"])+missCost, missTTL)
-
-	serve(siteA, http.MethodGet, "/assets/index-BBBBBBBB.js")
-	for i := range 100 {
-		serve(siteA, http.MethodGet, fmt.Sprintf("/assets/made_up-%08d.js", i))
-	}
-	opens := bucket.count("open")
+	// The pod's list names the files of build B.
 	if response := serve(siteA, http.MethodGet, "/assets/index-BBBBBBBB.js"); response.Code != http.StatusOK {
 		t.Fatalf("status %d", response.Code)
 	}
-	if bucket.count("open") != opens {
-		t.Error("made-up names pushed the file out of the cache")
-	}
-}
+	lists, opens := bucket.count("list"), bucket.count("open")
 
-// A browser that has left before its file was looked up starts no read from the object store.
-func TestABrowserThatHasLeftStartsNoRead(t *testing.T) {
-	bucket := newMemoryBucket()
-	site, assets := buildSite(t, buildA, bucket, newClock())
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/assets/other-00000000.js", nil)
-	site.ServeHTTP(httptest.NewRecorder(), request)
-	// A read the request started would still be running on its own: joining it waits until it is done.
-	_, _, _ = assets.flight.Do("other-00000000.js", func() (any, error) { return nil, nil })
-	if opens := bucket.count("open"); opens != 0 {
-		t.Errorf("%d reads from the object store for a browser that has left", opens)
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	for _, name := range []string{"lazy_b-Bb2_-yY8.js", "unknown-00000000.js"} {
+		siteA.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/assets/"+name, nil))
+		// A read the request started would still be running on its own: joining it waits until it is done.
+		_, _, _ = assets.flight.Do(name, func() (any, error) { return nil, nil })
+	}
+	_, _, _ = assets.lists.Do("", func() (any, error) { return nil, nil })
+	if listed, read := bucket.count("list")-lists, bucket.count("open")-opens; listed != 0 || read != 0 {
+		t.Errorf("%d lists and %d reads of the object store for a browser that has left", listed, read)
+	}
+
+	// The browser leaves while its file is read; the read ends only after the request has.
+	ctx, leave = context.WithCancel(context.Background())
+	release := make(chan struct{})
+	bucket.beforeOpen = func(string) {
+		leave()
+		<-release
+	}
+	recorder := httptest.NewRecorder()
+	siteA.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodGet, "/assets/lazy_b-Bb2_-yY8.js", nil))
+	close(release)
+	_, _, _ = assets.flight.Do("lazy_b-Bb2_-yY8.js", func() (any, error) { return nil, nil })
+	answered := 0.0
+	for _, result := range []string{resultServed, resultMissing, resultError} {
+		answered += testutil.ToFloat64(assets.answers.WithLabelValues(result))
+	}
+	if answered != 1 || recorder.Body.Len() != 0 || recorder.Code == http.StatusNotFound {
+		t.Errorf("a browser that left during the read: %v answers counted (one before it), status %d, %d bytes", answered, recorder.Code, recorder.Body.Len())
 	}
 }
 
@@ -513,9 +543,10 @@ func TestABrowserThatHasLeftStartsNoRead(t *testing.T) {
 // file that is no script runs nothing when opened as a page.
 func TestAFileFromTheObjectStoreRunsNothingAsAPage(t *testing.T) {
 	bucket := newMemoryBucket()
-	bucket.put(assetPrefix+"page-abcdefgh.html", []byte("<script>fetch('/api/v1/me')</script>"))
-	bucket.put(assetPrefix+"image-abcdefgh.svg", []byte("<svg><script>alert(1)</script></svg>"))
-	site, _ := buildSite(t, buildA, bucket, newClock())
+	at := newClock()
+	bucket.put(keyAt(at.Now(), "page-abcdefgh.html"), []byte("<script>fetch('/api/v1/me')</script>"))
+	bucket.put(keyAt(at.Now(), "image-abcdefgh.svg"), []byte("<svg><script>alert(1)</script></svg>"))
+	site, _ := buildSite(t, buildA, bucket, at)
 	for _, name := range []string{"page-abcdefgh.html", "image-abcdefgh.svg"} {
 		response := serve(site, http.MethodGet, "/assets/"+name)
 		if policy := response.Header().Get("Content-Security-Policy"); response.Code != http.StatusOK || policy != "default-src 'none'; sandbox" {
@@ -546,9 +577,57 @@ func TestWithoutTheObjectStoreAFileOfAnotherBuildIs404(t *testing.T) {
 	}
 }
 
-// A pod puts only what is missing and marks its build once a day; when everything is there, publishing costs
-// one request.
-func TestPublishingPutsWhatIsMissingAndMarksTheBuildOnceADay(t *testing.T) {
+// A bucket that is not there answers a list like a read of a file that is not there. It is an error all the
+// same: nothing can be answered, and missing means the store has the bucket and lacks the file.
+func TestABucketThatIsNotThereCountsAsAnErrorNotAsAMissingFile(t *testing.T) {
+	bucket := newMemoryBucket()
+	bucket.failing("list", storage.ErrNotFound)
+	site, assets := buildSite(t, buildA, bucket, newClock())
+	if response := serve(site, http.MethodGet, "/assets/index-BBBBBBBB.js"); response.Code != http.StatusNotFound {
+		t.Errorf("status %d, want 404", response.Code)
+	}
+	failed, missing := testutil.ToFloat64(assets.answers.WithLabelValues(resultError)), testutil.ToFloat64(assets.answers.WithLabelValues(resultMissing))
+	if failed != 1 || missing != 0 {
+		t.Errorf("error = %v, missing = %v, want 1 and 0", failed, missing)
+	}
+	if err := runCleanup(t, bucket, newClock().Now()); err == nil {
+		t.Error("the cleanup succeeded without a list of the files")
+	}
+}
+
+// A file the object store names but cannot hand out is an error, not a missing file, and is asked for again
+// next time. One larger than a build may contain is not read into memory at all.
+func TestAFileTheObjectStoreCannotHandOutIsAnErrorAndAskedAgain(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	siteA, assets := buildSite(t, buildA, bucket, at)
+	siteB, _ := buildSite(t, buildB, bucket, at)
+	publishOnce(t, siteB)
+	bucket.put(keyAt(at.Now(), "huge-abcdefgh.js"), make([]byte, maxAssetSize+1))
+
+	bucket.failing("open", errors.New("timeout"))
+	if response := serve(siteA, http.MethodGet, "/assets/index-BBBBBBBB.js"); response.Code != http.StatusNotFound {
+		t.Errorf("status %d, want 404", response.Code)
+	}
+	bucket.failing("open", nil)
+	if response := serve(siteA, http.MethodGet, "/assets/index-BBBBBBBB.js"); response.Code != http.StatusOK {
+		t.Errorf("after the object store answers again: status %d, want the file", response.Code)
+	}
+	if response := serve(siteA, http.MethodGet, "/assets/huge-abcdefgh.js"); response.Code != http.StatusNotFound {
+		t.Errorf("a file larger than a build may contain: status %d, want 404", response.Code)
+	}
+	failed, missing := testutil.ToFloat64(assets.answers.WithLabelValues(resultError)), testutil.ToFloat64(assets.answers.WithLabelValues(resultMissing))
+	if failed != 2 || missing != 0 {
+		t.Errorf("error = %v, missing = %v, want 2 and 0", failed, missing)
+	}
+	if _, kept := assets.files.get("huge-abcdefgh.js"); kept || assets.files.size > 1<<20 {
+		t.Errorf("the pod keeps %d bytes, the file that is too large among them: %v", assets.files.size, kept)
+	}
+}
+
+// A pod puts only what is missing in the current period; when everything is there, publishing costs one
+// request.
+func TestPublishingPutsWhatIsMissingIntoTheCurrentPeriod(t *testing.T) {
 	bucket := newMemoryBucket()
 	at := newClock()
 	siteA, _ := buildSite(t, buildA, bucket, at)
@@ -561,36 +640,24 @@ func TestPublishingPutsWhatIsMissingAndMarksTheBuildOnceADay(t *testing.T) {
 	if uploaded := publishOnce(t, siteB); uploaded != len(buildB)-1 {
 		t.Errorf("second build: %d files put, want %d", uploaded, len(buildB)-1)
 	}
-	for name := range buildB {
-		if !bucket.has(webPrefix + name) {
-			t.Errorf("%s is not in the object store", name)
+	if key := keyAt(at.Now(), "index-BBBBBBBB.js"); key != "web/assets/2026-12-01/index-BBBBBBBB.js" {
+		t.Errorf("a file published on December 9 lies under %s", key)
+	}
+	for name, content := range buildB {
+		body, err := bucket.Open(context.Background(), keyAt(at.Now(), name))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
 		}
-	}
-	mark := buildMark(siteB.own, at.Now())
-	if !strings.HasPrefix(mark, "web/builds/2026-12-09/") {
-		t.Errorf("mark %s", mark)
-	}
-	body, err := bucket.Open(context.Background(), mark)
-	if err != nil {
-		t.Fatalf("mark of the build: %v", err)
-	}
-	listed, err := io.ReadAll(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Fields(string(listed)); !slices.Equal(got, siteB.own) {
-		t.Errorf("the mark lists %v, want %v", got, siteB.own)
+		if data, _ := io.ReadAll(body); string(data) != content {
+			t.Errorf("%s: %q in the object store, want %q", name, data, content)
+		}
 	}
 
 	lists, creates := bucket.count("list"), bucket.count("create")
 	publishOnce(t, siteB)
 	if bucket.count("list") != lists+1 || bucket.count("create") != creates {
 		t.Errorf("publishing again cost %d lists and %d puts, want one list", bucket.count("list")-lists, bucket.count("create")-creates)
-	}
-	at.Advance(24 * time.Hour)
-	publishOnce(t, siteB)
-	if bucket.count("create") != creates+1 || !bucket.has(buildMark(siteB.own, at.Now())) {
-		t.Error("the next day, the build is not marked again")
 	}
 	// Many builds: the list comes in pages.
 	bucket.page = 2
@@ -603,6 +670,33 @@ func TestPublishingPutsWhatIsMissingAndMarksTheBuildOnceADay(t *testing.T) {
 	}
 }
 
+// A pod that still runs when the next period begins puts every file of its build there as well, also one a
+// build of the period before left: that period ends before this one, and the cleanup asks nobody.
+func TestPublishingPutsEveryFileIntoTheNextPeriodToo(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	siteA, _ := buildSite(t, buildA, bucket, at)
+	publishOnce(t, siteA)
+	first := at.Now()
+
+	at.Advance(assetPeriod)
+	siteB, _ := buildSite(t, buildB, bucket, at)
+	if uploaded := publishOnce(t, siteB); uploaded != len(buildB) {
+		t.Errorf("a build in the next period: %d files put, want all %d", uploaded, len(buildB))
+	}
+	if uploaded := publishOnce(t, siteA); uploaded != len(buildA)-1 {
+		t.Errorf("the running build in the next period: %d files put, want %d", uploaded, len(buildA)-1)
+	}
+	for name := range buildA {
+		if !bucket.has(keyAt(first, name)) || !bucket.has(keyAt(at.Now(), name)) {
+			t.Errorf("%s is not in both periods the build ran in", name)
+		}
+	}
+	if keyAt(first, "x") == keyAt(at.Now(), "x") {
+		t.Fatal("the clock did not reach the next period")
+	}
+}
+
 // A file whose key another pod took in the meantime is the same file: publishing goes on.
 func TestPublishingAcceptsAFileAnotherPodPutThereFirst(t *testing.T) {
 	bucket := newMemoryBucket()
@@ -610,10 +704,186 @@ func TestPublishingAcceptsAFileAnotherPodPutThereFirst(t *testing.T) {
 	site, _ := buildSite(t, buildB, bucket, at)
 	bucket.afterList = func(string) {
 		bucket.afterList = nil
-		bucket.put(assetPrefix+"index-BBBBBBBB.js", []byte(buildB["assets/index-BBBBBBBB.js"]))
+		bucket.put(keyAt(at.Now(), "index-BBBBBBBB.js"), []byte(buildB["assets/index-BBBBBBBB.js"]))
 	}
 	if uploaded := publishOnce(t, site); uploaded != len(buildB)-1 {
 		t.Errorf("%d files put, want %d", uploaded, len(buildB)-1)
+	}
+}
+
+// A file lies in every period a pod of its build ran in. A pod answers with the newest copy, the one that stays
+// longest, and looks at nothing under web/assets/ that no pod put there.
+func TestAPodReadsTheNewestCopyOfAFile(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	name := "lazy_b-Bb2_-yY8.js"
+	older, newer := keyAt(at.Now().Add(-2*assetPeriod), name), keyAt(at.Now().Add(-assetPeriod), name)
+	bucket.put(older, []byte("older"))
+	bucket.put(newer, []byte("newer"))
+	// In no period: a file directly under web/assets/, and a directory that names no day.
+	bucket.put(assetPrefix+"plain-abcdefgh.js", []byte("x"))
+	bucket.put(assetPrefix+"latest/"+name, []byte("no period"))
+	bucket.put(assetPrefix+"latest/other-abcdefgh.js", []byte("x"))
+	site, _ := buildSite(t, buildA, bucket, at)
+
+	var read []string
+	bucket.beforeOpen = func(key string) { read = append(read, key) }
+	if response := serve(site, http.MethodGet, "/assets/"+name); response.Code != http.StatusOK || response.Body.String() != "newer" {
+		t.Errorf("status %d, body %q, want the copy of the newest period", response.Code, response.Body.String())
+	}
+	for _, other := range []string{"plain-abcdefgh.js", "other-abcdefgh.js"} {
+		if response := serve(site, http.MethodGet, "/assets/"+other); response.Code != http.StatusNotFound {
+			t.Errorf("%s, which lies in no period: status %d", other, response.Code)
+		}
+	}
+	if !slices.Equal(read, []string{newer}) {
+		t.Errorf("read from the object store: %v, want only %s", read, newer)
+	}
+}
+
+// The list a pod looks a file up in may be old: it still names the copy of a period the cleanup has removed
+// since, while a build that has the file again put it into the current period before it reported ready. The pod
+// lists again and answers with that copy: the file never fails for a browser of the new build.
+func TestAFileANewBuildHasAgainIsFoundWhenItsOldCopyIsGone(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	shared := "shared-SSSSSSSS.js"
+	siteA, _ := buildSite(t, buildA, bucket, at)
+	publishOnce(t, siteA)
+	old := keyAt(at.Now(), shared)
+	// A pod of a third build has listed the object store: it knows the copy of the old period.
+	other, assets := buildSite(t, map[string]string{"assets/index-CCCCCCCC.js": "c"}, bucket, at)
+	if response := serve(other, http.MethodGet, "/assets/index-AAAAAAAA.js"); response.Code != http.StatusOK {
+		t.Fatalf("status %d", response.Code)
+	}
+
+	// Long after, build B has the shared file again and reports ready; the cleanup removes the old period.
+	at.Advance(AssetKeep + 2*assetPeriod)
+	siteB, _ := buildSite(t, buildB, bucket, at)
+	publishOnce(t, siteB)
+	if err := runCleanup(t, bucket, at.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if bucket.has(old) || !bucket.has(keyAt(at.Now(), shared)) {
+		t.Fatal("the cleanup did not remove the old copy, or removed the new one")
+	}
+	if key := assets.listing.Load().key(shared); key != old {
+		t.Fatalf("the pod's list names %q, want the old copy", key)
+	}
+
+	response := serve(other, http.MethodGet, "/assets/"+shared)
+	if response.Code != http.StatusOK || response.Body.String() != buildB["assets/"+shared] {
+		t.Errorf("status %d, body %q, want the file from the current period", response.Code, response.Body.String())
+	}
+	if missing := testutil.ToFloat64(assets.answers.WithLabelValues(resultMissing)); missing != 0 {
+		t.Errorf("missing = %v, want 0", missing)
+	}
+	// A file that is gone for good is 404 like any file the store lacks: one read that finds nothing, then the
+	// list no longer names it.
+	gone := "index-AAAAAAAA.css"
+	assets.listing.Store(&listing{started: time.Now(), periods: map[string]string{gone: periodName(periodStart(newClock().Now()))}})
+	lists, opens := bucket.count("list"), bucket.count("open")
+	for range 2 {
+		if response := serve(other, http.MethodGet, "/assets/"+gone); response.Code != http.StatusNotFound {
+			t.Errorf("a file whose only copy is gone: status %d", response.Code)
+		}
+	}
+	if listed, read := bucket.count("list")-lists, bucket.count("open")-opens; listed != 2 || read != 1 {
+		t.Errorf("two requests for a file whose only copy is gone: %d lists and %d reads, want 2 and 1", listed, read)
+	}
+	if missing := testutil.ToFloat64(assets.answers.WithLabelValues(resultMissing)); missing != 2 {
+		t.Errorf("missing = %v, want 2", missing)
+	}
+}
+
+// A list that was already running when the copy turned out to be gone began before the cleanup and names that
+// copy again: it does not count, the pod waits for one made after.
+func TestACopyThatIsGoneIsLookedUpInAListMadeAfterwards(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	shared := "shared-SSSSSSSS.js"
+	siteA, _ := buildSite(t, buildA, bucket, at)
+	publishOnce(t, siteA)
+	other, _ := buildSite(t, map[string]string{"assets/index-CCCCCCCC.js": "c"}, bucket, at)
+	if response := serve(other, http.MethodGet, "/assets/index-AAAAAAAA.js"); response.Code != http.StatusOK {
+		t.Fatalf("status %d", response.Code)
+	}
+	at.Advance(AssetKeep + 2*assetPeriod)
+	siteB, _ := buildSite(t, buildB, bucket, at)
+
+	// A list of the pod is under way, with the old copy in it, while build B publishes and the cleanup runs.
+	listing, release := make(chan struct{}), make(chan struct{})
+	var held atomic.Bool
+	bucket.afterList = func(prefix string) {
+		// Only the pod's list waits; the cleanup lists the same prefix meanwhile.
+		if prefix == assetPrefix && held.CompareAndSwap(false, true) {
+			close(listing)
+			<-release
+		}
+	}
+	madeUp := make(chan int)
+	go func() { madeUp <- serve(other, http.MethodGet, "/assets/made_up-00000000.js").Code }()
+	<-listing
+	publishOnce(t, siteB)
+	if err := runCleanup(t, bucket, at.Now()); err != nil {
+		t.Fatal(err)
+	}
+	found := make(chan *httptest.ResponseRecorder)
+	go func() { found <- serve(other, http.MethodGet, "/assets/"+shared) }()
+	// The request has found its copy gone and waits for the list under way.
+	waitUntil(t, func() bool { return bucket.count("open") == 2 })
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	if code := <-madeUp; code != http.StatusNotFound {
+		t.Errorf("made-up name: status %d", code)
+	}
+	if response := <-found; response.Code != http.StatusOK || response.Body.String() != buildB["assets/"+shared] {
+		t.Errorf("status %d, body %q, want the file from the current period", response.Code, response.Body.String())
+	}
+}
+
+// The route needs no session, and the object store also holds the files of the Spaces: however many files of
+// other builds are asked for at once, a pod reads readsAtOnce of them at a time.
+func TestAPodReadsOnlySoManyFilesAtOnce(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	const files = 3 * readsAtOnce
+	for i := range files {
+		bucket.put(keyAt(at.Now(), fmt.Sprintf("chunk-%08d.js", i)), []byte("export {}"))
+	}
+	site, _ := buildSite(t, buildA, bucket, at)
+	var mu sync.Mutex
+	reading, most := 0, 0
+	release := make(chan struct{})
+	bucket.beforeOpen = func(string) {
+		mu.Lock()
+		reading++
+		most = max(most, reading)
+		mu.Unlock()
+		<-release
+		mu.Lock()
+		reading--
+		mu.Unlock()
+	}
+	var wg sync.WaitGroup
+	for i := range files {
+		wg.Go(func() {
+			if response := serve(site, http.MethodGet, fmt.Sprintf("/assets/chunk-%08d.js", i)); response.Code != http.StatusOK {
+				t.Errorf("status %d", response.Code)
+			}
+		})
+	}
+	waitUntil(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return reading == readsAtOnce
+	})
+	// The others wait for a place; none reads beside them.
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if most != readsAtOnce {
+		t.Errorf("%d reads from the object store at once, want %d", most, readsAtOnce)
 	}
 }
 
@@ -682,6 +952,95 @@ func TestAPodIsReadyOnceItsFilesArePublishedOrAfterAWhileWithout(t *testing.T) {
 	alone, _ := buildSite(t, buildA, nil, newClock())
 	if err := alone.Ready(); err != nil {
 		t.Errorf("a site without object store: %v", err)
+	}
+}
+
+// A store that lists but refuses the files, because it only reads or the key may not write, keeps the pod from
+// reporting ready like one that is down; once it takes them, the pod is ready.
+func TestAPodIsNotReadyWhileTheObjectStoreRefusesItsFiles(t *testing.T) {
+	bucket := newMemoryBucket()
+	bucket.failing("create", errors.New("access denied"))
+	site, _ := buildSite(t, buildA, bucket, newClock())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		site.Publish(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	waitUntil(t, func() bool { return bucket.count("create") > 0 })
+	time.Sleep(50 * time.Millisecond)
+	if site.Ready() == nil {
+		t.Error("ready although the object store refused the files")
+	}
+	bucket.failing("create", nil)
+	waitUntil(t, func() bool { return site.Ready() == nil })
+	for name := range buildA {
+		if !bucket.has(keyAt(newClock().Now(), name)) {
+			t.Errorf("ready without %s in the object store", name)
+		}
+	}
+}
+
+// While the object store is down, publishing fails every few seconds for as long as the pod runs; the log says
+// so once a minute, not every time.
+func TestPublishingWarnsSeldomWithoutTheObjectStore(t *testing.T) {
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	bucket := newMemoryBucket()
+	bucket.fail = errors.New("connection refused")
+	site, _ := buildSite(t, buildA, bucket, newClock())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		site.Publish(ctx)
+		close(done)
+	}()
+	// The second attempt comes a second after the first.
+	waitUntil(t, func() bool { return bucket.count("list") >= 2 })
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+	if n := strings.Count(logged.String(), "not in the object store yet"); n != 1 {
+		t.Errorf("two failed attempts logged %d warnings, want 1:\n%s", n, logged.String())
+	}
+}
+
+// A pod that runs on publishes again and again: when the next period begins, its files go there as well, long
+// before the cleanup removes the period it started in.
+func TestARunningPodPutsItsFilesIntoThePeriodThatBegins(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	site, _ := buildSite(t, buildA, bucket, at)
+	site.again = 5 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		site.Publish(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	waitUntil(t, func() bool { return site.Ready() == nil })
+	first := at.Now()
+	at.Advance(assetPeriod)
+	waitUntil(t, func() bool {
+		for name := range buildA {
+			if !bucket.has(keyAt(at.Now(), name)) {
+				return false
+			}
+		}
+		return true
+	})
+	if keyAt(first, "x") == keyAt(at.Now(), "x") || !bucket.has(keyAt(first, "index-AAAAAAAA.js")) {
+		t.Error("the files are not in both periods the pod ran in")
 	}
 }
 

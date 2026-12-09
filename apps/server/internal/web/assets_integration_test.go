@@ -122,21 +122,22 @@ func TestTwoBuildsAnswerForEachOthersFilesThroughOneBucket(t *testing.T) {
 	}
 }
 
-// Against the object store: the files only an old build lists go, those a newer one lists as well stay.
-func TestTheCleanupRemovesOnlyTheFilesOfOldBuildsFromTheBucket(t *testing.T) {
+// Against the object store: the period of an old build goes with all its files, what a newer build published
+// stays, the file both have included.
+func TestTheCleanupRemovesOnlyThePeriodsOfOldBuildsFromTheBucket(t *testing.T) {
 	store := testenv.ObjectStore(t, "https://app.nacho.example")
 	now := time.Now()
 	shared := "assets/shared-" + randomHash(t) + ".js"
 	onlyOld := "assets/old-" + randomHash(t) + ".js"
 	onlyNew := "assets/new-" + randomHash(t) + ".js"
-	// The bucket is that of every test, and the worker's tests run the cleanup now as well: the new build goes
-	// first, so that the shared file never lies there without a recent mark.
-	recent := &clock{now: now.Add(-10 * 24 * time.Hour)}
-	siteNew, _ := buildSite(t, map[string]string{shared: "s", onlyNew: "n"}, store, recent)
-	publishOnce(t, siteNew)
-	old := &clock{now: now.Add(-AssetKeep - 10*24*time.Hour)}
+	// The bucket is that of every test, and the worker's tests run the cleanup now as well: it removes the same
+	// period, and nothing of the current one.
+	old := &clock{now: now.Add(-AssetKeep - 2*assetPeriod)}
 	siteOld, _ := buildSite(t, map[string]string{shared: "s", onlyOld: "o"}, store, old)
 	publishOnce(t, siteOld)
+	recent := &clock{now: now}
+	siteNew, _ := buildSite(t, map[string]string{shared: "s", onlyNew: "n"}, store, recent)
+	publishOnce(t, siteNew)
 
 	worker := NewAssetCleanupWorker(store)
 	worker.now = func() time.Time { return now }
@@ -145,15 +146,19 @@ func TestTheCleanupRemovesOnlyTheFilesOfOldBuildsFromTheBucket(t *testing.T) {
 	}
 	ctx := context.Background()
 	for key, want := range map[string]bool{
-		webPrefix + shared:                   true,
-		webPrefix + onlyNew:                  true,
-		webPrefix + onlyOld:                  false,
-		buildMark(siteOld.own, old.Now()):    false,
-		buildMark(siteNew.own, recent.Now()): true,
+		keyAt(now, shared):        true,
+		keyAt(now, onlyNew):       true,
+		keyAt(old.Now(), shared):  false,
+		keyAt(old.Now(), onlyOld): false,
 	} {
 		_, err := store.Size(ctx, key)
 		if got := err == nil; got != want || (err != nil && !errors.Is(err, storage.ErrNotFound)) {
 			t.Errorf("%s: there %v, want %v (%v)", key, got, want, err)
 		}
+	}
+	// A pod of a third build still answers for the file both builds have, from the copy that stayed.
+	other, _ := buildSite(t, map[string]string{"assets/index-" + randomHash(t) + ".js": "c"}, store, recent)
+	if response := serve(other, http.MethodGet, "/"+shared); response.Code != http.StatusOK || response.Body.String() != "s" {
+		t.Errorf("the shared file after the cleanup: status %d, body %q", response.Code, response.Body.String())
 	}
 }

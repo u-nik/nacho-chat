@@ -74,6 +74,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
 | `task test:restore` | Backup and restore in the cluster from `task up` with the chart's jobs (specification 7.4) |
+| `task test:rollout` | Rolls out a second build with other client files in the cluster from `task up` while requests for the files of both builds run (specification 5.12); `api` runs with two pods meanwhile, and afterwards the first build runs again; needs Docker |
 | `task test:install:external`, `task test:install:keycloak -- minimum` (or `bundled`, or a version), `task test:install:oldest` | The chart in a kind cluster of its own with every data store outside it, with an existing Keycloak, or bundled on the oldest supported Kubernetes, each with the network check and browser tests (specification 7.5); needs Docker and the cluster from `task up` stopped, because they take the same port. After success the cluster is deleted, after a failure it stays: `task test:install:down` deletes them all |
 | `task test:load` | Load test against the cluster from `task up`, for example `task test:load -- -members 2000`; needs Docker Desktop, which lets containers reach the machine as `host.docker.internal`; not part of the checks before a PR (specification 4.1) |
 | `task test:object-store-failover` | Failure test for RustFS as a distributed setup of four nodes in throwaway containers, without a cluster; not part of the checks before a PR (specification 10, question 2) |
@@ -81,7 +82,8 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 
 Before every pull request, `task check`, `task test:integration`, `task test:e2e`, and the review skill
 `nacho-review` run (AGENTS.md); after changes to NetworkPolicies or the backup, also `task test:network` and
-`task test:restore`. CI runs all of these tasks.
+`task test:restore`; after changes to how `api` serves the web client, to when it reports ready or to the names of the
+client's built files, also `task test:rollout`. CI runs all of these tasks except `task test:rollout`.
 
 ## License
 

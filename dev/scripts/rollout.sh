@@ -30,15 +30,32 @@ work=$(mktemp -d)
 probe=""
 built=""
 changed=""
+upgrading=""
+# upgrade changes the release and waits until the cluster has followed. Helm runs beside the script, which waits
+# for it: a signal ends the script at once, and cleanup must be able to end the upgrade in progress first. Helm
+# refuses a second one for as long as one is running, and that one would leave B behind.
+upgrade() {
+  local status=0
+  $helm upgrade "$release" .infra --namespace "$namespace" --reuse-values "$@" --wait --timeout 10m >/dev/null &
+  upgrading=$!
+  wait "$upgrading" || status=$?
+  upgrading=""
+  return "$status"
+}
 # However the test ends, A runs again as before, and Docker on this machine no longer holds the image of B (kind
 # keeps its copy, as it keeps those of task deploy).
 cleanup() {
   local status=$?
   if [ -n "$probe" ]; then kill "$probe" 2>/dev/null || true; fi
+  if [ -n "$upgrading" ]; then
+    # Helm marks the release as failed when it is told to end, and the next upgrade starts from there.
+    kill "$upgrading" 2>/dev/null || true
+    wait "$upgrading" 2>/dev/null || true
+    upgrading=""
+  fi
   if [ -n "$changed" ]; then
     echo "== Back to A"
-    $helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set "image.server.tag=$build_a" \
-      --set "api.replicas=$replicas" --wait --timeout 10m >/dev/null ||
+    upgrade --set "image.server.tag=$build_a" --set "api.replicas=$replicas" ||
       { echo "rollout.sh: A is not running again; task deploy brings it back" >&2; status=1; }
   fi
   if [ -n "$built" ]; then docker image rm "nacho/server:$build_b" >/dev/null 2>&1 || true; fi
@@ -49,7 +66,11 @@ trap cleanup EXIT
 
 echo "== Build B from the sources of A ($build_a) with another entry module"
 mkdir "$work/src"
-git ls-files -z -co --exclude-standard -- apps/server apps/web .dockerignore | tar --null -T - -cf - | tar -xf - -C "$work/src"
+# The files in the index and the new ones git does not ignore, as build-id.sh takes them for A. A file that was
+# deleted without git knowing is still in that list, and no longer part of A either.
+git ls-files -z -co --exclude-standard -- apps/server apps/web .dockerignore |
+  xargs -0 sh -c 'for file; do if [ -e "$file" ] || [ -L "$file" ]; then printf "%s\0" "$file"; fi; done' sh |
+  tar --null -T - -cf - | tar -xf - -C "$work/src"
 printf '\n// Only in the rollout test: build B differs from A in the names of its files.\ndocument.documentElement.dataset.rollout = "%s";\n' \
   "$build_b" >>"$work/src/apps/web/src/main.tsx"
 docker build --quiet -f "$work/src/apps/server/Dockerfile" --build-arg "BUILD=$build_b" -t "nacho/server:$build_b" "$work/src" >/dev/null
@@ -78,7 +99,7 @@ echo "A has $(wc -l <"$work/files-a" | tr -d ' ') files, B $(wc -l <"$work/files
 
 echo "== Two pods of api with A"
 changed=1
-$helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set api.replicas=2 --wait --timeout 10m >/dev/null
+upgrade --set api.replicas=2
 
 echo "== Probe: a page of A is open"
 node dev/scripts/rollout-probe.mjs "$origin" "$ca" "$entry_b" "$work/a/assets" "$work/b/assets" "$work/progress" &
@@ -98,8 +119,25 @@ await_rounds() {
 await_rounds 2
 
 echo "== Rollout to B"
-$helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set "image.server.tag=$build_b" --wait --timeout 10m >/dev/null
+upgrade --set "image.server.tag=$build_b"
 "${kubectl[@]}" rollout status "deployment/$api" --timeout 5m >/dev/null
+# Helm and kubectl call the rollout done while the last pod of A is still ending, and it answers until the Ingress
+# has let go of it. The rounds that count begin once it is gone.
+selector=$("${kubectl[@]}" get deployment "$api" \
+  -o go-template='{{range $key, $value := .spec.selector.matchLabels}}{{$key}}={{$value}},{{end}}')
+left=1
+for _ in $(seq 1 120); do
+  # On its own line: a list that fails ends the test, it does not count as no pod left.
+  images=$("${kubectl[@]}" get pods --selector "${selector%,}" \
+    -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\n"}{end}')
+  left=$(printf '%s\n' "$images" | grep -cFx "$image" || true)
+  if [ "$left" -eq 0 ]; then break; fi
+  sleep 1
+done
+if [ "$left" -ne 0 ]; then
+  echo "rollout.sh: a pod of A is still there two minutes after the rollout" >&2
+  exit 1
+fi
 # Only pods of B answer now: every file of A comes from the object store, as for a tab of A that is still open.
 await_rounds 3
 

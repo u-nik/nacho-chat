@@ -23,6 +23,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -70,7 +71,11 @@ type Site struct {
 	assets    *Assets
 	published atomic.Bool
 	started   time.Time
-	now       func() time.Time
+	// again is how often a running pod publishes again.
+	again time.Duration
+	// unpublished keeps the log readable while publishing fails again and again.
+	unpublished ops.Seldom
+	now         func() time.Time
 }
 
 // NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
@@ -101,7 +106,7 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 	index = bytes.ReplaceAll(index, []byte(configPlaceholder), config)
 	return &Site{
 		index: index, files: http.FileServerFS(root), root: root, public: public, fileOrigin: fileOrigin,
-		own: own, assets: assets, started: time.Now(), now: time.Now,
+		own: own, assets: assets, started: time.Now(), again: publishInterval, now: time.Now,
 	}, nil
 }
 
@@ -134,8 +139,8 @@ func assetsOf(root fs.FS) ([]string, error) {
 }
 
 // Publish puts the files of this build under assets/ into the object store and keeps them there while the
-// pod runs: at once, after a failure again soon (publishRetry), otherwise every publishInterval. It returns
-// when ctx ends.
+// pod runs: at once, after a failure again soon (publishRetry), otherwise every publishInterval, so that they
+// also reach the period that begins while it runs. It returns when ctx ends.
 func (s *Site) Publish(ctx context.Context) {
 	if s.assets == nil {
 		return
@@ -146,9 +151,12 @@ func (s *Site) Publish(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		wait := publishInterval
+		wait := s.again
 		if err != nil {
-			slog.WarnContext(ctx, "files of the web client are not in the object store yet", "error", err)
+			// Without the object store, this fails every publishRetry for as long as the pod runs.
+			if s.unpublished.Due(time.Now(), time.Minute) {
+				slog.WarnContext(ctx, "files of the web client are not in the object store yet", "error", err)
+			}
 			wait = min(publishRetry, time.Second<<min(failures, 4))
 			failures++
 		} else {

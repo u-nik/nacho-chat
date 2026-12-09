@@ -3,65 +3,50 @@ package web
 import (
 	"container/list"
 	"sync"
-	"time"
 )
 
-// missCost is what an entry counts against the bound of the cache beside its name and content: what the cache
+// entryCost is what an entry counts against the bound of the cache beside its name and content: what the cache
 // keeps for it.
-const missCost = 256
+const entryCost = 256
 
-// cache keeps what the object store answered for files of other builds, bounded by bytes: the content of a
-// file it has, and for a while that it lacks one. The entry used least recently goes first.
+// cache keeps the files of other builds that the object store answered with, bounded by bytes. The entry used
+// least recently goes first.
 type cache struct {
 	mu      sync.Mutex
 	limit   int
 	size    int
-	missTTL time.Duration
 	order   *list.List
 	entries map[string]*list.Element
 }
 
 type cacheEntry struct {
 	name string
-	// data is nil for a file the object store lacks.
 	data []byte
-	// expires is when a miss is asked again; a file the store has stays until it is pushed out.
-	expires time.Time
 }
 
-func newCache(limit int, missTTL time.Duration) *cache {
-	return &cache{limit: limit, missTTL: missTTL, order: list.New(), entries: map[string]*list.Element{}}
+func newCache(limit int) *cache {
+	return &cache{limit: limit, order: list.New(), entries: map[string]*list.Element{}}
 }
 
 func (e *cacheEntry) cost() int {
-	return len(e.name) + len(e.data) + missCost
+	return len(e.name) + len(e.data) + entryCost
 }
 
-// get returns what the cache knows of the file at now: its content, or nil with found true for a file the
-// object store lacks.
-func (c *cache) get(name string, now time.Time) (data []byte, found bool) {
+// get returns the content of a file the cache keeps.
+func (c *cache) get(name string) (data []byte, found bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	element, ok := c.entries[name]
 	if !ok {
 		return nil, false
 	}
-	entry := element.Value.(*cacheEntry)
-	if entry.data == nil && !now.Before(entry.expires) {
-		c.remove(element)
-		return nil, false
-	}
 	c.order.MoveToFront(element)
-	return entry.data, true
+	return element.Value.(*cacheEntry).data, true
 }
 
-// put keeps the content of a file; data nil keeps that the object store lacks it, until missTTL has passed.
-// Content larger than the whole cache is not kept.
-func (c *cache) put(name string, data []byte, now time.Time) {
+// put keeps the content of a file. Content larger than the whole cache is not kept.
+func (c *cache) put(name string, data []byte) {
 	entry := &cacheEntry{name: name, data: data}
-	if data == nil {
-		entry.expires = now.Add(c.missTTL)
-	}
 	if entry.cost() > c.limit {
 		return
 	}
