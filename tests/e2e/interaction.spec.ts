@@ -2100,10 +2100,29 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await profile.release();
   await expect(control).toHaveAttribute("data-tone", "none");
   await chooseSkinTone(page, "dark");
+  // A choice whose response gets lost is saved all the same: after the error the profile reloads and shows it.
+  guard.allowConsole(/net::ERR_FAILED/);
+  let lost = false;
+  await page.route(
+    (url) => url.pathname === "/api/v1/account",
+    async (route) => {
+      if (route.request().method() !== "PATCH" || lost) {
+        await route.fallback();
+        return;
+      }
+      lost = true;
+      await route.fetch();
+      await route.abort("failed");
+    },
+  );
+  await control.click();
+  await page.locator('[data-testid="emoji-skin-tone-option"][data-tone="light"]').click();
+  await expect(errorToast(page, "network")).toBeVisible();
+  await expect(control).toHaveAttribute("data-tone", "light");
   await page.reload();
   await expectConversation(page, main.name);
   await page.getByTestId("composer-emoji").click();
-  await expect(control).toHaveAttribute("data-tone", "dark");
+  await expect(control).toHaveAttribute("data-tone", "light");
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
 

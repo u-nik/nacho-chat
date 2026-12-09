@@ -556,6 +556,28 @@ func (q *Queries) GetThreadSubscription(ctx context.Context, arg GetThreadSubscr
 	return last_read_seq, err
 }
 
+const hasUnkeyedReactions = `-- name: HasUnkeyedReactions :one
+select exists (
+    select 1 from reactions
+    where space_id = $1
+      and message_id = $2
+      and emoji_key is null
+)
+`
+
+type HasUnkeyedReactionsParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+// Whether the message still carries a reaction without a key.
+func (q *Queries) HasUnkeyedReactions(ctx context.Context, arg HasUnkeyedReactionsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUnkeyedReactions, arg.SpaceID, arg.MessageID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const keyReactions = `-- name: KeyReactions :execrows
 update reactions r
 set emoji     = first.emoji,
@@ -768,19 +790,23 @@ const listMessagesWithUnkeyedReactions = `-- name: ListMessagesWithUnkeyedReacti
 select distinct message_id
 from reactions
 where space_id = $1
+  and message_id > $2
   and emoji_key is null
 order by message_id
-limit $2
+limit $3
 `
 
 type ListMessagesWithUnkeyedReactionsParams struct {
 	SpaceID uuid.UUID
+	After   uuid.UUID
 	MaxRows int32
 }
 
-// The next messages of a Space that carry a reaction without a key, in the order of their ID.
+// The next messages of a Space after @after that carry a reaction without a key, in the order of their ID. No
+// index holds them (migration 00018): the query walks the reactions of the Space, and @after keeps a run from
+// walking the same ones again.
 func (q *Queries) ListMessagesWithUnkeyedReactions(ctx context.Context, arg ListMessagesWithUnkeyedReactionsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listMessagesWithUnkeyedReactions, arg.SpaceID, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listMessagesWithUnkeyedReactions, arg.SpaceID, arg.After, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}

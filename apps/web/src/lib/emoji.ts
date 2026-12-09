@@ -131,12 +131,20 @@ export function skinVariants(entry: EmojiEntry): EmojiOption[] {
   return [entry, ...entry.skins].map(({ emoji, label }) => ({ id: emoji, emoji, label, toned: false }));
 }
 
+interface ArrowPress {
+  key: string;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}
+
 // Where an arrow key leads from position `at` in a grid of `count` buttons with this many per row; null if the key is
-// no arrow key or leads out of the grid.
-export function arrowTarget(key: string, at: number, count: number, columns: number): number | null {
+// no arrow key or leads out of the grid. An arrow with Alt, Ctrl or the Command key is left alone: it may be a keyboard
+// shortcut, such as a custom binding for the skin tones of the emoji that has focus.
+export function arrowTarget(press: ArrowPress, at: number, count: number, columns: number): number | null {
   const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns };
-  const step = steps[key];
-  if (step === undefined || at < 0) {
+  const step = steps[press.key];
+  if (step === undefined || at < 0 || press.altKey || press.ctrlKey || press.metaKey) {
     return null;
   }
   const target = at + step;

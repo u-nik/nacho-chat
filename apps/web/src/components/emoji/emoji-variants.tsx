@@ -27,7 +27,7 @@ function VariantOptions({ entry, onPick, onClose }: VariantOptionsProps) {
 
   const move = (event: KeyboardEvent<HTMLButtonElement>) => {
     const all = Array.from(gridRef.current?.querySelectorAll<HTMLButtonElement>("button[data-emoji]") ?? []);
-    const target = arrowTarget(event.key, all.indexOf(event.currentTarget), all.length, EMOJI_VARIANT_COLUMNS);
+    const target = arrowTarget(event, all.indexOf(event.currentTarget), all.length, EMOJI_VARIANT_COLUMNS);
     if (target !== null) {
       event.preventDefault();
       all[target]?.focus();

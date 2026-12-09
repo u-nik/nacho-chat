@@ -20,7 +20,8 @@ import (
 // message alone, not its conversation: a channel in which many react at once keeps taking messages.
 //
 // Two spellings of an emoji, with and without a variation selector, are one reaction: they share a key
-// (validate.EmojiKey), and the message carries the emoji under the spelling that arrived first for it.
+// (validate.EmojiKey), and the message carries the emoji under the spelling that arrived first for it, until
+// the last reaction with the key is gone.
 
 // react runs change on a message the acting member may react to and tells the conversation if it changed
 // something. change gets the key of the emoji and returns the spelling the message carries it under; added
@@ -45,6 +46,19 @@ func (s *Service) react(ctx context.Context, accountID, spaceID, conversationID,
 		}
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
+		}
+		// Reactions from before the key, or from a pod of the release before, are merged first, as the job
+		// reaction_keys would: what follows then leaves the same rows whether or not the job has been here.
+		// Without that, taking back the reaction that set the spelling would hand the spelling on to
+		// whoever is left only after the job.
+		unkeyed, err := scope.Queries.HasUnkeyedReactions(ctx, dbgen.HasUnkeyedReactionsParams{SpaceID: spaceID, MessageID: messageID})
+		if err != nil {
+			return fmt.Errorf("look for reactions without a key: %w", err)
+		}
+		if unkeyed {
+			if err := mergeReactions(ctx, scope.Queries, spaceID, []uuid.UUID{messageID}); err != nil {
+				return err
+			}
 		}
 		spelling, changed, err := change(scope, validate.EmojiKey(emoji))
 		if err != nil {

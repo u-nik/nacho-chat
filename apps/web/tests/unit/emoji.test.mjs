@@ -162,15 +162,24 @@ test("an account without a known skin tone counts as neutral", () => {
 });
 
 test("the arrow keys move through a grid and stop at its edges", () => {
-  assert.equal(arrowTarget("ArrowRight", 0, 20, 8), 1);
-  assert.equal(arrowTarget("ArrowLeft", 1, 20, 8), 0);
-  assert.equal(arrowTarget("ArrowDown", 3, 20, 8), 11);
-  assert.equal(arrowTarget("ArrowUp", 11, 20, 8), 3);
-  assert.equal(arrowTarget("ArrowDown", 3, 20, 6), 9);
-  assert.equal(arrowTarget("ArrowLeft", 0, 20, 8), null);
-  assert.equal(arrowTarget("ArrowUp", 3, 20, 8), null);
-  assert.equal(arrowTarget("ArrowDown", 15, 20, 8), null);
-  assert.equal(arrowTarget("ArrowRight", 19, 20, 8), null);
-  assert.equal(arrowTarget("Enter", 3, 20, 8), null);
-  assert.equal(arrowTarget("ArrowRight", -1, 20, 8), null);
+  const press = (key, modifiers = {}) => ({ key, altKey: false, ctrlKey: false, metaKey: false, ...modifiers });
+  assert.equal(arrowTarget(press("ArrowRight"), 0, 20, 8), 1);
+  assert.equal(arrowTarget(press("ArrowLeft"), 1, 20, 8), 0);
+  assert.equal(arrowTarget(press("ArrowDown"), 3, 20, 8), 11);
+  assert.equal(arrowTarget(press("ArrowUp"), 11, 20, 8), 3);
+  assert.equal(arrowTarget(press("ArrowDown"), 3, 20, 6), 9);
+  assert.equal(arrowTarget(press("ArrowLeft"), 0, 20, 8), null);
+  assert.equal(arrowTarget(press("ArrowUp"), 3, 20, 8), null);
+  assert.equal(arrowTarget(press("ArrowDown"), 15, 20, 8), null);
+  assert.equal(arrowTarget(press("ArrowRight"), 19, 20, 8), null);
+  assert.equal(arrowTarget(press("Enter"), 3, 20, 8), null);
+  assert.equal(arrowTarget(press("ArrowRight"), -1, 20, 8), null);
+});
+
+test("an arrow key with Alt, Ctrl or the Command key is left to a keyboard shortcut", () => {
+  const press = (modifiers) => ({ key: "ArrowRight", altKey: false, ctrlKey: false, metaKey: false, ...modifiers });
+  assert.equal(arrowTarget(press({ altKey: true }), 0, 20, 8), null);
+  assert.equal(arrowTarget(press({ ctrlKey: true }), 0, 20, 8), null);
+  assert.equal(arrowTarget(press({ metaKey: true }), 0, 20, 8), null);
+  assert.equal(arrowTarget(press({}), 0, 20, 8), 1);
 });

@@ -12,16 +12,18 @@ create function nacho_emoji_key(emoji text) returns text
 -- Expand: the column comes without a value. What existed before this migration and what a pod of the previous
 -- release stores during the rollout carries none; a job fills it in and merges what two spellings had kept
 -- apart (migrations stay short). The next release makes the column required and moves the primary key to it.
--- The index only holds what is still pending and is empty afterwards.
+-- No index marks what is still pending: at this point that is every row, and building it would hold up every
+-- pod and every reaction for as long as the table is large. The job reads the table instead.
 alter table reactions add column emoji_key text;
-create index reactions_unkeyed_idx on reactions (space_id, message_id) where emoji_key is null;
 
--- The job gives a row its key and the spelling its emoji is shown with; nothing else changes a reaction.
+-- Merging gives a row its key and the spelling its emoji is shown with: the job does that, and whoever reacts
+-- to a message that still carries rows without a key. Nothing else changes a reaction.
 create policy reactions_update on reactions for update
     using (space_id = nacho_space()) with check (space_id = nacho_space());
 grant update (emoji, emoji_key) on reactions to nacho_app;
 
--- Spaces with reactions that carry no key yet; worker then fills them in per Space.
+-- Spaces with reactions that carry no key yet; worker then fills them in per Space. Without an index this
+-- reads the whole table, which the job does once per run.
 -- +goose StatementBegin
 create function nacho_spaces_with_unkeyed_reactions(max_rows integer) returns setof uuid
     language sql stable security definer
@@ -42,6 +44,5 @@ alter table accounts drop column emoji_skin_tone;
 drop function nacho_spaces_with_unkeyed_reactions(integer);
 revoke update (emoji, emoji_key) on reactions from nacho_app;
 drop policy reactions_update on reactions;
-drop index reactions_unkeyed_idx;
 alter table reactions drop column emoji_key;
 drop function nacho_emoji_key(text);

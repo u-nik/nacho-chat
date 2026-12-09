@@ -1510,8 +1510,8 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	if !slices.Equal(paged, []string{"Bob " + picture, "Cy 🚀", "Ada " + picture, "Cy " + picture, "Ada 1\u20e3", "Bob 1\u20e3"}) {
 		t.Errorf("who reacted, page by page = %v", paged)
 	}
-	// The spelling a message shows can change between two pages, when whoever set it takes the reaction back:
-	// the page goes by the key and repeats nobody.
+	// The spelling a message shows can change between two pages, when a pod of the release before removes the
+	// reaction that set it (it knows no key and merges nothing): the page goes by the key and repeats nobody.
 	moving := a.say(t, ada, acme, general.Id, "moving")
 	old(acme, moving.Id, adaMember, plain, 30)
 	old(acme, moving.Id, bobMember.Id, picture, 20)
@@ -1520,17 +1520,57 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	if len(head.Items) != 2 || head.Items[1].Member.Name != "Bob" || head.Items[1].Emoji != plain || head.NextCursor == nil {
 		t.Fatalf("first page while Ada's spelling leads = %+v", head)
 	}
-	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, moving.Id, plain), nil); got.status != http.StatusNoContent {
-		t.Fatalf("Ada takes hers back: status %d", got.status)
-	}
+	a.sql(t, "delete from reactions where message_id = $1 and member_id = $2", moving.Id, adaMember)
 	tail := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet,
 		messagePath(acme, general.Id, moving.Id)+"/reactions?limit=2&cursor="+url.QueryEscape(*head.NextCursor), nil), http.StatusOK)
 	if len(tail.Items) != 1 || tail.Items[0].Member.Name != "Cy" || tail.Items[0].Emoji != picture || tail.NextCursor != nil {
 		t.Errorf("second page after the spelling changed = %+v, want Cy alone", tail.Items)
 	}
-	// Whoever reacts before the job ran joins what is there.
-	if got := into[openapi.Message](t, a.call(t, ada, http.MethodPut, reactionPath(acme, general.Id, message.Id, picture), nil), http.StatusOK); got.Revision != 1 {
-		t.Errorf("Ada reacting again before the job: revision %d, want 1", got.Revision)
+
+	// Whoever reacts before the job ran joins what is there, and the message is merged on the way: the rows
+	// are the ones the job would have left. Taking back the reaction that set the spelling therefore leaves
+	// the spelling to the others, before the job as after it.
+	early := a.say(t, ada, acme, general.Id, "early")
+	old(acme, early.Id, adaMember, plain, 40)
+	old(acme, early.Id, bobMember.Id, picture, 30)
+	old(acme, early.Id, bobMember.Id, plain, 20)
+	if got := into[openapi.Message](t, a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, early.Id, picture), nil), http.StatusOK); got.Revision != 1 ||
+		!slices.Equal(summary(got.Reactions), []string{plain + " 2 mine"}) {
+		t.Errorf("Bob reacting again before the job: %v, revision %d, want no change", summary(got.Reactions), got.Revision)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji = $2 and emoji_key = $2", early.Id, plain); n != 2 {
+		t.Errorf("%d rows of the message carry the first spelling and its key after a reaction, want 2", n)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, early.Id, picture), nil); got.status != http.StatusNoContent {
+		t.Fatalf("Ada takes back the reaction that set the spelling: status %d", got.status)
+	}
+	if got := summary(a.shownAs(t, bob, acme, general.Id, early.Id).Reactions); !slices.Equal(got, []string{plain + " 1 mine"}) {
+		t.Errorf("after the first reaction is gone, before the job: %v, want its spelling for Bob", got)
+	}
+	// The same on a message that waits for the job.
+	late := a.say(t, ada, acme, general.Id, "late")
+	old(acme, late.Id, adaMember, plain, 40)
+	old(acme, late.Id, bobMember.Id, picture, 30)
+	// A reaction that changes nothing still merges: an emoji the message does not carry, taken back.
+	untouched := a.say(t, ada, acme, general.Id, "untouched by a reaction")
+	old(acme, untouched.Id, adaMember, plain, 40)
+	old(acme, untouched.Id, bobMember.Id, picture, 30)
+	if got := a.call(t, cy, http.MethodDelete, reactionPath(acme, general.Id, untouched.Id, "🚀"), nil); got.status != http.StatusNoContent {
+		t.Fatalf("taking back what is not there: status %d", got.status)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji_key is null", untouched.Id); n != 0 {
+		t.Errorf("%d rows without a key after somebody reacted to the message, want 0", n)
+	}
+	// A reaction that is refused leaves the rows as they were: the merge goes with its transaction.
+	full := a.say(t, ada, acme, general.Id, "full")
+	for i, emoji := range []string{"😀", "😁", "😂", "😃", "😄", "😅", "😆", "😇", "😈", "😉", "😊", "😋", "😌", "😍", "😎", "😏", "😐", "😑", "😒", "😓"} {
+		old(acme, full.Id, adaMember, emoji, 60-i)
+	}
+	if got := a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, full.Id, "🎉"), nil); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("the twenty-first emoji on rows without a key: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji_key is null", full.Id); n != 20 {
+		t.Errorf("%d rows without a key after a refused reaction, want all 20", n)
 	}
 	revision := a.shownAs(t, ada, acme, general.Id, message.Id).Revision
 
@@ -1584,6 +1624,12 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	}
 	if got := summary(a.shownAs(t, bob, acme, general.Id, other.Id).Reactions); !slices.Equal(got, []string{"👍 1 mine", picture + " 2 mine"}) {
 		t.Errorf("next to a reaction with its key, after the job: %v", got)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, late.Id, picture), nil); got.status != http.StatusNoContent {
+		t.Fatalf("Ada takes back the reaction that set the spelling, after the job: status %d", got.status)
+	}
+	if got := summary(a.shownAs(t, bob, acme, general.Id, late.Id).Reactions); !slices.Equal(got, []string{plain + " 1 mine"}) {
+		t.Errorf("after the first reaction is gone, after the job: %v, want its spelling for Bob", got)
 	}
 	// Afterwards either spelling still means the one reaction.
 	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, message.Id, plain), nil); got.status != http.StatusNoContent {

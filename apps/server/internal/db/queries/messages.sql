@@ -214,13 +214,25 @@ limit @max_rows;
 select nacho_spaces_with_unkeyed_reactions(@max_rows);
 
 -- name: ListMessagesWithUnkeyedReactions :many
--- The next messages of a Space that carry a reaction without a key, in the order of their ID.
+-- The next messages of a Space after @after that carry a reaction without a key, in the order of their ID. No
+-- index holds them (migration 00018): the query walks the reactions of the Space, and @after keeps a run from
+-- walking the same ones again.
 select distinct message_id
 from reactions
 where space_id = @space_id
+  and message_id > @after
   and emoji_key is null
 order by message_id
 limit @max_rows;
+
+-- name: HasUnkeyedReactions :one
+-- Whether the message still carries a reaction without a key.
+select exists (
+    select 1 from reactions
+    where space_id = @space_id
+      and message_id = @message_id
+      and emoji_key is null
+);
 
 -- name: LockMessagesForReactionKeys :many
 -- Locks the messages whose reactions the job reaction_keys rewrites, in the order of their ID: whoever reacts

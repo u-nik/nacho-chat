@@ -25,25 +25,38 @@ const (
 	reactionKeysTimeout = 10 * time.Minute
 )
 
-// keyReactions gives the reactions of a space their key (validate.EmojiKey), a batch of messages per
-// transaction, and merges what two spellings of an emoji kept apart on a message: every reaction takes the
-// spelling that arrived first, and a member who gave both keeps the earlier. It returns how many messages it
-// wrote; what rounds batches do not reach is left for the next run.
+// mergeReactions gives the reactions of messages their key (validate.EmojiKey) and merges what two spellings
+// of an emoji kept apart on a message: every reaction takes the spelling that arrived first, and a member who
+// gave both keeps the earlier. The caller holds the messages locked.
 //
 // Nobody sees a difference: the queries that show reactions read rows without a key the same way
-// (SummarizeReactions, ListReactions). So the job changes no revision and tells nobody.
+// (SummarizeReactions, ListReactions). So this changes no revision and tells nobody.
+func mergeReactions(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, messageIDs []uuid.UUID) error {
+	if _, err := queries.DropRepeatedReactions(ctx, dbgen.DropRepeatedReactionsParams{SpaceID: spaceID, MessageIds: messageIDs}); err != nil {
+		return fmt.Errorf("drop repeated reactions: %w", err)
+	}
+	if _, err := queries.KeyReactions(ctx, dbgen.KeyReactionsParams{SpaceID: spaceID, MessageIds: messageIDs}); err != nil {
+		return fmt.Errorf("write keys of reactions: %w", err)
+	}
+	return nil
+}
+
+// keyReactions merges the reactions of a space that carry no key yet (mergeReactions), a batch of messages
+// per transaction in the order of their ids. It returns how many messages it wrote; what rounds batches do
+// not reach is left for the next run.
 //
 // The batch locks its messages in the order of their ids, without their conversations, as the jobs of the
 // search index do (indexSpace). Whoever reacts holds one message and nothing after it, so the two wait for
 // each other in turn, never in a circle.
 func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds int) (int, error) {
 	written := 0
+	after := uuid.Nil
 	for range rounds {
 		var listed, batch []uuid.UUID
 		err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
 			var err error
 			listed, err = scope.Queries.ListMessagesWithUnkeyedReactions(ctx, dbgen.ListMessagesWithUnkeyedReactionsParams{
-				SpaceID: spaceID, MaxRows: reactionKeysBatch,
+				SpaceID: spaceID, After: after, MaxRows: reactionKeysBatch,
 			})
 			if err != nil {
 				return fmt.Errorf("list messages with reactions without a key: %w", err)
@@ -59,13 +72,7 @@ func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds in
 			if len(batch) == 0 {
 				return nil
 			}
-			if _, err := scope.Queries.DropRepeatedReactions(ctx, dbgen.DropRepeatedReactionsParams{SpaceID: spaceID, MessageIds: batch}); err != nil {
-				return fmt.Errorf("drop repeated reactions: %w", err)
-			}
-			if _, err := scope.Queries.KeyReactions(ctx, dbgen.KeyReactionsParams{SpaceID: spaceID, MessageIds: batch}); err != nil {
-				return fmt.Errorf("write keys of reactions: %w", err)
-			}
-			return nil
+			return mergeReactions(ctx, scope.Queries, spaceID, batch)
 		})
 		if errors.Is(err, tenant.ErrSpaceGone) {
 			return written, nil
@@ -77,6 +84,7 @@ func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds in
 		if len(listed) < reactionKeysBatch {
 			break
 		}
+		after = listed[len(listed)-1]
 	}
 	return written, nil
 }

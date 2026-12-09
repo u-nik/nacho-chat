@@ -27,10 +27,12 @@ export function useEmojiSkinTone(): EmojiSkinToneChoice {
       queryClient.setQueryData(accountKey, saved);
     },
     onError: async (error) => {
-      // The profile was saved elsewhere in the meantime: the choice stays locked until the newer state is here, with
-      // the version the next attempt is based on.
+      // After an error the profile reloads: the choice may have been saved although its response got lost. If the
+      // profile was saved elsewhere in the meantime, the choice stays locked until the newer state is here, with the
+      // version the next attempt is based on.
+      const reloaded = queryClient.invalidateQueries({ queryKey: accountKey });
       if (hasErrorCode(error, "precondition_failed")) {
-        await queryClient.invalidateQueries({ queryKey: accountKey });
+        await reloaded;
       }
     },
   });

@@ -51,7 +51,7 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
 
   const move = (event: KeyboardEvent<HTMLButtonElement>) => {
     const all = options();
-    const target = arrowTarget(event.key, all.indexOf(event.currentTarget), all.length, EMOJI_COLUMNS);
+    const target = arrowTarget(event, all.indexOf(event.currentTarget), all.length, EMOJI_COLUMNS);
     if (target !== null) {
       event.preventDefault();
       all[target]?.focus();

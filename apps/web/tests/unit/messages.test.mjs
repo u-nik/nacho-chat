@@ -241,6 +241,20 @@ test("whether one reacted oneself stays when an event leaves it open", () => {
     { emoji: "\u2764", count: 2, reacted: true },
     { emoji: "\u2764\uFE0F", count: 1, reacted: false },
   ]);
+  // A server of this release then merges them into one entry: the own reaction counts under whichever spelling it was.
+  for (const merged of ["\u2764", "\u2764\uFE0F"]) {
+    const one = message(2, { revision: 3, reactions: [{ emoji: merged, count: 2 }] });
+    assert.deepEqual(newerMessage(both, one).reactions, [{ emoji: merged, count: 2, reacted: true }]);
+  }
+  const others = message(2, {
+    revision: 2,
+    reactions: [
+      { emoji: "\u2764", count: 1, reacted: false },
+      { emoji: "\u2764\uFE0F", count: 1, reacted: false },
+    ],
+  });
+  const othersMerged = message(2, { revision: 3, reactions: [{ emoji: "\u2764\uFE0F", count: 2 }] });
+  assert.deepEqual(newerMessage(others, othersMerged).reactions, [{ emoji: "\u2764\uFE0F", count: 2, reacted: false }]);
 });
 
 test("a gap after the end reloads the history instead of appending the message", () => {
