@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// missCost is what a name the object store does not have counts against the bound of the cache: the name and
-// what the cache keeps beside it.
+// missCost is what an entry counts against the bound of the cache beside its name and content: what the cache
+// keeps for it.
 const missCost = 256
 
 // cache keeps what the object store answered for files of other builds, bounded by bytes: the content of a
@@ -34,10 +34,7 @@ func newCache(limit int, missTTL time.Duration) *cache {
 }
 
 func (e *cacheEntry) cost() int {
-	if e.data == nil {
-		return missCost
-	}
-	return len(e.data) + missCost
+	return len(e.name) + len(e.data) + missCost
 }
 
 // get returns what the cache knows of the file at now: its content, or nil with found true for a file the

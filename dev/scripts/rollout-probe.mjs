@@ -4,7 +4,7 @@
 // every round it writes the number of rounds to <progress>; on SIGTERM it ends after the round in progress and
 // exits with 1 if a single answer was not the file.
 // Usage: node rollout-probe.mjs <origin> <ca> <entry script of B> <files of A> <files of B> <progress>
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import https from "node:https";
 
 const [origin, caFile, entryB, filesA, filesB, progress] = process.argv.slice(2);
@@ -97,7 +97,9 @@ while (!stopping) {
   }
   await fetchAll([...assetsA, ...(seenB ? assetsB : [])].map((name) => `/assets/${name}`));
   rounds++;
-  writeFileSync(progress, `${rounds}\n`);
+  // Whole or not at all: rollout.sh reads it at any moment.
+  writeFileSync(`${progress}.tmp`, `${rounds}\n`);
+  renameSync(`${progress}.tmp`, progress);
 }
 
 console.log(

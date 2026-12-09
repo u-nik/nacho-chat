@@ -28,10 +28,11 @@ func newSiteWith(t *testing.T, index string, registration installation.Registrat
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"index.html":               index,
-		"favicon.svg":              "<svg/>",
-		"sw.js":                    "self.skipWaiting()",
-		"assets/index-abc12345.js": "console.log(1)",
+		"index.html":                index,
+		"favicon.svg":               "<svg/>",
+		"sw.js":                     "self.skipWaiting()",
+		"assets/index-abc12345.js":  "console.log(1)",
+		"assets/index-abc12345.css": "body{}",
 	}
 	for name, content := range files {
 		path := filepath.Join(dir, name)
@@ -124,6 +125,10 @@ func TestStaticFiles(t *testing.T) {
 	// A worker started from a script under assets/ may load and call nothing.
 	if policy := asset.Header().Get("Content-Security-Policy"); policy != "default-src 'none'" {
 		t.Errorf("asset: policy %q", policy)
+	}
+	// Every other file under assets/ runs nothing when opened as a page.
+	if policy := serve(site, http.MethodGet, "/assets/index-abc12345.css").Header().Get("Content-Security-Policy"); policy != "default-src 'none'; sandbox" {
+		t.Errorf("stylesheet: policy %q", policy)
 	}
 	icon := serve(site, http.MethodGet, "/favicon.svg")
 	if icon.Code != http.StatusOK || icon.Header().Get("Cache-Control") != "no-cache" {

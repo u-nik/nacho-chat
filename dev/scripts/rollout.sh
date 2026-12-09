@@ -2,7 +2,8 @@
 # Rollout test in the local cluster (docs/specification.md 5.12): with build A running, it rolls out build B,
 # whose files under assets/ differ, while dev/scripts/rollout-probe.mjs asks the Ingress, like browsers of both
 # builds, for the document and the files of A and B. Not a single answer may fail, and after the rollout, when
-# only pods of B are left, a tab of A must still load all its files. At the end, A runs again as before.
+# only pods of B are left, a tab of A must still load all its files. At the end, A runs again as before, also
+# when the test fails.
 #
 # A is what runs (task deploy before this). B is the same source with one line more in the client's entry
 # module: its hash changes, and with it the names of the chunks that import from it. api runs with two pods
@@ -27,9 +28,22 @@ build_b="$build_a-rollout"
 replicas=$("${kubectl[@]}" get deployment "$api" -o jsonpath='{.spec.replicas}')
 work=$(mktemp -d)
 probe=""
+built=""
+changed=""
+# However the test ends, A runs again as before, and Docker on this machine no longer holds the image of B (kind
+# keeps its copy, as it keeps those of task deploy).
 cleanup() {
+  local status=$?
   if [ -n "$probe" ]; then kill "$probe" 2>/dev/null || true; fi
+  if [ -n "$changed" ]; then
+    echo "== Back to A"
+    $helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set "image.server.tag=$build_a" \
+      --set "api.replicas=$replicas" --wait --timeout 10m >/dev/null ||
+      { echo "rollout.sh: A is not running again; task deploy brings it back" >&2; status=1; }
+  fi
+  if [ -n "$built" ]; then docker image rm "nacho/server:$build_b" >/dev/null 2>&1 || true; fi
   rm -rf "$work"
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -39,6 +53,7 @@ git ls-files -z -co --exclude-standard -- apps/server apps/web .dockerignore | t
 printf '\n// Only in the rollout test: build B differs from A in the names of its files.\ndocument.documentElement.dataset.rollout = "%s";\n' \
   "$build_b" >>"$work/src/apps/web/src/main.tsx"
 docker build --quiet -f "$work/src/apps/server/Dockerfile" --build-arg "BUILD=$build_b" -t "nacho/server:$build_b" "$work/src" >/dev/null
+built=1
 kind load docker-image --name "$cluster" "nacho/server:$build_b"
 
 # The files of each build, from its image.
@@ -62,6 +77,7 @@ fi
 echo "A has $(wc -l <"$work/files-a" | tr -d ' ') files, B $(wc -l <"$work/files-b" | tr -d ' '); $only_a only in A, $only_b only in B"
 
 echo "== Two pods of api with A"
+changed=1
 $helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set api.replicas=2 --wait --timeout 10m >/dev/null
 
 echo "== Probe: a page of A is open"
@@ -91,12 +107,6 @@ kill -TERM "$probe"
 status=0
 wait "$probe" || status=$?
 probe=""
-
-echo "== Back to A"
-$helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set "image.server.tag=$build_a" \
-  --set "api.replicas=$replicas" --wait --timeout 10m >/dev/null
-docker image rm "nacho/server:$build_b" >/dev/null || true
-
 if [ "$status" -ne 0 ]; then
   echo "rollout.sh: requests failed during or after the rollout" >&2
   exit 1

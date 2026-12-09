@@ -180,9 +180,10 @@ backs it up there; the chart's backup covers only what it runs itself.
   (`backup.enabled` stays on for them); database backup, point-in-time restore and its rehearsal are up to the service.
 - Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
   by path and supports conditional writes; create the bucket and allow the application's origin `PUT` with the headers
-  `content-type` and `if-none-match` in its CORS rules (7.1).
+  `content-type` and `if-none-match` in its CORS rules (7.1). Whoever may write to the bucket can serve scripts on the
+  application's origin through `web/` (specification 4.2): give its key to Nacho alone.
 - Backup storage (`backup.store.enabled: false`, `backup.store.external`): create the two buckets `backup.store`
-  names there.
+  names there. A restore of the files brings `web/` back with them, so the same holds for its key: Nacho's alone.
 - NATS (`nats.enabled: false`, `externalNats`): with JetStream in memory, and its number of nodes in
   `externalNats.replicas`.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
@@ -303,8 +304,8 @@ the chart knows only its name. Only the Secrets that the other switches need are
 | `nacho/nacho-db-migrate` | `username` = `nacho_migrate`, `password` | freely chosen |
 | `nacho/nacho-db-keycloak` | `username` = `keycloak`, `password` | freely chosen |
 | `nacho/nacho-keycloak-admin` | `username`, `password` | the first Keycloak admin in the realm `master`; keycloak-config-cli sets up the realm with it |
-| `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service |
-| `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage |
+| `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service; whoever holds it can serve scripts on the application's origin (specification 4.2) |
+| `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage, also as to scripts: a restore brings `web/` back |
 | `nacho/nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | credentials from the target outside the cluster; the two rclone crypt keys freely chosen (only with `backup.offsite.enabled`) |
 | `nacho/nacho-smtp` | `username`, `password` | from the SMTP provider (only with `smtp.auth`) |
 | `nacho/nacho-push` | `vapidPrivateKey` | the private key for Web Push (only with `push.enabled`) |

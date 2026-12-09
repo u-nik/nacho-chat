@@ -129,12 +129,14 @@ func TestTheCleanupRemovesOnlyTheFilesOfOldBuildsFromTheBucket(t *testing.T) {
 	shared := "assets/shared-" + randomHash(t) + ".js"
 	onlyOld := "assets/old-" + randomHash(t) + ".js"
 	onlyNew := "assets/new-" + randomHash(t) + ".js"
-	old := &clock{now: now.Add(-AssetKeep - 10*24*time.Hour)}
-	siteOld, _ := buildSite(t, map[string]string{shared: "s", onlyOld: "o"}, store, old)
-	publishOnce(t, siteOld)
+	// The bucket is that of every test, and the worker's tests run the cleanup now as well: the new build goes
+	// first, so that the shared file never lies there without a recent mark.
 	recent := &clock{now: now.Add(-10 * 24 * time.Hour)}
 	siteNew, _ := buildSite(t, map[string]string{shared: "s", onlyNew: "n"}, store, recent)
 	publishOnce(t, siteNew)
+	old := &clock{now: now.Add(-AssetKeep - 10*24*time.Hour)}
+	siteOld, _ := buildSite(t, map[string]string{shared: "s", onlyOld: "o"}, store, old)
+	publishOnce(t, siteOld)
 
 	worker := NewAssetCleanupWorker(store)
 	worker.now = func() time.Time { return now }

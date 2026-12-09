@@ -49,6 +49,12 @@ const (
 	maxAssetSize = 8 << 20
 	// cacheSize bounds what a pod keeps of other builds' files: several builds' worth of what a page loads.
 	cacheSize = 32 << 20
+	// missesSize bounds what a pod keeps of names the object store lacks, apart from the files: the route needs
+	// no session, and a flood of made-up names must not push out the files (some thousand names).
+	missesSize = 1 << 20
+	// maxNameLength bounds the name of a file under assets/: the build's longest has 35 characters, and a key in
+	// the object store at most 1024 bytes.
+	maxNameLength = 128
 	// missTTL is how long a pod remembers that the object store lacks a file: a pod of its build may still be
 	// about to publish it.
 	missTTL = 30 * time.Second
@@ -61,7 +67,8 @@ const (
 	// reports ready regardless: without the object store, api still starts (5.10). The chart gives a pod a
 	// minute to become ready before it restarts it (startupProbe).
 	publishWait = 30 * time.Second
-	// publishRetry is how soon a failed publication is tried again.
+	// publishRetry is how soon a failed publication is tried again at most: after one second at first, then
+	// twice as long each time. On a new installation the bucket appears a moment after the pod starts.
 	publishRetry = 15 * time.Second
 	// publishInterval is how often a running pod publishes again: its build's mark stays fresh for as long as
 	// it runs, and a file that went missing returns.
@@ -72,9 +79,15 @@ const (
 	resultError   = "error"
 )
 
-// assetName is the name of a file the build puts under assets/: <name>-<hash>.<extension>, with the hash as
-// Vite writes it, eight characters of base64url. The object store is asked only for such a name.
+// assetName is the form of a file the build puts under assets/: <name>-<hash>.<extension>, with the hash as
+// Vite writes it, eight characters of base64url.
 var assetName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*-[A-Za-z0-9_-]{8}(\.[a-z0-9]+)+$`)
+
+// isAssetName says whether the build could have written a file of this name under assets/. The object store is
+// asked only for such a name.
+func isAssetName(name string) bool {
+	return len(name) <= maxNameLength && assetName.MatchString(name)
+}
 
 // Bucket is what the files of the client need of the object store (storage.Store).
 type Bucket interface {
@@ -88,8 +101,10 @@ type Bucket interface {
 // those of its own build there and answers from there for files it lacks. It counts these answers
 // (prometheus.Collector).
 type Assets struct {
-	bucket   Bucket
-	cache    *cache
+	bucket Bucket
+	// files keeps the files the object store has, misses the names it lacks.
+	files    *cache
+	misses   *cache
 	flight   singleflight.Group
 	answers  *prometheus.CounterVec
 	failures ops.Seldom
@@ -105,7 +120,13 @@ func NewAssets(bucket Bucket) *Assets {
 	for _, result := range []string{resultServed, resultMissing, resultError} {
 		answers.WithLabelValues(result)
 	}
-	return &Assets{bucket: bucket, cache: newCache(cacheSize, missTTL), answers: answers, now: time.Now}
+	return &Assets{
+		bucket:  bucket,
+		files:   newCache(cacheSize, missTTL),
+		misses:  newCache(missesSize, missTTL),
+		answers: answers,
+		now:     time.Now,
+	}
 }
 
 func (a *Assets) Describe(ch chan<- *prometheus.Desc) { a.answers.Describe(ch) }
@@ -118,6 +139,8 @@ func assetHeaders(header http.Header, name string) {
 	header.Set("Cache-Control", "public, max-age=31536000, immutable")
 	if path.Ext(name) == ".js" {
 		header.Set("Content-Security-Policy", scriptPolicy)
+	} else {
+		header.Set("Content-Security-Policy", filePolicy)
 	}
 }
 
@@ -130,8 +153,8 @@ func contentType(name string) string {
 	return "application/octet-stream"
 }
 
-// serve answers a request for assets/<name>, a file of another build, from the object store. name matches
-// assetName. Whatever the store does not give is 404, as a file of no build is.
+// serve answers a request for assets/<name>, a file of another build, from the object store. isAssetName holds
+// for name. Whatever the store does not give is 404, as a file of no build is.
 func (a *Assets) serve(w http.ResponseWriter, r *http.Request, name string) {
 	data, err := a.load(r.Context(), name)
 	switch {
@@ -161,11 +184,16 @@ func (a *Assets) serve(w http.ResponseWriter, r *http.Request, name string) {
 // load returns the content of a file of another build: from the cache, or from the object store.
 // storage.ErrNotFound means the store lacks it.
 func (a *Assets) load(ctx context.Context, name string) ([]byte, error) {
-	if data, found := a.cache.get(name, a.now()); found {
-		if data == nil {
-			return nil, storage.ErrNotFound
-		}
+	now := a.now()
+	if data, found := a.files.get(name, now); found {
 		return data, nil
+	}
+	if _, found := a.misses.get(name, now); found {
+		return nil, storage.ErrNotFound
+	}
+	// The read below goes on without the browser; one that has left already starts none.
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	// After a rollout, many browsers ask for the same file at once: one request to the object store answers
 	// all of them. It runs on its own, so that a browser that leaves does not end it for the others.
@@ -175,9 +203,9 @@ func (a *Assets) load(ctx context.Context, name string) ([]byte, error) {
 		data, err := a.fetch(fetchCtx, name)
 		switch {
 		case err == nil:
-			a.cache.put(name, data, a.now())
+			a.files.put(name, data, a.now())
 		case errors.Is(err, storage.ErrNotFound):
-			a.cache.put(name, nil, a.now())
+			a.misses.put(name, nil, a.now())
 		}
 		return data, err
 	})
@@ -248,11 +276,11 @@ func listAll(ctx context.Context, bucket Bucket, prefix string) ([]string, error
 	}
 }
 
-// publish makes sure the files of a build lie in the object store: names, under assets/ of root. One list of
-// web/ says what is there; usually that is everything, and publishing costs this one request. Otherwise the
-// build is marked for today first and then every file that is missing is put there, each only if its key is
-// still free: the cleanup lists the files before the marks, so it never sees a file of this build without its
-// mark. publish says how many files it put there.
+// publish makes sure the files of a build lie in the object store: names, under assets/ of root. A list of web/
+// says what is there, one request per thousand keys; usually that is everything, and publishing costs no more.
+// Otherwise the build is marked for today first and then every file that is missing is put there, each only if
+// its key is still free: the cleanup lists the files before the marks, so it never sees a file of this build
+// without its mark. publish says how many files it put there.
 func (a *Assets) publish(ctx context.Context, root fs.FS, names []string) (int, error) {
 	keys, err := listAll(ctx, a.bucket, webPrefix)
 	if err != nil {

@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"time"
 )
@@ -9,7 +10,7 @@ import (
 func TestTheCacheStaysWithinItsBytesAndDropsTheLeastRecentlyUsedFirst(t *testing.T) {
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	entry := 1000
-	c := newCache(3*(entry+missCost), time.Minute)
+	c := newCache(3*(1+entry+missCost), time.Minute)
 	c.put("a", bytes.Repeat([]byte("a"), entry), now)
 	c.put("b", bytes.Repeat([]byte("b"), entry), now)
 	c.put("c", bytes.Repeat([]byte("c"), entry), now)
@@ -57,6 +58,12 @@ func TestTheCacheForgetsAMissAfterItsTime(t *testing.T) {
 	}
 	if c.size != 0 || len(c.entries) != 0 || c.order.Len() != 0 {
 		t.Errorf("a forgotten miss left %d bytes, %d entries", c.size, len(c.entries))
+	}
+	// A name counts with its length: made-up names are as long as a client likes.
+	long := strings.Repeat("x", 100)
+	c.put(long, nil, now)
+	if c.size != len(long)+missCost {
+		t.Errorf("a miss of %d characters counts %d bytes, want %d", len(long), c.size, len(long)+missCost)
 	}
 	// A file the store has stays, however old.
 	c.put("there", []byte{}, now)

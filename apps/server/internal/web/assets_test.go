@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -239,7 +241,7 @@ func TestAPodAnswersForTheFilesOfAnotherBuildFromTheObjectStore(t *testing.T) {
 			wantType := "text/javascript; charset=utf-8"
 			wantPolicy := "default-src 'none'"
 			if strings.HasSuffix(name, ".css") {
-				wantType, wantPolicy = "text/css; charset=utf-8", ""
+				wantType, wantPolicy = "text/css; charset=utf-8", "default-src 'none'; sandbox"
 			}
 			if got := header.Get("Content-Type"); got != wantType {
 				t.Errorf("%s: content type %q, want %q", name, got, wantType)
@@ -280,6 +282,7 @@ func TestOnlyANameABuildCouldHaveWrittenIsAskedOfTheObjectStore(t *testing.T) {
 		"/assets/index.html", "/assets/logo.png", "/assets/gone-000.js", "/assets/x-1234567.js",
 		"/assets/.hidden-abcdefgh.js", "/assets/sub/x-abcdefgh.js", "/assets/x-abcdefgh.JS", "/assets/x-abcdefgh",
 		"/assets/..%2Fbuilds%2Fx-abcdefgh.js", "/assets/x%00-abcdefgh.js",
+		"/assets/" + strings.Repeat("a", maxNameLength-11) + "-abcdefgh.js",
 	} {
 		if response := serve(site, http.MethodGet, target); response.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", target, response.Code)
@@ -287,6 +290,11 @@ func TestOnlyANameABuildCouldHaveWrittenIsAskedOfTheObjectStore(t *testing.T) {
 	}
 	if opens := bucket.count("open"); opens != 0 {
 		t.Errorf("%d requests reached the object store", opens)
+	}
+	// The longest name allowed is asked for.
+	serve(site, http.MethodGet, "/assets/"+strings.Repeat("a", maxNameLength-12)+"-abcdefgh.js")
+	if opens := bucket.count("open"); opens != 1 {
+		t.Errorf("a name of %d characters: %d requests to the object store, want 1", maxNameLength, opens)
 	}
 	document := serve(site, http.MethodGet, "/index.html")
 	if strings.Contains(document.Body.String(), "not this") || document.Code != http.StatusOK {
@@ -328,6 +336,59 @@ func TestAPodKeepsWhatTheObjectStoreAnsweredForAWhile(t *testing.T) {
 	at.Advance(missTTL)
 	if response := serve(siteA, http.MethodGet, "/assets/later-CCCCCCCC.js"); response.Code != http.StatusOK {
 		t.Errorf("after missTTL: status %d, want the file", response.Code)
+	}
+}
+
+// The route needs no session: a flood of made-up names is kept apart from the files and never pushes them out.
+func TestMadeUpNamesDoNotPushOutTheFilesOfAnotherBuild(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	siteA, assets := buildSite(t, buildA, bucket, at)
+	siteB, _ := buildSite(t, buildB, bucket, at)
+	publishOnce(t, siteB)
+	// Room for this one file only.
+	assets.files = newCache(len("index-BBBBBBBB.js")+len(buildB["assets/index-BBBBBBBB.js"])+missCost, missTTL)
+
+	serve(siteA, http.MethodGet, "/assets/index-BBBBBBBB.js")
+	for i := range 100 {
+		serve(siteA, http.MethodGet, fmt.Sprintf("/assets/made_up-%08d.js", i))
+	}
+	opens := bucket.count("open")
+	if response := serve(siteA, http.MethodGet, "/assets/index-BBBBBBBB.js"); response.Code != http.StatusOK {
+		t.Fatalf("status %d", response.Code)
+	}
+	if bucket.count("open") != opens {
+		t.Error("made-up names pushed the file out of the cache")
+	}
+}
+
+// A browser that has left before its file was looked up starts no read from the object store.
+func TestABrowserThatHasLeftStartsNoRead(t *testing.T) {
+	bucket := newMemoryBucket()
+	site, assets := buildSite(t, buildA, bucket, newClock())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/assets/other-00000000.js", nil)
+	site.ServeHTTP(httptest.NewRecorder(), request)
+	// A read the request started would still be running on its own: joining it waits until it is done.
+	_, _, _ = assets.flight.Do("other-00000000.js", func() (any, error) { return nil, nil })
+	if opens := bucket.count("open"); opens != 0 {
+		t.Errorf("%d reads from the object store for a browser that has left", opens)
+	}
+}
+
+// Whatever lies in the object store under a name of the right form is served on the application's origin: a
+// file that is no script runs nothing when opened as a page.
+func TestAFileFromTheObjectStoreRunsNothingAsAPage(t *testing.T) {
+	bucket := newMemoryBucket()
+	bucket.put(assetPrefix+"page-abcdefgh.html", []byte("<script>fetch('/api/v1/me')</script>"))
+	bucket.put(assetPrefix+"image-abcdefgh.svg", []byte("<svg><script>alert(1)</script></svg>"))
+	site, _ := buildSite(t, buildA, bucket, newClock())
+	for _, name := range []string{"page-abcdefgh.html", "image-abcdefgh.svg"} {
+		response := serve(site, http.MethodGet, "/assets/"+name)
+		if policy := response.Header().Get("Content-Security-Policy"); response.Code != http.StatusOK || policy != "default-src 'none'; sandbox" {
+			t.Errorf("%s: status %d, policy %q", name, response.Code, policy)
+		}
 	}
 }
 
@@ -462,6 +523,29 @@ func TestAPodIsReadyOnceItsFilesArePublishedOrAfterAWhileWithout(t *testing.T) {
 	cancel()
 	<-done
 
+	// On a new installation, the bucket appears a moment after the pod starts: the pod is ready soon after, not
+	// only after publishRetry.
+	late := newMemoryBucket()
+	late.fail = storage.ErrNotFound
+	soon, _ := buildSite(t, buildA, late, at)
+	ctx, cancel = context.WithCancel(context.Background())
+	done = make(chan struct{})
+	go func() {
+		soon.Publish(ctx)
+		close(done)
+	}()
+	waitUntil(t, func() bool { return late.count("list") > 0 })
+	late.mu.Lock()
+	late.fail = nil
+	late.mu.Unlock()
+	started := time.Now()
+	waitUntil(t, func() bool { return soon.Ready() == nil })
+	if waited := time.Since(started); waited >= publishRetry/2 {
+		t.Errorf("ready %s after the bucket appeared", waited)
+	}
+	cancel()
+	<-done
+
 	// Without the object store at all, as in the tests of the document, the pod is ready at once.
 	alone, _ := buildSite(t, buildA, nil, newClock())
 	if err := alone.Ready(); err != nil {
@@ -487,6 +571,7 @@ func TestNewSiteRefusesAFileOtherBuildsCouldNotServe(t *testing.T) {
 		"without hash": {"assets/logo.png": "png"},
 		"short hash":   {"assets/index-abc123.js": "x"},
 		"directory":    {"assets/sub/x-abcdefgh.js": "x"},
+		"long name":    {"assets/" + strings.Repeat("a", maxNameLength) + "-abcdefgh.js": "x"},
 	} {
 		dir := t.TempDir()
 		for file, content := range map[string]string{"index.html": document} {

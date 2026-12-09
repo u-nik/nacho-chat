@@ -54,7 +54,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
   Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
-  All of this is part of the Definition of Done.
+  Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built files runs
+  `task test:rollout`; CI does not run it. All of this is part of the Definition of Done.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
 - If the API changes, `apps/server/openapi/openapi.yaml` is committed along with it and the generated code is

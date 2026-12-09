@@ -39,7 +39,11 @@ const (
 	// scriptPolicy goes with every script under assets/. A page ignores it; a worker started from one of them
 	// (the one that reads long messages, apps/web/src/lib/markdown-worker.ts) is bound by it and may load and
 	// call nothing.
-	scriptPolicy      = "default-src 'none'"
+	scriptPolicy = "default-src 'none'"
+	// filePolicy goes with every other file under assets/. A stylesheet, font or image is not bound by it; a file
+	// opened as a page is, and runs nothing: the object store answers for other builds (5.12), and whatever lies
+	// there under a name of the right form would otherwise be a page of the application.
+	filePolicy        = "default-src 'none'; sandbox"
 	configPlaceholder = `"__NACHO_PUBLIC_CONFIG__"`
 )
 
@@ -117,8 +121,8 @@ func assetsOf(root fs.FS) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("web client: %w", err)
 		}
-		if !info.Mode().IsRegular() || !assetName.MatchString(entry.Name()) {
-			return nil, fmt.Errorf("web client: assets/%s is not a file named <name>-<hash>.<extension>", entry.Name())
+		if !info.Mode().IsRegular() || !isAssetName(entry.Name()) {
+			return nil, fmt.Errorf("web client: assets/%s is not a file named <name>-<hash>.<extension> of at most %d characters", entry.Name(), maxNameLength)
 		}
 		if info.Size() > maxAssetSize {
 			return nil, fmt.Errorf("web client: assets/%s is larger than %d bytes, more than pods of other builds serve", entry.Name(), maxAssetSize)
@@ -130,22 +134,28 @@ func assetsOf(root fs.FS) ([]string, error) {
 }
 
 // Publish puts the files of this build under assets/ into the object store and keeps them there while the
-// pod runs: at once, after a failure again soon, otherwise every publishInterval. It returns when ctx ends.
+// pod runs: at once, after a failure again soon (publishRetry), otherwise every publishInterval. It returns
+// when ctx ends.
 func (s *Site) Publish(ctx context.Context) {
 	if s.assets == nil {
 		return
 	}
+	failures := 0
 	for {
-		wait := publishInterval
 		uploaded, err := s.assets.publish(ctx, s.root, s.own)
-		switch {
-		case ctx.Err() != nil:
+		if ctx.Err() != nil {
 			return
-		case err != nil:
+		}
+		wait := publishInterval
+		if err != nil {
 			slog.WarnContext(ctx, "files of the web client are not in the object store yet", "error", err)
-			wait = publishRetry
-		case !s.published.Swap(true) || uploaded > 0:
-			slog.InfoContext(ctx, "files of the web client are in the object store", "uploaded", uploaded)
+			wait = min(publishRetry, time.Second<<min(failures, 4))
+			failures++
+		} else {
+			if !s.published.Swap(true) || uploaded > 0 {
+				slog.InfoContext(ctx, "files of the web client are in the object store", "uploaded", uploaded)
+			}
+			failures = 0
 		}
 		select {
 		case <-ctx.Done():
@@ -205,7 +215,7 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// A file of another build: the object store has it if a pod of that build has published it. Only a
 		// name the build could have written is asked for there; index.html always comes from this build.
-		if s.assets != nil && assetName.MatchString(file) {
+		if s.assets != nil && isAssetName(file) {
 			s.assets.serve(w, r, file)
 			return
 		}
