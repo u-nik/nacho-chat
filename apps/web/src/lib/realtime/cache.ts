@@ -122,7 +122,12 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
       const history = { queryKey: messageQueries.history(spaceId, entry.id).queryKey, exact: true };
       void queryClient.refetchQueries({ ...history, type: "active" });
       const followed = { queryKey: threadQueries.inConversation(spaceId, entry.id).queryKey, exact: true };
-      void queryClient.refetchQueries({ ...followed, type: "active" });
+      if (queryClient.isFetching(followed) > 0) {
+        // A first fetch in flight cannot be replaced: after it, the threads count as stale.
+        reloadAfterFetch(queryClient, followed.queryKey);
+      } else {
+        void queryClient.refetchQueries({ ...followed, type: "active" });
+      }
     }
   })();
 }

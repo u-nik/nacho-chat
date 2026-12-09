@@ -48,6 +48,7 @@ import {
   suggestion,
   switcherItem,
   thread,
+  threadInput,
 } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
@@ -319,15 +320,15 @@ test("if the followed threads cannot be loaded, the history says so instead of m
   await expect(summary).toHaveAttribute("data-replies", "1");
   await expect(summary).toHaveAttribute("data-unread", "0");
 
-  // "Try again", by keyboard, loads them: the mark is there, the notice is gone, and focus stays where its button
-  // was instead of falling to the start of the document.
+  // "Try again", by keyboard, loads them: the mark is there, the notice is gone, and the history has the focus its
+  // button had instead of letting it fall to the start of the document.
   failing = false;
   await page.getByTestId("thread-marks-retry").focus();
   await page.keyboard.press("Enter");
   await expect(summary).toHaveAttribute("data-unread", "1");
   await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
   await expect(page.getByTestId("thread-marks-error")).toHaveCount(0);
-  await expect(page.getByTestId("thread-marks-region")).toBeFocused();
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
 });
 
 test("a reply that arrives while the followed threads load for the first time is still marked", async ({
@@ -343,21 +344,27 @@ test("a reply that arrives while the followed threads load for the first time is
   await postReplies(bensPage, main, root, ["Um zehn"]);
   const summary = messageAt(page, 1).getByTestId("thread-summary");
   await expect(summary).toHaveAttribute("data-unread", "1");
-  await readThread(page, main, root, 1);
-  await expect(summary).toHaveAttribute("data-unread", "0");
 
-  // The page loads again. The server has answered its question for the threads Anna follows here; the answer, which
-  // says that nothing is new, is still on its way.
+  // Anna looks elsewhere in the Space and reads the thread on another device. The page hears of it, asks for the
+  // counters again, as it does on `threads.changed`, and drops the threads of the conversation, which nobody shows.
+  const asksForCounters = () =>
+    page.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
+  await openView(page, "members");
+  const dropped = asksForCounters();
+  await readThread(page, main, root, 1);
+  await dropped;
+
+  // Back in the conversation its threads load for the first time. The server has answered that nothing is new; the
+  // answer is still on its way.
   const first = await holdResponses(page, THREAD_LIST_PATH);
-  await page.reload();
-  await expectConversation(page, main.name);
+  await openConversation(page, main.name);
   await expect.poll(() => first.waiting()).toBe(1);
   await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
 
-  // Meanwhile Ben replies. The page hears of it and asks for the counters again, as it does on `threads.changed`.
-  const counters = page.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
+  // Meanwhile Ben replies, and the page hears of it.
+  const heard = asksForCounters();
   await postReplies(bensPage, main, root, ["Oder um elf"]);
-  await counters;
+  await heard;
   await first.release();
   // The answer that was on its way does not count as the last word: the page asks again and marks the reply.
   await expect(summary).toHaveAttribute("data-replies", "2");
@@ -640,9 +647,9 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(replyAt(bensPage, 151).getByTestId("message-body")).toHaveText("Mittendrin");
   await expect(replyAt(bensPage, 151)).toBeInViewport();
   await expect(replyAt(bensPage, 60)).toHaveCount(0);
-  // The button is gone, and focus stays where it was instead of falling to the start of the document.
+  // The button is gone, and the thread has the focus it had instead of letting it fall to the start of the document.
   await expect(thread(bensPage).getByTestId("thread-jump-latest")).toHaveCount(0);
-  await expect(thread(bensPage).getByTestId("thread-jump-region")).toBeFocused();
+  await expect(scroller).toBeFocused();
   // From the end the thread follows what is added, as always.
   await postReplies(page, main, root, ["Noch eine"]);
   await expect(replyAt(bensPage, 152).getByTestId("message-body")).toHaveText("Noch eine");
@@ -674,6 +681,76 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(scroller).toHaveAttribute("data-first-seq", "103");
   await expect(scroller).toHaveAttribute("data-last-seq", "152");
   await expect(replyAt(bensPage, 152)).toBeInViewport();
+});
+
+test("a reply sent from the middle of a long thread stays in reach if neither the way to its end nor the reply gets through", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(120, "Antwort"));
+  const linked = replies[29];
+  if (linked === undefined) {
+    throw new Error("the linked reply was not stored");
+  }
+  await bensPage.goto(linked.permalink);
+  await expectConversation(bensPage, main.name);
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(replyAt(bensPage, 30)).toHaveAttribute("data-highlighted", "true");
+  await expect(scroller).toHaveAttribute("data-last-seq", "55");
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+
+  // From now on nothing of the thread's replies gets through, neither reading them nor sending one.
+  guard.allowConsole(/net::ERR_FAILED/);
+  let readsFail = true;
+  let sendsFail = true;
+  await bensPage.route(
+    (url) => REPLY_LIST_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "POST" ? sendsFail : readsFail) {
+        await route.abort("failed");
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  await threadInput(bensPage).fill("Dazu noch etwas");
+  await threadInput(bensPage).press("Enter");
+  // The reply is where Ben is, failed and with its retry, not waiting unseen at an end he cannot get to.
+  const outgoing = thread(bensPage).getByTestId("outgoing-message");
+  await expect(outgoing).toHaveAttribute("data-status", "failed");
+  await expect(outgoing.getByTestId("message-body")).toHaveText("Dazu noch etwas");
+  await expect(threadInput(bensPage)).toHaveValue("");
+  await expect(scroller).toHaveAttribute("data-last-seq", "55");
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+
+  // Reading works again. At the end of what is loaded the next replies load in front of the waiting reply: the view
+  // is no longer at the end of what is loaded, and the way to the latest reply stays on offer.
+  readsFail = false;
+  await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(scroller).toHaveAttribute("data-last-seq", "105");
+  await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  await expect(thread(bensPage).getByTestId("thread-jump-latest")).toBeVisible();
+  await expect(outgoing).toHaveAttribute("data-status", "failed");
+
+  // "Try again" sends it from here: it no longer waits, and the thread counts one reply more. At its end the thread
+  // shows it as Ben's reply.
+  sendsFail = false;
+  await outgoing.getByTestId("outgoing-retry").click();
+  await expect(outgoing).toHaveCount(0);
+  await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "121");
+  await scroller.evaluate((element) => element.scrollTo(0, 0));
+  await thread(bensPage).getByTestId("thread-jump-latest").click();
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  await expect(replyAt(bensPage, 121).getByTestId("message-body")).toHaveText("Dazu noch etwas");
+  await expect(replyAt(bensPage, 121)).toHaveAttribute("data-own", "true");
+  await expect(replyAt(bensPage, 121)).toBeInViewport();
 });
 
 test("a mention from the suggestion list goes out as an ID, is highlighted, and counts separately", async ({

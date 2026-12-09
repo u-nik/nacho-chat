@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } 
 import { useCallback, useMemo, useState } from "react";
 import { $api } from "@/lib/api/client";
 import { type HistoryRow, historyMessages, historyRows } from "@/lib/messages";
-import { isSending, shownOutgoing } from "@/lib/outbox";
+import { isSending, pendingOutgoing } from "@/lib/outbox";
 import { reportMutationError } from "@/lib/queries/client";
 import { adoptThread, dropThreadFollow } from "@/lib/queries/sync";
 import { showRepliesAt, threadQueries } from "@/lib/queries/threads";
@@ -71,10 +71,9 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   const hasOlder = firstSeq > 1 && !(pages.length > 1 && pages[0]?.items.length === 0);
   const atEnd = lastSeq >= lastReplySeq || (pages.length > 1 && pages.at(-1)?.items.length === 0);
 
-  const outgoing = useMemo(
-    () => shownOutgoing(outbox, replies, ownMemberId, atEnd),
-    [atEnd, outbox, replies, ownMemberId],
-  );
+  // Also in a slice that stops before the end of the thread: whoever sends from there is taken to the end, but if
+  // that fails, the reply stays in reach where they are, on its way or failed with its retry.
+  const outgoing = useMemo(() => pendingOutgoing(outbox, replies, ownMemberId), [outbox, replies, ownMemberId]);
   const rows = useMemo(
     () => historyRows(replies, outgoing, { unreadAfterSeq, ownMemberId }),
     [replies, outgoing, unreadAfterSeq, ownMemberId],

@@ -7,7 +7,7 @@ import { ArchivedNotice } from "@/components/conversation/archived-notice";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
-import { FocusKeeper } from "@/components/layout/focus-keeper";
+import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { DayDivider } from "@/components/message/day-divider";
 import { MessageRow } from "@/components/message/message-row";
 import { OutgoingMessage } from "@/components/message/outgoing-message";
@@ -45,6 +45,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
   const scroll = useThreadScroll({
     firstKey: thread.rows[0]?.key ?? null,
     lastKey: thread.rows.at(-1)?.key ?? null,
+    count: thread.rows.length,
     lastQueuedAt: thread.lastQueuedAt,
     anchorId,
     atEnd: thread.atEnd,
@@ -55,6 +56,9 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     showLatest: thread.showLatest,
   });
   const { scrollerRef } = scroll;
+  // Offered whenever the end of the thread is not in view; once it is, the button goes and the thread takes its focus.
+  const jumpOffered = !scroll.atBottom || !thread.atEnd;
+  const jumpUsed = useFocusHandover(jumpOffered, scrollerRef);
   useThreadReadState({
     spaceId: space.id,
     conversationId: conversation.id,
@@ -198,21 +202,21 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
             </p>
           )}
         </div>
-        {/* The button goes once the end is in view: its place holds focus instead of letting it fall into nothing. */}
-        <FocusKeeper testId="thread-jump-region">
-          {(!scroll.atBottom || !thread.atEnd) && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
-              onClick={scroll.jumpToEnd}
-              data-testid="thread-jump-latest"
-            >
-              <ArrowDown aria-hidden="true" />
-              {texts.jumpToLatest}
-            </Button>
-          )}
-        </FocusKeeper>
+        {jumpOffered && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
+            onClick={(event) => {
+              jumpUsed(event.currentTarget);
+              scroll.jumpToEnd();
+            }}
+            data-testid="thread-jump-latest"
+          >
+            <ArrowDown aria-hidden="true" />
+            {texts.jumpToLatest}
+          </Button>
+        )}
       </div>
       {thread.error !== null && (
         <div

@@ -4,7 +4,7 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useSendMessage } from "@/components/composer/use-send-message";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { ErrorNote } from "@/components/layout/error-note";
-import { FocusKeeper } from "@/components/layout/focus-keeper";
+import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { Button } from "@/components/ui/button";
 import { authorName } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
@@ -79,6 +79,8 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const outgoing = useSendMessage(space.id, conversation.id);
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
+  // With the notice about the marks its "Try again" goes: the history takes the focus it had.
+  const marksRetried = useFocusHandover(unreadReplies.error !== null, scrollerRef);
 
   // Whoever sends keeps reading at the end: the view jumps there, even from older history.
   const onSent = useEffectEvent(() => {
@@ -223,23 +225,28 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
           </Button>
         </div>
       )}
-      {/* With the notice its button goes: its place holds focus instead of letting it fall into nothing. */}
-      <FocusKeeper className="shrink-0" testId="thread-marks-region">
-        {unreadReplies.error !== null && (
-          <div
-            className="flex flex-wrap items-center gap-3 border-t border-border px-6 py-2"
-            data-testid="thread-marks-error"
-          >
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <p className="text-label">{texts.threadMarksFailed}</p>
-              <ErrorNote error={unreadReplies.error} />
-            </div>
-            <Button variant="secondary" size="sm" onClick={unreadReplies.retry} data-testid="thread-marks-retry">
-              {messages.errorView.retry}
-            </Button>
+      {unreadReplies.error !== null && (
+        <div
+          className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-6 py-2"
+          data-testid="thread-marks-error"
+        >
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="text-label">{texts.threadMarksFailed}</p>
+            <ErrorNote error={unreadReplies.error} />
           </div>
-        )}
-      </FocusKeeper>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={(event) => {
+              marksRetried(event.currentTarget);
+              unreadReplies.retry();
+            }}
+            data-testid="thread-marks-retry"
+          >
+            {messages.errorView.retry}
+          </Button>
+        </div>
+      )}
       <div aria-live="polite" className="sr-only" data-testid="message-announcer">
         {announcement !== null && <p key={announcement.id}>{announcement.text}</p>}
       </div>

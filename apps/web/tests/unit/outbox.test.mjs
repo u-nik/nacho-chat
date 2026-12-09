@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { failed, isSending, pendingOutgoing, queued, retried, settled, shownOutgoing } from "../../src/lib/outbox.ts";
+import { failed, isSending, pendingOutgoing, queued, retried, settled } from "../../src/lib/outbox.ts";
 
 const NOW = new Date("2030-03-05T12:00:00Z");
 
@@ -80,31 +80,6 @@ test("even a message considered failed no longer waits once it is in the history
     pendingOutgoing(outbox, [stored(null, "ich"), stored("c", "ich")], "ich").map((entry) => entry.clientId),
     ["a", "b"],
   );
-});
-
-test("a slice that ends before the end of its thread shows only the replies that failed", () => {
-  const stored = (clientId, authorId) => ({ clientId, author: { id: authorId } });
-  const outbox = failed(queued(queued([], "a", "Erste", NOW), "b", "Zweite", NOW), "a", new Error("no connection"));
-  // At the end of the thread everything that waits is shown.
-  assert.deepEqual(
-    shownOutgoing(outbox, [], "ich", true).map((entry) => [entry.clientId, entry.status]),
-    [
-      ["a", "failed"],
-      ["b", "sending"],
-    ],
-  );
-  // Before the end, what is on its way appears where the view goes next; what failed stays with its retry.
-  assert.deepEqual(
-    shownOutgoing(outbox, [], "ich", false).map((entry) => [entry.clientId, entry.status]),
-    [["a", "failed"]],
-  );
-  // A failed reply that arrived after all is not shown, wherever the slice is.
-  assert.deepEqual(shownOutgoing(outbox, [stored("a", "ich")], "ich", false), []);
-  assert.deepEqual(
-    shownOutgoing(outbox, [stored("a", "ich")], "ich", true).map((entry) => entry.clientId),
-    ["b"],
-  );
-  assert.deepEqual(shownOutgoing([], [], "ich", false), []);
 });
 
 test("in flight is what is being sent right now; a failed message only waits for the person", () => {

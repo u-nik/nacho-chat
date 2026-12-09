@@ -2,10 +2,11 @@ import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, use
 import { HISTORY_END_THRESHOLD_PX } from "@/constants/chat";
 
 interface ThreadScrollOptions {
-  // The keys of the first and the last row: if the first changes, something was added at the top; if the last changes,
-  // at the bottom.
+  // The keys of the first and the last row and how many rows there are: if they change, rows were added or removed.
+  // The last key alone would miss replies loaded in front of one that is still waiting to be sent.
   firstKey: string | null;
   lastKey: string | null;
+  count: number;
   // When something was last submitted: whoever sends keeps reading at the end.
   lastQueuedAt: string | null;
   // The reply at which a permalink opens the thread.
@@ -41,7 +42,8 @@ function isAtBottom(scroller: HTMLElement): boolean {
 // is at the end of the thread stays there when replies are added; whoever reaches the end of a slice that stops
 // earlier (opened at a linked reply) gets the next replies below and reads on from where they are.
 export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
-  const { firstKey, lastKey, lastQueuedAt, anchorId, atEnd, idle, loadNewer, jumping, landed, showLatest } = options;
+  const { firstKey, lastKey, count, lastQueuedAt, anchorId, atEnd, idle, loadNewer, jumping, landed, showLatest } =
+    options;
   const scrollerRef = useRef<HTMLDivElement>(null);
   // Whatever is read from the DOM is kept in state: other hooks' effects depend on it. Not at the bottom until the
   // thread is where it opens: nobody has read to the end before that.
@@ -50,7 +52,7 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
   // the end of a slice that stops earlier by scrolling does not make them follow.
   const sticks = useRef(false);
   const heldFromEnd = useRef<number | null>(null);
-  const shape = `${firstKey}:${lastKey}`;
+  const shape = `${firstKey}:${lastKey}:${count}`;
   // A jump to the end that needs the slice from there: the rows shown and the count of arrivals when it was asked
   // for, and whether its fetch has been seen running.
   const jump = useRef<{ from: string; since: number; started: boolean } | null>(null);
