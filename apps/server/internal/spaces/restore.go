@@ -33,8 +33,9 @@ func (RestoreNotifyArgs) Kind() string { return "space_restore_notify" }
 func (RestoreNotifyArgs) InsertOpts() river.InsertOpts {
 	// Every connection asks again what it listens to within five minutes and then finds the space on its
 	// own (docs/specification.md 5.8): the job is only faster, and a later run is worth nothing. River
-	// waits about attempt^4 seconds between attempts, so four attempts end after about 100 seconds. During
-	// an update a worker of the previous release may take the job and fail it as unknown; then the five
+	// waits about attempt^4 seconds between attempts, so four attempts that fail fast end after about 100
+	// seconds; attempts that run into the timeout take longer and are worth that much less. During an
+	// update a worker of the previous release may take the job and fail it as unknown; then the five
 	// minutes apply.
 	return river.InsertOpts{MaxAttempts: 4}
 }

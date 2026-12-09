@@ -524,8 +524,8 @@ export function markFetchesStale(queryClient: QueryClient, spaceId: string): voi
   }
 }
 
-// The member's name and picture as they are now, wherever the cache shows them in the Space. Nothing reloads for it: a
-// list loaded later brings them anyway.
+// The member's name and picture as they are now, wherever the cache shows them in the Space. No list reloads for it: a
+// list loaded later brings them anyway. Only what is being fetched right now reloads afterwards.
 function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
   for (const query of queriesOf(queryClient, spaceId)) {
     const shown = query.state.data;
@@ -546,9 +546,12 @@ export async function reloadMember(queryClient: QueryClient, spaceId: string, me
   let fetched: MemberLook;
   try {
     fetched = await queryClient.fetchQuery({ ...member, staleTime: 0 });
-  } catch {
-    // Superseded by a later call, which writes the result, or failed: what is shown gets the new name the next time it
-    // loads.
+  } catch (error) {
+    // Superseded by a later call, which writes the result. Or failed: what is shown gets the new name the next time it
+    // loads, and so does what is being fetched right now.
+    if (!isCancelledError(error)) {
+      markFetchesStale(queryClient, spaceId);
+    }
     return;
   }
   if (cacheStamp(queryClient, member.queryKey) === fetchedBefore) {

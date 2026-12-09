@@ -1,7 +1,8 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
-// The cache counts alongside what arrived for a key while nothing was stored there yet (an event for a history that is
-// loading for the first time).
+// The cache counts alongside what arrived for a key and could not be written there: nothing was stored yet (an event for
+// a history that is loading for the first time), or what is stored does not show it (a new name for a page being
+// fetched).
 function heardKey(queryKey: QueryKey): QueryKey {
   return ["heard", ...queryKey];
 }
