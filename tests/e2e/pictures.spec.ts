@@ -1,8 +1,13 @@
 import type { Page } from "@playwright/test";
 import {
+  apiError,
   cancelAlert,
   confirmAlert,
   countReads,
+  createInvitationLink,
+  createSpace,
+  expectInSpace,
+  inviteByEmail,
   memberRow,
   openProfile,
   openView,
@@ -16,6 +21,10 @@ import { newPerson } from "./support/keycloak.ts";
 
 // Where a picture goes: the avatar of the account and the icon of a Space.
 const PICTURE_PATH = /^\/api\/v1\/(account\/avatar|spaces\/[^/]+\/icon)$/;
+// Where members get the icon of their Space, and where whoever is only invited gets it: behind the link of the
+// invitation, or for an invitation to their own address.
+const SPACE_ICON_PATH = /^\/api\/v1\/spaces\/[^/]+\/icon$/;
+const INVITATION_ICON_PATH = /^\/api\/v1\/(account\/)?invitations\/[^/]+\/icon$/;
 
 /** Counts how often the page sends a picture to the server. */
 function countUploads(page: Page): () => number {
@@ -115,6 +124,81 @@ test("all members see a picture as the Space icon immediately; an open settings 
   await expect(page.getByTestId("settings-picture")).not.toHaveAttribute("data-picture");
   await expect(page.getByTestId("settings-picture-choose")).toBeFocused();
   await expect(bensIcon).not.toHaveAttribute("data-picture");
+});
+
+test("whoever is invited sees the picture of the Space, among the open invitations and behind the link", async ({
+  page,
+  newSession,
+}) => {
+  const anna = newPerson();
+  const ben = newPerson();
+  await signUp(page, anna);
+  const space = await createSpace(page);
+  await openView(page, "settings");
+  await page.getByTestId("settings-picture-input").setInputFiles(pngFile("icon.png", 300, 300));
+  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+  const bensPage = await newSession();
+  await signUp(bensPage, ben);
+  await openView(page, "invitations");
+  const link = await inviteByEmail(page, ben.email);
+
+  // Among the invitations to his own address, which the Space rail offers.
+  await bensPage.reload();
+  const button = bensPage.getByTestId("account-invitations-button");
+  await expect(button).toHaveAttribute("data-count", "1");
+  await button.click();
+  const offered = bensPage
+    .getByTestId("account-invitations-dialog")
+    .locator(`[data-testid="account-invitation"][data-space-name="${space.name}"]`);
+  await expectImageLoaded(offered.getByTestId("space-icon"));
+
+  // Behind the link from the email. Ben is not a member yet: the Space's own address would refuse him.
+  const fromSpace = countReads(bensPage, SPACE_ICON_PATH);
+  await bensPage.goto(link);
+  const invitation = bensPage.getByTestId("invitation");
+  await expect(invitation.getByTestId("invitation-accept")).toBeVisible();
+  await expectImageLoaded(invitation.getByTestId("space-icon"));
+  expect(fromSpace()).toBe(0);
+
+  // Once he has joined, the Space shows it to him as to every member.
+  await invitation.getByTestId("invitation-accept").click();
+  await expectInSpace(bensPage, space);
+  await expectImageLoaded(railItem(bensPage, space.slug).getByTestId("space-icon"));
+});
+
+test("if the picture of the Space does not load, the invitation shows the initials and can still be accepted", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await openView(page, "settings");
+  await page.getByTestId("settings-picture-input").setInputFiles(pngFile("icon.png", 300, 300));
+  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+  await openView(page, "invitations");
+  const link = await createInvitationLink(page);
+  const bensPage = await newSession();
+  await signUp(bensPage, newPerson());
+
+  // What a pod of the previous release answers during an update: it does not know the address of the picture.
+  guard.allowStatus(404, INVITATION_ICON_PATH);
+  const asked = countReads(bensPage, INVITATION_ICON_PATH);
+  await bensPage.route(
+    (url) => INVITATION_ICON_PATH.test(url.pathname),
+    (route) => route.fulfill(apiError(404, "not_found")),
+  );
+  await bensPage.goto(link);
+  const invitation = bensPage.getByTestId("invitation");
+  await expect(invitation.getByTestId("invitation-accept")).toBeVisible();
+  // The page did ask for the picture: only then does the missing one show the fallback and not a preview without one.
+  await expect.poll(asked).toBeGreaterThan(0);
+  const icon = invitation.getByTestId("space-icon");
+  await expect(icon).not.toHaveAttribute("data-picture");
+  await expect(icon).toHaveText(/\S/);
+
+  await invitation.getByTestId("invitation-accept").click();
+  await expectInSpace(bensPage, space);
 });
 
 test("the field reports a file that is not an image without sending it", async ({ page }) => {

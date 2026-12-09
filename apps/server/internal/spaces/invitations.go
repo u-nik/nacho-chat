@@ -16,8 +16,10 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
@@ -409,6 +411,67 @@ func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, in
 	return view, err
 }
 
+// shownInvitation is what the link of an invitation shows to an account that follows it.
+type shownInvitation struct {
+	invitation dbgen.Invitation
+	space      dbgen.Space
+	// member says that the account is an active member of the space already.
+	member bool
+}
+
+// invitationShownTo returns the invitation with this token and the space it leads to, if the account may
+// see them (docs/specification.md 3.4): a link shows them to everybody who is signed in, an invitation by
+// e-mail only to the account with the invited address, and both only while somebody can accept them. To a
+// member the link keeps leading into the space. The transaction has presented the token
+// (tenant.PresentInvitationToken); without that the schema shows neither.
+func (s *Service) invitationShownTo(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID, tokenHash []byte) (shownInvitation, error) {
+	var none shownInvitation
+	account, err := queries.GetAccount(ctx, accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return none, apierror.Unauthenticated()
+	}
+	if err != nil {
+		return none, fmt.Errorf("load account: %w", err)
+	}
+	invitation, err := queries.GetInvitationByTokenHash(ctx, tokenHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return none, apierror.NotFound()
+	}
+	if err != nil {
+		return none, fmt.Errorf("load invitation: %w", err)
+	}
+	space, err := queries.GetSpace(ctx, invitation.SpaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The schema shows the space of an invitation only while somebody can accept it.
+		return none, apierror.InvitationGone()
+	}
+	if err != nil {
+		return none, fmt.Errorf("load space of invitation: %w", err)
+	}
+	_, err = queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: space.ID, AccountID: &account.ID})
+	member := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return none, fmt.Errorf("check membership: %w", err)
+	}
+	switch {
+	case member && space.DeletedAt != nil:
+		return none, apierror.InvitationGone()
+	case member:
+		// Nothing left to accept, but the link still leads somewhere: into the space.
+	case !s.open(invitation, space):
+		return none, apierror.InvitationGone()
+	case invitation.Kind == kindEmail:
+		forAccount, err := queries.InvitationIsFor(ctx, dbgen.InvitationIsForParams{SpaceID: space.ID, ID: invitation.ID, Email: account.Email})
+		if err != nil {
+			return none, fmt.Errorf("compare invited address: %w", err)
+		}
+		if !forAccount {
+			return none, apierror.InvitationNotForYou()
+		}
+	}
+	return shownInvitation{invitation: invitation, space: space, member: member}, nil
+}
+
 // PreviewInvitation shows where the link with this token leads, before anybody accepts it.
 func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token string) (openapi.InvitationPreview, error) {
 	hash, ok := secret.HashToken(token)
@@ -417,62 +480,57 @@ func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token stri
 	}
 	var preview openapi.InvitationPreview
 	err := s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
-		tx, queries := work.Tx, work.Queries
-		account, err := queries.GetAccount(ctx, actor.AccountID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apierror.Unauthenticated()
-		}
-		if err != nil {
-			return fmt.Errorf("load account: %w", err)
-		}
-		if err := tenant.PresentInvitationToken(ctx, tx, hash); err != nil {
+		if err := tenant.PresentInvitationToken(ctx, work.Tx, hash); err != nil {
 			return err
 		}
-		invitation, err := queries.GetInvitationByTokenHash(ctx, hash)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apierror.NotFound()
-		}
+		shown, err := s.invitationShownTo(ctx, work.Queries, actor.AccountID, hash)
 		if err != nil {
-			return fmt.Errorf("load invitation: %w", err)
+			return err
 		}
-		space, err := queries.GetSpace(ctx, invitation.SpaceID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			// The schema shows the space of an invitation only while somebody can accept it.
-			return apierror.InvitationGone()
-		}
-		if err != nil {
-			return fmt.Errorf("load space of invitation: %w", err)
-		}
-		_, err = queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: space.ID, AccountID: &account.ID})
-		member := err == nil
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("check membership: %w", err)
-		}
-		switch {
-		case member && space.DeletedAt != nil:
-			return apierror.InvitationGone()
-		case member:
-			// Nothing left to accept, but the link still leads somewhere: into the space.
-		case !s.open(invitation, space):
-			return apierror.InvitationGone()
-		case invitation.Kind == kindEmail:
-			forAccount, err := queries.InvitationIsFor(ctx, dbgen.InvitationIsForParams{SpaceID: space.ID, ID: invitation.ID, Email: account.Email})
-			if err != nil {
-				return fmt.Errorf("compare invited address: %w", err)
-			}
-			if !forAccount {
-				return apierror.InvitationNotForYou()
-			}
+		space := openapi.InvitedSpace{Name: shown.space.Name, Icon: shown.space.Icon}
+		if picture := shown.space.IconImageID; picture != nil {
+			address := urls.InvitationIcon(token, picture.String())
+			space.IconUrl = &address
 		}
 		preview = openapi.InvitationPreview{
-			Space:         openapi.InvitedSpace{Name: space.Name, Icon: space.Icon},
-			Kind:          openapi.InvitationKind(invitation.Kind),
-			ExpiresAt:     invitation.ExpiresAt,
-			AlreadyMember: member,
+			Space:         space,
+			Kind:          openapi.InvitationKind(shown.invitation.Kind),
+			ExpiresAt:     shown.invitation.ExpiresAt,
+			AlreadyMember: shown.member,
 		}
 		return nil
 	})
 	return preview, err
+}
+
+// InvitationIcon returns the picture of the space the link with this token leads to, for whoever
+// PreviewInvitation shows the space to. Everybody else is told that there is nothing, whatever the preview
+// would say: a picture explains nothing, so its answer gives away no more than that of a token nobody
+// handed out.
+func (s *Service) InvitationIcon(ctx context.Context, actor Actor, token string) (pictures.Picture, error) {
+	hash, ok := secret.HashToken(token)
+	if !ok {
+		return pictures.Picture{}, apierror.NotFound()
+	}
+	var picture pictures.Picture
+	err := s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		if err := tenant.PresentInvitationToken(ctx, work.Tx, hash); err != nil {
+			return err
+		}
+		shown, err := s.invitationShownTo(ctx, work.Queries, actor.AccountID, hash)
+		var refusal *apierror.Error
+		if errors.As(err, &refusal) && (refusal.Code == apierror.CodeInvitationGone || refusal.Code == apierror.CodeInvitationNotForYou) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		// The schema shows the picture of a space to whoever it shows the space to.
+		row, err := work.Queries.GetSpaceIcon(ctx, shown.space.ID)
+		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
+		return err
+	})
+	return picture, err
 }
 
 // join makes the account a member of the space an invitation leads to. The transaction belongs to the
@@ -683,9 +741,14 @@ func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, curso
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
+			space := openapi.InvitedSpace{Name: row.SpaceName, Icon: row.SpaceIcon}
+			if picture := row.SpaceIconImageID; picture != nil {
+				address := urls.AccountInvitationIcon(row.ID.String(), picture.String())
+				space.IconUrl = &address
+			}
 			list.Items = append(list.Items, openapi.AccountInvitation{
 				Id:        row.ID,
-				Space:     openapi.InvitedSpace{Name: row.SpaceName, Icon: row.SpaceIcon},
+				Space:     space,
 				InvitedBy: row.InvitedByName,
 				ExpiresAt: row.ExpiresAt,
 			})
@@ -699,6 +762,28 @@ func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, curso
 		return nil
 	})
 	return list, err
+}
+
+// AccountInvitationIcon returns the picture of the space behind an invitation sent to the address of the
+// account, as long as ListAccountInvitations offers that invitation. No token is needed: the address, which
+// Keycloak has verified, is what the invitation is bound to.
+func (s *Service) AccountInvitationIcon(ctx context.Context, actor Actor, invitationID uuid.UUID) (pictures.Picture, error) {
+	var picture pictures.Picture
+	err := s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		account, err := work.Queries.GetAccount(ctx, actor.AccountID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.Unauthenticated()
+		}
+		if err != nil {
+			return fmt.Errorf("load account: %w", err)
+		}
+		row, err := work.Queries.GetInvitedSpaceIcon(ctx, dbgen.GetInvitedSpaceIconParams{
+			ID: invitationID, Email: account.Email, AccountID: &account.ID,
+		})
+		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
+		return err
+	})
+	return picture, err
 }
 
 // AcceptAccountInvitation makes the account a member through an invitation sent to its address. No token

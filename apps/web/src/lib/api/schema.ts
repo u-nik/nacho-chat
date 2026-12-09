@@ -177,6 +177,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/invitations/{invitationId}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The icon of the inviting Space as a picture, for an invitation to the account's address
+         * @description For the account whose email address the invitation names, as long as the invitation is open: what
+         *     `listAccountInvitations` offers. `not_found` for everyone else, for an invitation that is expired,
+         *     revoked or used, for a deleted Space and as long as the Space has no picture; then the emoji in
+         *     `icon` applies or, without it, the initials of the name.
+         */
+        get: operations["getAccountInvitationIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/unread": {
         parameters: {
             query?: never;
@@ -563,6 +588,33 @@ export interface paths {
          *     used up. `invitation_not_for_you`: bound to another email address.
          */
         get: operations["getInvitation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{token}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token from the invitation link. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The icon of the inviting Space as a picture, behind an invitation link
+         * @description For whoever `getInvitation` shows the Space to: every signed-in account for an invitation link, only
+         *     the account with the invited address for an invitation by email, and whoever is a member already.
+         *     Everyone else gets `not_found`, whatever `getInvitation` would say: for an unknown token as for one
+         *     that is expired, revoked, used up or bound to another address. `not_found` also as long as the Space
+         *     has no picture; then the emoji in `icon` applies or, without it, the initials of the name.
+         */
+        get: operations["getInvitationIcon"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1219,7 +1271,8 @@ export interface paths {
         /**
          * The icon of the Space as a picture
          * @description For members of the Space. `not_found` as long as the Space has no picture; then the emoji in `icon`
-         *     applies or, without it, the initials of the name.
+         *     applies or, without it, the initials of the name. Whoever is only invited asks `getInvitationIcon`
+         *     or `getAccountInvitationIcon`.
          */
         get: operations["getSpaceIcon"];
         /**
@@ -1993,6 +2046,12 @@ export interface components {
         InvitedSpace: {
             name: string;
             icon: string;
+            /**
+             * @description Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
+             *     behind a link, `getAccountInvitationIcon` for an invitation to the account's address. Empty
+             *     without a picture. A picture takes precedence over the emoji in `icon`.
+             */
+            iconUrl: string | null;
         };
         InvitationPreview: {
             space: components["schemas"]["InvitedSpace"];
@@ -3129,6 +3188,40 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getAccountInvitationIcon: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    /**
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getUnread: {
         parameters: {
             query?: never;
@@ -3734,6 +3827,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvitationPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getInvitationIcon: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                /** @description The token from the invitation link. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    /**
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
                 };
             };
             default: components["responses"]["Error"];

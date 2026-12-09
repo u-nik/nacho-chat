@@ -84,7 +84,7 @@ function InvitationPreview({ token }: { token: string }) {
     <CenteredPage
       title={messages.invitation.title(space.name)}
       testId="invitation"
-      media={<SpaceIcon name={space.name} icon={space.icon} size="lg" />}
+      media={<SpaceIcon name={space.name} icon={space.icon} src={space.iconUrl} size="lg" />}
     >
       {alreadyMember ? (
         <p role="status" className="text-muted" data-testid="invitation-already-member">
