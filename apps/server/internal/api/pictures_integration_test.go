@@ -226,6 +226,9 @@ func TestAMemberShowsAPictureOfTheirOwnInOneSpace(t *testing.T) {
 	miaInAcme := a.join(t, ada, acme, mia, "member")
 	miaInGlobex := a.join(t, eve, globex, mia, "member")
 	account := into[openapi.Account](t, a.setPicture(t, mia, "/api/v1/account/avatar", asPNG(t, plain(64, 64, color.NRGBA{G: 180, A: 255}))), http.StatusOK)
+	if account.AvatarUrl == nil {
+		t.Fatal("the account carries no avatarUrl after setting its avatar")
+	}
 	accountVersion := strings.TrimPrefix(*account.AvatarUrl, "/api/v1/account/avatar")
 	live := a.startRealtime(t)
 	adaTab, eveTab := live.open(t, ada), live.open(t, eve)

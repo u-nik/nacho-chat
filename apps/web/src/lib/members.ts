@@ -14,8 +14,7 @@ export function nameQuery(text: string): string {
   return Array.from(text.trim()).slice(0, NAME_MAX_LENGTH).join("");
 }
 
-// What the cache shows of a member wherever it names them: the name, the display name in the Space and the picture, and
-// whether that is one of their own in the Space.
+// What the cache shows of a member wherever it names them.
 export type MemberLook = Pick<Member, "id" | "name" | "displayName" | "avatarUrl" | "spaceAvatar">;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

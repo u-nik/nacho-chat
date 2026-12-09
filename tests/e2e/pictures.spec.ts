@@ -16,9 +16,10 @@ import {
   railItem,
   signUp,
 } from "./support/app.ts";
-import { messageAt, openConversation, sendMessage, spaceWithTwo } from "./support/chat.ts";
+import { history, messageAt, openConversation, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expectImageLoaded, pngFile, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { openThread, thread, threadInput } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
 
 // Where a picture goes: the avatar of the account, the picture of a member in a Space and the icon of a Space.
@@ -30,8 +31,8 @@ const INVITATION_ICON_PATH = /^\/api\/v1\/(account\/)?invitations\/[^/]+\/icon$/
 
 // The picture of a member in a Space.
 const MEMBER_PICTURE_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+\/avatar$/;
-// The messages of a conversation, where a new one is sent.
-const MESSAGE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages$/;
+// Where a new message and a new reply are sent.
+const SEND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages(\/[^/]+\/replies)?$/;
 
 // Two pictures smaller than the side the server cuts them to: their width tells them apart in the browser.
 const PROFILE_SIDE = 64;
@@ -373,7 +374,7 @@ test("messages show the picture in the Space, also one the server has not confir
   // The next message does not get out: it stays with the picture in the Space, not the initials of the account.
   guard.allowConsole(/net::ERR_FAILED/);
   await page.route(
-    (url) => MESSAGE_LIST_PATH.test(url.pathname),
+    (url) => SEND_PATH.test(url.pathname),
     async (route) => {
       if (route.request().method() !== "POST") {
         await route.fallback();
@@ -384,7 +385,15 @@ test("messages show the picture in the Space, also one the server has not confir
   );
   await page.getByTestId("composer-input").fill("Kommt nicht an");
   await page.getByTestId("composer-input").press("Enter");
-  const outgoing = page.getByTestId("outgoing-message");
+  const outgoing = history(page).getByTestId("outgoing-message");
   await expect(outgoing).toHaveAttribute("data-status", "failed");
   await expect.poll(() => shownWidth(outgoing.getByTestId("avatar"))).toBe(SPACE_SIDE);
+
+  // So does the first reply in the thread of her own message, which has no reply of hers yet.
+  await openThread(page, messageAt(page, 1));
+  await threadInput(page).fill("Antwort kommt nicht an");
+  await threadInput(page).press("Enter");
+  const reply = thread(page).getByTestId("outgoing-message");
+  await expect(reply).toHaveAttribute("data-status", "failed");
+  await expect.poll(() => shownWidth(reply.getByTestId("avatar"))).toBe(SPACE_SIDE);
 });
