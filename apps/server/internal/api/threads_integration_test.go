@@ -603,6 +603,9 @@ func TestWhatMembersLeftBehindInChannelsIsRemoved(t *testing.T) {
 	if err := rounds.Work(context.Background(), &river.Job[chat.LeftChannelCleanupArgs]{}); err != nil {
 		t.Fatalf("a run with calls to spare: %v", err)
 	}
+	if threads, told := left("thread_subscriptions"), left("notifications"); threads != 0 || told != 0 {
+		t.Fatalf("a run that ended left %d threads and %d notifications behind, want none", threads, told)
+	}
 
 	job := chat.NewLeftChannelCleanupWorker(a.chat(t))
 	// A further run finds nothing and changes nothing.
@@ -803,6 +806,9 @@ func TestTheMigrationQueuesTheCleanupOfLeftChannelsOnce(t *testing.T) {
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("up: %v", err)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", kind); n != 1 {
+		t.Fatalf("after the migration there are %d jobs of the kind, want 1", n)
 	}
 	if n := a.count(t, "select count(*) from river.river_job where kind = $1 and state = 'scheduled' and queue = 'default'"+
 		" and scheduled_at between now() + interval '55 minutes' and now() + interval '65 minutes'", kind); n != 1 {

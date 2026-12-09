@@ -94,3 +94,16 @@ export function pendingOutgoing(
   );
   return outbox.filter((entry) => !stored.has(entry.clientId));
 }
+
+// What a slice of a thread shows as unsent. At the end of the thread, everything that waits. In a slice that ends
+// earlier, only what failed: a reply on its way appears at the end, where the view goes after sending, but a failure
+// stays with its retry where the person is, even if the way to the end fails too.
+export function shownOutgoing(
+  outbox: readonly OutgoingMessage[],
+  messages: readonly Message[],
+  ownMemberId: string,
+  atEnd: boolean,
+): OutgoingMessage[] {
+  const pending = pendingOutgoing(outbox, messages, ownMemberId);
+  return atEnd ? pending : pending.filter((entry) => entry.status === "failed");
+}

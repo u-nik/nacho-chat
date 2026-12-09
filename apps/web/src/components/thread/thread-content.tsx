@@ -7,6 +7,7 @@ import { ArchivedNotice } from "@/components/conversation/archived-notice";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { DayDivider } from "@/components/message/day-divider";
 import { MessageRow } from "@/components/message/message-row";
 import { OutgoingMessage } from "@/components/message/outgoing-message";
@@ -197,18 +198,21 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
             </p>
           )}
         </div>
-        {(!scroll.atBottom || !thread.atEnd) && (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
-            onClick={scroll.jumpToEnd}
-            data-testid="thread-jump-latest"
-          >
-            <ArrowDown aria-hidden="true" />
-            {texts.jumpToLatest}
-          </Button>
-        )}
+        {/* The button goes once the end is in view: its place holds focus instead of letting it fall into nothing. */}
+        <FocusKeeper testId="thread-jump-region">
+          {(!scroll.atBottom || !thread.atEnd) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
+              onClick={scroll.jumpToEnd}
+              data-testid="thread-jump-latest"
+            >
+              <ArrowDown aria-hidden="true" />
+              {texts.jumpToLatest}
+            </Button>
+          )}
+        </FocusKeeper>
       </div>
       {thread.error !== null && (
         <div

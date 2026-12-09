@@ -62,6 +62,10 @@ const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 const THREAD_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/threads$/;
 // The replies of a thread.
 const REPLY_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/replies$/;
+// The conversations of a member in a Space.
+const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
+// The counters of the account, which the page asks for again after `threads.changed`.
+const UNREAD_PATH = "/api/v1/account/unread";
 
 /** The entry is selected in the suggestion list, and the input names it as the active one to assistive technology. */
 async function expectActiveSuggestion(input: Locator, entry: Locator): Promise<void> {
@@ -315,12 +319,81 @@ test("if the followed threads cannot be loaded, the history says so instead of m
   await expect(summary).toHaveAttribute("data-replies", "1");
   await expect(summary).toHaveAttribute("data-unread", "0");
 
-  // "Try again" loads them: the mark is there, the notice is gone.
+  // "Try again", by keyboard, loads them: the mark is there, the notice is gone, and focus stays where its button
+  // was instead of falling to the start of the document.
   failing = false;
-  await page.getByTestId("thread-marks-retry").click();
+  await page.getByTestId("thread-marks-retry").focus();
+  await page.keyboard.press("Enter");
   await expect(summary).toHaveAttribute("data-unread", "1");
   await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
   await expect(page.getByTestId("thread-marks-error")).toHaveCount(0);
+  await expect(page.getByTestId("thread-marks-region")).toBeFocused();
+});
+
+test("a reply that arrives while the followed threads load for the first time is still marked", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await readThread(page, main, root, 1);
+  await expect(summary).toHaveAttribute("data-unread", "0");
+
+  // The page loads again. The server has answered its question for the threads Anna follows here; the answer, which
+  // says that nothing is new, is still on its way.
+  const first = await holdResponses(page, THREAD_LIST_PATH);
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect.poll(() => first.waiting()).toBe(1);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
+
+  // Meanwhile Ben replies. The page hears of it and asks for the counters again, as it does on `threads.changed`.
+  const counters = page.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
+  await postReplies(bensPage, main, root, ["Oder um elf"]);
+  await counters;
+  await first.release();
+  // The answer that was on its way does not count as the last word: the page asks again and marks the reply.
+  await expect(summary).toHaveAttribute("data-replies", "2");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+});
+
+test("leaving a channel and coming back on another device clears the marks of a history that stays in view", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const annasId = await ownMemberId(page, space);
+  const side = await createChannel(page, space, `runde-${unique()}`);
+  await joinChannel(bensPage, space, side);
+  await openConversation(page, side.name);
+  const [root] = await postMessages(page, side, ["Wer bringt Kuchen mit?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await postReplies(bensPage, side, root, ["Ich"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+
+  // On another device Anna leaves the channel and joins it again, before this page has asked for the new list of her
+  // conversations: for this page she never left, and its history stays in view.
+  const releaseList = await holdReads(page, CONVERSATION_LIST_PATH);
+  await removeFromChannel(page, side, annasId);
+  await joinChannel(page, space, side);
+  await releaseList();
+
+  // Whoever leaves follows nothing there any more: the mark goes, the number of replies stays.
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary.getByTestId("thread-summary-unread")).toHaveCount(0);
 });
 
 test("after an interruption a conversation does not open with the marks from before", async ({ page, newSession }) => {
@@ -555,7 +628,8 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await scroller.evaluate((element) => element.scrollTo(0, 0));
   await expect(scroller).toHaveAttribute("data-at-bottom", "false");
   const newest = await holdResponses(bensPage, REPLY_LIST_PATH);
-  await thread(bensPage).getByTestId("thread-jump-latest").click();
+  await thread(bensPage).getByTestId("thread-jump-latest").focus();
+  await bensPage.keyboard.press("Enter");
   await expect.poll(() => newest.waiting()).toBe(1);
   await postReplies(page, main, root, ["Mittendrin"]);
   await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "151");
@@ -566,7 +640,9 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(replyAt(bensPage, 151).getByTestId("message-body")).toHaveText("Mittendrin");
   await expect(replyAt(bensPage, 151)).toBeInViewport();
   await expect(replyAt(bensPage, 60)).toHaveCount(0);
+  // The button is gone, and focus stays where it was instead of falling to the start of the document.
   await expect(thread(bensPage).getByTestId("thread-jump-latest")).toHaveCount(0);
+  await expect(thread(bensPage).getByTestId("thread-jump-region")).toBeFocused();
   // From the end the thread follows what is added, as always.
   await postReplies(page, main, root, ["Noch eine"]);
   await expect(replyAt(bensPage, 152).getByTestId("message-body")).toHaveText("Noch eine");

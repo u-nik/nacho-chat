@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } 
 import { useCallback, useMemo, useState } from "react";
 import { $api } from "@/lib/api/client";
 import { type HistoryRow, historyMessages, historyRows } from "@/lib/messages";
-import { isSending, type OutgoingMessage, pendingOutgoing } from "@/lib/outbox";
+import { isSending, shownOutgoing } from "@/lib/outbox";
 import { reportMutationError } from "@/lib/queries/client";
 import { adoptThread, dropThreadFollow } from "@/lib/queries/sync";
 import { showRepliesAt, threadQueries } from "@/lib/queries/threads";
@@ -11,8 +11,6 @@ import type { Message } from "@/types";
 
 const SUBSCRIPTION_PATH =
   "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription";
-
-const NOTHING_OUTGOING: OutgoingMessage[] = [];
 
 export interface ThreadView {
   root: Message;
@@ -74,7 +72,7 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   const atEnd = lastSeq >= lastReplySeq || (pages.length > 1 && pages.at(-1)?.items.length === 0);
 
   const outgoing = useMemo(
-    () => (atEnd ? pendingOutgoing(outbox, replies, ownMemberId) : NOTHING_OUTGOING),
+    () => shownOutgoing(outbox, replies, ownMemberId, atEnd),
     [atEnd, outbox, replies, ownMemberId],
   );
   const rows = useMemo(

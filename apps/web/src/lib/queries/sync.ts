@@ -195,11 +195,12 @@ function applyRoot(queryClient: QueryClient, spaceId: string, message: Message):
 // moment the next time the conversation opens.
 export function reloadThreadsOf(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   const queryKey = threadQueries.inConversation(spaceId, conversationId).queryKey;
-  if (isObserved(queryClient, queryKey)) {
-    void queryClient.invalidateQueries({ queryKey, exact: true });
-  } else if (queryClient.isFetching({ queryKey, exact: true }) > 0) {
-    // A loader or a view that is just appearing fetches them: its fetch started before the change.
+  if (queryClient.isFetching({ queryKey, exact: true }) > 0) {
+    // A fetch in flight started before the change. The first fetch of a history that is just appearing cannot be
+    // replaced by a new one, and its response would count as current: after it, the query counts as stale.
     reloadAfterFetch(queryClient, queryKey);
+  } else if (isObserved(queryClient, queryKey)) {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
   } else {
     queryClient.removeQueries({ queryKey, exact: true });
   }
