@@ -107,6 +107,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     // The thread itself shows what is new in it; a reply has no thread of its own.
     unreadReplies: 0,
     editText: actions.edit?.messageId === messageId ? actions.edit.text : null,
+    editRanges: actions.edit?.messageId === messageId ? actions.edit.mentions.ranges : null,
     editBody: actions.edit?.messageId === messageId ? actions.editBody : null,
     saving: actions.savingId === messageId,
     editError: actions.edit?.messageId === messageId ? actions.editError : null,

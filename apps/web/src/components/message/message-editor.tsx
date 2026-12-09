@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
-import { insertAt, type MentionPick, type Trigger } from "@/lib/mentions";
+import { insertAt, type MentionPick, type MentionRange, type Trigger } from "@/lib/mentions";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
 
@@ -19,6 +19,8 @@ interface MessageEditorProps {
   // What is in the field. The draft belongs to the history: if the row scrolls out of the visible range and comes back,
   // the draft is still there.
   text: string;
+  // The names in the text that stand for someone.
+  ranges: readonly MentionRange[];
   // The same text as the server would store it (IDs instead of names): the length is measured on it, and it is what
   // goes out.
   body: string;
@@ -47,6 +49,7 @@ export function MessageEditor({
   space,
   conversation,
   text,
+  ranges,
   body,
   canBeEmpty,
   attachments,
@@ -73,6 +76,7 @@ export function MessageEditor({
     conversation,
     inputRef,
     text,
+    ranges,
     commands: false,
     insert: (range, inserted, pick) => {
       // The change is on its way: the field stays as it is.

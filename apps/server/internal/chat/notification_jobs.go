@@ -87,8 +87,10 @@ func (NotifyArgs) InsertOpts() river.InsertOpts {
 // and nobody else: an edit notifies nobody anew otherwise, not even through an added <@channel> or
 // <@here> (docs/specification.md 3.14). api inserts the job in the transaction of the edit. It is a kind of
 // its own and not a field of NotifyArgs: a worker of the previous release would read such a field as a
-// whole run and notify everybody an added <@channel> reaches; this kind it does not know, and the job waits
-// for a worker of this release.
+// whole run and notify everybody an added <@channel> reaches. This kind it does not know: River logs it as
+// unhandled and counts a failed attempt, and the job comes again after the usual pause until a worker of
+// this release takes it. During a rollout such a notification comes a few minutes late; it is lost only if
+// workers of the previous release take all eight attempts, which spread over about 78 minutes.
 type NotifyNamedArgs struct {
 	SpaceID   uuid.UUID   `json:"spaceId"`
 	MessageID uuid.UUID   `json:"messageId"`
@@ -379,7 +381,7 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 		if err != nil {
 			return fmt.Errorf("hold conversation: %w", err)
 		}
-		_, err = scope.Queries.HoldMessage(ctx, dbgen.HoldMessageParams{
+		held, err := scope.Queries.HoldMessage(ctx, dbgen.HoldMessageParams{
 			SpaceID: spaceID, ConversationID: about.message.ConversationID, ID: about.message.ID,
 		})
 		if isNoRows(err) {
@@ -387,6 +389,9 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 		}
 		if err != nil {
 			return fmt.Errorf("hold message: %w", err)
+		}
+		if held.Body != about.message.Body {
+			return errEditedMeanwhile
 		}
 		var mailed, woken []uuid.UUID
 		for _, key := range keys {
@@ -442,7 +447,27 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 }
 
 // work tells the members of one page and returns the page it read.
+// errEditedMeanwhile: the message was edited after its members were read and before they were told. The
+// edit has already taken away what its mentions no longer give (ForgetMentionNotifications), before the run
+// stored anything; telling them now would bring back a mention the edit took out.
+var errEditedMeanwhile = errors.New("message edited while its notifications were being stored")
+
+// editRereads is how often a page is read anew because the message was edited meanwhile; after that the job
+// fails and comes again later.
+const editRereads = 3
+
+// work tells a page of members about the message, read anew if an edit comes in between.
 func (w *NotifyWorker) work(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
+	for attempt := 1; ; attempt++ {
+		read, err := w.workPage(ctx, run, after, namedOnly)
+		if errors.Is(err, errEditedMeanwhile) && attempt < editRereads {
+			continue
+		}
+		return read, err
+	}
+}
+
+func (w *NotifyWorker) workPage(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
 	read, err := w.candidates(ctx, run, after, namedOnly)
 	if err != nil || len(read.found) == 0 {
 		return read, err

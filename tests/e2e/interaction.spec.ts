@@ -1264,10 +1264,17 @@ test("a mention added while editing comes from the suggestion list and reaches t
   expect(shown?.title).toBe(`${anna.name} in #${main.name} (${space.name})`);
   expect(shown?.body).toBe(`Kurze Frage an @${ben.name}`);
 
-  // Taking the name out again takes it off his counter.
+  // Opened again, the caret stands behind his name: a name already chosen opens no list, and Enter saves.
   await openMessageMenu(page, messageAt(page, 1));
   await page.getByTestId("message-edit").click();
   await expect(editor).toHaveValue(`Kurze Frage an @${ben.name}`);
+  await editor.press("Enter");
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+
+  // Taking the name out again takes it off his counter.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
   await editor.fill("Kurze Frage");
   await editor.press("Enter");
   await expect(bodyAt(page, 1)).toHaveText("Kurze Frage");

@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isSubmitKey } from "@/lib/composer";
-import { type MentionPick, type Trigger, triggerAt } from "@/lib/mentions";
+import { isChosen, type MentionPick, type MentionRange, type Trigger, triggerAt } from "@/lib/mentions";
 import { insertOf, type Suggestion, steppedKey, suggestionKey } from "@/lib/suggestions";
 import type { Conversation, Space } from "@/types";
 import { useSuggestions } from "./use-suggestions";
@@ -27,6 +27,8 @@ interface SuggestionFieldOptions {
   conversation: Conversation;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
+  // The names in the text that stand for someone already: a name chosen opens no list.
+  ranges: readonly MentionRange[];
   // Whether a `/` at the start opens the commands: not when editing, an edit is never a command.
   commands: boolean;
   insert: FieldInsert;
@@ -60,7 +62,7 @@ function caretOf(input: HTMLTextAreaElement): number | null {
 // The suggestion lists of a text field (`@`, `#`, `:`, and `/` where commands go): what is typed at the caret opens
 // them, arrow keys move through them, Enter and Tab insert, Escape closes them until the text changes.
 export function useSuggestionField(options: SuggestionFieldOptions): SuggestionField {
-  const { space, conversation, inputRef, text, commands, insert } = options;
+  const { space, conversation, inputRef, text, ranges, commands, insert } = options;
   // Where the caret is; null while something is selected or the field does not have focus.
   const [caret, setCaret] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
@@ -71,10 +73,10 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
   // After inserting, the caret sits behind what was inserted; it can be set only once the new text is in the field.
   const pendingCaret = useRef<number | null>(null);
 
-  const trigger = useMemo(
-    () => (focused && caret !== null && text !== dismissedText ? triggerAt(text, caret, commands) : null),
-    [focused, caret, text, dismissedText, commands],
-  );
+  const trigger = useMemo(() => {
+    const typed = focused && caret !== null && text !== dismissedText ? triggerAt(text, caret, commands) : null;
+    return typed !== null && isChosen(ranges, typed) ? null : typed;
+  }, [focused, caret, text, dismissedText, ranges, commands]);
   const items = useSuggestions(space, conversation, trigger);
   const keys = items.map(suggestionKey);
   const active = activeKey !== null && keys.includes(activeKey) ? activeKey : (keys[0] ?? null);

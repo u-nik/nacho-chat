@@ -426,7 +426,7 @@ func (q *Queries) HoldConversation(ctx context.Context, arg HoldConversationPara
 }
 
 const holdMessage = `-- name: HoldMessage :one
-select id
+select id, body
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -441,12 +441,18 @@ type HoldMessageParams struct {
 	ID             uuid.UUID
 }
 
-// Like HoldConversation, for the message; nothing if it has been deleted in the meantime.
-func (q *Queries) HoldMessage(ctx context.Context, arg HoldMessageParams) (uuid.UUID, error) {
+type HoldMessageRow struct {
+	ID   uuid.UUID
+	Body string
+}
+
+// Like HoldConversation, for the message; nothing if it has been deleted in the meantime. Its text tells
+// whether it has been edited since the members were read.
+func (q *Queries) HoldMessage(ctx context.Context, arg HoldMessageParams) (HoldMessageRow, error) {
 	row := q.db.QueryRow(ctx, holdMessage, arg.SpaceID, arg.ConversationID, arg.ID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i HoldMessageRow
+	err := row.Scan(&i.ID, &i.Body)
+	return i, err
 }
 
 const listNotificationCandidates = `-- name: ListNotificationCandidates :many

@@ -11,6 +11,7 @@ import {
   encodeMentions,
   insertAt,
   insertMention,
+  isChosen,
   mentionedMembers,
   mentionToken,
   NO_MENTIONS,
@@ -388,6 +389,22 @@ test("an emoji search starts only at two characters and only for words", () => {
 test("the caret decides, not the end of the text", () => {
   assert.deepEqual(triggerAt("Hallo @ad und mehr", 9), { kind: "member", query: "ad", start: 6, end: 9 });
   assert.equal(triggerAt("Hallo @ad und mehr", 5), null);
+});
+
+test("a name already chosen opens no list, up to the caret; altered or typed by hand it does", () => {
+  const text = "Danke @Anna Berg";
+  const ranges = [{ kind: "member", id: ANNA_ID, name: "Anna Berg", at: 6 }];
+  const atEnd = triggerAt(text, text.length);
+  assert.deepEqual(atEnd, { kind: "member", query: "Anna Berg", start: 6, end: 16 });
+  assert.equal(isChosen(ranges, atEnd), true);
+  assert.equal(isChosen(ranges, triggerAt(text, 10)), true, "the caret inside the name");
+  assert.equal(isChosen([], atEnd), false, "typed by hand");
+  const longer = "Danke @Anna Bergx";
+  assert.equal(isChosen(ranges, triggerAt(longer, longer.length)), false, "the name goes on");
+  const channel = "siehe #allgemein";
+  const channels = [{ kind: "conversation", id: DEV_ID, name: "allgemein", at: 6 }];
+  assert.equal(isChosen(channels, triggerAt(channel, channel.length)), true);
+  assert.equal(isChosen(channels, { start: 0, end: 3 }), false, "another place");
 });
 
 test("a / as the first character opens the commands until whitespace follows", () => {

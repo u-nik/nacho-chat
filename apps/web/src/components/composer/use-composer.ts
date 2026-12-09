@@ -108,6 +108,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     conversation,
     inputRef,
     text,
+    ranges: mentions.ranges,
     commands: true,
     insert: (range, inserted, pick) => {
       // What is on its way no longer changes the emoji picker either.

@@ -79,8 +79,9 @@ where space_id = @space_id
 for key share;
 
 -- name: HoldMessage :one
--- Like HoldConversation, for the message; nothing if it has been deleted in the meantime.
-select id
+-- Like HoldConversation, for the message; nothing if it has been deleted in the meantime. Its text tells
+-- whether it has been edited since the members were read.
+select id, body
 from messages
 where space_id = @space_id
   and conversation_id = @conversation_id

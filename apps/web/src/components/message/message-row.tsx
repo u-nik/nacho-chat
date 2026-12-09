@@ -6,6 +6,7 @@ import { MessageAttachments } from "@/components/files/message-attachments";
 import { Button } from "@/components/ui/button";
 import { keepFocusIn } from "@/lib/focus";
 import { memberLabel } from "@/lib/members";
+import { type MentionRange, NO_MENTIONS } from "@/lib/mentions";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -33,6 +34,8 @@ interface MessageRowProps {
   unreadReplies: number;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
+  // The names in it that stand for someone.
+  editRanges: readonly MentionRange[] | null;
   // The same text as the server would store it.
   editBody: string | null;
   saving: boolean;
@@ -59,6 +62,7 @@ export const MessageRow = memo(function MessageRow({
   highlighted,
   unreadReplies,
   editText,
+  editRanges,
   editBody,
   saving,
   editError,
@@ -157,6 +161,7 @@ export const MessageRow = memo(function MessageRow({
             space={space}
             conversation={conversation}
             text={editText}
+            ranges={editRanges ?? NO_MENTIONS.ranges}
             body={editBody ?? editText}
             canBeEmpty={message.attachments.length > 0}
             attachments={message.attachments}

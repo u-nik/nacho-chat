@@ -431,6 +431,13 @@ export function triggerAt(text: string, caret: number, commands = true): Trigger
   return null;
 }
 
+// Whether what is typed at the caret is a name already chosen, whole or up to the caret: no list opens there. Otherwise
+// Enter would choose anew instead of sending or saving, possibly someone else of the same name, as soon as the caret
+// stands behind a name, such as at the end of a message opened for editing.
+export function isChosen(ranges: readonly MentionRange[], trigger: Pick<Trigger, "start" | "end">): boolean {
+  return ranges.some((range) => range.at === trigger.start && trigger.end <= rangeEnd(range));
+}
+
 // Puts the selection in place of what was typed, with a space after it; `caret` is where writing continues afterwards.
 export function insertAt(text: string, trigger: Pick<Trigger, "start" | "end">, inserted: string): Insertion {
   const tail = text.slice(trigger.end);
