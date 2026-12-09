@@ -145,11 +145,16 @@ function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: stri
     if (!isMemberOf(queryClient, spaceId) || !cachesMember(queryClient, spaceId, memberId)) {
       return;
     }
-    queryClient.fetchQuery({ ...memberQueries.one(spaceId, memberId), staleTime: 0 }).then(
-      (member) => applyMember(queryClient, spaceId, member),
-      // Nothing to replace: what is shown gets the new name the next time it loads.
-      () => {},
-    );
+    const member = memberQueries.one(spaceId, memberId);
+    // A fetch of the member already in flight may have started before the change: it gives way to a new one.
+    queryClient
+      .cancelQueries({ queryKey: member.queryKey, exact: true })
+      .then(() => queryClient.fetchQuery({ ...member, staleTime: 0 }))
+      .then(
+        (fetched) => applyMember(queryClient, spaceId, fetched),
+        // Nothing to replace: what is shown gets the new name the next time it loads.
+        () => {},
+      );
   });
 }
 

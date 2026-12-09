@@ -24,7 +24,7 @@ import type { Conversation, ConversationList, Message, NotificationLevel, Reacti
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { memberKeys } from "./members";
-import { messageQueries } from "./messages";
+import { isHistoryKey, messageQueries } from "./messages";
 import { ownMemberIdIn } from "./spaces";
 import { threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
@@ -513,15 +513,18 @@ export function cachesMember(queryClient: QueryClient, spaceId: string, memberId
 }
 
 // The member's name and picture as they are now, wherever the cache shows them in the Space. Nothing reloads for it: a
-// list loaded later brings them anyway. Only a fetch already in flight may bring the old ones, and its query counts as
-// stale afterwards.
+// list loaded later brings them anyway. Only a fetch already in flight may bring the old ones, also where the member
+// does not show yet (a history loading for the first time, an older page): its query counts as stale afterwards.
 export function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
   for (const query of queriesOf(queryClient, spaceId)) {
     const shown = query.state.data;
     const next = withMember(shown, member);
     if (next !== shown) {
       writeKeepingStale(queryClient, query.queryKey, () => queryClient.setQueryData(query.queryKey, next));
-      reloadAfterFetch(queryClient, query.queryKey);
+    } else if (isHistoryKey(query.queryKey)) {
+      // A page of the history fetched by hand right now sees from the cache's state that it may be older.
+      noteChange(queryClient, query.queryKey);
     }
+    reloadAfterFetch(queryClient, query.queryKey);
   }
 }
