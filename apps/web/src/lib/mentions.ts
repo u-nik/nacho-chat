@@ -93,7 +93,7 @@ function pieces(text: string, codeOf: CodeOf): { code: boolean; text: string }[]
 const SIGN = /[@#]/g;
 
 // The words after `@` that address everyone: all members of the conversation, or those present right now.
-const BROADCAST = ["channel", "here"] as const;
+export const BROADCAST = ["channel", "here"] as const;
 
 // A name in a field that stands for a member or a channel: where its sign (`@`, `#`) is and whom it means. The field
 // keeps the position while the text around it changes, so that two people of the same name stay two people.
@@ -432,12 +432,14 @@ export function triggerAt(text: string, caret: number, commands = true): Trigger
   return null;
 }
 
-// Whether what is typed at the caret is settled already: a name chosen, whole or up to the caret, or `@channel` and
-// `@here` written out. No list opens there. Otherwise Enter would choose anew instead of sending or saving as soon as
-// the caret stands behind such a word, such as at the end of a message opened for editing: possibly someone else of the
-// same name, or someone whose name contains "here".
-export function isSettled(ranges: readonly MentionRange[], trigger: Trigger): boolean {
-  if (trigger.kind === "member" && BROADCAST.some((word) => word === trigger.query)) {
+// Whether what is typed at the caret is settled already: a name chosen, or `@channel` and `@here` written out, with
+// the caret in it or right behind it. No list opens there. Otherwise Enter would choose anew instead of sending or
+// saving, such as at the end of a message opened for editing: possibly someone else of the same name, or someone whose
+// name contains "here".
+export function isSettled(text: string, ranges: readonly MentionRange[], trigger: Trigger): boolean {
+  const word =
+    trigger.kind === "member" ? BROADCAST.find((scope) => standsAt(text, trigger.start, `@${scope}`)) : undefined;
+  if (word !== undefined && trigger.end <= trigger.start + 1 + word.length) {
     return true;
   }
   return ranges.some((range) => range.at === trigger.start && trigger.end <= rangeEnd(range));

@@ -396,17 +396,18 @@ test("a name already chosen opens no list, up to the caret; altered or typed by 
   const ranges = [{ kind: "member", id: ANNA_ID, name: "Anna Berg", at: 6 }];
   const atEnd = triggerAt(text, text.length);
   assert.deepEqual(atEnd, { kind: "member", query: "Anna Berg", start: 6, end: 16 });
-  assert.equal(isSettled(ranges, atEnd), true);
-  assert.equal(isSettled(ranges, triggerAt(text, 10)), true, "the caret inside the name");
-  assert.equal(isSettled([], atEnd), false, "typed by hand");
+  assert.equal(isSettled(text, ranges, atEnd), true);
+  assert.equal(isSettled(text, ranges, triggerAt(text, 10)), true, "the caret inside the name");
+  assert.equal(isSettled(text, [], atEnd), false, "typed by hand");
   const longer = "Danke @Anna Bergx";
-  assert.equal(isSettled(ranges, triggerAt(longer, longer.length)), false, "the name goes on");
+  assert.equal(isSettled(longer, ranges, triggerAt(longer, longer.length)), false, "the name goes on");
   const channel = "siehe #allgemein";
   const channels = [{ kind: "conversation", id: DEV_ID, name: "allgemein", at: 6 }];
-  assert.equal(isSettled(channels, triggerAt(channel, channel.length)), true);
+  assert.equal(isSettled(channel, channels, triggerAt(channel, channel.length)), true);
   const elsewhere = "#allgemein und #all";
   assert.equal(
     isSettled(
+      elsewhere,
       channels.map((range) => ({ ...range, at: 0 })),
       trigger(elsewhere),
     ),
@@ -415,12 +416,16 @@ test("a name already chosen opens no list, up to the caret; altered or typed by 
   );
 });
 
-test("@channel and @here written out open no list; on the way there, and further, they do", () => {
-  assert.equal(isSettled([], trigger("Deploy fertig @here")), true);
-  assert.equal(isSettled([], trigger("@channel")), true);
-  assert.equal(isSettled([], trigger("Deploy fertig @her")), false);
-  assert.equal(isSettled([], trigger("@herewa")), false);
-  assert.equal(isSettled([], trigger("#here")), false, "a channel of that name");
+test("@channel and @here written out open no list, with the caret in them; on the way there, and further, they do", () => {
+  const settled = (text, caret = text.length) => isSettled(text, [], triggerAt(text, caret));
+  assert.equal(settled("Deploy fertig @here"), true);
+  assert.equal(settled("@channel"), true);
+  assert.equal(settled("@here Deploy fertig", 3), true, "the caret inside the word");
+  assert.equal(settled("@here Deploy fertig", 1), true, "the caret right behind the sign");
+  assert.equal(settled("Deploy fertig @her"), false);
+  assert.equal(settled("@herewa"), false);
+  assert.equal(settled("@herewa", 3), false, "a longer word");
+  assert.equal(settled("#here"), false, "a channel of that name");
 });
 
 test("a / as the first character opens the commands until whitespace follows", () => {

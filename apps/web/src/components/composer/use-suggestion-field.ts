@@ -27,7 +27,8 @@ interface SuggestionFieldOptions {
   conversation: Conversation;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
-  // The names in the text that stand for someone already: a name chosen opens no list, nor does `@channel` or `@here`.
+  // The names in the text that stand for someone already: a name chosen opens no list (nor do `@channel` and `@here`
+  // written out, which need no range).
   ranges: readonly MentionRange[];
   // Whether a `/` at the start opens the commands: not when editing, an edit is never a command.
   commands: boolean;
@@ -75,7 +76,7 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
 
   const trigger = useMemo(() => {
     const typed = focused && caret !== null && text !== dismissedText ? triggerAt(text, caret, commands) : null;
-    return typed !== null && isSettled(ranges, typed) ? null : typed;
+    return typed !== null && isSettled(text, ranges, typed) ? null : typed;
   }, [focused, caret, text, dismissedText, ranges, commands]);
   const items = useSuggestions(space, conversation, trigger);
   const keys = items.map(suggestionKey);

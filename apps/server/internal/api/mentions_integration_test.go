@@ -206,17 +206,19 @@ func TestAnEditNamesAtMostFiftyMembers(t *testing.T) {
 
 // A notify run that read whom a message names before an edit took a name out, and stores only after the
 // edit, reads the message anew. The edit cleared the notifications its mentions no longer give before the
-// run stored any; a mention stored after it would come back.
+// run stored any; a mention stored after it would come back. Whom the edit still names hears of it all the
+// same: no other job would tell them.
 func TestANotifyRunThatAnEditOvertakesReadsTheMessageAnew(t *testing.T) {
 	a := newApp(t)
-	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	ada, bob, cem := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cem")
 	acme := a.space(t, ada, "acme")
 	bobMember := a.join(t, ada, acme, bob, "member")
+	cemMember := a.join(t, ada, acme, cem, "member")
 	general := a.mainChannel(t, ada, acme)
-	said := a.say(t, ada, acme, general.Id, "hello "+mention(bobMember.Id))
+	said := a.say(t, ada, acme, general.Id, "hello "+mention(bobMember.Id)+" "+mention(cemMember.Id))
 
 	// The edit in the order the API makes it, not committed yet: lock the conversation and the message,
-	// change the text, take the mention out. There is no notification yet that it could clear.
+	// change the text, take bob's mention out. There is no notification yet that it could clear.
 	editor := a.database.Owner(t)
 	tx, err := editor.Begin(t.Context())
 	if err != nil {
@@ -229,8 +231,8 @@ func TestANotifyRunThatAnEditOvertakesReadsTheMessageAnew(t *testing.T) {
 	}{
 		{"select id from conversations where space_id = $1 and id = $2 for update", []any{acme.Id, general.Id}},
 		{"select id from messages where space_id = $1 and id = $2 for update", []any{acme.Id, said.Id}},
-		{"update messages set body = 'hello', edited_at = now(), revision = revision + 1 where space_id = $1 and id = $2", []any{acme.Id, said.Id}},
-		{"delete from mentions where space_id = $1 and message_id = $2", []any{acme.Id, said.Id}},
+		{"update messages set body = $3, edited_at = now(), revision = revision + 1 where space_id = $1 and id = $2", []any{acme.Id, said.Id, "hello " + mention(cemMember.Id)}},
+		{"delete from mentions where space_id = $1 and message_id = $2 and member_id = $3", []any{acme.Id, said.Id, bobMember.Id}},
 	} {
 		if _, err := tx.Exec(t.Context(), step.statement, step.args...); err != nil {
 			t.Fatalf("%s: %v", step.statement, err)
@@ -242,7 +244,7 @@ func TestANotifyRunThatAnEditOvertakesReadsTheMessageAnew(t *testing.T) {
 		done <- chat.NewNotifyWorker(a.chat(t), a.presence, true).Work(context.Background(),
 			&river.Job[chat.NotifyArgs]{Args: chat.NotifyArgs{SpaceID: acme.Id, MessageID: said.Id}})
 	}()
-	// The job read the text before the edit, with bob named, and waits for the edit to store.
+	// The job read the text before the edit, with bob and cem named, and waits for the edit to store.
 	var pid int32
 	if err := editor.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid); err != nil {
 		t.Fatal(err)
@@ -259,5 +261,8 @@ func TestANotifyRunThatAnEditOvertakesReadsTheMessageAnew(t *testing.T) {
 	}
 	if n := a.count(t, "select count(*) from notifications where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
 		t.Errorf("%d notifications of a mention an edit took out while the job ran", n)
+	}
+	if n := a.count(t, "select count(*) from notifications where space_id = $1 and member_id = $2 and kind = 'mention'", acme.Id, cemMember.Id); n != 1 {
+		t.Errorf("cem, still named, has %d mention notifications, want 1", n)
 	}
 }
