@@ -1,0 +1,26 @@
+# Layered over dev/values.local.yaml and tests/chart/external.yaml for task test:install:external: the placeholders of
+# the value set point at the services that dev/scripts/external-stores.sh runs in the namespace `stores`
+# (dev/install/stores.yaml), and mail goes to the local mailbox. Everything else stays as the value set has it.
+smtp:
+  host: nacho-mailpit
+postgres:
+  external:
+    host: postgres.stores.svc
+keycloak:
+  database:
+    url: jdbc:postgresql://postgres.stores.svc:5432/keycloak?sslmode=require
+objectStore:
+  external:
+    endpoint: http://object-store.stores.svc:9000
+    publicURL: https://files.nacho.localhost:8443
+externalNats:
+  url: nats://nats.stores.svc:4222
+clamav:
+  external:
+    address: clamd.stores.svc:3310
+backup:
+  store:
+    external:
+      endpoint: http://backup-store.stores.svc:9000
+  offsite:
+    endpoint: http://backup-store.stores.svc:9000

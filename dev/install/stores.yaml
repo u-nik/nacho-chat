@@ -1,0 +1,495 @@
+# What tests/chart/external.yaml expects from outside the chart, for task test:install:external: PostgreSQL in its
+# minimum version with TLS, NATS with JetStream on three nodes, two S3 services (files, and backups with the offsite
+# copy) and clamd with the test signature, without volumes. dev/scripts/external-stores.sh applies it into a
+# namespace of its own after the Secrets it references; tests/chart/install/external.yaml points the chart here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: { app.kubernetes.io/name: postgres }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: postgres }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: postgres }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        # The image's user postgres.
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          # The oldest version the application supports (docs/specification.md 7.6).
+          image: docker.io/library/postgres:17.12-alpine
+          # TLS, as the chart requires it with postgres.sslmode=require.
+          args:
+            - -c
+            - ssl=on
+            - -c
+            - ssl_cert_file=/etc/postgres-tls/tls.crt
+            - -c
+            - ssl_key_file=/etc/postgres-tls/tls.key
+          envFrom:
+            # POSTGRES_PASSWORD for the administrator, and the logins the init script creates.
+            - secretRef: { name: postgres }
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          # Over TCP: while the init script runs, a server listens only on the socket.
+          readinessProbe:
+            exec:
+              command: [pg_isready, --host, 127.0.0.1, --username, postgres]
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+            - { name: tls, mountPath: /etc/postgres-tls }
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: init
+          configMap: { name: postgres-init, defaultMode: 0555 }
+        # PostgreSQL accepts a key that belongs to root only if neither the group may write it nor others read it.
+        - name: tls
+          secret: { secretName: postgres-tls, defaultMode: 0440 }
+---
+# The logins and databases of docs/specification.md 7.4, as an administrator creates them on an external server
+# (docs/operations.md), plus the database of the bundled Keycloak.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+data:
+  nacho.sh: |
+    #!/bin/sh
+    set -eu
+    psql --variable ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+      --set migrate_user="$MIGRATE_USER" --set migrate_password="$MIGRATE_PASSWORD" \
+      --set app_user="$APP_USER" --set app_password="$APP_PASSWORD" \
+      --set keycloak_user="$KEYCLOAK_USER" --set keycloak_password="$KEYCLOAK_PASSWORD" <<'SQL'
+    create role :"migrate_user" login password :'migrate_password';
+    create role :"app_user" login password :'app_password';
+    create database nacho owner :"migrate_user" encoding 'UTF8' template template0;
+    create role :"keycloak_user" login password :'keycloak_password';
+    create database keycloak owner :"keycloak_user" encoding 'UTF8' template template0;
+    SQL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: { app.kubernetes.io/name: postgres }
+spec:
+  selector: { app.kubernetes.io/name: postgres }
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+# NATS with JetStream in memory on three nodes, as externalNats.replicas in the value set says.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats
+data:
+  nats.conf: |
+    server_name: $POD_NAME
+    listen: 0.0.0.0:4222
+    http: 0.0.0.0:8222
+    jetstream {
+      # Only in memory; the cluster keeps its own state in the directory.
+      store_dir: /tmp/jetstream
+      max_memory_store: 256MB
+      max_file_store: 0
+    }
+    cluster {
+      name: nacho-stores
+      listen: 0.0.0.0:6222
+      routes: [
+        nats://nats-0.nats-peers:6222
+        nats://nats-1.nats-peers:6222
+        nats://nats-2.nats-peers:6222
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nats
+  labels: { app.kubernetes.io/name: nats }
+spec:
+  replicas: 3
+  serviceName: nats-peers
+  # A node becomes ready only with the others.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app.kubernetes.io/name: nats }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: nats }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: nats
+          image: docker.io/library/nats:2.15.3-alpine
+          args: [--config, /etc/nats/nats.conf]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+          ports:
+            - { name: client, containerPort: 4222 }
+            - { name: cluster, containerPort: 6222 }
+            - { name: monitor, containerPort: 8222 }
+          readinessProbe:
+            httpGet: { path: "/healthz?js-enabled-only=true", port: monitor }
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/nats }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: nats }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-peers
+  labels: { app.kubernetes.io/name: nats }
+spec:
+  clusterIP: None
+  # The nodes find each other before they are ready.
+  publishNotReadyAddresses: true
+  selector: { app.kubernetes.io/name: nats }
+  ports:
+    - name: cluster
+      port: 6222
+      targetPort: cluster
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  labels: { app.kubernetes.io/name: nats }
+spec:
+  selector: { app.kubernetes.io/name: nats }
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+---
+# The file storage, an S3 service with the image the chart runs itself. Browsers reach it through the Ingress below.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: object-store
+  labels: { app.kubernetes.io/name: object-store }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: object-store }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: object-store }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: rustfs
+          image: docker.io/rustfs/rustfs:1.0.7
+          env:
+            - { name: RUSTFS_VOLUMES, value: /data }
+            - { name: RUSTFS_ADDRESS, value: ":9000" }
+            - { name: RUSTFS_CONSOLE_ENABLE, value: "false" }
+            - name: RUSTFS_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: object-store, key: accessKey }
+            - name: RUSTFS_SECRET_KEY
+              valueFrom:
+                secretKeyRef: { name: object-store, key: secretKey }
+          ports:
+            - name: s3
+              containerPort: 9000
+          readinessProbe:
+            httpGet: { path: /health, port: s3 }
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: logs, mountPath: /logs }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: object-store
+  labels: { app.kubernetes.io/name: object-store }
+spec:
+  selector: { app.kubernetes.io/name: object-store }
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: s3
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: object-store
+  labels: { app.kubernetes.io/name: object-store }
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [files.nacho.localhost]
+  rules:
+    - host: files.nacho.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: object-store
+                port: { name: s3 }
+---
+# The backup storage, with the offsite copy as a bucket of its own, as in the local cluster (dev/values.local.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backup-store
+  labels: { app.kubernetes.io/name: backup-store }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: backup-store }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: backup-store }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: rustfs
+          image: docker.io/rustfs/rustfs:1.0.7
+          env:
+            - { name: RUSTFS_VOLUMES, value: /data }
+            - { name: RUSTFS_ADDRESS, value: ":9000" }
+            - { name: RUSTFS_CONSOLE_ENABLE, value: "false" }
+            - name: RUSTFS_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: backup-store, key: accessKey }
+            - name: RUSTFS_SECRET_KEY
+              valueFrom:
+                secretKeyRef: { name: backup-store, key: secretKey }
+          ports:
+            - name: s3
+              containerPort: 9000
+          readinessProbe:
+            httpGet: { path: /health, port: s3 }
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: logs, mountPath: /logs }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backup-store
+  labels: { app.kubernetes.io/name: backup-store }
+spec:
+  selector: { app.kubernetes.io/name: backup-store }
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: s3
+---
+# The buckets of the backup and of the offsite copy (backup.store and backup.offsite in the value set), as the chart's
+# own job creates them for its storage. It tries again until the storage is up.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backup-buckets
+  labels: { app.kubernetes.io/name: backup-buckets }
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: backup-buckets }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: rclone
+          image: docker.io/rclone/rclone:1.71.2
+          command: [sh, -c, 'for bucket in nacho-db nacho-files nacho-offsite; do rclone mkdir "backup:$bucket" || exit 1; done']
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: RCLONE_CONFIG_BACKUP_TYPE, value: s3 }
+            - { name: RCLONE_CONFIG_BACKUP_PROVIDER, value: Other }
+            - { name: RCLONE_CONFIG_BACKUP_ENDPOINT, value: "http://backup-store:9000" }
+            - { name: RCLONE_CONFIG_BACKUP_FORCE_PATH_STYLE, value: "true" }
+            - name: RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: backup-store, key: accessKey }
+            - name: RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: backup-store, key: secretKey }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# clamd with the chart's settings and only the EICAR test signature (ConfigMap clamd from .infra/files).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clamd
+  labels: { app.kubernetes.io/name: clamd }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: clamd }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: clamd }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: clamd
+          image: docker.io/clamav/clamav-debian:1.5.5_base
+          command: [clamd, --config-file=/etc/nacho-clamav/clamd.conf]
+          ports:
+            - name: clamd
+              containerPort: 3310
+          readinessProbe:
+            exec:
+              command: [clamdscan, --config-file=/etc/nacho-clamav/clamd.conf, --ping, "1"]
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/nacho-clamav }
+            - { name: signatures, mountPath: /var/lib/nacho-clamav }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap:
+            name: clamd
+            items:
+              - { key: clamd.conf, path: clamd.conf }
+        - name: signatures
+          configMap:
+            name: clamd
+            items:
+              - { key: nacho-test.hdb, path: nacho-test.hdb }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clamd
+  labels: { app.kubernetes.io/name: clamd }
+spec:
+  selector: { app.kubernetes.io/name: clamd }
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: clamd

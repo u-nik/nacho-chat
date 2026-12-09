@@ -27,7 +27,7 @@ import { unique } from "./support/unique.ts";
 // Where the browser announces a file to the server before uploading it.
 const ANNOUNCE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/files$/;
 
-test("a file goes out with the message, is cleared and can be fetched by the others", async ({
+test("a file goes out with the message, is cleared and can be fetched by the others", { tag: "@stores" }, async ({
   page,
   newSession,
 }) => {
@@ -82,7 +82,7 @@ test("a file goes out with the message, is cleared and can be fetched by the oth
   await anonymous?.close();
 });
 
-test("what the virus scan finds does not go out, and only whoever uploaded it learns why", async ({
+test("what the virus scan finds does not go out, and only whoever uploaded it learns why", { tag: "@stores" }, async ({
   page,
   newSession,
 }) => {

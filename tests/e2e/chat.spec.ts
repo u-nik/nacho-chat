@@ -84,7 +84,7 @@ async function shownSeqs(page: Page): Promise<number[]> {
   return page.getByTestId("message").evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute("data-seq"))));
 }
 
-test("a message shows up in the history of the other person immediately, in the order of the server", async ({
+test("a message shows up in the history of the other person immediately, in the order of the server", { tag: "@stores" }, async ({
   page,
   newSession,
 }) => {

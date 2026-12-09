@@ -29,9 +29,10 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `apps/`: everything that ships: `server`, `web`, `keycloak`.
 - `.infra/`: Helm chart for every installation. ArgoCD expects it at this path; releases publish it from here.
 - `dev/`: only for local development, never in production: kind configuration, values, manifests (mailbox, development
-  secrets), and scripts for the local cluster. `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
+  secrets), and scripts for the local cluster; under `dev/install/`, what the test installations run outside the chart.
+  `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
-  chart checks render in `tests/chart/`.
+  chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/`.
 - `docs/`: specification and domain documentation.
 - `.claude/skills/nacho-review/`: this repository's review skill.
 - `.github/`: CI and the release workflow.
@@ -54,6 +55,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
   Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
+  Whoever changes how the chart uses an external data store or an existing Keycloak runs `task test:install:external`
+  or `task test:install:keycloak`; CI runs them, and the bundled installation on the oldest Kubernetes, on every build
+  of `main`.
   All of this is part of the Definition of Done.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.

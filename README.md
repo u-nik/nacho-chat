@@ -16,9 +16,9 @@ release yet; with the first one, the Helm chart is published as an OCI artifact 
 | `apps/web/` | Web client (React, Vite); served by `api` |
 | `apps/keycloak/` | Keycloak image with the theme for the login pages and emails and the captcha for registration |
 | `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
-| `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts |
+| `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts, and under `dev/install/` what the installations of `task test:install:…` run outside the chart |
 | `tests/e2e/` | Browser tests against the running stack |
-| `tests/chart/` | Sets of values the chart checks render (`task chart:check`) |
+| `tests/chart/` | Sets of values the chart checks render (`task chart:check`); under `install/`, what `task test:install:…` changes to install them in kind |
 | `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values |
 
 ## Run locally
@@ -74,6 +74,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
 | `task test:restore` | Backup and restore in the cluster from `task up` with the chart's jobs (specification 7.4) |
+| `task test:install:external`, `task test:install:keycloak -- minimum` (or `bundled`, or a version), `task test:install:oldest` | The chart in a kind cluster of its own with every data store outside it, with an existing Keycloak, or bundled on the oldest supported Kubernetes, each with the network check and browser tests (specification 7.5); needs Docker and the cluster from `task up` stopped, because they take the same port. After success the cluster is deleted, after a failure it stays: `task CLUSTER=nacho-external down` and so on |
 | `task test:load` | Load test against the cluster from `task up`, for example `task test:load -- -members 2000`; needs Docker Desktop, which lets containers reach the machine as `host.docker.internal`; not part of the checks before a PR (specification 4.1) |
 | `task test:object-store-failover` | Failure test for RustFS as a distributed setup of four nodes in throwaway containers, without a cluster; not part of the checks before a PR (specification 10, question 2) |
 | `task server:generate` | Regenerate Go code from `openapi.yaml` and the SQL queries |

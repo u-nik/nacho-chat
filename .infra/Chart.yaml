@@ -5,6 +5,10 @@ type: application
 version: 0.1.0
 # Set at release; the tag of the server image follows it as long as image.server.tag is empty.
 appVersion: "0.1.0"
+annotations:
+  # The oldest Keycloak an installation may use instead of the bundled one (docs/specification.md 5.3). Only stated
+  # here: task check compares the docs with it, and task test:install:keycloak installs it.
+  keycloakMinimumVersion: "26.8.2"
 dependencies:
   - name: nats
     version: 2.15.3
