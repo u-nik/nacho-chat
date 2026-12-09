@@ -55,7 +55,7 @@ dispatcher:
     # project: .                 # T3 project id or a path inside the project
     # Required here: the T3 project has no default model.
     provider: claudeAgent_claude_private
-    model: claude-opus-5-5
+    model: claude-fable-5-2
     options:
       effort: xhigh
     worktree: origin/main        # each session gets its own worktree
