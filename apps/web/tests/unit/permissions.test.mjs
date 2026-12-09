@@ -15,6 +15,7 @@ import {
   canManageChannels,
   canManageMember,
   canMentionChannel,
+  canRemoveFile,
   canRenameChannel,
   hasMemberActions,
   isDemotion,
@@ -119,6 +120,16 @@ test("whoever wrote a message deletes it; owners and admins delete other people'
   }
   assert.deepEqual(
     ROLES.map((role) => canDeleteMessage({ memberId: "ich", role }, "jemand")),
+    [true, true, false],
+  );
+});
+
+test("whoever may delete a message removes a file from it", () => {
+  for (const role of ROLES) {
+    assert.equal(canRemoveFile({ memberId: "ich", role }, "ich"), true);
+  }
+  assert.deepEqual(
+    ROLES.map((role) => canRemoveFile({ memberId: "ich", role }, "jemand")),
     [true, true, false],
   );
 });

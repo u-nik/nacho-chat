@@ -4,14 +4,17 @@ import { fileExtension, formatFileSize } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
 import type { FileAttachment } from "@/types";
+import { FileMenu } from "./file-menu";
 
 interface AttachmentCardProps {
   file: FileAttachment;
+  // Set for whoever may take the file off its message.
+  onRemove: (() => void) | null;
 }
 
 // A file on a message: name, kind and size. It can be fetched only once it is cleared; until then, and for a blocked
 // one, the card says in words what the reason is.
-export function AttachmentCard({ file }: AttachmentCardProps) {
+export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
   const texts = useMessages();
   const locale = useLocale();
   const extension = fileExtension(file.name);
@@ -75,6 +78,7 @@ export function AttachmentCard({ file }: AttachmentCardProps) {
           <Download aria-hidden="true" />
         </a>
       )}
+      {onRemove !== null && <FileMenu file={file} onRemove={onRemove} />}
     </div>
   );
 }

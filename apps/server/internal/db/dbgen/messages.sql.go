@@ -1272,7 +1272,7 @@ type TouchMessageParams struct {
 	ID      uuid.UUID
 }
 
-// Something about the message has changed that is not in its row (a reaction).
+// Something about the message has changed that is not in its row (a reaction, one of its files).
 func (q *Queries) TouchMessage(ctx context.Context, arg TouchMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, touchMessage, arg.SpaceID, arg.ID)
 	var i Message

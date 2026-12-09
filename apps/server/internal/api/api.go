@@ -72,6 +72,7 @@ var limitedOperations = map[string]ratelimit.Class{
 	"CreateReply":            ratelimit.Messages,
 	"UpdateMessage":          ratelimit.Messages,
 	"DeleteMessage":          ratelimit.Messages,
+	"DeleteFile":             ratelimit.Messages,
 	"RunCommand":             ratelimit.Commands,
 	"SearchMessages":         ratelimit.Search,
 	"PutReaction":            ratelimit.Reactions,

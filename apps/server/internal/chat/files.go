@@ -19,6 +19,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
@@ -392,10 +393,23 @@ func (s *Service) GetFile(ctx context.Context, accountID, spaceID, fileID uuid.U
 	return result, err
 }
 
-// DeleteFile takes back a file that is not sent yet. Only who uploaded it can; a file that hangs on a
-// message goes with the message.
+// DeleteFile takes a file away. Before sending, whoever uploaded it withdraws it. Once sent, whoever may
+// delete its message removes it from there, and the message keeps its text, its other files, its replies and
+// its reactions (docs/specification.md 3.11).
 func (s *Service) DeleteFile(ctx context.Context, accountID, spaceID, fileID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		file, err := scope.Queries.GetFile(ctx, dbgen.GetFileParams{SpaceID: spaceID, ID: fileID})
+		if isNoRows(err) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("load file: %w", err)
+		}
+		// A file hangs on its message for good once it is sent: which of the two ways applies does not change
+		// while the locks are taken.
+		if file.MessageID != nil {
+			return s.removeAttached(ctx, scope, file)
+		}
 		removed, err := scope.Queries.MarkFileDeleted(ctx, dbgen.MarkFileDeletedParams{SpaceID: spaceID, ID: fileID, UploaderID: scope.Member.ID})
 		if err != nil {
 			return fmt.Errorf("take back file: %w", err)
@@ -405,6 +419,90 @@ func (s *Service) DeleteFile(ctx context.Context, accountID, spaceID, fileID uui
 		}
 		return nil
 	})
+}
+
+// removeAttached takes a sent file off its message, under the lock of the conversation and then of the
+// message, like deleting the message. The message counts a new revision, its entry in the search index loses
+// the name of the file, and the conversation hears of it. The object goes later, like that of every deleted
+// file (DeletedFileRetention); the quota is free at once.
+func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file dbgen.File) error {
+	spaceID, messageID := scope.Space.ID, *file.MessageID
+	if file.ConversationID == nil {
+		return apierror.NotFound()
+	}
+	conversationID := *file.ConversationID
+	conversation, err := writable(ctx, scope, conversationID)
+	if err != nil {
+		var refused *apierror.Error
+		if errors.As(err, &refused) {
+			// Whoever does not read the conversation learns nothing about its files, not even that they exist.
+			return apierror.NotFound()
+		}
+		return err
+	}
+	message, err := lockMessage(ctx, scope, conversationID, messageID)
+	if err != nil {
+		return err
+	}
+	if message.DeletedAt != nil {
+		return apierror.NotFound()
+	}
+	if !scope.Member.CanDeleteMessage(message.AuthorID) {
+		return apierror.Forbidden()
+	}
+	if conversation.ArchivedAt != nil {
+		return apierror.ConversationArchived()
+	}
+	removed, err := scope.Queries.MarkAttachedFileDeleted(ctx, dbgen.MarkAttachedFileDeletedParams{
+		SpaceID: spaceID, ID: file.ID, MessageID: &messageID,
+	})
+	if err != nil {
+		return fmt.Errorf("remove file from message: %w", err)
+	}
+	if removed == 0 {
+		// Removed by somebody else while this request waited for the lock.
+		return apierror.NotFound()
+	}
+	if message.Body == "" {
+		// Counted under the lock of the message, after the removal: two removals at once see each other.
+		left, err := scope.Queries.CountAttachments(ctx, dbgen.CountAttachmentsParams{SpaceID: spaceID, MessageID: &messageID})
+		if err != nil {
+			return fmt.Errorf("count attachments: %w", err)
+		}
+		if left == 0 {
+			return apierror.MessageWouldBeEmpty()
+		}
+	}
+	touched, err := scope.Queries.TouchMessage(ctx, dbgen.TouchMessageParams{SpaceID: spaceID, ID: messageID})
+	if err != nil {
+		return fmt.Errorf("count revision: %w", err)
+	}
+	if err := index(ctx, scope, messageID); err != nil {
+		return err
+	}
+	if message.AuthorID != scope.Member.ID {
+		err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+			Action:     audit.MessageFileRemoved,
+			Actor:      scope.Member.ID,
+			TargetType: audit.TargetMessage,
+			Target:     messageID,
+			Data: map[string]any{
+				"conversation": conversationID.String(),
+				"author":       message.AuthorID.String(),
+				"file":         file.ID.String(),
+				"name":         file.Name,
+			},
+		})
+		if err != nil {
+			return err
+		}
+	}
+	shown, err := s.show(ctx, scope, touched)
+	if err != nil {
+		return err
+	}
+	emitMessage(scope, openapi.MessageUpdated, shown, nil)
+	return nil
 }
 
 // FileContent returns a signed address under which a browser loads a released file, or its preview, from

@@ -160,6 +160,21 @@ export function newerMessage(current: Message, next: Message): Message {
   return keepOwnReactions(current, next);
 }
 
+// The message without one of its files, as the server shows it after the removal. The same object if the file is no
+// longer on it: the event was faster than the response.
+export function withoutFile(message: Message, fileId: string): Message {
+  if (!message.attachments.some((file) => file.id === fileId)) {
+    return message;
+  }
+  return { ...message, attachments: message.attachments.filter((file) => file.id !== fileId) };
+}
+
+// Whether the file is all the message holds: the server keeps it then (`message_would_be_empty`), and what is left is
+// deleting the message.
+export function isLastContent(message: Message, fileId: string): boolean {
+  return message.body === "" && message.attachments.every((file) => file.id === fileId);
+}
+
 export interface Placement {
   history: History | undefined;
   // The section is missing something only the server can supply.

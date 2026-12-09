@@ -10,6 +10,7 @@ import {
   historyBounds,
   historyMessages,
   historyRows,
+  isLastContent,
   lastAuthor,
   newerMessage,
   newerParam,
@@ -20,6 +21,7 @@ import {
   prependOf,
   startParam,
   summarize,
+  withoutFile,
 } from "../../src/lib/messages.ts";
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
@@ -365,4 +367,29 @@ test("the announcement is one line and ends after the limit", () => {
   assert.equal(summarize("abcdef", 3), "abc…");
   // Counted in characters, not in code units.
   assert.equal(summarize("👍👍👍", 2), "👍👍…");
+});
+
+test("a removed file leaves the message with its other files; once it is gone nothing changes", () => {
+  const files = [
+    { id: "f-1", name: "a.txt" },
+    { id: "f-2", name: "b.txt" },
+  ];
+  const sent = message(1, { attachments: files, reactions: [{ emoji: "👍", count: 1, reacted: true }] });
+  const removed = withoutFile(sent, "f-1");
+  assert.deepEqual(
+    removed.attachments.map((file) => file.id),
+    ["f-2"],
+  );
+  assert.equal(removed.body, sent.body);
+  assert.deepEqual(removed.reactions, sent.reactions);
+  assert.equal(removed.revision, sent.revision);
+  assert.equal(withoutFile(removed, "f-1"), removed);
+});
+
+test("a file is the last content of a message only without text and without other files", () => {
+  const one = [{ id: "f-1", name: "a.txt" }];
+  const two = [...one, { id: "f-2", name: "b.txt" }];
+  assert.equal(isLastContent(message(1, { body: "", attachments: one }), "f-1"), true);
+  assert.equal(isLastContent(message(1, { body: "", attachments: two }), "f-1"), false);
+  assert.equal(isLastContent(message(1, { body: "with words", attachments: one }), "f-1"), false);
 });

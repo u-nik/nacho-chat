@@ -26,7 +26,7 @@ where space_id = @space_id
 returning *;
 
 -- name: TouchMessage :one
--- Something about the message has changed that is not in its row (a reaction).
+-- Something about the message has changed that is not in its row (a reaction, one of its files).
 update messages
 set revision = revision + 1
 where space_id = @space_id

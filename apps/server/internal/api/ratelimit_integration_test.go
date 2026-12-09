@@ -42,6 +42,10 @@ func TestFrequentActionsAreBrakedPerAccountAndKind(t *testing.T) {
 	if edit := a.call(t, ada, http.MethodPatch, conversationPath(acme, channel.Id, "/messages/", first.Id.String()), object{"body": "eins!"}); !edit.failed(t, http.StatusTooManyRequests, "rate_limited") {
 		t.Errorf("edit with an empty bucket: status %d, body %q", edit.status, edit.body)
 	}
+	// So does taking a file off a message.
+	if removal := a.call(t, ada, http.MethodDelete, filePath(acme, uuid.New()), nil); !removal.failed(t, http.StatusTooManyRequests, "rate_limited") {
+		t.Errorf("removing a file with an empty bucket: status %d, body %q", removal.status, removal.body)
+	}
 
 	// Mia has her own bucket, and Ada may still search.
 	a.say(t, mia, acme, channel.Id, "hallo")

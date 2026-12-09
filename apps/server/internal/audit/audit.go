@@ -14,7 +14,8 @@ import (
 )
 
 // Actions as they are stored. An entry names the members and objects involved by id only; names and
-// addresses stay where they live.
+// addresses stay where they live. The one exception is the name of a file removed from a message, which
+// lives nowhere once the file is gone.
 const (
 	SpaceCreated      = "space.created"
 	SpaceUpdated      = "space.updated"
@@ -39,6 +40,9 @@ const (
 	ChannelMemberRemoved = "channel.member_removed"
 	// A message was deleted by somebody other than its author.
 	MessageDeleted = "message.deleted"
+	// A file was removed from a sent message by somebody other than its author. Data names the file by its name
+	// as well: the file itself goes 30 days later, the entry stays.
+	MessageFileRemoved = "message.file_removed"
 	// The scan found malware in an uploaded file; the system blocked it. Data names what was found.
 	FileBlocked = "file.blocked"
 )

@@ -31,6 +31,7 @@ const (
 	CodeLimitReached         Code = "limit_reached"
 	CodeMainChannel          Code = "main_channel"
 	CodeMemberDeactivated    Code = "member_deactivated"
+	CodeMessageWouldBeEmpty  Code = "message_would_be_empty"
 	CodeNameRequired         Code = "name_required"
 	CodeNotFound             Code = "not_found"
 	CodeOriginRejected       Code = "origin_rejected"
@@ -47,7 +48,7 @@ const (
 var Codes = []Code{
 	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
-	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete,
 }
@@ -147,6 +148,12 @@ func UploadIncomplete() *Error {
 // FileNotReleased answers a request for the content of a file that is still being scanned or is blocked.
 func FileNotReleased() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeFileNotReleased, Message: "the file is not released"}
+}
+
+// MessageWouldBeEmpty answers the removal of the last file of a message without text: a message keeps text
+// or at least one file. What is left to do is to delete the message.
+func MessageWouldBeEmpty() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeMessageWouldBeEmpty, Message: "the message would keep neither text nor a file"}
 }
 
 func LastOwner() *Error {

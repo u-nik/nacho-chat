@@ -126,6 +126,16 @@ where space_id = @space_id
   and message_id is null
   and deleted_at is null;
 
+-- name: MarkAttachedFileDeleted :execrows
+-- Removes one file from the message it is attached to; the message keeps the others. The caller holds the lock
+-- of the message.
+update files
+set deleted_at = now()
+where space_id = @space_id
+  and id = @id
+  and message_id = @message_id
+  and deleted_at is null;
+
 -- name: MarkFilesOfMessageDeleted :exec
 update files
 set deleted_at = now()
