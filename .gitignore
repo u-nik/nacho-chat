@@ -23,6 +23,7 @@ tests/e2e/.auth/
 # Local development: certificates and generated files stay on the machine
 dev/.local/
 .task/
+*.local.yaml
 
 # Helm
 .infra/charts/*.tgz
