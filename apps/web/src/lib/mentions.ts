@@ -92,6 +92,9 @@ function pieces(text: string, codeOf: CodeOf): { code: boolean; text: string }[]
 
 const SIGN = /[@#]/g;
 
+// The words after `@` that address everyone: all members of the conversation, or those present right now.
+const BROADCAST = ["channel", "here"] as const;
+
 // A name in a field that stands for a member or a channel: where its sign (`@`, `#`) is and whom it means. The field
 // keeps the position while the text around it changes, so that two people of the same name stay two people.
 export interface MentionRange extends MentionPick {
@@ -270,9 +273,7 @@ export function encodeMentions(text: string, ranges: readonly MentionRange[], br
     if (range !== undefined && standsAt(text, index, pickText(range))) {
       return { token: range.kind === "member" ? `<@${range.id}>` : `<#${range.id}>`, length: pickText(range).length };
     }
-    const scope = broadcast
-      ? (["channel", "here"] as const).find((word) => standsAt(text, index, `@${word}`))
-      : undefined;
+    const scope = broadcast ? BROADCAST.find((word) => standsAt(text, index, `@${word}`)) : undefined;
     return scope === undefined ? null : { token: `<@${scope}>`, length: scope.length + 1 };
   };
   // Whether the position is in code. The text is parsed only when it matters: the composer asks on every keystroke, and
@@ -431,10 +432,14 @@ export function triggerAt(text: string, caret: number, commands = true): Trigger
   return null;
 }
 
-// Whether what is typed at the caret is a name already chosen, whole or up to the caret: no list opens there. Otherwise
-// Enter would choose anew instead of sending or saving, possibly someone else of the same name, as soon as the caret
-// stands behind a name, such as at the end of a message opened for editing.
-export function isChosen(ranges: readonly MentionRange[], trigger: Pick<Trigger, "start" | "end">): boolean {
+// Whether what is typed at the caret is settled already: a name chosen, whole or up to the caret, or `@channel` and
+// `@here` written out. No list opens there. Otherwise Enter would choose anew instead of sending or saving as soon as
+// the caret stands behind such a word, such as at the end of a message opened for editing: possibly someone else of the
+// same name, or someone whose name contains "here".
+export function isSettled(ranges: readonly MentionRange[], trigger: Trigger): boolean {
+  if (trigger.kind === "member" && BROADCAST.some((word) => word === trigger.query)) {
+    return true;
+  }
   return ranges.some((range) => range.at === trigger.start && trigger.end <= rangeEnd(range));
 }
 

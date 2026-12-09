@@ -446,27 +446,28 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 	return err
 }
 
-// work tells the members of one page and returns the page it read.
 // errEditedMeanwhile: the message was edited after its members were read and before they were told. The
 // edit has already taken away what its mentions no longer give (ForgetMentionNotifications), before the run
 // stored anything; telling them now would bring back a mention the edit took out.
 var errEditedMeanwhile = errors.New("message edited while its notifications were being stored")
 
-// editRereads is how often a page is read anew because the message was edited meanwhile; after that the job
-// fails and comes again later.
-const editRereads = 3
+// editReads is how often a page is read at most, the first time included, when edits keep coming in between;
+// after that the job fails and comes again later.
+const editReads = 3
 
-// work tells a page of members about the message, read anew if an edit comes in between.
+// work tells the members of one page and returns the page it read; it reads the page anew if an edit comes
+// in between.
 func (w *NotifyWorker) work(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
 	for attempt := 1; ; attempt++ {
 		read, err := w.workPage(ctx, run, after, namedOnly)
-		if errors.Is(err, errEditedMeanwhile) && attempt < editRereads {
+		if errors.Is(err, errEditedMeanwhile) && attempt < editReads {
 			continue
 		}
 		return read, err
 	}
 }
 
+// workPage reads one page of members and tells them, as the message stood when they were read.
 func (w *NotifyWorker) workPage(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
 	read, err := w.candidates(ctx, run, after, namedOnly)
 	if err != nil || len(read.found) == 0 {
