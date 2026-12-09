@@ -268,6 +268,37 @@ func TestDirectoryRealm(t *testing.T) {
 	}
 }
 
+// An existing Keycloak may be served under a path prefix (docs/specification.md 5.3); the admin API and the
+// token endpoint lie below it.
+func TestDirectoryURL(t *testing.T) {
+	for value, want := range map[string]string{
+		"http://nacho-keycloak:8080":           "http://nacho-keycloak:8080",
+		"http://nacho-keycloak:8080/":          "http://nacho-keycloak:8080",
+		"http://keycloak.sso.svc:8080/auth":    "http://keycloak.sso.svc:8080/auth",
+		"http://keycloak.sso.svc:8080/auth/":   "http://keycloak.sso.svc:8080/auth",
+		"https://sso.example.com/identity/kc/": "https://sso.example.com/identity/kc",
+	} {
+		setAPIEnv(t, map[string]string{"NACHO_KEYCLOAK_ADMIN_URL": value})
+		cfg, err := LoadWorker()
+		if err != nil || cfg.Directory.URL == nil || cfg.Directory.URL.String() != want {
+			t.Errorf("%s: URL = %v, %v; want %s", value, cfg.Directory.URL, err, want)
+		}
+	}
+	for _, value := range []string{
+		"keycloak:8080", "ftp://keycloak", "http://keycloak:8080/auth?realm=nacho", "http://keycloak:8080/auth#admin",
+		"http://admin:secret@keycloak:8080", "http:keycloak", "/auth",
+	} {
+		setAPIEnv(t, map[string]string{"NACHO_KEYCLOAK_ADMIN_URL": value})
+		_, err := LoadWorker()
+		if err == nil || !strings.Contains(err.Error(), "NACHO_KEYCLOAK_ADMIN_URL") {
+			t.Errorf("%q: err = %v, want it rejected", value, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "secret") {
+			t.Errorf("the message repeats the value: %v", err)
+		}
+	}
+}
+
 // The scanner is optional: without it worker releases every file as not checked.
 func TestClamdAddress(t *testing.T) {
 	setAPIEnv(t, nil)

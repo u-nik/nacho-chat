@@ -227,8 +227,8 @@ keycloak:
     # How browsers and pods reach it, with its path prefix if it has one, for example https://sso.example.com or
     # https://example.com/auth. The issuer of every token.
     url: ""
-    # How keycloak-config-cli and worker reach its admin API inside the cluster, for example
-    # http://keycloak.sso:8080. Empty: url.
+    # How keycloak-config-cli and worker reach its admin API inside the cluster, with its path prefix if it has one,
+    # for example http://keycloak.sso:8080 or http://keycloak.sso:8080/auth. Empty: url.
     adminUrl: ""
     # Where it runs, for the NetworkPolicies: it reports ended sessions to the internal port of api.
     namespaceSelector: {}
