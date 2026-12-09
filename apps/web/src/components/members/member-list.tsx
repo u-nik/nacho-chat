@@ -7,8 +7,7 @@ import { Button } from "@/components/ui/button";
 import { memberQueries } from "@/lib/queries/members";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
-import { DisplayNameForm } from "./display-name-form";
-import { MemberPicture } from "./member-picture";
+import { MemberProfile } from "./member-profile";
 import { MemberRow } from "./member-row";
 import { useMemberActions } from "./use-member-actions";
 
@@ -68,12 +67,7 @@ export function MemberList({ space }: { space: Space }) {
         description={messages.members.profile.description(space.name)}
         testId="display-name-dialog"
       >
-        {profile !== null && (
-          <div className="flex flex-col gap-6">
-            <MemberPicture space={space} member={profile} />
-            <DisplayNameForm space={space} member={profile} />
-          </div>
-        )}
+        {profile !== null && <MemberProfile space={space} member={profile} />}
       </FormDialog>
     </div>
   );

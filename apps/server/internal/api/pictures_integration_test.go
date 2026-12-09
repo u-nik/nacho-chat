@@ -310,8 +310,8 @@ func TestAMemberShowsAPictureOfTheirOwnInOneSpace(t *testing.T) {
 		t.Errorf("after removing: spaceAvatar %v, avatarUrl %v; want %s", removed.SpaceAvatar, removed.AvatarUrl, own+accountVersion)
 	}
 	adaTab.hears(t, "member.updated")
-	if again := into[openapi.Member](t, a.call(t, mia, http.MethodDelete, own, nil), http.StatusOK); again.SpaceAvatar || *again.AvatarUrl != *removed.AvatarUrl {
-		t.Errorf("removing again: spaceAvatar %v, avatarUrl %v", again.SpaceAvatar, *again.AvatarUrl)
+	if again := into[openapi.Member](t, a.call(t, mia, http.MethodDelete, own, nil), http.StatusOK); again.SpaceAvatar || again.AvatarUrl == nil || *again.AvatarUrl != own+accountVersion {
+		t.Errorf("removing again: spaceAvatar %v, avatarUrl %v; want %s", again.SpaceAvatar, again.AvatarUrl, own+accountVersion)
 	}
 	live.quiet(t, adaTab, eveTab)
 	if n := a.count(t, "select count(*) from member_avatars"); n != 0 {

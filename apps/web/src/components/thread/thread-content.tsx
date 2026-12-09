@@ -15,7 +15,7 @@ import { ReactionsDialog } from "@/components/message/reactions-dialog";
 import { UnreadDivider } from "@/components/message/unread-divider";
 import { useMessageActions } from "@/components/message/use-message-actions";
 import { Button } from "@/components/ui/button";
-import { authorName, type MessageRow as MessageRowData } from "@/lib/messages";
+import { lastAuthor, type MessageRow as MessageRowData } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
@@ -93,10 +93,11 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     }),
     [thread.root],
   );
-  const ownName =
-    authorName(thread.replies, ownMemberId) ??
-    conversation.participants.find((participant) => participant.id === ownMemberId)?.name ??
-    account.name;
+  // How the person appears in the Space, for their messages the server has not confirmed yet.
+  const ownAuthor =
+    lastAuthor(thread.replies, ownMemberId) ??
+    conversation.participants.find((participant) => participant.id === ownMemberId) ??
+    account;
   const archived = conversation.archivedAt !== null;
   const replyCount = thread.root.thread?.replyCount ?? 0;
   const rowProps = (messageId: string) => ({
@@ -184,7 +185,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
                   <OutgoingMessage
                     row={row}
                     space={space}
-                    author={ownName}
+                    author={ownAuthor}
                     onRetry={outgoing.retry}
                     onDiscard={outgoing.discard}
                   />

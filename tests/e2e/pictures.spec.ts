@@ -28,6 +28,9 @@ const PICTURE_PATH = /^\/api\/v1\/(account\/avatar|spaces\/[^/]+\/(icon|members\
 const SPACE_ICON_PATH = /^\/api\/v1\/spaces\/[^/]+\/icon$/;
 const INVITATION_ICON_PATH = /^\/api\/v1\/(account\/)?invitations\/[^/]+\/icon$/;
 
+// The picture of a member in a Space.
+const MEMBER_PICTURE_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+\/avatar$/;
+
 // Two pictures smaller than the side the server cuts them to: their width tells them apart in the browser.
 const PROFILE_SIDE = 64;
 const SPACE_SIDE = 128;
@@ -291,4 +294,50 @@ test("a picture of one's own in a Space shows only there, for others without rel
   await expect(page.getByTestId("member-picture-choose")).toBeFocused();
   await expect.poll(() => shownWidth(field.getByTestId("avatar"))).toBe(PROFILE_SIDE);
   await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
+});
+
+test("while the picture in a Space is saving, the dialog waits for it, and a failure shows there", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openView(page, "members");
+  await ownMemberRow(page).getByTestId("member-menu").click();
+  await page.getByTestId("member-rename").click();
+  // Whoever opens the dialog can type the display name right away; the picture above it comes second.
+  await expect(page.getByTestId("display-name-input")).toBeFocused();
+  await page.getByTestId("display-name-input").fill("Im Space");
+
+  // The server refuses the picture, but its answer arrives only when the test lets it.
+  guard.allowStatus(429, MEMBER_PICTURE_PATH);
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(
+    (url) => MEMBER_PICTURE_PATH.test(url.pathname),
+    async (route) => {
+      await answered;
+      await route.fulfill(apiError(429, "rate_limited"));
+    },
+  );
+  const field = page.getByTestId("member-picture");
+  await page.getByTestId("member-picture-input").setInputFiles(pngFile("hier.png", 64, 64));
+  await expect(field).toHaveAttribute("aria-busy", "true");
+
+  // Neither closing nor saving the name takes away the place where the outcome shows.
+  await expect(page.getByTestId("display-name-submit")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("display-name-dialog")).toBeVisible();
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId("member-picture-error")).toHaveAttribute("data-code", "rate_limited");
+  await expect(field).toHaveAttribute("aria-busy", "false");
+
+  // The input is still there, and saving it works now.
+  await expect(page.getByTestId("display-name-input")).toHaveValue("Im Space");
+  await page.getByTestId("display-name-submit").click();
+  await expect(page.getByTestId("toast-display-name-saved")).toBeVisible();
+  await expect(page.getByTestId("display-name-dialog")).toBeHidden();
 });

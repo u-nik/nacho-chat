@@ -4372,8 +4372,8 @@ components:
       type: object
       description: |
         The name or the picture of a member has changed: their display name or their picture in the Space,
-        or the name or the avatar of their account, which shows in every Space where they are an active
-        member. Goes to all members of the Space, once per Space of the account. A client that holds the
+        or the name or the avatar of their account, which applies in every Space where they are an active
+        member and have none of their own. Goes to all members of the Space, once per Space of the account. A client that holds the
         member anywhere loads it once (`getMember`), after a random delay of up to one second, and replaces
         name and picture wherever it shows them; it reloads no list for it.
       required: [type, spaceId, memberId]

@@ -13,13 +13,23 @@ interface PictureFieldProps {
   preview: ReactNode;
   hasPicture: boolean;
   control: PictureControl;
+  // Another action next to the field is saving: until then, the field waits.
+  disabled?: boolean;
   // ID for browser tests; input, buttons and error append `-input`, `-choose`, `-remove` and `-error`.
   testId: string;
 }
 
 // Choose, change or remove a picture. Every action takes effect immediately, without "Save"; a confirmation prompt
 // comes before removing. The file input is invisible and takes no focus: the buttons are what gets operated.
-export function PictureField({ label, hint, preview, hasPicture, control, testId }: PictureFieldProps) {
+export function PictureField({
+  label,
+  hint,
+  preview,
+  hasPicture,
+  control,
+  disabled = false,
+  testId,
+}: PictureFieldProps) {
   const messages = useMessages();
   const texts = messages.picture;
   const id = useId();
@@ -28,6 +38,7 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
   // With the picture, "Remove picture" disappears, which the dialog returned focus to: focus then goes to "Choose
   // picture".
   const keepFocus = useFocusFallback(hasPicture, control.busy, chooseRef);
+  const blocked = control.busy || disabled;
   return (
     <fieldset
       aria-describedby={`${id}-hint`}
@@ -46,7 +57,7 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
           hidden
           tabIndex={-1}
           aria-hidden="true"
-          disabled={control.busy}
+          disabled={blocked}
           onChange={(event) => {
             const file = event.target.files?.[0];
             // The same file can then be chosen once more.
@@ -62,7 +73,7 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
             ref={chooseRef}
             variant="secondary"
             size="sm"
-            disabled={control.busy}
+            disabled={blocked}
             onClick={() => inputRef.current?.click()}
             data-testid={`${testId}-choose`}
           >
@@ -73,7 +84,7 @@ export function PictureField({ label, hint, preview, hasPicture, control, testId
             <Button
               variant="dangerGhost"
               size="sm"
-              disabled={control.busy}
+              disabled={blocked}
               onClick={() =>
                 void control.remove().then((confirmed) => {
                   if (confirmed) {

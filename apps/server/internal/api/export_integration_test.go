@@ -143,10 +143,14 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	// The picture of her own in the space, as the server stored and serves it.
 	served, _ := a.shown(t, ada, *inAcme.AvatarUrl)
-	if picture := own.Membership.Avatar; picture == nil || string(picture.MediaType) != served.header.Get("Content-Type") || !bytes.Equal(picture.Data, served.body) {
-		t.Errorf("the picture in the space is missing from the membership or differs from the one served: %v", picture != nil)
+	picture := own.Membership.Avatar
+	if picture == nil {
+		t.Fatal("the picture in the space is missing from the membership")
 	}
-	if bytes.Equal(own.Membership.Avatar.Data, export.Account.Avatar.Data) {
+	if string(picture.MediaType) != served.header.Get("Content-Type") || !bytes.Equal(picture.Data, served.body) {
+		t.Errorf("the picture in the membership (%s) differs from the one served", picture.MediaType)
+	}
+	if export.Account.Avatar != nil && bytes.Equal(picture.Data, export.Account.Avatar.Data) {
 		t.Error("the membership holds the avatar of the account instead of the picture in the space")
 	}
 	joined := []string{}
