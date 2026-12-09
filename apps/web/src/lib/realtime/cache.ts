@@ -10,12 +10,13 @@ import { memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
-  applyMember,
   applyMessage,
   applyReadState,
   cachesMember,
   forgetList,
+  markFetchesStale,
   reloadConversation,
+  reloadMember,
   reloadUnread,
   showsList,
 } from "@/lib/queries/sync";
@@ -142,19 +143,14 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
 // anywhere loads them after its own delay and replaces name and picture wherever it shows them. No list reloads for it.
 function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
   spread(() => {
-    if (!isMemberOf(queryClient, spaceId) || !cachesMember(queryClient, spaceId, memberId)) {
+    if (!isMemberOf(queryClient, spaceId)) {
       return;
     }
-    const member = memberQueries.one(spaceId, memberId);
-    // A fetch of the member already in flight may have started before the change: it gives way to a new one.
-    queryClient
-      .cancelQueries({ queryKey: member.queryKey, exact: true })
-      .then(() => queryClient.fetchQuery({ ...member, staleTime: 0 }))
-      .then(
-        (fetched) => applyMember(queryClient, spaceId, fetched),
-        // Nothing to replace: what is shown gets the new name the next time it loads.
-        () => {},
-      );
+    if (cachesMember(queryClient, spaceId, memberId)) {
+      void reloadMember(queryClient, spaceId, memberId);
+    } else {
+      markFetchesStale(queryClient, spaceId);
+    }
   });
 }
 

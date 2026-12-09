@@ -23,7 +23,7 @@ import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
-import { memberKeys } from "./members";
+import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
 import { ownMemberIdIn } from "./spaces";
 import { threadQueries } from "./threads";
@@ -512,19 +512,49 @@ export function cachesMember(queryClient: QueryClient, spaceId: string, memberId
   return queriesOf(queryClient, spaceId).some((query) => showsMember(query.state.data, memberId));
 }
 
+// A member of the Space has a new name or picture. A fetch in flight may bring the old ones, also one that shows the
+// member for the first time (a history loading for the first time, an older page): its query counts as stale
+// afterwards, and a page of a history fetched by hand sees from the cache's state that it may be older.
+export function markFetchesStale(queryClient: QueryClient, spaceId: string): void {
+  for (const query of queriesOf(queryClient, spaceId)) {
+    if (isHistoryKey(query.queryKey)) {
+      noteChange(queryClient, query.queryKey);
+    }
+    reloadAfterFetch(queryClient, query.queryKey);
+  }
+}
+
 // The member's name and picture as they are now, wherever the cache shows them in the Space. Nothing reloads for it: a
-// list loaded later brings them anyway. Only a fetch already in flight may bring the old ones, also where the member
-// does not show yet (a history loading for the first time, an older page): its query counts as stale afterwards.
-export function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
+// list loaded later brings them anyway.
+function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
   for (const query of queriesOf(queryClient, spaceId)) {
     const shown = query.state.data;
     const next = withMember(shown, member);
     if (next !== shown) {
       writeKeepingStale(queryClient, query.queryKey, () => queryClient.setQueryData(query.queryKey, next));
-    } else if (isHistoryKey(query.queryKey)) {
-      // A page of the history fetched by hand right now sees from the cache's state that it may be older.
-      noteChange(queryClient, query.queryKey);
     }
-    reloadAfterFetch(queryClient, query.queryKey);
   }
+  markFetchesStale(queryClient, spaceId);
+}
+
+// Loads a member the cache shows anew and replaces their name and picture there.
+export async function reloadMember(queryClient: QueryClient, spaceId: string, memberId: string): Promise<void> {
+  const member = memberQueries.one(spaceId, memberId);
+  // A fetch that started before the change may not know about it.
+  await queryClient.cancelQueries({ queryKey: member.queryKey, exact: true });
+  const fetchedBefore = cacheStamp(queryClient, member.queryKey);
+  let fetched: MemberLook;
+  try {
+    fetched = await queryClient.fetchQuery({ ...member, staleTime: 0 });
+  } catch {
+    // Superseded by a later call, which writes the result, or failed: what is shown gets the new name the next time it
+    // loads.
+    return;
+  }
+  if (cacheStamp(queryClient, member.queryKey) === fetchedBefore) {
+    // A later call has superseded this one: the cancelled fetch returns what was in the cache before. That later call
+    // writes the result.
+    return;
+  }
+  applyMember(queryClient, spaceId, fetched);
 }

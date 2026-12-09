@@ -226,8 +226,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   empty states are visible in every view; errors are not swallowed. Only the suggestion lists on the composer
   (`use-suggestions.ts`) may stay silent: they help with writing, and the text goes out without them too. A search whose
   response is pending shows that instead of reporting "no results". The only exception to counting is `noteChange` in
-  `src/lib/queries/changes.ts`: it records in the cache what arrived for a query under which nothing is stored yet
-  (`docs/specification.md` 5.12). No second such place is added. `watchMuting` in `src/lib/queries/muting.ts` is not
+  `src/lib/queries/changes.ts`: it records in the cache what arrived for a query and could not be written there,
+  because nothing is stored yet or what is stored does not show it (`docs/specification.md` 5.12). No second such place is added. `watchMuting` in `src/lib/queries/muting.ts` is not
   counting: per conversation list, it only remembers which conversations the list last showed as muted, to detect a
   change, however the new state arrives.
 - Errors go through the `ERROR_POLICIES` catalog: it assigns each code a tone, a title and retryability. Components
