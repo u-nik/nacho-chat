@@ -533,12 +533,14 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(scroller).toHaveAttribute("data-at-end", "false");
   await expect(replyAt(bensPage, 150)).toHaveCount(0);
 
-  // Older replies load on request, and the reply stays where it was.
+  // Older replies load on request, above what Ben has in front of him when he asks for them: the first reply that
+  // was loaded stays in view.
   await thread(bensPage).getByTestId("thread-load-older").click();
   await expect(scroller).toHaveAttribute("data-first-seq", "1");
   await expect(thread(bensPage).getByTestId("thread-load-older")).toHaveCount(0);
   await expect(scroller).toHaveAttribute("data-last-seq", "85");
-  await expect(replyAt(bensPage, 60)).toBeInViewport();
+  await expect(replyAt(bensPage, 36)).toBeInViewport();
+  await expect(replyAt(bensPage, 1)).not.toBeInViewport();
 
   // At the end of what is loaded the next replies load, below what Ben reads: the view does not jump to them.
   await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
