@@ -14,7 +14,7 @@ interface DisplayNameFormProps {
   member: Member;
 }
 
-// The content of the "Display name" dialog; it lives only while the dialog is open.
+// The display name in the dialog "Your profile in this space"; it lives only while the dialog is open.
 export function DisplayNameForm({ space, member }: DisplayNameFormProps) {
   const messages = useMessages();
   const form = useDisplayNameForm(space, member);
@@ -22,7 +22,7 @@ export function DisplayNameForm({ space, member }: DisplayNameFormProps) {
     <form onSubmit={form.submit} noValidate className="flex flex-col gap-6">
       <fieldset disabled={form.busy}>
         <FormField
-          label={messages.members.displayName.label}
+          label={messages.members.profile.displayName}
           note={messages.common.optional}
           error={form.fieldError === null ? null : messages.fieldErrors[form.fieldError]}
           errorCode={form.fieldError}

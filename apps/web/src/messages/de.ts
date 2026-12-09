@@ -760,7 +760,7 @@ export const de = {
     deactivate: "Deaktivieren",
     activate: "Wieder aktivieren",
     remove: "Aus dem Space entfernen",
-    rename: "Anzeigename ändern",
+    rename: "Dein Profil in diesem Space",
     leave: "Space verlassen",
     confirmRemove: {
       title: (name: string) => `${name} entfernen?`,
@@ -787,10 +787,14 @@ export const de = {
     statusFailed: "Der Status wurde nicht geändert",
     removeFailed: "Das Mitglied wurde nicht entfernt",
     leaveFailed: "Du hast den Space nicht verlassen",
-    displayName: {
-      title: "Anzeigename in diesem Space",
-      description: (space: string) => `So erscheinst du in ${space}. Ohne Angabe gilt der Name aus deinem Profil.`,
-      label: "Anzeigename",
+    profile: {
+      title: "Dein Profil in diesem Space",
+      description: (space: string) =>
+        `So erscheinst du in ${space}. Ohne eigenen Namen oder eigenes Bild hier gelten die aus deinem Profil.`,
+      displayName: "Anzeigename",
+      picture: "Bild",
+      pictureHint:
+        "Steht nur in diesem Space neben deinem Namen, statt deines Profilbilds. Nacho schneidet es quadratisch zu.",
     },
   },
   invitations: {
@@ -965,6 +969,10 @@ export const de = {
       icon: {
         title: "Icon des Space entfernen?",
         description: "Alle Mitglieder sehen dann sofort wieder das Emoji oder die Initialen des Space.",
+      },
+      member: {
+        title: "Bild in diesem Space entfernen?",
+        description: "Hier steht dann wieder dein Profilbild neben deinem Namen, ohne eines deine Initialen.",
       },
       confirm: "Bild entfernen",
     },

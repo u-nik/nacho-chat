@@ -88,8 +88,8 @@ func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
-// memberRef shows a member next to a message or in a list. avatar is the picture of their account, nil
-// without one.
+// memberRef shows a member next to a message or in a list. avatar is the picture they show in the space,
+// their own there or that of their account, nil without one.
 func memberRef(spaceID, id uuid.UUID, name, status string, avatar *uuid.UUID) openapi.MemberRef {
 	ref := openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
 	if avatar != nil {

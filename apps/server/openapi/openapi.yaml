@@ -266,8 +266,9 @@ paths:
         too many pixels is `invalid_request` with the field `image` (`invalid`), a body that is too large with
         `too_long`. Clients scale the picture down before sending.
 
-        The avatar applies in all Spaces of the account. The `etag` of the profile does not change: it covers
-        what `updateAccount` stores. Others see the new picture as soon as they reload members or messages.
+        The avatar applies in all Spaces of the account, except where the member has a picture of their own
+        (`putMemberAvatar`). The `etag` of the profile does not change: it covers what `updateAccount` stores.
+        Others see the new picture as soon as they reload members or messages.
       x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
       requestBody:
         required: true
@@ -1988,8 +1989,9 @@ paths:
       tags: [members]
       summary: The picture of a member
       description: |
-        The avatar of the account behind the member, for the members of the Space; also that of a former
-        member, as long as their account exists. `not_found` without a picture.
+        For the members of the Space: the picture the member has in this Space (`putMemberAvatar`), otherwise
+        the avatar of their account; also that of a former member, as long as their account exists. Leaving
+        the Space takes the picture of their own with it. `not_found` without a picture.
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
@@ -2009,6 +2011,50 @@ paths:
               schema:
                 type: string
                 format: binary
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putMemberAvatar
+      tags: [members]
+      summary: Set a picture of one's own in the Space
+      description: |
+        Like `putAccountAvatar`, with the same body and limits, for the member's picture in this Space: there
+        it takes the place of the avatar of the account. Only the member themselves (otherwise `forbidden`),
+        and only an active one. Leaving the Space or being removed from it takes the picture away, and so does
+        deleting the account; being deactivated keeps it. The members of the Space learn of it through
+        `member.updated`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The member with the new picture
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteMemberAvatar
+      tags: [members]
+      summary: Remove the picture of one's own in the Space
+      description: |
+        Afterwards the avatar of the account applies in the Space again, or the initials without one. Only the
+        member themselves. Without a picture of their own the call changes nothing and tells nobody.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
+      responses:
+        "200":
+          description: The member with the picture of their account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/commands:
@@ -2778,7 +2824,7 @@ components:
             $ref: "#/components/schemas/ExportedOwnReaction"
     ExportedMembership:
       type: object
-      required: [memberId, role, displayName, away, joinedAt]
+      required: [memberId, role, displayName, avatar, away, joinedAt]
       properties:
         memberId:
           type: string
@@ -2788,6 +2834,11 @@ components:
           $ref: "#/components/schemas/Role"
         displayName:
           type: string
+        avatar:
+          allOf:
+            - $ref: "#/components/schemas/ExportedPicture"
+          nullable: true
+          description: The picture of one's own in the Space; empty if the avatar of the account applies there.
         away:
           type: boolean
         joinedAt:
@@ -2988,7 +3039,7 @@ components:
           nullable: true
     ExportedMember:
       type: object
-      required: [id, name, displayName, email, role, status, joinedAt]
+      required: [id, name, displayName, avatar, email, role, status, joinedAt]
       properties:
         id:
           type: string
@@ -2998,6 +3049,13 @@ components:
           description: As with `Member`; empty for a deleted account.
         displayName:
           type: string
+        avatar:
+          allOf:
+            - $ref: "#/components/schemas/ExportedPicture"
+          nullable: true
+          description: |
+            The picture the member has in this Space; empty if the avatar of their account applies, which
+            belongs to the account and not to the Space.
         email:
           type: string
           nullable: true
@@ -3165,7 +3223,7 @@ components:
       enum: [active, deactivated, removed]
     Member:
       type: object
-      required: [id, role, status, name, displayName, avatarUrl, joinedAt]
+      required: [id, role, status, name, displayName, avatarUrl, spaceAvatar, joinedAt]
       properties:
         id:
           type: string
@@ -3188,7 +3246,13 @@ components:
           nullable: true
           description: |
             Where the browser fetches the picture of the member (`getMemberAvatar`), relative to the
-            application; empty without a picture.
+            application; empty without a picture. The address changes with the picture that applies: the
+            member's own in the Space, otherwise that of their account.
+        spaceAvatar:
+          type: boolean
+          description: |
+            Whether the member has a picture of their own in this Space (`putMemberAvatar`); otherwise
+            `avatarUrl` names the avatar of their account.
         email:
           type: string
           nullable: true
@@ -4307,11 +4371,11 @@ components:
     MemberUpdatedEvent:
       type: object
       description: |
-        The name or the picture of a member has changed: their display name in the Space, or the name or
-        the avatar of their account, which shows in every Space where they are an active member. Goes to all
-        members of the Space, once per Space of the account. A client that holds the member anywhere loads
-        it once (`getMember`), after a random delay of up to one second, and replaces name and picture
-        wherever it shows them; it reloads no list for it.
+        The name or the picture of a member has changed: their display name or their picture in the Space,
+        or the name or the avatar of their account, which shows in every Space where they are an active
+        member. Goes to all members of the Space, once per Space of the account. A client that holds the
+        member anywhere loads it once (`getMember`), after a random delay of up to one second, and replaces
+        name and picture wherever it shows them; it reloads no list for it.
       required: [type, spaceId, memberId]
       properties:
         type:

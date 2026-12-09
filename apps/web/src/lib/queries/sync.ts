@@ -552,7 +552,7 @@ export function markFetchesStale(queryClient: QueryClient, spaceId: string): voi
 
 // The member's name and picture as they are now, wherever the cache shows them in the Space. No list reloads for it: a
 // list loaded later brings them anyway. Only what is being fetched right now reloads afterwards.
-function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
+export function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
   for (const query of queriesOf(queryClient, spaceId)) {
     const shown = query.state.data;
     const next = withMember(shown, member);

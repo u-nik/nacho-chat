@@ -215,6 +215,171 @@ func TestTheMembersOfASpaceSeeTheAvatarOfEachOtherAndNobodyElseDoes(t *testing.T
 	}
 }
 
+// A member gives themselves a picture of their own in one space: there it takes the place of the avatar of
+// their account wherever the space shows them, in their other spaces the avatar of the account stays. Only
+// the member sets it, others see the square the server wrote, and removing it brings the avatar back.
+func TestAMemberShowsAPictureOfTheirOwnInOneSpace(t *testing.T) {
+	a := newApp(t)
+	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	globex := a.space(t, eve, "globex")
+	miaInAcme := a.join(t, ada, acme, mia, "member")
+	miaInGlobex := a.join(t, eve, globex, mia, "member")
+	account := into[openapi.Account](t, a.setPicture(t, mia, "/api/v1/account/avatar", asPNG(t, plain(64, 64, color.NRGBA{G: 180, A: 255}))), http.StatusOK)
+	accountVersion := strings.TrimPrefix(*account.AvatarUrl, "/api/v1/account/avatar")
+	live := a.startRealtime(t)
+	adaTab, eveTab := live.open(t, ada), live.open(t, eve)
+	own := memberPath(acme, miaInAcme.Id) + "/avatar"
+	picture := asJPEG(t, plain(600, 300, color.NRGBA{R: 200, A: 255}))
+
+	// Nobody sets or removes it for somebody else, not even an owner; for an outsider the space does not
+	// exist, and in their own space the member is nobody.
+	for _, refused := range []struct {
+		who    *person
+		path   string
+		status int
+		code   string
+	}{
+		{ada, own, http.StatusForbidden, "forbidden"},
+		{eve, own, http.StatusNotFound, "not_found"},
+		{eve, memberPath(globex, miaInAcme.Id) + "/avatar", http.StatusNotFound, "not_found"},
+	} {
+		if got := a.setPicture(t, refused.who, refused.path, picture); !got.failed(t, refused.status, refused.code) {
+			t.Errorf("%s sets %s: status %d, body %q", refused.who.name, refused.path, got.status, got.body)
+		}
+		if got := a.call(t, refused.who, http.MethodDelete, refused.path, nil); !got.failed(t, refused.status, refused.code) {
+			t.Errorf("%s removes %s: status %d, body %q", refused.who.name, refused.path, got.status, got.body)
+		}
+	}
+	if n := a.count(t, "select count(*) from member_avatars"); n != 0 {
+		t.Fatalf("refused uploads left %d pictures", n)
+	}
+
+	set := into[openapi.Member](t, a.setPicture(t, mia, own, picture), http.StatusOK)
+	if !set.SpaceAvatar || set.AvatarUrl == nil || !strings.HasPrefix(*set.AvatarUrl, own+"?v=") || strings.HasSuffix(*set.AvatarUrl, accountVersion) {
+		t.Fatalf("after the upload: spaceAvatar %v, avatarUrl %v; want a picture of its own under %s", set.SpaceAvatar, set.AvatarUrl, own)
+	}
+	if got := adaTab.hears(t, "member.updated")[0]; got.SpaceID != acme.Id || got.MemberID != miaInAcme.Id {
+		t.Errorf("ada heard of member %s in space %s", got.MemberID, got.SpaceID)
+	}
+	live.quiet(t, adaTab, eveTab)
+
+	// What the others get is the square the server wrote, never the bytes sent.
+	got, size := a.shown(t, ada, *set.AvatarUrl)
+	if got.status != http.StatusOK || size != image.Pt(256, 256) || got.header.Get("Content-Type") != "image/jpeg" || bytes.Equal(got.body, picture) {
+		t.Fatalf("the picture in the space: status %d, %s, size %v, the bytes sent: %v", got.status, got.header.Get("Content-Type"), size, bytes.Equal(got.body, picture))
+	}
+	if keep := got.header.Get("Cache-Control"); keep != "private, max-age=31536000, immutable" {
+		t.Errorf("asked for by its version, the picture comes with Cache-Control %q", keep)
+	}
+	stored := a.count(t, "select count(*) from member_avatars where space_id = $1 and member_id = $2 and data = $3", acme.Id, miaInAcme.Id, got.body)
+	if stored != 1 {
+		t.Errorf("%d stored pictures match the one served", stored)
+	}
+
+	// Wherever acme shows the member: the member itself, the list, next to what she says.
+	if seen := a.member(t, ada, acme, miaInAcme.Id); !seen.SpaceAvatar || seen.AvatarUrl == nil || *seen.AvatarUrl != *set.AvatarUrl {
+		t.Errorf("the member as ada sees her: spaceAvatar %v, avatarUrl %v", seen.SpaceAvatar, seen.AvatarUrl)
+	}
+	for _, member := range a.members(t, ada, acme) {
+		if member.Id == miaInAcme.Id && (member.AvatarUrl == nil || *member.AvatarUrl != *set.AvatarUrl) {
+			t.Errorf("in the list of members she has avatarUrl %v", member.AvatarUrl)
+		}
+	}
+	channel := a.mainChannel(t, ada, acme)
+	said := a.say(t, mia, acme, channel.Id, "hello")
+	if said.Author.AvatarUrl == nil || *said.Author.AvatarUrl != *set.AvatarUrl {
+		t.Errorf("next to the message the author has avatarUrl %v", said.Author.AvatarUrl)
+	}
+	if heard := adaTab.hears(t, "message.created")[0]; heard.Message == nil || heard.Message.Author.AvatarUrl == nil || *heard.Message.Author.AvatarUrl != *set.AvatarUrl {
+		t.Errorf("the message ada hears names the picture %v", heard.Message)
+	}
+
+	// In globex the avatar of the account stays, for the member and for the others.
+	there := a.member(t, eve, globex, miaInGlobex.Id)
+	if there.SpaceAvatar || there.AvatarUrl == nil || !strings.HasSuffix(*there.AvatarUrl, accountVersion) {
+		t.Fatalf("in the other space: spaceAvatar %v, avatarUrl %v; want the avatar of the account", there.SpaceAvatar, there.AvatarUrl)
+	}
+	if got, size := a.shown(t, eve, *there.AvatarUrl); got.status != http.StatusOK || size != image.Pt(64, 64) {
+		t.Errorf("the picture in the other space: status %d, size %v; want the avatar of the account", got.status, size)
+	}
+
+	// Removing it brings the avatar of the account back; once more changes nothing and tells nobody.
+	removed := into[openapi.Member](t, a.call(t, mia, http.MethodDelete, own, nil), http.StatusOK)
+	if removed.SpaceAvatar || removed.AvatarUrl == nil || *removed.AvatarUrl != own+accountVersion {
+		t.Errorf("after removing: spaceAvatar %v, avatarUrl %v; want %s", removed.SpaceAvatar, removed.AvatarUrl, own+accountVersion)
+	}
+	adaTab.hears(t, "member.updated")
+	if again := into[openapi.Member](t, a.call(t, mia, http.MethodDelete, own, nil), http.StatusOK); again.SpaceAvatar || *again.AvatarUrl != *removed.AvatarUrl {
+		t.Errorf("removing again: spaceAvatar %v, avatarUrl %v", again.SpaceAvatar, *again.AvatarUrl)
+	}
+	live.quiet(t, adaTab, eveTab)
+	if n := a.count(t, "select count(*) from member_avatars"); n != 0 {
+		t.Errorf("%d pictures are left after removing the only one", n)
+	}
+	// Under the address of the removed picture a browser asks again and gets the avatar of the account.
+	if got, size := a.shown(t, ada, *set.AvatarUrl); size != image.Pt(64, 64) || got.header.Get("Cache-Control") != "private, no-cache" {
+		t.Errorf("under the address of the removed picture: size %v, Cache-Control %q", size, got.header.Get("Cache-Control"))
+	}
+
+	// Being deactivated keeps it.
+	set = into[openapi.Member](t, a.setPicture(t, mia, own, picture), http.StatusOK)
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, miaInAcme.Id), object{"status": "deactivated"}); got.status != http.StatusOK {
+		t.Fatalf("deactivate: status %d, body %q", got.status, got.body)
+	}
+	if got := a.setPicture(t, mia, own, picture); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a deactivated member sets the picture: status %d, body %q", got.status, got.body)
+	}
+	if kept := a.member(t, ada, acme, miaInAcme.Id); !kept.SpaceAvatar || kept.AvatarUrl == nil || *kept.AvatarUrl != *set.AvatarUrl {
+		t.Errorf("deactivated: spaceAvatar %v, avatarUrl %v; want the picture kept", kept.SpaceAvatar, kept.AvatarUrl)
+	}
+}
+
+// The picture in a space goes with the membership: whoever leaves or is removed shows the avatar of their
+// account there again, next to what they said, and whoever shows them hears of it.
+func TestLeavingOrBeingRemovedTakesThePictureInTheSpaceAlong(t *testing.T) {
+	a := newApp(t)
+	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	members := map[*person]openapi.Member{mia: a.join(t, ada, acme, mia, "member"), bob: a.join(t, ada, acme, bob, "member")}
+	channel := a.mainChannel(t, ada, acme)
+	for who, member := range members {
+		into[openapi.Member](t, a.setPicture(t, who, memberPath(acme, member.Id)+"/avatar", asPNG(t, plain(32, 32, color.NRGBA{B: 200, A: 255}))), http.StatusOK)
+		a.say(t, who, acme, channel.Id, "bye from "+who.name)
+	}
+	live := a.startRealtime(t)
+	adaTab := live.open(t, ada)
+
+	for who, leaving := range map[*person]*person{mia: mia, bob: ada} {
+		member := members[who]
+		if got := a.call(t, leaving, http.MethodDelete, memberPath(acme, member.Id), nil); got.status != http.StatusNoContent {
+			t.Fatalf("%s takes %s out: status %d, body %q", leaving.name, who.name, got.status, got.body)
+		}
+		var heard event
+		for heard.Type != "member.updated" {
+			heard = adaTab.next(t)
+		}
+		if heard.SpaceID != acme.Id || heard.MemberID != member.Id {
+			t.Errorf("ada heard of member %s in space %s, want %s", heard.MemberID, heard.SpaceID, who.name)
+		}
+		gone := a.member(t, ada, acme, member.Id)
+		if gone.SpaceAvatar || gone.AvatarUrl != nil {
+			t.Errorf("%s after leaving: spaceAvatar %v, avatarUrl %v; want no picture, the account has none", who.name, gone.SpaceAvatar, gone.AvatarUrl)
+		}
+		if n := a.count(t, "select count(*) from member_avatars where member_id = $1", member.Id); n != 0 {
+			t.Errorf("%d pictures of %s are left in the space", n, who.name)
+		}
+	}
+	for _, message := range a.history(t, ada, acme, channel.Id, "") {
+		if message.Author.AvatarUrl != nil {
+			t.Errorf("next to %q the author still has the picture %s", message.Body, *message.Author.AvatarUrl)
+		}
+	}
+	if n := a.count(t, "select count(*) from memberships where avatar_id is not null"); n != 0 {
+		t.Errorf("%d memberships still name a picture", n)
+	}
+}
+
 // The icon of a space is for those who may change the space to set, and for all its members to see. The
 // emoji stays next to it, and the version the settings are saved against does not move.
 func TestWhoMayChangeASpaceGivesItAPictureAsIcon(t *testing.T) {
@@ -333,7 +498,7 @@ func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
 		{"a body over the limit", tooLarge, "image: too_long"},
 		{"an empty body", []byte{}, "image: required"},
 	}
-	for _, path := range []string{"/api/v1/account/avatar", spacePath(acme, "/icon")} {
+	for _, path := range []string{"/api/v1/account/avatar", spacePath(acme, "/icon"), memberPath(acme, acme.Membership.MemberId) + "/avatar"} {
 		for _, c := range cases {
 			got := a.setPicture(t, ada, path, c.body)
 			if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{c.field}) {
@@ -344,8 +509,9 @@ func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
 			t.Errorf("a picture of %d bytes to %s: status %d, body %q", len(large), path, got.status, got.body)
 		}
 	}
-	if avatars, icons := a.count(t, "select count(*) from account_avatars"), a.count(t, "select count(*) from space_icons"); avatars != 1 || icons != 1 {
-		t.Errorf("%d avatars and %d icons are stored, want only the one that was taken each", avatars, icons)
+	avatars, icons, own := a.count(t, "select count(*) from account_avatars"), a.count(t, "select count(*) from space_icons"), a.count(t, "select count(*) from member_avatars")
+	if avatars != 1 || icons != 1 || own != 1 {
+		t.Errorf("%d avatars, %d icons and %d pictures in a space are stored, want only the one that was taken each", avatars, icons, own)
 	}
 	// Without the marks of a writing request nothing is taken, as everywhere.
 	header := map[string]string{"Content-Type": "application/octet-stream"}

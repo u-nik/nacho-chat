@@ -111,6 +111,15 @@ type Invitation struct {
 	CreatedAt     time.Time
 }
 
+type MemberAvatar struct {
+	SpaceID   uuid.UUID
+	MemberID  uuid.UUID
+	ID        uuid.UUID
+	MediaType string
+	Data      []byte
+	CreatedAt time.Time
+}
+
 type Membership struct {
 	SpaceID     uuid.UUID
 	ID          uuid.UUID
@@ -121,6 +130,7 @@ type Membership struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Away        bool
+	AvatarID    *uuid.UUID
 }
 
 type Mention struct {

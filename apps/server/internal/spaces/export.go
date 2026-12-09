@@ -31,6 +31,10 @@ import (
 // exportPage is how many rows a page of an export reads.
 const exportPage = 500
 
+// exportMemberPage is how many members a page of the export of a space reads: each can bring a picture of
+// their own, up to a few hundred kilobytes, and a page is held in memory until it is written.
+const exportMemberPage = 50
+
 // Export is a file that is written after its first part has been checked.
 type Export struct {
 	// Filename is the name the browser saves the file under.
@@ -153,6 +157,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		}
 		membership = openapi.ExportedMembership{
 			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
+			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData),
 		}
 		rows, err := scope.Queries.ListConversationsForExport(ctx, dbgen.ListConversationsForExportParams{SpaceID: space.ID, MemberID: scope.Member.ID})
 		if err != nil {
@@ -407,9 +412,17 @@ func (s *Service) asExporter(ctx context.Context, accountID, spaceID uuid.UUID, 
 	})
 }
 
-// exportPages writes the array key page by page: read returns the next page after the last row of the one
-// before (nil at first), and the rows to write.
-func exportPages[T any](ctx context.Context, s *Service, accountID, spaceID uuid.UUID, w *jsonstream.Writer, key string, read func(scope *tenant.Scope, last *T) ([]T, error), item func(T) any) error {
+// exportedPicture is a picture of the file, nil if a left join found none.
+func exportedPicture(mediaType *string, data []byte) *openapi.ExportedPicture {
+	if mediaType == nil {
+		return nil
+	}
+	return &openapi.ExportedPicture{MediaType: openapi.ExportedPictureMediaType(*mediaType), Data: data}
+}
+
+// exportPages writes the array key page by page: read returns the next page of size rows after the last row of
+// the one before (nil at first), and the rows to write.
+func exportPages[T any](ctx context.Context, s *Service, accountID, spaceID uuid.UUID, w *jsonstream.Writer, key string, size int, read func(scope *tenant.Scope, last *T) ([]T, error), item func(T) any) error {
 	w.Array(key)
 	var last *T
 	for {
@@ -428,7 +441,7 @@ func exportPages[T any](ctx context.Context, s *Service, accountID, spaceID uuid
 		if err := w.Flush(); err != nil {
 			return err
 		}
-		if len(page) < exportPage {
+		if len(page) < size {
 			break
 		}
 		last = &page[len(page)-1]
@@ -438,13 +451,13 @@ func exportPages[T any](ctx context.Context, s *Service, accountID, spaceID uuid
 }
 
 func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
-	return exportPages(ctx, s, accountID, spaceID, w, "members",
+	return exportPages(ctx, s, accountID, spaceID, w, "members", exportMemberPage,
 		func(scope *tenant.Scope, last *dbgen.ListMembersForExportRow) ([]dbgen.ListMembersForExportRow, error) {
 			after := uuid.Nil
 			if last != nil {
 				after = last.ID
 			}
-			rows, err := scope.Queries.ListMembersForExport(ctx, dbgen.ListMembersForExportParams{SpaceID: spaceID, After: after, MaxRows: exportPage})
+			rows, err := scope.Queries.ListMembersForExport(ctx, dbgen.ListMembersForExportParams{SpaceID: spaceID, After: after, MaxRows: exportMemberPage})
 			if err != nil {
 				return nil, fmt.Errorf("list members: %w", err)
 			}
@@ -454,6 +467,7 @@ func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUI
 			return openapi.ExportedMember{
 				Id: row.ID, Name: row.Name, DisplayName: row.DisplayName, Email: row.Email,
 				Role: openapi.Role(row.Role), Status: openapi.MemberStatus(row.Status), JoinedAt: row.CreatedAt,
+				Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData),
 			}
 		})
 }
@@ -502,7 +516,7 @@ func (s *Service) exportSpaceMessages(ctx context.Context, accountID, spaceID uu
 	for i, conversation := range conversations {
 		ids[i] = conversation.ID
 	}
-	return exportPages(ctx, s, accountID, spaceID, w, "messages",
+	return exportPages(ctx, s, accountID, spaceID, w, "messages", exportPage,
 		func(scope *tenant.Scope, last *openapi.ExportedMessage) ([]openapi.ExportedMessage, error) {
 			after := uuid.Nil
 			if last != nil {
@@ -514,7 +528,7 @@ func (s *Service) exportSpaceMessages(ctx context.Context, accountID, spaceID uu
 }
 
 func (s *Service) exportAuditEvents(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
-	return exportPages(ctx, s, accountID, spaceID, w, "auditEvents",
+	return exportPages(ctx, s, accountID, spaceID, w, "auditEvents", exportPage,
 		func(scope *tenant.Scope, last *openapi.ExportedAuditEvent) ([]openapi.ExportedAuditEvent, error) {
 			after := uuid.Nil
 			if last != nil {

@@ -93,6 +93,7 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if got := a.setPicture(t, ada, "/api/v1/account/avatar", pngOf(t, 64, 64)); got.status != http.StatusOK {
 		t.Fatalf("avatar: status %d, body %q", got.status, got.body)
 	}
+	inAcme := into[openapi.Member](t, a.setPicture(t, ada, memberPath(acme, acme.Membership.MemberId)+"/avatar", pngOf(t, 48, 48)), http.StatusOK)
 	general := a.mainChannel(t, ada, acme)
 	hello := a.say(t, ada, acme, general.Id, "hello")
 	hi := a.say(t, bob, acme, general.Id, "hi")
@@ -139,6 +140,14 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	own := export.Spaces[0]
 	if own.Membership.MemberId != acme.Membership.MemberId || own.Membership.Role != openapi.RoleOwner {
 		t.Errorf("membership %+v", own.Membership)
+	}
+	// The picture of her own in the space, as the server stored and serves it.
+	served, _ := a.shown(t, ada, *inAcme.AvatarUrl)
+	if picture := own.Membership.Avatar; picture == nil || string(picture.MediaType) != served.header.Get("Content-Type") || !bytes.Equal(picture.Data, served.body) {
+		t.Errorf("the picture in the space is missing from the membership or differs from the one served: %v", picture != nil)
+	}
+	if bytes.Equal(own.Membership.Avatar.Data, export.Account.Avatar.Data) {
+		t.Error("the membership holds the avatar of the account instead of the picture in the space")
 	}
 	joined := []string{}
 	for _, conversation := range own.Conversations {
@@ -243,6 +252,13 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	a.sayWith(t, ada, acme, general.Id, "with a file", file.Id, scanning.Id)
 	a.sql(t, "update files set status = 'released' where id = $1", file.Id)
 	a.bulk(t, acme, general.Id, cyMember.Id, 1100)
+	cyInAcme := into[openapi.Member](t, a.setPicture(t, cy, memberPath(acme, cyMember.Id)+"/avatar", pngOf(t, 40, 40)), http.StatusOK)
+	if got := a.setPicture(t, bob, "/api/v1/account/avatar", pngOf(t, 64, 64)); got.status != http.StatusOK {
+		t.Fatalf("avatar: status %d, body %q", got.status, got.body)
+	}
+	// Former members of accounts deleted long ago: more members than a page of the export holds.
+	a.sql(t, `insert into memberships (space_id, id, role, status)
+		select $1, gen_random_uuid(), 'member', 'removed' from generate_series(1, 120)`, acme.Id)
 
 	for _, refused := range []struct {
 		who    *person
@@ -265,8 +281,20 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 			emails[member.Id] = *member.Email
 		}
 	}
-	if emails[bobMember.Id] != bob.email || emails[cyMember.Id] != cy.email || len(export.Members) != 3 {
-		t.Errorf("members %+v", export.Members)
+	if emails[bobMember.Id] != bob.email || emails[cyMember.Id] != cy.email || len(export.Members) != 123 {
+		t.Errorf("%d members, with the addresses %v", len(export.Members), emails)
+	}
+	// A picture of one's own in the space belongs to the space; the avatar of an account does not.
+	served, _ := a.shown(t, ada, *cyInAcme.AvatarUrl)
+	for _, member := range export.Members {
+		switch {
+		case member.Id == cyMember.Id:
+			if member.Avatar == nil || string(member.Avatar.MediaType) != served.header.Get("Content-Type") || !bytes.Equal(member.Avatar.Data, served.body) {
+				t.Errorf("the picture of cy in the space is missing or differs from the one served: %v", member.Avatar != nil)
+			}
+		case member.Avatar != nil:
+			t.Errorf("member %s has a picture in the export, but none of their own in the space", member.Id)
+		}
 	}
 	kinds := map[uuid.UUID]openapi.ExportedConversation{}
 	for _, conversation := range export.Conversations {

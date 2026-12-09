@@ -124,8 +124,9 @@ export interface paths {
          *     too many pixels is `invalid_request` with the field `image` (`invalid`), a body that is too large with
          *     `too_long`. Clients scale the picture down before sending.
          *
-         *     The avatar applies in all Spaces of the account. The `etag` of the profile does not change: it covers
-         *     what `updateAccount` stores. Others see the new picture as soon as they reload members or messages.
+         *     The avatar applies in all Spaces of the account, except where the member has a picture of their own
+         *     (`putMemberAvatar`). The `etag` of the profile does not change: it covers what `updateAccount` stores.
+         *     Others see the new picture as soon as they reload members or messages.
          */
         put: operations["putAccountAvatar"];
         post?: never;
@@ -1307,13 +1308,27 @@ export interface paths {
         };
         /**
          * The picture of a member
-         * @description The avatar of the account behind the member, for the members of the Space; also that of a former
-         *     member, as long as their account exists. `not_found` without a picture.
+         * @description For the members of the Space: the picture the member has in this Space (`putMemberAvatar`), otherwise
+         *     the avatar of their account; also that of a former member, as long as their account exists. Leaving
+         *     the Space takes the picture of their own with it. `not_found` without a picture.
          */
         get: operations["getMemberAvatar"];
-        put?: never;
+        /**
+         * Set a picture of one's own in the Space
+         * @description Like `putAccountAvatar`, with the same body and limits, for the member's picture in this Space: there
+         *     it takes the place of the avatar of the account. Only the member themselves (otherwise `forbidden`),
+         *     and only an active one. Leaving the Space or being removed from it takes the picture away, and so does
+         *     deleting the account; being deactivated keeps it. The members of the Space learn of it through
+         *     `member.updated`.
+         */
+        put: operations["putMemberAvatar"];
         post?: never;
-        delete?: never;
+        /**
+         * Remove the picture of one's own in the Space
+         * @description Afterwards the avatar of the account applies in the Space again, or the initials without one. Only the
+         *     member themselves. Without a picture of their own the call changes nothing and tells nobody.
+         */
+        delete: operations["deleteMemberAvatar"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1753,6 +1768,8 @@ export interface components {
             memberId: string;
             role: components["schemas"]["Role"];
             displayName: string;
+            /** @description The picture of one's own in the Space; empty if the avatar of the account applies there. */
+            avatar: components["schemas"]["ExportedPicture"] | null;
             away: boolean;
             /** Format: date-time */
             joinedAt: string;
@@ -1879,6 +1896,11 @@ export interface components {
             /** @description As with `Member`; empty for a deleted account. */
             name: string;
             displayName: string;
+            /**
+             * @description The picture the member has in this Space; empty if the avatar of their account applies, which
+             *     belongs to the account and not to the Space.
+             */
+            avatar: components["schemas"]["ExportedPicture"] | null;
             /** @description Empty for a deleted account. */
             email: string | null;
             role: components["schemas"]["Role"];
@@ -1987,9 +2009,15 @@ export interface components {
             displayName: string;
             /**
              * @description Where the browser fetches the picture of the member (`getMemberAvatar`), relative to the
-             *     application; empty without a picture.
+             *     application; empty without a picture. The address changes with the picture that applies: the
+             *     member's own in the Space, otherwise that of their account.
              */
             avatarUrl: string | null;
+            /**
+             * @description Whether the member has a picture of their own in this Space (`putMemberAvatar`); otherwise
+             *     `avatarUrl` names the avatar of their account.
+             */
+            spaceAvatar: boolean;
             /** @description Only set for owners and admins and in the member's own entry. */
             email?: string | null;
             /** Format: date-time */
@@ -2701,11 +2729,11 @@ export interface components {
             spaceId: string;
         };
         /**
-         * @description The name or the picture of a member has changed: their display name in the Space, or the name or
-         *     the avatar of their account, which shows in every Space where they are an active member. Goes to all
-         *     members of the Space, once per Space of the account. A client that holds the member anywhere loads
-         *     it once (`getMember`), after a random delay of up to one second, and replaces name and picture
-         *     wherever it shows them; it reloads no list for it.
+         * @description The name or the picture of a member has changed: their display name or their picture in the Space,
+         *     or the name or the avatar of their account, which shows in every Space where they are an active
+         *     member. Goes to all members of the Space, once per Space of the account. A client that holds the
+         *     member anywhere loads it once (`getMember`), after a random delay of up to one second, and replaces
+         *     name and picture wherever it shows them; it reloads no list for it.
          */
         MemberUpdatedEvent: {
             /** @enum {string} */
@@ -4903,6 +4931,58 @@ export interface operations {
                 };
                 content: {
                     "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putMemberAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The member with the new picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteMemberAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member with the picture of their account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
                 };
             };
             default: components["responses"]["Error"];

@@ -280,6 +280,7 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 	a.notify(t, acme, answer.Id, 100)
 	secret := a.channel(t, mia, acme, "geheim", object{"private": true})
 	invitation := a.invite(t, mia, acme, "neu@example.com")
+	into[openapi.Member](t, a.setPicture(t, mia, memberPath(acme, miaMember.Id)+"/avatar", pngOf(t, 32, 32)), http.StatusOK)
 	if n := a.count(t, "select count(*) from notifications where member_id = $1", miaMember.Id); n == 0 {
 		t.Fatal("Mia has no notification to lose")
 	}
@@ -303,8 +304,8 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 		}
 	}
 	history := a.history(t, ada, acme, general.Id, "")
-	if i := slices.IndexFunc(history, func(m openapi.Message) bool { return m.Id == root.Id }); i < 0 || history[i].Author.Name != "" || history[i].Author.Id != miaMember.Id {
-		t.Errorf("the message of Mia: %+v, want it kept with a nameless author", history)
+	if i := slices.IndexFunc(history, func(m openapi.Message) bool { return m.Id == root.Id }); i < 0 || history[i].Author.Name != "" || history[i].Author.Id != miaMember.Id || history[i].Author.AvatarUrl != nil {
+		t.Errorf("the message of Mia: %+v, want it kept with a nameless author without a picture", history)
 	}
 	checks := map[string]int{
 		"select count(*) from conversations where id = $1 and deleted_at is null":                                                  a.count(t, "select count(*) from conversations where id = $1 and deleted_at is null", secret.Id),
@@ -312,6 +313,8 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 		"select count(*) from notifications where member_id = $1":                                                                  a.count(t, "select count(*) from notifications where member_id = $1", miaMember.Id),
 		"select count(*) from invitations where id = $1 and invited_by_name <> ''":                                                 a.count(t, "select count(*) from invitations where id = $1 and invited_by_name <> ''", invitation.Id),
 		"select count(*) from memberships where id = $1 and (account_id is not null or display_name <> '' or status <> 'removed')": a.count(t, "select count(*) from memberships where id = $1 and (account_id is not null or display_name <> '' or status <> 'removed')", miaMember.Id),
+		"select count(*) from memberships where id = $1 and avatar_id is not null":                                                 a.count(t, "select count(*) from memberships where id = $1 and avatar_id is not null", miaMember.Id),
+		"select count(*) from member_avatars where member_id = $1":                                                                 a.count(t, "select count(*) from member_avatars where member_id = $1", miaMember.Id),
 		"select count(*) from accounts where id = $1":                                                                              a.count(t, "select count(*) from accounts where id = $1", mia.id),
 	}
 	for query, n := range checks {

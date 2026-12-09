@@ -28,10 +28,12 @@ where m.account_id = nacho_account()
 order by lower(s.name collate name_order), s.id;
 
 -- name: GetMembershipForExport :one
-select id, role, display_name, away, created_at
-from memberships
-where space_id = @space_id
-  and id = @id;
+-- With the member's own picture in the Space, if they have one.
+select m.id, m.role, m.display_name, m.away, m.created_at, o.media_type as avatar_media_type, o.data as avatar_data
+from memberships m
+left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
+where m.space_id = @space_id
+  and m.id = @id;
 
 -- name: ListConversationsForExport :many
 -- Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
@@ -88,11 +90,13 @@ limit @max_rows;
 
 -- name: ListMembersForExport :many
 -- One page of all members, including deactivated and former ones. An account that is being deleted no longer
--- gives a name or an address.
+-- gives a name or an address. The picture is the member's own in the Space; that of the account belongs to the account.
 select m.id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email,
+       o.media_type as avatar_media_type, o.data as avatar_data
 from memberships m
 left join accounts a on a.id = m.account_id and a.deleted_at is null
+left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 where m.space_id = @space_id
   and m.id > @after
 order by m.id

@@ -101,6 +101,10 @@ func newWorld(t *testing.T) *world {
 	w.cyInAcme = member(w.acme, w.cy, "member", "deactivated")
 	w.eveInGlobex = member(w.globex, w.eve, "owner", "active")
 	w.adaInGlobex = member(w.globex, w.ada, "member", "active")
+	// A picture of one's own in each Space; like the icon, the bytes only stand for one.
+	for _, own := range [][2]uuid.UUID{{w.acme, w.adaInAcme}, {w.globex, w.adaInGlobex}} {
+		exec("insert into member_avatars (space_id, member_id, id, media_type, data) values ($1, $2, $3, 'image/png', '\\x89504e47'::bytea)", own[0], own[1], id(t))
+	}
 
 	w.acmeInvitation, w.acmeToken = id(t), []byte("token-hash-of-the-acme-link-0001")
 	exec(`insert into invitations (space_id, id, kind, token_hash, created_by, expires_at)
@@ -298,7 +302,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		for table, want := range map[string]int{
 			"spaces": 1, "memberships": 3, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 4, "messages": 3,
-			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2,
+			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -327,6 +331,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from reactions where space_id = $1",
 			"delete from mentions where space_id = $1",
 			"delete from conversation_members where space_id = $1",
+			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
+			"delete from member_avatars where space_id = $1",
 			"delete from conversations where space_id = $1",
 			"delete from spaces where id = $1",
 		} {

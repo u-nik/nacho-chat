@@ -14,8 +14,9 @@ export function nameQuery(text: string): string {
   return Array.from(text.trim()).slice(0, NAME_MAX_LENGTH).join("");
 }
 
-// What the cache shows of a member wherever it names them: the name, the display name in the Space and the picture.
-export type MemberLook = Pick<Member, "id" | "name" | "displayName" | "avatarUrl">;
+// What the cache shows of a member wherever it names them: the name, the display name in the Space and the picture, and
+// whether that is one of their own in the Space.
+export type MemberLook = Pick<Member, "id" | "name" | "displayName" | "avatarUrl" | "spaceAvatar">;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -50,10 +51,13 @@ export function withMember(value: unknown, member: MemberLook): unknown {
   }
   let changed: Record<string, unknown> | null = null;
   if (isEntryOf(value, member.id)) {
-    // Only `Member` has a display name; a `MemberRef` gets none.
+    // Only `Member` has a display name and says whose picture it is; a `MemberRef` gets neither.
     const look: Record<string, unknown> = { name: member.name, avatarUrl: member.avatarUrl };
     if ("displayName" in value) {
       look.displayName = member.displayName;
+    }
+    if ("spaceAvatar" in value) {
+      look.spaceAvatar = member.spaceAvatar;
     }
     if (Object.entries(look).some(([field, shown]) => value[field] !== shown)) {
       changed = { ...value, ...look };

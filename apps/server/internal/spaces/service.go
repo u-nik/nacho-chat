@@ -87,8 +87,8 @@ func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
 	outbox.Emit(events.ToAccount(*accountID), openapi.MembershipsChangedEvent{Type: openapi.MembershipsChanged})
 }
 
-// memberUpdated tells the members of a space that a member goes by another name there. Their browsers load
-// the member once and show the new name wherever they show the member; no list reloads for it.
+// memberUpdated tells the members of a space that a member goes by another name or picture there. Their browsers
+// load the member once and show the new ones wherever they show the member; no list reloads for it.
 func memberUpdated(outbox *tenant.Outbox, spaceID, memberID uuid.UUID) {
 	outbox.Emit(events.ToSpace(spaceID), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: memberID})
 }

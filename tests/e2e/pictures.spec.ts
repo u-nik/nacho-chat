@@ -1,5 +1,6 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
+  addMember,
   apiError,
   cancelAlert,
   confirmAlert,
@@ -11,6 +12,7 @@ import {
   memberRow,
   openProfile,
   openView,
+  ownMemberRow,
   railItem,
   signUp,
 } from "./support/app.ts";
@@ -19,12 +21,16 @@ import { expectImageLoaded, pngFile, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
-// Where a picture goes: the avatar of the account and the icon of a Space.
-const PICTURE_PATH = /^\/api\/v1\/(account\/avatar|spaces\/[^/]+\/icon)$/;
+// Where a picture goes: the avatar of the account, the picture of a member in a Space and the icon of a Space.
+const PICTURE_PATH = /^\/api\/v1\/(account\/avatar|spaces\/[^/]+\/(icon|members\/[^/]+\/avatar))$/;
 // Where members get the icon of their Space, and where whoever is only invited gets it: behind the link of the
 // invitation, or for an invitation to their own address.
 const SPACE_ICON_PATH = /^\/api\/v1\/spaces\/[^/]+\/icon$/;
 const INVITATION_ICON_PATH = /^\/api\/v1\/(account\/)?invitations\/[^/]+\/icon$/;
+
+// Two pictures smaller than the side the server cuts them to: their width tells them apart in the browser.
+const PROFILE_SIDE = 64;
+const SPACE_SIDE = 128;
 
 /** Counts how often the page sends a picture to the server. */
 function countUploads(page: Page): () => number {
@@ -35,6 +41,14 @@ function countUploads(page: Page): () => number {
     }
   });
   return () => uploads;
+}
+
+/** The width of the picture an avatar shows once the browser has loaded it; 0 as long as it shows none. */
+function shownWidth(avatar: Locator): Promise<number> {
+  return avatar.evaluate((element) => {
+    const image = element.querySelector("img");
+    return image?.complete ? image.naturalWidth : 0;
+  });
 }
 
 test("a picture in the profile shows next to one's own name, for others without reloading, and can be removed", async ({
@@ -215,4 +229,66 @@ test("the field reports a file that is not an image without sending it", async (
   await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
   await expect(page.getByTestId("profile-picture-error")).toHaveCount(0);
   expect(uploads()).toBe(1);
+});
+
+test("a picture of one's own in a Space shows only there, for others without reloading, and can be removed", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, space, bensPage } = await spaceWithTwo(page, newSession);
+  // A second Space of both, in which Anna keeps the picture from her profile.
+  const other = await createSpace(page);
+  await addMember(page, bensPage, other);
+  await openProfile(page);
+  await page.getByTestId("profile-picture-input").setInputFiles(pngFile("anna.png", PROFILE_SIDE, PROFILE_SIDE));
+  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+
+  // Ben looks at the members of the first Space; there Anna shows the picture from her profile for now.
+  const annaForBen = memberRow(bensPage, anna).getByTestId("avatar");
+  await railItem(bensPage, space.slug).click();
+  await openView(bensPage, "members");
+  await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
+
+  await railItem(page, space.slug).click();
+  await openView(page, "members");
+  const own = ownMemberRow(page);
+  await own.getByTestId("member-menu").click();
+  await page.getByTestId("member-rename").click();
+  const field = page.getByTestId("member-picture");
+  // Without one of its own, the preview shows the picture from the profile, and there is nothing to remove.
+  await expect.poll(() => shownWidth(field.getByTestId("avatar"))).toBe(PROFILE_SIDE);
+  await expect(field).not.toHaveAttribute("data-picture");
+  await expect(page.getByTestId("member-picture-remove")).toHaveCount(0);
+
+  await page.getByTestId("member-picture-input").setInputFiles(pngFile("anna-hier.png", SPACE_SIDE, SPACE_SIDE));
+  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+  await expect(field).toHaveAttribute("data-picture", "");
+  await expect.poll(() => shownWidth(field.getByTestId("avatar"))).toBe(SPACE_SIDE);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("display-name-dialog")).toBeHidden();
+  await expect.poll(() => shownWidth(own.getByTestId("avatar"))).toBe(SPACE_SIDE);
+  // The profile keeps its picture.
+  await expect.poll(() => shownWidth(page.getByTestId("account-menu").getByTestId("avatar"))).toBe(PROFILE_SIDE);
+
+  // Ben sees the new picture without reloading, but only in this Space: in the other one the profile's applies.
+  await expect.poll(() => shownWidth(annaForBen)).toBe(SPACE_SIDE);
+  await railItem(bensPage, other.slug).click();
+  await openView(bensPage, "members");
+  await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
+  await railItem(bensPage, space.slug).click();
+  await openView(bensPage, "members");
+  await expect.poll(() => shownWidth(annaForBen)).toBe(SPACE_SIDE);
+
+  // Removal happens only after a confirmation prompt, which says what shows instead.
+  await own.getByTestId("member-menu").click();
+  await page.getByTestId("member-rename").click();
+  await page.getByTestId("member-picture-remove").click();
+  await expect(page.getByTestId("alert-dialog")).toContainText("Profilbild");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-picture-removed")).toBeVisible();
+  await expect(field).not.toHaveAttribute("data-picture");
+  await expect(page.getByTestId("member-picture-remove")).toHaveCount(0);
+  await expect(page.getByTestId("member-picture-choose")).toBeFocused();
+  await expect.poll(() => shownWidth(field.getByTestId("avatar"))).toBe(PROFILE_SIDE);
+  await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
 });
