@@ -36,6 +36,8 @@ export function reloadAfterInterruption(queryClient: QueryClient): void {
   // A thread opens at its read state: an old state would not show the "New" line and would report unseen replies as
   // read.
   queryClient.removeQueries({ queryKey: threadKeys.details(), type: "inactive" });
+  // Likewise the followed threads per conversation: old ones would mark the wrong messages as having new replies.
+  queryClient.removeQueries({ queryKey: threadKeys.inConversations(), type: "inactive" });
   queryClient.removeQueries({ queryKey: conversationKeys.lists(), type: "inactive" });
   void queryClient.invalidateQueries({ predicate: (query) => !LOCAL.includes(query.queryKey[0]) });
 }

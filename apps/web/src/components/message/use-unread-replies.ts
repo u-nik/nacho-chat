@@ -10,6 +10,8 @@ interface UnreadReplies {
   // By root message: how many replies of its thread the person has not read. Only threads they follow and that have
   // something unread are in it.
   counts: ReadonlyMap<string, number>;
+  // Whether all followed threads are loaded: before that, a message without a mark may still get one.
+  status: "pending" | "ready" | "failed";
   // What loading the followed threads failed on; null if nothing failed. Without them no message is marked.
   error: unknown;
   retry: () => void;
@@ -33,6 +35,7 @@ export function useUnreadReplies(spaceId: string, conversationId: string): Unrea
 
   return {
     counts,
+    status: isError ? "failed" : data === undefined || hasNextPage || isFetching ? "pending" : "ready",
     error: isError ? query.error : null,
     retry: () => void (query.isFetchNextPageError ? fetchNextPage() : refetch()),
   };

@@ -781,7 +781,8 @@ export interface paths {
          * @description With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
          *     and in public channels owners and admins do as well. Only active members of the Space are added
          *     (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
-         *     message keeps its participants (`forbidden`).
+         *     message keeps its participants (`forbidden`). Whoever comes back to a channel follows no thread there
+         *     until they reply, are mentioned or follow again.
          */
         put: operations["putConversationMember"];
         post?: never;
@@ -790,7 +791,8 @@ export interface paths {
          * @description With their own member ID a member leaves the channel; owners and admins remove others. Nobody leaves
          *     the main channel (`main_channel`), nor a direct message (`forbidden`). A member who does not belong to
          *     the channel is `not_found`. If the last member leaves a private channel, it is thereby deleted: nobody
-         *     could enter it again.
+         *     could enter it again. With the membership go the member's thread subscriptions and notifications of
+         *     the channel.
          */
         delete: operations["deleteConversationMember"];
         options?: never;
@@ -938,10 +940,7 @@ export interface paths {
          * Replies of a thread
          * @description The replies to a message, ascending by `seq`. The sequence counts per thread without gaps from 1; the
          *     newest reply carries `thread.lastReplySeq` of the root message. Paging works as in the history, with
-         *     `before` and `after`: without either, the newest replies. `around` returns the page that holds one
-         *     reply in its middle, for the permalink of a reply: half a page before it, the reply and what follows
-         *     it; from there, `before` and `after` load more in both directions. At most one of the three is given
-         *     (`invalid_request`). A reply has no thread of its own (`not_found`).
+         *     `before` and `after`. A reply has no thread of its own (`not_found`).
          */
         get: operations["listReplies"];
         put?: never;
@@ -2527,7 +2526,8 @@ export interface components {
         /**
          * @description Something about a thread has changed for the member: they now follow it or no longer do, their read
          *     state there is different, or there is a new reply in a thread they follow. The client reloads the
-         *     thread, the list of its threads and the counters. Goes only to this member, on all devices.
+         *     thread, the list of its threads, the threads it follows in the conversation (from which the history
+         *     marks unread replies) and the counters. Goes only to this member, on all devices.
          */
         ThreadsChangedEvent: {
             /** @enum {string} */
@@ -4283,12 +4283,6 @@ export interface operations {
                 before?: number;
                 /** @description Only replies with a larger sequence number. */
                 after?: number;
-                /**
-                 * @description The replies around this sequence number, the reply itself among them: the page begins half a page
-                 *     before it. For a number beyond the newest reply, that is what there is of this half page, or
-                 *     nothing.
-                 */
-                around?: number;
                 /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
             };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { repliesStart, unreadReplies } from "../../src/lib/threads.ts";
+import { unreadReplies } from "../../src/lib/threads.ts";
 
 // A followed thread on the root message `id` of conversation `conversationId`.
 function thread(id, conversationId, overrides = {}) {
@@ -16,12 +16,6 @@ function thread(id, conversationId, overrides = {}) {
 function pages(...lists) {
   return lists.map((items) => ({ items, nextCursor: null }));
 }
-
-test("a thread opens around the linked reply, otherwise at its end", () => {
-  assert.deepEqual(repliesStart(250), { around: 250 });
-  assert.deepEqual(repliesStart(1), { around: 1 });
-  assert.deepEqual(repliesStart(null), {});
-});
 
 test("only followed threads with something unread mark their message", () => {
   const unread = unreadReplies(

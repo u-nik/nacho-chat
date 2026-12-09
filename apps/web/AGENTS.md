@@ -72,10 +72,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   notice appears.
 - A thread's replies are a slice of the same kind, one `useInfiniteQuery` per thread, with all loaded rows in the
   document. Both slices move through `showSliceAt` (`src/lib/queries/messages.ts`): to the page around a linked message
-  or reply and to the end. Only at the end of the thread does the view follow new replies; at the end of a slice that
-  stops earlier, the next page is added below and the reading position stays.
+  or reply (`aroundParam`) and to the end. Only at the end of the thread does the view follow new replies; at the end of
+  a slice that stops earlier, the next page is added below and the reading position stays.
 - What is the person's own about a message (unread replies in a thread they follow) is not in the message: an event
-  carries the same message to everyone. The history joins it from a query of its own (`useUnreadReplies`).
+  carries the same message to everyone. The history joins it from a query of its own (`useUnreadReplies`) and says
+  with `data-thread-marks` whether that has loaded: a browser test waits for it before it expects a mark to be absent.
 - Whatever is read from the virtualizer or from the DOM (such as "at the end", the visible range, a scroll position) is
   not an effect dependency: React learns nothing about a change there, and the effect would run with the old value or
   not at all. Such values go into React state (`useState`) in the scroll or measure handler and only from there into

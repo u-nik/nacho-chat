@@ -13,7 +13,7 @@ func (s *Server) ListReplies(ctx context.Context, request openapi.ListRepliesReq
 		return nil, err
 	}
 	list, err := s.chat.ListReplies(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId,
-		request.Params.Before, request.Params.After, request.Params.Around, request.Params.Limit)
+		request.Params.Before, request.Params.After, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}

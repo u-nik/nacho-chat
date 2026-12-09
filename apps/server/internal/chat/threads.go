@@ -264,28 +264,15 @@ func (s *Service) SetThreadReadState(ctx context.Context, accountID, spaceID, co
 	})
 }
 
-// aroundStart returns the sequence number after which the page begins that holds the answer around in its
-// middle. The sequence of a thread has no gap (docs/specification.md 3.8), so the page is counted, not
-// searched: half of it comes before the answer.
-func aroundStart(around int64, size int) int64 {
-	return max(around-int64(size/2), 1) - 1
-}
-
-// ListReplies returns a page of the answers in a thread, in the order they were given: the latest ones,
-// those before a sequence number, those after one or those around one, which the permalink of an answer
-// opens the thread at.
-func (s *Service) ListReplies(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, before, after, around *int64, limit *int) (openapi.MessageList, error) {
+// ListReplies returns a page of the answers in a thread, in the order they were given.
+func (s *Service) ListReplies(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, before, after *int64, limit *int) (openapi.MessageList, error) {
 	list := openapi.MessageList{Items: []openapi.Message{}}
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
 	}
-	if err := pageBounds(before, after, around); err != nil {
+	if err := pageBounds(before, after); err != nil {
 		return list, err
-	}
-	if around != nil {
-		start := aroundStart(*around, size)
-		after = &start
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {

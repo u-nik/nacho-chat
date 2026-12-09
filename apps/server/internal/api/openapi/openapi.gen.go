@@ -2048,7 +2048,8 @@ type ThreadSummary struct {
 
 // ThreadsChangedEvent Something about a thread has changed for the member: they now follow it or no longer do, their read
 // state there is different, or there is a new reply in a thread they follow. The client reloads the
-// thread, the list of its threads and the counters. Goes only to this member, on all devices.
+// thread, the list of its threads, the threads it follows in the conversation (from which the history
+// marks unread replies) and the counters. Goes only to this member, on all devices.
 type ThreadsChangedEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
@@ -2302,11 +2303,6 @@ type ListRepliesParams struct {
 
 	// After Only replies with a larger sequence number.
 	After *int64 `form:"after,omitempty" json:"after,omitempty"`
-
-	// Around The replies around this sequence number, the reply itself among them: the page begins half a page
-	// before it. For a number beyond the newest reply, that is what there is of this half page, or
-	// nothing.
-	Around *int64 `form:"around,omitempty" json:"around,omitempty"`
 
 	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -4276,19 +4272,6 @@ func (siw *ServerInterfaceWrapper) ListReplies(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "around" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "around", r.URL.Query(), &params.Around, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "around"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "around", Err: err})
 		}
 		return
 	}

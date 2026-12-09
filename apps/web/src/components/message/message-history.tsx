@@ -9,14 +9,12 @@ interface MessageHistoryProps {
   conversation: Conversation;
   // The message at which a permalink opens the history.
   anchorId: string | null;
-  // The thread the person is reading at its end next to the history; null if none.
-  readThreadId: string | null;
   onOpenThread: (message: Message) => void;
 }
 
 // A conversation's history. It appears only once the loaded range contains the spot where it opens; that way it is
 // positioned correctly from the first frame.
-export function MessageHistory({ space, conversation, anchorId, readThreadId, onOpenThread }: MessageHistoryProps) {
+export function MessageHistory({ space, conversation, anchorId, onOpenThread }: MessageHistoryProps) {
   const opening = useHistoryOpening(space.id, conversation, anchorId);
   if (opening.status === "pending") {
     return <HistoryPending />;
@@ -24,13 +22,5 @@ export function MessageHistory({ space, conversation, anchorId, readThreadId, on
   if (opening.status === "failed") {
     return <ErrorPanel error={opening.error} onRetry={opening.retry} />;
   }
-  return (
-    <HistoryList
-      space={space}
-      conversation={conversation}
-      anchorId={anchorId}
-      readThreadId={readThreadId}
-      onOpenThread={onOpenThread}
-    />
-  );
+  return <HistoryList space={space} conversation={conversation} anchorId={anchorId} onOpenThread={onOpenThread} />;
 }

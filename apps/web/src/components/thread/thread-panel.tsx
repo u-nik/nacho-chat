@@ -15,12 +15,10 @@ interface ThreadPanelProps {
   rootId: string;
   // The reply at which a permalink opens the thread.
   anchorId: string | null;
-  // Told whether the person is reading the thread at its end right now.
-  onReading: (reading: boolean) => void;
   onClose: () => void;
 }
 
-function Loaded({ space, conversationId, rootId, anchorId, onReading, onClose }: ThreadPanelProps) {
+function Loaded({ space, conversationId, rootId, anchorId, onClose }: ThreadPanelProps) {
   const state = useConversation(space, conversationId, false);
   // Whoever does not belong to the conversation does not read its threads either; the view next to it says why.
   if (state.status !== "ready" || state.conversation.membership === null) {
@@ -32,14 +30,7 @@ function Loaded({ space, conversationId, rootId, anchorId, onReading, onClose }:
     );
   }
   return (
-    <Opened
-      space={space}
-      conversation={state.conversation}
-      rootId={rootId}
-      anchorId={anchorId}
-      onReading={onReading}
-      onClose={onClose}
-    />
+    <Opened space={space} conversation={state.conversation} rootId={rootId} anchorId={anchorId} onClose={onClose} />
   );
 }
 
@@ -48,13 +39,12 @@ interface OpenedProps {
   conversation: Conversation;
   rootId: string;
   anchorId: string | null;
-  onReading: (reading: boolean) => void;
   onClose: () => void;
 }
 
 // The thread appears only once the loaded replies contain the spot where it opens; that way it is positioned
 // correctly from the first frame, also at a linked reply far back in a long thread.
-function Opened({ space, conversation, rootId, anchorId, onReading, onClose }: OpenedProps) {
+function Opened({ space, conversation, rootId, anchorId, onClose }: OpenedProps) {
   const opening = useThreadOpening(space.id, conversation.id, rootId, anchorId);
   if (opening.status === "pending") {
     return (
@@ -73,14 +63,7 @@ function Opened({ space, conversation, rootId, anchorId, onReading, onClose }: O
     );
   }
   return (
-    <ThreadContent
-      space={space}
-      conversation={conversation}
-      rootId={rootId}
-      anchorId={anchorId}
-      onReading={onReading}
-      onClose={onClose}
-    />
+    <ThreadContent space={space} conversation={conversation} rootId={rootId} anchorId={anchorId} onClose={onClose} />
   );
 }
 

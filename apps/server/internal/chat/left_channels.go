@@ -32,10 +32,19 @@ func (LeftChannelCleanupArgs) Kind() string { return "left_channel_cleanup" }
 type LeftChannelCleanupWorker struct {
 	river.WorkerDefaults[LeftChannelCleanupArgs]
 	service *Service
+	batch   int32
+	rounds  int
 }
 
 func NewLeftChannelCleanupWorker(service *Service) *LeftChannelCleanupWorker {
-	return &LeftChannelCleanupWorker{service: service}
+	return &LeftChannelCleanupWorker{service: service, batch: leftChannelCleanupBatch, rounds: leftChannelCleanupRounds}
+}
+
+// WithLimits sets how many rows of each table one call removes and how many calls one run makes: a test
+// reaches the second call and the end of a run with a handful of rows.
+func (w *LeftChannelCleanupWorker) WithLimits(batch int32, rounds int) *LeftChannelCleanupWorker {
+	w.batch, w.rounds = batch, rounds
+	return w
 }
 
 func (w *LeftChannelCleanupWorker) Timeout(*river.Job[LeftChannelCleanupArgs]) time.Duration {
@@ -45,12 +54,12 @@ func (w *LeftChannelCleanupWorker) Timeout(*river.Job[LeftChannelCleanupArgs]) t
 func (w *LeftChannelCleanupWorker) Work(ctx context.Context, _ *river.Job[LeftChannelCleanupArgs]) error {
 	var total int64
 	done := false
-	for range leftChannelCleanupRounds {
+	for range w.rounds {
 		var removed int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
 		err := w.service.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
 			var err error
-			removed, err = queries.ForgetLeftChannels(ctx, leftChannelCleanupBatch)
+			removed, err = queries.ForgetLeftChannels(ctx, w.batch)
 			return err
 		})
 		if err != nil {
@@ -58,7 +67,7 @@ func (w *LeftChannelCleanupWorker) Work(ctx context.Context, _ *river.Job[LeftCh
 		}
 		total += int64(removed)
 		// A call removes up to a batch of each table: with less than one batch in all, neither was full.
-		if removed < leftChannelCleanupBatch {
+		if removed < w.batch {
 			done = true
 			break
 		}

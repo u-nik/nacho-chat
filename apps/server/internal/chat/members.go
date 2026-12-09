@@ -116,6 +116,11 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
+		// Whoever comes back follows nothing in the channel. Leaving sees to that; this covers what a
+		// member left behind before leaving removed it and left_channel_cleanup has not reached.
+		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
+			return err
+		}
 		if added, err = addMember(ctx, scope.Queries, &conversation, memberID); err != nil {
 			return err
 		}
@@ -204,8 +209,8 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 	})
 }
 
-// forgetChannel removes what only the member saw of a channel they leave: the threads they followed there
-// and their notifications from it. Whoever comes back follows nothing and starts afresh, as after leaving
+// forgetChannel removes what only the member saw of a channel: the threads they followed there and their
+// notifications from it. Whoever leaves loses both, and whoever comes back starts afresh, as after leaving
 // the space (ForgetMember). The caller holds the lock of the conversation, behind the one of the space:
 // everything that makes somebody follow a thread or notifies them about a message takes that lock or holds
 // the conversation against it (HoldConversation), so nothing of the member's is written next to this and

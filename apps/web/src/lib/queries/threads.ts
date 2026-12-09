@@ -3,9 +3,8 @@ import { HISTORY_PAGE_SIZE } from "@/constants/chat";
 import { $api, api } from "@/lib/api/client";
 import { clientError, hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
-import { coversSeq, findMessage, newerParam, olderParam } from "@/lib/messages";
+import { aroundParam, coversSeq, findMessage, type HistoryParam, newerParam, olderParam } from "@/lib/messages";
 import type { OutgoingMessage } from "@/lib/outbox";
-import { type RepliesParam, repliesStart } from "@/lib/threads";
 import type { MessageList } from "@/types";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 import { messageQueries, settleStored, showSliceAt } from "./messages";
@@ -21,7 +20,7 @@ async function fetchRepliesPage(
   spaceId: string,
   conversationId: string,
   messageId: string,
-  param: RepliesParam,
+  param: HistoryParam,
   signal?: AbortSignal,
 ): Promise<MessageList> {
   const { data } = await api.GET(REPLIES_PATH, {
@@ -44,17 +43,17 @@ export const threadQueries = {
       staleTime: Number.POSITIVE_INFINITY,
     }),
   // A thread's replies: a slice that grows in both directions, like a conversation's history. It starts at the end
-  // unless a reply's permalink has moved it (openThread); events append new replies.
+  // unless a reply's permalink has moved it (openThread); events append new replies at the end.
   replies: (spaceId: string, conversationId: string, messageId: string) =>
     infiniteQueryOptions({
       queryKey: $api.queryOptions("get", REPLIES_PATH, { params: { path: { spaceId, conversationId, messageId } } })
         .queryKey,
       queryFn: ({ client, pageParam, signal }) =>
         fetchRepliesPage(client, spaceId, conversationId, messageId, pageParam, signal),
-      initialPageParam: {} as RepliesParam,
-      getNextPageParam: (_lastPage: MessageList, pages: MessageList[]): RepliesParam => newerParam(pages),
-      getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]): RepliesParam | undefined =>
-        olderParam(pages),
+      initialPageParam: {} as HistoryParam,
+      // Only for reloading: it fetches the pages from the oldest on and attaches each to the one before.
+      getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
+      getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
       staleTime: Number.POSITIVE_INFINITY,
     }),
   // The threads the person follows in the Space, newest reply first.
@@ -98,9 +97,10 @@ export const threadKeys = {
   replies: () => ["get", REPLIES_PATH] as const,
   // Every thread loaded individually.
   details: () => ["get", THREAD_PATH] as const,
-  // The followed threads of a Space's conversations, each conversation's on its own (threadQueries.inConversation);
-  // the Space's own list is not among them.
-  inConversations: (spaceId: string) => ["get", THREADS_PATH, { params: { path: { spaceId }, query: {} } }] as const,
+  // The followed threads per conversation (threadQueries.inConversation), of one Space or of all; the lists of whole
+  // Spaces are not among them.
+  inConversations: (spaceId?: string) =>
+    ["get", THREADS_PATH, { params: { ...(spaceId === undefined ? {} : { path: { spaceId } }), query: {} } }] as const,
 };
 
 // The reply's sequence number in the thread; null if it is none of this thread's or does not exist for the person.
@@ -142,18 +142,20 @@ export function threadOpensAt(
   return thread !== undefined && coversSeq(slice, thread.root.thread?.lastReplySeq ?? 0);
 }
 
-// Moves the slice of a thread's replies to the page around a position if the slice does not contain it.
+// Moves the slice of a thread's replies to the page around a position if the slice does not contain it. A move that
+// `signal` aborts fails instead of replacing the slice of whoever asked later.
 export function showRepliesAt(
   queryClient: QueryClient,
   spaceId: string,
   conversationId: string,
   rootId: string,
   targetSeq: number,
-  param: RepliesParam,
+  param: HistoryParam,
+  signal?: AbortSignal,
 ): Promise<void> {
   const repliesKey = threadQueries.replies(spaceId, conversationId, rootId).queryKey;
   return showSliceAt(queryClient, repliesKey, targetSeq, param, (from) =>
-    fetchRepliesPage(queryClient, spaceId, conversationId, rootId, from),
+    fetchRepliesPage(queryClient, spaceId, conversationId, rootId, from, signal),
   );
 }
 
@@ -165,10 +167,13 @@ export async function openThread(
   conversationId: string,
   rootId: string,
   replyId: string | null,
+  signal: AbortSignal,
 ): Promise<void> {
   const thread = await queryClient.ensureQueryData(threadQueries.detail(spaceId, conversationId, rootId));
   const anchorSeq =
     replyId === null ? null : await linkedReplySeq(queryClient, spaceId, conversationId, rootId, replyId);
+  signal.throwIfAborted();
   const lastReplySeq = thread.root.thread?.lastReplySeq ?? 0;
-  await showRepliesAt(queryClient, spaceId, conversationId, rootId, anchorSeq ?? lastReplySeq, repliesStart(anchorSeq));
+  const param = anchorSeq === null ? {} : aroundParam(anchorSeq, lastReplySeq);
+  await showRepliesAt(queryClient, spaceId, conversationId, rootId, anchorSeq ?? lastReplySeq, param, signal);
 }

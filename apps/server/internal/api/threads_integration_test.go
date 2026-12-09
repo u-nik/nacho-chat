@@ -5,6 +5,7 @@ package api_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -575,8 +576,36 @@ func TestWhatMembersLeftBehindInChannelsIsRemoved(t *testing.T) {
 		}
 	}
 
+	left := func(table string) int {
+		t.Helper()
+		return rows(table, places["the channel he left"], bobMember.Id) + rows(table, places["the channel he left in another space"], bobInGlobex.Id)
+	}
+	// The function of the schema removes at most as many rows of each table as it is told, and says how
+	// many there were.
+	var removed int
+	if err := a.database.Pool.QueryRow(context.Background(), "select nacho_forget_left_channels(1)").Scan(&removed); err != nil {
+		t.Fatal(err)
+	}
+	if threads, told := left("thread_subscriptions"), left("notifications"); removed != 2 || threads != 1 || told != 3 {
+		t.Fatalf("one call for one row of each table removed %d and left %d threads and %d notifications, want 2, 1 and 3", removed, threads, told)
+	}
+	// A run that does not get through goes on shortly instead of giving up, and the next one ends when a
+	// call finds nothing more.
+	var snooze *river.JobSnoozeError
+	short := chat.NewLeftChannelCleanupWorker(a.chat(t)).WithLimits(1, 1)
+	if err := short.Work(context.Background(), &river.Job[chat.LeftChannelCleanupArgs]{}); !errors.As(err, &snooze) {
+		t.Fatalf("a run that leaves rows behind ends with %v, want it to go on later", err)
+	}
+	if threads, told := left("thread_subscriptions"), left("notifications"); threads != 0 || told != 2 {
+		t.Fatalf("after a run of one call, %d threads and %d notifications are left, want 0 and 2", threads, told)
+	}
+	rounds := chat.NewLeftChannelCleanupWorker(a.chat(t)).WithLimits(1, 10)
+	if err := rounds.Work(context.Background(), &river.Job[chat.LeftChannelCleanupArgs]{}); err != nil {
+		t.Fatalf("a run with calls to spare: %v", err)
+	}
+
 	job := chat.NewLeftChannelCleanupWorker(a.chat(t))
-	// A second run finds nothing and changes nothing.
+	// A further run finds nothing and changes nothing.
 	for range 2 {
 		if err := job.Work(context.Background(), &river.Job[chat.LeftChannelCleanupArgs]{}); err != nil {
 			t.Fatal(err)
@@ -594,6 +623,113 @@ func TestWhatMembersLeftBehindInChannelsIsRemoved(t *testing.T) {
 				t.Errorf("after the job, the owner follows %d threads in %s, want 1", got, name)
 			}
 		}
+	}
+}
+
+// Back in a channel a member follows nothing there, whatever they left behind: also rows from before
+// leaving removed them, which the job has not reached yet.
+func TestWhoComesBackToAChannelFollowsNothingLeftBehindThere(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	root := a.say(t, ada, acme, side.Id, mention(bobMember.Id)+" a word")
+	a.reply(t, bob, acme, side.Id, root.Id, "yes?")
+	answer := a.reply(t, ada, acme, side.Id, root.Id, "thanks")
+	a.notify(t, acme, root.Id, 500)
+	a.notify(t, acme, answer.Id, 500)
+	// A pod of the release before took him out of the channel: the membership alone.
+	a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
+	a.sql(t, "update conversations set member_count = member_count - 1 where space_id = $1 and id = $2", acme.Id, side.Id)
+	rows := func(table string) int {
+		t.Helper()
+		return a.count(t, "select count(*) from "+table+" where space_id = $1 and member_id = $2 and conversation_id = $3", acme.Id, bobMember.Id, side.Id)
+	}
+	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 1 || told != 2 {
+		t.Fatalf("out of the channel bob left %d threads and %d notifications behind, want 1 and 2", threads, told)
+	}
+
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 0 || told != 0 {
+		t.Errorf("back in the channel bob has %d threads and %d notifications from before, want none", threads, told)
+	}
+	if got := a.thread(t, bob, acme, side.Id, root.Id); got.Following || got.UnreadCount != 0 {
+		t.Errorf("back in the channel bob sees the thread as %+v", got)
+	}
+	a.hears(t, bob, nil)
+	if got := a.unread(t, bob, acme).ThreadCount; got != 0 {
+		t.Errorf("back in the channel bob has %d threads with something new", got)
+	}
+	// Joining again changes nothing for who is in the channel already.
+	a.reply(t, bob, acme, side.Id, root.Id, "back")
+	if got := a.call(t, bob, http.MethodPut, conversationPath(acme, side.Id, "/members/", bobMember.Id.String()), nil); got.status != http.StatusOK {
+		t.Fatalf("joining a channel one is in: status %d, body %q", got.status, got.body)
+	}
+	if got := a.thread(t, bob, acme, side.Id, root.Id); !got.Following {
+		t.Errorf("joining a channel he is in made bob stop following: %+v", got)
+	}
+}
+
+// A member leaves a channel while the job tells of a message there. The job holds the conversation against
+// the lock the leaving takes: it waits and then tells nobody who is gone, so the leaving does not leave a
+// notification behind that came in after it cleared them.
+func TestLeavingAChannelUnderWayKeepsTheJobFromTellingWhoIsGone(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	said := a.say(t, ada, acme, side.Id, mention(bobMember.Id)+" a last word")
+
+	// The leaving in the order the API makes it, not committed yet: lock the conversation, take the member
+	// out, clear what was theirs there (forgetChannel).
+	leaver := a.database.Owner(t)
+	tx, err := leaver.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "select id from conversations where space_id = $1 and id = $2 for update", acme.Id, side.Id); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3",
+		"delete from thread_subscriptions where space_id = $1 and conversation_id = $2 and member_id = $3",
+		"delete from notifications where space_id = $1 and conversation_id = $2 and member_id = $3",
+	} {
+		if _, err := tx.Exec(t.Context(), statement, acme.Id, side.Id, bobMember.Id); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- chat.NewNotifyWorker(a.chat(t), a.presence, true).Work(context.Background(),
+			&river.Job[chat.NotifyArgs]{Args: chat.NotifyArgs{SpaceID: acme.Id, MessageID: said.Id}})
+	}()
+	var pid int32
+	if err := leaver.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the job waiting for the leaving", func() bool {
+		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+	})
+	select {
+	case err := <-done:
+		t.Fatalf("the job did not wait for the leaving: %v", err)
+	default:
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("notify: %v", err)
+	}
+	if n := a.count(t, "select count(*) from notifications where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
+		t.Errorf("%d notifications of somebody who left the channel while the job ran", n)
 	}
 }
 
@@ -851,8 +987,8 @@ func TestTheThreadsOfAConversationAreOnlyForWhoIsInIt(t *testing.T) {
 	}
 }
 
-// The permalink of an answer opens a long thread at that answer: the page around it, and from there more
-// in both directions.
+// The permalink of an answer opens a long thread at that answer: the client asks for the page that holds it
+// in its middle, by the sequence number behind it, and from there for more in both directions.
 func TestAThreadIsReadInPagesAroundAnAnswer(t *testing.T) {
 	a := newApp(t)
 	ada := a.person(t, "ada")
@@ -877,43 +1013,49 @@ func TestAThreadIsReadInPagesAroundAnAnswer(t *testing.T) {
 		return seqs(a.replies(t, ada, acme, general.Id, root.Id, query))
 	}
 
-	// In the middle: half a page before the answer, the answer, and the rest of the page after it.
-	middle := a.replies(t, ada, acme, general.Id, root.Id, "?around=250")
-	if got := seqs(middle); !slices.Equal(got, span(225, 274)) {
-		t.Fatalf("the page around answer 250 = %v, want 225 to 274", got)
+	// Around answer 250: the page that ends half a page behind it.
+	middle := a.replies(t, ada, acme, general.Id, root.Id, "?before=276")
+	if got := seqs(middle); !slices.Equal(got, span(226, 275)) {
+		t.Fatalf("the page around answer 250 = %v, want 226 to 275", got)
 	}
-	if got := middle[25]; got.Seq != 250 || got.Body != "250" {
+	if got := middle[24]; got.Seq != 250 || got.Body != "250" {
 		t.Errorf("the answer in the middle of the page = %d %q, want 250", got.Seq, got.Body)
 	}
-	// From its edges the thread is read on in both directions, without an answer twice or missing.
-	if got := read("?before=225"); !slices.Equal(got, span(175, 224)) {
-		t.Errorf("the page before = %v, want 175 to 224", got)
+	// From its edges the thread is read on in both directions, without an answer twice or missing, to
+	// either end.
+	var older, newer []int64
+	for before := int64(226); before > 1; {
+		page := read(fmt.Sprintf("?before=%d", before))
+		if len(page) == 0 || page[len(page)-1] != before-1 {
+			t.Fatalf("the page before answer %d = %v", before, page)
+		}
+		older = append(page, older...)
+		before = page[0]
 	}
-	if got := read("?after=274"); !slices.Equal(got, span(275, 324)) {
-		t.Errorf("the page after = %v, want 275 to 324", got)
+	if !slices.Equal(older, span(1, 225)) {
+		t.Errorf("read backwards from the page, the thread has %d answers from %v on, want 1 to 225", len(older), older[:min(len(older), 3)])
+	}
+	for after := int64(275); after < total; {
+		page := read(fmt.Sprintf("?after=%d", after))
+		if len(page) == 0 || page[0] != after+1 {
+			t.Fatalf("the page after answer %d = %v", after, page)
+		}
+		newer = append(newer, page...)
+		after = page[len(page)-1]
+	}
+	if !slices.Equal(newer, span(276, 500)) {
+		t.Errorf("read forwards from the page, the thread has %d answers up to %v, want 276 to 500", len(newer), newer[max(len(newer)-3, 0):])
 	}
 	for query, want := range map[string][]int64{
-		"?around=250&limit=10":  span(245, 254),
-		"?around=250&limit=1":   span(250, 250),
-		"?around=250&limit=100": span(200, 299),
-		// At the start the page begins with the first answer, at the end it ends with the last.
-		"?around=1":           span(1, 50),
-		"?around=20":          span(1, 50),
-		"?around=26":          span(1, 50),
-		"?around=27":          span(2, 51),
-		"?around=500":         span(475, 500),
-		"?around=490&limit=4": span(488, 491),
-		// A number no answer has yet: what there is of the half page before it.
-		"?around=501": span(476, 500),
-		"?around=526": nil,
+		"?before=276&limit=10": span(266, 275),
+		"?before=2":            span(1, 1),
+		"?before=1":            nil,
+		"?after=499":           span(500, 500),
+		"?after=500":           nil,
+		"":                     span(451, 500),
 	} {
 		if got := read(query); !slices.Equal(got, want) {
 			t.Errorf("answers %s = %v, want %v", query, got, want)
-		}
-	}
-	for _, query := range []string{"?around=0", "?around=-3", "?around=x", "?around=250&before=300", "?around=250&after=200", "?around=250&limit=0"} {
-		if got := a.call(t, ada, http.MethodGet, messagePath(acme, general.Id, root.Id)+"/replies"+query, nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
-			t.Errorf("answers %s: status %d, body %q", query, got.status, got.body)
 		}
 	}
 }

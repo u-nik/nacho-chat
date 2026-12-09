@@ -39,8 +39,12 @@ export interface ThreadView {
   loadOlder: () => void;
   loadNewer: () => void;
   retry: () => void;
-  // Sets the slice to the end of the thread and tells whether it got there; a failure is reported here.
-  showLatest: () => Promise<boolean>;
+  // A jump to the end is on its way.
+  jumping: boolean;
+  // How many times the slice from the end that `showLatest` requested has arrived.
+  landed: number;
+  // Sets the slice to the end of the thread; once it is there, `landed` moves forward. A failure is reported here.
+  showLatest: () => void;
   setFollowing: (following: boolean) => void;
   changingFollow: boolean;
 }
@@ -57,8 +61,8 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   const { pages } = query.data;
   // Counts only on opening: the "New" divider does not move with the read state.
   const [unreadAfterSeq] = useState(() => (thread.following && thread.unreadCount > 0 ? thread.lastReadSeq : null));
-  // How many jumps to the end are on their way.
-  const [jumping, setJumping] = useState(0);
+  // The jump to the end: how many fetches are running for it and how many have arrived.
+  const [jump, setJump] = useState({ running: 0, landed: 0 });
 
   const replies = useMemo(() => historyMessages(query.data), [query.data]);
   const firstSeq = replies[0]?.seq ?? 0;
@@ -83,17 +87,15 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   const loadNewer = useCallback(() => void fetchNextPage(), [fetchNextPage]);
 
   const loadFailed = texts.loadFailed;
-  const showLatest = useCallback(async () => {
-    setJumping((running) => running + 1);
-    try {
-      await showRepliesAt(queryClient, spaceId, conversationId, rootId, lastReplySeq, {});
-      return true;
-    } catch (error) {
-      reportMutationError(loadFailed, error);
-      return false;
-    } finally {
-      setJumping((running) => running - 1);
-    }
+  const showLatest = useCallback(() => {
+    setJump((current) => ({ ...current, running: current.running + 1 }));
+    showRepliesAt(queryClient, spaceId, conversationId, rootId, lastReplySeq, {}).then(
+      () => setJump((current) => ({ running: current.running - 1, landed: current.landed + 1 })),
+      (error: unknown) => {
+        setJump((current) => ({ ...current, running: current.running - 1 }));
+        reportMutationError(loadFailed, error);
+      },
+    );
   }, [queryClient, spaceId, conversationId, rootId, lastReplySeq, loadFailed]);
 
   const target = { params: { path: { spaceId, conversationId, messageId: rootId } } };
@@ -124,7 +126,9 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
     loadingNewer: query.isFetchingNextPage,
     // During the jump, reaching the end loads nothing more: every fetch of the old slice would restore it as soon as it
     // answers.
-    idle: !isFetching && !isError && jumping === 0,
+    idle: !isFetching && !isError && jump.running === 0,
+    jumping: jump.running > 0,
+    landed: jump.landed,
     error: isError ? query.error : null,
     loadOlder,
     loadNewer,

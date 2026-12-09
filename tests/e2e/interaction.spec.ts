@@ -224,18 +224,23 @@ test("new replies in a followed thread are marked on its message in the channel 
   await replyInThread(bensPage, "Oder um elf");
   await expect(annas).toHaveAttribute("data-unread", "2");
   await expect(annas.getByTestId("thread-summary-unread")).toHaveText("2 neu");
-  // The channel itself still counts nothing, and for Ben, who wrote the replies, nothing is new.
+  // The channel itself still counts nothing.
   await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
-  const bens = inHistory(bensPage, 1).getByTestId("thread-summary");
-  await expect(bens).toHaveAttribute("data-replies", "2");
-  await expect(bens).toHaveAttribute("data-unread", "0");
-  await expect(bens.getByTestId("thread-summary-unread")).toHaveCount(0);
 
-  // The mark comes from the server, not only from the events: it is there again after a reload.
+  // The marks come from the server, not only from the events. After a reload Anna's is there again, and for Ben, who
+  // wrote the replies, nothing is new: asked once the threads he follows have loaded.
   await page.reload();
   await expectConversation(page, main.name);
   await expect(annas).toHaveAttribute("data-unread", "2");
   await expect(annas.getByTestId("thread-summary-unread")).toHaveText("2 neu");
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  await expect(history(bensPage)).toHaveAttribute("data-thread-marks", "ready");
+  const bens = inHistory(bensPage, 1).getByTestId("thread-summary");
+  await expect(bens).toHaveAttribute("data-replies", "2");
+  await expect(bens).toHaveAttribute("data-unread", "0");
+  await expect(bens.getByTestId("thread-summary-unread")).toHaveCount(0);
+  await expect(thread(bensPage).getByTestId("thread-scroller")).toHaveAttribute("data-at-end", "true");
 
   // Anna opens the thread and reads it to its end: the mark clears, here and for Ben nothing changes.
   await annas.click();
@@ -263,6 +268,7 @@ test("new replies in a followed thread are marked on its message in the channel 
   await expect(annas).toHaveAttribute("data-replies", "4");
   await page.reload();
   await expectConversation(page, main.name);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
   await expect(annas).toHaveAttribute("data-replies", "4");
   await expect(annas).toHaveAttribute("data-unread", "0");
   await expect(annas.getByTestId("thread-summary-unread")).toHaveCount(0);
@@ -439,8 +445,8 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(replyAt(bensPage, 60).getByTestId("message-body")).toHaveText("Antwort 60");
   await expect(replyAt(bensPage, 60)).toBeInViewport();
   // What is loaded is the page around the reply, not the end of the thread.
-  await expect(scroller).toHaveAttribute("data-first-seq", "35");
-  await expect(scroller).toHaveAttribute("data-last-seq", "84");
+  await expect(scroller).toHaveAttribute("data-first-seq", "36");
+  await expect(scroller).toHaveAttribute("data-last-seq", "85");
   await expect(scroller).toHaveAttribute("data-at-end", "false");
   await expect(replyAt(bensPage, 150)).toHaveCount(0);
 
@@ -448,15 +454,15 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await thread(bensPage).getByTestId("thread-load-older").click();
   await expect(scroller).toHaveAttribute("data-first-seq", "1");
   await expect(thread(bensPage).getByTestId("thread-load-older")).toHaveCount(0);
-  await expect(scroller).toHaveAttribute("data-last-seq", "84");
+  await expect(scroller).toHaveAttribute("data-last-seq", "85");
   await expect(replyAt(bensPage, 60)).toBeInViewport();
 
   // At the end of what is loaded the next replies load, below what Ben reads: the view does not jump to them.
   await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
-  await expect(scroller).toHaveAttribute("data-last-seq", "134");
+  await expect(scroller).toHaveAttribute("data-last-seq", "135");
   await expect(scroller).toHaveAttribute("data-at-end", "false");
-  await expect(replyAt(bensPage, 84)).toBeInViewport();
-  await expect(replyAt(bensPage, 134)).not.toBeInViewport();
+  await expect(replyAt(bensPage, 85)).toBeInViewport();
+  await expect(replyAt(bensPage, 135)).not.toBeInViewport();
 
   // "Jump to latest" leads to the end of the thread, from wherever.
   await scroller.evaluate((element) => element.scrollTo(0, 0));
@@ -472,12 +478,31 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(replyAt(bensPage, 151).getByTestId("message-body")).toHaveText("Noch eine");
   await expect(replyAt(bensPage, 151)).toBeInViewport();
 
-  // The same link again, now from the end of the thread: it leads back to the reply.
-  await bensPage.goto(linked.permalink);
-  await expectConversation(bensPage, main.name);
+  // Ben closes the thread and opens it again from its message: without a link it opens at its end.
+  await thread(bensPage).getByTestId("thread-close").click();
+  await expect(thread(bensPage)).toHaveCount(0);
+  await inHistory(bensPage, 1).getByTestId("thread-summary").click();
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(replyAt(bensPage, 151)).toBeInViewport();
+
+  // Back to the link, in the same page: what is loaded is the end of the thread, and the thread still opens at the
+  // linked reply.
+  await bensPage.goBack();
+  await expect(thread(bensPage)).toHaveCount(0);
+  await bensPage.goBack();
   await expect(replyAt(bensPage, 60)).toHaveAttribute("data-highlighted", "true");
   await expect(replyAt(bensPage, 60)).toBeInViewport();
+  await expect(scroller).toHaveAttribute("data-first-seq", "36");
   await expect(scroller).toHaveAttribute("data-at-end", "false");
+
+  // And forward again to the thread without a link: what is loaded now ends far before the end of the thread, and
+  // the thread still opens at its end.
+  await bensPage.goForward();
+  await expect(thread(bensPage)).toHaveCount(0);
+  await bensPage.goForward();
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(scroller).toHaveAttribute("data-last-seq", "151");
+  await expect(replyAt(bensPage, 151)).toBeInViewport();
 });
 
 test("a mention from the suggestion list goes out as an ID, is highlighted, and counts separately", async ({

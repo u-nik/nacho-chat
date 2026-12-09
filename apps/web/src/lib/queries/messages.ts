@@ -99,12 +99,12 @@ export const messageKeys = {
 
 // Moves a slice (the history of a conversation or the replies of a thread, under `sliceKey`) to the page around a
 // position if the slice does not contain it: on opening and on jumping to the end. `fetchPage` fetches that page.
-export async function showSliceAt<TParam>(
+export async function showSliceAt(
   queryClient: QueryClient,
   sliceKey: QueryKey,
   targetSeq: number,
-  param: TParam,
-  fetchPage: (param: TParam) => Promise<MessageList>,
+  param: HistoryParam,
+  fetchPage: (param: HistoryParam) => Promise<MessageList>,
 ): Promise<void> {
   if (coversSeq(queryClient.getQueryData<History>(sliceKey), targetSeq)) {
     return;

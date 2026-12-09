@@ -29,16 +29,13 @@ interface HistoryListProps {
   conversation: Conversation;
   // The message at which a permalink opens the history.
   anchorId: string | null;
-  // The thread the person is reading at its end next to the history: what arrives there is read at once, and its
-  // message is not marked as having new replies for the moment in between.
-  readThreadId: string | null;
   onOpenThread: (message: Message) => void;
 }
 
 // A conversation's messages. Only the rows around the visible range are in the document; date, "New" divider and the
 // start of the conversation belong to the row of the message they stand before, so that loading more at the top does
 // not shift the reading position.
-export function HistoryList({ space, conversation, anchorId, readThreadId, onOpenThread }: HistoryListProps) {
+export function HistoryList({ space, conversation, anchorId, onOpenThread }: HistoryListProps) {
   const messages = useMessages();
   const texts = messages.history;
   const account = useSignedInAccount();
@@ -116,6 +113,7 @@ export function HistoryList({ space, conversation, anchorId, readThreadId, onOpe
       data-at-end={history.atEnd}
       data-first-seq={history.messages[0]?.seq ?? 0}
       data-last-seq={history.lastSeq}
+      data-thread-marks={unreadReplies.status}
     >
       <div
         ref={scrollerRef}
@@ -161,9 +159,7 @@ export function HistoryList({ space, conversation, anchorId, readThreadId, onOpe
                         archived={archived}
                         anchor={row.message.id === anchorId}
                         highlighted={row.message.id === anchorId && scroll.highlighted}
-                        unreadReplies={
-                          row.message.id === readThreadId ? 0 : (unreadReplies.counts.get(row.message.id) ?? 0)
-                        }
+                        unreadReplies={unreadReplies.counts.get(row.message.id) ?? 0}
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
                         editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
                         saving={actions.savingId === row.message.id}
@@ -235,7 +231,16 @@ export function HistoryList({ space, conversation, anchorId, readThreadId, onOpe
             <p className="text-label">{texts.threadMarksFailed}</p>
             <ErrorNote error={unreadReplies.error} />
           </div>
-          <Button variant="secondary" size="sm" onClick={unreadReplies.retry} data-testid="thread-marks-retry">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              // With the error its button goes: focus stays in the history instead of falling into nothing.
+              scrollerRef.current?.focus({ preventScroll: true });
+              unreadReplies.retry();
+            }}
+            data-testid="thread-marks-retry"
+          >
             {messages.errorView.retry}
           </Button>
         </div>

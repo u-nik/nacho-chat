@@ -15,8 +15,11 @@ interface ThreadScrollOptions {
   // No fetch is running and none has failed: reaching the end of what is loaded loads more.
   idle: boolean;
   loadNewer: () => void;
-  // Sets the slice to the end of the thread and tells whether it got there.
-  showLatest: () => Promise<boolean>;
+  // A jump to the end is on its way.
+  jumping: boolean;
+  // How many times the slice from the end that `showLatest` requested has arrived.
+  landed: number;
+  showLatest: () => void;
 }
 
 interface ThreadScroll {
@@ -38,16 +41,19 @@ function isAtBottom(scroller: HTMLElement): boolean {
 // is at the end of the thread stays there when replies are added; whoever reaches the end of a slice that stops
 // earlier (opened at a linked reply) gets the next replies below and reads on from where they are.
 export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
-  const { firstKey, lastKey, lastQueuedAt, anchorId, atEnd, idle, loadNewer, showLatest } = options;
+  const { firstKey, lastKey, lastQueuedAt, anchorId, atEnd, idle, loadNewer, jumping, landed, showLatest } = options;
   const scrollerRef = useRef<HTMLDivElement>(null);
   // Whatever is read from the DOM is kept in state: other hooks' effects depend on it. Not at the bottom until the
   // thread is where it opens: nobody has read to the end before that.
   const [atBottom, setAtBottom] = useState(false);
-  // The person is at the end of the thread and follows what is added there.
+  // The person follows what is added at the end: they are at the end of the thread or were brought there. Reaching
+  // the end of a slice that stops earlier by scrolling does not make them follow.
   const sticks = useRef(false);
   const heldFromEnd = useRef<number | null>(null);
-  // The slice from the end is on its way: once it is in the document, the view goes to its end.
-  const arriving = useRef(false);
+  const shape = `${firstKey}:${lastKey}`;
+  // A jump to the end that needs the slice from there: the rows shown and the count of arrivals when it was asked
+  // for, and whether its fetch has been seen running.
+  const jump = useRef<{ from: string; since: number; started: boolean } | null>(null);
 
   const measure = () => {
     const scroller = scrollerRef.current;
@@ -55,7 +61,7 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
       return;
     }
     const bottom = isAtBottom(scroller);
-    sticks.current = bottom && atEnd;
+    sticks.current = bottom && (atEnd || sticks.current);
     setAtBottom(bottom);
   };
 
@@ -64,7 +70,7 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
     if (scroller !== null) {
       scroller.scrollTop = scroller.scrollHeight;
     }
-    sticks.current = atEnd;
+    sticks.current = true;
     setAtBottom(true);
   };
 
@@ -73,12 +79,8 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
       toBottom();
       return;
     }
-    arriving.current = true;
-    void showLatest().then((landed) => {
-      if (!landed) {
-        arriving.current = false;
-      }
-    });
+    jump.current = { from: shape, since: landed, started: false };
+    showLatest();
   };
 
   const open = useEffectEvent(() => {
@@ -104,11 +106,7 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
     if (scroller === null) {
       return;
     }
-    if (arriving.current && atEnd) {
-      arriving.current = false;
-      heldFromEnd.current = null;
-      toBottom();
-    } else if (heldFromEnd.current !== null) {
+    if (heldFromEnd.current !== null) {
       scroller.scrollTop = scroller.scrollHeight - heldFromEnd.current;
       heldFromEnd.current = null;
       measure();
@@ -120,7 +118,6 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
       measure();
     }
   });
-  const shape = `${firstKey}:${lastKey}`;
   const drawn = useRef(shape);
   useLayoutEffect(() => {
     if (drawn.current !== shape) {
@@ -128,6 +125,27 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
       grown();
     }
   }, [shape]);
+
+  // Without dependencies: that the slice from the end has arrived and that its rows are in the document reach this
+  // hook in two renders, in either order. After both, the view goes to its end, even if a reply that came in between
+  // is still missing there: the effect below loads it, and the view follows. A jump that failed is given up.
+  useLayoutEffect(() => {
+    const asked = jump.current;
+    if (asked === null) {
+      return;
+    }
+    if (landed === asked.since) {
+      if (jumping) {
+        asked.started = true;
+      } else if (asked.started) {
+        jump.current = null;
+      }
+    } else if (shape !== asked.from || atEnd) {
+      jump.current = null;
+      heldFromEnd.current = null;
+      toBottom();
+    }
+  });
 
   const sent = useEffectEvent(jumpToEnd);
   const sentAt = useRef(lastQueuedAt);
@@ -144,7 +162,7 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
   // what is loaded after an interruption catches up.
   useEffect(() => {
     const scroller = scrollerRef.current;
-    if (scroller !== null && idle && !atEnd && !arriving.current && isAtBottom(scroller)) {
+    if (scroller !== null && idle && !atEnd && jump.current === null && isAtBottom(scroller)) {
       loadNewer();
     }
   });

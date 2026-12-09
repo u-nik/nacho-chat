@@ -29,14 +29,12 @@ interface ThreadContentProps {
   rootId: string;
   // The reply at which a permalink opens the thread.
   anchorId: string | null;
-  // Told whether the person is reading the thread at its end right now.
-  onReading: (reading: boolean) => void;
   onClose: () => void;
 }
 
 // A thread in its column: the root message, below it the replies and the composer for the next one. A thread is rarely
 // long: the rows of what is loaded are all in the document, and a long one loads page by page in both directions.
-export function ThreadContent({ space, conversation, rootId, anchorId, onReading, onClose }: ThreadContentProps) {
+export function ThreadContent({ space, conversation, rootId, anchorId, onClose }: ThreadContentProps) {
   const messages = useMessages();
   const texts = messages.thread;
   const account = useSignedInAccount();
@@ -51,6 +49,8 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onReading
     atEnd: thread.atEnd,
     idle: thread.idle,
     loadNewer: thread.loadNewer,
+    jumping: thread.jumping,
+    landed: thread.landed,
     showLatest: thread.showLatest,
   });
   const { scrollerRef } = scroll;
@@ -63,7 +63,6 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onReading
     lastSeq: thread.lastSeq,
     atBottom: scroll.atBottom && thread.atEnd,
     sending: thread.sending,
-    onReading,
   });
   const actions = useMessageActions({
     spaceId: space.id,
@@ -203,7 +202,11 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onReading
             variant="secondary"
             size="sm"
             className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
-            onClick={scroll.jumpToEnd}
+            onClick={() => {
+              // At the end the button goes: focus stays in the thread instead of falling into nothing.
+              scrollerRef.current?.focus({ preventScroll: true });
+              scroll.jumpToEnd();
+            }}
             data-testid="thread-jump-latest"
           >
             <ArrowDown aria-hidden="true" />
