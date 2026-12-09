@@ -15,6 +15,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +53,9 @@ const (
 	// missesSize bounds what a pod keeps of names the object store lacks, apart from the files: the route needs
 	// no session, and a flood of made-up names must not push out the files (some thousand names).
 	missesSize = 1 << 20
+	// listInterval is how often a pod lists the files in the object store at most, to learn of a file it does not
+	// know yet: made-up names cost this one list, however many come, and no request for each.
+	listInterval = time.Second
 	// maxNameLength bounds the name of a file under assets/: the build's longest has 35 characters, and a key in
 	// the object store at most 1024 bytes.
 	maxNameLength = 128
@@ -103,12 +107,25 @@ type Bucket interface {
 type Assets struct {
 	bucket Bucket
 	// files keeps the files the object store has, misses the names it lacks.
-	files    *cache
-	misses   *cache
-	flight   singleflight.Group
-	answers  *prometheus.CounterVec
-	failures ops.Seldom
-	now      func() time.Time
+	files  *cache
+	misses *cache
+	flight singleflight.Group
+	// listing is what the object store had under web/assets/ at the last list; lists makes one list at a time
+	// for all requests, and listStarted is when the last one began, at most one every listEvery.
+	listing     atomic.Pointer[listing]
+	lists       singleflight.Group
+	listMu      sync.Mutex
+	listStarted time.Time
+	listEvery   time.Duration
+	answers     *prometheus.CounterVec
+	failures    ops.Seldom
+	now         func() time.Time
+}
+
+// listing is a list of the files in the object store, and when it began.
+type listing struct {
+	started time.Time
+	names   map[string]bool
 }
 
 func NewAssets(bucket Bucket) *Assets {
@@ -121,11 +138,12 @@ func NewAssets(bucket Bucket) *Assets {
 		answers.WithLabelValues(result)
 	}
 	return &Assets{
-		bucket:  bucket,
-		files:   newCache(cacheSize, missTTL),
-		misses:  newCache(missesSize, missTTL),
-		answers: answers,
-		now:     time.Now,
+		bucket:    bucket,
+		files:     newCache(cacheSize, missTTL),
+		misses:    newCache(missesSize, missTTL),
+		listEvery: listInterval,
+		answers:   answers,
+		now:       time.Now,
 	}
 }
 
@@ -195,6 +213,15 @@ func (a *Assets) load(ctx context.Context, name string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// Only a file the object store has is asked for: a made-up name costs no request of its own.
+	known, err := a.knows(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if !known {
+		a.misses.put(name, nil, a.now())
+		return nil, storage.ErrNotFound
+	}
 	// After a rollout, many browsers ask for the same file at once: one request to the object store answers
 	// all of them. It runs on its own, so that a browser that leaves does not end it for the others.
 	result := a.flight.DoChan(name, func() (any, error) {
@@ -215,6 +242,63 @@ func (a *Assets) load(ctx context.Context, name string) ([]byte, error) {
 	case outcome := <-result:
 		data, _ := outcome.Val.([]byte)
 		return data, outcome.Err
+	}
+}
+
+// knows says whether the object store has a file of this name. The last list may be older than the file, which
+// a pod of its build may have published a moment ago: for a name it does not name, knows waits for a list that
+// began after the request came.
+func (a *Assets) knows(ctx context.Context, name string) (bool, error) {
+	came := time.Now()
+	if last := a.listing.Load(); last != nil && last.names[name] {
+		return true, nil
+	}
+	for {
+		current, err := a.list(ctx)
+		if err != nil {
+			return false, err
+		}
+		if current.names[name] || !current.started.Before(came) {
+			return current.names[name], nil
+		}
+	}
+}
+
+// list lists the files in the object store: one list at a time for all requests, at most one every listEvery,
+// on its own like a read, so that a browser that leaves does not end it for the others.
+func (a *Assets) list(ctx context.Context) (*listing, error) {
+	result := a.lists.DoChan("", func() (any, error) {
+		a.listMu.Lock()
+		wait := a.listEvery - time.Since(a.listStarted)
+		a.listMu.Unlock()
+		if wait > 0 {
+			time.Sleep(wait)
+		}
+		started := time.Now()
+		a.listMu.Lock()
+		a.listStarted = started
+		a.listMu.Unlock()
+		listCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+		defer cancel()
+		keys, err := listAll(listCtx, a.bucket, assetPrefix)
+		if err != nil {
+			return nil, fmt.Errorf("list files of the web client: %w", err)
+		}
+		current := &listing{started: started, names: make(map[string]bool, len(keys))}
+		for _, key := range keys {
+			current.names[strings.TrimPrefix(key, assetPrefix)] = true
+		}
+		a.listing.Store(current)
+		return current, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case outcome := <-result:
+		if outcome.Err != nil {
+			return nil, outcome.Err
+		}
+		return outcome.Val.(*listing), nil
 	}
 }
 
@@ -259,6 +343,19 @@ func parseBuildMark(key string) (day time.Time, ok bool) {
 	return day, err == nil
 }
 
+// present returns the keys under web/.
+func (a *Assets) present(ctx context.Context) (map[string]bool, error) {
+	keys, err := listAll(ctx, a.bucket, webPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("list files of the web client: %w", err)
+	}
+	present := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		present[key] = true
+	}
+	return present, nil
+}
+
 // listAll returns every key under prefix, a page at a time.
 func listAll(ctx context.Context, bucket Bucket, prefix string) ([]string, error) {
 	var all []string
@@ -278,17 +375,13 @@ func listAll(ctx context.Context, bucket Bucket, prefix string) ([]string, error
 
 // publish makes sure the files of a build lie in the object store: names, under assets/ of root. A list of web/
 // says what is there, one request per thousand keys; usually that is everything, and publishing costs no more.
-// Otherwise the build is marked for today first and then every file that is missing is put there, each only if
-// its key is still free: the cleanup lists the files before the marks, so it never sees a file of this build
-// without its mark. publish says how many files it put there.
+// Otherwise the build is marked for today first, web/ is listed again, and every file that is missing is put
+// there, each only if its key is still free: the cleanup lists the files before the marks, so it never sees a
+// file this build put there without its mark. publish says how many files it put there.
 func (a *Assets) publish(ctx context.Context, root fs.FS, names []string) (int, error) {
-	keys, err := listAll(ctx, a.bucket, webPrefix)
+	present, err := a.present(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("list files of the web client: %w", err)
-	}
-	present := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		present[key] = true
+		return 0, err
 	}
 	mark := buildMark(names, a.now())
 	if !present[mark] {
@@ -299,6 +392,12 @@ func (a *Assets) publish(ctx context.Context, root fs.FS, names []string) (int, 
 		err := a.bucket.Create(ctx, mark, "text/plain; charset=utf-8", []byte(manifest.String()))
 		if err != nil && !errors.Is(err, storage.ErrExists) {
 			return 0, fmt.Errorf("mark build of the web client: %w", err)
+		}
+		// What is missing is decided on a list made after the mark: the cleanup may be removing a file of
+		// this build that only older marks named. It looks at the marks again after it removed a file, and puts
+		// the file back if a new one names it; a file found there before the mark could be gone unnoticed.
+		if present, err = a.present(ctx); err != nil {
+			return 0, err
 		}
 	}
 	var uploaded atomic.Int64

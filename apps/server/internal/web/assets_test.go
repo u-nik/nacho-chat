@@ -34,8 +34,11 @@ type memoryBucket struct {
 	page int
 	// fail makes every call fail with it.
 	fail error
-	// afterList runs after every list, with its prefix.
-	afterList func(prefix string)
+	// afterList runs after every list, with its prefix; beforeOpen and beforeDelete before every read and
+	// removal, with its key. Like a real store, a list or read whose context has ended by then fails.
+	afterList    func(prefix string)
+	beforeOpen   func(key string)
+	beforeDelete func(key string)
 }
 
 func newMemoryBucket() *memoryBucket {
@@ -68,8 +71,11 @@ func (b *memoryBucket) put(key string, data []byte) {
 	b.objects[key] = data
 }
 
-func (b *memoryBucket) Create(_ context.Context, key, _ string, data []byte) error {
+func (b *memoryBucket) Create(ctx context.Context, key, _ string, data []byte) error {
 	if err := b.begin("create"); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	b.mu.Lock()
@@ -81,7 +87,7 @@ func (b *memoryBucket) Create(_ context.Context, key, _ string, data []byte) err
 	return nil
 }
 
-func (b *memoryBucket) ListAfter(_ context.Context, prefix, after string) ([]string, bool, error) {
+func (b *memoryBucket) ListAfter(ctx context.Context, prefix, after string) ([]string, bool, error) {
 	if err := b.begin("list"); err != nil {
 		return nil, false, err
 	}
@@ -101,11 +107,20 @@ func (b *memoryBucket) ListAfter(_ context.Context, prefix, after string) ([]str
 	if b.afterList != nil {
 		b.afterList(prefix)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	return keys, more, nil
 }
 
-func (b *memoryBucket) Open(_ context.Context, key string) (io.ReadCloser, error) {
+func (b *memoryBucket) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	if err := b.begin("open"); err != nil {
+		return nil, err
+	}
+	if b.beforeOpen != nil {
+		b.beforeOpen(key)
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	b.mu.Lock()
@@ -120,6 +135,9 @@ func (b *memoryBucket) Open(_ context.Context, key string) (io.ReadCloser, error
 func (b *memoryBucket) Delete(_ context.Context, key string) error {
 	if err := b.begin("delete"); err != nil {
 		return err
+	}
+	if b.beforeDelete != nil {
+		b.beforeDelete(key)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -186,6 +204,7 @@ func buildSite(t *testing.T, files map[string]string, bucket Bucket, at *clock) 
 	if bucket != nil {
 		assets = NewAssets(bucket)
 		assets.now = at.Now
+		assets.listEvery = 5 * time.Millisecond
 	}
 	site, err := NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example",
 		installation.Registration{Mode: installation.RegistrationOpen}, assets)
@@ -291,10 +310,14 @@ func TestOnlyANameABuildCouldHaveWrittenIsAskedOfTheObjectStore(t *testing.T) {
 	if opens := bucket.count("open"); opens != 0 {
 		t.Errorf("%d requests reached the object store", opens)
 	}
+	if lists := bucket.count("list"); lists != 0 {
+		t.Errorf("%d lists of the object store for names no build writes", lists)
+	}
 	// The longest name allowed is asked for.
-	serve(site, http.MethodGet, "/assets/"+strings.Repeat("a", maxNameLength-12)+"-abcdefgh.js")
-	if opens := bucket.count("open"); opens != 1 {
-		t.Errorf("a name of %d characters: %d requests to the object store, want 1", maxNameLength, opens)
+	longest := strings.Repeat("a", maxNameLength-12) + "-abcdefgh.js"
+	bucket.put(assetPrefix+longest, []byte("export {}"))
+	if response := serve(site, http.MethodGet, "/assets/"+longest); response.Code != http.StatusOK {
+		t.Errorf("a name of %d characters: status %d", maxNameLength, response.Code)
 	}
 	document := serve(site, http.MethodGet, "/index.html")
 	if strings.Contains(document.Body.String(), "not this") || document.Code != http.StatusOK {
@@ -320,13 +343,14 @@ func TestAPodKeepsWhatTheObjectStoreAnsweredForAWhile(t *testing.T) {
 		t.Errorf("three requests for the same file read it %d times from the object store, want once", opens)
 	}
 
+	lists := bucket.count("list")
 	for range 3 {
 		if response := serve(siteA, http.MethodGet, "/assets/later-CCCCCCCC.js"); response.Code != http.StatusNotFound {
 			t.Fatalf("status %d", response.Code)
 		}
 	}
-	if opens := bucket.count("open"); opens != 2 {
-		t.Errorf("three requests for a missing file asked the object store %d times, want once", opens-1)
+	if opens, listed := bucket.count("open"), bucket.count("list")-lists; opens != 1 || listed != 1 {
+		t.Errorf("three requests for a missing file: %d reads and %d lists of the object store, want no read and one list", opens-1, listed)
 	}
 	if missing := testutil.ToFloat64(assets.answers.WithLabelValues(resultMissing)); missing != 3 {
 		t.Errorf("missing = %v, want 3", missing)
@@ -336,6 +360,114 @@ func TestAPodKeepsWhatTheObjectStoreAnsweredForAWhile(t *testing.T) {
 	at.Advance(missTTL)
 	if response := serve(siteA, http.MethodGet, "/assets/later-CCCCCCCC.js"); response.Code != http.StatusOK {
 		t.Errorf("after missTTL: status %d, want the file", response.Code)
+	}
+}
+
+// The route needs no session: made-up names cost no read of their own, only a list of the object store, at most
+// one every listEvery however many come. A file published after the last list is still found.
+func TestMadeUpNamesCostOneListOfTheObjectStore(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	siteA, assets := buildSite(t, buildA, bucket, at)
+	assets.listEvery = 200 * time.Millisecond
+	var wg sync.WaitGroup
+	for i := range 50 {
+		wg.Go(func() {
+			if response := serve(siteA, http.MethodGet, fmt.Sprintf("/assets/made_up-%08d.js", i)); response.Code != http.StatusNotFound {
+				t.Errorf("status %d, want 404", response.Code)
+			}
+		})
+	}
+	wg.Wait()
+	if opens, lists := bucket.count("open"), bucket.count("list"); opens != 0 || lists > 3 {
+		t.Errorf("50 made-up names: %d reads and %d lists of the object store, want none and at most 3", opens, lists)
+	}
+	if missing := testutil.ToFloat64(assets.answers.WithLabelValues(resultMissing)); missing != 50 {
+		t.Errorf("missing = %v, want 50", missing)
+	}
+
+	// A pod of build B publishes after that list: the next request for one of its files lists again.
+	siteB, _ := buildSite(t, buildB, bucket, at)
+	publishOnce(t, siteB)
+	if response := serve(siteA, http.MethodGet, "/assets/index-BBBBBBBB.js"); response.Code != http.StatusOK {
+		t.Errorf("a file published after the last list: status %d", response.Code)
+	}
+}
+
+// A request that comes while an older list is still running waits for one begun after it: a file a pod of
+// another build published a moment ago is found, not answered 404.
+func TestARequestWaitsForAListBegunAfterItCame(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	siteA, _ := buildSite(t, buildA, bucket, at)
+	siteB, _ := buildSite(t, buildB, bucket, at)
+	listing, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	bucket.afterList = func(prefix string) {
+		if prefix == assetPrefix {
+			once.Do(func() {
+				close(listing)
+				<-release
+			})
+		}
+	}
+	first, second := make(chan int), make(chan int)
+	go func() { first <- serve(siteA, http.MethodGet, "/assets/made_up-00000000.js").Code }()
+	<-listing
+	// While that list runs, build B publishes, and a browser asks for one of its files.
+	publishOnce(t, siteB)
+	go func() { second <- serve(siteA, http.MethodGet, "/assets/index-BBBBBBBB.js").Code }()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	if code := <-first; code != http.StatusNotFound {
+		t.Errorf("made-up name: status %d", code)
+	}
+	if code := <-second; code != http.StatusOK {
+		t.Errorf("a file published while an older list ran: status %d", code)
+	}
+}
+
+// A browser that leaves while the list or the read it started is running ends neither for the others waiting on
+// them.
+func TestABrowserThatLeavesEndsNoListOrReadForTheOthers(t *testing.T) {
+	bucket := newMemoryBucket()
+	at := newClock()
+	siteA, _ := buildSite(t, buildA, bucket, at)
+	siteB, _ := buildSite(t, buildB, bucket, at)
+	publishOnce(t, siteB)
+	// held blocks the first list of web/assets/ and the first read until release is closed.
+	held := func(match func(string) bool) (started, release chan struct{}, hook func(string)) {
+		started, release = make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		return started, release, func(value string) {
+			if match(value) {
+				once.Do(func() {
+					close(started)
+					<-release
+				})
+			}
+		}
+	}
+	listStarted, listRelease, listHook := held(func(prefix string) bool { return prefix == assetPrefix })
+	readStarted, readRelease, readHook := held(func(key string) bool { return key == assetPrefix+"lazy_b-Bb2_-yY8.js" })
+	bucket.afterList, bucket.beforeOpen = listHook, readHook
+
+	for _, c := range []struct {
+		name             string
+		started, release chan struct{}
+	}{{"index-BBBBBBBB.js", listStarted, listRelease}, {"lazy_b-Bb2_-yY8.js", readStarted, readRelease}} {
+		ctx, leave := context.WithCancel(context.Background())
+		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/assets/"+c.name, nil)
+		go siteA.ServeHTTP(httptest.NewRecorder(), request)
+		<-c.started
+		other := make(chan int)
+		go func() { other <- serve(siteA, http.MethodGet, "/assets/"+c.name).Code }()
+		time.Sleep(50 * time.Millisecond)
+		leave()
+		close(c.release)
+		if code := <-other; code != http.StatusOK {
+			t.Errorf("%s: the other browser got status %d after the first one left", c.name, code)
+		}
 	}
 }
 
@@ -406,8 +538,8 @@ func TestWithoutTheObjectStoreAFileOfAnotherBuildIs404(t *testing.T) {
 	if failed := testutil.ToFloat64(assets.answers.WithLabelValues(resultError)); failed != 2 {
 		t.Errorf("error = %v, want 2", failed)
 	}
-	if opens := bucket.count("open"); opens != 2 {
-		t.Errorf("a failure was kept: %d requests to the object store, want 2", opens)
+	if lists := bucket.count("list"); lists != 2 {
+		t.Errorf("a failure was kept: %d requests to the object store, want 2", lists)
 	}
 	if own := serve(site, http.MethodGet, "/assets/index-AAAAAAAA.js"); own.Code != http.StatusOK {
 		t.Errorf("own file: status %d", own.Code)

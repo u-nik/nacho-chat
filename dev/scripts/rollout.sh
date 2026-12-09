@@ -81,7 +81,7 @@ changed=1
 $helm upgrade "$release" .infra --namespace "$namespace" --reuse-values --set api.replicas=2 --wait --timeout 10m >/dev/null
 
 echo "== Probe: a page of A is open"
-node dev/scripts/rollout-probe.mjs "$origin" "$ca" "$entry_b" "$work/files-a" "$work/files-b" "$work/progress" &
+node dev/scripts/rollout-probe.mjs "$origin" "$ca" "$entry_b" "$work/a/assets" "$work/b/assets" "$work/progress" &
 probe=$!
 rounds() { cat "$work/progress" 2>/dev/null || echo 0; }
 # Waits until the probe has finished $1 more rounds.
