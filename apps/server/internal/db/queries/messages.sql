@@ -297,3 +297,14 @@ delete from thread_subscriptions
 where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id;
+
+-- name: DeleteThreadSubscriptionsLeftIn :exec
+-- What members who no longer belong to the conversation still follow there: rows from before leaving a
+-- channel removed them. Before everyone is added to the channel at once.
+delete from thread_subscriptions ts
+where ts.space_id = @space_id
+  and ts.conversation_id = @conversation_id
+  and not exists (select 1 from conversation_members cm
+                  where cm.space_id = ts.space_id
+                    and cm.conversation_id = ts.conversation_id
+                    and cm.member_id = ts.member_id);

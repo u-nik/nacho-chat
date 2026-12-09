@@ -1,8 +1,10 @@
 import type { Locator, Page, Route } from "@playwright/test";
 import {
   apiError,
+  controlEvents,
   createSpace,
   expectInSpace,
+  holdReads,
   holdResponses,
   memberRow,
   openView,
@@ -26,6 +28,7 @@ import {
   postMessages,
   postReplies,
   railUnread,
+  readThread,
   removeFromChannel,
   sendMessage,
   spaceWithTwo,
@@ -55,6 +58,10 @@ const COMMAND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/commands$
 const COMMAND_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/commands$/;
 // The members of a Space: their list and the search in it.
 const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
+// The threads a member follows, of a Space or of one of its conversations.
+const THREAD_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/threads$/;
+// The replies of a thread.
+const REPLY_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/replies$/;
 
 /** The entry is selected in the suggestion list, and the input names it as the active one to assistive technology. */
 async function expectActiveSuggestion(input: Locator, entry: Locator): Promise<void> {
@@ -274,6 +281,82 @@ test("new replies in a followed thread are marked on its message in the channel 
   await expect(annas.getByTestId("thread-summary-unread")).toHaveCount(0);
 });
 
+test("if the followed threads cannot be loaded, the history says so instead of marking nothing", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await sendMessage(page, "Wann treffen wir uns?");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await replyInThread(bensPage, "Um zehn");
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+
+  // From now on the list of the threads Anna follows here fails.
+  guard.allowStatus(500, THREAD_LIST_PATH);
+  let failing = true;
+  await page.route(
+    (url) => THREAD_LIST_PATH.test(url.pathname) && url.searchParams.has("conversationId"),
+    async (route) => {
+      if (failing) {
+        await route.fulfill(apiError(500, "internal"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  await page.reload();
+  await expectConversation(page, main.name);
+  // The history is there with its messages; that their marks are missing is said below it.
+  await expect(page.getByTestId("thread-marks-error")).toBeVisible({ timeout: 20_000 });
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "failed");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+
+  // "Try again" loads them: the mark is there, the notice is gone.
+  failing = false;
+  await page.getByTestId("thread-marks-retry").click();
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(page.getByTestId("thread-marks-error")).toHaveCount(0);
+});
+
+test("after an interruption a conversation does not open with the marks from before", async ({ page, newSession }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const line = await controlEvents(page);
+  await page.reload();
+  await expectConversation(page, main.name);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+
+  // Anna looks elsewhere in the Space; what the history marked stays behind, shown by nobody. Then the connection
+  // breaks, and she reads the thread on another device: this page does not hear of it.
+  await openView(page, "members");
+  await line.cut();
+  await expect(page.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
+  await readThread(page, main, root, 1);
+  line.restore();
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open", { timeout: 30_000 });
+
+  // Back in the conversation, while the threads she follows are still on their way: nothing is marked from memory.
+  const release = await holdReads(page, THREAD_LIST_PATH, (url) => url.searchParams.has("conversationId"));
+  await openConversation(page, main.name);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await release();
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+});
+
 test("for whoever is removed from a channel, its thread stops counting at once", async ({
   page,
   newSession,
@@ -464,26 +547,35 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(replyAt(bensPage, 85)).toBeInViewport();
   await expect(replyAt(bensPage, 135)).not.toBeInViewport();
 
-  // "Jump to latest" leads to the end of the thread, from wherever.
+  // "Jump to latest" leads to the end of the thread, from wherever. Anna replies while the page with the newest
+  // replies is on its way to Ben: it is a reply short when it arrives, and the view still ends up at the end, with
+  // that reply.
   await scroller.evaluate((element) => element.scrollTo(0, 0));
   await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  const newest = await holdResponses(bensPage, REPLY_LIST_PATH);
   await thread(bensPage).getByTestId("thread-jump-latest").click();
+  await expect.poll(() => newest.waiting()).toBe(1);
+  await postReplies(page, main, root, ["Mittendrin"]);
+  await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "151");
+  await newest.release();
+  await expect(scroller).toHaveAttribute("data-last-seq", "151");
   await expect(scroller).toHaveAttribute("data-at-end", "true");
-  await expect(scroller).toHaveAttribute("data-last-seq", "150");
   await expect(scroller).toHaveAttribute("data-at-bottom", "true");
-  await expect(replyAt(bensPage, 150)).toBeInViewport();
+  await expect(replyAt(bensPage, 151).getByTestId("message-body")).toHaveText("Mittendrin");
+  await expect(replyAt(bensPage, 151)).toBeInViewport();
+  await expect(replyAt(bensPage, 60)).toHaveCount(0);
   await expect(thread(bensPage).getByTestId("thread-jump-latest")).toHaveCount(0);
   // From the end the thread follows what is added, as always.
   await postReplies(page, main, root, ["Noch eine"]);
-  await expect(replyAt(bensPage, 151).getByTestId("message-body")).toHaveText("Noch eine");
-  await expect(replyAt(bensPage, 151)).toBeInViewport();
+  await expect(replyAt(bensPage, 152).getByTestId("message-body")).toHaveText("Noch eine");
+  await expect(replyAt(bensPage, 152)).toBeInViewport();
 
   // Ben closes the thread and opens it again from its message: without a link it opens at its end.
   await thread(bensPage).getByTestId("thread-close").click();
   await expect(thread(bensPage)).toHaveCount(0);
   await inHistory(bensPage, 1).getByTestId("thread-summary").click();
   await expect(scroller).toHaveAttribute("data-at-end", "true");
-  await expect(replyAt(bensPage, 151)).toBeInViewport();
+  await expect(replyAt(bensPage, 152)).toBeInViewport();
 
   // Back to the link, in the same page: what is loaded is the end of the thread, and the thread still opens at the
   // linked reply.
@@ -496,13 +588,14 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(scroller).toHaveAttribute("data-at-end", "false");
 
   // And forward again to the thread without a link: what is loaded now ends far before the end of the thread, and
-  // the thread still opens at its end.
+  // the thread still opens at its end, on the newest page instead of paging there from the linked reply.
   await bensPage.goForward();
   await expect(thread(bensPage)).toHaveCount(0);
   await bensPage.goForward();
   await expect(scroller).toHaveAttribute("data-at-end", "true");
-  await expect(scroller).toHaveAttribute("data-last-seq", "151");
-  await expect(replyAt(bensPage, 151)).toBeInViewport();
+  await expect(scroller).toHaveAttribute("data-first-seq", "103");
+  await expect(scroller).toHaveAttribute("data-last-seq", "152");
+  await expect(replyAt(bensPage, 152)).toBeInViewport();
 });
 
 test("a mention from the suggestion list goes out as an ID, is highlighted, and counts separately", async ({

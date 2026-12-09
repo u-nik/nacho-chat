@@ -252,6 +252,28 @@ func (q *Queries) DeleteReactionsOfMessage(ctx context.Context, arg DeleteReacti
 	return err
 }
 
+const deleteThreadSubscriptionsLeftIn = `-- name: DeleteThreadSubscriptionsLeftIn :exec
+delete from thread_subscriptions ts
+where ts.space_id = $1
+  and ts.conversation_id = $2
+  and not exists (select 1 from conversation_members cm
+                  where cm.space_id = ts.space_id
+                    and cm.conversation_id = ts.conversation_id
+                    and cm.member_id = ts.member_id)
+`
+
+type DeleteThreadSubscriptionsLeftInParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+}
+
+// What members who no longer belong to the conversation still follow there: rows from before leaving a
+// channel removed them. Before everyone is added to the channel at once.
+func (q *Queries) DeleteThreadSubscriptionsLeftIn(ctx context.Context, arg DeleteThreadSubscriptionsLeftInParams) error {
+	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsLeftIn, arg.SpaceID, arg.ConversationID)
+	return err
+}
+
 const deleteThreadSubscriptionsOfMember = `-- name: DeleteThreadSubscriptionsOfMember :exec
 delete from thread_subscriptions
 where space_id = $1

@@ -142,8 +142,7 @@ export function threadOpensAt(
   return thread !== undefined && coversSeq(slice, thread.root.thread?.lastReplySeq ?? 0);
 }
 
-// Moves the slice of a thread's replies to the page around a position if the slice does not contain it. A move that
-// `signal` aborts fails instead of replacing the slice of whoever asked later.
+// Moves the slice of a thread's replies to the page around a position if the slice does not contain it.
 export function showRepliesAt(
   queryClient: QueryClient,
   spaceId: string,
@@ -151,11 +150,10 @@ export function showRepliesAt(
   rootId: string,
   targetSeq: number,
   param: HistoryParam,
-  signal?: AbortSignal,
 ): Promise<void> {
   const repliesKey = threadQueries.replies(spaceId, conversationId, rootId).queryKey;
   return showSliceAt(queryClient, repliesKey, targetSeq, param, (from) =>
-    fetchRepliesPage(queryClient, spaceId, conversationId, rootId, from, signal),
+    fetchRepliesPage(queryClient, spaceId, conversationId, rootId, from),
   );
 }
 
@@ -167,13 +165,11 @@ export async function openThread(
   conversationId: string,
   rootId: string,
   replyId: string | null,
-  signal: AbortSignal,
 ): Promise<void> {
   const thread = await queryClient.ensureQueryData(threadQueries.detail(spaceId, conversationId, rootId));
   const anchorSeq =
     replyId === null ? null : await linkedReplySeq(queryClient, spaceId, conversationId, rootId, replyId);
-  signal.throwIfAborted();
   const lastReplySeq = thread.root.thread?.lastReplySeq ?? 0;
   const param = anchorSeq === null ? {} : aroundParam(anchorSeq, lastReplySeq);
-  await showRepliesAt(queryClient, spaceId, conversationId, rootId, anchorSeq ?? lastReplySeq, param, signal);
+  await showRepliesAt(queryClient, spaceId, conversationId, rootId, anchorSeq ?? lastReplySeq, param);
 }

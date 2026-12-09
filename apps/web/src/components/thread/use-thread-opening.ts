@@ -19,30 +19,29 @@ export function useThreadOpening(
   const [state, setState] = useState<OpeningState>(() => ({
     status: threadOpensAt(queryClient, spaceId, conversationId, rootId, anchorId) ? "ready" : "pending",
   }));
-  const open = useEffectEvent((signal: AbortSignal) =>
-    openThread(queryClient, spaceId, conversationId, rootId, anchorId, signal),
-  );
+  const open = useEffectEvent(() => openThread(queryClient, spaceId, conversationId, rootId, anchorId));
   const pending = state.status === "pending";
 
   useEffect(() => {
     if (!pending) {
       return;
     }
-    // An opening nobody waits for any more must not move the slice under the one that followed it.
-    const attempt = new AbortController();
-    open(attempt.signal).then(
+    let current = true;
+    open().then(
       () => {
-        if (!attempt.signal.aborted) {
+        if (current) {
           setState({ status: "ready" });
         }
       },
       (error: unknown) => {
-        if (!attempt.signal.aborted) {
+        if (current) {
           setState({ status: "failed", error });
         }
       },
     );
-    return () => attempt.abort();
+    return () => {
+      current = false;
+    };
   }, [pending]);
 
   return { ...state, retry: () => setState({ status: "pending" }) };

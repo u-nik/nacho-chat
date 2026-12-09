@@ -565,6 +565,10 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 		}
 		var added int64
 		if addEveryone {
+			// Whoever comes back this way follows nothing in the channel either (forgetChannel).
+			if err := forgetLeftBehind(ctx, scope.Queries, spaceID, conversationID); err != nil {
+				return err
+			}
 			added, err = scope.Queries.AddActiveMembersToConversation(ctx, dbgen.AddActiveMembersToConversationParams{
 				SpaceID: spaceID, ConversationID: conversationID, LastReadSeq: updated.LastSeq,
 			})

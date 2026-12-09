@@ -231,16 +231,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
             <p className="text-label">{texts.threadMarksFailed}</p>
             <ErrorNote error={unreadReplies.error} />
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              // With the error its button goes: focus stays in the history instead of falling into nothing.
-              scrollerRef.current?.focus({ preventScroll: true });
-              unreadReplies.retry();
-            }}
-            data-testid="thread-marks-retry"
-          >
+          <Button variant="secondary" size="sm" onClick={unreadReplies.retry} data-testid="thread-marks-retry">
             {messages.errorView.retry}
           </Button>
         </div>

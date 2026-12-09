@@ -670,6 +670,27 @@ func TestWhoComesBackToAChannelFollowsNothingLeftBehindThere(t *testing.T) {
 	if got := a.thread(t, bob, acme, side.Id, root.Id); !got.Following {
 		t.Errorf("joining a channel he is in made bob stop following: %+v", got)
 	}
+
+	// The other way back: a channel that becomes a default one takes everybody in at once. Whoever was out
+	// of it follows nothing there afterwards; whoever was in it keeps what is theirs.
+	a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
+	a.sql(t, "update conversations set member_count = member_count - 1 where space_id = $1 and id = $2", acme.Id, side.Id)
+	if threads := rows("thread_subscriptions"); threads != 1 {
+		t.Fatalf("out of the channel again bob left %d threads behind, want 1", threads)
+	}
+	current := a.conversation(t, ada, acme, side.Id)
+	if got := a.patchChannel(t, ada, acme, current, object{"default": true, "addExistingMembers": true}); got.status != http.StatusOK {
+		t.Fatalf("make the channel a default one for everybody: status %d, body %q", got.status, got.body)
+	}
+	if got := a.conversation(t, bob, acme, side.Id); got.Membership == nil {
+		t.Fatal("bob is not in the channel everybody was put into")
+	}
+	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 0 || told != 0 {
+		t.Errorf("put back into the channel bob has %d threads and %d notifications from before, want none", threads, told)
+	}
+	if got := a.thread(t, ada, acme, side.Id, root.Id); !got.Following {
+		t.Errorf("ada, who was in the channel all along, no longer follows the thread: %+v", got)
+	}
 }
 
 // A member leaves a channel while the job tells of a message there. The job holds the conversation against

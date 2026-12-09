@@ -281,6 +281,17 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id;
 
+-- name: DeleteNotificationsLeftIn :exec
+-- Like DeleteThreadSubscriptionsLeftIn, for the notifications of members who no longer belong to the
+-- conversation.
+delete from notifications n
+where n.space_id = @space_id
+  and n.conversation_id = @conversation_id
+  and not exists (select 1 from conversation_members cm
+                  where cm.space_id = n.space_id
+                    and cm.conversation_id = n.conversation_id
+                    and cm.member_id = n.member_id);
+
 -- name: ForgetLeftChannels :one
 -- Across all Spaces; the schema answers this through a function of its own.
 select nacho_forget_left_channels(@max_rows)::integer as removed;

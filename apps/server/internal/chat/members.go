@@ -230,3 +230,18 @@ func forgetChannel(ctx context.Context, queries *dbgen.Queries, spaceID, convers
 	}
 	return nil
 }
+
+// forgetLeftBehind is forgetChannel for everybody who is not in the channel: what they still had there from
+// before leaving removed it goes before all members of the space are put into the channel at once. The
+// caller holds the lock of the conversation.
+func forgetLeftBehind(ctx context.Context, queries *dbgen.Queries, spaceID, conversationID uuid.UUID) error {
+	err := queries.DeleteThreadSubscriptionsLeftIn(ctx, dbgen.DeleteThreadSubscriptionsLeftInParams{SpaceID: spaceID, ConversationID: conversationID})
+	if err != nil {
+		return fmt.Errorf("forget threads left behind in channel: %w", err)
+	}
+	err = queries.DeleteNotificationsLeftIn(ctx, dbgen.DeleteNotificationsLeftInParams{SpaceID: spaceID, ConversationID: conversationID})
+	if err != nil {
+		return fmt.Errorf("forget notifications left behind in channel: %w", err)
+	}
+	return nil
+}

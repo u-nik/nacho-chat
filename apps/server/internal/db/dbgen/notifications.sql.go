@@ -114,6 +114,28 @@ func (q *Queries) ClaimNotificationMails(ctx context.Context, arg ClaimNotificat
 	return err
 }
 
+const deleteNotificationsLeftIn = `-- name: DeleteNotificationsLeftIn :exec
+delete from notifications n
+where n.space_id = $1
+  and n.conversation_id = $2
+  and not exists (select 1 from conversation_members cm
+                  where cm.space_id = n.space_id
+                    and cm.conversation_id = n.conversation_id
+                    and cm.member_id = n.member_id)
+`
+
+type DeleteNotificationsLeftInParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+}
+
+// Like DeleteThreadSubscriptionsLeftIn, for the notifications of members who no longer belong to the
+// conversation.
+func (q *Queries) DeleteNotificationsLeftIn(ctx context.Context, arg DeleteNotificationsLeftInParams) error {
+	_, err := q.db.Exec(ctx, deleteNotificationsLeftIn, arg.SpaceID, arg.ConversationID)
+	return err
+}
+
 const deleteNotificationsOfMember = `-- name: DeleteNotificationsOfMember :exec
 delete from notifications
 where space_id = $1

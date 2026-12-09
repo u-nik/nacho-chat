@@ -202,11 +202,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
             variant="secondary"
             size="sm"
             className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
-            onClick={() => {
-              // At the end the button goes: focus stays in the thread instead of falling into nothing.
-              scrollerRef.current?.focus({ preventScroll: true });
-              scroll.jumpToEnd();
-            }}
+            onClick={scroll.jumpToEnd}
             data-testid="thread-jump-latest"
           >
             <ArrowDown aria-hidden="true" />
