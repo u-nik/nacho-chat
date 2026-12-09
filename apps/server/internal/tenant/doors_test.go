@@ -45,8 +45,8 @@ var doors = map[string][]string{
 		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
 	},
 	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture
-	// of its space with it: only after the check PreviewInvitation makes, so the picture goes to nobody the
-	// preview does not show the space to.
+	// of its space with it: only for whoever can accept the invitation, the check PreviewInvitation makes
+	// before it shows them the space.
 	"PresentInvitationToken": {
 		"internal/spaces/invitations.go: AcceptInvitation",
 		"internal/spaces/invitations.go: AddressOf",

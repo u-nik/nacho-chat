@@ -608,11 +608,13 @@ export interface paths {
         };
         /**
          * The icon of the inviting Space as a picture, behind an invitation link
-         * @description For whoever `getInvitation` shows the Space to: every signed-in account for an invitation link, only
-         *     the account with the invited address for an invitation by email, and whoever is a member already.
-         *     Everyone else gets `not_found`, whatever `getInvitation` would say: for an unknown token as for one
-         *     that is expired, revoked, used up or bound to another address. `not_found` also as long as the Space
-         *     has no picture; then the emoji in `icon` applies or, without it, the initials of the name.
+         * @description For whoever can accept the invitation, as `getInvitation` shows them the Space before they join:
+         *     every signed-in account for an invitation link, only the account with the invited address for an
+         *     invitation by email, both as long as the invitation is open. Everyone else gets `not_found`, whatever
+         *     `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up or bound
+         *     to another address, and for a member behind such a link as well; to members `getInvitation` names
+         *     `getSpaceIcon`. `not_found` also as long as the Space has no picture; then the emoji in `icon` applies
+         *     or, without it, the initials of the name.
          */
         get: operations["getInvitationIcon"];
         put?: never;
@@ -2048,8 +2050,9 @@ export interface components {
             icon: string;
             /**
              * @description Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
-             *     behind a link, `getAccountInvitationIcon` for an invitation to the account's address. Empty
-             *     without a picture. A picture takes precedence over the emoji in `icon`.
+             *     behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
+             *     `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+             *     precedence over the emoji in `icon`.
              */
             iconUrl: string | null;
         };

@@ -1426,8 +1426,9 @@ type InvitedSpace struct {
 	Icon string `json:"icon"`
 
 	// IconUrl Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
-	// behind a link, `getAccountInvitationIcon` for an invitation to the account's address. Empty
-	// without a picture. A picture takes precedence over the emoji in `icon`.
+	// behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
+	// `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+	// precedence over the emoji in `icon`.
 	IconUrl *string `json:"iconUrl"`
 	Name    string  `json:"name"`
 }

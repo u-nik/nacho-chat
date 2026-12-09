@@ -364,8 +364,8 @@ func version(t *testing.T, address string) string {
 	return picture
 }
 
-// Whoever follows the link of an invitation sees the picture of the space where the preview shows them its
-// name, and nowhere else: not through a link that is no longer theirs to use, and not under the address the
+// Whoever follows the link of an invitation sees the picture of the space as long as they can accept the
+// invitation, and nowhere else: not through a link that no longer counts, and not under the address the
 // space gives its members.
 func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
 	a := newApp(t)
@@ -458,18 +458,28 @@ func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
 	}
 	hidden("a revoked invitation", bob, mailed)
 
-	// Nor does a link that is used up, except to whoever it led into the space.
+	// Nor does a link that is used up, to nobody: whoever it led into the space is a member now, and the
+	// preview, which still leads them there, names the address of the space.
 	_, once := a.link(t, ada, acme, object{"maxUses": 1})
 	if got := a.call(t, cy, http.MethodPut, acceptance(once), nil); got.status != http.StatusCreated {
 		t.Fatalf("use the link: status %d, body %q", got.status, got.body)
 	}
 	hidden("a link that is used up", bob, once)
+	hidden("a link that is used up, as the member it made", cy, once)
 	inside := into[openapi.InvitationPreview](t, preview(cy, once), http.StatusOK)
-	if !inside.AlreadyMember || inside.Space.IconUrl == nil {
-		t.Fatalf("the preview of a used-up link for the member it made = %+v", inside)
+	if !inside.AlreadyMember || inside.Space.IconUrl == nil || *inside.Space.IconUrl != *ofAcme.IconUrl {
+		t.Fatalf("the preview of a used-up link for the member it made = %+v with iconUrl %v, want the address of the space %s",
+			inside, inside.Space.IconUrl, *ofAcme.IconUrl)
 	}
 	if got, size := a.shown(t, cy, *inside.Space.IconUrl); got.status != http.StatusOK || size != image.Pt(96, 96) {
-		t.Errorf("the picture behind a used-up link for a member: status %d, size %v", got.status, size)
+		t.Errorf("the picture the preview names to a member: status %d, size %v", got.status, size)
+	}
+	// A member behind a link that still counts is somebody signed in like everybody else.
+	if owner := into[openapi.InvitationPreview](t, preview(ada, token), http.StatusOK); !owner.AlreadyMember || owner.Space.IconUrl == nil || *owner.Space.IconUrl != *ofAcme.IconUrl {
+		t.Errorf("the preview of an open link for the owner = %+v with iconUrl %v", owner, owner.Space.IconUrl)
+	}
+	if got, _ := a.shown(t, ada, icon(token)); got.status != http.StatusOK {
+		t.Errorf("the picture behind an open link for a member: status %d", got.status)
 	}
 
 	// Run out, switched off for the space, or a token nobody handed out.

@@ -477,9 +477,9 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)
 			}
 		}
-		// The picture of a space shows where the space does, to look at and nothing else.
-		if got := count(t, tx, "select count(*) from space_icons"); got != 2 {
-			t.Errorf("ada sees %d pictures of spaces, want those of her 2", got)
+		// Nor their pictures: a membership shows them inside the space only, and changes none from outside.
+		if got := count(t, tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("ada sees %d pictures of spaces without being in one", got)
 		}
 		for _, statement := range []string{
 			"update space_icons set id = gen_random_uuid() where space_id = $1",
@@ -531,9 +531,10 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		if got := count(t, tx, "select count(*) from memberships where space_id = $1", w.globex); got != 0 {
 			t.Errorf("an invited person sees %d members of the space", got)
 		}
-		// With the space he is invited to comes its picture.
-		if got := count(t, tx, "select count(*) from space_icons where space_id = $1", w.globex); got != 1 {
-			t.Errorf("an invited person sees %d pictures of the space, want its one", got)
+		// With the space he is invited to comes its picture, and no other: not that of acme, where he is a
+		// member and gets it inside the space.
+		if all, ofGlobex := count(t, tx, "select count(*) from space_icons"), count(t, tx, "select count(*) from space_icons where space_id = $1", w.globex); all != 1 || ofGlobex != 1 {
+			t.Errorf("an invited person sees %d pictures of spaces, %d of them that of the space he is invited to; want its one", all, ofGlobex)
 		}
 		icon, err := queries.GetInvitedSpaceIcon(ctx, dbgen.GetInvitedSpaceIconParams{ID: w.globexInvitation, Email: "bob@example.com", AccountID: &w.bob})
 		if err != nil || len(icon.Data) == 0 {
@@ -555,9 +556,9 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		if len(invitations) != 0 {
 			t.Errorf("eve got %d invitations by naming somebody else's address", len(invitations))
 		}
-		// Nor the picture behind it: she sees that of her own space and no other.
-		if got := count(t, work.Tx, "select count(*) from space_icons where space_id <> $1", w.globex); got != 0 {
-			t.Errorf("eve sees %d pictures of spaces that are not hers", got)
+		// Nor a picture: the invitation of her own space to bob shows her none either.
+		if got := count(t, work.Tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("eve sees %d pictures of spaces without an invitation to her", got)
 		}
 		return nil
 	})
