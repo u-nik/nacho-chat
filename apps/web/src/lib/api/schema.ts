@@ -608,7 +608,7 @@ export interface paths {
         };
         /**
          * The icon of the inviting Space as a picture, behind an invitation link
-         * @description For whoever can accept the invitation, as `getInvitation` shows them the Space before they join:
+         * @description For whoever the invitation is open to, as `getInvitation` shows them the Space before they join:
          *     every signed-in account for an invitation link, only the account with the invited address for an
          *     invitation by email, both as long as the invitation is open. Everyone else gets `not_found`, whatever
          *     `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up or bound

@@ -448,9 +448,10 @@ func invitationBehind(ctx context.Context, queries *dbgen.Queries, accountID uui
 	return presentedInvitation{account: account, invitation: invitation, space: space}, nil
 }
 
-// refusal says why the account cannot accept the invitation it presents, or nil if it can
-// (docs/specification.md 3.4): a link is for everybody who is signed in, an invitation by e-mail only for the
-// account with the invited address, and both only while somebody can accept them.
+// refusal says why the invitation is not open to the account that presents it, or nil if it is
+// (docs/specification.md 3.4): a link is open to everybody who is signed in, an invitation by e-mail only to
+// the account with the invited address, and both only until they run out, are revoked or used up. Whether
+// that account then gets in is for join to say: a deactivated member or an account without a name does not.
 func (s *Service) refusal(ctx context.Context, queries *dbgen.Queries, presented presentedInvitation) error {
 	invitation, space := presented.invitation, presented.space
 	if !s.open(invitation, space) {
@@ -522,11 +523,11 @@ func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token stri
 	return preview, err
 }
 
-// InvitationIcon returns the picture of the space the link with this token leads to, for whoever can accept
-// the invitation: the one PreviewInvitation shows the space to before they join. Everybody else is told that
-// there is nothing, whatever the preview would say: a picture explains nothing, so its answer gives away no
-// more than that of a token nobody handed out. That holds for a member behind a link that no longer counts
-// as well; the preview names the address of the space to them.
+// InvitationIcon returns the picture of the space the link with this token leads to, for whoever the
+// invitation is open to: the one PreviewInvitation shows the space to before they join. Everybody else is
+// told that there is nothing, whatever the preview would say: a picture explains nothing, so its answer
+// gives away no more than that of a token nobody handed out. That holds for a member behind a link that no
+// longer counts as well; the preview names the address of the space to them.
 func (s *Service) InvitationIcon(ctx context.Context, actor Actor, token string) (pictures.Picture, error) {
 	hash, ok := secret.HashToken(token)
 	if !ok {

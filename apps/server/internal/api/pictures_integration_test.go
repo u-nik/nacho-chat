@@ -364,9 +364,9 @@ func version(t *testing.T, address string) string {
 	return picture
 }
 
-// Whoever follows the link of an invitation sees the picture of the space as long as they can accept the
-// invitation, and nowhere else: not through a link that no longer counts, and not under the address the
-// space gives its members.
+// Whoever follows the link of an invitation sees the picture of the space as long as the invitation is open
+// to them, and nowhere else: not through a link that no longer counts, and not under the address the space
+// gives its members.
 func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
 	a := newApp(t)
 	a.startWorker(t)
@@ -508,7 +508,7 @@ func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
 		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
 	}
 	hidden("a deleted space", bob, token)
-	hidden("a deleted space, as a member", cy, once)
+	hidden("a deleted space, as a member", cy, token)
 	hidden("a deleted space, as the owner", ada, token)
 }
 
