@@ -801,7 +801,7 @@ func (q *Queries) ListMessagesWithUnkeyedReactions(ctx context.Context, arg List
 
 const listReactions = `-- name: ListReactions :many
 with shown as (
-    select x.member_id, x.created_at,
+    select x.member_id, x.created_at, x.emoji_key,
            first_value(x.emoji) over (partition by x.emoji_key order by x.created_at, x.emoji) as emoji,
            row_number() over (partition by x.emoji_key, x.member_id order by x.created_at, x.emoji) as nth
     from (
@@ -811,14 +811,14 @@ with shown as (
           and message_id = $6
     ) x
 )
-select s.emoji::text as emoji, s.created_at, m.id, m.status, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select s.emoji::text as emoji, s.emoji_key, s.created_at, m.id, m.status, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from shown s
 join memberships m on m.space_id = $1 and m.id = s.member_id
 left join accounts a on a.id = m.account_id
 where s.nth = 1
-  and (s.created_at, s.member_id, s.emoji) > ($2::timestamptz, $3::uuid, $4::text)
-order by s.created_at, s.member_id, s.emoji
+  and (s.created_at, s.member_id, s.emoji_key) > ($2::timestamptz, $3::uuid, $4::text)
+order by s.created_at, s.member_id, s.emoji_key
 limit $5
 `
 
@@ -826,13 +826,14 @@ type ListReactionsParams struct {
 	SpaceID     uuid.UUID
 	AfterAt     time.Time
 	AfterMember uuid.UUID
-	AfterEmoji  string
+	AfterKey    string
 	MaxRows     int32
 	MessageID   uuid.UUID
 }
 
 type ListReactionsRow struct {
 	Emoji     string
+	EmojiKey  string
 	CreatedAt time.Time
 	ID        uuid.UUID
 	Status    string
@@ -841,13 +842,14 @@ type ListReactionsRow struct {
 }
 
 // Who reacted how, in the order of the reactions. Like SummarizeReactions, it shows two spellings of an emoji
-// as the one that arrived first and a member who gave both once, with the earlier of the two.
+// as the one that arrived first and a member who gave both once, with the earlier of the two. The page goes
+// by the key of the emoji: the spelling shown can change between two pages.
 func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([]ListReactionsRow, error) {
 	rows, err := q.db.Query(ctx, listReactions,
 		arg.SpaceID,
 		arg.AfterAt,
 		arg.AfterMember,
-		arg.AfterEmoji,
+		arg.AfterKey,
 		arg.MaxRows,
 		arg.MessageID,
 	)
@@ -860,6 +862,7 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 		var i ListReactionsRow
 		if err := rows.Scan(
 			&i.Emoji,
+			&i.EmojiKey,
 			&i.CreatedAt,
 			&i.ID,
 			&i.Status,

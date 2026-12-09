@@ -126,10 +126,12 @@ func (s *Service) RemoveReaction(ctx context.Context, accountID, spaceID, conver
 	return err
 }
 
+// reactionCursor goes by the key of the emoji, not by its spelling: the spelling a message shows can change
+// between two pages, the key cannot.
 type reactionCursor struct {
 	At     time.Time `json:"t"`
 	Member uuid.UUID `json:"m"`
-	Emoji  string    `json:"e"`
+	Key    string    `json:"e"`
 }
 
 // ListReactions returns a page of who reacted to a message and how, in the order they did.
@@ -145,7 +147,7 @@ func (s *Service) ListReactions(ctx context.Context, accountID, spaceID, convers
 	}
 	// PostgreSQL takes neither text with a zero byte nor a year beyond its range; a cursor the server
 	// handed out has neither.
-	if year := position.At.Year(); strings.ContainsRune(position.Emoji, 0) || year < 1 || year > 9999 {
+	if year := position.At.Year(); strings.ContainsRune(position.Key, 0) || year < 1 || year > 9999 {
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -161,7 +163,7 @@ func (s *Service) ListReactions(ctx context.Context, accountID, spaceID, convers
 		}
 		rows, err := scope.Queries.ListReactions(ctx, dbgen.ListReactionsParams{
 			SpaceID: spaceID, MessageID: messageID,
-			AfterAt: position.At, AfterMember: position.Member, AfterEmoji: position.Emoji,
+			AfterAt: position.At, AfterMember: position.Member, AfterKey: position.Key,
 			MaxRows: int32(size + 1),
 		})
 		if err != nil {
@@ -175,7 +177,7 @@ func (s *Service) ListReactions(ctx context.Context, accountID, spaceID, convers
 		}
 		if more {
 			last := rows[len(rows)-1]
-			if list.NextCursor, err = page.Encode(reactionCursor{At: last.CreatedAt, Member: last.ID, Emoji: last.Emoji}); err != nil {
+			if list.NextCursor, err = page.Encode(reactionCursor{At: last.CreatedAt, Member: last.ID, Key: last.EmojiKey}); err != nil {
 				return err
 			}
 		}

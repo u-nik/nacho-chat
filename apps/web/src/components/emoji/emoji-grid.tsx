@@ -28,9 +28,12 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const tonedHintId = useId();
-  const tonesKeys = useHotkeyLabel("emoji.skinTones");
-  useHotkey(HOTKEYS["emoji.skinTones"], () => {
-    variants.open(document.activeElement);
+  const tonesKeys = useHotkeyLabel("emoji.skinTones", true);
+  useHotkey(HOTKEYS["emoji.skinTones"], (event) => {
+    // A key that is held down opens the tones once.
+    if (!event.repeat) {
+      variants.open(document.activeElement);
+    }
   });
   const sections = useMemo(
     () =>
@@ -73,8 +76,9 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
             }
             if (event.key === "Enter") {
               event.preventDefault();
-              // Enter takes the first match; without a search it does not choose anything by accident.
-              if (searching && first !== undefined) {
+              // Enter takes the first match; without a search it does not choose anything by accident, and neither
+              // does Enter with a modifier, such as the shortcut for the skin tones of the emoji that has focus.
+              if (searching && first !== undefined && !event.altKey && !event.ctrlKey && !event.metaKey) {
                 onPick(first.emoji);
               }
             } else if (event.key === "ArrowDown") {

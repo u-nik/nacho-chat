@@ -3,6 +3,7 @@ import {
   apiError,
   controlEvents,
   createSpace,
+  errorToast,
   expectInSpace,
   expectShell,
   holdReads,
@@ -1984,8 +1985,24 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(variants).toBeHidden();
   await expect(picker).toBeVisible();
   await expect(emojiOption(page, "👍🏽")).toBeFocused();
-  // The keyboard shortcut offers them for the emoji that has focus, without picking it.
+  // An emoji that has skin tones says so to assistive technology, with the keyboard shortcut in words.
+  await expect(emojiOption(page, "👍🏽")).toHaveAccessibleDescription(/Hautfarben: (Alt|Option)\+Enter /);
+  // The shortcut offers them for the emoji that has focus, without picking it, and closes them again.
   await page.keyboard.press("Alt+Enter");
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  await page.keyboard.press("Alt+Enter");
+  await expect(variants).toBeHidden();
+  await expect(picker).toBeVisible();
+  await expect(emojiOption(page, "👍🏽")).toBeFocused();
+  // In the search field it picks nothing, although Enter alone takes the first match there.
+  await search.focus();
+  await page.keyboard.press("Alt+Enter");
+  await afterDeferredWork(page);
+  await expect(picker).toBeVisible();
+  await expect(variants).toHaveCount(0);
+  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 ");
+  await emojiOption(page, "👍🏽").click({ button: "right" });
   await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
   // Whoever clicks elsewhere in the picker closes the tones and goes on there: focus does not jump back to the emoji.
   // The tones cover the start of the search field above the first row, so the click goes to its end.
@@ -1997,6 +2014,7 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(search).toHaveValue("daumen hoch");
   await expect(search).toBeFocused();
   // A right click on another emoji moves the tones there, and they stay.
+  await search.fill("daumen");
   await emojiOption(page, "👍🏽").click({ button: "right" });
   await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
   await emojiOption(page, "👎🏽").click({ button: "right" });
@@ -2025,9 +2043,10 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
   await page.keyboard.press("Escape");
   await expect(variants).toBeHidden();
-  // An emoji without skin tones offers none.
+  // An emoji without skin tones offers none and announces none: its description is its name, from the tooltip.
   await search.fill("rakete");
   await expect(emojiOption(page, "🚀")).toBeVisible();
+  await expect(emojiOption(page, "🚀")).toHaveAccessibleDescription("Rakete");
   await emojiOption(page, "🚀").dispatchEvent("contextmenu");
   await expect(picker).toBeVisible();
   await expect(variants).toHaveCount(0);
@@ -2052,13 +2071,37 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   );
   await elsewhere.getByTestId("emoji-picker").getByTestId("emoji-search").fill("daumen");
   await expect(emojiOption(elsewhere, "👍🏽")).toBeVisible();
-  // Back to the neutral tone there; the first browser learns of it the next time it loads.
+  // Back to the neutral tone there. The first browser still holds the profile from before: its choice is refused, the
+  // control stays locked until the newer profile has arrived, and the next choice is based on that one.
   await chooseSkinTone(elsewhere, "none");
   await expect(emojiOption(elsewhere, "👍")).toBeVisible();
+  guard.allowStatus(412, "/api/v1/account");
+  const profile = await holdResponses(page, /^\/api\/v1\/account$/);
+  const control = picker.getByTestId("emoji-skin-tone");
+  const dark = page.locator('[data-testid="emoji-skin-tone-option"][data-tone="dark"]');
+  await page.getByTestId("composer-emoji").click();
+  await expect(control).toHaveAttribute("data-tone", "medium");
+  await control.click();
+  await dark.click();
+  await expect(errorToast(page, "precondition_failed")).toBeVisible();
+  await expect.poll(profile.waiting).toBe(1);
+  await control.click();
+  await expect(dark).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await profile.release();
+  await expect(control).toHaveAttribute("data-tone", "none");
+  await chooseSkinTone(page, "dark");
   await page.reload();
   await expectConversation(page, main.name);
   await page.getByTestId("composer-emoji").click();
-  await expect(picker.getByTestId("emoji-skin-tone")).toHaveAttribute("data-tone", "none");
+  await expect(control).toHaveAttribute("data-tone", "dark");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+
+  // The help lists the shortcut for the skin tones of one emoji.
+  await input.blur();
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(shortcut(page, "emoji.skinTones")).toBeVisible();
 });
 
 test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({

@@ -372,6 +372,9 @@ func TestIsEmoji(t *testing.T) {
 		"<b>":     false,
 		"\xff":    false,
 		"👍\u200d": false,
+		// The selector for the plain form is no part of a reaction; EmojiKey drops it all the same.
+		"❤\ufe0e":       false,
+		"1\ufe0e\u20e3": false,
 	} {
 		if got := validate.IsEmoji(value); got != want {
 			t.Errorf("IsEmoji(%q) = %t, want %t", value, got, want)

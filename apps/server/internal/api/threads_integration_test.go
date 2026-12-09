@@ -1510,6 +1510,24 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	if !slices.Equal(paged, []string{"Bob " + picture, "Cy 🚀", "Ada " + picture, "Cy " + picture, "Ada 1\u20e3", "Bob 1\u20e3"}) {
 		t.Errorf("who reacted, page by page = %v", paged)
 	}
+	// The spelling a message shows can change between two pages, when whoever set it takes the reaction back:
+	// the page goes by the key and repeats nobody.
+	moving := a.say(t, ada, acme, general.Id, "moving")
+	old(acme, moving.Id, adaMember, plain, 30)
+	old(acme, moving.Id, bobMember.Id, picture, 20)
+	old(acme, moving.Id, cyMember.Id, picture, 10)
+	head := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, moving.Id)+"/reactions?limit=2", nil), http.StatusOK)
+	if len(head.Items) != 2 || head.Items[1].Member.Name != "Bob" || head.Items[1].Emoji != plain || head.NextCursor == nil {
+		t.Fatalf("first page while Ada's spelling leads = %+v", head)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, moving.Id, plain), nil); got.status != http.StatusNoContent {
+		t.Fatalf("Ada takes hers back: status %d", got.status)
+	}
+	tail := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet,
+		messagePath(acme, general.Id, moving.Id)+"/reactions?limit=2&cursor="+url.QueryEscape(*head.NextCursor), nil), http.StatusOK)
+	if len(tail.Items) != 1 || tail.Items[0].Member.Name != "Cy" || tail.Items[0].Emoji != picture || tail.NextCursor != nil {
+		t.Errorf("second page after the spelling changed = %+v, want Cy alone", tail.Items)
+	}
 	// Whoever reacts before the job ran joins what is there.
 	if got := into[openapi.Message](t, a.call(t, ada, http.MethodPut, reactionPath(acme, general.Id, message.Id, picture), nil), http.StatusOK); got.Revision != 1 {
 		t.Errorf("Ada reacting again before the job: revision %d, want 1", got.Revision)

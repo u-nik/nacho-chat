@@ -1727,8 +1727,8 @@ paths:
       tags: [messages]
       summary: React with an emoji
       description: |
-        Once per member and emoji; whoever has already reacted that way gets the message back unchanged. The
-        two spellings of an emoji, with and without the variation selector U+FE0F ("❤️" and "❤"), are the same
+        Once per member and emoji; whoever has already reacted that way gets the message back unchanged.
+        Spellings of an emoji that differ only in the variation selector U+FE0F ("❤️" and "❤") are the same
         reaction: the message carries it under the spelling that arrived first. An emoji in another skin tone
         is another reaction. A message carries at most 20 different emoji (`limit_reached`). Nobody reacts to
         a deleted message (`not_found`); in an archived channel everything stays as it is

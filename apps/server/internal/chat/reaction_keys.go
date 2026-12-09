@@ -83,7 +83,8 @@ func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds in
 
 // ReactionKeysArgs gives a key to the reactions that carry none: those from before the key existed, and
 // what a pod of the release before stores while a rollout runs (docs/specification.md 3.9, 5.9). The job
-// is periodic and carries nothing. The release that makes the key required no longer needs it.
+// is periodic and carries nothing. The release that makes the key required stops scheduling it and keeps this
+// worker for the jobs a worker of this release still queues during that rollout (docs/specification.md 5.6).
 type ReactionKeysArgs struct{}
 
 func (ReactionKeysArgs) Kind() string { return "reaction_keys" }

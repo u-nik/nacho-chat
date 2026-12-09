@@ -1,10 +1,51 @@
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { type KeyboardEvent, useRef } from "react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { EMOJI_VARIANT_COLUMNS } from "@/constants/chat";
-import { arrowTarget, skinVariants } from "@/lib/emoji";
+import { HOTKEYS } from "@/constants/hotkeys";
+import { arrowTarget, type EmojiEntry, skinVariants } from "@/lib/emoji";
 import { useMessages } from "@/messages";
 import { EmojiButtons } from "./emoji-buttons";
 import type { SkinVariantOffer } from "./use-skin-variants";
+
+interface VariantOptionsProps {
+  entry: EmojiEntry;
+  onPick: (emoji: string) => void;
+  onClose: () => void;
+}
+
+// Placed inside the layer because its keyboard shortcut applies only there: the shortcut that opened the tones closes
+// them again. Bound there, it also keeps a key that is still held down from picking the tone that has focus.
+function VariantOptions({ entry, onPick, onClose }: VariantOptionsProps) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const options = skinVariants(entry);
+  useHotkey(HOTKEYS["emoji.skinTones"], (event) => {
+    if (!event.repeat) {
+      onClose();
+    }
+  });
+
+  const move = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const all = Array.from(gridRef.current?.querySelectorAll<HTMLButtonElement>("button[data-emoji]") ?? []);
+    const target = arrowTarget(event.key, all.indexOf(event.currentTarget), all.length, EMOJI_VARIANT_COLUMNS);
+    if (target !== null) {
+      event.preventDefault();
+      all[target]?.focus();
+    }
+  };
+
+  return (
+    <div ref={gridRef}>
+      <EmojiButtons
+        options={options}
+        columns={EMOJI_VARIANT_COLUMNS}
+        tabStop={options[0]?.id ?? null}
+        onPick={onPick}
+        onKeyDown={move}
+      />
+    </div>
+  );
+}
 
 interface EmojiVariantsProps {
   // The emoji whose skin tones are on offer and the button they belong to; null: closed.
@@ -13,24 +54,13 @@ interface EmojiVariantsProps {
   onClose: () => void;
 }
 
-// The skin tones of one emoji, next to its button in the picker. Escape closes only this layer and gives focus back to
-// the button; whoever clicks or tabs elsewhere closes it too and keeps focus where they put it.
+// The skin tones of one emoji, next to its button in the picker. Escape and the shortcut close only this layer and give
+// focus back to the button; a click elsewhere closes it too and leaves focus where the click put it.
 export function EmojiVariants({ offer, onPick, onClose }: EmojiVariantsProps) {
   const texts = useMessages().emoji.skinTone;
-  const contentRef = useRef<HTMLDivElement>(null);
   // The offer that was left by a click or by focus elsewhere. A right click on another emoji closes one offer and opens
   // the next before the first has handed focus on, so the mark names the offer instead of being reset.
   const leftForElsewhere = useRef<SkinVariantOffer | null>(null);
-  const options = offer === null ? [] : skinVariants(offer.entry);
-
-  const move = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const all = Array.from(contentRef.current?.querySelectorAll<HTMLButtonElement>("button[data-emoji]") ?? []);
-    const target = arrowTarget(event.key, all.indexOf(event.currentTarget), all.length, EMOJI_VARIANT_COLUMNS);
-    if (target !== null) {
-      event.preventDefault();
-      all[target]?.focus();
-    }
-  };
 
   return (
     <Popover
@@ -44,7 +74,6 @@ export function EmojiVariants({ offer, onPick, onClose }: EmojiVariantsProps) {
       <PopoverAnchor virtualRef={{ current: offer?.anchor ?? null }} />
       {offer !== null && (
         <PopoverContent
-          ref={contentRef}
           side="top"
           aria-label={texts.variants(offer.entry.label)}
           className="w-auto p-2"
@@ -68,13 +97,7 @@ export function EmojiVariants({ offer, onPick, onClose }: EmojiVariantsProps) {
           }}
           data-testid="emoji-variants"
         >
-          <EmojiButtons
-            options={options}
-            columns={EMOJI_VARIANT_COLUMNS}
-            tabStop={options[0]?.id ?? null}
-            onPick={onPick}
-            onKeyDown={move}
-          />
+          <VariantOptions entry={offer.entry} onPick={onPick} onClose={onClose} />
         </PopoverContent>
       )}
     </Popover>

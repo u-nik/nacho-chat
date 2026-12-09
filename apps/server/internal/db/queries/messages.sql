@@ -187,9 +187,10 @@ order by message_id, min(created_at), coalesce(emoji_key, nacho_emoji_key(emoji)
 
 -- name: ListReactions :many
 -- Who reacted how, in the order of the reactions. Like SummarizeReactions, it shows two spellings of an emoji
--- as the one that arrived first and a member who gave both once, with the earlier of the two.
+-- as the one that arrived first and a member who gave both once, with the earlier of the two. The page goes
+-- by the key of the emoji: the spelling shown can change between two pages.
 with shown as (
-    select x.member_id, x.created_at,
+    select x.member_id, x.created_at, x.emoji_key,
            first_value(x.emoji) over (partition by x.emoji_key order by x.created_at, x.emoji) as emoji,
            row_number() over (partition by x.emoji_key, x.member_id order by x.created_at, x.emoji) as nth
     from (
@@ -199,14 +200,14 @@ with shown as (
           and message_id = @message_id
     ) x
 )
-select s.emoji::text as emoji, s.created_at, m.id, m.status, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select s.emoji::text as emoji, s.emoji_key, s.created_at, m.id, m.status, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from shown s
 join memberships m on m.space_id = @space_id and m.id = s.member_id
 left join accounts a on a.id = m.account_id
 where s.nth = 1
-  and (s.created_at, s.member_id, s.emoji) > (@after_at::timestamptz, @after_member::uuid, @after_emoji::text)
-order by s.created_at, s.member_id, s.emoji
+  and (s.created_at, s.member_id, s.emoji_key) > (@after_at::timestamptz, @after_member::uuid, @after_key::text)
+order by s.created_at, s.member_id, s.emoji_key
 limit @max_rows;
 
 -- name: SpacesWithUnkeyedReactions :many
