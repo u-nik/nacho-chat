@@ -333,6 +333,23 @@ export function withNotificationLevel(
   return changed(list, conversationId, (conversation) => levelled(conversation, level));
 }
 
+// The number of pins an event names for a conversation after a change (`PinChange.pinCount`).
+export function withPinCount(
+  list: ConversationList | undefined,
+  conversationId: string,
+  count: number,
+): ConversationList | undefined {
+  const current = list?.items.find((entry) => entry.id === conversationId);
+  if (current === undefined || current.pinCount === count) {
+    return list;
+  }
+  return changed(list, conversationId, (conversation) => pinned(conversation, count));
+}
+
+export function pinned(conversation: Conversation, count: number): Conversation {
+  return conversation.pinCount === count ? conversation : { ...conversation, pinCount: count };
+}
+
 export function levelled(conversation: Conversation, level: NotificationLevel): Conversation {
   if (conversation.membership === null || conversation.membership.notificationLevel === level) {
     return conversation;

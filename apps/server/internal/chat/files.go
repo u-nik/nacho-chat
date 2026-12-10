@@ -501,7 +501,7 @@ func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file 
 	if err != nil {
 		return err
 	}
-	emitMessage(scope, openapi.MessageUpdated, shown, nil)
+	emitMessage(scope, openapi.MessageUpdated, shown, messageChange{})
 	return nil
 }
 

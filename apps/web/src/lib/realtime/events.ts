@@ -136,6 +136,22 @@ function parseFiles(value: unknown): Schemas["File"][] {
   return files;
 }
 
+// Who pinned a message and when. Missing in events from an older server: the message then counts as not pinned.
+function parsePin(value: unknown): Schemas["MessagePin"] | null {
+  if (!isRecord(value) || typeof value.at !== "string") {
+    return null;
+  }
+  const by = parseMember(value.by);
+  return by === null ? null : { by, at: value.at };
+}
+
+function parsePinChange(value: unknown): Schemas["PinChange"] | undefined {
+  if (!isRecord(value) || !isId(value.memberId) || typeof value.pinned !== "boolean" || !isSeq(value.pinCount, 0)) {
+    return undefined;
+  }
+  return { memberId: value.memberId, pinned: value.pinned, pinCount: value.pinCount };
+}
+
 function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {
   if (!isRecord(value) || !isId(value.emoji) || !isId(value.memberId) || typeof value.added !== "boolean") {
     return undefined;
@@ -143,8 +159,8 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
   return { emoji: value.emoji, memberId: value.memberId, added: value.added };
 }
 
-// What came with M3 and M4 (kind, mentions, reactions, thread, revision, files) is missing in events from an older
-// server and then gets the value of a message without any of it.
+// What came with M3 and M4 (kind, mentions, reactions, thread, revision, files) and later (pin) is missing in events
+// from an older server and then gets the value of a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -183,6 +199,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     deletedAt: value.deletedAt,
     createdAt: value.createdAt,
     permalink: value.permalink,
+    pinned: parsePin(value.pinned),
   };
 }
 
@@ -221,9 +238,15 @@ function parseFields(record: Fields): RealtimeEvent | null {
         return null;
       }
       const reaction = parseReactionChange(record.reaction);
-      return reaction === undefined
-        ? { type, spaceId, conversationId, message }
-        : { type, spaceId, conversationId, message, reaction };
+      const pin = parsePinChange(record.pin);
+      return {
+        type,
+        spaceId,
+        conversationId,
+        message,
+        ...(reaction === undefined ? {} : { reaction }),
+        ...(pin === undefined ? {} : { pin }),
+      };
     }
     case "threads.changed":
       return isId(spaceId) && isId(conversationId) && isId(record.messageId)

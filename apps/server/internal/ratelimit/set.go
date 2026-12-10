@@ -16,7 +16,7 @@ const (
 	Commands Class = "commands"
 	// Search: the search over the messages of a space.
 	Search Class = "search"
-	// Reactions: setting and removing an emoji.
+	// Reactions: setting and removing an emoji, pinning and unpinning a message.
 	Reactions Class = "reactions"
 	// Members: the member list of a space and the search in it, asked again whenever the typing of a mention
 	// rests.

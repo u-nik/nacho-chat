@@ -2,6 +2,7 @@ import type { Locator, Page, Request, Route } from "@playwright/test";
 import {
   apiError,
   controlEvents,
+  confirmAlert,
   createSpace,
   errorToast,
   expectInSpace,
@@ -202,6 +203,83 @@ test("a reaction appears for both at once, can be taken back, and shows who reac
   await reaction(annas, "🚀").click();
   await expect(annas.getByTestId("reactions")).toHaveCount(0);
   await expect(bens.getByTestId("reactions")).toHaveCount(0);
+});
+
+test("a pinned message is marked for both at once and listed in the column next to the history", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const first = await sendMessage(page, "Erster Punkt");
+  await sendMessage(page, "Zweiter Punkt");
+  await expect(bodyAt(bensPage, 2)).toHaveText("Zweiter Punkt");
+  const annasId = await ownMemberId(page, space);
+  const bensId = await ownMemberId(bensPage, space);
+  const annasButton = page.getByTestId("conversation-pins");
+  const bensButton = bensPage.getByTestId("conversation-pins");
+  await expect(bensButton).toHaveAttribute("data-count", "0");
+
+  // Anna pins her first message: nothing is posted, and Ben sees the mark and the number without reloading.
+  await openMessageMenu(page, first);
+  await page.getByTestId("message-pin").click();
+  await expect(first.getByTestId("message-pinned")).toHaveAttribute("data-pinned-by", annasId);
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-pinned", "true");
+  await expect(messageAt(bensPage, 1).getByTestId("message-pinned")).toHaveAttribute("data-pinned-by", annasId);
+  await expect(bensButton).toHaveAttribute("data-count", "1");
+  await expect(messageAt(bensPage, 2)).toHaveAttribute("data-pinned", "false");
+  await expect(bensPage.getByTestId("message")).toHaveCount(2);
+
+  // Ben opens the list from the header and pins the second message as well: the newest pin comes first.
+  await bensButton.click();
+  await expect(bensButton).toHaveAttribute("aria-pressed", "true");
+  const bensColumn = bensPage.getByTestId("pins");
+  const bensPins = bensColumn.getByTestId("pin-link");
+  await expect(bensPins).toHaveCount(1);
+  await openMessageMenu(bensPage, messageAt(bensPage, 2));
+  await bensPage.getByTestId("message-pin").click();
+  await expect(bensPins).toHaveCount(2);
+  await expect(bensPins.first()).toContainText("Zweiter Punkt");
+  await expect(bensPins.first().getByTestId("pin-by")).toHaveAttribute("data-pinned-by", bensId);
+  await expect(annasButton).toHaveAttribute("data-count", "2");
+
+  // An entry leads to the message's permalink; the column stays open next to the history.
+  const firstId = await first.getAttribute("data-message-id");
+  await bensColumn.locator(`[data-testid="pin-link"][data-message-id="${firstId}"]`).click();
+  await expect(bensPage).toHaveURL(new RegExp(`/m/${firstId}\\?pins=true$`));
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-anchor", "true");
+  await expect(bensPins).toHaveCount(2);
+
+  // The keyboard shortcut opens the list, which then has focus, and closes it again; from inside the column, focus
+  // continues at the button.
+  await page.keyboard.press("ControlOrMeta+Shift+L");
+  const annasColumn = page.getByTestId("pins");
+  await expect(annasColumn).toBeFocused();
+  await expect(annasColumn.getByTestId("pin-link")).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+Shift+L");
+  await expect(annasColumn).toHaveCount(0);
+  await expect(annasButton).toBeFocused();
+
+  // Anna unpins the first message: the mark goes for both, and Ben's list keeps the second one.
+  await openMessageMenu(page, first);
+  await page.getByTestId("message-unpin").click();
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-pinned", "false");
+  await expect(messageAt(bensPage, 1).getByTestId("message-pinned")).toHaveCount(0);
+  await expect(bensPins).toHaveCount(1);
+  await expect(bensButton).toHaveAttribute("data-count", "1");
+
+  // Deleting a pinned message takes its pin with it.
+  await openMessageMenu(page, messageAt(page, 2));
+  await page.getByTestId("message-delete").click();
+  await confirmAlert(page);
+  await expect(messageAt(bensPage, 2)).toHaveAttribute("data-deleted", "true");
+  await expect(bensButton).toHaveAttribute("data-count", "0");
+  await expect(bensColumn.getByTestId("pins-empty")).toBeVisible();
+
+  // Closing from inside the column leads to the button in the header.
+  await bensColumn.getByTestId("pins-close").click();
+  await expect(bensColumn).toHaveCount(0);
+  await expect(bensButton).toBeFocused();
+  await expect(bensButton).toHaveAttribute("aria-pressed", "false");
 });
 
 test("replies appear in the thread, count for those who follow it, and drop when read", async ({

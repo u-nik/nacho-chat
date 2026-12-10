@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
@@ -8,10 +9,11 @@ import { memberLabel } from "@/lib/members";
 import { copiedMentions, type MentionPick, type Trigger } from "@/lib/mentions";
 import { closedEdit, editedBody, type MessageEdit, pickedEdit, startedEdit, typedEdit } from "@/lib/message-edit";
 import { isLastContent, withoutFile } from "@/lib/messages";
+import { pinOf, withoutPin } from "@/lib/pins";
 import { reportMutationError } from "@/lib/queries/client";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { messageQueries } from "@/lib/queries/messages";
-import { applyMessage, cachedMessage } from "@/lib/queries/sync";
+import { applyMessage, cachedMessage, pinsChanged } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
 import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
 import { type Messages, useMessages } from "@/messages";
@@ -31,6 +33,7 @@ function deleteInstead(texts: Messages["files"], file: FileAttachment): Promise<
     tone: "danger",
   });
 }
+const PIN_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}";
 
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
@@ -62,6 +65,8 @@ export interface MessageActionHandlers {
   // Sets the person's own reaction with this emoji or takes it back.
   react: (message: Message, emoji: string) => void;
   showReactions: (message: Message) => void;
+  // Pins the message for everyone in the conversation or takes the pin off.
+  togglePin: (message: Message) => void;
   // Opens the message's thread; null where it already sits in its thread.
   openThread: ((message: Message) => void) | null;
 }
@@ -218,6 +223,44 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     onError: (_error, variables) => reload(variables.params.path),
   });
 
+  // The conversation hears of the pin with the number of pins it has now (`MessageEvent.pin`); its list reloads at once.
+  const { mutate: pin } = $api.useMutation("put", PIN_PATH, {
+    meta: {
+      errorToast: messages.pins.pinFailed,
+      errorTexts: { limit_reached: messages.pins.limit(LIMITS.pinsPerConversation) },
+    },
+    onSuccess: (message, variables) => {
+      const { path } = variables.params;
+      applyMessage(queryClient, path.spaceId, message, false);
+      pinsChanged(queryClient, path.spaceId, path.conversationId);
+    },
+    onError: (_error, variables) => {
+      const { path } = variables.params;
+      reload(path);
+      pinsChanged(queryClient, path.spaceId, path.conversationId);
+    },
+  });
+
+  const { mutate: unpin } = $api.useMutation("delete", PIN_PATH, {
+    meta: { errorToast: messages.pins.unpinFailed },
+    onSuccess: (_nothing, variables) => {
+      const { path } = variables.params;
+      const message = cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId);
+      // The response carries nothing. If the event for it has already replaced the message, nothing changes here
+      // anymore.
+      const without = message === null ? null : withoutPin(message);
+      if (without !== null && without !== message) {
+        applyMessage(queryClient, path.spaceId, without, false);
+      }
+      pinsChanged(queryClient, path.spaceId, path.conversationId);
+    },
+    onError: (_error, variables) => {
+      const { path } = variables.params;
+      reload(path);
+      pinsChanged(queryClient, path.spaceId, path.conversationId);
+    },
+  });
+
   const { mutate: removeReaction } = $api.useMutation("delete", REACTION_PATH, {
     meta: { errorToast: messages.reactions.removeFailed },
     onSuccess: (_nothing, variables) => {
@@ -345,6 +388,13 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       showReactions: (message) => setReactionsOf(message.id),
+      togglePin: (message) => {
+        if (pinOf(message) === null) {
+          pin(target(message));
+        } else {
+          unpin(target(message));
+        }
+      },
       openThread,
     };
   }, [
@@ -360,6 +410,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     takeOff,
     addReaction,
     removeReaction,
+    pin,
+    unpin,
     resetEdit,
   ]);
 

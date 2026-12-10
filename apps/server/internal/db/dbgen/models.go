@@ -211,6 +211,14 @@ type OwnThread struct {
 	Unread   int64
 }
 
+type PinnedMessage struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MessageID      uuid.UUID
+	PinnedBy       uuid.UUID
+	PinnedAt       time.Time
+}
+
 type PushSubscription struct {
 	SessionID uuid.UUID
 	AccountID uuid.UUID

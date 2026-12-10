@@ -421,7 +421,7 @@ export interface paths {
          * @description Owners only, also while the Space is deleted and can still be restored. What is in the Space and the
          *     owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
-         *     members, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+         *     members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
          *     `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
          *     export is recorded in the audit log (`space.exported`).
@@ -1155,6 +1155,63 @@ export interface paths {
          * @description Whichever spelling of the emoji the path names (`putReaction`).
          */
         delete: operations["deleteReaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The pinned messages of a conversation
+         * @description Messages and replies, the newest pin first, each as the history shows it; `pinned` says who pinned it
+         *     and when. Only for members of the conversation; deleted messages have no pin.
+         */
+        get: operations["listPins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pin a message
+         * @description Every member of the conversation pins a message or a reply there. A message that is already pinned
+         *     comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
+         *     Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
+         *     (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
+         *     `message.updated`.
+         */
+        put: operations["putPin"];
+        post?: never;
+        /**
+         * Unpin a message
+         * @description Every member of the conversation unpins any pin there, whoever set it. Unpinning a message that is not
+         *     pinned is no error.
+         */
+        delete: operations["deletePin"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1986,6 +2043,19 @@ export interface components {
             /** Format: date-time */
             archivedAt: string | null;
             memberIds: string[];
+            /** @description The pinned messages and replies of the conversation, the newest pin first. */
+            pins: components["schemas"]["ExportedPin"][];
+        };
+        ExportedPin: {
+            /** Format: uuid */
+            messageId: string;
+            /**
+             * Format: uuid
+             * @description Member ID of whoever pinned the message.
+             */
+            pinnedBy: string;
+            /** Format: date-time */
+            pinnedAt: string;
         };
         /** @description An entry of the audit log; it names members and objects only by their ID. */
         ExportedAuditEvent: {
@@ -2255,6 +2325,12 @@ export interface components {
              * @description Sequence number of the newest message; 0 without messages.
              */
             lastSeq: number;
+            /**
+             * @description How many messages and replies of the conversation are pinned. Its members hear every change with
+             *     `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
+             *     number.
+             */
+            pinCount?: number;
             /** @description `null` if the requesting member does not belong to the public channel. */
             membership: components["schemas"]["ConversationMembership"] | null;
             /** Format: date-time */
@@ -2394,7 +2470,7 @@ export interface components {
             /** @description Set on a message with replies. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
-             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files.
+             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
              *     Of two versions of the same message, the one with the higher value applies.
              */
             revision: number;
@@ -2406,6 +2482,22 @@ export interface components {
             createdAt: string;
             /** @description Address of the message in the web client, for copying. */
             permalink: string;
+            /**
+             * @description Set on a pinned message. Missing on a message that is not pinned, and in the answers and events of a
+             *     pod of an earlier release; a client then takes the message as not pinned.
+             */
+            pinned?: components["schemas"]["MessagePin"] | null;
+        };
+        /** @description Who pinned a message and when. */
+        MessagePin: {
+            by: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            at: string;
+        };
+        PinList: {
+            /** @description Each message carries `pinned`. */
+            items: components["schemas"]["Message"][];
+            nextCursor: string | null;
         };
         MessageList: {
             items: components["schemas"]["Message"][];
@@ -2662,9 +2754,9 @@ export interface components {
         };
         /**
          * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-         *     carries `deletedAt` and no text), with one reaction more or less, one file less or, as the root message
-         *     of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
-         *     to all members of the conversation; `reactions[].reacted` is therefore missing.
+         *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
+         *     the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+         *     not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
          */
         MessageEvent: {
             /** @enum {string} */
@@ -2675,6 +2767,23 @@ export interface components {
             conversationId: string;
             message: components["schemas"]["Message"];
             reaction?: components["schemas"]["ReactionChange"];
+            pin?: components["schemas"]["PinChange"];
+        };
+        /**
+         * @description The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
+         *     Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
+         *     has now.
+         */
+        PinChange: {
+            /**
+             * Format: uuid
+             * @description Who pinned, unpinned or deleted the message.
+             */
+            memberId: string;
+            /** @description `false`: unpinned. */
+            pinned: boolean;
+            /** @description How many pins the conversation has after the change, as `Conversation.pinCount`. */
+            pinCount: number;
         };
         /**
          * @description The reaction that triggered a `message.updated`. The counters are in the message; from this, a client
@@ -4771,6 +4880,83 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The member does not react with this emoji. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPins: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the pinned messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putPin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pinned message */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message is not pinned. */
             204: {
                 headers: {
                     [name: string]: unknown;

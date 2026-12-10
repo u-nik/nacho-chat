@@ -267,8 +267,8 @@ func TestTheAccountExportHoldsADeletedSpaceUntilItIsRemoved(t *testing.T) {
 }
 
 // The export of a space holds what its owner can read: all members with their addresses, the public
-// channels and the conversations the owner belongs to, with messages, reactions and files, and the audit
-// log, where the export itself stands. Only owners export, also from a deleted space (docs/specification.md 4.3).
+// channels and the conversations the owner belongs to, with pins, messages, reactions and files, and the
+// audit log, where the export itself stands. Only owners export, also from a deleted space (docs/specification.md 4.3).
 func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
@@ -276,9 +276,9 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	bobMember := a.join(t, ada, acme, bob, "admin")
 	cyMember := a.join(t, ada, acme, cy, "member")
 	general := a.mainChannel(t, ada, acme)
-	a.say(t, bob, acme, general.Id, "in the open")
+	open := a.say(t, bob, acme, general.Id, "in the open")
 	boardroom := a.channel(t, bob, acme, "boardroom", object{"private": true})
-	a.say(t, bob, acme, boardroom.Id, "behind closed doors")
+	closed := a.say(t, bob, acme, boardroom.Id, "behind closed doors")
 	private := into[openapi.Conversation](t, a.call(t, bob, http.MethodPost, spacePath(acme, "/direct-conversations"),
 		object{"memberIds": []uuid.UUID{cyMember.Id}}), http.StatusCreated)
 	a.say(t, bob, acme, private.Id, "between bob and cy")
@@ -288,8 +288,17 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	file := a.upload(t, ada, acme, general.Id, "plan.txt", []byte("the plan"))
 	// The second is still being scanned: The export names it, but gives no address for its content.
 	scanning := a.upload(t, ada, acme, general.Id, "draft.txt", []byte("the draft"))
-	a.sayWith(t, ada, acme, general.Id, "with a file", file.Id, scanning.Id)
+	withFile := a.sayWith(t, ada, acme, general.Id, "with a file", file.Id, scanning.Id)
 	a.sql(t, "update files set status = 'released' where id = $1", file.Id)
+	for _, pin := range []struct {
+		who          *person
+		conversation uuid.UUID
+		message      uuid.UUID
+	}{{cy, general.Id, open.Id}, {bob, boardroom.Id, closed.Id}, {ada, general.Id, withFile.Id}} {
+		if got := a.call(t, pin.who, http.MethodPut, pinPath(acme, pin.conversation, pin.message), nil); got.status != http.StatusOK {
+			t.Fatalf("pin: status %d, body %q", got.status, got.body)
+		}
+	}
 	a.bulk(t, acme, general.Id, cyMember.Id, 1100)
 	cyInAcme := into[openapi.Member](t, a.setPicture(t, cy, memberPath(acme, cyMember.Id)+"/avatar", pngOf(t, 40, 40)), http.StatusOK)
 	if got := a.setPicture(t, bob, "/api/v1/account/avatar", pngOf(t, 64, 64)); got.status != http.StatusOK {
@@ -347,6 +356,15 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	if got := kinds[direct.Id].MemberIds; len(got) != 2 || !slices.Contains(got, bobMember.Id) {
 		t.Errorf("members of the direct conversation %v", got)
+	}
+	// The pins of what the file holds, the newest first; the private channel's stay out with it.
+	pins := kinds[general.Id].Pins
+	if len(pins) != 2 || pins[0].MessageId != withFile.Id || pins[0].PinnedBy != acme.Membership.MemberId ||
+		pins[1].MessageId != open.Id || pins[1].PinnedBy != cyMember.Id || pins[1].PinnedAt.After(pins[0].PinnedAt) {
+		t.Errorf("pins of the main channel %+v", pins)
+	}
+	if got := kinds[direct.Id].Pins; got == nil || len(got) != 0 {
+		t.Errorf("pins of the direct conversation %+v, want none", got)
 	}
 	if got := exportedBodies(export.Messages); !slices.Equal(got, []string{"in the open", "to ada", "with a file"}) {
 		t.Errorf("messages %v", got)

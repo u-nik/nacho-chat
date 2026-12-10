@@ -74,6 +74,7 @@ type event struct {
 	// MessageID names the root of a thread in threads.changed.
 	MessageID uuid.UUID               `json:"messageId"`
 	Reaction  *openapi.ReactionChange `json:"reaction"`
+	Pin       *openapi.PinChange      `json:"pin"`
 	Marker    int                     `json:"marker"`
 	// Member, ThreadRootID and Stopped belong to typing, Members to presence.
 	Member       *openapi.TypingMember    `json:"member"`

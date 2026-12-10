@@ -473,13 +473,14 @@ func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUI
 		})
 }
 
-// exportConversations writes the conversations of the file with their members, a page of conversations
-// at a time.
+// exportConversations writes the conversations of the file with their members and pins, a page of
+// conversations at a time.
 func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uuid.UUID, conversations []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
 	w.Array("conversations")
 	for start := 0; start < len(conversations); start += exportPage {
 		batch := conversations[start:min(start+exportPage, len(conversations))]
 		members := make([][]uuid.UUID, len(batch))
+		pins := make([][]openapi.ExportedPin, len(batch))
 		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
 			for i, conversation := range batch {
 				ids, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
@@ -487,6 +488,14 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 					return fmt.Errorf("list members of conversation: %w", err)
 				}
 				members[i] = ids
+				rows, err := scope.Queries.ListPinsForExport(ctx, dbgen.ListPinsForExportParams{SpaceID: spaceID, ConversationID: conversation.ID})
+				if err != nil {
+					return fmt.Errorf("list pins of conversation: %w", err)
+				}
+				pins[i] = make([]openapi.ExportedPin, 0, len(rows))
+				for _, row := range rows {
+					pins[i] = append(pins[i], openapi.ExportedPin{MessageId: row.MessageID, PinnedBy: row.PinnedBy, PinnedAt: row.PinnedAt})
+				}
 			}
 			return nil
 		})
@@ -501,7 +510,7 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 			w.Value("", openapi.ExportedConversation{
 				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, Topic: row.Topic,
 				Description: row.Description, IsDefault: row.IsDefault, IsMain: row.IsMain, CreatedBy: row.CreatedBy,
-				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids,
+				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids, Pins: pins[i],
 			})
 		}
 		if err := w.Flush(); err != nil {

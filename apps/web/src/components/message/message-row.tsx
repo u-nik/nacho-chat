@@ -11,6 +11,7 @@ import { memberLabel } from "@/lib/members";
 import { type MentionRange, NO_MENTIONS } from "@/lib/mentions";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
+import { pinOf } from "@/lib/pins";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
@@ -19,6 +20,7 @@ import { MessageEditor } from "./message-editor";
 import { MessageMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
 import { MessageTime } from "./message-time";
+import { PinnedMark } from "./pinned-mark";
 import { ThreadSummary } from "./thread-summary";
 import { useLongPress } from "./use-long-press";
 import type { MessageActionHandlers } from "./use-message-actions";
@@ -98,6 +100,7 @@ export const MessageRow = memo(function MessageRow({
   const [reacting, setReacting] = useState(false);
   // On a touch screen, holding the message opens its menu.
   const longPress = useLongPress(() => setMenuOpen(true), coarse && !editing && !deleted);
+  const pin = pinOf(message);
 
   // After editing, focus returns to where it began: to this message's menu.
   const wasEditing = useRef(editing);
@@ -153,6 +156,7 @@ export const MessageRow = memo(function MessageRow({
       data-grouped={grouped}
       data-anchor={anchor}
       data-highlighted={highlighted}
+      data-pinned={pin !== null}
     >
       {grouped ? (
         <span className="flex h-6 w-10 shrink-0 items-center justify-end text-caption text-muted pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100">
@@ -162,6 +166,7 @@ export const MessageRow = memo(function MessageRow({
         <Avatar name={message.author.name} src={message.author.avatarUrl} />
       )}
       <div className="flex min-w-0 flex-1 flex-col">
+        {pin !== null && <PinnedMark pin={pin} />}
         {!grouped && (
           <p className="flex items-baseline gap-2">
             <span className="truncate text-label" data-testid="message-author">
@@ -249,6 +254,7 @@ export const MessageRow = memo(function MessageRow({
             canEdit={!archived && canEditMessage(actor, message.author.id)}
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
             canReply={!archived}
+            canPin={!archived}
             handlers={handlers}
             triggerRef={menuRef}
             open={menuOpen}

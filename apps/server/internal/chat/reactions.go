@@ -73,7 +73,7 @@ func (s *Service) react(ctx context.Context, accountID, spaceID, conversationID,
 			return err
 		}
 		if changed {
-			emitMessage(scope, openapi.MessageUpdated, result, &openapi.ReactionChange{Emoji: spelling, MemberId: scope.Member.ID, Added: added})
+			emitMessage(scope, openapi.MessageUpdated, result, messageChange{reaction: &openapi.ReactionChange{Emoji: spelling, MemberId: scope.Member.ID, Added: added}})
 		}
 		return nil
 	})

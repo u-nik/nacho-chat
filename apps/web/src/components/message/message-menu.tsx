@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, Link2, MailOpen, MessageSquareReply, PenLine, Smile, SmilePlus, Trash2 } from "lucide-react";
+import { Copy, Ellipsis, Link2, MailOpen, MessageSquareReply, PenLine, Pin, PinOff, Smile, SmilePlus, Trash2 } from "lucide-react";
 import { type RefObject, useRef } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { pinOf } from "@/lib/pins";
 import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 import type { MessageActionHandlers } from "./use-message-actions";
@@ -18,8 +19,9 @@ interface MessageMenuProps {
   author: string;
   canEdit: boolean;
   canDelete: boolean;
-  // In an archived channel a thread can be read but not continued.
+  // In an archived channel a thread can be read but not continued, and pins stay as they are.
   canReply: boolean;
+  canPin: boolean;
   handlers: MessageActionHandlers;
   triggerRef: RefObject<HTMLButtonElement | null>;
   // Opened by a long press on the message as well.
@@ -38,6 +40,7 @@ export function MessageMenu({
   canEdit,
   canDelete,
   canReply,
+  canPin,
   handlers,
   triggerRef,
   open,
@@ -111,6 +114,18 @@ export function MessageMenu({
             {messages.reactions.show}
           </DropdownMenuItem>
         )}
+        {canPin &&
+          (pinOf(message) === null ? (
+            <DropdownMenuItem onSelect={() => handlers.togglePin(message)} data-testid="message-pin">
+              <Pin aria-hidden="true" />
+              {messages.pins.pin}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => handlers.togglePin(message)} data-testid="message-unpin">
+              <PinOff aria-hidden="true" />
+              {messages.pins.unpin}
+            </DropdownMenuItem>
+          ))}
         {(canEdit || canDelete) && <DropdownMenuSeparator />}
         {canEdit && (
           <DropdownMenuItem

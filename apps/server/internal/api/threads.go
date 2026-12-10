@@ -158,3 +158,38 @@ func (s *Server) DeleteReaction(ctx context.Context, request openapi.DeleteReact
 	}
 	return openapi.DeleteReaction204Response{}, nil
 }
+
+func (s *Server) ListPins(ctx context.Context, request openapi.ListPinsRequestObject) (openapi.ListPinsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListPins(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListPins200JSONResponse(list), nil
+}
+
+func (s *Server) PutPin(ctx context.Context, request openapi.PutPinRequestObject) (openapi.PutPinResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message, err := s.chat.PinMessage(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutPin200JSONResponse(message), nil
+}
+
+func (s *Server) DeletePin(ctx context.Context, request openapi.DeletePinRequestObject) (openapi.DeletePinResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.UnpinMessage(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId); err != nil {
+		return nil, err
+	}
+	return openapi.DeletePin204Response{}, nil
+}

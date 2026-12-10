@@ -6,6 +6,7 @@ import {
   levelled,
   mentionTotal,
   mutedTotal,
+  pinned,
   spaceMentions,
   spaceMuted,
   spaceUnread,
@@ -13,18 +14,21 @@ import {
   withConversation,
   withNotificationLevel,
   withoutConversation,
+  withPinCount,
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
 import { type MemberLook, showsMember, withMember } from "@/lib/members";
 import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
+import { withPinnedMessage } from "@/lib/pins";
 import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
+import { pinQueries } from "./pins";
 import { ownMemberIdIn } from "./spaces";
 import { threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
@@ -197,6 +201,49 @@ export function reloadThreadsOf(queryClient: QueryClient, spaceId: string, conve
   reloadShownOrDrop(queryClient, threadQueries.inConversation(spaceId, conversationId).queryKey);
 }
 
+// A changed message may be listed among its conversation's pins.
+function applyPinned(queryClient: QueryClient, spaceId: string, message: Message): void {
+  const listKey = pinQueries.list(spaceId, message.conversationId).queryKey;
+  const listed = queryClient.getQueryData(listKey);
+  const next = withPinnedMessage(listed, message);
+  if (next !== undefined && next !== listed) {
+    writeKeepingStale(queryClient, listKey, () => queryClient.setQueryData(listKey, next));
+    reloadAfterFetch(queryClient, listKey);
+  }
+}
+
+// What is pinned in a conversation has changed: its list of pins reloads where someone shows it, otherwise the next
+// time it is shown.
+export function pinsChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  void queryClient.invalidateQueries({ queryKey: pinQueries.list(spaceId, conversationId).queryKey, exact: true });
+}
+
+// A message of the conversation was pinned or unpinned (`MessageEvent.pin`); `count` is how many pins it has now. The
+// number in its header follows, and its list of pins reloads.
+export function applyPinCount(queryClient: QueryClient, spaceId: string, conversationId: string, count: number): void {
+  const list = shownList(queryClient, spaceId);
+  if (list === undefined) {
+    forgetList(queryClient, spaceId);
+  } else {
+    const next = withPinCount(list, conversationId, count);
+    if (next !== undefined && next !== list) {
+      const listKey = conversationQueries.list(spaceId).queryKey;
+      writeKeepingStale(queryClient, listKey, () => queryClient.setQueryData(listKey, next));
+      reloadAfterFetch(queryClient, listKey);
+    }
+  }
+  const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
+  if (queryClient.getQueryData(detailKey) !== undefined) {
+    writeKeepingStale(queryClient, detailKey, () =>
+      queryClient.setQueryData(detailKey, (conversation) =>
+        conversation === undefined ? conversation : pinned(conversation, count),
+      ),
+    );
+    reloadAfterFetch(queryClient, detailKey);
+  }
+  pinsChanged(queryClient, spaceId, conversationId);
+}
+
 // The thread from the response to one of the person's own actions (follow, read). What depends on it reloads: the
 // "Threads" view, the marks in the conversation's history and the Space's counter.
 export function adoptThread(queryClient: QueryClient, spaceId: string, thread: Thread): void {
@@ -263,6 +310,9 @@ export function applyMessage(
   const before = cachedMessage(queryClient, spaceId, incoming.conversationId, incoming.id, incoming.threadRootId);
   const message = withOwnChange(incoming, change, ownMemberId, before);
   const own = message.author.id === ownMemberId;
+  if (!created) {
+    applyPinned(queryClient, spaceId, message);
+  }
   if (message.threadRootId !== null) {
     applyReply(queryClient, spaceId, message, message.threadRootId, created, own);
     return;
