@@ -230,6 +230,7 @@ where space_id = $1
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
 `
 
 type GetOpenInvitationParams struct {
@@ -332,6 +333,7 @@ where i.kind = 'email'
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = $2 and m.status = 'active')
@@ -399,6 +401,7 @@ where space_id = $1
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
   and (created_at, id) < ($2::timestamptz, $3::uuid)
 order by created_at desc, id desc
 limit $4

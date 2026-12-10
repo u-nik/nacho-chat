@@ -484,6 +484,10 @@ func TestAGuestIsInvitedIntoChannelsAndNothingElse(t *testing.T) {
 	if len(listed) != 1 || !sameIDs(listed[0].ChannelIds, []uuid.UUID{lobby.Id}) {
 		t.Errorf("the invitations of the space = %+v", listed)
 	}
+	// A member who may invite does not send an invitation as a guest again either.
+	if got := a.call(t, sam, http.MethodPost, spacePath(acme, "/invitations/"+again.Id.String()+"/deliveries"), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a member sends a guest invitation again: status %d, body %q", got.status, got.body)
+	}
 	offered := into[openapi.AccountInvitationList](t, a.call(t, gil, http.MethodGet, "/api/v1/account/invitations", nil), http.StatusOK).Items
 	if len(offered) != 1 || offered[0].Role != openapi.InvitedRoleGuest {
 		t.Errorf("the guest is offered %+v", offered)
@@ -503,6 +507,9 @@ func TestAGuestIsInvitedIntoChannelsAndNothingElse(t *testing.T) {
 	// Seen by owners and admins with the end date; a member sees the guest, but not the date.
 	if got := a.member(t, ada, acme, accepted.Member.Id); got.GuestUntil == nil {
 		t.Error("the owner does not see the end date of the guest")
+	}
+	if got := a.member(t, sam, acme, accepted.Member.Id); got.Role != openapi.RoleGuest || got.GuestUntil != nil {
+		t.Errorf("a member sees the guest as %s with the end %v", got.Role, got.GuestUntil)
 	}
 }
 
@@ -583,6 +590,35 @@ func TestAGuestBecomesAMemberAndBack(t *testing.T) {
 	}
 }
 
+// A guest reads who wrote in their conversation, also somebody who has left it since, but gets no picture of
+// a member they no longer see: its route would answer them 404.
+func TestAGuestGetsNoPictureOfSomebodyTheyDoNotSee(t *testing.T) {
+	a := newApp(t)
+	g := a.guestWorld(t)
+	author := func(who *person) openapi.MemberRef {
+		t.Helper()
+		for _, message := range a.history(t, who, g.space, g.shared.Id, "") {
+			if message.Id == g.said.Id {
+				return message.Author
+			}
+		}
+		t.Fatalf("%s does not find the message of ada", who.name)
+		return openapi.MemberRef{}
+	}
+	if got := author(g.gil); got.AvatarUrl == nil {
+		t.Fatal("the guest does not get the picture of ada, who shares the channel with them")
+	}
+	if got := a.call(t, g.ada, http.MethodDelete, spacePath(g.space, "/conversations/"+g.shared.Id.String()+"/members/"+g.adaMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("ada leaves the shared channel: status %d, body %q", got.status, got.body)
+	}
+	if got := author(g.gil); got.Name != "Ada" || got.AvatarUrl != nil {
+		t.Errorf("the guest gets the author %+v of ada, who left the channel", got)
+	}
+	if got := author(g.kim); got.AvatarUrl == nil {
+		t.Error("a member no longer gets the picture of ada")
+	}
+}
+
 // expireGuests runs the job that deactivates guests at their end date, the way worker does.
 func (a *app) expireGuests(t *testing.T) {
 	t.Helper()
@@ -635,6 +671,41 @@ func TestAGuestIsDeactivatedAtTheirEndDate(t *testing.T) {
 	}
 	if got := a.member(t, ada, acme, gilMember.Id); got.GuestUntil != nil {
 		t.Errorf("the guest let back in keeps the end %v", got.GuestUntil)
+	}
+}
+
+// An invitation as a guest whose end date comes before anybody accepts it has run out: nobody would join
+// past their end, and it is in no list and is not sent again.
+func TestAGuestInvitationRunsOutAtTheEndDate(t *testing.T) {
+	a := newApp(t)
+	ada, lia := a.person(t, "ada"), a.person(t, "lia")
+	acme := a.space(t, ada, "acme")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	invitation := into[openapi.Invitation](t, a.inviteGuest(t, ada, acme, lia.email, []uuid.UUID{lobby.Id}, object{"guestUntil": time.Now().Add(time.Hour)}), http.StatusCreated)
+	offered := func() []openapi.AccountInvitation {
+		return into[openapi.AccountInvitationList](t, a.call(t, lia, http.MethodGet, "/api/v1/account/invitations", nil), http.StatusOK).Items
+	}
+	if len(a.invitations(t, ada, acme)) != 1 || len(offered()) != 1 {
+		t.Fatal("the invitation is not listed before its end date")
+	}
+
+	a.sql(t, "update invitations set guest_until = now() - interval '1 minute' where id = $1", invitation.Id)
+	if got := a.acceptAsAccount(t, lia, invitation.Id); !got.failed(t, http.StatusGone, "invitation_gone") {
+		t.Errorf("accepted after the end date: status %d, body %q", got.status, got.body)
+	}
+	if got := a.invitations(t, ada, acme); len(got) != 0 {
+		t.Errorf("the space still lists %+v", got)
+	}
+	if got := offered(); len(got) != 0 {
+		t.Errorf("the guest is still offered %+v", got)
+	}
+	if got := a.call(t, ada, http.MethodPost, spacePath(acme, "/invitations/"+invitation.Id.String()+"/deliveries"), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("sent again after the end date: status %d, body %q", got.status, got.body)
+	}
+	// Invited again with a new date, the address can join.
+	again := into[openapi.Invitation](t, a.inviteGuest(t, ada, acme, lia.email, []uuid.UUID{lobby.Id}, nil), http.StatusCreated)
+	if got := a.acceptAsAccount(t, lia, again.Id); got.status != http.StatusCreated {
+		t.Errorf("accepting the renewed invitation: status %d, body %q", got.status, got.body)
 	}
 }
 
@@ -700,4 +771,15 @@ func TestAGuestHearsOnlyOfWhatTheyBelongTo(t *testing.T) {
 	if _, ok := statuses[g.member]; ok || len(statuses) != 2 {
 		t.Errorf("the guest is told the status of %v", statuses)
 	}
+
+	// The only channel the guest shares with the others is deleted: whom they see changes as a whole.
+	if got := a.call(t, g.ada, http.MethodDelete, spacePath(g.space, "/conversations/"+g.shared.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete the shared channel: status %d, body %q", got.status, got.body)
+	}
+	heard := gilTab.hears(t, "conversation.changed", "member.updated")
+	if heard[1].MemberID != g.gilMember {
+		t.Errorf("the guest heard of a change to %s, want themselves", heard[1].MemberID)
+	}
+	kimTab.hears(t, "conversation.changed")
+	l.quiet(t, gilTab, kimTab)
 }

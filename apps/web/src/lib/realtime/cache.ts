@@ -4,7 +4,7 @@ import { fetchSettled, isObserved, reloadAfterFetch } from "@/lib/queries/change
 import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { highlightKeys } from "@/lib/queries/highlight";
-import { memberQueries } from "@/lib/queries/members";
+import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
@@ -205,6 +205,10 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "memberships.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
       void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+      // A guest who becomes a member sees everybody now, and a member who becomes a guest only some: the lists of
+      // members loaded with the old role are wrong for the new one.
+      void queryClient.invalidateQueries({ queryKey: memberKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
       return;
   }
 }

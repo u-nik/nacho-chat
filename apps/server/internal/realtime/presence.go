@@ -271,6 +271,16 @@ func (p *presence) attach(c *client, members []events.Member) {
 	conn.seen = seen
 	if _, member := current[conn.watching]; !member && conn.watching != uuid.Nil {
 		p.unwatch(c, conn)
+	} else if contacts, restricted := seen[conn.watching]; restricted {
+		// Whom a guest sees may have shrunk, or a member has become a guest: a watch that is running forgets
+		// whoever the connection may no longer hear, without waiting for the browser to ask anew.
+		if space := p.spaces[conn.watching]; space != nil {
+			for id := range space.watchers[c] {
+				if _, ok := contacts[id]; !ok {
+					delete(space.watchers[c], id)
+				}
+			}
+		}
 	}
 }
 

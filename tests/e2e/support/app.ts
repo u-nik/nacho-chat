@@ -117,7 +117,7 @@ export function ownMemberRow(page: Page): Locator {
 }
 
 /** The role in the menu of a row of the member list, which is already open. */
-export function roleOption(page: Page, role: "owner" | "admin" | "member"): Locator {
+export function roleOption(page: Page, role: "owner" | "admin" | "member" | "guest"): Locator {
   return page.locator(`[data-testid="member-role-option"][data-role="${role}"]`);
 }
 

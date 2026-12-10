@@ -97,6 +97,9 @@ func (s *Service) open(invitation dbgen.Invitation, space dbgen.Space) bool {
 		return false
 	case invitation.MaxUses != nil && invitation.Uses >= *invitation.MaxUses:
 		return false
+	case invitation.GuestUntil != nil && !invitation.GuestUntil.After(s.now()):
+		// Whoever joined as a guest now would be one past their end date.
+		return false
 	case space.DeletedAt != nil:
 		return false
 	case invitation.Kind == kindLink && !space.InvitationLinksEnabled:
@@ -497,6 +500,10 @@ func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, in
 		}
 		if current.Kind != kindEmail {
 			return apierror.InvalidRequest("only an invitation by e-mail can be sent again")
+		}
+		// Whoever may not invite guests does not renew an invitation as one either.
+		if authz.Role(current.Role) == authz.RoleGuest && !scope.Member.CanInviteGuests() {
+			return apierror.Forbidden()
 		}
 		if err := s.reserveInvitation(ctx, scope); err != nil {
 			return err

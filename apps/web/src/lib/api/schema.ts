@@ -2715,7 +2715,9 @@ export interface components {
         /**
          * @description A member a guest shares a conversation with has changed: name, role, status, or the conversations they
          *     share; or they left the Space. The guest's client reloads that member and its list of conversations,
-         *     as with `members.changed`, which a guest does not hear. Goes only to these guests, on all devices.
+         *     as with `members.changed`, which a guest does not hear. About the guest themselves it says that whom
+         *     they see has changed as a whole: a channel of theirs was deleted, or everybody was put into it. Goes
+         *     only to these guests, on all devices.
          */
         MemberUpdatedEvent: {
             /** @enum {string} */

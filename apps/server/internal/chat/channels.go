@@ -615,6 +615,9 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 		}
 		if added > 0 {
 			everyonesConversationsChanged(scope.Outbox, spaceID)
+			if err := guestsSeeOthers(ctx, scope.Queries, scope.Outbox, updated); err != nil {
+				return err
+			}
 		}
 		result, err = view(ctx, scope, updated, own)
 		return err
@@ -676,6 +679,10 @@ func (s *Service) DeleteConversation(ctx context.Context, accountID, spaceID, co
 		if err := recordChannel(ctx, scope, audit.ChannelDeleted, conversationID, nil); err != nil {
 			return err
 		}
-		return conversationChanged(ctx, scope.Queries, scope.Outbox, conversation, false)
+		if err := conversationChanged(ctx, scope.Queries, scope.Outbox, conversation, false); err != nil {
+			return err
+		}
+		// Who shared only this channel with a guest is out of their sight now.
+		return guestsSeeOthers(ctx, scope.Queries, scope.Outbox, conversation)
 	})
 }

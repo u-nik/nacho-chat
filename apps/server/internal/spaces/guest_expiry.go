@@ -57,22 +57,23 @@ func (w *GuestExpiryWorker) Work(ctx context.Context, _ *river.Job[GuestExpiryAr
 		return fmt.Errorf("list guests due: %w", err)
 	}
 	expired := 0
+	var failed []error
 	for _, guest := range due {
 		done, err := w.expire(ctx, guest.SpaceID, guest.MemberID)
-		if errors.Is(err, tenant.ErrSpaceGone) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if done {
+		switch {
+		case errors.Is(err, tenant.ErrSpaceGone):
+		case err != nil:
+			// A guest who cannot be deactivated holds up none of the others; the job fails afterwards, and the
+			// next run tries again.
+			failed = append(failed, fmt.Errorf("deactivate guest %s: %w", guest.MemberID, err))
+		case done:
 			expired++
 		}
 	}
 	if expired > 0 {
 		slog.InfoContext(ctx, "guests deactivated at their end date", "count", expired)
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // expire deactivates one guest, as an owner would (UpdateMember), if they are still an active guest whose

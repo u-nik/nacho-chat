@@ -48,7 +48,8 @@ where space_id = @space_id
   and id = @id
   and revoked_at is null
   and expires_at > now()
-  and (max_uses is null or uses < max_uses);
+  and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now());
 
 -- name: GetInvitationForDelivery :one
 -- What worker needs for the email; an invitation revoked or accepted in the meantime returns nothing.
@@ -92,6 +93,7 @@ where space_id = @space_id
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
   and (created_at, id) < (@before_created_at::timestamptz, @before_id::uuid)
 order by created_at desc, id desc
 limit @max_rows;
@@ -107,6 +109,7 @@ where i.kind = 'email'
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = @account_id and m.status = 'active')

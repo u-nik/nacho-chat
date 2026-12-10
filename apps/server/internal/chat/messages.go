@@ -52,17 +52,19 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 	if err != nil {
 		return nil, fmt.Errorf("load members of messages: %w", err)
 	}
-	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
-	for _, row := range rows {
-		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Name, row.Status, row.Role, row.AvatarID)
-	}
-	var mentionedIDs []uuid.UUID
-	for i := range messages {
-		mentionedIDs = append(mentionedIDs, named[i].members...)
-	}
-	seen, err := seenMembers(ctx, scope, mentionedIDs)
+	seen, err := seenMembers(ctx, scope, memberIDs)
 	if err != nil {
 		return nil, err
+	}
+	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
+	for _, row := range rows {
+		avatar := row.AvatarID
+		if !seen[row.ID] {
+			// A guest reads who wrote in their conversation, also somebody who has left it since, but gets no
+			// picture of a member they do not see: its route would answer them 404.
+			avatar = nil
+		}
+		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Name, row.Status, row.Role, avatar)
 	}
 	attachments, err := attachmentsOf(ctx, scope, messageIDs)
 	if err != nil {

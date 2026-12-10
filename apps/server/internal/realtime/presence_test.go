@@ -526,6 +526,58 @@ func TestOnlyAMemberOfASpaceWatchesIt(t *testing.T) {
 	}
 }
 
+// A guest hears the status only of whom they see, as of the last time their connection learned who that is:
+// what changes there narrows a watch that is already running.
+func TestAGuestHearsOnlyWhomTheySee(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	ada, linus, gil := uuid.New(), uuid.New(), uuid.New()
+	online := func(member uuid.UUID) *client {
+		c := w.connection(pod, member)
+		pod.active(c, 0)
+		w.clock.advance(joinDelay)
+		step(pod)
+		return c
+	}
+	atAda, atLinus := online(ada), online(linus)
+
+	watching := newClient(uuid.New())
+	asGuest := func(contacts ...uuid.UUID) {
+		pod.attach(watching, []events.Member{{SpaceID: w.space, ID: gil, Guest: true, Contacts: contacts}})
+	}
+	asGuest(ada)
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{ada, linus})
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Online {
+		t.Fatalf("the answer = %v, want only ada", got)
+	}
+	pod.detach(atLinus)
+	w.clock.advance(leaveGrace)
+	step(pod)
+	nothingHanded(t, watching, "after somebody the guest does not see went offline")
+
+	// The guest no longer shares a conversation with ada.
+	asGuest()
+	pod.detach(atAda)
+	w.clock.advance(leaveGrace)
+	step(pod)
+	nothingHanded(t, watching, "after somebody the guest stopped seeing went offline")
+
+	// A member who watches everybody becomes a guest who sees nobody.
+	member := newClient(uuid.New())
+	mo := uuid.New()
+	pod.attach(member, []events.Member{{SpaceID: w.space, ID: mo}})
+	atAda = online(ada)
+	pod.watch(context.Background(), member, w.space, []uuid.UUID{ada})
+	if got := handed(t, member); got[ada] != openapi.Online {
+		t.Fatalf("the member's answer = %v, want ada online", got)
+	}
+	pod.attach(member, []events.Member{{SpaceID: w.space, ID: mo, Guest: true}})
+	pod.detach(atAda)
+	w.clock.advance(leaveGrace)
+	step(pod)
+	nothingHanded(t, member, "after the member who became a guest stopped seeing ada")
+}
+
 func TestNoMoreThanTheLimitOfMembersIsWatched(t *testing.T) {
 	w := newWorld(t)
 	pod, _ := w.pod()

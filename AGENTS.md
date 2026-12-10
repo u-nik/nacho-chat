@@ -120,7 +120,9 @@ findings:
   concurrent archiving or removal by a moment, no more. Whoever needs several conversations locks them in the order of
   their ID, and all of them before locking a member. A member is locked with `for no key update`: whoever is writing
   references the member's row and must not wait for it. A job that cleans up across all Spaces locks no Space: it
-  skips rows that someone holds (`for update skip locked`) and checks its condition on the locked row. The search
+  skips rows that someone holds (`for update skip locked`) and checks its condition on the locked row. A job that
+  changes members (`guest_expiry`) is no cleanup: it locks the Space like anybody who does, in a transaction per
+  member. The search
   index jobs lock messages without their conversation, several at once in the order of their ID and with
   `for no key update`. This works because editing and deleting each lock only one message: a cycle in which both wait
   for each other cannot arise this way. Whoever creates rows that reference a conversation and a message without

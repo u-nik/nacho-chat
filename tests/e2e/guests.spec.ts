@@ -1,11 +1,13 @@
 import {
   addMember,
+  confirmAlert,
   createSpace,
   expectInSpace,
   invitationRow,
   inviteGuestByEmail,
   memberRow,
   openView,
+  roleOption,
   signUp,
 } from "./support/app.ts";
 import {
@@ -119,4 +121,54 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(page.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
   await expect(page.getByTestId("member-row")).toHaveCount(1);
   await expect(memberRow(page, gil).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
+});
+
+test("a member made a guest sees at once only whom they share a channel with, and everybody again as a member", async ({
+  page,
+  newSession,
+}) => {
+  test.slow();
+  const anna = newPerson();
+  const ben = newPerson();
+  const cleo = newPerson();
+
+  // Anna's Space has the main channel and "shared", which Ben joins; Cleo is only in the main channel.
+  await signUp(page, anna);
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const shared = await createChannel(page, space, "shared");
+  const bensPage = await newSession();
+  await signUp(bensPage, ben);
+  await addMember(page, bensPage, space);
+  await joinChannel(bensPage, space, shared);
+  const cleosPage = await newSession();
+  await signUp(cleosPage, cleo);
+  await addMember(page, cleosPage, space);
+
+  // Ben has the member list open and sees everybody.
+  await openView(bensPage, "members");
+  await expect(bensPage.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
+  await expect(memberRow(bensPage, cleo)).toBeVisible();
+
+  // Anna makes him a guest, which she confirms first.
+  await openView(page, "members");
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "guest").click();
+  await confirmAlert(page);
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
+
+  // Without a reload, his list loses Cleo, with whom he shares no channel any more, and his sidebar the main channel.
+  await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "guest");
+  await expect(memberRow(bensPage, cleo)).toHaveCount(0);
+  await expect(memberRow(bensPage, anna)).toBeVisible();
+  await expect(conversationLink(bensPage, main.name)).toHaveCount(0);
+  await expect(conversationLink(bensPage, shared.name)).toBeVisible();
+
+  // Made a member again, he is back in the main channel and sees everybody.
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "member").click();
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "member");
+  await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
+  await expect(memberRow(bensPage, cleo)).toBeVisible();
+  await expect(conversationLink(bensPage, main.name)).toBeVisible();
 });
