@@ -64,3 +64,10 @@ select id, conversation_id, message_id, uploader_id, name, deleted_at
 from files
 where space_id = @space_id
   and id = any (@ids::uuid[]);
+
+-- name: ListAuditGroups :many
+-- User groups that entries of the audit log name, as long as they exist; a group goes by its handle.
+select id, handle
+from user_groups
+where space_id = @space_id
+  and id = any (@ids::uuid[]);

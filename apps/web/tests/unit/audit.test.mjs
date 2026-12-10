@@ -132,6 +132,19 @@ test("what the data names comes from the related objects", () => {
   assert.equal(auditSentence(all, texts), "Ada added 3 members of the space to #general");
 });
 
+test("a user group goes by its handle; what is gone by its ID", () => {
+  const texts = words(en);
+  const design = { type: "group", id: "0190cccc-0000-7000-8000-000000000003", name: "design" };
+  assert.equal(auditSentence(event("group.created", { target: design }), texts), "Ada created the group @design");
+  const added = event("group.member_added", { target: design, data: { member: BEN.id }, related: [BEN] });
+  assert.equal(auditSentence(added, texts), "Ada added Ben to the group @design");
+  const updated = event("group.updated", { target: design, data: { changed: ["handle", "name"] } });
+  assert.equal(auditSentence(updated, texts), "Ada changed the group @design: handle and name");
+  const gone = { ...design, name: null };
+  assert.equal(auditSentence(event("group.deleted", { target: gone }), texts), `Ada deleted the group ${design.id}`);
+  assert.equal(auditLink(event("group.created", { target: design })), null);
+});
+
 test("changed fields appear as a list in the reader's language", () => {
   const updated = event("space.updated", { data: { changed: ["name", "settings.membersMayInvite"] } });
   assert.equal(auditSentence(updated, words(en)), "Ada changed the settings: name and members may invite");

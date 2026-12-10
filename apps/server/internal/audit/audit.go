@@ -61,6 +61,7 @@ var Actions = []string{
 	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
 	InvitationCreated, InvitationRenewed, InvitationRevoked,
 	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
+	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
 	MessageDeleted, MessageFileRemoved,
 	FileBlocked,
 }

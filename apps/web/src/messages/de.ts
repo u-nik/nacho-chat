@@ -1258,6 +1258,7 @@ export const de = {
         members: "Mitglieder",
         invitations: "Einladungen",
         channels: "Channels",
+        groups: "Gruppen",
         content: "Nachrichten und Dateien",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
@@ -1265,6 +1266,7 @@ export const de = {
         members: "Alles zu Mitgliedern",
         invitations: "Alles zu Einladungen",
         channels: "Alles zu Channels",
+        groups: "Alles zu Gruppen",
         content: "Alles zu Nachrichten und Dateien",
       } satisfies Record<AuditGroup, string>,
       actions: {
@@ -1287,6 +1289,11 @@ export const de = {
         "channel.deleted": "Channel gelöscht",
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
+        "group.created": "Gruppe angelegt",
+        "group.updated": "Gruppe geändert",
+        "group.deleted": "Gruppe gelöscht",
+        "group.member_added": "Zu einer Gruppe hinzugefügt",
+        "group.member_removed": "Aus einer Gruppe entfernt",
         "message.deleted": "Nachricht gelöscht",
         "message.file_removed": "Datei aus einer Nachricht entfernt",
         "file.blocked": "Datei gesperrt",
@@ -1323,6 +1330,9 @@ export const de = {
       "settings.invitationLinksEnabled": "Einladungslinks",
       "settings.membersMayCreateChannels": "Mitglieder dürfen Channels anlegen",
       "settings.membersMayMentionChannel": "@channel und @here für Mitglieder",
+      "settings.membersMayManageGroups": "Mitglieder dürfen Gruppen verwalten",
+      "settings.linkPreviews": "Link-Vorschauen",
+      handle: "Handle",
       topic: "Thema",
       description: "Beschreibung",
       private: "Sichtbarkeit",
@@ -1392,6 +1402,14 @@ export const de = {
           ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`
           : `${actor} hat ${member} zu ${target} hinzugefügt`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
+      "group.created": ({ actor, target }) => `${actor} hat die Gruppe ${target} angelegt`,
+      "group.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat die Gruppe ${target} geändert`
+          : `${actor} hat die Gruppe ${target} geändert: ${changed}`,
+      "group.deleted": ({ actor, target }) => `${actor} hat die Gruppe ${target} gelöscht`,
+      "group.member_added": ({ actor, target, member }) => `${actor} hat ${member} zur Gruppe ${target} hinzugefügt`,
+      "group.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus der Gruppe ${target} entfernt`,
       "message.deleted": ({ actor, author, conversation }) =>
         `${actor} hat eine Nachricht von ${author} in ${conversation} gelöscht`,
       "message.file_removed": ({ actor, author, conversation, fileName }) =>

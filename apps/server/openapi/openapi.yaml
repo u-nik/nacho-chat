@@ -4051,12 +4051,17 @@ components:
         - channel.deleted
         - channel.member_added
         - channel.member_removed
+        - group.created
+        - group.updated
+        - group.deleted
+        - group.member_added
+        - group.member_removed
         - message.deleted
         - message.file_removed
         - file.blocked
     AuditObjectType:
       type: string
-      enum: [space, member, invitation, conversation, message, file]
+      enum: [space, member, invitation, conversation, message, file, group]
     AuditObject:
       type: object
       description: A member or an object that an entry of the audit log names, with its name as it is now.
@@ -4071,7 +4076,8 @@ components:
           type: string
           nullable: true
           description: |
-            The name as it is now; for an invitation by email that is still open, its address. Empty (`""`)
+            The name as it is now; for an invitation by email that is still open, its address; for a user
+            group, its handle. Empty (`""`)
             for what has no name of its own: a member whose account was deleted, a direct conversation, a
             message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
             for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -4125,6 +4131,8 @@ components:
             - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
               added at once.
             - `channel.member_removed`: `member`.
+            - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
+            - `group.member_added`, `group.member_removed`: `member`.
             - `message.deleted`: `conversation` and `author`.
             - `message.file_removed`: `conversation`, `author`, `file` and `name`, the file's name.
             - `file.blocked`: `signature`, what the virus scan found.

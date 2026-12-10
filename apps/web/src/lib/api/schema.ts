@@ -2495,16 +2495,17 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "message.deleted" | "file.blocked";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
             /** Format: uuid */
             id: string;
             /**
-             * @description The name as it is now; for an invitation by email that is still open, its address. Empty (`""`)
+             * @description The name as it is now; for an invitation by email that is still open, its address; for a user
+             *     group, its handle. Empty (`""`)
              *     for what has no name of its own: a member whose account was deleted, a direct conversation, a
              *     message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
              *     for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -2544,11 +2545,15 @@ export interface components {
              *     - `channel.created`: `kind`, `public` or `private`.
              *     - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
              *       `default`, `main`).
-             *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+             *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
+             *       `orphaned` if an owner cleaned up a private channel without an active member (3.5).
              *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
              *       added at once.
              *     - `channel.member_removed`: `member`.
+             *     - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
+             *     - `group.member_added`, `group.member_removed`: `member`.
              *     - `message.deleted`: `conversation` and `author`.
+             *     - `message.file_removed`: `conversation`, `author`, `file` and `name`, the file's name.
              *     - `file.blocked`: `signature`, what the virus scan found.
              */
             data: {

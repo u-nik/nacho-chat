@@ -235,6 +235,44 @@ func (q *Queries) ListAuditFiles(ctx context.Context, arg ListAuditFilesParams) 
 	return items, nil
 }
 
+const listAuditGroups = `-- name: ListAuditGroups :many
+select id, handle
+from user_groups
+where space_id = $1
+  and id = any ($2::uuid[])
+`
+
+type ListAuditGroupsParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+type ListAuditGroupsRow struct {
+	ID     uuid.UUID
+	Handle string
+}
+
+// User groups that entries of the audit log name, as long as they exist; a group goes by its handle.
+func (q *Queries) ListAuditGroups(ctx context.Context, arg ListAuditGroupsParams) ([]ListAuditGroupsRow, error) {
+	rows, err := q.db.Query(ctx, listAuditGroups, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditGroupsRow
+	for rows.Next() {
+		var i ListAuditGroupsRow
+		if err := rows.Scan(&i.ID, &i.Handle); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAuditInvitations = `-- name: ListAuditInvitations :many
 select id, kind, coalesce(email, '') as email,
        (revoked_at is null and expires_at > now() and (max_uses is null or uses < max_uses))::boolean as open

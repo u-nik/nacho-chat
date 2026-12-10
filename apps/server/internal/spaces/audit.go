@@ -311,6 +311,15 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 			})
 		}
 	}
+	if len(wanted[audit.TargetGroup]) > 0 {
+		rows, err := queries.ListAuditGroups(ctx, dbgen.ListAuditGroupsParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetGroup])})
+		if err != nil {
+			return nil, fmt.Errorf("list groups of the audit log: %w", err)
+		}
+		for _, row := range rows {
+			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetGroup), Id: row.ID, Name: named(row.Handle)})
+		}
+	}
 	if len(wanted[audit.TargetInvitation]) > 0 {
 		rows, err := queries.ListAuditInvitations(ctx, dbgen.ListAuditInvitationsParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetInvitation])})
 		if err != nil {

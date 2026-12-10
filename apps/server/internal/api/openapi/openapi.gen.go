@@ -71,6 +71,11 @@ const (
 	AuditActionChannelMemberRemoved AuditAction = "channel.member_removed"
 	AuditActionChannelUpdated       AuditAction = "channel.updated"
 	AuditActionFileBlocked          AuditAction = "file.blocked"
+	AuditActionGroupCreated         AuditAction = "group.created"
+	AuditActionGroupDeleted         AuditAction = "group.deleted"
+	AuditActionGroupMemberAdded     AuditAction = "group.member_added"
+	AuditActionGroupMemberRemoved   AuditAction = "group.member_removed"
+	AuditActionGroupUpdated         AuditAction = "group.updated"
 	AuditActionInvitationCreated    AuditAction = "invitation.created"
 	AuditActionInvitationRenewed    AuditAction = "invitation.renewed"
 	AuditActionInvitationRevoked    AuditAction = "invitation.revoked"
@@ -81,6 +86,7 @@ const (
 	AuditActionMemberRemoved        AuditAction = "member.removed"
 	AuditActionMemberRoleChanged    AuditAction = "member.role_changed"
 	AuditActionMessageDeleted       AuditAction = "message.deleted"
+	AuditActionMessageFileRemoved   AuditAction = "message.file_removed"
 	AuditActionSpaceCreated         AuditAction = "space.created"
 	AuditActionSpaceDeleted         AuditAction = "space.deleted"
 	AuditActionSpaceExported        AuditAction = "space.exported"
@@ -103,6 +109,16 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionFileBlocked:
 		return true
+	case AuditActionGroupCreated:
+		return true
+	case AuditActionGroupDeleted:
+		return true
+	case AuditActionGroupMemberAdded:
+		return true
+	case AuditActionGroupMemberRemoved:
+		return true
+	case AuditActionGroupUpdated:
+		return true
 	case AuditActionInvitationCreated:
 		return true
 	case AuditActionInvitationRenewed:
@@ -123,6 +139,8 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionMessageDeleted:
 		return true
+	case AuditActionMessageFileRemoved:
+		return true
 	case AuditActionSpaceCreated:
 		return true
 	case AuditActionSpaceDeleted:
@@ -142,6 +160,7 @@ func (e AuditAction) Valid() bool {
 const (
 	AuditObjectTypeConversation AuditObjectType = "conversation"
 	AuditObjectTypeFile         AuditObjectType = "file"
+	AuditObjectTypeGroup        AuditObjectType = "group"
 	AuditObjectTypeInvitation   AuditObjectType = "invitation"
 	AuditObjectTypeMember       AuditObjectType = "member"
 	AuditObjectTypeMessage      AuditObjectType = "message"
@@ -154,6 +173,8 @@ func (e AuditObjectType) Valid() bool {
 	case AuditObjectTypeConversation:
 		return true
 	case AuditObjectTypeFile:
+		return true
+	case AuditObjectTypeGroup:
 		return true
 	case AuditObjectTypeInvitation:
 		return true
@@ -1049,11 +1070,15 @@ type AuditEvent struct {
 	// - `channel.created`: `kind`, `public` or `private`.
 	// - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
 	//   `default`, `main`).
-	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
+	//   `orphaned` if an owner cleaned up a private channel without an active member (3.5).
 	// - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
 	//   added at once.
 	// - `channel.member_removed`: `member`.
+	// - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
+	// - `group.member_added`, `group.member_removed`: `member`.
 	// - `message.deleted`: `conversation` and `author`.
+	// - `message.file_removed`: `conversation`, `author`, `file` and `name`, the file's name.
 	// - `file.blocked`: `signature`, what the virus scan found.
 	Data map[string]any     `json:"data"`
 	Id   openapi_types.UUID `json:"id"`
@@ -1080,7 +1105,8 @@ type AuditObject struct {
 	// MessageId For a file the owner can see, the message it is attached to; missing before it is sent.
 	MessageId *openapi_types.UUID `json:"messageId,omitempty"`
 
-	// Name The name as it is now; for an invitation by email that is still open, its address. Empty (`""`)
+	// Name The name as it is now; for an invitation by email that is still open, its address; for a user
+	// group, its handle. Empty (`""`)
 	// for what has no name of its own: a member whose account was deleted, a direct conversation, a
 	// message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
 	// for an invitation by email that is used, revoked or expired; it then appears by its ID only.
