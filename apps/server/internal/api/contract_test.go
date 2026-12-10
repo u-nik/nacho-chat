@@ -167,7 +167,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 
 // The actions of the audit log in the description are exactly those the server records: the web client has a
 // sentence for every one of them in each language (tests/unit/audit.test.mjs), so none reaches an owner as a
-// bare code, and the filter refuses none the server knows.
+// bare code. That the filter takes every one of them is TestTheFilterTakesEveryAction in internal/spaces.
 func TestAuditActionsMatchTheDescription(t *testing.T) {
 	described := slices.Clone(LoadDescription(t).AuditActions)
 	recorded := slices.Clone(audit.Actions)

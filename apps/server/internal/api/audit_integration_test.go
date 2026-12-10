@@ -313,6 +313,9 @@ func TestTheAuditLogFilters(t *testing.T) {
 	if got := a.auditActions(t, ada, acme, "?action=space.vanished&action=member.removed"); !slices.Equal(got, []string{audit.MemberRemoved}) {
 		t.Errorf("with an action the server does not know: %v", got)
 	}
+	if got := a.auditActions(t, ada, acme, "?action=space.vanished"); len(got) != 0 {
+		t.Errorf("only an action the server does not know: %v, want nothing", got)
+	}
 
 	// One entry a month, oldest first, on the first of the month at midnight UTC.
 	months := len(all)

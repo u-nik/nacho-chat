@@ -103,12 +103,14 @@ test("the audit log narrows, refreshes and loads more on request, and leads to w
   await expect(entries).toHaveCount(1);
   await expect(entries.first()).toHaveAttribute("data-action", "member.joined");
   await page.getByTestId("audit-actor").selectOption("");
-  // A period from tomorrow on holds nothing yet; from today on, everything.
+  // A period from tomorrow on holds nothing yet; one up to today, today included, holds everything. Since yesterday:
+  // the test may cross midnight.
   await page.getByTestId("audit-since").fill(day(1));
   await expect(page.getByTestId("audit-empty")).toHaveAttribute("data-filtered", "true");
-  await page.getByTestId("audit-since").fill(day(0));
+  await page.getByTestId("audit-since").fill(day(-1));
   await page.getByTestId("audit-until").fill(day(0));
   await expect(page.getByTestId("audit-filters")).toHaveAttribute("data-count", "2");
+  await expect(page.getByTestId("audit-entries")).toHaveAttribute("data-stale", "false");
   await expect(created).toHaveCount(1);
   await page.getByTestId("audit-reset").click();
   await expect(page.getByTestId("audit-filters")).toHaveAttribute("data-count", "0");
