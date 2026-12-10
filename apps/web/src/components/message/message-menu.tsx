@@ -1,4 +1,16 @@
-import { Copy, Ellipsis, Link2, MailOpen, MessageSquareReply, PenLine, Pin, PinOff, Smile, SmilePlus, Trash2 } from "lucide-react";
+import {
+  Copy,
+  Ellipsis,
+  Link2,
+  MailOpen,
+  MessageSquareReply,
+  PenLine,
+  Pin,
+  PinOff,
+  Smile,
+  SmilePlus,
+  Trash2,
+} from "lucide-react";
 import { type RefObject, useRef } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import {
