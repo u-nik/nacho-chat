@@ -37,8 +37,7 @@ info:
     `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
     accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list and of the audit log
     after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
-    file beyond
-    `uploadsPerMemberAndHour` gets the same answer.
+    file beyond `uploadsPerMemberAndHour` gets the same answer.
 servers:
   - url: /
 # Codes that every route can return, even an unknown one.
