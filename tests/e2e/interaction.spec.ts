@@ -901,26 +901,18 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(replyAt(bensPage, 152).getByTestId("message-body")).toHaveText("Noch eine");
   await expect(replyAt(bensPage, 152)).toBeInViewport();
 
-  // Ben closes the thread and opens it again from its message: without a link it opens at its end.
+  // Ben closes the thread and opens it again from its message: without a link it opens at its end. The thread came
+  // with the address, so closing it gives way in its entry (3.16); opened from the message, it gets an entry of its own.
   await thread(bensPage).getByTestId("thread-close").click();
   await expect(thread(bensPage)).toHaveCount(0);
+  await expect(bensPage).not.toHaveURL(/[?&]reply=/);
   await inHistory(bensPage, 1).getByTestId("thread-summary").click();
   await expect(scroller).toHaveAttribute("data-at-end", "true");
   await expect(replyAt(bensPage, 152)).toBeInViewport();
 
-  // Back to the link, in the same page: what is loaded is the end of the thread, and the thread still opens at the
-  // linked reply.
+  // Back closes it again, and forward opens it once more: what was loaded around the linked reply went with its view,
+  // and the thread opens at its end, on the newest page instead of paging there from the linked reply.
   await bensPage.goBack();
-  await expect(thread(bensPage)).toHaveCount(0);
-  await bensPage.goBack();
-  await expect(replyAt(bensPage, 60)).toHaveAttribute("data-highlighted", "true");
-  await expect(replyAt(bensPage, 60)).toBeInViewport();
-  await expect(scroller).toHaveAttribute("data-first-seq", "36");
-  await expect(scroller).toHaveAttribute("data-at-end", "false");
-
-  // And forward again to the thread without a link: what was loaded around the linked reply went with its view, and
-  // the thread opens at its end, on the newest page instead of paging there from the linked reply.
-  await bensPage.goForward();
   await expect(thread(bensPage)).toHaveCount(0);
   await bensPage.goForward();
   await expect(scroller).toHaveAttribute("data-at-end", "true");
