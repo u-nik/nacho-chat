@@ -48,7 +48,13 @@ func (w *PurgeWorker) Work(ctx context.Context, job *river.Job[PurgeArgs]) error
 		if err != nil {
 			return fmt.Errorf("delete files of channel: %w", err)
 		}
-		// The previews go with their messages; the pictures stay for a while like the files.
+		// The previews go with their messages; the pictures stay for a while like the files. A job that notes
+		// a picture at this moment holds its message: the messages are locked first, in a statement of their
+		// own, so that the next one sees what that job stored.
+		err = scope.Queries.LockMessagesOfConversation(ctx, dbgen.LockMessagesOfConversationParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
+		if err != nil {
+			return fmt.Errorf("lock messages of channel: %w", err)
+		}
 		err = scope.Queries.NotePreviewImagesOfConversationRemoved(ctx, dbgen.NotePreviewImagesOfConversationRemovedParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
 		if err != nil {
 			return fmt.Errorf("note pictures of previews of channel: %w", err)

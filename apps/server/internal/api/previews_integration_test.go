@@ -558,8 +558,9 @@ func TestAnEditBringsALinkStillWaitingAnotherJob(t *testing.T) {
 	}
 }
 
-// A link that a job holds is left alone by a second job for the same message, queued by an edit: the page
-// is fetched once. Once the first job has been away long enough, another one takes the link over.
+// A link that a job holds is left alone by a second job for the same message, also one queued by an edit
+// that keeps the link: the page is fetched once. Once the first job has been away long enough, another one
+// takes the link over.
 func TestASecondJobLeavesALinkHeldByAnotherAlone(t *testing.T) {
 	a := newApp(t)
 	pages := a.site(t)
@@ -567,20 +568,37 @@ func TestASecondJobLeavesALinkHeldByAnotherAlone(t *testing.T) {
 	acme := a.space(t, ada, "acme")
 	channel := a.mainChannel(t, ada, acme)
 	sent := a.say(t, ada, acme, channel.Id, "<"+pages.url("/article")+">")
-	// As if another job had just taken the link.
+	// As if another job had just taken the link; the edit keeps it and queues a second job.
 	a.sql(t, "update link_previews set claimed_by = -1, claimed_at = now() where message_id = $1", sent.Id)
+	a.call(t, ada, http.MethodPatch, messagePath(acme, channel.Id, sent.Id), object{"body": "Read <" + pages.url("/article") + ">"})
+	if n := a.count(t, "select count(*) from link_previews where message_id = $1 and claimed_by = -1", sent.Id); n != 1 {
+		t.Fatal("the edit dropped the hold of the other job")
+	}
 	a.startWorker(t)
-	eventually(t, "the job to finish", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'link_preview' and state = 'completed'") == 1
+	eventually(t, "both jobs to finish", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'link_preview' and state = 'completed'") == 2
 	})
 	if a.previewStates(t, sent.Id) != "pending" || pages.hitsOf("/article") != 0 {
 		t.Fatalf("a link another job holds: state %q, %d fetches", a.previewStates(t, sent.Id), pages.hitsOf("/article"))
 	}
-	// That job has been away for longer than a run takes; an edit that keeps the link brings another.
+	// That job has been away for longer than a run takes: the next job takes the link over.
 	a.sql(t, "update link_previews set claimed_at = now() - interval '3 minutes' where message_id = $1", sent.Id)
-	a.call(t, ada, http.MethodPatch, messagePath(acme, channel.Id, sent.Id), object{"body": "Read <" + pages.url("/article") + ">"})
+	a.call(t, ada, http.MethodPatch, messagePath(acme, channel.Id, sent.Id), object{"body": "Do read <" + pages.url("/article") + ">"})
 	a.settled(t, sent.Id)
 	if a.previewStates(t, sent.Id) != "ready" || pages.hitsOf("/article") != 1 {
 		t.Errorf("after the holder went away: state %q, %d fetches", a.previewStates(t, sent.Id), pages.hitsOf("/article"))
+	}
+}
+
+// A message whose link is longer than a preview keeps once it is escaped is sent all the same, without a
+// preview for that link.
+func TestALinkTooLongForAPreviewDoesNotStopTheMessage(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	sent := a.say(t, ada, acme, channel.Id, "https://example.com/"+strings.Repeat("ä", 700))
+	if a.previewStates(t, sent.Id) != "" {
+		t.Errorf("states %q for a link that does not fit", a.previewStates(t, sent.Id))
 	}
 }

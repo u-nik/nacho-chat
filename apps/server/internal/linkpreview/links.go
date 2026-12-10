@@ -63,11 +63,19 @@ func previewable(raw string, own func(host string) bool) (string, bool) {
 	if !ok || host == "" || (own != nil && own(host)) {
 		return "", false
 	}
-	// The same page in other case is the same link: fetched once, and taken over for the day.
-	address.Host = strings.ToLower(address.Host)
+	// The same page in other case is the same link: fetched once, and taken over for the day. Only in ASCII:
+	// lower case outside it is IDNA's to say.
+	if ascii, _ := outbound.ASCIIHost(address.Host); ascii == address.Host {
+		address.Host = strings.ToLower(address.Host)
+	}
 	// Ports and the rest are the guard's to judge when the page is fetched (internal/outbound): such a link
-	// is a link all the same, and it shows nothing.
-	return address.String(), true
+	// is a link all the same, and it shows nothing. What is stored is the link as an address, with what it
+	// escapes: it is that which must fit.
+	stored := address.String()
+	if len(stored) > MaxURLLength {
+		return "", false
+	}
+	return stored, true
 }
 
 var (

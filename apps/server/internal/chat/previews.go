@@ -105,11 +105,12 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 		found := false
 		for i, preview := range kept {
 			if preview.Url == link {
+				// Everything stays, the job that holds a waiting one included.
 				row = dbgen.InsertPreviewParams{
 					SpaceID: message.SpaceID, MessageID: message.ID, Position: int16(position), Url: link,
 					State: preview.State, Title: preview.Title, Description: preview.Description, SiteName: preview.SiteName,
 					ImageKey: preview.ImageKey, ImageWidth: preview.ImageWidth, ImageHeight: preview.ImageHeight,
-					FetchedAt: preview.FetchedAt,
+					FetchedAt: preview.FetchedAt, ClaimedBy: preview.ClaimedBy, ClaimedAt: preview.ClaimedAt,
 				}
 				kept = append(kept[:i], kept[i+1:]...)
 				found = true

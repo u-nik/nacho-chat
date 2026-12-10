@@ -23,9 +23,9 @@ returning *;
 
 -- name: InsertPreview :exec
 insert into link_previews (space_id, message_id, position, url, state, title, description, site_name, image_key,
-                           image_width, image_height, fetched_at)
+                           image_width, image_height, fetched_at, claimed_by, claimed_at)
 values (@space_id, @message_id, @position, @url, @state, @title, @description, @site_name, @image_key,
-        @image_width, @image_height, @fetched_at);
+        @image_width, @image_height, @fetched_at, @claimed_by, @claimed_at);
 
 -- name: RemovePreviewsOfMessage :exec
 -- The previews of a deleted message go with its text; their pictures are noted for removal.
@@ -136,21 +136,24 @@ where space_id = @space_id
   and object_key = any (@object_keys::text[])
   and removed_at < @removed_before;
 
+-- name: LockMessagesOfConversation :exec
+-- Before a deleted channel goes for good: whoever notes a picture on one of its messages right now is waited
+-- for, as the removal of the messages would wait for them.
+select 1
+from messages
+where space_id = @space_id
+  and conversation_id = @conversation_id
+for update;
+
 -- name: NotePreviewImagesOfConversationRemoved :exec
--- Before a deleted channel goes for good: the pictures of its previews are noted for removal, each once,
--- also where several previews share one. The previews are held, so that a job noting a picture at this
--- moment is waited for and its picture noted as well.
-with shown as (
-    select l.space_id, l.image_key
-    from link_previews l
-             join messages m on m.space_id = l.space_id and m.id = l.message_id
-    where l.space_id = @space_id
-      and m.conversation_id = @conversation_id
-      and l.image_key is not null
-    for share of l)
+-- Then the pictures of its previews are noted for removal, each once, also where several previews share one.
 insert into link_preview_images_removed (space_id, object_key)
-select distinct shown.space_id, shown.image_key
-from shown
+select distinct l.space_id, l.image_key
+from link_previews l
+         join messages m on m.space_id = l.space_id and m.id = l.message_id
+where l.space_id = @space_id
+  and m.conversation_id = @conversation_id
+  and l.image_key is not null
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
 
 -- name: SpacesWithPreviewImagesToRemove :many

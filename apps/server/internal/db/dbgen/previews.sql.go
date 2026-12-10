@@ -190,9 +190,9 @@ func (q *Queries) GetPreview(ctx context.Context, arg GetPreviewParams) (LinkPre
 
 const insertPreview = `-- name: InsertPreview :exec
 insert into link_previews (space_id, message_id, position, url, state, title, description, site_name, image_key,
-                           image_width, image_height, fetched_at)
+                           image_width, image_height, fetched_at, claimed_by, claimed_at)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-        $10, $11, $12)
+        $10, $11, $12, $13, $14)
 `
 
 type InsertPreviewParams struct {
@@ -208,6 +208,8 @@ type InsertPreviewParams struct {
 	ImageWidth  *int32
 	ImageHeight *int32
 	FetchedAt   *time.Time
+	ClaimedBy   *int64
+	ClaimedAt   *time.Time
 }
 
 func (q *Queries) InsertPreview(ctx context.Context, arg InsertPreviewParams) error {
@@ -224,6 +226,8 @@ func (q *Queries) InsertPreview(ctx context.Context, arg InsertPreviewParams) er
 		arg.ImageWidth,
 		arg.ImageHeight,
 		arg.FetchedAt,
+		arg.ClaimedBy,
+		arg.ClaimedAt,
 	)
 	return err
 }
@@ -368,6 +372,26 @@ func (q *Queries) LockMessageOfPreviews(ctx context.Context, arg LockMessageOfPr
 	return i, err
 }
 
+const lockMessagesOfConversation = `-- name: LockMessagesOfConversation :exec
+select 1
+from messages
+where space_id = $1
+  and conversation_id = $2
+for update
+`
+
+type LockMessagesOfConversationParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+}
+
+// Before a deleted channel goes for good: whoever notes a picture on one of its messages right now is waited
+// for, as the removal of the messages would wait for them.
+func (q *Queries) LockMessagesOfConversation(ctx context.Context, arg LockMessagesOfConversationParams) error {
+	_, err := q.db.Exec(ctx, lockMessagesOfConversation, arg.SpaceID, arg.ConversationID)
+	return err
+}
+
 const markPreviewRemoved = `-- name: MarkPreviewRemoved :exec
 update link_previews
 set state        = 'removed',
@@ -446,17 +470,13 @@ func (q *Queries) NotePreview(ctx context.Context, arg NotePreviewParams) (int64
 }
 
 const notePreviewImagesOfConversationRemoved = `-- name: NotePreviewImagesOfConversationRemoved :exec
-with shown as (
-    select l.space_id, l.image_key
-    from link_previews l
-             join messages m on m.space_id = l.space_id and m.id = l.message_id
-    where l.space_id = $1
-      and m.conversation_id = $2
-      and l.image_key is not null
-    for share of l)
 insert into link_preview_images_removed (space_id, object_key)
-select distinct shown.space_id, shown.image_key
-from shown
+select distinct l.space_id, l.image_key
+from link_previews l
+         join messages m on m.space_id = l.space_id and m.id = l.message_id
+where l.space_id = $1
+  and m.conversation_id = $2
+  and l.image_key is not null
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
@@ -465,9 +485,7 @@ type NotePreviewImagesOfConversationRemovedParams struct {
 	ConversationID uuid.UUID
 }
 
-// Before a deleted channel goes for good: the pictures of its previews are noted for removal, each once,
-// also where several previews share one. The previews are held, so that a job noting a picture at this
-// moment is waited for and its picture noted as well.
+// Then the pictures of its previews are noted for removal, each once, also where several previews share one.
 func (q *Queries) NotePreviewImagesOfConversationRemoved(ctx context.Context, arg NotePreviewImagesOfConversationRemovedParams) error {
 	_, err := q.db.Exec(ctx, notePreviewImagesOfConversationRemoved, arg.SpaceID, arg.ConversationID)
 	return err

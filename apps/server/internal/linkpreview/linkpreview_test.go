@@ -64,6 +64,19 @@ func TestALinkTooLongGetsNoPreview(t *testing.T) {
 	if got := Links(long+" https://short.example", own, 3); !slices.Equal(got, []string{"https://short.example"}) {
 		t.Fatalf("got %q", got)
 	}
+	// Shorter as written, longer as an address: every ä takes six bytes once escaped.
+	escaped := "https://example.com/" + strings.Repeat("ä", 700)
+	if got := Links(escaped+" https://short.example", own, 3); !slices.Equal(got, []string{"https://short.example"}) {
+		t.Fatalf("got %d links, the first %d bytes long", len(got), len(got[0]))
+	}
+}
+
+func TestOnlyAHostInASCIIIsLowerCased(t *testing.T) {
+	// U+0130 becomes "i" in Go's lower case but "i̇" under IDNA: the host as written stays, as an address
+	// escaped.
+	if got := Links("https://İX.example/a", own, 3); !slices.Equal(got, []string{"https://%C4%B0X.example/a"}) {
+		t.Fatalf("got %q", got)
+	}
 }
 
 func base(t *testing.T) *url.URL {
