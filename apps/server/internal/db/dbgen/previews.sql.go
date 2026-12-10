@@ -530,6 +530,7 @@ from link_previews l
 where l.space_id = $1
   and m.conversation_id = $2
   and l.image_key is not null
+order by l.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
@@ -546,7 +547,9 @@ func (q *Queries) NotePreviewImagesOfConversationRemoved(ctx context.Context, ar
 
 const notePreviewImagesRemoved = `-- name: NotePreviewImagesRemoved :exec
 insert into link_preview_images_removed (space_id, object_key)
-select $1, unnest($2::text[])
+select $1, key
+from unnest($2::text[]) as key
+order by key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
@@ -555,6 +558,7 @@ type NotePreviewImagesRemovedParams struct {
 	ObjectKeys []string
 }
 
+// In the order of the keys, as every statement here writes several: two of them never wait for each other.
 func (q *Queries) NotePreviewImagesRemoved(ctx context.Context, arg NotePreviewImagesRemovedParams) error {
 	_, err := q.db.Exec(ctx, notePreviewImagesRemoved, arg.SpaceID, arg.ObjectKeys)
 	return err
@@ -570,6 +574,7 @@ insert into link_preview_images_removed (space_id, object_key)
 select removed.space_id, removed.image_key
 from removed
 where removed.image_key is not null
+order by removed.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 

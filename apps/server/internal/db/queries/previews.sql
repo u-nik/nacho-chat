@@ -38,6 +38,7 @@ insert into link_preview_images_removed (space_id, object_key)
 select removed.space_id, removed.image_key
 from removed
 where removed.image_key is not null
+order by removed.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
 
 -- name: MarkPreviewRemoved :exec
@@ -132,8 +133,11 @@ on conflict (space_id) do update
 returning window_start, used;
 
 -- name: NotePreviewImagesRemoved :exec
+-- In the order of the keys, as every statement here writes several: two of them never wait for each other.
 insert into link_preview_images_removed (space_id, object_key)
-select @space_id, unnest(@object_keys::text[])
+select @space_id, key
+from unnest(@object_keys::text[]) as key
+order by key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
 
 -- name: ForgetRemovedPreviewImages :exec
@@ -176,6 +180,7 @@ from link_previews l
 where l.space_id = @space_id
   and m.conversation_id = @conversation_id
   and l.image_key is not null
+order by l.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
 
 -- name: SpacesWithPreviewImagesToRemove :many
