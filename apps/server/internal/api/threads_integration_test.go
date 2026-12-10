@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
@@ -708,8 +709,9 @@ func TestWhoComesBackToAChannelFollowsNothingLeftBehindThere(t *testing.T) {
 	}
 }
 
-// A member leaves a channel while the job tells of a message there. The job holds the conversation against
-// the lock the leaving takes: it waits and then tells nobody who is gone, so the leaving does not leave a
+// A member leaves a channel while the job tells of a message there. The leaving is the API's own, held up
+// inside its transaction where it clears what was the member's. The job holds the conversation against the
+// lock the leaving takes: it waits and then tells nobody who is gone, so the leaving does not leave a
 // notification behind that came in after it cleared them.
 func TestLeavingAChannelUnderWayKeepsTheJobFromTellingWhoIsGone(t *testing.T) {
 	a := newApp(t)
@@ -718,54 +720,125 @@ func TestLeavingAChannelUnderWayKeepsTheJobFromTellingWhoIsGone(t *testing.T) {
 	bobMember := a.join(t, ada, acme, bob, "member")
 	side := a.channel(t, ada, acme, "side", nil)
 	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	root := a.say(t, ada, acme, side.Id, "who is in?")
+	a.reply(t, bob, acme, side.Id, root.Id, "me")
 	said := a.say(t, ada, acme, side.Id, mention(bobMember.Id)+" a last word")
 
-	// The leaving in the order the API makes it, not committed yet: lock the conversation, take the member
-	// out, clear what was theirs there (forgetChannel).
-	leaver := a.database.Owner(t)
-	tx, err := leaver.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(t.Context(), "select id from conversations where space_id = $1 and id = $2 for update", acme.Id, side.Id); err != nil {
-		t.Fatal(err)
-	}
+	// The barrier: whoever deletes a thread subscription waits for a lock that the test holds. Bob follows
+	// the thread he replied in, so his leaving stops there, with the conversation locked and him taken out.
+	const barrier = 2100015
+	owner := a.database.Owner(t)
 	for _, statement := range []string{
-		"delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3",
-		"delete from thread_subscriptions where space_id = $1 and conversation_id = $2 and member_id = $3",
-		"delete from notifications where space_id = $1 and conversation_id = $2 and member_id = $3",
+		fmt.Sprintf("create function hold_leaving() returns trigger language plpgsql as $$ begin perform pg_advisory_xact_lock(%d); return old; end $$", barrier),
+		"create trigger hold_leaving before delete on thread_subscriptions for each row execute function hold_leaving()",
 	} {
-		if _, err := tx.Exec(t.Context(), statement, acme.Id, side.Id, bobMember.Id); err != nil {
+		if _, err := owner.Exec(t.Context(), statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)
 		}
 	}
-
-	done := make(chan error, 1)
-	go func() {
-		done <- chat.NewNotifyWorker(a.chat(t), a.presence, true).Work(context.Background(),
-			&river.Job[chat.NotifyArgs]{Args: chat.NotifyArgs{SpaceID: acme.Id, MessageID: said.Id}})
-	}()
-	var pid int32
-	if err := leaver.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid); err != nil {
+	holder := a.database.Owner(t)
+	var holding int32
+	if err := holder.QueryRow(t.Context(), "select pg_backend_pid() from pg_advisory_lock($1)", barrier).Scan(&holding); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the job waiting for the leaving", func() bool {
-		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+	blockedBy := func(pid int32) int32 {
+		return int32(a.count(t, "select coalesce(min(pid), 0) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid))
+	}
+
+	left := make(chan answer, 1)
+	go func() {
+		left <- a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, side.Id, bobMember.Id), nil)
+	}()
+	var leaving int32
+	eventually(t, "the leaving held up where it clears what was bob's", func() bool {
+		leaving = blockedBy(holding)
+		return leaving != 0
 	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	notify := chat.NewNotifyWorker(a.chat(t), a.presence, true)
+	done := make(chan error, 1)
+	go func() {
+		done <- notify.Work(ctx, &river.Job[chat.NotifyArgs]{Args: chat.NotifyArgs{SpaceID: acme.Id, MessageID: said.Id}})
+	}()
+	eventually(t, "the job waiting for the leaving", func() bool { return blockedBy(leaving) != 0 })
 	select {
 	case err := <-done:
 		t.Fatalf("the job did not wait for the leaving: %v", err)
+	case got := <-left:
+		t.Fatalf("the leaving did not wait at its barrier: status %d, body %q", got.status, got.body)
 	default:
 	}
-	if err := tx.Commit(t.Context()); err != nil {
+	if _, err := holder.Exec(t.Context(), "select pg_advisory_unlock($1)", barrier); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
-		t.Fatalf("notify: %v", err)
+	select {
+	case got := <-left:
+		if got.status != http.StatusNoContent {
+			t.Fatalf("leave: status %d, body %q", got.status, got.body)
+		}
+	case <-ctx.Done():
+		t.Fatal("the leaving did not end after its barrier went")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("notify: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("the job did not end after the leaving")
 	}
 	if n := a.count(t, "select count(*) from notifications where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
 		t.Errorf("%d notifications of somebody who left the channel while the job ran", n)
+	}
+	if n := a.count(t, "select count(*) from thread_subscriptions where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
+		t.Errorf("%d threads followed by somebody who left the channel", n)
+	}
+}
+
+// Leaving a channel and clearing what was the member's there are one transaction: if the clearing fails,
+// the member is still in the channel and follows what they followed.
+func TestLeavingAChannelIsUndoneIfClearingWhatWasTheirsFails(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	root := a.say(t, ada, acme, side.Id, "who is in?")
+	a.reply(t, bob, acme, side.Id, root.Id, "me")
+	follows := func() int {
+		return a.count(t, "select count(*) from thread_subscriptions where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
+	}
+
+	owner := a.database.Owner(t)
+	for _, statement := range []string{
+		"create function refuse_clearing() returns trigger language plpgsql as $$ begin raise exception 'refused for the test'; end $$",
+		"create trigger refuse_clearing before delete on thread_subscriptions for each row execute function refuse_clearing()",
+	} {
+		if _, err := owner.Exec(t.Context(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if got := a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, side.Id, bobMember.Id), nil); got.status != http.StatusInternalServerError {
+		t.Fatalf("leave while the clearing fails: status %d, body %q, want %d", got.status, got.body, http.StatusInternalServerError)
+	}
+	if a.conversation(t, bob, acme, side.Id).Membership == nil {
+		t.Error("bob is out of the channel although clearing what was his failed")
+	}
+	if n := follows(); n != 1 {
+		t.Errorf("bob follows %d threads of the channel he could not leave, want 1", n)
+	}
+
+	if _, err := owner.Exec(t.Context(), "drop trigger refuse_clearing on thread_subscriptions"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, side.Id, bobMember.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
+	}
+	if n := follows(); n != 0 {
+		t.Errorf("bob follows %d threads of the channel he left, want none", n)
 	}
 }
 

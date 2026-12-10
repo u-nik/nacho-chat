@@ -72,10 +72,11 @@ revoke all on function nacho_forget_left_channels(integer) from public;
 grant execute on function nacho_forget_left_channels(integer) to nacho_app;
 
 -- The job that calls the function, once: enqueued here, in the transaction of the migration, so that it
--- exists exactly if the migration ran. It starts an hour later: by then the rollout is over, no pod of the
--- previous release leaves such rows behind any more, and no worker of the previous release, which does not
--- know the job, takes it. A database that is being set up has no job queue yet (its tables follow the
--- application's) and no leftover rows either: there is nothing to enqueue.
+-- exists exactly if the migration ran. It starts an hour later, a margin for the rollout and not a guarantee:
+-- a pod of the previous release that still runs then can leave such rows behind after the job, and a worker
+-- of the previous release does not know the job. Rows the job does not reach stay hidden and go when their
+-- member comes back to the channel. A database that is being set up has no job queue yet (its tables follow
+-- the application's) and no leftover rows either: there is nothing to enqueue.
 -- +goose StatementBegin
 do $$
 begin

@@ -51,6 +51,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     atEnd: thread.atEnd,
     idle: thread.idle,
     loadNewer: thread.loadNewer,
+    olderPending: thread.loadingOlder || thread.paused,
     jumping: thread.jumping,
     landed: thread.landed,
     showLatest: thread.showLatest,
@@ -58,7 +59,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
   const { scrollerRef } = scroll;
   // Offered whenever the end of the thread is not in view; once it is, the button goes and the thread takes its focus.
   const jumpOffered = !scroll.atBottom || !thread.atEnd;
-  const jumpUsed = useFocusHandover(jumpOffered, scrollerRef);
+  const jumpButton = useFocusHandover(jumpOffered, scrollerRef);
   useThreadReadState({
     spaceId: space.id,
     conversationId: conversation.id,
@@ -207,10 +208,8 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
             variant="secondary"
             size="sm"
             className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
-            onClick={(event) => {
-              jumpUsed(event.currentTarget);
-              scroll.jumpToEnd();
-            }}
+            ref={jumpButton}
+            onClick={scroll.jumpToEnd}
             data-testid="thread-jump-latest"
           >
             <ArrowDown aria-hidden="true" />
@@ -227,7 +226,17 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
             <p className="text-label">{texts.loadFailed}</p>
             <ErrorNote error={thread.error} />
           </div>
-          <Button variant="secondary" size="sm" onClick={thread.retry} data-testid="thread-retry">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              if (thread.olderFailed) {
+                scroll.holdPosition();
+              }
+              thread.retry();
+            }}
+            data-testid="thread-retry"
+          >
             {messages.errorView.retry}
           </Button>
         </div>

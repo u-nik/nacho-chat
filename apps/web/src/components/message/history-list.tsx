@@ -80,7 +80,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
-  const marksRetried = useFocusHandover(unreadReplies.error !== null, scrollerRef);
+  const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
 
   // Whoever sends keeps reading at the end: the view jumps there, even from older history.
   const onSent = useEffectEvent(() => {
@@ -237,10 +237,8 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
           <Button
             variant="secondary"
             size="sm"
-            onClick={(event) => {
-              marksRetried(event.currentTarget);
-              unreadReplies.retry();
-            }}
+            ref={marksRetry}
+            onClick={unreadReplies.retry}
             data-testid="thread-marks-retry"
           >
             {messages.errorView.retry}

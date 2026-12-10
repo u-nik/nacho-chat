@@ -34,6 +34,10 @@ export interface ThreadView {
   idle: boolean;
   // What loading more failed on last; null if nothing failed.
   error: unknown;
+  // What failed was loading older replies: "Try again" loads them above what is in view.
+  olderFailed: boolean;
+  // A fetch waits for the network (offline, or a retry in a hidden tab); it may be the one for older replies.
+  paused: boolean;
   loadOlder: () => void;
   loadNewer: () => void;
   retry: () => void;
@@ -127,6 +131,8 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
     jumping: jump.running > 0,
     landed: jump.landed,
     error: isError ? query.error : null,
+    olderFailed: query.isFetchPreviousPageError,
+    paused: query.isPaused,
     loadOlder,
     loadNewer,
     retry: () => {

@@ -1209,7 +1209,7 @@ paths:
         and in public channels owners and admins do as well. Only active members of the Space are added
         (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
         message keeps its participants (`forbidden`). Whoever comes back to a channel follows no thread there
-        until they reply, are mentioned or follow again.
+        until they reply, are mentioned or follow again, or until a message of theirs gets its first reply.
       x-error-codes:
         - unauthenticated
         - origin_rejected

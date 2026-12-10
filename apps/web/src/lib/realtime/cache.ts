@@ -194,10 +194,17 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
     queryClient.removeQueries(detail);
   }
   // Everyone who follows a busy thread hears a reply in it at the same moment; each asks for the counters and for the
-  // marks in the conversation's history after its own delay.
+  // marks in the conversation's history after its own delay. Marks that nobody shows go at once: a conversation that
+  // opens within the delay would show them from memory.
+  const shown = isObserved(queryClient, threadQueries.inConversation(spaceId, conversationId).queryKey);
+  if (!shown) {
+    reloadThreadsOf(queryClient, spaceId, conversationId);
+  }
   spread(() => {
     reloadUnread(queryClient);
-    reloadThreadsOf(queryClient, spaceId, conversationId);
+    if (shown) {
+      reloadThreadsOf(queryClient, spaceId, conversationId);
+    }
   });
 }
 
