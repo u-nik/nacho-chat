@@ -573,6 +573,72 @@ func (e Role) Valid() bool {
 	}
 }
 
+// Defines values for ScheduledChangedEventType.
+const (
+	ScheduledChanged ScheduledChangedEventType = "scheduled.changed"
+)
+
+// Valid indicates whether the value is a known member of the ScheduledChangedEventType enum.
+func (e ScheduledChangedEventType) Valid() bool {
+	switch e {
+	case ScheduledChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ScheduledMessageFailure.
+const (
+	ScheduledMessageFailureArchived          ScheduledMessageFailure = "archived"
+	ScheduledMessageFailureError             ScheduledMessageFailure = "error"
+	ScheduledMessageFailureInvalid           ScheduledMessageFailure = "invalid"
+	ScheduledMessageFailureMentionNotAllowed ScheduledMessageFailure = "mention_not_allowed"
+	ScheduledMessageFailureNoAccess          ScheduledMessageFailure = "no_access"
+	ScheduledMessageFailureNotMember         ScheduledMessageFailure = "not_member"
+	ScheduledMessageFailureThreadGone        ScheduledMessageFailure = "thread_gone"
+)
+
+// Valid indicates whether the value is a known member of the ScheduledMessageFailure enum.
+func (e ScheduledMessageFailure) Valid() bool {
+	switch e {
+	case ScheduledMessageFailureArchived:
+		return true
+	case ScheduledMessageFailureError:
+		return true
+	case ScheduledMessageFailureInvalid:
+		return true
+	case ScheduledMessageFailureMentionNotAllowed:
+		return true
+	case ScheduledMessageFailureNoAccess:
+		return true
+	case ScheduledMessageFailureNotMember:
+		return true
+	case ScheduledMessageFailureThreadGone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ScheduledMessageState.
+const (
+	Failed  ScheduledMessageState = "failed"
+	Pending ScheduledMessageState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the ScheduledMessageState enum.
+func (e ScheduledMessageState) Valid() bool {
+	switch e {
+	case Failed:
+		return true
+	case Pending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SearchLanguage.
 const (
 	SearchLanguageDe SearchLanguage = "de"
@@ -793,7 +859,10 @@ type AccountExportSpace struct {
 
 	// Reactions The reactions of the account, including those on messages of others.
 	Reactions []ExportedOwnReaction `json:"reactions"`
-	Slug      string                `json:"slug"`
+
+	// ScheduledMessages What the account has scheduled and the server has not sent yet, pending or failed; by time.
+	ScheduledMessages []ExportedScheduledMessage `json:"scheduledMessages"`
+	Slug              string                     `json:"slug"`
 }
 
 // AccountInvitation defines model for AccountInvitation.
@@ -1294,6 +1363,22 @@ type ExportedPushSubscription struct {
 type ExportedReaction struct {
 	Emoji     string               `json:"emoji"`
 	MemberIds []openapi_types.UUID `json:"memberIds"`
+}
+
+// ExportedScheduledMessage defines model for ExportedScheduledMessage.
+type ExportedScheduledMessage struct {
+	Body           string                   `json:"body"`
+	ConversationId openapi_types.UUID       `json:"conversationId"`
+	CreatedAt      time.Time                `json:"createdAt"`
+	Failure        *ScheduledMessageFailure `json:"failure"`
+	Files          []ExportedFile           `json:"files"`
+	Id             openapi_types.UUID       `json:"id"`
+	SendAt         time.Time                `json:"sendAt"`
+
+	// State `pending`: waits for its time. `failed`: sending did not go through at the time; `failure` says why.
+	// Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
+	State        ScheduledMessageState `json:"state"`
+	ThreadRootId *openapi_types.UUID   `json:"threadRootId"`
 }
 
 // ExportedSession A sign-in in a browser that is still valid.
@@ -2009,6 +2094,97 @@ type ResyncEventType string
 // Role defines model for Role.
 type Role string
 
+// ScheduledChangedEvent One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
+// deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
+// Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
+type ScheduledChangedEvent struct {
+	SpaceId openapi_types.UUID        `json:"spaceId"`
+	Type    ScheduledChangedEventType `json:"type"`
+}
+
+// ScheduledChangedEventType defines model for ScheduledChangedEvent.Type.
+type ScheduledChangedEventType string
+
+// ScheduledMessage A message that the server sends at `sendAt` as if its author sent it then. Only its author sees it. Once
+// it is sent, it is gone, and the conversation has the message with the same `clientId`.
+type ScheduledMessage struct {
+	// Attachments The files that go out with it, in the order in which they were attached.
+	Attachments []File `json:"attachments"`
+
+	// Body Markdown, with mentions as identifiers as in `Message.body`.
+	Body string `json:"body"`
+
+	// ClientId The identifier the client assigned; the sent message carries it as well.
+	ClientId       openapi_types.UUID `json:"clientId"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag `json:"etag"`
+
+	// Failure Set while `state` is `failed`.
+	Failure *ScheduledMessageFailure `json:"failure"`
+	Id      openapi_types.UUID       `json:"id"`
+
+	// Mentions The members of the Space the text mentions, with their current name, as in `Message.mentions`.
+	Mentions []MemberRef `json:"mentions"`
+
+	// MentionsAll The text contains `<@channel>` or `<@here>`.
+	MentionsAll bool `json:"mentionsAll"`
+
+	// SendAt When the server sends it; in the past for a failed one and for one that is being sent.
+	SendAt time.Time `json:"sendAt"`
+
+	// State `pending`: waits for its time. `failed`: sending did not go through at the time; `failure` says why.
+	// Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
+	State ScheduledMessageState `json:"state"`
+
+	// ThreadRootId For a reply, the message it replies to.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+}
+
+// ScheduledMessageCreate defines model for ScheduledMessageCreate.
+type ScheduledMessageCreate struct {
+	// Attachments As in `MessageCreate`.
+	Attachments *[]openapi_types.UUID `json:"attachments,omitempty"`
+
+	// Body May be empty if the message carries files.
+	Body     string             `json:"body"`
+	ClientId openapi_types.UUID `json:"clientId"`
+
+	// SendAt When the server sends the message; an instant, whatever time zone the client shows.
+	SendAt time.Time `json:"sendAt"`
+
+	// ThreadRootId Makes the message a reply to this message of the conversation.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId,omitempty"`
+}
+
+// ScheduledMessageFailure Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
+// was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
+// archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+// allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
+// the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
+// for another reason, after several attempts. A client that does not know a value shows it like `error`.
+type ScheduledMessageFailure string
+
+// ScheduledMessageList defines model for ScheduledMessageList.
+type ScheduledMessageList struct {
+	Items      []ScheduledMessage `json:"items"`
+	NextCursor *string            `json:"nextCursor"`
+}
+
+// ScheduledMessageState `pending`: waits for its time. `failed`: sending did not go through at the time; `failure` says why.
+// Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
+type ScheduledMessageState string
+
+// ScheduledMessageUpdate defines model for ScheduledMessageUpdate.
+type ScheduledMessageUpdate struct {
+	// Body May be empty if the message carries files.
+	Body   *string    `json:"body,omitempty"`
+	SendAt *time.Time `json:"sendAt,omitempty"`
+}
+
 // SearchLanguage The language in which the search reduces words to their stem and skips stop words. A Space has one:
 // the one in which most of what is written there is written.
 type SearchLanguage string
@@ -2336,6 +2512,9 @@ type MessageId = openapi_types.UUID
 // PictureVersion defines model for PictureVersion.
 type PictureVersion = openapi_types.UUID
 
+// ScheduledMessageId defines model for ScheduledMessageId.
+type ScheduledMessageId = openapi_types.UUID
+
 // SpaceId defines model for SpaceId.
 type SpaceId = openapi_types.UUID
 
@@ -2577,6 +2756,22 @@ type SearchMessagesParams struct {
 	HasFile *bool `form:"hasFile,omitempty" json:"hasFile,omitempty"`
 }
 
+// ListScheduledMessagesParams defines parameters for ListScheduledMessages.
+type ListScheduledMessagesParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// UpdateScheduledMessageParams defines parameters for UpdateScheduledMessage.
+type UpdateScheduledMessageParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
 // ListThreadsParams defines parameters for ListThreads.
 type ListThreadsParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -2634,6 +2829,9 @@ type PutNotificationLevelJSONRequestBody = NotificationLevelUpdate
 // PutReadStateJSONRequestBody defines body for PutReadState for application/json ContentType.
 type PutReadStateJSONRequestBody = ReadStateUpdate
 
+// CreateScheduledMessageJSONRequestBody defines body for CreateScheduledMessage for application/json ContentType.
+type CreateScheduledMessageJSONRequestBody = ScheduledMessageCreate
+
 // PutSpaceDeletionJSONRequestBody defines body for PutSpaceDeletion for application/json ContentType.
 type PutSpaceDeletionJSONRequestBody = SpaceDeletionRequest
 
@@ -2645,6 +2843,9 @@ type CreateInvitationJSONRequestBody = InvitationCreate
 
 // UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
 type UpdateMemberJSONRequestBody = MemberUpdate
+
+// UpdateScheduledMessageJSONRequestBody defines body for UpdateScheduledMessage for application/json ContentType.
+type UpdateScheduledMessageJSONRequestBody = ScheduledMessageUpdate
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -2816,6 +3017,9 @@ type ServerInterface interface {
 	// PutReadState Set the read state
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// CreateScheduledMessage Send a message later
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages)
+	CreateScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// DeleteSpaceDeletion Undo the deletion
 	// (DELETE /api/v1/spaces/{spaceId}/deletion)
 	DeleteSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -2894,6 +3098,18 @@ type ServerInterface interface {
 	// GetNotification What the notification about a message shows
 	// (GET /api/v1/spaces/{spaceId}/notifications/{messageId})
 	GetNotification(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId)
+	// ListScheduledMessages One's own scheduled messages
+	// (GET /api/v1/spaces/{spaceId}/scheduled-messages)
+	ListScheduledMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListScheduledMessagesParams)
+	// DeleteScheduledMessage Delete a scheduled message
+	// (DELETE /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId})
+	DeleteScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, scheduledMessageId ScheduledMessageId)
+	// GetScheduledMessage One of one's own scheduled messages
+	// (GET /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId})
+	GetScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, scheduledMessageId ScheduledMessageId)
+	// UpdateScheduledMessage Change the text or the time of a scheduled message
+	// (PATCH /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId})
+	UpdateScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, scheduledMessageId ScheduledMessageId, params UpdateScheduledMessageParams)
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListThreadsParams)
@@ -5065,6 +5281,41 @@ func (siw *ServerInterfaceWrapper) PutReadState(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// CreateScheduledMessage operation middleware
+func (siw *ServerInterfaceWrapper) CreateScheduledMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateScheduledMessage(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteSpaceDeletion operation middleware
 func (siw *ServerInterfaceWrapper) DeleteSpaceDeletion(w http.ResponseWriter, r *http.Request) {
 
@@ -6119,6 +6370,190 @@ func (siw *ServerInterfaceWrapper) GetNotification(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListScheduledMessages operation middleware
+func (siw *ServerInterfaceWrapper) ListScheduledMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListScheduledMessagesParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListScheduledMessages(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteScheduledMessage operation middleware
+func (siw *ServerInterfaceWrapper) DeleteScheduledMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "scheduledMessageId" -------------
+	var scheduledMessageId ScheduledMessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "scheduledMessageId", r.PathValue("scheduledMessageId"), &scheduledMessageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scheduledMessageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteScheduledMessage(w, r, spaceId, scheduledMessageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetScheduledMessage operation middleware
+func (siw *ServerInterfaceWrapper) GetScheduledMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "scheduledMessageId" -------------
+	var scheduledMessageId ScheduledMessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "scheduledMessageId", r.PathValue("scheduledMessageId"), &scheduledMessageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scheduledMessageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetScheduledMessage(w, r, spaceId, scheduledMessageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateScheduledMessage operation middleware
+func (siw *ServerInterfaceWrapper) UpdateScheduledMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "scheduledMessageId" -------------
+	var scheduledMessageId ScheduledMessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "scheduledMessageId", r.PathValue("scheduledMessageId"), &scheduledMessageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scheduledMessageId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateScheduledMessageParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateScheduledMessage(w, r, spaceId, scheduledMessageId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListThreads operation middleware
 func (siw *ServerInterfaceWrapper) ListThreads(w http.ResponseWriter, r *http.Request) {
 
@@ -6403,6 +6838,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/commands", wrapper.RunCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/messages", wrapper.SearchMessages)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages", wrapper.CreateScheduledMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages", wrapper.ListScheduledMessages)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.DeleteScheduledMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.GetScheduledMessage)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.UpdateScheduledMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/threads", wrapper.ListThreads)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/notifications/{messageId}", wrapper.GetNotification)
 
@@ -8961,6 +9401,97 @@ func (response PutReadStatedefaultJSONResponse) VisitPutReadStateResponse(w http
 	return err
 }
 
+type CreateScheduledMessageRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Body           *CreateScheduledMessageJSONRequestBody
+}
+
+type CreateScheduledMessageResponseObject interface {
+	VisitCreateScheduledMessageResponse(w http.ResponseWriter) error
+}
+
+type CreateScheduledMessage200ResponseHeaders struct {
+	ETag string
+}
+
+type CreateScheduledMessage200JSONResponse struct {
+	Body    ScheduledMessage
+	Headers CreateScheduledMessage200ResponseHeaders
+}
+
+func (response CreateScheduledMessage200JSONResponse) VisitCreateScheduledMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateScheduledMessage201ResponseHeaders struct {
+	ETag     string
+	Location string
+}
+
+type CreateScheduledMessage201JSONResponse struct {
+	Body    ScheduledMessage
+	Headers CreateScheduledMessage201ResponseHeaders
+}
+
+func (response CreateScheduledMessage201JSONResponse) VisitCreateScheduledMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateScheduledMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateScheduledMessagedefaultJSONResponse) VisitCreateScheduledMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteSpaceDeletionRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 }
@@ -10135,6 +10666,190 @@ func (response GetNotificationdefaultJSONResponse) VisitGetNotificationResponse(
 	return err
 }
 
+type ListScheduledMessagesRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListScheduledMessagesParams
+}
+
+type ListScheduledMessagesResponseObject interface {
+	VisitListScheduledMessagesResponse(w http.ResponseWriter) error
+}
+
+type ListScheduledMessages200JSONResponse ScheduledMessageList
+
+func (response ListScheduledMessages200JSONResponse) VisitListScheduledMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScheduledMessagesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListScheduledMessagesdefaultJSONResponse) VisitListScheduledMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteScheduledMessageRequestObject struct {
+	SpaceId            SpaceId            `json:"spaceId"`
+	ScheduledMessageId ScheduledMessageId `json:"scheduledMessageId"`
+}
+
+type DeleteScheduledMessageResponseObject interface {
+	VisitDeleteScheduledMessageResponse(w http.ResponseWriter) error
+}
+
+type DeleteScheduledMessage204Response struct {
+}
+
+func (response DeleteScheduledMessage204Response) VisitDeleteScheduledMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteScheduledMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteScheduledMessagedefaultJSONResponse) VisitDeleteScheduledMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScheduledMessageRequestObject struct {
+	SpaceId            SpaceId            `json:"spaceId"`
+	ScheduledMessageId ScheduledMessageId `json:"scheduledMessageId"`
+}
+
+type GetScheduledMessageResponseObject interface {
+	VisitGetScheduledMessageResponse(w http.ResponseWriter) error
+}
+
+type GetScheduledMessage200ResponseHeaders struct {
+	ETag string
+}
+
+type GetScheduledMessage200JSONResponse struct {
+	Body    ScheduledMessage
+	Headers GetScheduledMessage200ResponseHeaders
+}
+
+func (response GetScheduledMessage200JSONResponse) VisitGetScheduledMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScheduledMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetScheduledMessagedefaultJSONResponse) VisitGetScheduledMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateScheduledMessageRequestObject struct {
+	SpaceId            SpaceId            `json:"spaceId"`
+	ScheduledMessageId ScheduledMessageId `json:"scheduledMessageId"`
+	Params             UpdateScheduledMessageParams
+	Body               *UpdateScheduledMessageJSONRequestBody
+}
+
+type UpdateScheduledMessageResponseObject interface {
+	VisitUpdateScheduledMessageResponse(w http.ResponseWriter) error
+}
+
+type UpdateScheduledMessage200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateScheduledMessage200JSONResponse struct {
+	Body    ScheduledMessage
+	Headers UpdateScheduledMessage200ResponseHeaders
+}
+
+func (response UpdateScheduledMessage200JSONResponse) VisitUpdateScheduledMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateScheduledMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateScheduledMessagedefaultJSONResponse) VisitUpdateScheduledMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListThreadsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListThreadsParams
@@ -10383,6 +11098,9 @@ type StrictServerInterface interface {
 	// PutReadState Set the read state
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(ctx context.Context, request PutReadStateRequestObject) (PutReadStateResponseObject, error)
+	// CreateScheduledMessage Send a message later
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages)
+	CreateScheduledMessage(ctx context.Context, request CreateScheduledMessageRequestObject) (CreateScheduledMessageResponseObject, error)
 	// DeleteSpaceDeletion Undo the deletion
 	// (DELETE /api/v1/spaces/{spaceId}/deletion)
 	DeleteSpaceDeletion(ctx context.Context, request DeleteSpaceDeletionRequestObject) (DeleteSpaceDeletionResponseObject, error)
@@ -10461,6 +11179,18 @@ type StrictServerInterface interface {
 	// GetNotification What the notification about a message shows
 	// (GET /api/v1/spaces/{spaceId}/notifications/{messageId})
 	GetNotification(ctx context.Context, request GetNotificationRequestObject) (GetNotificationResponseObject, error)
+	// ListScheduledMessages One's own scheduled messages
+	// (GET /api/v1/spaces/{spaceId}/scheduled-messages)
+	ListScheduledMessages(ctx context.Context, request ListScheduledMessagesRequestObject) (ListScheduledMessagesResponseObject, error)
+	// DeleteScheduledMessage Delete a scheduled message
+	// (DELETE /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId})
+	DeleteScheduledMessage(ctx context.Context, request DeleteScheduledMessageRequestObject) (DeleteScheduledMessageResponseObject, error)
+	// GetScheduledMessage One of one's own scheduled messages
+	// (GET /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId})
+	GetScheduledMessage(ctx context.Context, request GetScheduledMessageRequestObject) (GetScheduledMessageResponseObject, error)
+	// UpdateScheduledMessage Change the text or the time of a scheduled message
+	// (PATCH /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId})
+	UpdateScheduledMessage(ctx context.Context, request UpdateScheduledMessageRequestObject) (UpdateScheduledMessageResponseObject, error)
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(ctx context.Context, request ListThreadsRequestObject) (ListThreadsResponseObject, error)
@@ -12106,6 +12836,40 @@ func (sh *strictHandler) PutReadState(w http.ResponseWriter, r *http.Request, sp
 	}
 }
 
+// CreateScheduledMessage operation middleware
+func (sh *strictHandler) CreateScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request CreateScheduledMessageRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	var body CreateScheduledMessageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateScheduledMessage(ctx, request.(CreateScheduledMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateScheduledMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateScheduledMessageResponseObject); ok {
+		if err := validResponse.VisitCreateScheduledMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteSpaceDeletion operation middleware
 func (sh *strictHandler) DeleteSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
 	var request DeleteSpaceDeletionRequestObject
@@ -12827,6 +13591,122 @@ func (sh *strictHandler) GetNotification(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetNotificationResponseObject); ok {
 		if err := validResponse.VisitGetNotificationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListScheduledMessages operation middleware
+func (sh *strictHandler) ListScheduledMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListScheduledMessagesParams) {
+	var request ListScheduledMessagesRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListScheduledMessages(ctx, request.(ListScheduledMessagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListScheduledMessages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListScheduledMessagesResponseObject); ok {
+		if err := validResponse.VisitListScheduledMessagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteScheduledMessage operation middleware
+func (sh *strictHandler) DeleteScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, scheduledMessageId ScheduledMessageId) {
+	var request DeleteScheduledMessageRequestObject
+
+	request.SpaceId = spaceId
+	request.ScheduledMessageId = scheduledMessageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteScheduledMessage(ctx, request.(DeleteScheduledMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteScheduledMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteScheduledMessageResponseObject); ok {
+		if err := validResponse.VisitDeleteScheduledMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetScheduledMessage operation middleware
+func (sh *strictHandler) GetScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, scheduledMessageId ScheduledMessageId) {
+	var request GetScheduledMessageRequestObject
+
+	request.SpaceId = spaceId
+	request.ScheduledMessageId = scheduledMessageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetScheduledMessage(ctx, request.(GetScheduledMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetScheduledMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetScheduledMessageResponseObject); ok {
+		if err := validResponse.VisitGetScheduledMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateScheduledMessage operation middleware
+func (sh *strictHandler) UpdateScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, scheduledMessageId ScheduledMessageId, params UpdateScheduledMessageParams) {
+	var request UpdateScheduledMessageRequestObject
+
+	request.SpaceId = spaceId
+	request.ScheduledMessageId = scheduledMessageId
+	request.Params = params
+
+	var body UpdateScheduledMessageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateScheduledMessage(ctx, request.(UpdateScheduledMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateScheduledMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateScheduledMessageResponseObject); ok {
+		if err := validResponse.VisitUpdateScheduledMessageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

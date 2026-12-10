@@ -21,6 +21,7 @@ import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
+import { Route as AppSSlugScheduledRouteImport } from './routes/_app/s/$slug/scheduled'
 import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search'
 import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
 import { Route as AppSSlugThreadsRouteImport } from './routes/_app/s/$slug/threads'
@@ -87,6 +88,11 @@ const AppSSlugMembersRoute = AppSSlugMembersRouteImport.update({
   path: '/members',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugScheduledRoute = AppSSlugScheduledRouteImport.update({
+  id: '/scheduled',
+  path: '/scheduled',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugSearchRoute = AppSSlugSearchRouteImport.update({
   id: '/search',
   path: '/search',
@@ -132,6 +138,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
@@ -150,6 +157,7 @@ export interface FileRoutesByTo {
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
@@ -170,6 +178,7 @@ export interface FileRoutesById {
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
+  '/_app/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/_app/s/$slug/search': typeof AppSSlugSearchRoute
   '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/_app/s/$slug/threads': typeof AppSSlugThreadsRoute
@@ -191,6 +200,7 @@ export interface FileRouteTypes {
     | '/s/$slug/channels'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
+    | '/s/$slug/scheduled'
     | '/s/$slug/search'
     | '/s/$slug/settings'
     | '/s/$slug/threads'
@@ -209,6 +219,7 @@ export interface FileRouteTypes {
     | '/s/$slug/channels'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
+    | '/s/$slug/scheduled'
     | '/s/$slug/search'
     | '/s/$slug/settings'
     | '/s/$slug/threads'
@@ -228,6 +239,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/channels'
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
+    | '/_app/s/$slug/scheduled'
     | '/_app/s/$slug/search'
     | '/_app/s/$slug/settings'
     | '/_app/s/$slug/threads'
@@ -330,6 +342,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugMembersRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/scheduled': {
+      id: '/_app/s/$slug/scheduled'
+      path: '/scheduled'
+      fullPath: '/s/$slug/scheduled'
+      preLoaderRoute: typeof AppSSlugScheduledRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/search': {
       id: '/_app/s/$slug/search'
       path: '/search'
@@ -396,6 +415,7 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
+  AppSSlugScheduledRoute: typeof AppSSlugScheduledRoute
   AppSSlugSearchRoute: typeof AppSSlugSearchRoute
   AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
   AppSSlugThreadsRoute: typeof AppSSlugThreadsRoute
@@ -407,6 +427,7 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,
+  AppSSlugScheduledRoute: AppSSlugScheduledRoute,
   AppSSlugSearchRoute: AppSSlugSearchRoute,
   AppSSlugSettingsRoute: AppSSlugSettingsRoute,
   AppSSlugThreadsRoute: AppSSlugThreadsRoute,

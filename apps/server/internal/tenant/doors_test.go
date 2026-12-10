@@ -37,6 +37,7 @@ var doors = map[string][]string{
 		"internal/chat/notification_jobs.go: NotifyWorker.tell",
 		"internal/chat/purge.go: PurgeWorker.Work",
 		"internal/chat/reaction_keys.go: keyReactions",
+		"internal/chat/scheduled.go: failScheduled",
 		"internal/chat/search.go: SearchIndexWorker.Work",
 		"internal/chat/search.go: indexSpace",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",

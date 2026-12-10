@@ -396,7 +396,7 @@ test("file.blocked names the file and, where it still exists, the conversation",
 });
 
 test("events of a Space name it", () => {
-  for (const type of ["conversations.changed", "space.changed", "members.changed"]) {
+  for (const type of ["conversations.changed", "space.changed", "members.changed", "scheduled.changed"]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });
     assert.equal(parse({ type }), null);
     assert.equal(parse({ type, spaceId: "" }), null);

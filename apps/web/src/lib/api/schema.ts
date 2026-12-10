@@ -86,7 +86,8 @@ export interface paths {
          *     sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     and their own reactions and pins. Deleted messages and conversations are missing. What others wrote is in the
+         *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
+         *     conversations are missing. What others wrote is in the
          *     export of the Space (`getSpaceExport`). Keycloak holds the password, second factors and sign-ins
          *     through Google or Microsoft; its account page shows what is stored there.
          *
@@ -1505,6 +1506,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a message later
+         * @description Stores a message that the server sends at `sendAt` as if the member sent it then: into the conversation,
+         *     or as a reply to `threadRootId`. `sendAt` is an instant at least `scheduleMinSeconds` and at most
+         *     `scheduleMaxDays` ahead (`invalid_request` on the field `sendAt`). Everything that sending checks is
+         *     checked now as well and again at sending: text and files as for `createMessage`, belonging to the
+         *     conversation (`forbidden` in a public channel one has not joined), an archived channel
+         *     (`conversation_archived`), the permission for `@channel` and `@here` (`forbidden`) and the message
+         *     replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
+         *     after 24 hours, and they cannot be attached to another message. A member has at most
+         *     `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
+         *     one is `limit_reached`. As with sending, `clientId` identifies the message: if the same one arrives a
+         *     second time, the server answers with the stored one (200), and the message it sends later carries it as
+         *     well. The server does not interpret the text: a slash command cannot be scheduled, the client does not
+         *     offer it. The member hears `scheduled.changed`.
+         */
+        post: operations["createScheduledMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/scheduled-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One's own scheduled messages
+         * @description The scheduled messages of the member in the Space, pending and failed ones, the next one due first (by
+         *     `sendAt`, then by `id`). Nobody sees those of others, whatever role they hold.
+         */
+        get: operations["listScheduledMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                scheduledMessageId: components["parameters"]["ScheduledMessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One of one's own scheduled messages
+         * @description Only for whoever scheduled it; for everyone else, and once it is sent or deleted, it is `not_found`.
+         */
+        get: operations["getScheduledMessage"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a scheduled message
+         * @description Only whoever scheduled it. Its files go with it. Once it is sent or deleted, it is `not_found`. The
+         *     member hears `scheduled.changed`.
+         */
+        delete: operations["deleteScheduledMessage"];
+        options?: never;
+        head?: never;
+        /**
+         * Change the text or the time of a scheduled message
+         * @description Only whoever scheduled it. A new `sendAt` replaces the time and makes a failed message pending again; a
+         *     time less than `scheduleMinSeconds` ahead, the past included, means now: that is "Send now". At most
+         *     `scheduleMaxDays` ahead. Without `sendAt`, a failed message stays failed. The text is checked as when
+         *     sending, `@channel` without the permission is `forbidden`; the files stay as they are. A body without
+         *     either field is `invalid_request`. The member hears `scheduled.changed`.
+         */
+        patch: operations["updateScheduledMessage"];
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/threads": {
         parameters: {
             query?: never;
@@ -1879,6 +1974,8 @@ export interface components {
             reactions: components["schemas"]["ExportedOwnReaction"][];
             /** @description The messages the account pinned, including those of others. */
             pins: components["schemas"]["ExportedOwnPin"][];
+            /** @description What the account has scheduled and the server has not sent yet, pending or failed; by time. */
+            scheduledMessages: components["schemas"]["ExportedScheduledMessage"][];
         };
         ExportedOwnPin: {
             /** Format: uuid */
@@ -1887,6 +1984,22 @@ export interface components {
             conversationId: string;
             /** Format: date-time */
             pinnedAt: string;
+        };
+        ExportedScheduledMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            threadRootId: string | null;
+            body: string;
+            /** Format: date-time */
+            sendAt: string;
+            state: components["schemas"]["ScheduledMessageState"];
+            failure: components["schemas"]["ScheduledMessageFailure"] | null;
+            files: components["schemas"]["ExportedFile"][];
+            /** Format: date-time */
+            createdAt: string;
         };
         ExportedMembership: {
             /**
@@ -2529,6 +2642,89 @@ export interface components {
             body: string;
         };
         /**
+         * @description `pending`: waits for its time. `failed`: sending did not go through at the time; `failure` says why.
+         *     Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
+         * @enum {string}
+         */
+        ScheduledMessageState: "pending" | "failed";
+        /**
+         * @description Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
+         *     was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
+         *     archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+         *     allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
+         *     the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
+         *     for another reason, after several attempts. A client that does not know a value shows it like `error`.
+         * @enum {string}
+         */
+        ScheduledMessageFailure: "not_member" | "no_access" | "archived" | "mention_not_allowed" | "thread_gone" | "invalid" | "error";
+        /**
+         * @description A message that the server sends at `sendAt` as if its author sent it then. Only its author sees it. Once
+         *     it is sent, it is gone, and the conversation has the message with the same `clientId`.
+         */
+        ScheduledMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: uuid
+             * @description For a reply, the message it replies to.
+             */
+            threadRootId: string | null;
+            /**
+             * Format: uuid
+             * @description The identifier the client assigned; the sent message carries it as well.
+             */
+            clientId: string;
+            /** @description Markdown, with mentions as identifiers as in `Message.body`. */
+            body: string;
+            /** @description The members of the Space the text mentions, with their current name, as in `Message.mentions`. */
+            mentions: components["schemas"]["MemberRef"][];
+            /** @description The text contains `<@channel>` or `<@here>`. */
+            mentionsAll: boolean;
+            /** @description The files that go out with it, in the order in which they were attached. */
+            attachments: components["schemas"]["File"][];
+            /**
+             * Format: date-time
+             * @description When the server sends it; in the past for a failed one and for one that is being sent.
+             */
+            sendAt: string;
+            state: components["schemas"]["ScheduledMessageState"];
+            /** @description Set while `state` is `failed`. */
+            failure: components["schemas"]["ScheduledMessageFailure"] | null;
+            etag: components["schemas"]["ETag"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ScheduledMessageList: {
+            items: components["schemas"]["ScheduledMessage"][];
+            nextCursor: string | null;
+        };
+        ScheduledMessageCreate: {
+            /** Format: uuid */
+            clientId: string;
+            /** @description May be empty if the message carries files. */
+            body: string;
+            /**
+             * Format: date-time
+             * @description When the server sends the message; an instant, whatever time zone the client shows.
+             */
+            sendAt: string;
+            /**
+             * Format: uuid
+             * @description Makes the message a reply to this message of the conversation.
+             */
+            threadRootId?: string;
+            /** @description As in `MessageCreate`. */
+            attachments?: string[];
+        };
+        ScheduledMessageUpdate: {
+            /** @description May be empty if the message carries files. */
+            body?: string;
+            /** Format: date-time */
+            sendAt?: string;
+        };
+        /**
          * @description `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
          *     `released`: cleared and available. `blocked`: the scan found something; the file is not available to
          *     anyone.
@@ -2879,6 +3075,17 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
         };
         /**
+         * @description One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
+         *     deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
+         *     Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
+         */
+        ScheduledChangedEvent: {
+            /** @enum {string} */
+            type: "scheduled.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
          * @description The virus scan found malware in a file that the member uploaded. Goes only to this member, on all
          *     devices. The file is not available to anyone; if it is attached to a message, that message comes with
          *     the new state of the file as `message.updated`. `getFile` returns the name of the file.
@@ -3120,6 +3327,7 @@ export interface components {
         ConversationId: string;
         MessageId: string;
         FileId: string;
+        ScheduledMessageId: string;
         /** @description An emoji, built like the icon of a Space. */
         Emoji: string;
         /** @description The token from the invitation link. */
@@ -5360,6 +5568,156 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchResultList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createScheduledMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduledMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description The scheduled message was already stored. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessage"];
+                };
+            };
+            /** @description The stored scheduled message */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listScheduledMessages: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the scheduled messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessageList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getScheduledMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                scheduledMessageId: components["parameters"]["ScheduledMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scheduled message */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteScheduledMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                scheduledMessageId: components["parameters"]["ScheduledMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scheduled message is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateScheduledMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                scheduledMessageId: components["parameters"]["ScheduledMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduledMessageUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed scheduled message */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessage"];
                 };
             };
             default: components["responses"]["Error"];

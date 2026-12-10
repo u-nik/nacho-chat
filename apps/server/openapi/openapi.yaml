@@ -45,8 +45,9 @@ x-error-codes: [internal, invalid_request, not_found]
 # Limits that server and client must both know. The server enforces them (apps/server/internal/spaces).
 # "PerDay" counts the last 24 hours, not the calendar day. `limit_reached` means one of them, depending on the
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
-# Space's channels when creating a channel; the quota when registering a file. The uploads per hour answer with
-# `rate_limited`: there, waiting helps.
+# Space's channels when creating a channel; the quota when registering a file; the member's scheduled messages when
+# scheduling one. The uploads per hour answer with `rate_limited`: there, waiting helps. `scheduleMinSeconds` and
+# `scheduleMaxDays` bound how far ahead a message is scheduled.
 # Lengths (`minLength`, `maxLength`) count characters (code points), as OpenAPI defines it, not bytes and not the
 # UTF-16 units of JavaScript; the exception is the email address, whose length counts in bytes (UTF-8).
 x-limits:
@@ -70,6 +71,9 @@ x-limits:
   attachmentsPerMessage: 10
   uploadsPerMemberAndHour: 200
   channelsPerSpace: 1000
+  scheduledMessagesPerMember: 100
+  scheduleMinSeconds: 60
+  scheduleMaxDays: 120
   pictureBytes: 524288
   pictureSourceSide: 1024
   pictureSide: 256
@@ -207,7 +211,8 @@ paths:
         sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-        and their own reactions and pins. Deleted messages and conversations are missing. What others wrote is in the
+        their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
+        conversations are missing. What others wrote is in the
         export of the Space (`getSpaceExport`). Keycloak holds the password, second factors and sign-ins
         through Google or Microsoft; its account page shows what is stored there.
 
@@ -2322,6 +2327,166 @@ paths:
                 $ref: "#/components/schemas/SearchResultList"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: createScheduledMessage
+      tags: [messages]
+      summary: Send a message later
+      description: |
+        Stores a message that the server sends at `sendAt` as if the member sent it then: into the conversation,
+        or as a reply to `threadRootId`. `sendAt` is an instant at least `scheduleMinSeconds` and at most
+        `scheduleMaxDays` ahead (`invalid_request` on the field `sendAt`). Everything that sending checks is
+        checked now as well and again at sending: text and files as for `createMessage`, belonging to the
+        conversation (`forbidden` in a public channel one has not joined), an archived channel
+        (`conversation_archived`), the permission for `@channel` and `@here` (`forbidden`) and the message
+        replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
+        after 24 hours, and they cannot be attached to another message. A member has at most
+        `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
+        one is `limit_reached`. As with sending, `clientId` identifies the message: if the same one arrives a
+        second time, the server answers with the stored one (200), and the message it sends later carries it as
+        well. The server does not interpret the text: a slash command cannot be scheduled, the client does not
+        offer it. The member hears `scheduled.changed`.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduledMessageCreate"
+      responses:
+        "200":
+          description: The scheduled message was already stored.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledMessage"
+        "201":
+          description: The stored scheduled message
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledMessage"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/scheduled-messages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listScheduledMessages
+      tags: [messages]
+      summary: One's own scheduled messages
+      description: |
+        The scheduled messages of the member in the Space, pending and failed ones, the next one due first (by
+        `sendAt`, then by `id`). Nobody sees those of others, whatever role they hold.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the scheduled messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledMessageList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ScheduledMessageId"
+    get:
+      operationId: getScheduledMessage
+      tags: [messages]
+      summary: One of one's own scheduled messages
+      description: |
+        Only for whoever scheduled it; for everyone else, and once it is sent or deleted, it is `not_found`.
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: The scheduled message
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledMessage"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateScheduledMessage
+      tags: [messages]
+      summary: Change the text or the time of a scheduled message
+      description: |
+        Only whoever scheduled it. A new `sendAt` replaces the time and makes a failed message pending again; a
+        time less than `scheduleMinSeconds` ahead, the past included, means now: that is "Send now". At most
+        `scheduleMaxDays` ahead. Without `sendAt`, a failed message stays failed. The text is checked as when
+        sending, `@channel` without the permission is `forbidden`; the files stay as they are. A body without
+        either field is `invalid_request`. The member hears `scheduled.changed`.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - rate_limited
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduledMessageUpdate"
+      responses:
+        "200":
+          description: The changed scheduled message
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledMessage"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteScheduledMessage
+      tags: [messages]
+      summary: Delete a scheduled message
+      description: |
+        Only whoever scheduled it. Its files go with it. Once it is sent or deleted, it is `not_found`. The
+        member hears `scheduled.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, rate_limited, internal]
+      responses:
+        "204":
+          description: The scheduled message is deleted.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/threads:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -2420,6 +2585,13 @@ components:
         format: uuid
     FileId:
       name: fileId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ScheduledMessageId:
+      name: scheduledMessageId
       in: path
       required: true
       schema:
@@ -2956,7 +3128,7 @@ components:
     AccountExportSpace:
       type: object
       description: What the account is and wrote in a Space.
-      required: [id, slug, name, membership, conversations, messages, reactions, pins]
+      required: [id, slug, name, membership, conversations, messages, reactions, pins, scheduledMessages]
       properties:
         id:
           type: string
@@ -2995,6 +3167,11 @@ components:
           description: The messages the account pinned, including those of others.
           items:
             $ref: "#/components/schemas/ExportedOwnPin"
+        scheduledMessages:
+          type: array
+          description: What the account has scheduled and the server has not sent yet, pending or failed; by time.
+          items:
+            $ref: "#/components/schemas/ExportedScheduledMessage"
     ExportedOwnPin:
       type: object
       required: [messageId, conversationId, pinnedAt]
@@ -3006,6 +3183,38 @@ components:
           type: string
           format: uuid
         pinnedAt:
+          type: string
+          format: date-time
+    ExportedScheduledMessage:
+      type: object
+      required: [id, conversationId, threadRootId, body, sendAt, state, failure, files, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+        body:
+          type: string
+        sendAt:
+          type: string
+          format: date-time
+        state:
+          $ref: "#/components/schemas/ScheduledMessageState"
+        failure:
+          allOf:
+            - $ref: "#/components/schemas/ScheduledMessageFailure"
+          nullable: true
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedFile"
+        createdAt:
           type: string
           format: date-time
     ExportedMembership:
@@ -4089,6 +4298,136 @@ components:
           type: string
           maxLength: 10000
           description: May be empty if the message carries files.
+    ScheduledMessageState:
+      type: string
+      enum: [pending, failed]
+      description: |
+        `pending`: waits for its time. `failed`: sending did not go through at the time; `failure` says why.
+        Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
+    ScheduledMessageFailure:
+      type: string
+      enum: [not_member, no_access, archived, mention_not_allowed, thread_gone, invalid, error]
+      description: |
+        Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
+        was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
+        archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+        allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
+        the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
+        for another reason, after several attempts. A client that does not know a value shows it like `error`.
+    ScheduledMessage:
+      type: object
+      description: |
+        A message that the server sends at `sendAt` as if its author sent it then. Only its author sees it. Once
+        it is sent, it is gone, and the conversation has the message with the same `clientId`.
+      required:
+        - id
+        - conversationId
+        - threadRootId
+        - clientId
+        - body
+        - mentions
+        - mentionsAll
+        - attachments
+        - sendAt
+        - state
+        - failure
+        - etag
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: For a reply, the message it replies to.
+        clientId:
+          type: string
+          format: uuid
+          description: The identifier the client assigned; the sent message carries it as well.
+        body:
+          type: string
+          description: Markdown, with mentions as identifiers as in `Message.body`.
+        mentions:
+          type: array
+          description: The members of the Space the text mentions, with their current name, as in `Message.mentions`.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        mentionsAll:
+          type: boolean
+          description: The text contains `<@channel>` or `<@here>`.
+        attachments:
+          type: array
+          description: The files that go out with it, in the order in which they were attached.
+          items:
+            $ref: "#/components/schemas/File"
+        sendAt:
+          type: string
+          format: date-time
+          description: When the server sends it; in the past for a failed one and for one that is being sent.
+        state:
+          $ref: "#/components/schemas/ScheduledMessageState"
+        failure:
+          allOf:
+            - $ref: "#/components/schemas/ScheduledMessageFailure"
+          nullable: true
+          description: Set while `state` is `failed`.
+        etag:
+          $ref: "#/components/schemas/ETag"
+        createdAt:
+          type: string
+          format: date-time
+    ScheduledMessageList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScheduledMessage"
+        nextCursor:
+          type: string
+          nullable: true
+    ScheduledMessageCreate:
+      type: object
+      required: [clientId, body, sendAt]
+      properties:
+        clientId:
+          type: string
+          format: uuid
+        body:
+          type: string
+          maxLength: 10000
+          description: May be empty if the message carries files.
+        sendAt:
+          type: string
+          format: date-time
+          description: When the server sends the message; an instant, whatever time zone the client shows.
+        threadRootId:
+          type: string
+          format: uuid
+          description: Makes the message a reply to this message of the conversation.
+        attachments:
+          type: array
+          maxItems: 10
+          description: As in `MessageCreate`.
+          items:
+            type: string
+            format: uuid
+    ScheduledMessageUpdate:
+      type: object
+      properties:
+        body:
+          type: string
+          maxLength: 10000
+          description: May be empty if the message carries files.
+        sendAt:
+          type: string
+          format: date-time
     FileStatus:
       type: string
       enum: [uploading, scanning, released, blocked]
@@ -4584,6 +4923,20 @@ components:
           format: uuid
         kind:
           $ref: "#/components/schemas/NotificationKind"
+    ScheduledChangedEvent:
+      type: object
+      description: |
+        One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
+        deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
+        Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [scheduled.changed]
+        spaceId:
+          type: string
+          format: uuid
     FileBlockedEvent:
       type: object
       description: |

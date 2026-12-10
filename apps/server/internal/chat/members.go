@@ -195,7 +195,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 			}
 		}
 		if conversation.Kind == kindPrivate && conversation.MemberCount == 0 {
-			if err := s.discard(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
+			if err := s.discard(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, conversationID); err != nil {
 				return err
 			}
 			if err := recordChannel(ctx, scope, audit.ChannelDeleted, conversationID, map[string]any{"reason": "empty"}); err != nil {

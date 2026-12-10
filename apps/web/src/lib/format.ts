@@ -69,3 +69,34 @@ export function formatDay(locale: string, iso: string, now: Date): string {
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
   }).format(date);
 }
+
+// When something is due, inside a sentence: yesterday, today and tomorrow in words, otherwise with weekday and date; the
+// year only if it is not the current one. Always with the time.
+export function formatDue(locale: string, iso: string, now: Date): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  const time = formatTime(locale, iso);
+  const days = Math.round((startOfDay(date) - startOfDay(now)) / DAY_MS);
+  if (Math.abs(days) <= 1) {
+    return `${new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day")}, ${time}`;
+  }
+  const day = new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  }).format(date);
+  return `${day}, ${time}`;
+}
+
+// The name of the weekday, written out.
+export function formatWeekday(locale: string, date: Date): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(date);
+}
+
+// The browser's time zone by its name (such as Europe/Berlin): the times that the person picks count in it.
+export function timeZoneName(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}

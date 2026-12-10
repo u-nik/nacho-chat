@@ -118,7 +118,7 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 		if channel.Kind != kindPrivate || channel.MemberCount > 0 {
 			continue
 		}
-		if err := s.discard(ctx, change.Tx, change.Queries, change.SpaceID, channel.ID); err != nil {
+		if err := s.discard(ctx, change.Tx, change.Queries, change.Outbox, change.SpaceID, channel.ID); err != nil {
 			return err
 		}
 		err := audit.Record(ctx, change.Queries, change.SpaceID, audit.Event{
@@ -135,10 +135,17 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 	return nil
 }
 
-// ForgetMember removes what only the member saw of the space: the threads they followed and their
-// notifications. Whoever leaves a single channel loses both there (forgetChannel); whoever leaves the space
-// has nothing to come back to, and a new membership starts afresh.
+// ForgetMember removes what only the member saw of the space: the threads they followed, their
+// notifications and their scheduled messages with the files of those. Whoever leaves a single channel loses
+// the threads and notifications there (forgetChannel) and keeps the scheduled messages; whoever leaves the
+// space has nothing to come back to, a new membership starts afresh, and nothing is sent in their name any
+// more.
 func (s *Service) ForgetMember(ctx context.Context, change Change, memberID uuid.UUID) error {
+	// The scheduled messages before the threads: sending one of them as a reply locks it first and then the
+	// author's thread.
+	if err := forgetScheduled(ctx, change.Queries, change.SpaceID, memberID); err != nil {
+		return err
+	}
 	err := change.Queries.DeleteThreadSubscriptionsOfMember(ctx, dbgen.DeleteThreadSubscriptionsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
 	if err != nil {
 		return fmt.Errorf("forget threads of member: %w", err)

@@ -18,7 +18,8 @@ export type RealtimeEvent =
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
   | Schemas["NotificationEvent"]
-  | Schemas["FileBlockedEvent"];
+  | Schemas["FileBlockedEvent"]
+  | Schemas["ScheduledChangedEvent"];
 
 type Fields = Record<string, unknown>;
 
@@ -264,6 +265,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "conversations.changed":
     case "space.changed":
     case "members.changed":
+    case "scheduled.changed":
       return isId(spaceId) ? { type, spaceId } : null;
     case "member.updated":
       return isId(spaceId) && isId(record.memberId) ? { type, spaceId, memberId: record.memberId } : null;

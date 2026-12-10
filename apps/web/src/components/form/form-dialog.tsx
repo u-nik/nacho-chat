@@ -14,6 +14,9 @@ interface FormDialogProps {
   testId: string;
   // Where focus goes on closing if the element that opened the dialog has disappeared (DialogContent).
   fallbackFocus?: () => HTMLElement | null;
+  // Decides where focus goes on closing instead of the element that opened the dialog (`preventDefault`), for example
+  // when that element is disabled after saving.
+  onCloseAutoFocus?: (event: Event) => void;
   // Mounted only on opening: every new dialog starts with an empty state.
   children: ReactNode;
 }
@@ -34,6 +37,7 @@ export function FormDialog({
   description,
   testId,
   fallbackFocus,
+  onCloseAutoFocus,
   children,
 }: FormDialogProps) {
   const messages = useMessages();
@@ -90,6 +94,7 @@ export function FormDialog({
             }
           }
         }}
+        onCloseAutoFocus={(event) => onCloseAutoFocus?.(event)}
         data-testid={testId}
       >
         <DialogHeader>

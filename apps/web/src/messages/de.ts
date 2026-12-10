@@ -8,6 +8,7 @@ import type { EmojiGroup } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { ConnectionStatus } from "@/lib/realtime/store";
+import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
   ConversationKind,
   EmojiSkinTone,
@@ -16,6 +17,7 @@ import type {
   NotificationLevel,
   PresenceStatus,
   Role,
+  ScheduledFailure,
   SearchLanguage,
 } from "@/types";
 
@@ -33,6 +35,8 @@ const files = (count: number) => (plural.select(count) === "one" ? `${count} Dat
 const hits = (count: number) => `${count} Treffer`;
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
+const scheduledMessages = (count: number) =>
+  plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
 
 // Warum sich ein Feld im Formular eines Channels nicht bedienen lässt.
 function channelLock(field: ChannelField, lock: ChannelLock): string {
@@ -678,6 +682,89 @@ export const de = {
     pinFailed: "Die Nachricht wurde nicht angeheftet",
     unpinFailed: "Die Nachricht ist weiter angeheftet",
     limit: (max: number) => `Eine Konversation hat höchstens ${max} angeheftete Nachrichten. Löse zuerst eine davon.`,
+  },
+  scheduled: {
+    title: "Geplant",
+    description: "Deine Nachrichten in diesem Space, die später rausgehen; die nächste steht oben.",
+    count: (total: number, failed: number) =>
+      failed > 0 ? `${scheduledMessages(total)}, davon ${failed} nicht gesendet` : scheduledMessages(total),
+    empty: {
+      title: "Nichts geplant",
+      text: "Mit „Später senden“ neben dem Senden-Knopf planst du eine Nachricht für später.",
+    },
+    inConversation: (count: number) => `${scheduledMessages(count)} in dieser Konversation`,
+    scheduledFor: (when: string) => `Geplant für ${when}`,
+    dueAt: (when: string) => `Geplant war ${when}`,
+    reply: "Antwort in einem Thread",
+    unknownConversation: "Eine Konversation, die du nicht mehr siehst",
+    notSent: "Nicht gesendet",
+    failures: {
+      not_member: "Du warst in diesem Space nicht mehr aktiv.",
+      no_access: "Du gehörtest der Konversation nicht mehr an.",
+      archived: "Der Channel wurde archiviert.",
+      mention_not_allowed: "Du durftest @channel und @here dort nicht mehr verwenden.",
+      thread_gone: "Die Nachricht, auf die du antwortest, wurde gelöscht.",
+      invalid:
+        "Text oder Dateien haben die Prüfung beim Senden nicht mehr bestanden, etwa eine Datei, die der Virenscan blockiert hat.",
+      error: "Der Server konnte sie nicht senden.",
+    } satisfies Record<ScheduledFailure, string>,
+    newTime: "Wähle eine neue Zeit, um sie doch noch zu senden.",
+    files: "Dateien",
+    edit: "Text bearbeiten",
+    reschedule: "Zeit ändern",
+    sendNow: "Jetzt senden",
+    delete: "Löschen",
+    editDialog: {
+      title: "Geplante Nachricht bearbeiten",
+      description: "Der neue Text geht zur geplanten Zeit raus; die Dateien bleiben, wie sie sind.",
+      label: "Text",
+      gone: "Diese Nachricht ist nicht mehr geplant: Sie wurde inzwischen gesendet oder gelöscht.",
+      saved: "Text gespeichert",
+    },
+    rescheduleDialog: {
+      title: "Zeit ändern",
+      description: "Die Nachricht geht zur neuen Zeit raus.",
+      submit: "Zeit speichern",
+      saved: (when: string) => `Jetzt geplant für ${when}`,
+    },
+    sending: "Die Nachricht wird jetzt gesendet",
+    sendNowFailed: "Die Nachricht wurde nicht gesendet",
+    deleteFailed: "Die geplante Nachricht wurde nicht gelöscht",
+    confirmDelete: {
+      title: "Geplante Nachricht löschen?",
+      text: "Ihr Text und ihre Dateien sind dann weg. Das lässt sich nicht zurücknehmen.",
+      confirm: "Löschen",
+    },
+    deleted: "Geplante Nachricht gelöscht",
+    failedNotice: "Eine geplante Nachricht wurde nicht gesendet",
+    show: "Anzeigen",
+    limit: (max: number) =>
+      `Du hast in diesem Space schon ${max} geplante Nachrichten. Sende oder lösche zuerst welche.`,
+    later: {
+      label: "Später senden",
+      inOneHour: "In einer Stunde",
+      tomorrowAt: (time: string) => `Morgen um ${time}`,
+      weekdayAt: (weekday: string, time: string) => `${weekday} um ${time}`,
+      custom: "Eigene Zeit …",
+      failed: "Die Nachricht wurde nicht geplant.",
+      threadGone: "Die Nachricht, auf die du antwortest, gibt es nicht mehr.",
+    },
+    picker: {
+      title: "Später senden",
+      description: "Wähle, wann die Nachricht rausgeht.",
+      date: "Datum",
+      time: "Uhrzeit",
+      zone: (zone: string) => `In deiner Zeitzone, ${zone}.`,
+      submit: "Planen",
+      submitting: "Wird geplant …",
+      problems: (days: number) =>
+        ({
+          invalid: "Bitte gib Datum und Uhrzeit an.",
+          too_soon: "Wähle eine Zeit mindestens eine Minute ab jetzt.",
+          too_late: `Wähle eine Zeit höchstens ${days} Tage ab jetzt.`,
+        }) satisfies Record<ScheduleProblem, string>,
+      bounds: (days: number) => `Wähle eine Zeit zwischen einer Minute und ${days} Tagen ab jetzt.`,
+    },
   },
   search: {
     title: "Suche",

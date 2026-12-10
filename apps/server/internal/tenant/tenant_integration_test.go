@@ -152,6 +152,13 @@ func newWorld(t *testing.T) *world {
 		// Whoever writes has read.
 		exec("update conversation_members set last_read_seq = $4 where space_id = $1 and conversation_id = $2 and member_id = $3",
 			spaceID, conversationID, members[0], messages)
+		// And has something to say later, with a file that waits for it.
+		scheduledID := id(t)
+		exec(`insert into scheduled_messages (space_id, id, conversation_id, author_id, client_id, body, send_at)
+		      values ($1, $2, $3, $4, $5, 'later', now() + interval '1 hour')`, spaceID, scheduledID, conversationID, members[0], id(t))
+		exec(`insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, status, scheduled_message_id, position)
+		      values ($1, $2, $3, $4, 'later.txt', 5, $5, 'released', $6, 1)`,
+			spaceID, id(t), conversationID, members[0], "spaces/"+spaceID.String()+"/"+id(t).String(), scheduledID)
 		return conversationID
 	}
 	w.acmeGeneral = conversation(w.acme, "public", "general", 2, w.adaInAcme, w.bobInAcme, w.cyInAcme)
