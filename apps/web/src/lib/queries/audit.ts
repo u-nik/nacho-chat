@@ -8,7 +8,8 @@ const AUDIT_PATH = "/api/v1/spaces/{spaceId}/audit-events" satisfies keyof paths
 
 export const auditQueries = {
   // A Space's audit log as the filters narrow it, newest entry first, across the API's pages. No event keeps it current:
-  // it loads every time the log opens and when the owner asks for it again.
+  // it loads every time the log opens and when the owner asks for it again. The route's loader loads it on opening; the
+  // view does not load it a second time when it mounts.
   list: (spaceId: string, request: AuditRequest) =>
     infiniteQueryOptions({
       ...cursorQueryOptions(
@@ -22,5 +23,6 @@ export const auditQueries = {
         },
       ),
       staleTime: 0,
+      refetchOnMount: false,
     }),
 };
