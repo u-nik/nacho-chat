@@ -1449,10 +1449,19 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	lobby := a.mainChannel(t, bob, globex)
 	elsewhere := a.say(t, bob, globex, lobby.Id, "there")
 
+	// The rows from before the key are placed relative to one moment, read from the database once: comparing their
+	// age with now() later would depend on how long the test took.
+	if a.owner == nil {
+		a.owner = a.database.Owner(t)
+	}
+	var base time.Time
+	if err := a.owner.QueryRow(t.Context(), "select date_trunc('second', clock_timestamp())").Scan(&base); err != nil {
+		t.Fatal(err)
+	}
 	old := func(space openapi.Space, target, member uuid.UUID, emoji string, minutesAgo int) {
 		t.Helper()
 		a.sql(t, `insert into reactions (space_id, message_id, emoji, member_id, created_at)
-			values ($1, $2, $3, $4, now() - make_interval(mins => $5))`, space.Id, target, emoji, member, minutesAgo)
+			values ($1, $2, $3, $4, $6::timestamptz - make_interval(mins => $5))`, space.Id, target, emoji, member, minutesAgo, base)
 	}
 	// Bob gave the picture first, Ada the plain heart and later the picture too, Cy the plain one; a rocket
 	// and a keycap in two spellings stand next to it.
@@ -1591,10 +1600,12 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 		if a.owner == nil {
 			a.owner = a.database.Owner(t)
 		}
+		// A row from before shows how many minutes before the moment it was placed; one the API wrote shows "new".
 		found, err := a.owner.Query(t.Context(), `select emoji || ' ' || emoji_key || ' ' || (select coalesce(nullif(m.display_name, ''), x.name)
 				from memberships m join accounts x on x.id = m.account_id where m.id = r.member_id) || ' ' ||
-				round(extract(epoch from now() - created_at) / 60)::int
-			from reactions r where message_id = $1 order by created_at`, target)
+				case when mod(extract(epoch from $2::timestamptz - created_at), 60) = 0
+				     then (extract(epoch from $2::timestamptz - created_at) / 60)::int::text else 'new' end
+			from reactions r where message_id = $1 order by created_at`, target, base)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1630,7 +1641,7 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	if got := a.shownAs(t, ada, acme, general.Id, message.Id).Revision; got != revision {
 		t.Errorf("the job moved the revision from %d to %d", revision, got)
 	}
-	if got := rows(other.Id); !slices.Equal(got, []string{"👍 👍 Bob 0", picture + " " + plain + " Bob 0", picture + " " + plain + " Cy -1"}) {
+	if got := rows(other.Id); !slices.Equal(got, []string{"👍 👍 Bob new", picture + " " + plain + " Bob new", picture + " " + plain + " Cy -1"}) {
 		t.Errorf("rows next to a reaction with its key, after the job = %q", got)
 	}
 	if got := summary(a.shownAs(t, bob, acme, general.Id, other.Id).Reactions); !slices.Equal(got, []string{"👍 1 mine", picture + " 2 mine"}) {

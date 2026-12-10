@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -99,6 +100,121 @@ func TestTheCollationOfAddressesKeepsTheNewestOfInvitationsThatFallTogether(t *t
 	}
 	if len(open) != 1 || open[0] != newer {
 		t.Errorf("open invitations %v, want only the newer %v", open, newer)
+	}
+}
+
+// Migration 00018 commits statement by statement, so that it never holds both of its tables at once. A pod that
+// dies halfway leaves no version behind; the next one runs every statement again, and each must take that.
+func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down to 17: %v", err)
+	}
+	// As far as the first statements got before the pod died: the function and the column exist, the rest does not,
+	// and no version says the migration ran.
+	for _, statement := range []string{
+		`create function nacho_emoji_key(emoji text) returns text language sql immutable
+		 as $$ select translate(emoji, U&'\FE0E\FE0F', '') $$`,
+		"alter table reactions add column emoji_key text",
+	} {
+		if _, err := conn.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
+	}
+	// Once more from the top, as if the version had not been written either.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 18"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up after the version went missing: %v", err)
+	}
+	var policies, columns int
+	if err := conn.QueryRowContext(ctx, "select count(*) from pg_policies where tablename = 'reactions' and policyname = 'reactions_update'").Scan(&policies); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowContext(ctx, `select count(*) from information_schema.columns
+		where (table_name, column_name) in (('reactions', 'emoji_key'), ('accounts', 'emoji_skin_tone'))`).Scan(&columns); err != nil {
+		t.Fatal(err)
+	}
+	if policies != 1 || columns != 2 {
+		t.Errorf("after running again: %d update policies, %d of the two columns", policies, columns)
+	}
+	// Down and up again work as well.
+	if _, err := provider.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down to 17 again: %v", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// A request of the previous release that reads accounts and then reactions (a page of the history) does not deadlock
+// with migration 00018, which changes both tables: the migration holds neither while it waits for the other.
+func TestTheMigrationOfReactionKeysWaitsForARequestWithoutADeadlock(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down to 17: %v", err)
+	}
+	request, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = request.Rollback() })
+	if _, err := request.ExecContext(ctx, "select count(*) from accounts"); err != nil {
+		t.Fatal(err)
+	}
+	migrated := make(chan error, 1)
+	go func() {
+		_, err := provider.Up(ctx)
+		migrated <- err
+	}()
+	// The migration has come as far as accounts and waits for the request.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var waiting int
+		if err := conn.QueryRowContext(ctx, "select count(*) from pg_locks where relation = 'accounts'::regclass and not granted").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the migration never waited for accounts")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The request goes on to reactions, which the migration has already let go of.
+	if _, err := request.ExecContext(ctx, "select count(*) from reactions"); err != nil {
+		t.Fatalf("the request after the migration took reactions: %v", err)
+	}
+	if err := request.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-migrated; err != nil {
+		t.Fatalf("migration: %v", err)
 	}
 }
 

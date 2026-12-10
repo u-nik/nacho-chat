@@ -160,10 +160,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   typed (`commandText`).
 - Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
   `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
-  `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut
-  `emoji.skinTones` (`useSkinVariants`); the buttons only say which emoji have some (`data-toned`). The emoji of
+  `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut `emoji.skinTones`
+  (`useSkinVariants`); the buttons only say which emoji have some (`data-toned`). Where the person picks an emoji,
   reactions are compared by `emojiKey` from `src/lib/reactions.ts`, as the server compares them, never as text: a
-  message may carry "❤" where the picker offers "❤️".
+  message may carry "❤" where the picker offers "❤️". An event and the take-back of one's own reaction name the spelling
+  the message shows and change only that entry.
 - A list whose matches the server searches keeps showing the previous matches while typing continues
   (`keepPreviousData`), but only as far as they still match what was typed (`stillMatching`): Enter must not insert
   anything unrelated to what was typed.

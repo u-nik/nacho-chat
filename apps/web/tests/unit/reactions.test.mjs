@@ -91,13 +91,38 @@ test("two spellings of an emoji are one reaction, under the spelling the message
   // Another skin tone is another reaction.
   assert.deepEqual(reactionWith(shown, "👍🏽"), { emoji: "👍🏽", reacted: false });
 
-  assert.deepEqual(withoutOwnReaction(shown, PICTURE).reactions[0], { emoji: PLAIN, count: 1, reacted: false });
+  // The take-back names the spelling the message shows, and so does the event about it.
+  assert.deepEqual(withoutOwnReaction(shown, PLAIN).reactions[0], { emoji: PLAIN, count: 1, reacted: false });
   assert.equal(withoutOwnReaction(shown, "👍🏽"), shown);
-
   const heard = message([{ emoji: PLAIN, count: 2 }]);
-  assert.deepEqual(withOwnChange(heard, { emoji: PICTURE, memberId: "ich", added: true }, "ich").reactions, [
+  assert.deepEqual(withOwnChange(heard, { emoji: PLAIN, memberId: "ich", added: true }, "ich").reactions, [
     { emoji: PLAIN, count: 2, reacted: true },
   ]);
+});
+
+test("a change to one spelling says nothing about another the message still lists", () => {
+  // A pod of the previous release removed the own picture; the own plain heart is still there.
+  const heard = message([{ emoji: PLAIN, count: 1, reacted: true }]);
+  assert.deepEqual(withOwnChange(heard, { emoji: PICTURE, memberId: "ich", added: false }, "ich").reactions, [
+    { emoji: PLAIN, count: 1, reacted: true },
+  ]);
+  assert.deepEqual(
+    withOwnChange(
+      message([
+        { emoji: PLAIN, count: 1, reacted: true },
+        { emoji: PICTURE, count: 1, reacted: true },
+      ]),
+      { emoji: PICTURE, memberId: "ich", added: false },
+      "ich",
+    ).reactions,
+    [
+      { emoji: PLAIN, count: 1, reacted: true },
+      { emoji: PICTURE, count: 1, reacted: false },
+    ],
+  );
+  // The take-back of the picture is answered late; another response has meanwhile shown the message without it.
+  const later = message([{ emoji: PLAIN, count: 1, reacted: true }]);
+  assert.equal(withoutOwnReaction(later, PICTURE), later);
 });
 
 test("where a server of the previous release lists two spellings, each is its own entry", () => {

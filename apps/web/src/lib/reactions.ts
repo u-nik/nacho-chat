@@ -10,14 +10,11 @@ export function emojiKey(emoji: string): string {
   return emoji.replace(/[\uFE0E\uFE0F]/gu, "");
 }
 
-// The entry under which a message carries an emoji. The exact spelling comes first: a pod of the previous release
-// still lists two spellings side by side.
+// The entry under which a message carries an emoji, as the server named it: in an event and in what the client sent,
+// that is always the spelling the message shows. A pod of the previous release lists two spellings side by side, and a
+// change to one of them says nothing about the other.
 function carried(message: Pick<Message, "reactions">, emoji: string): Reaction | undefined {
-  const key = emojiKey(emoji);
-  return (
-    message.reactions.find((reaction) => reaction.emoji === emoji) ??
-    message.reactions.find((reaction) => emojiKey(reaction.emoji) === key)
-  );
+  return message.reactions.find((reaction) => reaction.emoji === emoji);
 }
 
 // An event names who added or removed which emoji. If it was the person themselves (in another tab), this settles
@@ -58,8 +55,10 @@ export function withoutOwnReaction(message: Message, emoji: string): Message {
 }
 
 // What picking an emoji on a message means. The message carries an emoji under the spelling that arrived first, and a
-// pick names that one: a server of the previous release still tells the spellings apart.
+// pick names that one, even where the picker offers the other: a server of the previous release still tells the
+// spellings apart.
 export function reactionWith(message: Pick<Message, "reactions">, emoji: string): { emoji: string; reacted: boolean } {
-  const shown = carried(message, emoji);
+  const key = emojiKey(emoji);
+  const shown = carried(message, emoji) ?? message.reactions.find((reaction) => emojiKey(reaction.emoji) === key);
   return { emoji: shown?.emoji ?? emoji, reacted: shown?.reacted === true };
 }
