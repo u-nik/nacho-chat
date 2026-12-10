@@ -953,7 +953,7 @@ export const en: Messages = {
     confirmDeactivate: {
       title: (name) => `Deactivate ${name}?`,
       text: "The person loses access to this space until somebody reactivates them.",
-      privateChannels: (count) => `${privateChannels(count)} will have no active member.`,
+      privateChannels: (count) => `${privateChannels(count)} will have no active person left.`,
       confirm: "Deactivate",
     },
     confirmDemote: {
@@ -1354,7 +1354,7 @@ export const en: Messages = {
         reason === "empty"
           ? `The channel ${target} was deleted because no member was left`
           : reason === "orphaned"
-            ? `${actor} deleted the private channel ${target}, which had no active member left`
+            ? `${actor} deleted the private channel ${target}, which had no active person left`
             : `${actor} deleted the channel ${target}`,
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all ? `${actor} added ${members(count)} of the space to ${target}` : `${actor} added ${member} to ${target}`,

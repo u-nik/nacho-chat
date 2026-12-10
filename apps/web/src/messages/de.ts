@@ -998,8 +998,8 @@ export const de = {
       text: "Die Person verliert den Zugang zu diesem Space, bis jemand sie wieder aktiviert.",
       privateChannels: (count: number) =>
         plural.select(count) === "one"
-          ? `${count} privater Channel hat danach kein aktives Mitglied mehr.`
-          : `${count} private Channels haben danach kein aktives Mitglied mehr.`,
+          ? `${count} privater Channel hat danach keine aktive Person mehr.`
+          : `${count} private Channels haben danach keine aktive Person mehr.`,
       confirm: "Deaktivieren",
     },
     confirmDemote: {
@@ -1412,7 +1412,7 @@ export const de = {
         reason === "empty"
           ? `Der Channel ${target} wurde gelöscht, weil ihm kein Mitglied mehr angehörte`
           : reason === "orphaned"
-            ? `${actor} hat den privaten Channel ${target} gelöscht, dem kein aktives Mitglied mehr angehörte`
+            ? `${actor} hat den privaten Channel ${target} gelöscht, dem keine aktive Person mehr angehörte`
             : `${actor} hat den Channel ${target} gelöscht`,
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all

@@ -77,8 +77,9 @@ func (s *Service) ListPrivateChannels(ctx context.Context, accountID, spaceID uu
 	return list, err
 }
 
-// DeletePrivateChannel deletes a private channel the owner does not belong to, as long as none of its
-// members is active in the space: a channel with an active member is managed by its members. It goes as
+// DeletePrivateChannel deletes a private channel the owner does not belong to, as long as none of the people
+// among its members is active in the space: a channel with an active person is managed by its members, and
+// a bot alone keeps none in use (docs/specification.md 3.22). It goes as
 // any deleted channel goes (DeleteConversation), and the audit log says that it was orphaned.
 func (s *Service) DeletePrivateChannel(ctx context.Context, accountID, spaceID, conversationID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -109,8 +110,8 @@ func (s *Service) DeletePrivateChannel(ctx context.Context, accountID, spaceID, 
 		if err := recordChannel(ctx, scope, audit.ChannelDeleted, channel.ID, map[string]any{"reason": "orphaned"}); err != nil {
 			return err
 		}
-		// Its members are deactivated and hear nothing now; whoever is let back in loads their conversations
-		// anew and no longer finds it.
+		// Its people are deactivated and hear nothing now; whoever is let back in loads their conversations
+		// anew and no longer finds it. A bot still in it hears this and finds it gone.
 		conversationChanged(scope.Outbox, dbgen.Conversation{SpaceID: spaceID, ID: channel.ID, Kind: kindPrivate}, false)
 		return nil
 	})

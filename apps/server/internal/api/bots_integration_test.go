@@ -367,14 +367,15 @@ func TestATokenIsShownOnceAndStoredAsAHash(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPost, botPath(acme, bot.Id, "/tokens"), object{"name": "x", "scopes": []string{"messages:read"}}); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
 		t.Fatalf("the 11th token: status %d, body %q", got.status, got.body)
 	}
-	a.sql(t, "update api_tokens set expires_at = now() - interval '1 minute' where id = $1", token.Id)
+	// The expired token is made the newest, so that only the order by validity puts it last.
+	a.sql(t, "update api_tokens set expires_at = now() - interval '1 minute', created_at = now() + interval '1 hour' where id = $1", token.Id)
 	a.token(t, ada, acme, bot.Id, "messages:read")
 	ordered := into[openapi.BotTokenList](t, a.call(t, ada, http.MethodGet, botPath(acme, bot.Id, "/tokens"), nil), http.StatusOK).Items
 	if n := len(ordered); n != 11 {
 		t.Errorf("%d tokens listed, want the ten valid ones and the expired one", n)
 	} else if ordered[10].Id != token.Id {
-		// The oldest valid token comes before the expired one, although that one is older: no pile of expired
-		// tokens pushes a valid one out of the list.
+		// Every valid token comes before the expired one, although that one is the newest: no pile of
+		// expired tokens pushes a valid one out of the list.
 		t.Errorf("the expired token is listed at %d", slices.IndexFunc(ordered, func(item openapi.BotToken) bool { return item.Id == token.Id }))
 	}
 

@@ -23,7 +23,9 @@ info:
     token needs in `x-scope`; a token without it gets `insufficient_scope`. What only a signed-in person may
     do is marked `x-token: forbidden` and answers a token with `forbidden`. Inside its Space, a bot is a
     member with the role Member: it sees only the conversations it belongs to, public channels included, and
-    the same permission checks apply as to a person.
+    the same permission checks apply as to a person. Where a person gets `forbidden` for a public channel they
+    have not joined, a bot's token gets `not_found`, on the routes of the conversation as on those that name
+    it in a parameter.
 
     Operations marked `x-stability: internal` are there for the web client alone and stay out of the
     description that is published with every release; every other operation is a contract with third parties.

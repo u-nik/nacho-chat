@@ -458,7 +458,7 @@ func tokenView(id uuid.UUID, name string, scopes []string, createdAt time.Time, 
 	return view
 }
 
-// ListBotTokens returns the tokens of a bot that are not revoked, the newest first.
+// ListBotTokens returns the tokens of a bot that are not revoked, the valid ones first, each the newest first.
 func (s *Service) ListBotTokens(ctx context.Context, actor Actor, spaceID, botID uuid.UUID) (openapi.BotTokenList, error) {
 	list := openapi.BotTokenList{Items: []openapi.BotToken{}}
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
