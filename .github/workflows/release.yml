@@ -42,6 +42,7 @@ jobs:
       - id: version
         env:
           TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # Semantic versioning, optionally with a pre-release such as 1.2.0-rc.1; no build metadata, which OCI
           # tags cannot carry.
@@ -49,7 +50,18 @@ jobs:
             echo "::error::The tag $TAG is not a version vMAJOR.MINOR.PATCH"
             exit 1
           fi
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          version=${TAG#v}
+          # A version comes only from release-please, whose release commit carries it in the manifest; only a
+          # pre-release is tagged by hand (README, "Release"). Otherwise release-please would propose it once more.
+          if [[ "$version" != *-* ]]; then
+            released=$(gh api --header "Accept: application/vnd.github.raw" \
+              "repos/$GITHUB_REPOSITORY/contents/.github/release-please-manifest.json?ref=$GITHUB_SHA" --jq '.["."]')
+            if [ "$released" != "$version" ]; then
+              echo "::error::The tag $TAG is on a commit whose release-please manifest names '$released': a version is released by merging release-please's pull request, and only a pre-release is tagged by hand"
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   images:
     name: Image ${{ matrix.image }}

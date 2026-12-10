@@ -106,7 +106,8 @@ Keycloak versions; specification 7.6) before the draft is published.
   The App is installed on this repository with read and write access to contents, issues and pull requests; its
   client ID and private key are the repository secrets `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`.
 - Only a pre-release such as `v1.2.0-rc.1` is tagged by hand; `release.yml` then creates its draft release itself. A
-  version `vX.Y.Z` comes only from release-please, which would otherwise propose the same version again later.
+  version `vX.Y.Z` comes only from release-please, which would otherwise propose the same version again later:
+  `release.yml` publishes it only from a commit whose `.github/release-please-manifest.json` names it.
 
 ## License
 
