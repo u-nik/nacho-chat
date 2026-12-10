@@ -1125,7 +1125,8 @@ export const en: Messages = {
       reset: "Reset filters",
     },
     open: {
-      conversation: "Go to channel",
+      channel: "Go to channel",
+      conversation: "Go to conversation",
       message: "Go to message",
     },
     system: "The system",

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { MemberFilter } from "@/components/members/member-filter";
 import { useDayField } from "@/components/search/use-day-field";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ export function AuditFilters({ space }: { space: Space }) {
   const since = useDayField(address.since, (day) => setFilter({ since: day }));
   const until = useDayField(address.until, (day) => setFilter({ until: day }));
   const id = useId();
+  const actionRef = useRef<HTMLSelectElement>(null);
   const choice = actionChoice(address.action);
   const count = auditFilterCount(address);
   return (
@@ -27,6 +28,7 @@ export function AuditFilters({ space }: { space: Space }) {
         <div className="flex min-w-0 flex-col gap-2">
           <Label htmlFor={`${id}-action`}>{texts.action}</Label>
           <NativeSelect
+            ref={actionRef}
             id={`${id}-action`}
             value={choice}
             onChange={(event) => setFilter({ action: actionsOfChoice(event.target.value, address.action) })}
@@ -81,7 +83,16 @@ export function AuditFilters({ space }: { space: Space }) {
       </div>
       {count > 0 && (
         <div>
-          <Button variant="secondary" size="sm" onClick={reset} data-testid="audit-reset">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              // The button goes with the filters; focus goes to the first of them instead of the start of the page.
+              actionRef.current?.focus();
+              reset();
+            }}
+            data-testid="audit-reset"
+          >
             {texts.reset}
           </Button>
         </div>

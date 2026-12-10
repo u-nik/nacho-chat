@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,11 +23,20 @@ import (
 // AuditFilter narrows the audit log: to some actions, to what one member did, to a time span. Since
 // includes its moment and Until excludes it, as in the search.
 type AuditFilter struct {
-	Actions []openapi.AuditAction
+	Actions []string
 	Actor   *uuid.UUID
 	Since   *time.Time
 	Until   *time.Time
 }
+
+// auditActionCode is how an action is spelled. One this server does not know matches nothing: a newer client
+// asks for it during a rollout, and its filter must not fail on the older pod.
+var auditActionCode = regexp.MustCompile(`^[a-z][a-z_]*\.[a-z][a-z_]*$`)
+
+const (
+	maxAuditActionLength = 64
+	maxAuditActions      = 50
+)
 
 // auditCursor is the position of the last entry of a page: the log is ordered by time and then by id.
 type auditCursor struct {
@@ -44,15 +54,15 @@ func (s *Service) ListAuditEvents(ctx context.Context, actor Actor, spaceID uuid
 	}
 	fields := &validate.Fields{}
 	actions := []string{}
-	seen := map[openapi.AuditAction]bool{}
+	seen := map[string]bool{}
 	for _, action := range filter.Actions {
-		if !action.Valid() {
+		if len(filter.Actions) > maxAuditActions || len(action) > maxAuditActionLength || !auditActionCode.MatchString(action) {
 			fields.Add("action", apierror.FieldInvalid)
 			break
 		}
 		if !seen[action] {
 			seen[action] = true
-			actions = append(actions, string(action))
+			actions = append(actions, action)
 		}
 	}
 	if !validate.Storable(filter.Since) {

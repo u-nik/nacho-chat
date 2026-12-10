@@ -159,14 +159,16 @@ test("an action the client does not know appears by its code", () => {
 test("a link only where the target exists and may be seen", () => {
   const channel = { type: "conversation", id: "c1", name: "general" };
   assert.deepEqual(auditLink(event("channel.created", { target: channel })), {
-    kind: "conversation",
+    kind: "channel",
     conversationId: "c1",
   });
   assert.equal(auditLink(event("channel.created", { target: { ...channel, name: null } })), null);
+  // A deleted message can no longer be opened; its conversation can.
   assert.deepEqual(
     auditLink(event("message.deleted", { target: { type: "message", id: "m1", name: "", conversationId: "c1" } })),
-    { kind: "message", conversationId: "c1", messageId: "m1" },
+    { kind: "conversation", conversationId: "c1" },
   );
+  assert.equal(auditLink(event("message.deleted", { target: { type: "message", id: "m1", name: null } })), null);
   assert.deepEqual(
     auditLink(
       event("file.blocked", {

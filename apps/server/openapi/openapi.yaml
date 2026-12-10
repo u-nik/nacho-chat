@@ -35,8 +35,9 @@ info:
     The API rate-limits frequent actions (sending, commands, searching, reactions and pins, member list,
     audit log, pictures, notifications) per account. Whoever sends too many in a short time gets
     `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
-    accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list after the first are
-    counted separately: reading the list to the end counts as looking at it once. Registering a file beyond
+    accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list and of the audit log
+    after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
+    file beyond
     `uploadsPerMemberAndHour` gets the same answer.
 servers:
   - url: /
@@ -737,8 +738,9 @@ paths:
         An entry names the member who acted, or none where the system acted (`file.blocked`). The member, the
         target and the further objects that `data` names by ID (`related`) carry their name as it is now, as
         long as they exist and the owner may see them. A private channel or direct conversation the owner does
-        not belong to appears by its ID only, and so does whatever has been deleted since. `data` is what the
-        export contains as well.
+        not belong to appears by its ID only, and so does whatever no longer exists. A deleted message keeps
+        its place in its conversation, without a text, and names that conversation. `data` is what the export
+        contains as well.
 
         `action` (repeated for several), `actor`, `since` and `until` narrow the list; as in the search, `since`
         includes its moment and `until` excludes it. Reading the log is not recorded, an export still is. No
@@ -749,13 +751,18 @@ paths:
         - $ref: "#/components/parameters/Limit"
         - name: action
           in: query
-          description: Only entries of these actions.
+          description: |
+            Only entries of these actions (`AuditAction`). An action this server does not know matches
+            nothing: a client may already know actions that the server it reaches during a rollout does not.
           style: form
           explode: true
           schema:
             type: array
+            maxItems: 50
             items:
-              $ref: "#/components/schemas/AuditAction"
+              type: string
+              maxLength: 64
+              pattern: "^[a-z][a-z_]*\\.[a-z][a-z_]*$"
         - name: actor
           in: query
           description: Only what this member did.

@@ -457,8 +457,9 @@ export interface paths {
          *     An entry names the member who acted, or none where the system acted (`file.blocked`). The member, the
          *     target and the further objects that `data` names by ID (`related`) carry their name as it is now, as
          *     long as they exist and the owner may see them. A private channel or direct conversation the owner does
-         *     not belong to appears by its ID only, and so does whatever has been deleted since. `data` is what the
-         *     export contains as well.
+         *     not belong to appears by its ID only, and so does whatever no longer exists. A deleted message keeps
+         *     its place in its conversation, without a text, and names that conversation. `data` is what the export
+         *     contains as well.
          *
          *     `action` (repeated for several), `actor`, `since` and `until` narrow the list; as in the search, `since`
          *     includes its moment and `until` excludes it. Reading the log is not recorded, an export still is. No
@@ -4128,8 +4129,11 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
-                /** @description Only entries of these actions. */
-                action?: components["schemas"]["AuditAction"][];
+                /**
+                 * @description Only entries of these actions (`AuditAction`). An action this server does not know matches
+                 *     nothing: a client may already know actions that the server it reaches during a rollout does not.
+                 */
+                action?: string[];
                 /** @description Only what this member did. */
                 actor?: string;
                 /** @description Only entries from this point in time on. */

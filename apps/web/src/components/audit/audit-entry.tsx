@@ -30,14 +30,15 @@ export function AuditEntry({ space, event, words }: AuditEntryProps) {
       </p>
       <p className="flex flex-wrap items-center gap-x-3 text-caption text-muted">
         <time dateTime={event.createdAt}>{formatDateTime(locale, event.createdAt)}</time>
-        {link?.kind === "conversation" && (
+        {(link?.kind === "channel" || link?.kind === "conversation") && (
           <Link
             to="/s/$slug/c/$conversationId"
             params={{ slug: space.slug, conversationId: link.conversationId }}
             className={LINK}
             data-testid="audit-entry-link"
+            data-kind={link.kind}
           >
-            {texts.conversation}
+            {texts[link.kind]}
           </Link>
         )}
         {link?.kind === "message" && (
@@ -46,6 +47,7 @@ export function AuditEntry({ space, event, words }: AuditEntryProps) {
             params={{ slug: space.slug, conversationId: link.conversationId, messageId: link.messageId }}
             className={LINK}
             data-testid="audit-entry-link"
+            data-kind={link.kind}
           >
             {texts.message}
           </Link>

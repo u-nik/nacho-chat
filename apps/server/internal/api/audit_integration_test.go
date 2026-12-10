@@ -309,6 +309,10 @@ func TestTheAuditLogFilters(t *testing.T) {
 	if got := a.auditActions(t, ada, acme, "?actor="+samMember.Id.String()+"&action=member.removed"); !slices.Equal(got, []string{audit.MemberRemoved}) {
 		t.Errorf("Sam's removals: %v", got)
 	}
+	// An action this server does not know yet matches nothing: a newer client may ask for it during a rollout.
+	if got := a.auditActions(t, ada, acme, "?action=space.vanished&action=member.removed"); !slices.Equal(got, []string{audit.MemberRemoved}) {
+		t.Errorf("with an action the server does not know: %v", got)
+	}
 
 	// One entry a month, oldest first, on the first of the month at midnight UTC.
 	months := len(all)
@@ -332,13 +336,16 @@ func TestTheAuditLogFilters(t *testing.T) {
 	}
 
 	for query, field := range map[string]string{
-		"?action=space.vanished":            "action",
-		"?action=member.removed&action=":    "action",
-		"?since=0000-01-01T00:00:00Z":       "since",
-		"?until=0000-01-01T00:00:00Z":       "until",
-		"?cursor=e30":                       "cursor",
-		"?cursor=" + strings.Repeat("a", 9): "cursor",
-		"?limit=101":                        "limit",
+		"?action=member.removed&action=": "action",
+		"?action=Space.Created":          "action",
+		"?action=space":                  "action",
+		"?action=" + strings.Repeat("a", 32) + "." + strings.Repeat("b", 32): "action",
+		"?" + strings.Repeat("&action=space.created", 51)[1:]:                "action",
+		"?since=0000-01-01T00:00:00Z":                                        "since",
+		"?until=0000-01-01T00:00:00Z":                                        "until",
+		"?cursor=e30":                                                        "cursor",
+		"?cursor=" + strings.Repeat("a", 9):                                  "cursor",
+		"?limit=101":                                                         "limit",
 	} {
 		got := a.call(t, ada, http.MethodGet, spacePath(acme, "/audit-events")+query, nil)
 		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Contains(got.fields(t), field+": invalid") {

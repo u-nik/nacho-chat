@@ -2778,8 +2778,9 @@ type ListAuditEventsParams struct {
 	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Action Only entries of these actions.
-	Action *[]AuditAction `form:"action,omitempty" json:"action,omitempty"`
+	// Action Only entries of these actions (`AuditAction`). An action this server does not know matches
+	// nothing: a client may already know actions that the server it reaches during a rollout does not.
+	Action *[]string `form:"action,omitempty" json:"action,omitempty"`
 
 	// Actor Only what this member did.
 	Actor *openapi_types.UUID `form:"actor,omitempty" json:"actor,omitempty"`

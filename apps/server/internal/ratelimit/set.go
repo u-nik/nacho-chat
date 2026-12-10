@@ -23,6 +23,7 @@ const (
 	Members Class = "members"
 	// MemberPages: the pages of the member list after the first. A client reads the list to the end to
 	// search in the browser, up to a hundred pages for the largest space, and reads it again when it changes.
+	// The pages of the audit log after the first count here as well: it reloads every page it shows.
 	MemberPages Class = "member_pages"
 	// Pictures: setting and removing an avatar, a member's picture in a space or an icon. Each is decoded and
 	// written anew.

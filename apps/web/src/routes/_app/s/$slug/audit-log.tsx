@@ -29,9 +29,10 @@ const searchSchema = z.object({
 export const Route = createFileRoute("/_app/s/$slug/audit-log")({
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => auditRequest(search),
-  loader: async ({ context, params, deps }) => {
+  loader: async ({ context, params, deps, preload }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && canReadAuditLog(space.membership.role)) {
+    // The log loads when it opens, not when the pointer passes its link: it would load twice then.
+    if (!preload && space !== null && space.deletion == null && canReadAuditLog(space.membership.role)) {
       // Not awaited: on another filter the old entries stay in view until the new ones are there.
       void context.queryClient.prefetchInfiniteQuery(auditQueries.list(space.id, deps));
     }

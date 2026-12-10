@@ -1167,7 +1167,8 @@ export const de = {
       reset: "Filter zurücksetzen",
     },
     open: {
-      conversation: "Zum Channel",
+      channel: "Zum Channel",
+      conversation: "Zur Unterhaltung",
       message: "Zur Nachricht",
     },
     // Wer gehandelt hat, wenn es niemand war; steht am Satzanfang.

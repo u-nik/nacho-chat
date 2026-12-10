@@ -1,7 +1,26 @@
 import type { Page } from "@playwright/test";
-import { addMember, createSpace, memberRow, openView, roleOption, spacePath, signUp } from "./support/app.ts";
+import {
+  addMember,
+  confirmAlert,
+  conversationUrl,
+  createSpace,
+  memberRow,
+  openView,
+  roleOption,
+  spacePath,
+  signUp,
+} from "./support/app.ts";
+import { createChannel, messageAt, openMessageMenu, postMessages, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
+
+/** A day in the calendar of the browser, as a date field takes it; the browser runs in the time zone of the tests. */
+function day(offset: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${String(date.getDate()).padStart(2, "0")}`;
+}
 
 /** Opens the audit log the way an Owner finds it: from the settings of the Space. */
 async function openAuditLog(page: Page): Promise<void> {
@@ -58,4 +77,66 @@ test("a role change appears in the audit log, which only Owners read", async ({ 
   await bensPage.goto(spacePath(space.slug, "audit-log"));
   await expect(bensPage.getByTestId("no-access")).toBeVisible();
   await expect(bensPage.getByTestId("audit-entries")).toHaveCount(0);
+});
+
+test("the audit log narrows, refreshes and loads more on request, and leads to what it names", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  // Anna deletes Ben's message and creates a channel.
+  await postMessages(bensPage, main, ["Bitte entfernen"]);
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-delete").click();
+  await confirmAlert(page);
+  await expect(messageAt(page, 1)).toHaveAttribute("data-deleted", "true");
+  const channel = await createChannel(page, space, "audit-ziel");
+
+  await openAuditLog(page);
+  const entries = page.getByTestId("audit-entry");
+  const created = entries.and(page.locator(`[data-target-id="${channel.id}"]`));
+  await expect(entries.first()).toHaveAttribute("data-target-id", channel.id);
+
+  // Done by: only what Ben did, his joining.
+  await page.getByTestId("audit-actor").selectOption({ label: ben.name });
+  await expect(page.getByTestId("audit-entries")).toHaveAttribute("data-stale", "false");
+  await expect(entries).toHaveCount(1);
+  await expect(entries.first()).toHaveAttribute("data-action", "member.joined");
+  await page.getByTestId("audit-actor").selectOption("");
+  // A period from tomorrow on holds nothing yet; from today on, everything.
+  await page.getByTestId("audit-since").fill(day(1));
+  await expect(page.getByTestId("audit-empty")).toHaveAttribute("data-filtered", "true");
+  await page.getByTestId("audit-since").fill(day(0));
+  await page.getByTestId("audit-until").fill(day(0));
+  await expect(page.getByTestId("audit-filters")).toHaveAttribute("data-count", "2");
+  await expect(created).toHaveCount(1);
+  await page.getByTestId("audit-reset").click();
+  await expect(page.getByTestId("audit-filters")).toHaveAttribute("data-count", "0");
+  // Focus does not fall to the start of the page with the button that reset the filters.
+  await expect(page.getByTestId("audit-action")).toBeFocused();
+
+  // The channel opens from its entry; the deleted message cannot, its conversation does.
+  await created.getByTestId("audit-entry-link").click();
+  await expect(page).toHaveURL(conversationUrl(space.slug, channel.id));
+  await page.goBack();
+  const deleted = entries.and(page.locator('[data-action="message.deleted"]'));
+  await expect(deleted.getByTestId("audit-entry-link")).toHaveAttribute("data-kind", "conversation");
+  await deleted.getByTestId("audit-entry-link").click();
+  await expect(page).toHaveURL(conversationUrl(space.slug, main.id));
+  await page.goBack();
+
+  // No event brings new entries: they appear on "Refresh". With more than a page, the rest comes on request.
+  await expect(entries.first()).toHaveAttribute("data-target-id", channel.id);
+  let newest = channel;
+  for (let n = 1; n <= 50; n++) {
+    newest = await createChannel(bensPage, space, `audit-${n}`);
+  }
+  await expect(entries.first()).toHaveAttribute("data-target-id", channel.id);
+  await page.getByTestId("audit-refresh").click();
+  await expect(entries.first()).toHaveAttribute("data-target-id", newest.id);
+  await expect(page.getByTestId("audit-entries")).toHaveAttribute("data-complete", "false");
+  await expect(entries).toHaveCount(50);
+  await page.getByTestId("audit-more").click();
+  await expect(page.getByTestId("audit-entries")).toHaveAttribute("data-complete", "true");
+  await expect(entries.last()).toHaveAttribute("data-action", "space.created");
 });

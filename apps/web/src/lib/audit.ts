@@ -216,9 +216,10 @@ export function auditSentence(event: AuditEvent, words: AuditTexts): string {
   return isAuditAction(action) ? words.actions[action](parts) : words.unknown(parts.actor, action);
 }
 
-// Where the target of an entry can be looked at: a channel, or the place of a message, also of a file sent with one.
-// Only for what exists and the reader may see.
+// Where the target of an entry can be looked at, as far as it exists and the reader may see it: a channel; the
+// conversation of a deleted message, which itself can no longer be opened; the message a file was sent with.
 export type AuditLink =
+  | { kind: "channel"; conversationId: string }
   | { kind: "conversation"; conversationId: string }
   | { kind: "message"; conversationId: string; messageId: string };
 
@@ -229,11 +230,11 @@ export function auditLink(event: AuditEvent): AuditLink | null {
   }
   switch (target.type) {
     case "conversation":
-      return { kind: "conversation", conversationId: target.id };
+      return { kind: "channel", conversationId: target.id };
     case "message":
       return target.conversationId === undefined
         ? null
-        : { kind: "message", conversationId: target.conversationId, messageId: target.id };
+        : { kind: "conversation", conversationId: target.conversationId };
     case "file":
       return target.conversationId === undefined || target.messageId === undefined
         ? null
