@@ -1,13 +1,12 @@
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
+import { SettingSwitch } from "@/components/form/setting-switch";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Section } from "@/components/layout/section";
 import { SpaceIcon } from "@/components/space/space-icon";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Switch } from "@/components/ui/switch";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { SEARCH_LANGUAGES, SETTING_SWITCHES } from "@/constants/space";
 import { useMessages } from "@/messages";
@@ -80,23 +79,22 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
         </Section>
         <Section title={texts.rights}>
           <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
-            {SETTING_SWITCHES.map((key) => (
-              <li key={key} className="flex items-center justify-between gap-4 p-4">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <Label htmlFor={`setting-${key}`}>{texts.switches[key].label}</Label>
-                  <p id={`setting-${key}-hint`} className="text-caption text-muted">
-                    {texts.switches[key].hint}
-                  </p>
-                </div>
-                <Switch
-                  id={`setting-${key}`}
-                  aria-describedby={`setting-${key}-hint`}
+            {SETTING_SWITCHES.map((key) => {
+              // The switch for guests widens the one for members and does nothing without it; it keeps its value.
+              const locked = key === "guestsMayMentionChannel" && !form.draft.membersMayMentionChannel;
+              return (
+                <SettingSwitch
+                  key={key}
+                  label={texts.switches[key].label}
+                  hint={texts.switches[key].hint}
+                  lock={locked ? texts.guestsMentionLock : null}
+                  lockCode={locked ? "membersMayMentionChannel" : null}
                   checked={form.draft[key]}
                   onCheckedChange={(checked) => form.setField(key, checked)}
-                  data-testid={`setting-${key}`}
+                  testId={`setting-${key}`}
                 />
-              </li>
-            ))}
+              );
+            })}
           </ul>
         </Section>
         <Section title={texts.search.title}>

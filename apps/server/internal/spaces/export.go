@@ -362,7 +362,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 		// The owner exports what they see: every public channel, a private channel or a direct conversation
 		// only as a member of it.
 		for _, row := range rows {
-			if chat.SeesConversation(row.Kind, row.JoinedAt != nil) {
+			if chat.SeesConversation(scope.Member, row.Kind, row.JoinedAt != nil) {
 				conversations = append(conversations, row)
 			}
 		}

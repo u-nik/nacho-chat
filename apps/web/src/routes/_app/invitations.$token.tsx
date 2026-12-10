@@ -79,7 +79,7 @@ function InvitationPreview({ token }: { token: string }) {
   if (preview.data === undefined) {
     return <PendingView />;
   }
-  const { space, expiresAt } = preview.data;
+  const { space, expiresAt, role } = preview.data;
   return (
     <CenteredPage
       title={messages.invitation.title(space.name)}
@@ -92,7 +92,9 @@ function InvitationPreview({ token }: { token: string }) {
         </p>
       ) : (
         <>
-          <p className="text-muted">{messages.invitation.text}</p>
+          <p className="text-muted" data-testid="invitation-text" data-role={role}>
+            {role === "guest" ? messages.invitation.textGuest : messages.invitation.text}
+          </p>
           <p className="text-caption text-muted">{messages.invitation.expires(formatDate(locale, expiresAt))}</p>
         </>
       )}

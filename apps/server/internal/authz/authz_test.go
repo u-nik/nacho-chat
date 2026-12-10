@@ -16,32 +16,36 @@ func member(role authz.Role) authz.Member {
 func TestActionsOnTheSpace(t *testing.T) {
 	open := authz.Settings{MembersMayInvite: true, MembersMayCreateChannels: true}
 	closed := authz.Settings{}
+	everything := authz.Settings{MembersMayInvite: true, MembersMayCreateChannels: true, MembersMayMentionChannel: true, GuestsMayMentionChannel: true}
 	cases := []struct {
-		name                 string
-		action               authz.Action
-		settings             authz.Settings
-		owner, admin, member bool
+		name                        string
+		action                      authz.Action
+		settings                    authz.Settings
+		owner, admin, member, guest bool
 	}{
-		{"change settings", authz.UpdateSpace, open, true, true, false},
-		{"delete the space", authz.DeleteSpace, open, true, false, false},
-		{"export the space", authz.ExportSpace, open, true, false, false},
-		{"invite, members may", authz.Invite, open, true, true, true},
-		{"invite, members may not", authz.Invite, closed, true, true, false},
-		{"create a channel, members may", authz.CreateChannel, open, true, true, true},
-		{"create a channel, members may not", authz.CreateChannel, closed, true, true, false},
-		{"create a channel, members may only invite", authz.CreateChannel, authz.Settings{MembersMayInvite: true}, true, true, false},
-		{"invite, members may only create channels", authz.Invite, authz.Settings{MembersMayCreateChannels: true}, true, true, false},
-		{"manage channels", authz.ManageChannels, open, true, true, false},
-		{"address a whole channel, members may", authz.MentionChannel, authz.Settings{MembersMayMentionChannel: true}, true, true, true},
-		{"address a whole channel, members may not", authz.MentionChannel, open, true, true, false},
-		{"an action nobody defined", authz.Action(999), open, false, false, false},
+		{"change settings", authz.UpdateSpace, everything, true, true, false, false},
+		{"delete the space", authz.DeleteSpace, everything, true, false, false, false},
+		{"export the space", authz.ExportSpace, everything, true, false, false, false},
+		{"invite, members may", authz.Invite, open, true, true, true, false},
+		{"invite, members may not", authz.Invite, closed, true, true, false, false},
+		{"create a channel, members may", authz.CreateChannel, open, true, true, true, false},
+		{"create a channel, members may not", authz.CreateChannel, closed, true, true, false, false},
+		{"create a channel, members may only invite", authz.CreateChannel, authz.Settings{MembersMayInvite: true}, true, true, false, false},
+		{"invite, members may only create channels", authz.Invite, authz.Settings{MembersMayCreateChannels: true}, true, true, false, false},
+		{"manage channels", authz.ManageChannels, everything, true, true, false, false},
+		{"address a whole channel, members may", authz.MentionChannel, authz.Settings{MembersMayMentionChannel: true}, true, true, true, false},
+		{"address a whole channel, members may not", authz.MentionChannel, open, true, true, false, false},
+		{"address a whole channel, members and guests may", authz.MentionChannel, everything, true, true, true, true},
+		// The switch for guests widens the one for members and does nothing without it.
+		{"address a whole channel, only guests may", authz.MentionChannel, authz.Settings{GuestsMayMentionChannel: true}, true, true, false, false},
+		{"an action nobody defined", authz.Action(999), everything, false, false, false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			for role, want := range map[authz.Role]bool{
-				authz.RoleOwner: tc.owner, authz.RoleAdmin: tc.admin, authz.RoleMember: tc.member,
-				// A role v1 never assigns has no rights at all.
-				"guest": false, "": false,
+				authz.RoleOwner: tc.owner, authz.RoleAdmin: tc.admin, authz.RoleMember: tc.member, authz.RoleGuest: tc.guest,
+				// A role nobody assigns has no rights at all.
+				"": false, "root": false,
 			} {
 				if got := member(role).Can(tc.action, tc.settings); got != want {
 					t.Errorf("%q: allowed = %t, want %t", role, got, want)
@@ -63,10 +67,52 @@ func TestOnlyOwnersAppointAndDemoteOwners(t *testing.T) {
 				}
 			}
 		}
-		for _, invalid := range []authz.Role{"guest", "", "root"} {
+		for _, invalid := range []authz.Role{"", "root"} {
 			if member(actor).CanSetRole(authz.RoleMember, invalid) {
-				t.Errorf("%s may assign the role %q, which v1 does not have", actor, invalid)
+				t.Errorf("%s may assign the role %q, which does not exist", actor, invalid)
 			}
+		}
+	}
+}
+
+// docs/specification.md 3.3: a guest becomes a member and a member a guest, by whoever manages the space;
+// nobody is owner or admin while a guest, and a guest changes no role.
+func TestGuestsBecomeMembersAndBackOnly(t *testing.T) {
+	for _, actor := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember, authz.RoleGuest} {
+		manages := actor == authz.RoleOwner || actor == authz.RoleAdmin
+		for _, tc := range []struct {
+			current, next authz.Role
+			want          bool
+		}{
+			{authz.RoleMember, authz.RoleGuest, manages},
+			{authz.RoleGuest, authz.RoleMember, manages},
+			{authz.RoleGuest, authz.RoleGuest, manages},
+			{authz.RoleGuest, authz.RoleAdmin, false},
+			{authz.RoleGuest, authz.RoleOwner, false},
+			{authz.RoleAdmin, authz.RoleGuest, false},
+			{authz.RoleOwner, authz.RoleGuest, false},
+		} {
+			if got := member(actor).CanSetRole(tc.current, tc.next); got != tc.want {
+				t.Errorf("%s changes %s to %s: allowed = %t, want %t", actor, tc.current, tc.next, got, tc.want)
+			}
+		}
+		if got := member(actor).CanInviteGuests(); got != manages {
+			t.Errorf("%s invites guests: allowed = %t, want %t", actor, got, manages)
+		}
+		if got := member(actor).SeesUsage(); got != manages {
+			t.Errorf("%s sees the numbers of the space: %t, want %t", actor, got, manages)
+		}
+	}
+}
+
+// A guest sees only what they belong to, joins nothing on their own and is put into no default channel.
+func TestGuestsSeeOnlyWhatTheyBelongTo(t *testing.T) {
+	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember, authz.RoleGuest} {
+		guest := role == authz.RoleGuest
+		actor := member(role)
+		if actor.IsGuest() != guest || actor.SeesWholeSpace() == guest || actor.CanJoinChannels() == guest || authz.JoinsDefaultChannels(role) == guest {
+			t.Errorf("%s: guest = %t, sees the whole space = %t, joins channels = %t, joins default channels = %t",
+				role, actor.IsGuest(), actor.SeesWholeSpace(), actor.CanJoinChannels(), authz.JoinsDefaultChannels(role))
 		}
 	}
 }
@@ -138,7 +184,7 @@ func TestTheNameInASpaceIsOnesOwn(t *testing.T) {
 }
 
 func TestADeletedSpaceIsLeftToItsOwners(t *testing.T) {
-	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: false, authz.RoleMember: false, "guest": false} {
+	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: false, authz.RoleMember: false, authz.RoleGuest: false} {
 		if got := member(role).SeesDeletedSpace(); got != want {
 			t.Errorf("%q sees a deleted space: %t, want %t", role, got, want)
 		}
@@ -147,7 +193,7 @@ func TestADeletedSpaceIsLeftToItsOwners(t *testing.T) {
 
 func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
 	other := uuid.New()
-	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false} {
+	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, authz.RoleGuest: false} {
 		actor := member(role)
 		if got := actor.SeesEmail(other); got != want {
 			t.Errorf("%s sees the address of somebody else: %t, want %t", role, got, want)
@@ -161,7 +207,7 @@ func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
 // docs/specification.md 3.5: who created a channel renames it and closes it off, next to who manages
 // the space.
 func TestChannelsAreRenamedByTheirCreatorAndByManagers(t *testing.T) {
-	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {
+	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, authz.RoleGuest: false} {
 		actor := member(role)
 		other := uuid.New()
 		if got := actor.CanRenameChannel(&other); got != manages {
@@ -170,14 +216,14 @@ func TestChannelsAreRenamedByTheirCreatorAndByManagers(t *testing.T) {
 		if got := actor.CanRenameChannel(nil); got != manages {
 			t.Errorf("%q renames a channel nobody created: allowed = %t, want %t", role, got, manages)
 		}
-		if got, want := actor.CanRenameChannel(&actor.ID), role != "guest"; got != want {
+		if got, want := actor.CanRenameChannel(&actor.ID), role != authz.RoleGuest; got != want {
 			t.Errorf("%q renames a channel of their own: allowed = %t, want %t", role, got, want)
 		}
 	}
 }
 
 func TestMembersOfAChannelAddOthersAndManagersAddToPublicChannels(t *testing.T) {
-	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {
+	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false} {
 		actor := member(role)
 		for _, tc := range []struct {
 			name              string
@@ -190,15 +236,42 @@ func TestMembersOfAChannelAddOthersAndManagersAddToPublicChannels(t *testing.T) 
 			// Managing the space opens no private channel.
 			{"outside a private channel", false, false, false},
 		} {
-			if got := actor.CanAddToChannel(tc.inChannel, tc.public); got != tc.want {
+			if got := actor.CanAddToChannel(tc.inChannel, tc.public, false); got != tc.want {
 				t.Errorf("%q, %s: allowed = %t, want %t", role, tc.name, got, tc.want)
+			}
+			// A guest is added only by whoever manages the space, under the same rule otherwise.
+			if got, want := actor.CanAddToChannel(tc.inChannel, tc.public, true), tc.want && manages; got != want {
+				t.Errorf("%q adds a guest, %s: allowed = %t, want %t", role, tc.name, got, want)
+			}
+		}
+	}
+	// A guest adds nobody, wherever they are.
+	guest := member(authz.RoleGuest)
+	for _, inChannel := range []bool{true, false} {
+		for _, public := range []bool{true, false} {
+			for _, target := range []bool{true, false} {
+				if guest.CanAddToChannel(inChannel, public, target) {
+					t.Errorf("a guest adds somebody (in channel %t, public %t, guest %t)", inChannel, public, target)
+				}
 			}
 		}
 	}
 }
 
+func TestTopicsAreSetByMembersOfAChannelButNotByGuests(t *testing.T) {
+	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, authz.RoleGuest: false} {
+		actor := member(role)
+		if got, want := actor.CanDescribeChannel(true), role != authz.RoleGuest; got != want {
+			t.Errorf("%q describes a channel they belong to: allowed = %t, want %t", role, got, want)
+		}
+		if got := actor.CanDescribeChannel(false); got != manages {
+			t.Errorf("%q describes a channel they do not belong to: allowed = %t, want %t", role, got, manages)
+		}
+	}
+}
+
 func TestMessagesAreEditedByTheirAuthorAndDeletedByManagersToo(t *testing.T) {
-	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {
+	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, authz.RoleGuest: false} {
 		actor := member(role)
 		other := uuid.New()
 		if !actor.CanEditMessage(actor.ID) || !actor.CanDeleteMessage(actor.ID) {

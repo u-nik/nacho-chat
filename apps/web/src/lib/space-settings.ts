@@ -11,6 +11,8 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     invitationLinksEnabled: space.settings.invitationLinksEnabled,
     membersMayCreateChannels: space.settings.membersMayCreateChannels,
     membersMayMentionChannel: space.settings.membersMayMentionChannel,
+    // A server of the previous release does not know the switch: guests may not.
+    guestsMayMentionChannel: space.settings.guestsMayMentionChannel === true,
     searchLanguage: space.settings.searchLanguage,
   };
 }

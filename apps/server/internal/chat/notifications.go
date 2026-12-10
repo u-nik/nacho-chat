@@ -193,7 +193,8 @@ func (s *Service) GetNotification(ctx context.Context, accountID, spaceID, messa
 }
 
 // channelNames returns the names of the channels a text refers to, as far as the acting member may know
-// them: a private channel of others stays a reference without a name.
+// them: a private channel of others stays a reference without a name, and so does every channel a guest
+// does not belong to.
 func channelNames(ctx context.Context, scope *tenant.Scope, body string) (map[uuid.UUID]string, error) {
 	var ids []uuid.UUID
 	for _, match := range channelToken.FindAllStringSubmatch(body, MaxMentionsPerMessage) {
@@ -206,7 +207,7 @@ func channelNames(ctx context.Context, scope *tenant.Scope, body string) (map[uu
 		return names, nil
 	}
 	rows, err := scope.Queries.ListVisibleChannelNames(ctx, dbgen.ListVisibleChannelNamesParams{
-		SpaceID: scope.Space.ID, Ids: ids, MemberID: scope.Member.ID,
+		SpaceID: scope.Space.ID, Ids: ids, MemberID: scope.Member.ID, SeesPublic: scope.Member.SeesWholeSpace(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("load names of channels: %w", err)

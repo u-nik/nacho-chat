@@ -109,6 +109,14 @@ type Invitation struct {
 	Uses          int32
 	RevokedAt     *time.Time
 	CreatedAt     time.Time
+	Role          string
+	GuestUntil    *time.Time
+}
+
+type InvitationChannel struct {
+	SpaceID        uuid.UUID
+	InvitationID   uuid.UUID
+	ConversationID uuid.UUID
 }
 
 type Membership struct {
@@ -121,6 +129,7 @@ type Membership struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Away        bool
+	GuestUntil  *time.Time
 }
 
 type Mention struct {
@@ -247,6 +256,7 @@ type Space struct {
 	FileQuota                int64
 	SearchLanguage           string
 	IconImageID              *uuid.UUID
+	GuestsMayMentionChannel  bool
 }
 
 type SpaceIcon struct {

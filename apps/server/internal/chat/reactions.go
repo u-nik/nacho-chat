@@ -55,7 +55,9 @@ func (s *Service) react(ctx context.Context, accountID, spaceID, conversationID,
 			return err
 		}
 		if changed {
-			emitMessage(scope, openapi.MessageUpdated, result, &openapi.ReactionChange{Emoji: emoji, MemberId: scope.Member.ID, Added: added})
+			if err := emitMessage(ctx, scope, openapi.MessageUpdated, result, &openapi.ReactionChange{Emoji: emoji, MemberId: scope.Member.ID, Added: added}); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -145,9 +147,22 @@ func (s *Service) ListReactions(ctx context.Context, accountID, spaceID, convers
 			return fmt.Errorf("list reactions: %w", err)
 		}
 		rows, more := page.Next(rows, size)
+		reactors := make([]uuid.UUID, 0, len(rows))
 		for _, row := range rows {
+			reactors = append(reactors, row.ID)
+		}
+		seen, err := seenMembers(ctx, scope, reactors)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			avatar := row.AvatarID
+			if !seen[row.ID] {
+				// As in the history: a guest gets no picture of a member they do not see.
+				avatar = nil
+			}
 			list.Items = append(list.Items, openapi.MemberReaction{
-				Emoji: row.Emoji, Member: memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID), CreatedAt: row.CreatedAt,
+				Emoji: row.Emoji, Member: memberRef(spaceID, row.ID, row.Name, row.Status, row.Role, avatar), CreatedAt: row.CreatedAt,
 			})
 		}
 		if more {

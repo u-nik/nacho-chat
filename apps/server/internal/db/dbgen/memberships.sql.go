@@ -19,6 +19,7 @@ set account_id   = null,
     status       = 'removed',
     display_name = '',
     away         = false,
+    guest_until  = null,
     updated_at   = now()
 where space_id = $1
   and id = $2
@@ -53,16 +54,65 @@ func (q *Queries) CountActiveOwners(ctx context.Context, spaceID uuid.UUID) (int
 	return count, err
 }
 
+const countMembersAndGuests = `-- name: CountMembersAndGuests :one
+select (count(*) filter (where role <> 'guest'))::integer as members,
+       (count(*) filter (where role = 'guest'))::integer as guests
+from memberships
+where space_id = $1
+  and status = 'active'
+`
+
+type CountMembersAndGuestsRow struct {
+	Members int32
+	Guests  int32
+}
+
+// The numbers of a Space: its active members, guests not counted, and its active guests.
+func (q *Queries) CountMembersAndGuests(ctx context.Context, spaceID uuid.UUID) (CountMembersAndGuestsRow, error) {
+	row := q.db.QueryRow(ctx, countMembersAndGuests, spaceID)
+	var i CountMembersAndGuestsRow
+	err := row.Scan(&i.Members, &i.Guests)
+	return i, err
+}
+
+const countVisibleMembersIn = `-- name: CountVisibleMembersIn :one
+select count(*)
+from memberships m
+where m.space_id = $1
+  and m.id = any ($2::uuid[])
+  and exists (select 1
+              from conversation_members mine
+              join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+              join conversation_members theirs
+                on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+              where mine.space_id = m.space_id and mine.member_id = $3 and theirs.member_id = m.id)
+`
+
+type CountVisibleMembersInParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+	GuestID uuid.UUID
+}
+
+// How many of the given members a guest sees: those who share a conversation with them.
+func (q *Queries) CountVisibleMembersIn(ctx context.Context, arg CountVisibleMembersInParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countVisibleMembersIn, arg.SpaceID, arg.Ids, arg.GuestID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createMembership = `-- name: CreateMembership :exec
-insert into memberships (space_id, id, account_id, role, status)
-values ($1, $2, $3, $4, 'active')
+insert into memberships (space_id, id, account_id, role, status, guest_until)
+values ($1, $2, $3, $4, 'active', $5)
 `
 
 type CreateMembershipParams struct {
-	SpaceID   uuid.UUID
-	ID        uuid.UUID
-	AccountID *uuid.UUID
-	Role      string
+	SpaceID    uuid.UUID
+	ID         uuid.UUID
+	AccountID  *uuid.UUID
+	Role       string
+	GuestUntil *time.Time
 }
 
 func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipParams) error {
@@ -71,6 +121,7 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 		arg.ID,
 		arg.AccountID,
 		arg.Role,
+		arg.GuestUntil,
 	)
 	return err
 }
@@ -102,7 +153,7 @@ func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembersh
 }
 
 const getMember = `-- name: GetMember :one
-select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
+select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -122,6 +173,7 @@ type GetMemberRow struct {
 	Status       string
 	DisplayName  string
 	CreatedAt    time.Time
+	GuestUntil   *time.Time
 	AccountName  string
 	AccountEmail string
 	AvatarID     *uuid.UUID
@@ -137,6 +189,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.Status,
 		&i.DisplayName,
 		&i.CreatedAt,
+		&i.GuestUntil,
 		&i.AccountName,
 		&i.AccountEmail,
 		&i.AvatarID,
@@ -177,6 +230,37 @@ func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipO
 	return i, err
 }
 
+const guestsDue = `-- name: GuestsDue :many
+select space_id::uuid as space_id, member_id::uuid as member_id
+from nacho_guests_due($1)
+`
+
+type GuestsDueRow struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+// Across all Spaces; the schema answers this through a function of its own.
+func (q *Queries) GuestsDue(ctx context.Context, maxRows int32) ([]GuestsDueRow, error) {
+	rows, err := q.db.Query(ctx, guestsDue, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GuestsDueRow
+	for rows.Next() {
+		var i GuestsDueRow
+		if err := rows.Scan(&i.SpaceID, &i.MemberID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllOwnMemberships = `-- name: ListAllOwnMemberships :many
 select space_id, id, status
 from memberships
@@ -212,8 +296,89 @@ func (q *Queries) ListAllOwnMemberships(ctx context.Context) ([]ListAllOwnMember
 	return items, nil
 }
 
+const listContactsOfGuest = `-- name: ListContactsOfGuest :many
+select distinct theirs.member_id
+from conversation_members mine
+join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+join conversation_members theirs on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+where mine.space_id = $1
+  and mine.member_id = $2
+  and theirs.member_id <> $2
+limit $3
+`
+
+type ListContactsOfGuestParams struct {
+	SpaceID uuid.UUID
+	GuestID uuid.UUID
+	MaxRows int32
+}
+
+// Everybody a guest shares a conversation with, the guest left out: whose status the connection of the
+// guest may hear (specification 5.8). max_rows bounds it.
+func (q *Queries) ListContactsOfGuest(ctx context.Context, arg ListContactsOfGuestParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listContactsOfGuest, arg.SpaceID, arg.GuestID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var member_id uuid.UUID
+		if err := rows.Scan(&member_id); err != nil {
+			return nil, err
+		}
+		items = append(items, member_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGuestsSharingWith = `-- name: ListGuestsSharingWith :many
+select distinct g.id
+from memberships g
+join conversation_members theirs on theirs.space_id = g.space_id and theirs.member_id = g.id
+join conversations c on c.space_id = theirs.space_id and c.id = theirs.conversation_id and c.deleted_at is null
+join conversation_members cm on cm.space_id = theirs.space_id and cm.conversation_id = theirs.conversation_id
+where g.space_id = $1
+  and g.role = 'guest'
+  and g.status = 'active'
+  and cm.member_id = any ($2::uuid[])
+  and g.id <> all ($2::uuid[])
+limit $3
+`
+
+type ListGuestsSharingWithParams struct {
+	SpaceID   uuid.UUID
+	MemberIds []uuid.UUID
+	MaxRows   int32
+}
+
+// The active guests who share a conversation with one of the given members: they hear of a change to them
+// on their own subject, since they do not listen to the whole Space (specification 5.8). max_rows bounds it.
+func (q *Queries) ListGuestsSharingWith(ctx context.Context, arg ListGuestsSharingWithParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listGuestsSharingWith, arg.SpaceID, arg.MemberIds, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembers = `-- name: ListMembers :many
-select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
+select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
@@ -221,19 +386,30 @@ left join accounts a on a.id = m.account_id
 where m.space_id = $1
   and m.status in ('active', 'deactivated')
   and ($2::text = '' or m.status = $2::text)
-  and ($3::uuid is null
+  and ($3::text = '' or m.role = $3::text)
+  and ($4::uuid is null
+       or m.id = $4::uuid
+       or exists (select 1
+                  from conversation_members mine
+                  join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+                  join conversation_members theirs
+                    on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+                  where mine.space_id = m.space_id and mine.member_id = $4::uuid and theirs.member_id = m.id))
+  and ($5::uuid is null
        or not exists (select 1 from conversation_members cm
-                      where cm.space_id = m.space_id and cm.conversation_id = $3::uuid and cm.member_id = m.id))
-  and ($4::text = ''
-       or position(lower($4::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($5::text, $6::uuid)
+                      where cm.space_id = m.space_id and cm.conversation_id = $5::uuid and cm.member_id = m.id))
+  and ($6::text = ''
+       or position(lower($6::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($7::text, $8::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $7
+limit $9
 `
 
 type ListMembersParams struct {
 	SpaceID   uuid.UUID
 	Status    string
+	Role      string
+	Guest     *uuid.UUID
 	Outside   *uuid.UUID
 	Search    string
 	AfterName string
@@ -248,6 +424,7 @@ type ListMembersRow struct {
 	Status       string
 	DisplayName  string
 	CreatedAt    time.Time
+	GuestUntil   *time.Time
 	AccountName  string
 	AccountEmail string
 	AvatarID     *uuid.UUID
@@ -259,12 +436,15 @@ type ListMembersRow struct {
 // the database ("C" with CloudNativePG) an upper-case umlaut would stay upper-case, and whoever types it in
 // lower case would search in vain.
 // The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
-// status, if not empty, only lets through members with this status; outside, if set, only those who do not
-// belong to this conversation.
+// status, if not empty, only lets through members with this status, role only those with this role;
+// outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
+// they see only themselves and whoever shares a conversation with them (specification 3.3).
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers,
 		arg.SpaceID,
 		arg.Status,
+		arg.Role,
+		arg.Guest,
 		arg.Outside,
 		arg.Search,
 		arg.AfterName,
@@ -285,6 +465,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.Status,
 			&i.DisplayName,
 			&i.CreatedAt,
+			&i.GuestUntil,
 			&i.AccountName,
 			&i.AccountEmail,
 			&i.AvatarID,
@@ -301,7 +482,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 }
 
 const listOwnMemberships = `-- name: ListOwnMemberships :many
-select m.space_id, m.id, m.away, coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+select m.space_id, m.id, m.away, m.role, coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 join spaces s on s.id = m.space_id and s.deleted_at is null
 join accounts a on a.id = m.account_id
@@ -315,11 +496,13 @@ type ListOwnMembershipsRow struct {
 	SpaceID uuid.UUID
 	ID      uuid.UUID
 	Away    bool
+	Role    string
 	Name    string
 }
 
 // Who the account of the transaction is in its Spaces: active memberships in Spaces that still exist.
-// realtime reads from it the name next to "is typing" and whether the member has set themselves away (5.8).
+// realtime reads from it the name next to "is typing", whether the member has set themselves away and
+// whether they are a guest, who hears less of the Space (5.8).
 func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]ListOwnMembershipsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnMemberships, maxRows)
 	if err != nil {
@@ -333,6 +516,7 @@ func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]List
 			&i.SpaceID,
 			&i.ID,
 			&i.Away,
+			&i.Role,
 			&i.Name,
 		); err != nil {
 			return nil, err
@@ -428,8 +612,49 @@ func (q *Queries) ListOwnerAccounts(ctx context.Context, spaceID uuid.UUID) ([]L
 	return items, nil
 }
 
+const listVisibleMemberIDs = `-- name: ListVisibleMemberIDs :many
+select m.id
+from memberships m
+where m.space_id = $1
+  and m.id = any ($2::uuid[])
+  and (m.id = $3
+       or exists (select 1
+                  from conversation_members mine
+                  join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+                  join conversation_members theirs
+                    on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+                  where mine.space_id = m.space_id and mine.member_id = $3 and theirs.member_id = m.id))
+`
+
+type ListVisibleMemberIDsParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+	GuestID uuid.UUID
+}
+
+// Of the given members, those a guest sees: themselves and whoever shares a conversation with them.
+func (q *Queries) ListVisibleMemberIDs(ctx context.Context, arg ListVisibleMemberIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listVisibleMemberIDs, arg.SpaceID, arg.Ids, arg.GuestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockMember = `-- name: LockMember :one
-select id, account_id, role, status, display_name
+select id, account_id, role, status, display_name, guest_until
 from memberships
 where space_id = $1
   and id = $2
@@ -447,6 +672,7 @@ type LockMemberRow struct {
 	Role        string
 	Status      string
 	DisplayName string
+	GuestUntil  *time.Time
 }
 
 // The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
@@ -460,6 +686,7 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.Role,
 		&i.Status,
 		&i.DisplayName,
+		&i.GuestUntil,
 	)
 	return i, err
 }
@@ -486,20 +713,48 @@ func (q *Queries) SetMemberAway(ctx context.Context, arg SetMemberAwayParams) (i
 	return result.RowsAffected(), nil
 }
 
+const sharesConversation = `-- name: SharesConversation :one
+select exists (select 1
+               from conversation_members mine
+               join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+               join conversation_members theirs
+                 on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+               where mine.space_id = $1
+                 and mine.member_id = $2
+                 and theirs.member_id = $3)
+`
+
+type SharesConversationParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	OtherID  uuid.UUID
+}
+
+// Whether two members of a Space belong to one conversation that is not deleted: what a guest needs to see
+// somebody (specification 3.3).
+func (q *Queries) SharesConversation(ctx context.Context, arg SharesConversationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, sharesConversation, arg.SpaceID, arg.MemberID, arg.OtherID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const updateMembership = `-- name: UpdateMembership :exec
 update memberships
 set role         = $1,
     status       = $2,
     display_name = $3,
+    guest_until  = $4,
     updated_at   = now()
-where space_id = $4
-  and id = $5
+where space_id = $5
+  and id = $6
 `
 
 type UpdateMembershipParams struct {
 	Role        string
 	Status      string
 	DisplayName string
+	GuestUntil  *time.Time
 	SpaceID     uuid.UUID
 	ID          uuid.UUID
 }
@@ -509,6 +764,7 @@ func (q *Queries) UpdateMembership(ctx context.Context, arg UpdateMembershipPara
 		arg.Role,
 		arg.Status,
 		arg.DisplayName,
+		arg.GuestUntil,
 		arg.SpaceID,
 		arg.ID,
 	)

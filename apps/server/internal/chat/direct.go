@@ -34,7 +34,8 @@ func invalidMembers(code string) error {
 }
 
 // OpenDirectConversation returns the direct conversation of the acting member with the given others and
-// creates it if there is none yet. It reports whether it did.
+// creates it if there is none yet. It reports whether it did. A guest opens one only with whom they share a
+// conversation already (docs/specification.md 3.3).
 func (s *Service) OpenDirectConversation(ctx context.Context, accountID, spaceID uuid.UUID, body openapi.DirectConversationOpen) (openapi.Conversation, bool, error) {
 	others := slices.Clone(body.MemberIds)
 	slices.SortFunc(others, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
@@ -91,6 +92,16 @@ func (s *Service) OpenDirectConversation(ctx context.Context, accountID, spaceID
 		if int(active) != len(others) {
 			return invalidMembers(apierror.FieldInvalid)
 		}
+		// A guest writes only to whom they see; anybody else is as good as not there.
+		if !scope.Member.SeesWholeSpace() {
+			seen, err := scope.Queries.CountVisibleMembersIn(ctx, dbgen.CountVisibleMembersInParams{SpaceID: spaceID, Ids: others, GuestID: scope.Member.ID})
+			if err != nil {
+				return fmt.Errorf("check members a guest sees: %w", err)
+			}
+			if int(seen) != len(others) {
+				return invalidMembers(apierror.FieldInvalid)
+			}
+		}
 		kind := kindGroupDM
 		if len(members) == 2 {
 			kind = kindDM
@@ -105,6 +116,12 @@ func (s *Service) OpenDirectConversation(ctx context.Context, accountID, spaceID
 			if _, err := addMember(ctx, scope.Queries, &conversation, member); err != nil {
 				return err
 			}
+		}
+		// A guest in it may now see somebody they did not see before.
+		if err := guestsSeeOthers(ctx, scope.Queries, scope.Outbox, conversation); err != nil {
+			return err
+		}
+		for _, member := range members {
 			conversationsChanged(scope.Outbox, spaceID, member)
 		}
 		own, err := membershipOf(ctx, scope.Queries, spaceID, id, scope.Member.ID)

@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -124,32 +125,55 @@ func TestOperationsListTheCodesOfTheirKind(t *testing.T) {
 	}
 }
 
+// Every operation says what a guest may do with it (x-guest), and the guest matrix test
+// (TestAGuestSeesOnlyWhatTheyBelongTo) holds each to it. An operation outside a space is a guest's like
+// anybody's; one a guest may not use answers forbidden, which it must then list.
+func TestOperationsSayWhatGuestsMayDo(t *testing.T) {
+	for _, op := range LoadDescription(t).Operations {
+		inSpace := strings.HasPrefix(op.Path, spacesRoute)
+		switch op.Guest {
+		case "allowed", "filtered":
+		case "forbidden":
+			if !slices.Contains(op.ErrorCodes, string(apierror.CodeForbidden)) {
+				t.Errorf("%s is forbidden to guests but does not list %q", op.ID, apierror.CodeForbidden)
+			}
+		default:
+			t.Errorf("%s has x-guest %q, want allowed, filtered or forbidden", op.ID, op.Guest)
+			continue
+		}
+		if !inSpace && op.Guest != "allowed" {
+			t.Errorf("%s is not bound to a space but has x-guest %q", op.ID, op.Guest)
+		}
+	}
+}
+
 // Clients read the limits from x-limits instead of repeating them; the numbers there are the ones enforced.
 func TestLimitsMatchTheDescription(t *testing.T) {
 	enforced := map[string]int{
-		"spacesPerAccount":          spaces.MaxSpacesPerAccount,
-		"spacesCreatedPerDay":       spaces.MaxSpacesCreatedPerDay,
-		"invitationsPerSpaceAndDay": spaces.MaxInvitationsPerSpaceAndDay,
-		"emailInvitationDays":       spaces.EmailInvitationDays,
-		"pageSizeDefault":           page.DefaultLimit,
-		"pageSizeMax":               page.MaxLimit,
-		"channelNameLength":         chat.MaxChannelNameLength,
-		"channelTopicLength":        chat.MaxChannelTopicLength,
-		"channelDescriptionLength":  chat.MaxChannelDescriptionLength,
-		"directConversationMembers": chat.MaxDirectConversationMembers,
-		"messageLength":             chat.MaxMessageLength,
-		"mentionsPerMessage":        chat.MaxMentionsPerMessage,
-		"reactionsPerMessage":       chat.MaxReactionsPerMessage,
-		"presenceWatchMembers":      realtime.MaxWatchedMembers,
-		"fileSize":                  chat.MaxFileSize,
-		"fileNameLength":            chat.MaxFileNameLength,
-		"searchQueryLength":         chat.MaxSearchQueryLength,
-		"attachmentsPerMessage":     chat.MaxAttachmentsPerMessage,
-		"uploadsPerMemberAndHour":   chat.MaxUploadsPerMemberAndHour,
-		"channelsPerSpace":          chat.MaxChannelsPerSpace,
-		"pictureBytes":              pictures.MaxBytes,
-		"pictureSourceSide":         pictures.MaxSourceSide,
-		"pictureSide":               pictures.Side,
+		"spacesPerAccount":           spaces.MaxSpacesPerAccount,
+		"spacesCreatedPerDay":        spaces.MaxSpacesCreatedPerDay,
+		"invitationsPerSpaceAndDay":  spaces.MaxInvitationsPerSpaceAndDay,
+		"emailInvitationDays":        spaces.EmailInvitationDays,
+		"guestChannelsPerInvitation": spaces.MaxGuestChannels,
+		"pageSizeDefault":            page.DefaultLimit,
+		"pageSizeMax":                page.MaxLimit,
+		"channelNameLength":          chat.MaxChannelNameLength,
+		"channelTopicLength":         chat.MaxChannelTopicLength,
+		"channelDescriptionLength":   chat.MaxChannelDescriptionLength,
+		"directConversationMembers":  chat.MaxDirectConversationMembers,
+		"messageLength":              chat.MaxMessageLength,
+		"mentionsPerMessage":         chat.MaxMentionsPerMessage,
+		"reactionsPerMessage":        chat.MaxReactionsPerMessage,
+		"presenceWatchMembers":       realtime.MaxWatchedMembers,
+		"fileSize":                   chat.MaxFileSize,
+		"fileNameLength":             chat.MaxFileNameLength,
+		"searchQueryLength":          chat.MaxSearchQueryLength,
+		"attachmentsPerMessage":      chat.MaxAttachmentsPerMessage,
+		"uploadsPerMemberAndHour":    chat.MaxUploadsPerMemberAndHour,
+		"channelsPerSpace":           chat.MaxChannelsPerSpace,
+		"pictureBytes":               pictures.MaxBytes,
+		"pictureSourceSide":          pictures.MaxSourceSide,
+		"pictureSide":                pictures.Side,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

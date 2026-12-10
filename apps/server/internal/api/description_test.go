@@ -26,6 +26,8 @@ type Operation struct {
 	// Public is true for `security: []`.
 	Public     bool
 	ErrorCodes []string
+	// Guest is x-guest: what a guest may do with the operation (docs/specification.md 3.3).
+	Guest string
 }
 
 // HandlerName is the name of the operation in the generated interface: the operationId with its first
@@ -70,6 +72,7 @@ func LoadDescription(t *testing.T) Description {
 				OperationID string                 `yaml:"operationId"`
 				Security    *[]map[string][]string `yaml:"security"`
 				ErrorCodes  []string               `yaml:"x-error-codes"`
+				Guest       string                 `yaml:"x-guest"`
 			}
 			if err := node.Decode(&op); err != nil {
 				t.Fatalf("%s %s: %v", method, path, err)
@@ -83,6 +86,7 @@ func LoadDescription(t *testing.T) Description {
 				Path:       path,
 				Public:     op.Security != nil && len(*op.Security) == 0,
 				ErrorCodes: op.ErrorCodes,
+				Guest:      op.Guest,
 			})
 		}
 	}

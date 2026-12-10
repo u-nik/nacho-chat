@@ -172,11 +172,20 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 }
 
 // Get returns a space as one of its members sees it. Owners also get a space that is deleted and can still
-// be restored; that is where they take the deletion back.
+// be restored; that is where they take the deletion back. Owners and admins also get its numbers, in which
+// guests count apart from members.
 func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.Space, error) {
 	var view openapi.Space
 	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		view = scopeView(scope)
+		if !scope.Member.SeesUsage() {
+			return nil
+		}
+		counts, err := scope.Queries.CountMembersAndGuests(ctx, spaceID)
+		if err != nil {
+			return fmt.Errorf("count members: %w", err)
+		}
+		view.Usage = &openapi.SpaceUsage{Members: int(counts.Members), Guests: int(counts.Guests)}
 		return nil
 	})
 	return view, err
@@ -205,6 +214,7 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{"settings.membersMayInvite", update.MembersMayInvite, space.MembersMayInvite},
 		{"settings.membersMayCreateChannels", update.MembersMayCreateChannels, space.MembersMayCreateChannels},
 		{"settings.membersMayMentionChannel", update.MembersMayMentionChannel, space.MembersMayMentionChannel},
+		{"settings.guestsMayMentionChannel", update.GuestsMayMentionChannel, space.GuestsMayMentionChannel},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
 	} {
 		if setting.next != nil && *setting.next != setting.current {
@@ -230,6 +240,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayInvite = body.Settings.MembersMayInvite
 		update.MembersMayCreateChannels = body.Settings.MembersMayCreateChannels
 		update.MembersMayMentionChannel = body.Settings.MembersMayMentionChannel
+		update.GuestsMayMentionChannel = body.Settings.GuestsMayMentionChannel
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
 		if language := body.Settings.SearchLanguage; language != nil {
 			if !language.Valid() {

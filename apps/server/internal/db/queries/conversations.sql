@@ -136,11 +136,13 @@ on conflict do nothing;
 
 -- name: AddActiveMembersToConversation :execrows
 -- All members of the Space who do not belong to the channel yet; they start with the current state as read.
+-- Guests are not among them: they belong only to what they are put into one by one (specification 3.5).
 insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
 select m.space_id, @conversation_id, m.id, @last_read_seq
 from memberships m
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
+  and m.role <> 'guest'
 on conflict do nothing;
 
 -- name: RemoveConversationMember :execrows
@@ -195,7 +197,7 @@ limit @max_rows;
 
 -- name: ListParticipants :many
 -- The participants of direct messages: at most eight per conversation.
-select cm.conversation_id, m.id, m.status, a.avatar_id,
+select cm.conversation_id, m.id, m.status, m.role, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -254,3 +256,62 @@ from conversations
 where space_id = @space_id
   and kind in ('public', 'private')
   and deleted_at is null;
+
+-- name: CountGuestsIn :many
+-- How many guests belong to each of the given conversations; a conversation without any is missing. The
+-- guests of a Space are few, so the count starts from them.
+select cm.conversation_id, count(*)::integer as guests
+from memberships m
+join conversation_members cm on cm.space_id = m.space_id and cm.member_id = m.id
+where m.space_id = @space_id
+  and m.role = 'guest'
+  and cm.conversation_id = any (@conversation_ids::uuid[])
+group by cm.conversation_id;
+
+-- name: ListGuestsOfConversation :many
+-- The active guests of a conversation: what the whole Space hears about a public channel reaches them on
+-- their own subject (specification 5.8). max_rows bounds it.
+select m.id
+from memberships m
+join conversation_members cm on cm.space_id = m.space_id and cm.member_id = m.id
+where m.space_id = @space_id
+  and m.role = 'guest'
+  and m.status = 'active'
+  and cm.conversation_id = @conversation_id
+order by m.id
+limit @max_rows;
+
+-- name: ListChannelsForInvitation :many
+-- The channels among ids that a guest invitation may name: channels that are not deleted, with what decides
+-- whether the inviting member may name them. member says whether member_id belongs to the channel.
+select c.id, c.kind, c.is_main, c.archived_at,
+       exists (select 1 from conversation_members cm
+               where cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id) as member
+from conversations c
+where c.space_id = @space_id
+  and c.id = any (@ids::uuid[])
+  and c.kind in ('public', 'private')
+  and c.deleted_at is null
+order by c.id;
+
+-- name: LockInvitationChannels :many
+-- The channels an invitation puts its guest into, locked in the order of their ID before the invitation and
+-- the member are (AGENTS.md). Deleted and archived ones are left out: nobody joins them.
+select c.id, c.kind, c.last_seq
+from invitation_channels ic
+join conversations c on c.space_id = ic.space_id and c.id = ic.conversation_id
+where ic.space_id = @space_id
+  and ic.invitation_id = @invitation_id
+  and c.deleted_at is null
+  and c.archived_at is null
+  and not c.is_main
+order by c.id
+for update of c;
+
+-- name: ListMembersAmong :many
+-- Which of the given members belong to the conversation.
+select member_id
+from conversation_members
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and member_id = any (@ids::uuid[]);

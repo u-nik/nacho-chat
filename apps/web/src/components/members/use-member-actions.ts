@@ -33,6 +33,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   const nameOf = (member: Member) => memberLabel(member, texts.deletedAccount);
 
   const membersKey = memberQueries.list(space.id).queryKey;
+  const guestsKey = memberQueries.list(space.id, "guest").queryKey;
   const spacesKey = spaceQueries.list().queryKey;
 
   // Reconciles what a response does not carry (such as addresses that only admins see), and after an error shows the
@@ -43,8 +44,12 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   };
 
   // The response is the new state of the row; on the person's own entry it also changes the role in the list of Spaces.
+  // Whoever is no longer a guest leaves the list of guests.
   const adopt = (member: Member) => {
     queryClient.setQueryData(membersKey, (list) => replaceListItem(list, member));
+    queryClient.setQueryData(guestsKey, (list) =>
+      member.role === "guest" ? replaceListItem(list, member) : removeListItem(list, member.id),
+    );
     if (member.id === space.membership.memberId) {
       queryClient.setQueryData(spacesKey, (list) =>
         withSpaceChange(list, space.id, (entry) => ({
@@ -79,6 +84,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
     meta: { errorToast: texts.removeFailed },
     onSuccess: (_nothing, variables) => {
       queryClient.setQueryData(membersKey, (list) => removeListItem(list, variables.params.path.memberId));
+      queryClient.setQueryData(guestsKey, (list) => removeListItem(list, variables.params.path.memberId));
       reload();
       toast.success(texts.removed, { testId: "toast-member-removed" });
     },
@@ -104,8 +110,19 @@ export function useMemberActions(space: Space): MemberActionHandlers {
       if (busy || next === member.role) {
         return;
       }
-      // Whoever demotes themselves cannot undo that themselves.
-      if (member.id === space.membership.memberId && isDemotion(member.role, next)) {
+      // Whoever becomes a guest leaves the main channel and from then on sees only their own conversations.
+      if (next === "guest") {
+        const confirmed = await alert({
+          title: texts.confirmGuest.title(nameOf(member)),
+          description: texts.confirmGuest.text,
+          confirm: texts.confirmGuest.confirm,
+          tone: "danger",
+        });
+        if (!confirmed) {
+          return;
+        }
+      } else if (member.id === space.membership.memberId && isDemotion(member.role, next)) {
+        // Whoever demotes themselves cannot undo that themselves.
         const confirmed = await alert({
           title: texts.confirmDemote.title(messages.roles[next]),
           description: texts.confirmDemote.text,

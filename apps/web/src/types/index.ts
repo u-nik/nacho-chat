@@ -12,7 +12,7 @@ export type {
   UnreadCounts,
 } from "./conversation";
 export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
-export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
+export type { Invitation, InvitationKind, InvitationPreview, InvitedRole } from "./invitation";
 export type { Member, MemberStatus, PresenceStatus } from "./member";
 export type {
   Command,
@@ -30,4 +30,13 @@ export type {
 } from "./message";
 export type { MessageNotification, NotificationChannels, NotificationLevel } from "./notification";
 export type { Schema } from "./schema";
-export type { InvitedSpace, Role, SearchLanguage, Space, SpaceList, SpaceSettings, SpaceSettingsDraft } from "./space";
+export type {
+  InvitedSpace,
+  Role,
+  SearchLanguage,
+  Space,
+  SpaceList,
+  SpaceSettings,
+  SpaceSettingsDraft,
+  SpaceUsage,
+} from "./space";

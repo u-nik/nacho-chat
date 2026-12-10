@@ -11,12 +11,14 @@ const (
 	RoleOwner  Role = "owner"
 	RoleAdmin  Role = "admin"
 	RoleMember Role = "member"
+	// RoleGuest takes part in the conversations it is put into and sees nothing else of the space
+	// (docs/specification.md 3.3).
+	RoleGuest Role = "guest"
 )
 
-// Valid reports whether role is one that can be given to a member. The data model also knows "guest",
-// which v1 never assigns.
+// Valid reports whether role is one that can be given to a member.
 func (r Role) Valid() bool {
-	return r == RoleOwner || r == RoleAdmin || r == RoleMember
+	return r == RoleOwner || r == RoleAdmin || r == RoleMember || r == RoleGuest
 }
 
 // Member is somebody acting inside a space.
@@ -30,11 +32,13 @@ type Member struct {
 	Away bool
 }
 
-// Settings are the parts of a space that widen or narrow what plain members may do.
+// Settings are the parts of a space that widen or narrow what plain members and guests may do.
 type Settings struct {
 	MembersMayInvite         bool
 	MembersMayCreateChannels bool
 	MembersMayMentionChannel bool
+	// GuestsMayMentionChannel counts only together with MembersMayMentionChannel.
+	GuestsMayMentionChannel bool
 }
 
 type Action int
@@ -75,10 +79,53 @@ func (m Member) Can(action Action, settings Settings) bool {
 	case ManageChannels:
 		return m.manages()
 	case MentionChannel:
-		return m.manages() || (m.Role == RoleMember && settings.MembersMayMentionChannel)
+		switch m.Role {
+		case RoleMember:
+			return settings.MembersMayMentionChannel
+		case RoleGuest:
+			return settings.MembersMayMentionChannel && settings.GuestsMayMentionChannel
+		default:
+			return m.manages()
+		}
 	default:
 		return false
 	}
+}
+
+// IsGuest reports whether m is a guest. What follows from it is answered by the methods below; callers ask
+// this only to tell others, as in the mark next to a name.
+func (m Member) IsGuest() bool {
+	return m.Role == RoleGuest
+}
+
+// SeesWholeSpace answers whether m sees what is everybody's in the space: its public channels, all of its
+// members, and the events that go to the whole space. A guest sees only the conversations they belong to
+// and whoever belongs to one of them as well (docs/specification.md 3.3).
+func (m Member) SeesWholeSpace() bool {
+	return m.Role != RoleGuest
+}
+
+// CanJoinChannels answers whether m may join a public channel on their own.
+func (m Member) CanJoinChannels() bool {
+	return m.Role != RoleGuest
+}
+
+// JoinsDefaultChannels answers whether somebody with the role role belongs to the default channels and the
+// main channel of the space: everybody except guests, who belong only to what they are put into.
+func JoinsDefaultChannels(role Role) bool {
+	return role != RoleGuest
+}
+
+// CanInviteGuests answers whether m may invite somebody as a guest, which also names the channels the guest
+// gets to see: only whoever manages the space.
+func (m Member) CanInviteGuests() bool {
+	return m.manages()
+}
+
+// SeesUsage answers whether m sees the numbers of the space, such as how many members and guests it has:
+// whoever manages it.
+func (m Member) SeesUsage() bool {
+	return m.manages()
 }
 
 // SeesDeletedSpace answers whether m still gets into a space that is deleted and can be restored. The list
@@ -88,9 +135,13 @@ func (m Member) SeesDeletedSpace() bool {
 }
 
 // CanSetRole answers whether m may change a member with the role current to the role next. Only owners
-// appoint and demote owners; admins hand out admin and member, but never touch an owner.
+// appoint and demote owners; admins hand out admin and member, but never touch an owner. A guest becomes a
+// member and a member a guest, and nothing else: nobody is owner or admin while a guest.
 func (m Member) CanSetRole(current, next Role) bool {
 	if !next.Valid() {
+		return false
+	}
+	if (current == RoleGuest || next == RoleGuest) && current != next && current != RoleMember && next != RoleMember {
 		return false
 	}
 	if current == RoleOwner || next == RoleOwner {
@@ -136,9 +187,22 @@ func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {
 }
 
 // CanAddToChannel answers whether m may add somebody else to a channel: its members, and for a public
-// channel also whoever manages the space. Joining a public channel oneself needs no right.
-func (m Member) CanAddToChannel(inChannel, public bool) bool {
+// channel also whoever manages the space. A guest adds nobody, and only whoever manages the space adds a
+// guest: it widens what the guest sees. Joining a public channel oneself needs no right but CanJoinChannels.
+func (m Member) CanAddToChannel(inChannel, public, guest bool) bool {
+	if m.Role == RoleGuest {
+		return false
+	}
+	if guest {
+		return m.manages() && (inChannel || public)
+	}
 	return inChannel || (public && m.manages())
+}
+
+// CanDescribeChannel answers whether m may set the topic and description of a channel: whoever manages the
+// space, and its members except guests.
+func (m Member) CanDescribeChannel(inChannel bool) bool {
+	return m.manages() || (inChannel && m.Role != RoleGuest)
 }
 
 // CanEditMessage answers whether m may change the text of a message: only its author.

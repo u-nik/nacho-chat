@@ -77,6 +77,8 @@ export const conversationKeys = {
   channels: (spaceId: string) => $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId } } }).queryKey,
   // The members of all conversations: a member's name and status appear in every conversation the member belongs to.
   memberLists: () => ["get", MEMBERS_PATH] as const,
+  // The members of the conversations of one Space.
+  memberListsOf: (spaceId: string) => ["get", MEMBERS_PATH, { params: { path: { spaceId } } }] as const,
   // All conversations loaded individually.
   details: () => ["get", CONVERSATION_PATH] as const,
 };

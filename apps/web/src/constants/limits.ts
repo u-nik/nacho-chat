@@ -19,6 +19,7 @@ export const LIMITS = {
   attachmentsPerMessage: 10,
   uploadsPerMemberAndHour: 200,
   channelsPerSpace: 1000,
+  guestChannelsPerInvitation: 20,
   pictureBytes: 524288,
   pictureSourceSide: 1024,
   pictureSide: 256,

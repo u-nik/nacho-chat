@@ -13,6 +13,7 @@ export type RealtimeEvent =
   | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
   | Schemas["MembershipsChangedEvent"]
+  | Schemas["MemberUpdatedEvent"]
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
   | Schemas["NotificationEvent"]
@@ -44,7 +45,10 @@ function parseMember(value: unknown): Schemas["MemberRef"] | null {
   }
   const status = MEMBER_STATUSES.find((candidate) => candidate === value.status);
   const avatarUrl = typeof value.avatarUrl === "string" ? value.avatarUrl : null;
-  return status === undefined ? null : { id: value.id, name: value.name, avatarUrl, status };
+  // A server of the previous release does not mark guests: it has none.
+  return status === undefined
+    ? null
+    : { id: value.id, name: value.name, avatarUrl, status, guest: value.guest === true };
 }
 
 function parseMembers(value: unknown): Schemas["MemberRef"][] {
@@ -240,6 +244,8 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "space.changed":
     case "members.changed":
       return isId(spaceId) ? { type, spaceId } : null;
+    case "member.updated":
+      return isId(spaceId) && isId(record.memberId) ? { type, spaceId, memberId: record.memberId } : null;
     case "typing": {
       const { member } = record;
       if (

@@ -117,7 +117,7 @@ export function ownMemberRow(page: Page): Locator {
 }
 
 /** The role in the menu of a row of the member list, which is already open. */
-export function roleOption(page: Page, role: "owner" | "admin" | "member"): Locator {
+export function roleOption(page: Page, role: "owner" | "admin" | "member" | "guest"): Locator {
   return page.locator(`[data-testid="member-role-option"][data-role="${role}"]`);
 }
 
@@ -139,6 +139,29 @@ export async function inviteByEmail(page: Page, email: string): Promise<string> 
   await expect(page.getByTestId("toast-invitation-sent")).toContainText(email);
   await expect(page.getByTestId("invite-email")).toHaveValue("");
   await expect(invitationRow(page, email)).toHaveAttribute("data-kind", "email");
+  return linkIn(await mailWithLinkTo(email, INVITATION_PREFIX), INVITATION_PREFIX);
+}
+
+/**
+ * Invites an address as a guest into these channels in the "Invitations" view and returns the link from the email. The
+ * form finds each channel through its search, by its name.
+ */
+export async function inviteGuestByEmail(page: Page, email: string, channelNames: string[]): Promise<string> {
+  await page.getByTestId("invite-email").fill(email);
+  await page.getByTestId("invite-role").selectOption("guest");
+  for (const name of channelNames) {
+    await page.getByTestId("guest-channel-search").fill(name);
+    const option = page.locator(`[data-testid="guest-channel-option"][data-name=${JSON.stringify(name)}]`);
+    await option.click();
+    await expect(option).toBeChecked();
+  }
+  await expect(page.getByTestId("guest-channels-count")).toHaveAttribute("data-count", String(channelNames.length));
+  await page.getByTestId("invite-email-submit").click();
+  // The confirmation names the address, the form is empty again, and the invitation is in the list as one for a guest.
+  await expect(page.getByTestId("toast-invitation-sent")).toContainText(email);
+  await expect(page.getByTestId("invite-email")).toHaveValue("");
+  await expect(invitationRow(page, email)).toHaveAttribute("data-role", "guest");
+  await expect(invitationRow(page, email)).toHaveAttribute("data-channels", String(channelNames.length));
   return linkIn(await mailWithLinkTo(email, INVITATION_PREFIX), INVITATION_PREFIX);
 }
 

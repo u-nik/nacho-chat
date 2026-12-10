@@ -14,11 +14,11 @@ where space_id = @space_id
 for no key update;
 
 -- name: CreateMembership :exec
-insert into memberships (space_id, id, account_id, role, status)
-values (@space_id, @id, @account_id, @role, 'active');
+insert into memberships (space_id, id, account_id, role, status, guest_until)
+values (@space_id, @id, @account_id, @role, 'active', sqlc.narg('guest_until'));
 
 -- name: GetMember :one
-select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
+select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -28,7 +28,7 @@ where m.space_id = @space_id
 -- name: LockMember :one
 -- The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
 -- The ID of a member never changes, and the row is only deleted with the Space.
-select id, account_id, role, status, display_name
+select id, account_id, role, status, display_name, guest_until
 from memberships
 where space_id = @space_id
   and id = @id
@@ -40,9 +40,10 @@ for no key update;
 -- the database ("C" with CloudNativePG) an upper-case umlaut would stay upper-case, and whoever types it in
 -- lower case would search in vain.
 -- The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
--- status, if not empty, only lets through members with this status; outside, if set, only those who do not
--- belong to this conversation.
-select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
+-- status, if not empty, only lets through members with this status, role only those with this role;
+-- outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
+-- they see only themselves and whoever shares a conversation with them (specification 3.3).
+select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
@@ -50,6 +51,15 @@ left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
   and (@status::text = '' or m.status = @status::text)
+  and (@role::text = '' or m.role = @role::text)
+  and (sqlc.narg(guest)::uuid is null
+       or m.id = sqlc.narg(guest)::uuid
+       or exists (select 1
+                  from conversation_members mine
+                  join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+                  join conversation_members theirs
+                    on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+                  where mine.space_id = m.space_id and mine.member_id = sqlc.narg(guest)::uuid and theirs.member_id = m.id))
   and (sqlc.narg(outside)::uuid is null
        or not exists (select 1 from conversation_members cm
                       where cm.space_id = m.space_id and cm.conversation_id = sqlc.narg(outside)::uuid and cm.member_id = m.id))
@@ -61,8 +71,9 @@ limit @max_rows;
 
 -- name: ListOwnMemberships :many
 -- Who the account of the transaction is in its Spaces: active memberships in Spaces that still exist.
--- realtime reads from it the name next to "is typing" and whether the member has set themselves away (5.8).
-select m.space_id, m.id, m.away, coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+-- realtime reads from it the name next to "is typing", whether the member has set themselves away and
+-- whether they are a guest, who hears less of the Space (5.8).
+select m.space_id, m.id, m.away, m.role, coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 join spaces s on s.id = m.space_id and s.deleted_at is null
 join accounts a on a.id = m.account_id
@@ -92,6 +103,7 @@ update memberships
 set role         = @role,
     status       = @status,
     display_name = @display_name,
+    guest_until  = sqlc.narg('guest_until'),
     updated_at   = now()
 where space_id = @space_id
   and id = @id;
@@ -136,6 +148,86 @@ set account_id   = null,
     status       = 'removed',
     display_name = '',
     away         = false,
+    guest_until  = null,
     updated_at   = now()
 where space_id = @space_id
   and id = @id;
+
+-- name: SharesConversation :one
+-- Whether two members of a Space belong to one conversation that is not deleted: what a guest needs to see
+-- somebody (specification 3.3).
+select exists (select 1
+               from conversation_members mine
+               join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+               join conversation_members theirs
+                 on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+               where mine.space_id = @space_id
+                 and mine.member_id = @member_id
+                 and theirs.member_id = @other_id);
+
+-- name: CountVisibleMembersIn :one
+-- How many of the given members a guest sees: those who share a conversation with them.
+select count(*)
+from memberships m
+where m.space_id = @space_id
+  and m.id = any (@ids::uuid[])
+  and exists (select 1
+              from conversation_members mine
+              join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+              join conversation_members theirs
+                on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+              where mine.space_id = m.space_id and mine.member_id = @guest_id and theirs.member_id = m.id);
+
+-- name: ListVisibleMemberIDs :many
+-- Of the given members, those a guest sees: themselves and whoever shares a conversation with them.
+select m.id
+from memberships m
+where m.space_id = @space_id
+  and m.id = any (@ids::uuid[])
+  and (m.id = @guest_id
+       or exists (select 1
+                  from conversation_members mine
+                  join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+                  join conversation_members theirs
+                    on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+                  where mine.space_id = m.space_id and mine.member_id = @guest_id and theirs.member_id = m.id));
+
+-- name: ListContactsOfGuest :many
+-- Everybody a guest shares a conversation with, the guest left out: whose status the connection of the
+-- guest may hear (specification 5.8). max_rows bounds it.
+select distinct theirs.member_id
+from conversation_members mine
+join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
+join conversation_members theirs on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
+where mine.space_id = @space_id
+  and mine.member_id = @guest_id
+  and theirs.member_id <> @guest_id
+limit @max_rows;
+
+-- name: ListGuestsSharingWith :many
+-- The active guests who share a conversation with one of the given members: they hear of a change to them
+-- on their own subject, since they do not listen to the whole Space (specification 5.8). max_rows bounds it.
+select distinct g.id
+from memberships g
+join conversation_members theirs on theirs.space_id = g.space_id and theirs.member_id = g.id
+join conversations c on c.space_id = theirs.space_id and c.id = theirs.conversation_id and c.deleted_at is null
+join conversation_members cm on cm.space_id = theirs.space_id and cm.conversation_id = theirs.conversation_id
+where g.space_id = @space_id
+  and g.role = 'guest'
+  and g.status = 'active'
+  and cm.member_id = any (@member_ids::uuid[])
+  and g.id <> all (@member_ids::uuid[])
+limit @max_rows;
+
+-- name: CountMembersAndGuests :one
+-- The numbers of a Space: its active members, guests not counted, and its active guests.
+select (count(*) filter (where role <> 'guest'))::integer as members,
+       (count(*) filter (where role = 'guest'))::integer as guests
+from memberships
+where space_id = @space_id
+  and status = 'active';
+
+-- name: GuestsDue :many
+-- Across all Spaces; the schema answers this through a function of its own.
+select space_id::uuid as space_id, member_id::uuid as member_id
+from nacho_guests_due(@max_rows);

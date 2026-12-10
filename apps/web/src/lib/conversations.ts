@@ -108,14 +108,21 @@ export function conversationSections(
 }
 
 // Where a Space leads first: to the last opened conversation, as long as one is a member of it, otherwise to the main
-// channel.
+// channel. A guest belongs to no main channel (`withoutMain`) and starts in the first of their channels by name.
 export function startConversation(
   items: readonly Conversation[],
   lastConversationId: string | null,
+  withoutMain = false,
 ): Conversation | null {
+  const first = withoutMain
+    ? items
+        .filter((conversation) => isChannel(conversation) && conversation.archivedAt === null)
+        .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))[0]
+    : undefined;
   return (
     items.find((conversation) => conversation.id === lastConversationId) ??
     items.find((conversation) => conversation.isMain) ??
+    first ??
     null
   );
 }

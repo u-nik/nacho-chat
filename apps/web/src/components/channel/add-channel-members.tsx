@@ -2,6 +2,7 @@ import { SubmitButton } from "@/components/form/submit-button";
 import { MemberPicker } from "@/components/members/member-picker";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
+import { canAddToChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Member, Space } from "@/types";
 
@@ -28,6 +29,13 @@ export function AddChannelMembers({
 }: AddChannelMembersProps) {
   const messages = useMessages();
   const texts = messages.channel.members.adding;
+  const inChannel = conversation.membership !== null;
+  const isPublic = conversation.kind === "public";
+  // Only owners and admins add a guest: it widens what the guest sees.
+  const lockOf = (member: Member) =>
+    member.role === "guest" && !canAddToChannel(space.membership.role, inChannel, isPublic, true)
+      ? texts.guestLocked
+      : null;
   return (
     <form
       className="flex flex-col gap-6"
@@ -49,6 +57,7 @@ export function AddChannelMembers({
           disabled={busy}
           none={texts.none}
           noneTestId="add-channel-members-none"
+          lockOf={lockOf}
         />
       </div>
       <DialogFooter>

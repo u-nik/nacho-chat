@@ -125,9 +125,11 @@ export interface ChannelRights {
   add: boolean;
   // Is a member of the channel: only someone who still sees it afterwards makes it private.
   member: boolean;
+  // Guests belong to the channel: the main channel has none, so it does not become one (`channel_has_guests`).
+  guests: boolean;
 }
 
-type ChannelFacts = Pick<Conversation, "kind" | "createdBy" | "membership">;
+type ChannelFacts = Pick<Conversation, "kind" | "createdBy" | "membership"> & Partial<Pick<Conversation, "guestCount">>;
 
 export function channelRights(actor: ChannelActor, channel: ChannelFacts): ChannelRights {
   const inChannel = channel.membership !== null;
@@ -137,12 +139,14 @@ export function channelRights(actor: ChannelActor, channel: ChannelFacts): Chann
     manage: canManageChannels(actor.role),
     add: canAddToChannel(actor.role, inChannel, channel.kind === "public"),
     member: inChannel,
+    // A server of the previous release does not count guests: there are none.
+    guests: (channel.guestCount ?? 0) > 0,
   };
 }
 
 // Why a field cannot be used: the right is missing, the person is not a member of the channel, or the channel is
-// archived, private, a default or the main channel and the server therefore rejected the change.
-export type ChannelLock = "right" | "member" | "archived" | "private" | "default" | "main";
+// archived, private, a default or the main channel, or has guests, and the server therefore rejected the change.
+export type ChannelLock = "right" | "member" | "archived" | "private" | "default" | "main" | "guests";
 
 export type ChannelField = "name" | "topic" | "description" | "private" | "default" | "main" | "archived";
 
@@ -172,8 +176,8 @@ export function channelLocks(rights: ChannelRights, base: ChannelDraft, draft: C
     private: gate(rights.rename, base.private ? "private" : rights.member ? held : "member"),
     // The main channel is always a default channel.
     default: gate(rights.manage, draft.main ? "main" : rank),
-    // The main channel loses its rank only to another one.
-    main: gate(rights.manage, base.main ? "main" : rank),
+    // The main channel loses its rank only to another one, and gets it only without guests.
+    main: gate(rights.manage, base.main ? "main" : (rank ?? (rights.guests ? "guests" : null))),
     // Restoring is always possible; no default channel can be archived.
     archived: rights.manage ? held : "right",
   };

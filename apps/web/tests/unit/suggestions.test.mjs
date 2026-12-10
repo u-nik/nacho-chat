@@ -27,11 +27,24 @@ test("@channel and @here appear as long as the typed text matches them", () => {
 
 test("only whoever is active and has a name can be mentioned", () => {
   const members = [
-    { id: "1", name: "Ada", status: "active", avatarUrl: "/bild-von-ada" },
-    { id: "2", name: "Ben", status: "deactivated", avatarUrl: null },
-    { id: "3", name: "", status: "active", avatarUrl: null },
+    { id: "1", name: "Ada", status: "active", avatarUrl: "/bild-von-ada", role: "member" },
+    { id: "2", name: "Ben", status: "deactivated", avatarUrl: null, role: "member" },
+    { id: "3", name: "", status: "active", avatarUrl: null, role: "member" },
   ];
-  assert.deepEqual(memberSuggestions(members), [{ kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada" }]);
+  assert.deepEqual(memberSuggestions(members), [
+    { kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada", guest: false },
+  ]);
+});
+
+test("a guest can be mentioned like anybody and is marked as a guest", () => {
+  const members = [
+    { id: "1", name: "Ada", status: "active", avatarUrl: null, role: "owner" },
+    { id: "2", name: "Gil", status: "active", avatarUrl: null, role: "guest" },
+  ];
+  assert.deepEqual(
+    memberSuggestions(members).map((suggestion) => suggestion.guest),
+    [false, true],
+  );
 });
 
 test("channels: own before others, matches at the start first, without direct messages and archived ones", () => {

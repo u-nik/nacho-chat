@@ -151,6 +151,7 @@ const CHANNEL = {
   archivedAt: null,
   createdBy: "m1",
   memberCount: 2,
+  guestCount: 0,
   participants: [],
   lastSeq: 0,
   membership: { joinedAt: "2026-01-01T00:00:00Z", lastReadSeq: 0, unreadCount: 0 },
@@ -264,7 +265,7 @@ test("deselecting the default channel also withdraws adding everyone", () => {
   assert.equal(withChannelField(base, "name", "neu").name, "neu");
 });
 
-const ALL = { rename: true, describe: true, manage: true, add: true, member: true };
+const ALL = { rename: true, describe: true, manage: true, add: true, member: true, guests: false };
 const locks = (rights, channel, edit = {}) =>
   channelLocks(rights, channelDraft(channel), { ...channelDraft(channel), ...edit });
 
@@ -281,7 +282,7 @@ test("whoever may do everything can use every field on an ordinary channel", () 
 });
 
 test("without the right a field is locked, whatever state the channel is in", () => {
-  const none = { rename: false, describe: false, manage: false, add: false, member: false };
+  const none = { rename: false, describe: false, manage: false, add: false, member: false, guests: false };
   const all = locks(none, CHANNEL);
   assert.deepEqual(new Set(Object.values(all)), new Set(["right"]));
   assert.equal(isEditable(all), false);
@@ -401,7 +402,7 @@ const MEMBER = { memberId: "m2", role: "member" };
 const OUTSIDE = { ...CHANNEL, membership: null };
 
 test("the rights on a channel follow role, authorship and membership", () => {
-  const none = { rename: false, describe: false, manage: false, add: false, member: false };
+  const none = { rename: false, describe: false, manage: false, add: false, member: false, guests: false };
   assert.deepEqual(channelRights(OWNER, CHANNEL), ALL);
   assert.deepEqual(channelRights(ADMIN, OUTSIDE), { ...ALL, member: false });
   assert.deepEqual(channelRights(CREATOR, CHANNEL), { ...ALL, manage: false });
@@ -410,6 +411,34 @@ test("the rights on a channel follow role, authorship and membership", () => {
   // Whoever created and left the channel can still rename it, but no longer describe it.
   assert.deepEqual(channelRights(CREATOR, OUTSIDE), { ...none, rename: true });
   assert.deepEqual(channelRights(OWNER, { ...CHANNEL, kind: "private" }).add, true);
+});
+
+test("a guest in a channel changes nothing on it and adds nobody", () => {
+  const guest = { memberId: "g1", role: "guest" };
+  assert.deepEqual(channelRights(guest, CHANNEL), {
+    rename: false,
+    describe: false,
+    manage: false,
+    add: false,
+    member: true,
+    guests: false,
+  });
+  assert.equal(isEditable(locks(channelRights(guest, CHANNEL), CHANNEL)), false);
+});
+
+test("a channel with guests does not become the main channel, but stays a default channel candidate", () => {
+  const visited = { ...CHANNEL, guestCount: 2 };
+  assert.equal(channelRights(OWNER, visited).guests, true);
+  // A server of the previous release does not count guests.
+  const { guestCount, ...older } = CHANNEL;
+  assert.equal(channelRights(OWNER, older).guests, false);
+  const shown = locks(channelRights(OWNER, visited), visited);
+  assert.equal(shown.main, "guests");
+  assert.equal(shown.default, null);
+  // What the channel is otherwise says more than its guests.
+  assert.equal(locks(channelRights(OWNER, visited), visited, { archived: true }).main, "archived");
+  // A switch toward the main channel is dropped once guests are there.
+  assert.equal(carried(channelRights(OWNER, visited), visited, { main: true }).main, false);
 });
 
 const carried = (rights, channel, edit) => carriedDraft(rights, channelDraft(channel), edit);

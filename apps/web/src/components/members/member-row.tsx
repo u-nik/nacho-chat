@@ -1,9 +1,11 @@
 import { Ban } from "lucide-react";
 import { Avatar } from "@/components/account/avatar";
 import { Badge } from "@/components/ui/badge";
+import { formatDate } from "@/lib/format";
+import { guestLastDay } from "@/lib/invitations";
 import { memberLabel } from "@/lib/members";
 import { hasMemberActions, memberActions } from "@/lib/permissions";
-import { useMessages } from "@/messages";
+import { useLocale, useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import { MemberMenu } from "./member-menu";
 import { MemberPresence } from "./member-presence";
@@ -19,6 +21,7 @@ interface MemberRowProps {
 
 export function MemberRow({ space, member, handlers, onRename }: MemberRowProps) {
   const messages = useMessages();
+  const locale = useLocale();
   const texts = messages.members;
   const self = member.id === space.membership.memberId;
   const name = memberLabel(member, texts.deletedAccount);
@@ -46,6 +49,16 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
         {member.email != null && (
           <p className="truncate text-caption text-muted" data-testid="member-email">
             {member.email}
+          </p>
+        )}
+        {/* Only owners, admins and the guest themselves learn when a guest's membership ends. */}
+        {member.role === "guest" && member.guestUntil != null && (
+          <p
+            className="truncate text-caption text-muted"
+            data-testid="member-guest-until"
+            data-guest-until={member.guestUntil}
+          >
+            {texts.guestUntil(formatDate(locale, guestLastDay(member.guestUntil)))}
           </p>
         )}
       </div>

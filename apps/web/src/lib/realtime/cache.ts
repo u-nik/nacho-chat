@@ -4,7 +4,7 @@ import { fetchSettled, isObserved, reloadAfterFetch } from "@/lib/queries/change
 import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { highlightKeys } from "@/lib/queries/highlight";
-import { memberQueries } from "@/lib/queries/members";
+import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
@@ -134,6 +134,35 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   });
 }
 
+// The person belongs to other Spaces than before, or their role or away state in one has changed. A guest who becomes
+// a member sees everybody now, and a member who becomes a guest only some: once the list of Spaces has reloaded, the
+// members of each Space the person still belongs to reload too. Asking for those of a Space they have just lost would
+// only bring an error.
+function membershipsChanged(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+  void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+  void (async () => {
+    await fetchSettled(queryClient, spaceQueries.list().queryKey);
+    // A second event may supersede the fetch; then the one that follows it counts.
+    const state = queryClient.getQueryState(spaceQueries.list().queryKey);
+    if (state === undefined || state.status !== "success" || state.isInvalidated) {
+      return;
+    }
+    for (const space of queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? []) {
+      void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.memberListsOf(space.id) });
+    }
+  })();
+}
+
+// A guest does not hear `members.changed`: instead, one member they share a conversation with has changed (name, role,
+// status, the conversations they share) or left the Space. The guest reloads that member and, as with
+// `members.changed`, what shows members.
+function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
+  void queryClient.invalidateQueries({ queryKey: memberQueries.one(spaceId, memberId).queryKey, exact: true });
+  membersChanged(queryClient, spaceId);
+}
+
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
@@ -188,12 +217,14 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "members.changed":
       membersChanged(queryClient, event.spaceId);
       return;
+    case "member.updated":
+      memberUpdated(queryClient, event.spaceId, event.memberId);
+      return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
       return;
     case "memberships.changed":
-      void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
-      void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+      membershipsChanged(queryClient);
       return;
   }
 }
