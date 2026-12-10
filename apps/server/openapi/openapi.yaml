@@ -32,9 +32,9 @@ info:
     The body of a request is at most 64 KiB; the API answers anything larger with `invalid_request` without
     reading it.
 
-    The API rate-limits frequent actions (sending, commands, searching, reactions, member list, pictures,
-    notifications) per account. Whoever sends too many in a short time gets `429 rate_limited` and, in the
-    header `Retry-After`, the number of seconds after which the next one is accepted. Unlike with
+    The API rate-limits frequent actions (sending, commands, searching, reactions and pins, member list,
+    pictures, notifications) per account. Whoever sends too many in a short time gets `429 rate_limited` and,
+    in the header `Retry-After`, the number of seconds after which the next one is accepted. Unlike with
     `limit_reached`, waiting helps here. The pages of the member list after the first are counted separately:
     reading the list to the end counts as looking at it once. Registering a file beyond
     `uploadsPerMemberAndHour` gets the same answer.
@@ -63,6 +63,7 @@ x-limits:
   messageLength: 10000
   mentionsPerMessage: 50
   reactionsPerMessage: 20
+  pinsPerConversation: 100
   presenceWatchMembers: 200
   fileSize: 104857600
   fileNameLength: 255
@@ -206,7 +207,7 @@ paths:
         sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-        and their own reactions. Deleted messages and conversations are missing. What others wrote is in the
+        and their own reactions and pins. Deleted messages and conversations are missing. What others wrote is in the
         export of the Space (`getSpaceExport`). Keycloak holds the password, second factors and sign-ins
         through Google or Microsoft; its account page shows what is stored there.
 
@@ -695,7 +696,7 @@ paths:
         Owners only, also while the Space is deleted and can still be restored. What is in the Space and the
         owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
         the public channels and the private channels and direct messages the owner belongs to, each with
-        members, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+        members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
         messages and channels are missing. Whoever needs the files themselves downloads them through
         `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
         export is recorded in the audit log (`space.exported`).
@@ -1803,6 +1804,83 @@ paths:
           description: The member does not react with this emoji.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listPins
+      tags: [messages]
+      summary: The pinned messages of a conversation
+      description: |
+        Messages and replies, the newest pin first, each as the history shows it; `pinned` says who pinned it
+        and when. Only for members of the conversation; deleted messages have no pin.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the pinned messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PinList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    put:
+      operationId: putPin
+      tags: [messages]
+      summary: Pin a message
+      description: |
+        Every member of the conversation pins a message or a reply there. A message that is already pinned
+        comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
+        Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
+        (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
+        `message.updated`.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - limit_reached
+        - rate_limited
+        - internal
+      responses:
+        "200":
+          description: The pinned message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deletePin
+      tags: [messages]
+      summary: Unpin a message
+      description: |
+        Every member of the conversation unpins any pin there, whoever set it. Unpinning a message that is not
+        pinned is no error.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - rate_limited
+        - internal
+      responses:
+        "204":
+          description: The message is not pinned.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/files:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -2878,7 +2956,7 @@ components:
     AccountExportSpace:
       type: object
       description: What the account is and wrote in a Space.
-      required: [id, slug, name, membership, conversations, messages, reactions]
+      required: [id, slug, name, membership, conversations, messages, reactions, pins]
       properties:
         id:
           type: string
@@ -2912,6 +2990,24 @@ components:
           description: The reactions of the account, including those on messages of others.
           items:
             $ref: "#/components/schemas/ExportedOwnReaction"
+        pins:
+          type: array
+          description: The messages the account pinned, including those of others.
+          items:
+            $ref: "#/components/schemas/ExportedOwnPin"
+    ExportedOwnPin:
+      type: object
+      required: [messageId, conversationId, pinnedAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        pinnedAt:
+          type: string
+          format: date-time
     ExportedMembership:
       type: object
       required: [memberId, role, displayName, avatar, away, joinedAt]
@@ -3159,7 +3255,7 @@ components:
           format: date-time
     ExportedConversation:
       type: object
-      required: [id, kind, name, topic, description, isDefault, isMain, createdBy, createdAt, archivedAt, memberIds]
+      required: [id, kind, name, topic, description, isDefault, isMain, createdBy, createdAt, archivedAt, memberIds, pins]
       properties:
         id:
           type: string
@@ -3194,6 +3290,25 @@ components:
           items:
             type: string
             format: uuid
+        pins:
+          type: array
+          description: The pinned messages and replies of the conversation, the newest pin first.
+          items:
+            $ref: "#/components/schemas/ExportedPin"
+    ExportedPin:
+      type: object
+      required: [messageId, pinnedBy, pinnedAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        pinnedBy:
+          type: string
+          format: uuid
+          description: Member ID of whoever pinned the message.
+        pinnedAt:
+          type: string
+          format: date-time
     ExportedAuditEvent:
       type: object
       description: An entry of the audit log; it names members and objects only by their ID.
@@ -3584,6 +3699,12 @@ components:
           description: |
             How many of these messages mention the member, directly or with `@channel` and `@here`.
             Own messages do not count.
+        pinCount:
+          type: integer
+          description: |
+            How many messages and replies of the conversation are pinned; the member hears every change with
+            `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
+            number.
     Conversation:
       type: object
       required:
@@ -3886,7 +4007,7 @@ components:
         revision:
           type: integer
           description: |
-            Counts every change to the message: text, deletion, reactions, replies, state of its files.
+            Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
             Of two versions of the same message, the one with the higher value applies.
         editedAt:
           type: string
@@ -3902,6 +4023,35 @@ components:
         permalink:
           type: string
           description: Address of the message in the web client, for copying.
+        pinned:
+          allOf:
+            - $ref: "#/components/schemas/MessagePin"
+          nullable: true
+          description: |
+            Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
+            pod of an earlier release; a client then takes the message as not pinned as well.
+    MessagePin:
+      type: object
+      description: Who pinned a message and when.
+      required: [by, at]
+      properties:
+        by:
+          $ref: "#/components/schemas/MemberRef"
+        at:
+          type: string
+          format: date-time
+    PinList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Each message carries `pinned`.
+          items:
+            $ref: "#/components/schemas/Message"
+        nextCursor:
+          type: string
+          nullable: true
     MessageList:
       type: object
       required: [items]
@@ -4294,9 +4444,9 @@ components:
       type: object
       description: |
         A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-        carries `deletedAt` and no text), with one reaction more or less, one file less or, as the root message
-        of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
-        to all members of the conversation; `reactions[].reacted` is therefore missing.
+        carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
+        the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+        not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
       required: [type, spaceId, conversationId, message]
       properties:
         type:
@@ -4312,6 +4462,26 @@ components:
           $ref: "#/components/schemas/Message"
         reaction:
           $ref: "#/components/schemas/ReactionChange"
+        pin:
+          $ref: "#/components/schemas/PinChange"
+    PinChange:
+      type: object
+      description: |
+        The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
+        Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
+        has now.
+      required: [memberId, added, pinCount]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+          description: Who pinned, unpinned or deleted the message.
+        added:
+          type: boolean
+          description: "`false`: unpinned."
+        pinCount:
+          type: integer
+          description: How many pins the conversation has after the change, as `ConversationMembership.pinCount`.
     ReactionChange:
       type: object
       description: |

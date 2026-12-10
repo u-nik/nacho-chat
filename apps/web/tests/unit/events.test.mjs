@@ -22,6 +22,7 @@ function message(overrides = {}) {
     deletedAt: null,
     createdAt: "2030-03-05T12:00:00Z",
     permalink: "https://app.example/s/space/c/c1/m/n1",
+    pinned: null,
     ...overrides,
   };
 }
@@ -58,7 +59,7 @@ test("a new or changed message arrives complete and without extra fields", () =>
       type,
       spaceId: "s1",
       conversationId: "c1",
-      message: { ...message(), pinned: true, author: { id: "m1", name: "Ada", status: "active", avatar: "x" } },
+      message: { ...message(), starred: true, author: { id: "m1", name: "Ada", status: "active", avatar: "x" } },
       extra: 1,
     });
     assert.deepEqual(event, { type, spaceId: "s1", conversationId: "c1", message: message() });
@@ -75,8 +76,9 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions and files may be missing: an older server does not send it", () => {
-  const { kind, mentions, mentionsAll, reactions, threadRootId, thread, attachments, revision, ...old } = message();
+test("what came with threads, reactions, mentions, files and pins may be missing: an older server does not send it", () => {
+  const { kind, mentions, mentionsAll, reactions, threadRootId, thread, attachments, revision, pinned, ...old } =
+    message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
   assert.deepEqual(event?.message, message());
 });
@@ -214,6 +216,43 @@ test("message.updated names the reaction that triggered it", () => {
   });
   for (const broken of [{ emoji: "👍", memberId: "m2" }, { emoji: "", memberId: "m2", added: true }, "👍", null]) {
     assert.deepEqual(parse({ ...base, reaction: broken }), base);
+  }
+});
+
+test("a pinned message names who pinned it and when; a pin that cannot be read counts as none", () => {
+  const bo = { id: "m2", name: "Bo", avatarUrl: null, status: "active" };
+  const pin = { by: bo, at: "2030-03-05T12:20:00Z" };
+  const shown = (pinned) =>
+    parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: message({ pinned }) })?.message
+      .pinned;
+  assert.deepEqual(shown({ ...pin, extra: 1 }), pin);
+  assert.deepEqual(shown({ ...pin, by: { ...bo, name: "" } }), { ...pin, by: { ...bo, name: "" } });
+  for (const broken of [true, "m2", { by: bo }, { at: pin.at }, { by: { id: "m2" }, at: pin.at }, { by: bo, at: 5 }]) {
+    assert.equal(shown(broken), null);
+  }
+});
+
+test("message.updated names the pin that triggered it, with the conversation's number of pins", () => {
+  const base = { type: "message.updated", spaceId: "s1", conversationId: "c1", message: message() };
+  const pin = { memberId: "m2", added: true, pinCount: 3 };
+  assert.deepEqual(parse({ ...base, pin: { ...pin, mehr: 1 } }), { ...base, pin });
+  assert.deepEqual(parse({ ...base, pin: { ...pin, added: false, pinCount: 0 } })?.pin, {
+    ...pin,
+    added: false,
+    pinCount: 0,
+  });
+  const reaction = { emoji: "👍", memberId: "m2", added: true };
+  assert.deepEqual(parse({ ...base, reaction, pin }), { ...base, reaction, pin });
+  for (const broken of [
+    { memberId: "m2", added: true },
+    { memberId: "", added: true, pinCount: 1 },
+    { memberId: "m2", added: "ja", pinCount: 1 },
+    { memberId: "m2", added: true, pinCount: -1 },
+    { memberId: "m2", added: true, pinCount: 1.5 },
+    "m2",
+    null,
+  ]) {
+    assert.deepEqual(parse({ ...base, pin: broken }), base);
   }
 });
 

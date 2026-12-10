@@ -788,6 +788,9 @@ type AccountExportSpace struct {
 	Messages []ExportedMessage `json:"messages"`
 	Name     string            `json:"name"`
 
+	// Pins The messages the account pinned, including those of others.
+	Pins []ExportedOwnPin `json:"pins"`
+
 	// Reactions The reactions of the account, including those on messages of others.
 	Reactions []ExportedOwnReaction `json:"reactions"`
 	Slug      string                `json:"slug"`
@@ -1023,6 +1026,11 @@ type ConversationMembership struct {
 	MentionCount      int64             `json:"mentionCount"`
 	NotificationLevel NotificationLevel `json:"notificationLevel"`
 
+	// PinCount How many messages and replies of the conversation are pinned; the member hears every change with
+	// `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
+	// number.
+	PinCount *int `json:"pinCount,omitempty"`
+
 	// UnreadCount Messages after the read state. Replies in threads do not count.
 	UnreadCount int64 `json:"unreadCount"`
 }
@@ -1143,8 +1151,11 @@ type ExportedConversation struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 
 	// Name Empty for direct messages.
-	Name  *string `json:"name"`
-	Topic string  `json:"topic"`
+	Name *string `json:"name"`
+
+	// Pins The pinned messages and replies of the conversation, the newest pin first.
+	Pins  []ExportedPin `json:"pins"`
+	Topic string        `json:"topic"`
 }
 
 // ExportedConversationMembership defines model for ExportedConversationMembership.
@@ -1236,6 +1247,13 @@ type ExportedMessage struct {
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 }
 
+// ExportedOwnPin defines model for ExportedOwnPin.
+type ExportedOwnPin struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+	PinnedAt       time.Time          `json:"pinnedAt"`
+}
+
 // ExportedOwnReaction defines model for ExportedOwnReaction.
 type ExportedOwnReaction struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -1253,6 +1271,15 @@ type ExportedPicture struct {
 
 // ExportedPictureMediaType defines model for ExportedPicture.MediaType.
 type ExportedPictureMediaType string
+
+// ExportedPin defines model for ExportedPin.
+type ExportedPin struct {
+	MessageId openapi_types.UUID `json:"messageId"`
+	PinnedAt  time.Time          `json:"pinnedAt"`
+
+	// PinnedBy Member ID of whoever pinned the message.
+	PinnedBy openapi_types.UUID `json:"pinnedBy"`
+}
 
 // ExportedPushSubscription A browser that gets Web Push. The address at the push service is a key with which anyone can send
 // messages to the browser; the file therefore names only the service.
@@ -1638,10 +1665,14 @@ type Message struct {
 	// Permalink Address of the message in the web client, for copying.
 	Permalink string `json:"permalink"`
 
+	// Pinned Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
+	// pod of an earlier release; a client then takes the message as not pinned as well.
+	Pinned *MessagePin `json:"pinned"`
+
 	// Reactions One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20.
 	Reactions []Reaction `json:"reactions"`
 
-	// Revision Counts every change to the message: text, deletion, reactions, replies, state of its files.
+	// Revision Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
 	// Of two versions of the same message, the one with the higher value applies.
 	Revision int `json:"revision"`
 
@@ -1669,12 +1700,17 @@ type MessageCreate struct {
 }
 
 // MessageEvent A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-// carries `deletedAt` and no text), with one reaction more or less, one file less or, as the root message
-// of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
-// to all members of the conversation; `reactions[].reacted` is therefore missing.
+// carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
+// the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+// not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
 type MessageEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	Message        Message            `json:"message"`
+
+	// Pin The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
+	// Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
+	// has now.
+	Pin *PinChange `json:"pin,omitempty"`
 
 	// Reaction The reaction that triggered a `message.updated`. The counters are in the message; from this, a client
 	// only reads whether it was its own (from another device).
@@ -1692,6 +1728,14 @@ type MessageKind string
 // MessageList defines model for MessageList.
 type MessageList struct {
 	Items []Message `json:"items"`
+}
+
+// MessagePin Who pinned a message and when.
+type MessagePin struct {
+	At time.Time `json:"at"`
+
+	// By A member as shown next to a message or in a list.
+	By MemberRef `json:"by"`
 }
 
 // MessageUpdate defines model for MessageUpdate.
@@ -1819,6 +1863,27 @@ type OwnedSpace struct {
 	Id   openapi_types.UUID `json:"id"`
 	Name string             `json:"name"`
 	Slug string             `json:"slug"`
+}
+
+// PinChange The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
+// Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
+// has now.
+type PinChange struct {
+	// Added `false`: unpinned.
+	Added bool `json:"added"`
+
+	// MemberId Who pinned, unpinned or deleted the message.
+	MemberId openapi_types.UUID `json:"memberId"`
+
+	// PinCount How many pins the conversation has after the change, as `ConversationMembership.pinCount`.
+	PinCount int `json:"pinCount"`
+}
+
+// PinList defines model for PinList.
+type PinList struct {
+	// Items Each message carries `pinned`.
+	Items      []Message `json:"items"`
+	NextCursor *string   `json:"nextCursor"`
 }
 
 // PresenceEvent The status of members of a Space. As a response to `PresenceWatchSignal` it names the reported members
@@ -2426,6 +2491,15 @@ type ListRepliesParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListPinsParams defines parameters for ListPins.
+type ListPinsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // GetFileContentParams defines parameters for GetFileContent.
 type GetFileContentParams struct {
 	Variant *FileVariant `form:"variant,omitempty" json:"variant,omitempty"`
@@ -2730,6 +2804,15 @@ type ServerInterface interface {
 	// PutNotificationLevel Set what the conversation notifies about
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level)
 	PutNotificationLevel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// ListPins The pinned messages of a conversation
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins)
+	ListPins(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListPinsParams)
+	// DeletePin Unpin a message
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId})
+	DeletePin(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// PutPin Pin a message
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId})
+	PutPin(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
 	// PutReadState Set the read state
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
@@ -4795,6 +4878,158 @@ func (siw *ServerInterfaceWrapper) PutNotificationLevel(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ListPins operation middleware
+func (siw *ServerInterfaceWrapper) ListPins(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPinsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPins(w, r, spaceId, conversationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePin operation middleware
+func (siw *ServerInterfaceWrapper) DeletePin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePin(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutPin operation middleware
+func (siw *ServerInterfaceWrapper) PutPin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutPin(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PutReadState operation middleware
 func (siw *ServerInterfaceWrapper) PutReadState(w http.ResponseWriter, r *http.Request) {
 
@@ -6151,6 +6386,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions", wrapper.ListReactions)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.DeleteReaction)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.PutReaction)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins", wrapper.ListPins)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.DeletePin)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.PutPin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/files", wrapper.CreateFile)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.DeleteFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.GetFile)
@@ -8565,6 +8803,123 @@ func (response PutNotificationLeveldefaultJSONResponse) VisitPutNotificationLeve
 	return err
 }
 
+type ListPinsRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Params         ListPinsParams
+}
+
+type ListPinsResponseObject interface {
+	VisitListPinsResponse(w http.ResponseWriter) error
+}
+
+type ListPins200JSONResponse PinList
+
+func (response ListPins200JSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPinsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListPinsdefaultJSONResponse) VisitListPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePinRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+}
+
+type DeletePinResponseObject interface {
+	VisitDeletePinResponse(w http.ResponseWriter) error
+}
+
+type DeletePin204Response struct {
+}
+
+func (response DeletePin204Response) VisitDeletePinResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePindefaultJSONResponse) VisitDeletePinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutPinRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+}
+
+type PutPinResponseObject interface {
+	VisitPutPinResponse(w http.ResponseWriter) error
+}
+
+type PutPin200JSONResponse Message
+
+func (response PutPin200JSONResponse) VisitPutPinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutPindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutPindefaultJSONResponse) VisitPutPinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PutReadStateRequestObject struct {
 	SpaceId        SpaceId        `json:"spaceId"`
 	ConversationId ConversationId `json:"conversationId"`
@@ -10016,6 +10371,15 @@ type StrictServerInterface interface {
 	// PutNotificationLevel Set what the conversation notifies about
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level)
 	PutNotificationLevel(ctx context.Context, request PutNotificationLevelRequestObject) (PutNotificationLevelResponseObject, error)
+	// ListPins The pinned messages of a conversation
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins)
+	ListPins(ctx context.Context, request ListPinsRequestObject) (ListPinsResponseObject, error)
+	// DeletePin Unpin a message
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId})
+	DeletePin(ctx context.Context, request DeletePinRequestObject) (DeletePinResponseObject, error)
+	// PutPin Pin a message
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId})
+	PutPin(ctx context.Context, request PutPinRequestObject) (PutPinResponseObject, error)
 	// PutReadState Set the read state
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(ctx context.Context, request PutReadStateRequestObject) (PutReadStateResponseObject, error)
@@ -11617,6 +11981,90 @@ func (sh *strictHandler) PutNotificationLevel(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutNotificationLevelResponseObject); ok {
 		if err := validResponse.VisitPutNotificationLevelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPins operation middleware
+func (sh *strictHandler) ListPins(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListPinsParams) {
+	var request ListPinsRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPins(ctx, request.(ListPinsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPins")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPinsResponseObject); ok {
+		if err := validResponse.VisitListPinsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePin operation middleware
+func (sh *strictHandler) DeletePin(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request DeletePinRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePin(ctx, request.(DeletePinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePinResponseObject); ok {
+		if err := validResponse.VisitDeletePinResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutPin operation middleware
+func (sh *strictHandler) PutPin(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request PutPinRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutPin(ctx, request.(PutPinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutPin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutPinResponseObject); ok {
+		if err := validResponse.VisitPutPinResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

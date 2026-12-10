@@ -33,6 +33,8 @@ export const HOTKEYS = defineAppHotkeys({
   "search.open": { hotkey: "Mod+Shift+F", meta: { group: "navigation" } },
   // In the emoji picker, for the emoji that has focus: what a right click offers with a mouse. Not in its search field.
   "emoji.skinTones": { hotkey: "Alt+Enter", meta: { group: "emoji" } },
+  // Not Mod+Shift+P: Firefox keeps that for a private window.
+  "pins.toggle": { hotkey: "Mod+Shift+L", meta: { group: "navigation" } },
   "shortcuts.show": { hotkey: "Mod+/", meta: { group: "help" } },
 });
 

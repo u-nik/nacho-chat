@@ -620,6 +620,30 @@ export const en: Messages = {
     unreadTotal: threadsWithReplies,
     failed: "The threads could not be loaded.",
   },
+  pins: {
+    title: "Pinned",
+    button: (count) =>
+      count === null
+        ? "Pinned messages"
+        : plural.select(count) === "one"
+          ? `${count} pinned message`
+          : `${count} pinned messages`,
+    close: "Close pinned messages",
+    label: (name) => `Pinned in ${name}`,
+    resize: "Width of the column with the pinned messages",
+    pin: "Pin",
+    unpin: "Unpin",
+    pinnedBy: (name) => `Pinned by ${name}`,
+    pinnedAt: (name, when) => `Pinned by ${name} ${when}`,
+    reply: "Reply in a thread",
+    empty: {
+      title: "Nothing pinned yet",
+      text: "Pin a message from its menu, and it waits here for everybody in the conversation.",
+    },
+    pinFailed: "The message was not pinned",
+    unpinFailed: "The message is still pinned",
+    limit: (max) => `A conversation has at most ${max} pinned messages. Unpin one of them first.`,
+  },
   search: {
     title: "Search",
     description: "Messages and file names from the conversations you belong to.",
@@ -728,6 +752,7 @@ export const en: Messages = {
       "threads.open": "Open threads",
       "search.open": "Open search",
       "emoji.skinTones": "Show the skin tones of an emoji",
+      "pins.toggle": "Show or close pinned messages",
       "shortcuts.show": "Show keyboard shortcuts",
     },
     unbound: "Not assigned",

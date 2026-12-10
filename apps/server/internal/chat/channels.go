@@ -99,10 +99,14 @@ func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid
 		if err != nil {
 			return err
 		}
+		pins, err := pinCounts(ctx, scope.Queries, spaceID, ids)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt, NotificationLevel: row.NotificationLevel}
 			id := row.Conversation.ID
-			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id]))
+			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id], pins[id]))
 		}
 		if more {
 			if list.NextCursor, err = page.Encode(conversationCursor{ID: rows[len(rows)-1].Conversation.ID}); err != nil {
@@ -169,10 +173,19 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 		}
 		rows, more := page.Next(rows, size)
 		ids := make([]uuid.UUID, 0, len(rows))
+		joined := make([]uuid.UUID, 0, len(rows))
 		for _, row := range rows {
 			ids = append(ids, row.Conversation.ID)
+			if row.JoinedAt != nil {
+				joined = append(joined, row.Conversation.ID)
+			}
 		}
 		mentions, err := mentionCounts(ctx, scope.Queries, spaceID, scope.Member.ID, ids)
+		if err != nil {
+			return err
+		}
+		// Only members see the pins of a channel.
+		pins, err := pinCounts(ctx, scope.Queries, spaceID, joined)
 		if err != nil {
 			return err
 		}
@@ -181,7 +194,8 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 			if row.LastReadSeq != nil && row.JoinedAt != nil {
 				own = &dbgen.GetConversationMemberRow{LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt, NotificationLevel: row.NotificationLevel}
 			}
-			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[row.Conversation.ID]))
+			id := row.Conversation.ID
+			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[id], pins[id]))
 		}
 		if more {
 			last := rows[len(rows)-1].Conversation
@@ -343,7 +357,7 @@ func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUI
 		}
 		conversationChanged(scope.Outbox, conversation, false)
 		conversationsChanged(scope.Outbox, spaceID, scope.Member.ID)
-		result = conversationView(conversation, own, nil, 0)
+		result = conversationView(conversation, own, nil, 0, 0)
 		return nil
 	})
 	return result, err

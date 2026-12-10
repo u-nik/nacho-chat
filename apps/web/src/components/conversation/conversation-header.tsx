@@ -11,17 +11,19 @@ import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationIcon } from "./conversation-icon";
 import { ConversationMenu } from "./conversation-menu";
+import { PinsButton, type PinsControl } from "./pins-button";
 import { useConversationName } from "./use-conversation-name";
 
 interface ConversationHeaderProps {
   space: Space;
   conversation: Conversation;
   actions: ChannelActions;
+  pins: PinsControl;
 }
 
-// A conversation's header: name, topic, member count, what is special about it, for its members the notification level,
-// and for channels the menu. It sets the window title.
-export function ConversationHeader({ space, conversation, actions }: ConversationHeaderProps) {
+// A conversation's header: name, topic, member count, what is special about it, for its members the pinned messages and
+// the notification level, and for channels the menu. It sets the window title.
+export function ConversationHeader({ space, conversation, actions, pins }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;
   const name = useConversationName(space)(conversation);
@@ -72,6 +74,7 @@ export function ConversationHeader({ space, conversation, actions }: Conversatio
           )}
         </p>
       </div>
+      {conversation.membership !== null && <PinsButton conversation={conversation} control={pins} />}
       <NotificationLevelMenu space={space} conversation={conversation} />
       {menu !== null && <ConversationMenu space={space} conversation={conversation} menu={menu} actions={actions} />}
     </header>

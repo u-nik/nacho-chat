@@ -140,6 +140,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"messageLength":             chat.MaxMessageLength,
 		"mentionsPerMessage":        chat.MaxMentionsPerMessage,
 		"reactionsPerMessage":       chat.MaxReactionsPerMessage,
+		"pinsPerConversation":       chat.MaxPinsPerConversation,
 		"presenceWatchMembers":      realtime.MaxWatchedMembers,
 		"fileSize":                  chat.MaxFileSize,
 		"fileNameLength":            chat.MaxFileNameLength,

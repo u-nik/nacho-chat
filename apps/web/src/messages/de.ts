@@ -654,6 +654,31 @@ export const de = {
     unreadTotal: threadsWithReplies,
     failed: "Die Threads konnten nicht geladen werden.",
   },
+  pins: {
+    title: "Angeheftet",
+    // Der Knopf im Kopf einer Konversation; ohne Zahl, wo ein Server der vorigen Version keine nennt.
+    button: (count: number | null) =>
+      count === null
+        ? "Angeheftete Nachrichten"
+        : plural.select(count) === "one"
+          ? `${count} angeheftete Nachricht`
+          : `${count} angeheftete Nachrichten`,
+    close: "Angeheftete Nachrichten schließen",
+    label: (name: string) => `Angeheftet in ${name}`,
+    resize: "Breite der Spalte mit den angehefteten Nachrichten",
+    pin: "Anheften",
+    unpin: "Nicht mehr anheften",
+    pinnedBy: (name: string) => `Angeheftet von ${name}`,
+    pinnedAt: (name: string, when: string) => `Angeheftet von ${name} ${when}`,
+    reply: "Antwort in einem Thread",
+    empty: {
+      title: "Noch nichts angeheftet",
+      text: "Hefte eine Nachricht über ihr Menü an, dann liegt sie hier für alle in der Konversation bereit.",
+    },
+    pinFailed: "Die Nachricht wurde nicht angeheftet",
+    unpinFailed: "Die Nachricht ist weiter angeheftet",
+    limit: (max: number) => `Eine Konversation hat höchstens ${max} angeheftete Nachrichten. Löse zuerst eine davon.`,
+  },
   search: {
     title: "Suche",
     description: "Nachrichten und Dateinamen aus den Konversationen, denen du angehörst.",
@@ -761,6 +786,7 @@ export const de = {
       "threads.open": "Threads öffnen",
       "search.open": "Suche öffnen",
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
+      "pins.toggle": "Angeheftete Nachrichten zeigen oder schließen",
       "shortcuts.show": "Tastenkürzel anzeigen",
     } satisfies Record<HotkeyId, string>,
     unbound: "Nicht belegt",

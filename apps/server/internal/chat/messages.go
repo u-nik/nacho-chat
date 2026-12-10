@@ -22,7 +22,7 @@ import (
 )
 
 // present turns stored messages into what the API hands out, as the acting member sees them: with the names
-// of everybody a message shows (author, mentioned, those who answered) and its reactions.
+// of everybody a message shows (author, mentioned, those who answered, who pinned it) and its reactions.
 func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message) ([]openapi.Message, error) {
 	views := make([]openapi.Message, 0, len(messages))
 	if len(messages) == 0 {
@@ -45,6 +45,15 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 		for _, id := range message.ReplyAuthors {
 			need(id)
 		}
+	}
+	pinRows, err := scope.Queries.ListPinsOfMessages(ctx, dbgen.ListPinsOfMessagesParams{SpaceID: scope.Space.ID, MessageIds: messageIDs})
+	if err != nil {
+		return nil, fmt.Errorf("load pins: %w", err)
+	}
+	pins := make(map[uuid.UUID]dbgen.ListPinsOfMessagesRow, len(pinRows))
+	for _, row := range pinRows {
+		pins[row.MessageID] = row
+		need(row.PinnedBy)
 	}
 	rows, err := scope.Queries.ListMemberRefs(ctx, dbgen.ListMemberRefsParams{SpaceID: scope.Space.ID, Ids: memberIDs})
 	if err != nil {
@@ -101,6 +110,10 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 		}
 		if files := attachments[message.ID]; files != nil {
 			view.Attachments = files
+		}
+		// A deleted message has no pin; one a pod of the previous release left behind does not show.
+		if pin, ok := pins[message.ID]; ok && message.DeletedAt == nil {
+			view.Pinned = &openapi.MessagePin{By: members[pin.PinnedBy], At: pin.PinnedAt}
 		}
 		if message.ReplyCount > 0 && message.LastReplyAt != nil {
 			summary := openapi.ThreadSummary{
@@ -421,7 +434,7 @@ func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID u
 			return err
 		}
 		created = true
-		emitMessage(scope, openapi.MessageCreated, result, nil)
+		emitMessage(scope, openapi.MessageCreated, result, messageChange{})
 		if root != nil {
 			return s.threadMoved(ctx, scope, *root)
 		}
@@ -430,17 +443,24 @@ func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID u
 	return result, created, err
 }
 
+// messageChange is what caused an event about a message besides the message itself, if anything: a reaction
+// or a pin.
+type messageChange struct {
+	reaction *openapi.ReactionChange
+	pin      *openapi.PinChange
+}
+
 // emitMessage tells the conversation about a message. The event goes to everybody there: what the message
-// is to the acting member alone (their own reactions) stays out of it. reaction is the one that caused the
-// event, if one did.
-func emitMessage(scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message, reaction *openapi.ReactionChange) {
+// is to the acting member alone (their own reactions) stays out of it.
+func emitMessage(scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message, change messageChange) {
 	reactions := make([]openapi.Reaction, 0, len(message.Reactions))
 	for _, entry := range message.Reactions {
 		reactions = append(reactions, openapi.Reaction{Emoji: entry.Emoji, Count: entry.Count})
 	}
 	message.Reactions = reactions
 	scope.Emit(events.ToConversation(scope.Space.ID, message.ConversationId), openapi.MessageEvent{
-		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message, Reaction: reaction,
+		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message,
+		Reaction: change.reaction, Pin: change.pin,
 	})
 }
 
@@ -537,7 +557,7 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 		if !changed {
 			return nil
 		}
-		emitMessage(scope, openapi.MessageUpdated, result, nil)
+		emitMessage(scope, openapi.MessageUpdated, result, messageChange{})
 		if err := s.renotify(ctx, scope, message, before, named); err != nil {
 			return err
 		}
@@ -607,6 +627,10 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 		if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 			return fmt.Errorf("clear reactions: %w", err)
 		}
+		pin, err := unpinDeleted(ctx, scope, deleted)
+		if err != nil {
+			return err
+		}
 		if err := scope.Queries.RemoveFromSearch(ctx, dbgen.RemoveFromSearchParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 			return fmt.Errorf("remove from search index: %w", err)
 		}
@@ -633,7 +657,7 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 		if err != nil {
 			return err
 		}
-		emitMessage(scope, openapi.MessageUpdated, shown, nil)
+		emitMessage(scope, openapi.MessageUpdated, shown, messageChange{pin: pin})
 		return nil
 	})
 }

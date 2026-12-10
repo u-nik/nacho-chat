@@ -113,27 +113,28 @@ findings:
   belong to the member. The application's database user must not bypass Row-Level Security; migrations run under a
   separate user.
 - Anything that changes members, roles, invitations, or the deletion of a Space calls `Scope.Lock` first and checks
-  permissions only after that. The same applies to everything that changes who belongs to a conversation or what kind
-  of channel it is. Always lock in the order account, Space, conversation, then member, invitation, or message.
-  Sending, editing, and deleting a message lock only the conversation, so that a busy channel does not hold up the
-  Space. A reaction locks only its message and reads membership and archive state without a lock: it can outlive a
-  concurrent archiving or removal by a moment, no more. Reactions are compared by their key (`validate.EmojiKey`, the
-  emoji without variation selectors), never by the stored emoji, in every query that shows, counts or exports them,
-  and a new one takes the spelling its message already carries for the key (specification 3.9, 5.6). Whoever needs
-  several conversations locks them in the order of their ID, and all of them before locking a member. A member is
-  locked with `for no key update`: whoever is writing references the member's row and must not wait for it. A job that
-  cleans up across all Spaces locks no Space: it skips rows that someone holds (`for update skip locked`) and checks
-  its condition on the locked row. The search index jobs and the job that gives reactions their key (`reaction_keys`)
-  lock messages without their conversation, several at once in the order of their ID and with `for no key update`.
-  This works because editing, deleting and reacting each lock only one message: a cycle in which both wait
-  for each other cannot arise this way. Whoever creates rows that reference a conversation and a message without
-  changing them (notifications) holds both in this order with `for key share`: this shows whether they still exist
-  and holds up only whoever locks them with `for update`. Sending locks the conversation that way and therefore waits
-  until such a short transaction ends, just as that transaction in turn waits for sending; the two never wait for each
-  other mutually. After that, the transaction holds the memberships of the notified members with `for share` and so
-  waits for a removal that is in progress. This works because no path locks more than one member and none locks a
-  conversation or message with `for update` only after a member. A transaction enqueues unique jobs (`UniqueOpts`)
-  sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists for it.
+  permissions only after that. The same applies to everything that changes who belongs to a conversation or what kind of
+  channel it is. Always lock in the order account, Space, conversation, then member, invitation, or message. Sending,
+  editing, and deleting a message lock only the conversation, so that a busy channel does not hold up the Space. A
+  reaction locks only its message and reads membership and archive state without a lock: it can outlive a concurrent
+  archiving or removal by a moment, no more. Pinning and unpinning lock the conversation, under which the limit of pins
+  is counted, and then the message. Reactions are compared by their key (`validate.EmojiKey`, the emoji without
+  variation selectors), never by the stored emoji, in every query that shows, counts or exports them, and a new one
+  takes the spelling its message already carries for the key (specification 3.9, 5.6). Whoever needs several
+  conversations locks them in the order of their ID, and all of them before locking a member. A member is locked with
+  `for no key update`: whoever is writing references the member's row and must not wait for it. A job that cleans up
+  across all Spaces locks no Space: it skips rows that someone holds (`for update skip locked`) and checks its condition
+  on the locked row. The search index jobs and the job that gives reactions their key (`reaction_keys`) lock messages
+  without their conversation, several at once in the order of their ID and with `for no key update`. This works because
+  editing, deleting and reacting each lock only one message: a cycle in which both wait for each other cannot arise this
+  way. Whoever creates rows that reference a conversation and a message without changing them (notifications) holds both
+  in this order with `for key share`: this shows whether they still exist and holds up only whoever locks them with `for
+  update`. Sending locks the conversation that way and therefore waits until such a short transaction ends, just as that
+  transaction in turn waits for sending; the two never wait for each other mutually. After that, the transaction holds
+  the memberships of the notified members with `for share` and so waits for a removal that is in progress. This works
+  because no path locks more than one member and none locks a conversation or message with `for update` only after a
+  member. A transaction enqueues unique jobs (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`):
+  enqueueing locks the job that already exists for it.
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`) check permissions and input and
   return the types of the API description; the handlers in `internal/api` only translate between HTTP and these
   calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never the
@@ -157,8 +158,8 @@ findings:
   the pod (queries to the store, a signal to others), it needs its own limit, tighter than the connection's. A failure
   of the store holds up only what needs the store, and a canceled call is not a failure of the store.
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission
-  check. Exceptions are a message and one's own read state: both go only to subjects whose listeners may read them
-  anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
+  check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, and one's own read
+  state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
   member, name, and status. Anything that goes to an entire Space makes every one of its browsers reload: only what
   concerns the entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
   subjects. What attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last

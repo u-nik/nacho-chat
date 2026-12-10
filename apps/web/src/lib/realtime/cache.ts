@@ -11,6 +11,7 @@ import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
   applyMessage,
+  applyPinCount,
   applyReadState,
   cachesMember,
   forgetList,
@@ -223,6 +224,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "message.created":
     case "message.updated":
       applyMessage(queryClient, event.spaceId, event.message, event.type === "message.created", event.reaction);
+      if (event.pin !== undefined) {
+        applyPinCount(queryClient, event.spaceId, event.conversationId, event.pin.pinCount);
+      }
       return;
     case "read.updated":
       applyReadState(queryClient, event.spaceId, event.conversationId, event.lastReadSeq, event.mentionCount);

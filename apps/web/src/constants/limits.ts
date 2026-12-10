@@ -9,6 +9,7 @@ export const LIMITS = {
   messageLength: 10000,
   mentionsPerMessage: 50,
   reactionsPerMessage: 20,
+  pinsPerConversation: 100,
   presenceWatchMembers: 200,
   channelNameLength: 80,
   channelTopicLength: 250,

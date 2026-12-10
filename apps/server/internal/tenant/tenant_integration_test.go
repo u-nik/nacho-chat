@@ -134,9 +134,11 @@ func newWorld(t *testing.T) *world {
 			if seq > 1 {
 				continue
 			}
-			// What hangs on a message: its first one carries a reaction, mentions its author, is followed, and
-			// its author was told about it.
+			// What hangs on a message: its first one carries a reaction, mentions its author, is followed and
+			// pinned, and its author was told about it.
 			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
+			exec("insert into pinned_messages (space_id, conversation_id, message_id, pinned_by) values ($1, $2, $3, $4)",
+				spaceID, conversationID, messageID, members[0])
 			exec(`insert into mentions (space_id, message_id, conversation_id, seq, author_id, member_id)
 			      values ($1, $2, $3, $4, $5, $5)`, spaceID, messageID, conversationID, seq, members[0])
 			exec("insert into thread_subscriptions (space_id, root_id, member_id, conversation_id) values ($1, $2, $3, $4)",
@@ -302,7 +304,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		for table, want := range map[string]int{
 			"spaces": 1, "memberships": 3, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 4, "messages": 3,
-			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 1,
+			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 1, "pinned_messages": 2,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -329,6 +331,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update notifications set mail_pending = true where space_id = $1",
 			"delete from notifications where space_id = $1",
 			"delete from reactions where space_id = $1",
+			"delete from pinned_messages where space_id = $1",
 			"delete from mentions where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
@@ -395,6 +398,18 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 				return fmt.Errorf("a reaction in the own space: %w", err)
 			}
 			_, err = scope.Queries.AddReaction(ctx, dbgen.AddReactionParams{SpaceID: w.globex, MessageID: id(t), Emoji: "🎉", MemberID: w.eveInGlobex})
+			return err
+		},
+		"pin": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, `
+				insert into pinned_messages (space_id, conversation_id, message_id, pinned_by)
+				select space_id, conversation_id, id, author_id from messages where space_id = $1 and seq = 2 limit 1`, w.acme)
+			if err != nil {
+				return fmt.Errorf("a pin in the own space: %w", err)
+			}
+			_, err = scope.Queries.PinMessage(ctx, dbgen.PinMessageParams{
+				SpaceID: w.globex, ConversationID: w.globexGeneral, MessageID: id(t), PinnedBy: w.eveInGlobex,
+			})
 			return err
 		},
 		"mention": func(scope *tenant.Scope) error {
@@ -477,7 +492,7 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		// Nothing but the spaces themselves: no invitations of theirs, no audit entries, nothing said in them.
 		for _, table := range []string{
 			"invitations", "audit_events", "conversations", "conversation_members", "messages",
-			"reactions", "mentions", "thread_subscriptions", "notifications",
+			"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
 		} {
 			if got := count(t, tx, "select count(*) from "+table); got != 0 {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)
@@ -997,7 +1012,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	}
 	for _, table := range []string{
 		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
-		"reactions", "mentions", "thread_subscriptions", "notifications",
+		"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
 	} {
 		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
 			t.Errorf("%d rows of %s are left of the removed space", got, table)
