@@ -1228,7 +1228,9 @@ export const en: Messages = {
       "channel.deleted": ({ actor, target, reason }) =>
         reason === "empty"
           ? `The channel ${target} was deleted because no member was left`
-          : `${actor} deleted the channel ${target}`,
+          : reason === "orphaned"
+            ? `${actor} deleted the private channel ${target}, which had no active member left`
+            : `${actor} deleted the channel ${target}`,
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all ? `${actor} added ${members(count)} of the space to ${target}` : `${actor} added ${member} to ${target}`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} removed ${member} from ${target}`,

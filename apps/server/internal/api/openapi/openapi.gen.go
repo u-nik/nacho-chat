@@ -81,6 +81,7 @@ const (
 	AuditActionMemberRemoved        AuditAction = "member.removed"
 	AuditActionMemberRoleChanged    AuditAction = "member.role_changed"
 	AuditActionMessageDeleted       AuditAction = "message.deleted"
+	AuditActionMessageFileRemoved   AuditAction = "message.file_removed"
 	AuditActionSpaceCreated         AuditAction = "space.created"
 	AuditActionSpaceDeleted         AuditAction = "space.deleted"
 	AuditActionSpaceExported        AuditAction = "space.exported"
@@ -122,6 +123,8 @@ func (e AuditAction) Valid() bool {
 	case AuditActionMemberRoleChanged:
 		return true
 	case AuditActionMessageDeleted:
+		return true
+	case AuditActionMessageFileRemoved:
 		return true
 	case AuditActionSpaceCreated:
 		return true
@@ -1046,11 +1049,13 @@ type AuditEvent struct {
 	// - `channel.created`: `kind`, `public` or `private`.
 	// - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
 	//   `default`, `main`).
-	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
+	//   `orphaned` if an owner cleaned up a private channel without an active member (3.5).
 	// - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
 	//   added at once.
 	// - `channel.member_removed`: `member`.
 	// - `message.deleted`: `conversation` and `author`.
+	// - `message.file_removed`: `conversation`, `author`, `file` and `name`, the file's name.
 	// - `file.blocked`: `signature`, what the virus scan found.
 	Data map[string]any     `json:"data"`
 	Id   openapi_types.UUID `json:"id"`

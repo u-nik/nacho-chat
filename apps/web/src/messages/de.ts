@@ -1283,7 +1283,9 @@ export const de = {
       "channel.deleted": ({ actor, target, reason }) =>
         reason === "empty"
           ? `Der Channel ${target} wurde gelöscht, weil ihm kein Mitglied mehr angehörte`
-          : `${actor} hat den Channel ${target} gelöscht`,
+          : reason === "orphaned"
+            ? `${actor} hat den privaten Channel ${target} gelöscht, dem kein aktives Mitglied mehr angehörte`
+            : `${actor} hat den Channel ${target} gelöscht`,
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all
           ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`

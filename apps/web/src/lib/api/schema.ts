@@ -2411,7 +2411,8 @@ export interface components {
              *     - `channel.created`: `kind`, `public` or `private`.
              *     - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
              *       `default`, `main`).
-             *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+             *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
+             *       `orphaned` if an owner cleaned up a private channel without an active member (3.5).
              *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
              *       added at once.
              *     - `channel.member_removed`: `member`.
