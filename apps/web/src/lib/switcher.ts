@@ -1,5 +1,5 @@
 import type { components } from "./api/schema";
-import { isMuted, reportedCount } from "./conversations.ts";
+import { directPeer, isMuted, reportedCount } from "./conversations.ts";
 
 type Schemas = components["schemas"];
 type Conversation = Schemas["Conversation"];
@@ -15,11 +15,13 @@ export type SwitcherItem =
       conversationKind: Conversation["kind"];
       unread: number;
       mentionsOnly: boolean;
+      // A direct message with a bot (3.22).
+      bot: boolean;
     }
   // A public channel the person does not belong to.
   | { kind: "channel"; id: string; name: string }
-  // A member: the direct message with them opens or is created.
-  | { kind: "member"; id: string; name: string; avatarUrl: string | null }
+  // A member: the direct message with them opens or is created. `bot`: the member is a bot (3.22).
+  | { kind: "member"; id: string; name: string; avatarUrl: string | null; bot: boolean }
   | { kind: "space"; id: string; slug: string; name: string; icon: string; iconUrl: string | null };
 
 export function switcherKey(item: SwitcherItem): string {
@@ -32,7 +34,8 @@ export interface SwitcherSources {
   nameOf: (conversation: Conversation) => string;
   // What the server found for what was typed: public channels and members of the Space.
   channels: readonly Pick<Conversation, "id" | "name" | "kind" | "archivedAt">[];
-  members: readonly Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl">[];
+  members: readonly (Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl"> &
+    Partial<Pick<Schemas["Member"], "kind">>)[];
   spaces: readonly Pick<Schemas["Space"], "id" | "slug" | "name" | "icon" | "iconUrl" | "deletion">[];
   // The shown Space and the person's own member in it; null outside a Space.
   activeSpaceId: string | null;
@@ -78,6 +81,7 @@ export function switcherGroups(sources: SwitcherSources, query: string, locale: 
     conversationKind: conversation.kind,
     unread: reportedCount(conversation),
     mentionsOnly: isMuted(conversation),
+    bot: sources.ownMemberId !== null && directPeer(conversation, sources.ownMemberId)?.kind === "bot",
   }));
   const conversations = ranked(own, wanted, locale);
   if (wanted === "") {
@@ -112,7 +116,13 @@ export function switcherGroups(sources: SwitcherSources, query: string, locale: 
     conversations: conversations.slice(0, limit),
     people: ranked(people, wanted, locale)
       .slice(0, limit)
-      .map((member) => ({ kind: "member", id: member.id, name: member.name, avatarUrl: member.avatarUrl })),
+      .map((member) => ({
+        kind: "member",
+        id: member.id,
+        name: member.name,
+        avatarUrl: member.avatarUrl,
+        bot: member.kind === "bot",
+      })),
     channels: ranked(channels, wanted, locale)
       .slice(0, limit)
       .map((channel) => ({ kind: "channel", id: channel.id, name: channel.name })),

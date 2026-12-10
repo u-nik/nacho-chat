@@ -191,7 +191,7 @@ func attach(ctx context.Context, scope *tenant.Scope, message dbgen.Message, ids
 // CreateFile announces a file for a conversation and returns where its content goes: a signed address in
 // the object store that takes exactly this object. The file counts against the quota of the space from
 // now on.
-func (s *Service) CreateFile(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.FileCreate) (openapi.FileUpload, error) {
+func (s *Service) CreateFile(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.FileCreate) (openapi.FileUpload, error) {
 	var fields []apierror.FieldError
 	// The name comes from the disk of whoever uploads: what may not be shown in a name is left out rather
 	// than refused, a turn of the direction of the text included.
@@ -220,7 +220,7 @@ func (s *Service) CreateFile(ctx context.Context, accountID, spaceID, conversati
 	}
 
 	var result openapi.FileUpload
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := readable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -323,9 +323,9 @@ func mediaTypeOf(head []byte) string {
 // there and as large as announced, reads what it is, and hands the file to the scan. Confirming again
 // changes nothing. An announcement older than uploadGrace no longer counts against the quota, so it can
 // no longer be confirmed either: the file has run out, as if its content had never arrived.
-func (s *Service) CompleteFile(ctx context.Context, accountID, spaceID, fileID uuid.UUID) (openapi.File, error) {
+func (s *Service) CompleteFile(ctx context.Context, who tenant.Principal, spaceID, fileID uuid.UUID) (openapi.File, error) {
 	var file dbgen.File
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		var err error
 		file, err = ownUpload(ctx, scope, fileID)
 		return err
@@ -351,7 +351,7 @@ func (s *Service) CompleteFile(ctx context.Context, accountID, spaceID, fileID u
 	if err != nil {
 		return openapi.File{}, err
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		uploaded, err := scope.Queries.MarkFileUploaded(ctx, dbgen.MarkFileUploadedParams{
 			SpaceID: spaceID, ID: fileID, MediaType: mediaTypeOf(head), UploadingSince: s.now().Add(-uploadGrace),
 		})
@@ -379,9 +379,9 @@ func (s *Service) CompleteFile(ctx context.Context, accountID, spaceID, fileID u
 }
 
 // GetFile returns a file as the acting member sees it.
-func (s *Service) GetFile(ctx context.Context, accountID, spaceID, fileID uuid.UUID) (openapi.File, error) {
+func (s *Service) GetFile(ctx context.Context, who tenant.Principal, spaceID, fileID uuid.UUID) (openapi.File, error) {
 	var result openapi.File
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		file, err := visibleFile(ctx, scope, fileID)
 		if err != nil {
 			return err
@@ -394,8 +394,8 @@ func (s *Service) GetFile(ctx context.Context, accountID, spaceID, fileID uuid.U
 
 // DeleteFile takes back a file that is not sent yet. Only who uploaded it can; a file that hangs on a
 // message goes with the message.
-func (s *Service) DeleteFile(ctx context.Context, accountID, spaceID, fileID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+func (s *Service) DeleteFile(ctx context.Context, who tenant.Principal, spaceID, fileID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		removed, err := scope.Queries.MarkFileDeleted(ctx, dbgen.MarkFileDeletedParams{SpaceID: spaceID, ID: fileID, UploaderID: scope.Member.ID})
 		if err != nil {
 			return fmt.Errorf("take back file: %w", err)
@@ -410,12 +410,12 @@ func (s *Service) DeleteFile(ctx context.Context, accountID, spaceID, fileID uui
 // FileContent returns a signed address under which a browser loads a released file, or its preview, from
 // the object store, and for how long the browser may keep the answer. This is the only place that hands
 // out such an address (docs/specification.md 5.10): the check of who asks stands right before it.
-func (s *Service) FileContent(ctx context.Context, accountID, spaceID, fileID uuid.UUID, variant openapi.FileVariant) (string, time.Duration, error) {
+func (s *Service) FileContent(ctx context.Context, who tenant.Principal, spaceID, fileID uuid.UUID, variant openapi.FileVariant) (string, time.Duration, error) {
 	if variant != "" && !slices.Contains([]openapi.FileVariant{openapi.Original, openapi.Thumbnail}, variant) {
 		return "", 0, invalidField("variant", apierror.FieldInvalid)
 	}
 	var address string
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		file, err := visibleFile(ctx, scope, fileID)
 		if err != nil {
 			return err

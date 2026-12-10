@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 )
 
@@ -28,6 +29,8 @@ type outgoing struct {
 // client is one connection as the hub sees it.
 type client struct {
 	accountID uuid.UUID
+	// bot is the token of a bot's connection, nil for a person's; then accountID is empty.
+	bot *auth.Token
 	// out takes the events for the browser; the loop of the connection writes them.
 	out chan outgoing
 	// slow is closed once the browser has fallen too far behind.

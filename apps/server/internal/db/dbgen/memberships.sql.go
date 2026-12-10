@@ -75,6 +75,34 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 	return err
 }
 
+const getActiveBotMembership = `-- name: GetActiveBotMembership :one
+select id, role, away
+from memberships
+where space_id = $1
+  and id = $2
+  and kind = 'bot'
+  and status = 'active'
+`
+
+type GetActiveBotMembershipParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+type GetActiveBotMembershipRow struct {
+	ID   uuid.UUID
+	Role string
+	Away bool
+}
+
+// A bot acting through its token, which names the bot by its member ID.
+func (q *Queries) GetActiveBotMembership(ctx context.Context, arg GetActiveBotMembershipParams) (GetActiveBotMembershipRow, error) {
+	row := q.db.QueryRow(ctx, getActiveBotMembership, arg.SpaceID, arg.ID)
+	var i GetActiveBotMembershipRow
+	err := row.Scan(&i.ID, &i.Role, &i.Away)
+	return i, err
+}
+
 const getActiveMembership = `-- name: GetActiveMembership :one
 select id, role, away
 from memberships
@@ -103,9 +131,10 @@ func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembersh
 
 const getMember = `-- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind, a.avatar_id, b.picture_id
 from memberships m
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = $1
   and m.id = $2
 `
@@ -124,7 +153,9 @@ type GetMemberRow struct {
 	CreatedAt    time.Time
 	AccountName  string
 	AccountEmail string
+	Kind         string
 	AvatarID     *uuid.UUID
+	PictureID    *uuid.UUID
 }
 
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
@@ -139,7 +170,9 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.CreatedAt,
 		&i.AccountName,
 		&i.AccountEmail,
+		&i.Kind,
 		&i.AvatarID,
+		&i.PictureID,
 	)
 	return i, err
 }
@@ -214,10 +247,11 @@ func (q *Queries) ListAllOwnMemberships(ctx context.Context) ([]ListAllOwnMember
 
 const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind, a.avatar_id, b.picture_id,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = $1
   and m.status in ('active', 'deactivated')
   and ($2::text = '' or m.status = $2::text)
@@ -250,7 +284,9 @@ type ListMembersRow struct {
 	CreatedAt    time.Time
 	AccountName  string
 	AccountEmail string
+	Kind         string
 	AvatarID     *uuid.UUID
+	PictureID    *uuid.UUID
 	SortName     string
 }
 
@@ -287,7 +323,9 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.CreatedAt,
 			&i.AccountName,
 			&i.AccountEmail,
+			&i.Kind,
 			&i.AvatarID,
+			&i.PictureID,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -429,7 +467,7 @@ func (q *Queries) ListOwnerAccounts(ctx context.Context, spaceID uuid.UUID) ([]L
 }
 
 const lockMember = `-- name: LockMember :one
-select id, account_id, role, status, display_name
+select id, account_id, role, status, display_name, kind
 from memberships
 where space_id = $1
   and id = $2
@@ -447,6 +485,7 @@ type LockMemberRow struct {
 	Role        string
 	Status      string
 	DisplayName string
+	Kind        string
 }
 
 // The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
@@ -460,6 +499,7 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.Role,
 		&i.Status,
 		&i.DisplayName,
+		&i.Kind,
 	)
 	return i, err
 }

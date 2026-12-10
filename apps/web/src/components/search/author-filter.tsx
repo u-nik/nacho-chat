@@ -70,11 +70,14 @@ export function AuthorFilter({ space, value, onChange }: AuthorFilterProps) {
             {chosen.data === undefined
               ? texts.unknownAuthor
               : memberLabel(chosen.data, messages.members.deletedAccount)}
+            {chosen.data?.kind === "bot" && ` (${messages.members.bot})`}
           </option>
         )}
         {members.map((member) => (
           <option key={member.id} value={member.id}>
             {memberLabel(member, messages.members.deletedAccount)}
+            {/* An option holds only text: the mark of a bot follows its name. */}
+            {member.kind === "bot" && ` (${messages.members.bot})`}
           </option>
         ))}
       </NativeSelect>

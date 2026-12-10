@@ -35,7 +35,7 @@ func invalidMembers(code string) error {
 
 // OpenDirectConversation returns the direct conversation of the acting member with the given others and
 // creates it if there is none yet. It reports whether it did.
-func (s *Service) OpenDirectConversation(ctx context.Context, accountID, spaceID uuid.UUID, body openapi.DirectConversationOpen) (openapi.Conversation, bool, error) {
+func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, body openapi.DirectConversationOpen) (openapi.Conversation, bool, error) {
 	others := slices.Clone(body.MemberIds)
 	slices.SortFunc(others, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
 	others = slices.Compact(others)
@@ -52,7 +52,7 @@ func (s *Service) OpenDirectConversation(ctx context.Context, accountID, spaceID
 
 	var result openapi.Conversation
 	var created bool
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		// Nobody writes to themselves: a conversation has at least two people in it.
 		if slices.Contains(others, scope.Member.ID) {
 			return invalidMembers(apierror.FieldInvalid)

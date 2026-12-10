@@ -12,6 +12,7 @@ import {
   canEditSpaceSettings,
   canExportSpace,
   canInvite,
+  canManageBots,
   canManageChannels,
   canManageMember,
   canMentionChannel,
@@ -194,4 +195,25 @@ test("@channel and @here: managers always, members with the switch, everyone in 
   for (const kind of ["dm", "group_dm"]) {
     assert.equal(canMentionChannel("member", off, kind), true, kind);
   }
+});
+
+test("bots are managed by owners and admins, by members only if the Space allows it", () => {
+  for (const settings of [{ membersMayManageBots: false }, {}]) {
+    assert.equal(canManageBots("owner", settings), true);
+    assert.equal(canManageBots("admin", settings), true);
+    assert.equal(canManageBots("member", settings), false);
+  }
+  assert.equal(canManageBots("member", { membersMayManageBots: true }), true);
+});
+
+test("the member list offers nothing on a bot, not even to an owner", () => {
+  const owner = { memberId: "m1", role: "owner" };
+  assert.equal(
+    hasMemberActions(memberActions(owner, { id: "b1", role: "member", status: "active", kind: "bot" })),
+    false,
+  );
+  assert.equal(
+    hasMemberActions(memberActions(owner, { id: "m2", role: "member", status: "active", kind: "person" })),
+    true,
+  );
 });

@@ -6,12 +6,14 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
 // An operation is open exactly when the description says `security: []`. A mismatch in either direction
@@ -121,6 +123,12 @@ func TestOperationsListTheCodesOfTheirKind(t *testing.T) {
 		if op.Path != "/api/v1/spaces" && len(op.Path) > len(spacesRoute) && op.Path[:len(spacesRoute)] == spacesRoute {
 			expect(apierror.CodeNotFound, "it is bound to a space, and whoever is no member gets not_found")
 		}
+		if op.Scope != "" {
+			expect(apierror.CodeInsufficientScope, "a bot's token without its scope gets insufficient_scope")
+		}
+		if op.Token == tokenForbidden {
+			expect(apierror.CodeForbidden, "it is closed to tokens, and a bot's token gets forbidden")
+		}
 	}
 }
 
@@ -150,6 +158,12 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"pictureBytes":              pictures.MaxBytes,
 		"pictureSourceSide":         pictures.MaxSourceSide,
 		"pictureSide":               pictures.Side,
+		"botsPerSpace":              spaces.MaxBotsPerSpace,
+		"botNameLength":             validate.MaxNameLength,
+		"botDescriptionLength":      spaces.MaxBotDescriptionLength,
+		"tokensPerBot":              spaces.MaxTokensPerBot,
+		"tokenNameLength":           spaces.MaxTokenNameLength,
+		"connectionsPerToken":       realtime.MaxConnectionsPerToken,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {
@@ -157,5 +171,61 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 	}
 	if description.CursorMaxLength != page.MaxCursorLength {
 		t.Errorf("the description takes cursors of up to %d characters, the lists take %d", description.CursorMaxLength, page.MaxCursorLength)
+	}
+}
+
+// tokenForbidden is the value of x-token for an operation only a signed-in person may call.
+const tokenForbidden = "forbidden"
+
+// Every operation that needs a session says what a bot's token may do with it: x-scope names the scope it
+// needs, or x-token says that only a person may call it. The guard applies exactly that, so an operation
+// the description adds is closed to tokens until both name its scope (docs/specification.md 3.22).
+func TestEveryOperationSaysWhatATokenMayDoWithIt(t *testing.T) {
+	used := map[openapi.Scope]bool{}
+	described := map[string]bool{}
+	for _, op := range LoadDescription(t).Operations {
+		described[op.HandlerName()] = true
+		switch {
+		case op.Public:
+			if op.Scope != "" || op.Token != "" {
+				t.Errorf("%s is open to everybody and needs no rule for tokens", op.ID)
+			}
+			continue
+		case op.Scope != "" && op.Token != "":
+			t.Errorf("%s declares both x-scope and x-token", op.ID)
+		case op.Scope == "" && op.Token != tokenForbidden:
+			t.Errorf("%s declares neither x-scope nor x-token: forbidden", op.ID)
+		}
+		inCode, open := operationScopes[op.HandlerName()]
+		if op.Token == tokenForbidden && open {
+			t.Errorf("%s is x-token: forbidden in the description, but the code lets tokens with %s call it", op.ID, inCode)
+		}
+		// Tools of third parties do not read x-token; the security of the operation says the same to them.
+		if (op.Token == tokenForbidden) != op.SessionOnly {
+			t.Errorf("%s: x-token %q, but security names only the session: %v", op.ID, op.Token, op.SessionOnly)
+		}
+		if op.Scope == "" {
+			continue
+		}
+		if !openapi.Scope(op.Scope).Valid() {
+			t.Errorf("%s needs the unknown scope %q", op.ID, op.Scope)
+		}
+		if !open || string(inCode) != op.Scope {
+			t.Errorf("%s needs %q in the description, but %q in the code", op.ID, op.Scope, inCode)
+		}
+		used[openapi.Scope(op.Scope)] = true
+	}
+	for name := range operationScopes {
+		if !described[name] {
+			t.Errorf("%s has a scope in the code, but no operation of the description is called so", name)
+		}
+	}
+	for _, scope := range []openapi.Scope{
+		openapi.SpacesRead, openapi.MembersRead, openapi.ConversationsRead, openapi.ConversationsWrite, openapi.MessagesRead,
+		openapi.MessagesWrite, openapi.ReactionsWrite, openapi.FilesRead, openapi.FilesWrite,
+	} {
+		if !used[scope] {
+			t.Errorf("no operation needs the scope %q; a token given it could do nothing with it", scope)
+		}
 	}
 }

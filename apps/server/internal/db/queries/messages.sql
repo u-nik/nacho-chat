@@ -118,10 +118,11 @@ limit @max_rows;
 
 -- name: ListMemberRefs :many
 -- Names for member IDs, for example for the authors of a page of the message history.
-select m.id, m.status, a.avatar_id,
+select m.id, m.status, m.kind, a.avatar_id, b.picture_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = @space_id
   and m.id = any (@ids::uuid[]);
 
@@ -172,11 +173,12 @@ order by message_id, min(created_at), emoji;
 
 -- name: ListReactions :many
 -- Who reacted how, in the order of the reactions.
-select r.emoji, r.created_at, m.id, m.status, a.avatar_id,
+select r.emoji, r.created_at, m.id, m.status, m.kind, a.avatar_id, b.picture_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from reactions r
 join memberships m on m.space_id = r.space_id and m.id = r.member_id
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where r.space_id = @space_id
   and r.message_id = @message_id
   and (r.created_at, r.member_id, r.emoji) > (@after_at::timestamptz, @after_member::uuid, @after_emoji::text)

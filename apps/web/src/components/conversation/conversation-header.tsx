@@ -1,6 +1,7 @@
 import { Archive, Ban } from "lucide-react";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { usePageTitle } from "@/components/layout/use-page-title";
+import { BotBadge } from "@/components/members/bot-badge";
 import { MemberPresence } from "@/components/members/member-presence";
 import { NotificationLevelMenu } from "@/components/notifications/notification-level-menu";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +44,7 @@ export function ConversationHeader({ space, conversation, actions }: Conversatio
           <span className="truncate" data-testid="conversation-name">
             {name}
           </span>
+          <BotBadge kind={peer?.kind} />
           {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
           {conversation.archivedAt !== null && (
             <Badge variant="warning" data-testid="conversation-archived">

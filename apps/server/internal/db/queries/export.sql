@@ -89,7 +89,7 @@ limit @max_rows;
 -- name: ListMembersForExport :many
 -- One page of all members, including deactivated and former ones. An account that is being deleted no longer
 -- gives a name or an address.
-select m.id, m.role, m.status, m.display_name, m.created_at,
+select m.id, m.kind, m.role, m.status, m.display_name, m.created_at,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email
 from memberships m
 left join accounts a on a.id = m.account_id and a.deleted_at is null

@@ -7,7 +7,7 @@ type Schemas = components["schemas"];
 
 // An entry in one of the composer's suggestion lists (`@`, `#`, `:`, `/`).
 export type Suggestion =
-  | { kind: "member"; id: string; name: string; avatarUrl: string | null }
+  | { kind: "member"; id: string; name: string; avatarUrl: string | null; bot: boolean }
   // All members of the conversation (`channel`) or those who are present right now (`here`).
   | { kind: "broadcast"; scope: "channel" | "here" }
   | { kind: "channel"; id: string; name: string; private: boolean }
@@ -46,11 +46,18 @@ export function stillMatching<T extends { name: string }>(members: readonly T[],
 
 // Members who can be mentioned: whoever is deactivated or removed no longer reads anything.
 export function memberSuggestions(
-  members: readonly Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl">[],
+  members: readonly (Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl"> &
+    Partial<Pick<Schemas["Member"], "kind">>)[],
 ): Suggestion[] {
   return members
     .filter((member) => member.status === "active" && member.name !== "")
-    .map((member) => ({ kind: "member", id: member.id, name: member.name, avatarUrl: member.avatarUrl }));
+    .map((member) => ({
+      kind: "member",
+      id: member.id,
+      name: member.name,
+      avatarUrl: member.avatarUrl,
+      bot: member.kind === "bot",
+    }));
 }
 
 type Channel = Pick<Schemas["Conversation"], "id" | "name" | "kind" | "archivedAt">;

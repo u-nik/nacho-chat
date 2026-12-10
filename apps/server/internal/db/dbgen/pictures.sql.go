@@ -57,6 +57,11 @@ from memberships m
 join account_avatars v on v.account_id = m.account_id
 where m.space_id = $1
   and m.id = $2
+union all
+select p.id, p.media_type, p.data
+from bot_pictures p
+where p.space_id = $1
+  and p.member_id = $2
 `
 
 type GetMemberAvatarParams struct {
@@ -70,7 +75,8 @@ type GetMemberAvatarRow struct {
 	Data      []byte
 }
 
-// The image of the account behind a member of the Space, including a former one: messages still point to it.
+// The image of the account behind a member of the Space, including a former one: messages still point to it. A
+// bot has no account; its picture is its own.
 func (q *Queries) GetMemberAvatar(ctx context.Context, arg GetMemberAvatarParams) (GetMemberAvatarRow, error) {
 	row := q.db.QueryRow(ctx, getMemberAvatar, arg.SpaceID, arg.MemberID)
 	var i GetMemberAvatarRow
@@ -148,7 +154,7 @@ update spaces
 set icon_image_id = $1,
     updated_at    = now()
 where id = $2
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, members_may_manage_bots
 `
 
 type NoteSpaceIconParams struct {
@@ -180,6 +186,7 @@ func (q *Queries) NoteSpaceIcon(ctx context.Context, arg NoteSpaceIconParams) (S
 		&i.FileQuota,
 		&i.SearchLanguage,
 		&i.IconImageID,
+		&i.MembersMayManageBots,
 	)
 	return i, err
 }

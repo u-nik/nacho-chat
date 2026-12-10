@@ -23,6 +23,7 @@ const (
 	CodeDefaultChannel       Code = "default_channel"
 	CodeFileNotReleased      Code = "file_not_released"
 	CodeForbidden            Code = "forbidden"
+	CodeInsufficientScope    Code = "insufficient_scope"
 	CodeInternal             Code = "internal"
 	CodeInvalidRequest       Code = "invalid_request"
 	CodeInvitationGone       Code = "invitation_gone"
@@ -45,8 +46,8 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
-	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
+	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeInsufficientScope, CodeInternal, CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete,
@@ -102,6 +103,12 @@ func InvalidFields(fields []FieldError) *Error {
 // Forbidden means the member exists but lacks the right. Somebody who is no member at all gets NotFound.
 func Forbidden() *Error {
 	return &Error{Status: http.StatusForbidden, Code: CodeForbidden, Message: "not allowed"}
+}
+
+// InsufficientScope answers a bot's token that lacks the scope the operation needs (docs/specification.md
+// 3.22). Whether the operation would succeed with it is not asked.
+func InsufficientScope(scope string) *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeInsufficientScope, Message: "the token lacks the scope " + scope}
 }
 
 // PreconditionRequired answers a change to a versioned record that came without If-Match.

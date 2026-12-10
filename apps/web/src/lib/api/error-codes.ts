@@ -5,6 +5,7 @@ export const ERROR_CODES = [
   "default_channel",
   "file_not_released",
   "forbidden",
+  "insufficient_scope",
   "internal",
   "invalid_request",
   "invitation_gone",

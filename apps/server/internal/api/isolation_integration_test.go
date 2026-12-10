@@ -33,6 +33,11 @@ type world struct {
 	pushEndpoint string
 	// picture is an image the space takes as its icon. The space has one, and so has the member.
 	picture []byte
+	// bot is a bot of the space with a picture, in the main channel; botToken one of its tokens, with
+	// every scope, and botSecret what a script presents of it.
+	bot       openapi.Bot
+	botToken  uuid.UUID
+	botSecret string
 }
 
 func (a *app) world(t *testing.T) world {
@@ -50,10 +55,15 @@ func (a *app) world(t *testing.T) world {
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
+	bot := a.bot(t, ada, acme, "Deploy")
+	bot = into[openapi.Bot](t, a.setPicture(t, ada, botPath(acme, bot.Id, "/picture"), picture), http.StatusOK)
+	a.addTo(t, ada, acme, channel.Id, bot.Id)
+	botToken := a.token(t, ada, acme, bot.Id, allScopes...)
+	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
 		channel: channel, message: message.Id, file: file.Id, pushEndpoint: a.pushes.endpoint("planted"),
-		picture: picture,
+		picture: picture, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 	}
 }
 
@@ -92,6 +102,11 @@ func (w world) bodies() map[string]struct {
 		"createFile":             {body: object{"name": "planted.txt", "size": 7}},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
+
+		"createBot":      {body: object{"name": "Planted"}},
+		"updateBot":      {body: object{"name": "Taken over"}, header: ifMatch(w.bot.Etag)},
+		"putBotPicture":  {picture: w.picture},
+		"createBotToken": {body: object{"name": "planted", "scopes": []string{"messages:write"}}},
 	}
 }
 
@@ -109,6 +124,8 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{messageId}", w.message.String(),
 		"{fileId}", w.file.String(),
 		"{emoji}", "%F0%9F%91%8D",
+		"{botId}", w.bot.Id.String(),
+		"{tokenId}", w.botToken.String(),
 	).Replace(pattern)
 }
 
@@ -172,6 +189,10 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
 			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
+			union all select 'bot ' || t::text from bots t
+			union all select 'bot picture ' || space_id::text || member_id::text || id::text || md5(data) from bot_pictures
+			union all select 'token ' || (t.space_id, t.id, t.member_id, t.name, t.scopes, t.expires_at, t.revoked_at)::text
+				from api_tokens t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

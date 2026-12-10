@@ -261,6 +261,24 @@ func (e Locale) Valid() bool {
 	}
 }
 
+// Defines values for MemberKind.
+const (
+	MemberKindBot    MemberKind = "bot"
+	MemberKindPerson MemberKind = "person"
+)
+
+// Valid indicates whether the value is a known member of the MemberKind enum.
+func (e MemberKind) Valid() bool {
+	switch e {
+	case MemberKindBot:
+		return true
+	case MemberKindPerson:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MemberStatus.
 const (
 	MemberStatusActive      MemberStatus = "active"
@@ -507,6 +525,45 @@ func (e Role) Valid() bool {
 	case RoleMember:
 		return true
 	case RoleOwner:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Scope.
+const (
+	ConversationsRead  Scope = "conversations:read"
+	ConversationsWrite Scope = "conversations:write"
+	FilesRead          Scope = "files:read"
+	FilesWrite         Scope = "files:write"
+	MembersRead        Scope = "members:read"
+	MessagesRead       Scope = "messages:read"
+	MessagesWrite      Scope = "messages:write"
+	ReactionsWrite     Scope = "reactions:write"
+	SpacesRead         Scope = "spaces:read"
+)
+
+// Valid indicates whether the value is a known member of the Scope enum.
+func (e Scope) Valid() bool {
+	switch e {
+	case ConversationsRead:
+		return true
+	case ConversationsWrite:
+		return true
+	case FilesRead:
+		return true
+	case FilesWrite:
+		return true
+	case MembersRead:
+		return true
+	case MessagesRead:
+		return true
+	case MessagesWrite:
+		return true
+	case ReactionsWrite:
+		return true
+	case SpacesRead:
 		return true
 	default:
 		return false
@@ -781,6 +838,75 @@ type Bootstrap struct {
 	Unread        UnreadCounts      `json:"unread"`
 }
 
+// Bot defines model for Bot.
+type Bot struct {
+	// AvatarUrl As with `Member`; empty without a picture.
+	AvatarUrl *string   `json:"avatarUrl"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Description What the bot is for; empty if nobody said.
+	Description string `json:"description"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag `json:"etag"`
+
+	// Id The member ID of the bot; its messages name it as their author.
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
+// BotCreate defines model for BotCreate.
+type BotCreate struct {
+	// Description One line.
+	Description *string `json:"description,omitempty"`
+
+	// Name A name as for a person (5.7 of the specification); one line.
+	Name string `json:"name"`
+}
+
+// BotList defines model for BotList.
+type BotList struct {
+	Items      []Bot   `json:"items"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+// BotToken defines model for BotToken.
+type BotToken struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExpiresAt Empty for a token without expiry.
+	ExpiresAt *time.Time         `json:"expiresAt"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// LastUsedAt The hour in which an operation of the API last accepted the token, rounded down to the hour; empty
+	// for a token never used. A WebSocket connection does not count.
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+
+	// Name What the token is for, so that whoever revokes it knows which one.
+	Name   string  `json:"name"`
+	Scopes []Scope `json:"scopes"`
+}
+
+// BotTokenCreate defines model for BotTokenCreate.
+type BotTokenCreate struct {
+	// ExpiresAt Empty for a token without expiry; otherwise a moment in the future.
+	ExpiresAt *time.Time `json:"expiresAt"`
+	Name      string     `json:"name"`
+	Scopes    []Scope    `json:"scopes"`
+}
+
+// BotTokenList defines model for BotTokenList.
+type BotTokenList struct {
+	Items []BotToken `json:"items"`
+}
+
+// BotUpdate defines model for BotUpdate.
+type BotUpdate struct {
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+}
+
 // ChannelCreate defines model for ChannelCreate.
 type ChannelCreate struct {
 	Description *string `json:"description,omitempty"`
@@ -873,7 +999,7 @@ type Conversation struct {
 	// IsDefault Default channel that new members of the Space join automatically.
 	IsDefault bool `json:"isDefault"`
 
-	// IsMain The main channel of the Space, which everyone belongs to.
+	// IsMain The main channel of the Space, which every person belongs to; a bot only where added.
 	IsMain bool `json:"isMain"`
 
 	// Kind Public or private channel, direct message between two or as a group.
@@ -982,6 +1108,14 @@ type ConversationsChangedEvent struct {
 
 // ConversationsChangedEventType defines model for ConversationsChangedEvent.Type.
 type ConversationsChangedEventType string
+
+// CreatedBotToken defines model for CreatedBotToken.
+type CreatedBotToken struct {
+	// Secret The value for `Authorization: Bearer …`. Shown only in this response; whoever loses it creates a
+	// new token.
+	Secret string   `json:"secret"`
+	Token  BotToken `json:"token"`
+}
 
 // DirectConversationOpen defines model for DirectConversationOpen.
 type DirectConversationOpen struct {
@@ -1102,6 +1236,10 @@ type ExportedMember struct {
 	Email    *string            `json:"email"`
 	Id       openapi_types.UUID `json:"id"`
 	JoinedAt time.Time          `json:"joinedAt"`
+
+	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
+	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
+	Kind MemberKind `json:"kind"`
 
 	// Name As with `Member`; empty for a deleted account.
 	Name   string       `json:"name"`
@@ -1399,6 +1537,10 @@ type Member struct {
 	Id       openapi_types.UUID `json:"id"`
 	JoinedAt time.Time          `json:"joinedAt"`
 
+	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
+	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
+	Kind MemberKind `json:"kind"`
+
 	// Name The name under which the member appears in the Space: `displayName`, otherwise the name of the
 	// account.
 	// Empty for a deleted account.
@@ -1406,6 +1548,10 @@ type Member struct {
 	Role   Role         `json:"role"`
 	Status MemberStatus `json:"status"`
 }
+
+// MemberKind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
+// through a token (`createBot`). Clients mark a bot as such wherever it appears.
+type MemberKind string
 
 // MemberList defines model for MemberList.
 type MemberList struct {
@@ -1436,6 +1582,10 @@ type MemberRef struct {
 	// AvatarUrl As on `Member`.
 	AvatarUrl *string            `json:"avatarUrl"`
 	Id        openapi_types.UUID `json:"id"`
+
+	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
+	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
+	Kind MemberKind `json:"kind"`
 
 	// Name The name under which the member appears in the Space; empty if their account is deleted.
 	Name   string       `json:"name"`
@@ -1692,7 +1842,8 @@ type PresenceStatus string
 // the server knows something about. The client repeats it once per minute: this way it notices whose
 // status has expired. The server accepts no more than `presenceWatchMembers` members, and of the reports
 // of a connection five at once and, over time, one per second; anything beyond that is dropped without a
-// response.
+// response. On the connection of a bot, it counts only with the scope `members:read`; otherwise it is
+// dropped without a response.
 type PresenceWatchSignal struct {
 	MemberIds []openapi_types.UUID    `json:"memberIds"`
 	SpaceId   openapi_types.UUID      `json:"spaceId"`
@@ -1786,6 +1937,10 @@ type ResyncEventType string
 
 // Role defines model for Role.
 type Role string
+
+// Scope What a token may do: each operation names the one it needs in `x-scope`. A scope that writes does not
+// include the one that reads.
+type Scope string
 
 // SearchLanguage The language in which the search reduces words to their stem and skips stop words. A Space has one:
 // the one in which most of what is written there is written.
@@ -1924,6 +2079,9 @@ type SpaceSettings struct {
 	// MembersMayInvite Members without the admin role may also invite.
 	MembersMayInvite bool `json:"membersMayInvite"`
 
+	// MembersMayManageBots Members without the admin role may also create and remove bots and manage their tokens.
+	MembersMayManageBots bool `json:"membersMayManageBots"`
+
 	// MembersMayMentionChannel Members without the admin role may also use `@channel` and `@here`.
 	MembersMayMentionChannel bool `json:"membersMayMentionChannel"`
 
@@ -1937,6 +2095,7 @@ type SpaceSettingsUpdate struct {
 	InvitationLinksEnabled   *bool `json:"invitationLinksEnabled,omitempty"`
 	MembersMayCreateChannels *bool `json:"membersMayCreateChannels,omitempty"`
 	MembersMayInvite         *bool `json:"membersMayInvite,omitempty"`
+	MembersMayManageBots     *bool `json:"membersMayManageBots,omitempty"`
 	MembersMayMentionChannel *bool `json:"membersMayMentionChannel,omitempty"`
 
 	// SearchLanguage After a change, the server rebuilds the search index of the Space in the background; until it is
@@ -2027,7 +2186,8 @@ type TypingMember struct {
 }
 
 // TypingSignal The person is typing in a conversation they belong to. The client sends it at most every three seconds
-// while typing continues, and with `stopped` when the composer is emptied.
+// while typing continues, and with `stopped` when the composer is emptied. On the connection of a bot, it
+// counts only with the scope `messages:write`; otherwise it is dropped.
 type TypingSignal struct {
 	ConversationId openapi_types.UUID  `json:"conversationId"`
 	SpaceId        openapi_types.UUID  `json:"spaceId"`
@@ -2079,6 +2239,9 @@ type Version struct {
 	Build string `json:"build"`
 }
 
+// BotId defines model for BotId.
+type BotId = openapi_types.UUID
+
 // ConversationId defines model for ConversationId.
 type ConversationId = openapi_types.UUID
 
@@ -2114,6 +2277,9 @@ type PictureVersion = openapi_types.UUID
 
 // SpaceId defines model for SpaceId.
 type SpaceId = openapi_types.UUID
+
+// TokenId defines model for TokenId.
+type TokenId = openapi_types.UUID
 
 // AcceptanceCreated defines model for AcceptanceCreated.
 type AcceptanceCreated = InvitationAcceptance
@@ -2170,6 +2336,22 @@ type ListSpacesParams struct {
 
 // UpdateSpaceParams defines parameters for UpdateSpace.
 type UpdateSpaceParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// ListBotsParams defines parameters for ListBots.
+type ListBotsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// UpdateBotParams defines parameters for UpdateBot.
+type UpdateBotParams struct {
 	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
 	// `precondition_required` and not as an invalid parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
@@ -2346,6 +2528,15 @@ type CreateSpaceJSONRequestBody = SpaceCreate
 // UpdateSpaceJSONRequestBody defines body for UpdateSpace for application/json ContentType.
 type UpdateSpaceJSONRequestBody = SpaceUpdate
 
+// CreateBotJSONRequestBody defines body for CreateBot for application/json ContentType.
+type CreateBotJSONRequestBody = BotCreate
+
+// UpdateBotJSONRequestBody defines body for UpdateBot for application/json ContentType.
+type UpdateBotJSONRequestBody = BotUpdate
+
+// CreateBotTokenJSONRequestBody defines body for CreateBotToken for application/json ContentType.
+type CreateBotTokenJSONRequestBody = BotTokenCreate
+
 // CreateChannelJSONRequestBody defines body for CreateChannel for application/json ContentType.
 type CreateChannelJSONRequestBody = ChannelCreate
 
@@ -2459,6 +2650,39 @@ type ServerInterface interface {
 	// UpdateSpace Change name, icon and settings
 	// (PATCH /api/v1/spaces/{spaceId})
 	UpdateSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params UpdateSpaceParams)
+	// ListBots The bots of a Space
+	// (GET /api/v1/spaces/{spaceId}/bots)
+	ListBots(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListBotsParams)
+	// CreateBot Create a bot
+	// (POST /api/v1/spaces/{spaceId}/bots)
+	CreateBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteBot Remove a bot
+	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId})
+	DeleteBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
+	// GetBot A bot
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId})
+	GetBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
+	// UpdateBot Change name and description of a bot
+	// (PATCH /api/v1/spaces/{spaceId}/bots/{botId})
+	UpdateBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, params UpdateBotParams)
+	// DeleteBotPicture Remove the picture of a bot
+	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId}/picture)
+	DeleteBotPicture(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
+	// PutBotPicture Set the picture of a bot
+	// (PUT /api/v1/spaces/{spaceId}/bots/{botId}/picture)
+	PutBotPicture(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
+	// ListBotTokens The tokens of a bot
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/tokens)
+	ListBotTokens(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
+	// CreateBotToken Create a token for a bot
+	// (POST /api/v1/spaces/{spaceId}/bots/{botId}/tokens)
+	CreateBotToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
+	// DeleteBotToken Revoke a token
+	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId})
+	DeleteBotToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, tokenId TokenId)
+	// GetBotToken A token of a bot, without its secret
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId})
+	GetBotToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, tokenId TokenId)
 	// ListChannels Public channels to browse
 	// (GET /api/v1/spaces/{spaceId}/channels)
 	ListChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListChannelsParams)
@@ -3190,6 +3414,444 @@ func (siw *ServerInterfaceWrapper) UpdateSpace(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateSpace(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBots operation middleware
+func (siw *ServerInterfaceWrapper) ListBots(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBotsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBots(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBot operation middleware
+func (siw *ServerInterfaceWrapper) CreateBot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBot(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBot operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBot(w, r, spaceId, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBot operation middleware
+func (siw *ServerInterfaceWrapper) GetBot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBot(w, r, spaceId, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateBot operation middleware
+func (siw *ServerInterfaceWrapper) UpdateBot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateBotParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateBot(w, r, spaceId, botId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBotPicture operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBotPicture(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBotPicture(w, r, spaceId, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutBotPicture operation middleware
+func (siw *ServerInterfaceWrapper) PutBotPicture(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutBotPicture(w, r, spaceId, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBotTokens operation middleware
+func (siw *ServerInterfaceWrapper) ListBotTokens(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBotTokens(w, r, spaceId, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBotToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateBotToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBotToken(w, r, spaceId, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBotToken operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBotToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tokenId" -------------
+	var tokenId TokenId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tokenId", r.PathValue("tokenId"), &tokenId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tokenId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBotToken(w, r, spaceId, botId, tokenId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBotToken operation middleware
+func (siw *ServerInterfaceWrapper) GetBotToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tokenId" -------------
+	var tokenId TokenId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tokenId", r.PathValue("tokenId"), &tokenId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tokenId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBotToken(w, r, spaceId, botId, tokenId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5731,6 +6393,17 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}", wrapper.DeleteInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}", wrapper.GetSpaceInvitation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries", wrapper.CreateInvitationDelivery)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots", wrapper.ListBots)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots", wrapper.CreateBot)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}", wrapper.DeleteBot)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}", wrapper.GetBot)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}", wrapper.UpdateBot)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/picture", wrapper.DeleteBotPicture)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/picture", wrapper.PutBotPicture)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens", wrapper.ListBotTokens)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens", wrapper.CreateBotToken)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}", wrapper.DeleteBotToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}", wrapper.GetBotToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/invitations/{token}", wrapper.GetInvitation)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/invitations/{token}/acceptance", wrapper.AcceptInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/bootstrap", wrapper.GetBootstrap)
@@ -6831,6 +7504,496 @@ type UpdateSpacedefaultJSONResponse struct {
 }
 
 func (response UpdateSpacedefaultJSONResponse) VisitUpdateSpaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListBotsParams
+}
+
+type ListBotsResponseObject interface {
+	VisitListBotsResponse(w http.ResponseWriter) error
+}
+
+type ListBots200JSONResponse BotList
+
+func (response ListBots200JSONResponse) VisitListBotsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListBotsdefaultJSONResponse) VisitListBotsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *CreateBotJSONRequestBody
+}
+
+type CreateBotResponseObject interface {
+	VisitCreateBotResponse(w http.ResponseWriter) error
+}
+
+type CreateBot201ResponseHeaders struct {
+	Location string
+}
+
+type CreateBot201JSONResponse struct {
+	Body    Bot
+	Headers CreateBot201ResponseHeaders
+}
+
+func (response CreateBot201JSONResponse) VisitCreateBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateBotdefaultJSONResponse) VisitCreateBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+}
+
+type DeleteBotResponseObject interface {
+	VisitDeleteBotResponse(w http.ResponseWriter) error
+}
+
+type DeleteBot204Response struct {
+}
+
+func (response DeleteBot204Response) VisitDeleteBotResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteBotdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteBotdefaultJSONResponse) VisitDeleteBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+}
+
+type GetBotResponseObject interface {
+	VisitGetBotResponse(w http.ResponseWriter) error
+}
+
+type GetBot200ResponseHeaders struct {
+	ETag string
+}
+
+type GetBot200JSONResponse struct {
+	Body    Bot
+	Headers GetBot200ResponseHeaders
+}
+
+func (response GetBot200JSONResponse) VisitGetBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBotdefaultJSONResponse) VisitGetBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+	Params  UpdateBotParams
+	Body    *UpdateBotJSONRequestBody
+}
+
+type UpdateBotResponseObject interface {
+	VisitUpdateBotResponse(w http.ResponseWriter) error
+}
+
+type UpdateBot200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateBot200JSONResponse struct {
+	Body    Bot
+	Headers UpdateBot200ResponseHeaders
+}
+
+func (response UpdateBot200JSONResponse) VisitUpdateBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateBotdefaultJSONResponse) VisitUpdateBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotPictureRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+}
+
+type DeleteBotPictureResponseObject interface {
+	VisitDeleteBotPictureResponse(w http.ResponseWriter) error
+}
+
+type DeleteBotPicture200JSONResponse Bot
+
+func (response DeleteBotPicture200JSONResponse) VisitDeleteBotPictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotPicturedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteBotPicturedefaultJSONResponse) VisitDeleteBotPictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotPictureRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+	Body    io.Reader
+}
+
+type PutBotPictureResponseObject interface {
+	VisitPutBotPictureResponse(w http.ResponseWriter) error
+}
+
+type PutBotPicture200JSONResponse Bot
+
+func (response PutBotPicture200JSONResponse) VisitPutBotPictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotPicturedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutBotPicturedefaultJSONResponse) VisitPutBotPictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotTokensRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+}
+
+type ListBotTokensResponseObject interface {
+	VisitListBotTokensResponse(w http.ResponseWriter) error
+}
+
+type ListBotTokens200JSONResponse BotTokenList
+
+func (response ListBotTokens200JSONResponse) VisitListBotTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotTokensdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListBotTokensdefaultJSONResponse) VisitListBotTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotTokenRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+	Body    *CreateBotTokenJSONRequestBody
+}
+
+type CreateBotTokenResponseObject interface {
+	VisitCreateBotTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateBotToken201ResponseHeaders struct {
+	Location string
+}
+
+type CreateBotToken201JSONResponse struct {
+	Body    CreatedBotToken
+	Headers CreateBotToken201ResponseHeaders
+}
+
+func (response CreateBotToken201JSONResponse) VisitCreateBotTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBotTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateBotTokendefaultJSONResponse) VisitCreateBotTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBotTokenRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+	TokenId TokenId `json:"tokenId"`
+}
+
+type DeleteBotTokenResponseObject interface {
+	VisitDeleteBotTokenResponse(w http.ResponseWriter) error
+}
+
+type DeleteBotToken204Response struct {
+}
+
+func (response DeleteBotToken204Response) VisitDeleteBotTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteBotTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteBotTokendefaultJSONResponse) VisitDeleteBotTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotTokenRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+	TokenId TokenId `json:"tokenId"`
+}
+
+type GetBotTokenResponseObject interface {
+	VisitGetBotTokenResponse(w http.ResponseWriter) error
+}
+
+type GetBotToken200JSONResponse BotToken
+
+func (response GetBotToken200JSONResponse) VisitGetBotTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBotTokendefaultJSONResponse) VisitGetBotTokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -9337,6 +10500,39 @@ type StrictServerInterface interface {
 	// UpdateSpace Change name, icon and settings
 	// (PATCH /api/v1/spaces/{spaceId})
 	UpdateSpace(ctx context.Context, request UpdateSpaceRequestObject) (UpdateSpaceResponseObject, error)
+	// ListBots The bots of a Space
+	// (GET /api/v1/spaces/{spaceId}/bots)
+	ListBots(ctx context.Context, request ListBotsRequestObject) (ListBotsResponseObject, error)
+	// CreateBot Create a bot
+	// (POST /api/v1/spaces/{spaceId}/bots)
+	CreateBot(ctx context.Context, request CreateBotRequestObject) (CreateBotResponseObject, error)
+	// DeleteBot Remove a bot
+	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId})
+	DeleteBot(ctx context.Context, request DeleteBotRequestObject) (DeleteBotResponseObject, error)
+	// GetBot A bot
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId})
+	GetBot(ctx context.Context, request GetBotRequestObject) (GetBotResponseObject, error)
+	// UpdateBot Change name and description of a bot
+	// (PATCH /api/v1/spaces/{spaceId}/bots/{botId})
+	UpdateBot(ctx context.Context, request UpdateBotRequestObject) (UpdateBotResponseObject, error)
+	// DeleteBotPicture Remove the picture of a bot
+	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId}/picture)
+	DeleteBotPicture(ctx context.Context, request DeleteBotPictureRequestObject) (DeleteBotPictureResponseObject, error)
+	// PutBotPicture Set the picture of a bot
+	// (PUT /api/v1/spaces/{spaceId}/bots/{botId}/picture)
+	PutBotPicture(ctx context.Context, request PutBotPictureRequestObject) (PutBotPictureResponseObject, error)
+	// ListBotTokens The tokens of a bot
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/tokens)
+	ListBotTokens(ctx context.Context, request ListBotTokensRequestObject) (ListBotTokensResponseObject, error)
+	// CreateBotToken Create a token for a bot
+	// (POST /api/v1/spaces/{spaceId}/bots/{botId}/tokens)
+	CreateBotToken(ctx context.Context, request CreateBotTokenRequestObject) (CreateBotTokenResponseObject, error)
+	// DeleteBotToken Revoke a token
+	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId})
+	DeleteBotToken(ctx context.Context, request DeleteBotTokenRequestObject) (DeleteBotTokenResponseObject, error)
+	// GetBotToken A token of a bot, without its secret
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId})
+	GetBotToken(ctx context.Context, request GetBotTokenRequestObject) (GetBotTokenResponseObject, error)
 	// ListChannels Public channels to browse
 	// (GET /api/v1/spaces/{spaceId}/channels)
 	ListChannels(ctx context.Context, request ListChannelsRequestObject) (ListChannelsResponseObject, error)
@@ -10148,6 +11344,328 @@ func (sh *strictHandler) UpdateSpace(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateSpaceResponseObject); ok {
 		if err := validResponse.VisitUpdateSpaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBots operation middleware
+func (sh *strictHandler) ListBots(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListBotsParams) {
+	var request ListBotsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListBots(ctx, request.(ListBotsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBots")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBotsResponseObject); ok {
+		if err := validResponse.VisitListBotsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBot operation middleware
+func (sh *strictHandler) CreateBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request CreateBotRequestObject
+
+	request.SpaceId = spaceId
+
+	var body CreateBotJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateBot(ctx, request.(CreateBotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBotResponseObject); ok {
+		if err := validResponse.VisitCreateBotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteBot operation middleware
+func (sh *strictHandler) DeleteBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId) {
+	var request DeleteBotRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteBot(ctx, request.(DeleteBotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBotResponseObject); ok {
+		if err := validResponse.VisitDeleteBotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBot operation middleware
+func (sh *strictHandler) GetBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId) {
+	var request GetBotRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBot(ctx, request.(GetBotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBotResponseObject); ok {
+		if err := validResponse.VisitGetBotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateBot operation middleware
+func (sh *strictHandler) UpdateBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, params UpdateBotParams) {
+	var request UpdateBotRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.Params = params
+
+	var body UpdateBotJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateBot(ctx, request.(UpdateBotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateBot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateBotResponseObject); ok {
+		if err := validResponse.VisitUpdateBotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteBotPicture operation middleware
+func (sh *strictHandler) DeleteBotPicture(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId) {
+	var request DeleteBotPictureRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteBotPicture(ctx, request.(DeleteBotPictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBotPicture")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBotPictureResponseObject); ok {
+		if err := validResponse.VisitDeleteBotPictureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutBotPicture operation middleware
+func (sh *strictHandler) PutBotPicture(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId) {
+	var request PutBotPictureRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutBotPicture(ctx, request.(PutBotPictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutBotPicture")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutBotPictureResponseObject); ok {
+		if err := validResponse.VisitPutBotPictureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBotTokens operation middleware
+func (sh *strictHandler) ListBotTokens(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId) {
+	var request ListBotTokensRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListBotTokens(ctx, request.(ListBotTokensRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBotTokens")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBotTokensResponseObject); ok {
+		if err := validResponse.VisitListBotTokensResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBotToken operation middleware
+func (sh *strictHandler) CreateBotToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId) {
+	var request CreateBotTokenRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+
+	var body CreateBotTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateBotToken(ctx, request.(CreateBotTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBotToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBotTokenResponseObject); ok {
+		if err := validResponse.VisitCreateBotTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteBotToken operation middleware
+func (sh *strictHandler) DeleteBotToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, tokenId TokenId) {
+	var request DeleteBotTokenRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.TokenId = tokenId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteBotToken(ctx, request.(DeleteBotTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBotToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBotTokenResponseObject); ok {
+		if err := validResponse.VisitDeleteBotTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBotToken operation middleware
+func (sh *strictHandler) GetBotToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, tokenId TokenId) {
+	var request GetBotTokenRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.TokenId = tokenId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBotToken(ctx, request.(GetBotTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBotToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBotTokenResponseObject); ok {
+		if err := validResponse.VisitGetBotTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -19,6 +19,7 @@ import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitatio
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
+import { Route as AppSSlugIntegrationsRouteImport } from './routes/_app/s/$slug/integrations'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
 import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search'
@@ -77,6 +78,11 @@ const AppSSlugChannelsRoute = AppSSlugChannelsRouteImport.update({
   path: '/channels',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugIntegrationsRoute = AppSSlugIntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugInvitationsRoute = AppSSlugInvitationsRouteImport.update({
   id: '/invitations',
   path: '/invitations',
@@ -130,6 +136,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/invitations/$token': typeof AppInvitationsTokenRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
@@ -148,6 +155,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
@@ -168,6 +176,7 @@ export interface FileRoutesById {
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/_app/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
   '/_app/s/$slug/search': typeof AppSSlugSearchRoute
@@ -189,6 +198,7 @@ export interface FileRouteTypes {
     | '/s/$slug'
     | '/invitations/$token'
     | '/s/$slug/channels'
+    | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
     | '/s/$slug/search'
@@ -207,6 +217,7 @@ export interface FileRouteTypes {
     | '/'
     | '/invitations/$token'
     | '/s/$slug/channels'
+    | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
     | '/s/$slug/search'
@@ -226,6 +237,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug'
     | '/_app/invitations/$token'
     | '/_app/s/$slug/channels'
+    | '/_app/s/$slug/integrations'
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
     | '/_app/s/$slug/search'
@@ -316,6 +328,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugChannelsRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/integrations': {
+      id: '/_app/s/$slug/integrations'
+      path: '/integrations'
+      fullPath: '/s/$slug/integrations'
+      preLoaderRoute: typeof AppSSlugIntegrationsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/invitations': {
       id: '/_app/s/$slug/invitations'
       path: '/invitations'
@@ -394,6 +413,7 @@ const AppSSlugCConversationIdRouteRouteWithChildren =
 
 interface AppSSlugRouteRouteChildren {
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
+  AppSSlugIntegrationsRoute: typeof AppSSlugIntegrationsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
   AppSSlugSearchRoute: typeof AppSSlugSearchRoute
@@ -405,6 +425,7 @@ interface AppSSlugRouteRouteChildren {
 
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
+  AppSSlugIntegrationsRoute: AppSSlugIntegrationsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,
   AppSSlugSearchRoute: AppSSlugSearchRoute,

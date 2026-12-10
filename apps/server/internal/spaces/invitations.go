@@ -87,7 +87,7 @@ func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid
 	if err := page.Decode(cursor, &position); err != nil {
 		return list, err
 	}
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.Invite, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -220,7 +220,7 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 	token, hash := secret.NewToken()
 
 	var view openapi.Invitation
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		// Rights and settings are checked after the lock: they are as of now, not as of before the wait.
 		if err := scope.Lock(ctx); err != nil {
 			return err
@@ -305,7 +305,7 @@ func openInvitation(ctx context.Context, scope *tenant.Scope, invitationID uuid.
 // GetInvitation returns one open invitation of a space.
 func (s *Service) GetInvitation(ctx context.Context, actor Actor, spaceID, invitationID uuid.UUID) (openapi.Invitation, error) {
 	var view openapi.Invitation
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.Invite, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -321,7 +321,7 @@ func (s *Service) GetInvitation(ctx context.Context, actor Actor, spaceID, invit
 
 // RevokeInvitation ends an open invitation; its link stops working at once.
 func (s *Service) RevokeInvitation(ctx context.Context, actor Actor, spaceID, invitationID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -348,7 +348,7 @@ func (s *Service) RevokeInvitation(ctx context.Context, actor Actor, spaceID, in
 func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, invitationID uuid.UUID) (openapi.Invitation, error) {
 	token, hash := secret.NewToken()
 	var view openapi.Invitation
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}

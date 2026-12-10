@@ -44,11 +44,11 @@ func notificationLevel(conversation dbgen.Conversation, chosen *string) openapi.
 
 // SetNotificationLevel says how much of a conversation the member wants to be told about. Like the read
 // state it belongs to the member, not to a device: the other tabs hear of it.
-func (s *Service) SetNotificationLevel(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.NotificationLevelUpdate) (openapi.NotificationLevelState, error) {
+func (s *Service) SetNotificationLevel(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.NotificationLevelUpdate) (openapi.NotificationLevelState, error) {
 	if !body.Level.Valid() {
 		return openapi.NotificationLevelState{}, invalidField("level", apierror.FieldInvalid)
 	}
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, own, err := find(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -134,9 +134,9 @@ func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cu
 // it: who wrote where, and the beginning of the text. For anybody else there is none, nor for a message
 // that is deleted or a conversation the member has left. language is what the browser prefers; it applies
 // unless the account has chosen one.
-func (s *Service) GetNotification(ctx context.Context, accountID, spaceID, messageID uuid.UUID, language string) (openapi.Notification, error) {
+func (s *Service) GetNotification(ctx context.Context, who tenant.Principal, spaceID, messageID uuid.UUID, language string) (openapi.Notification, error) {
 	var result openapi.Notification
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		note, err := scope.Queries.GetNotification(ctx, dbgen.GetNotificationParams{
 			SpaceID: spaceID, MemberID: scope.Member.ID, MessageID: messageID,
 		})
@@ -168,7 +168,11 @@ func (s *Service) GetNotification(ctx context.Context, accountID, spaceID, messa
 		if err != nil {
 			return err
 		}
-		account, err := scope.Queries.GetAccount(ctx, accountID)
+		// A bot has no notifications, so none ever reaches this; it has no account either.
+		if who.IsBot() {
+			return apierror.NotFound()
+		}
+		account, err := scope.Queries.GetAccount(ctx, who.AccountID)
 		if err != nil {
 			return fmt.Errorf("load language of account: %w", err)
 		}

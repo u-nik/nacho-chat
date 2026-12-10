@@ -107,6 +107,17 @@ where cm.space_id = @space_id
 order by c.id
 limit @max_rows;
 
+-- name: ListConversationIDsOfMember :many
+-- The conversations a member belongs to, as IDs: what the connections of a bot listen to.
+select cm.conversation_id
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+where cm.space_id = @space_id
+  and cm.member_id = @member_id
+  and c.deleted_at is null
+order by cm.conversation_id
+limit @max_rows;
+
 -- name: ListPublicChannels :many
 -- All public channels of a Space by name, including archived ones; with the read state where the member
 -- belongs.
@@ -135,12 +146,14 @@ values (@space_id, @conversation_id, @member_id, @last_read_seq)
 on conflict do nothing;
 
 -- name: AddActiveMembersToConversation :execrows
--- All members of the Space who do not belong to the channel yet; they start with the current state as read.
+-- All people of the Space who do not belong to the channel yet; they start with the current state as read. A
+-- bot joins only where somebody adds it, the main channel included (specification 3.22).
 insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
 select m.space_id, @conversation_id, m.id, @last_read_seq
 from memberships m
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
+  and m.kind = 'person'
 on conflict do nothing;
 
 -- name: RemoveConversationMember :execrows
@@ -181,12 +194,13 @@ returning id, kind, member_count;
 
 -- name: ListConversationMembers :many
 -- The members of a conversation by the name they appear under, with their role in the Space.
-select m.id, m.status, m.role, cm.joined_at, a.avatar_id,
+select m.id, m.status, m.role, cm.joined_at, m.kind, a.avatar_id, b.picture_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
@@ -195,20 +209,22 @@ limit @max_rows;
 
 -- name: ListParticipants :many
 -- The participants of direct messages: at most eight per conversation.
-select cm.conversation_id, m.id, m.status, a.avatar_id,
+select cm.conversation_id, m.id, m.status, m.kind, a.avatar_id, b.picture_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where cm.space_id = @space_id
   and cm.conversation_id = any (@conversation_ids::uuid[])
 order by cm.conversation_id, m.id;
 
 -- name: GetMemberRef :one
-select m.id, m.status, m.role, a.avatar_id,
+select m.id, m.status, m.role, m.kind, a.avatar_id, b.picture_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = @space_id
   and m.id = @id;
 

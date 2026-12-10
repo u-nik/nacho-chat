@@ -1,6 +1,7 @@
 // Package realtime holds the WebSocket connections of the browsers. A connection greets with hello, then
 // carries the events of the account it belongs to: of its spaces, of its conversations and of itself. It
-// ends when its session ends. What a browser has to say goes through the API; over the connection it only
+// ends when its session ends. A bot connects with one of its tokens instead and hears what its member may
+// hear in its one space, until the token ends (docs/specification.md 3.22, 5.8). What a browser has to say goes through the API; over the connection it only
 // sends what is fleeting (signals.go): that somebody is there, where, and that they are typing.
 package realtime
 
@@ -58,16 +59,31 @@ const (
 // CloseTooSlow tells the client that it fell too far behind the events and should connect again.
 const CloseTooSlow = websocket.StatusTryAgainLater
 
+// MaxConnectionsPerToken is how many connections one token of a bot holds open at a pod at the same time.
+// Like the rate limits, it is counted per pod (docs/specification.md 5.7).
+const MaxConnectionsPerToken = 5
+
+// ConnectionScope is what a bot's token needs to connect: the connection carries every message of the bot's
+// conversations, which the API shows only with this scope (docs/specification.md 5.8).
+const ConnectionScope = "messages:read"
+
 // Sessions is what realtime needs to know about sessions.
 type Sessions interface {
 	Lookup(ctx context.Context, r *http.Request) (auth.Identity, error)
 	Active(ctx context.Context, sessionID uuid.UUID) (bool, error)
 }
 
-// Audience says which events an account is meant to hear, as subjects on the bus, and who the account is
-// in each of its spaces (chat.Audience).
+// Tokens is what realtime needs to know about the tokens of bots (auth.BotTokens).
+type Tokens interface {
+	Lookup(ctx context.Context, value string) (auth.Token, error)
+	Active(ctx context.Context, token auth.Token) (bool, error)
+}
+
+// Audience says which events an account or a bot is meant to hear, as subjects on the bus, and who the
+// account is in each of its spaces (chat.Audience).
 type Audience interface {
 	Of(ctx context.Context, accountID uuid.UUID) (events.Audience, error)
+	OfBot(ctx context.Context, spaceID, memberID uuid.UUID) (events.Audience, error)
 }
 
 // Bus is the part of NATS realtime uses: listening to a subject until told to stop, waiting until the bus
@@ -80,6 +96,8 @@ type Bus interface {
 
 type Server struct {
 	sessions Sessions
+	// tokens finds the bots behind tokens; nil refuses every token.
+	tokens   Tokens
 	audience Audience
 	bus      Bus
 	hub      *hub
@@ -101,13 +119,16 @@ type Server struct {
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 
-	mu          sync.Mutex
+	mu sync.Mutex
+	// connections are the open connections by their session, or by their token for a bot's.
 	connections map[uuid.UUID]map[*websocket.Conn]struct{}
+	// perToken counts the connections of each token from the handshake on (claim).
+	perToken map[uuid.UUID]int
 	// stopping is set once Shutdown has listed the connections it closes; none may be added after that.
 	stopping bool
 }
 
-func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, public *urls.Public, reg prometheus.Registerer) *Server {
+func NewServer(sessions Sessions, tokens Tokens, audience Audience, bus Bus, store Store, public *urls.Public, reg prometheus.Registerer) *Server {
 	gauge := prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "nacho_realtime_connections",
 		Help: "Open WebSocket connections of this pod.",
@@ -134,6 +155,7 @@ func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, publi
 	base, stop := context.WithCancel(context.Background())
 	return &Server{
 		sessions:      sessions,
+		tokens:        tokens,
 		audience:      audience,
 		bus:           bus,
 		hub:           hub,
@@ -147,6 +169,7 @@ func NewServer(sessions Sessions, audience Audience, bus Bus, store Store, publi
 		base:          base,
 		stop:          stop,
 		connections:   map[uuid.UUID]map[*websocket.Conn]struct{}{},
+		perToken:      map[uuid.UUID]int{},
 	}
 }
 
@@ -171,15 +194,31 @@ func (s *Server) SetPresenceTiming(join, leave, pace time.Duration) {
 	s.presence.delay, s.presence.grace, s.presence.pace = join, leave, pace
 }
 
-// Start listens for ended sessions, one subscription serving all connections of the pod, and keeps
-// writing who is connected to it until the server stops.
+// Start listens for ended sessions and tokens, one subscription each serving all connections of the pod,
+// and keeps writing who is connected to it until the server stops.
 func (s *Server) Start() (stop func(), err error) {
 	go s.presence.run(s.base)
-	return s.bus.Listen(events.SessionEndedAll, func(subject string, _ []byte) {
+	stopSessions, err := s.bus.Listen(events.SessionEndedAll, func(subject string, _ []byte) {
 		if sessionID, ok := events.SessionOfEnded(subject); ok {
 			s.closeSession(sessionID)
 		}
 	})
+	if err != nil {
+		return nil, err
+	}
+	stopTokens, err := s.bus.Listen(events.TokenEndedAll, func(subject string, _ []byte) {
+		if tokenID, ok := events.TokenOfEnded(subject); ok {
+			s.closeSession(tokenID)
+		}
+	})
+	if err != nil {
+		stopSessions()
+		return nil, err
+	}
+	return func() {
+		stopSessions()
+		stopTokens()
+	}, nil
 }
 
 // resyncEvent is what tells a browser to load what it shows anew, as it does after connecting.
@@ -285,8 +324,17 @@ func (s *Server) Shutdown(ctx context.Context) {
 }
 
 // ServeHTTP upgrades GET /ws. The session cookie authenticates the connection, and only pages of the
-// application itself may open it: a WebSocket handshake is not covered by the same-origin policy.
+// application itself may open it: a WebSocket handshake is not covered by the same-origin policy. A bot's
+// token in the header Authorization authenticates it instead (serveBot); a handshake with both is refused.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if value, presented := auth.PresentedToken(r); presented {
+		if auth.HasSessionCookie(r) {
+			apierror.Write(w, r, apierror.InvalidRequest("a request carries the session cookie or a token, not both"))
+			return
+		}
+		s.serveBot(w, r, value)
+		return
+	}
 	if !s.public.OriginAllowed(r.Header.Get("Origin")) {
 		apierror.Write(w, r, apierror.OriginRejected())
 		return
@@ -304,6 +352,47 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stopping", http.StatusServiceUnavailable)
 		return
 	}
+	s.upgrade(w, r, identity)
+}
+
+// serveBot upgrades a handshake that carries a bot's token. Without an ambient credential, the origin does
+// not matter; a page cannot set the header anyway. A token holds at most MaxConnectionsPerToken
+// connections at the pod.
+func (s *Server) serveBot(w http.ResponseWriter, r *http.Request, value string) {
+	if s.tokens == nil {
+		apierror.Write(w, r, apierror.Unauthenticated())
+		return
+	}
+	token, err := s.tokens.Lookup(r.Context(), value)
+	if errors.Is(err, auth.ErrNoToken) {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		apierror.Write(w, r, apierror.Unauthenticated())
+		return
+	}
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	if !token.Allows(ConnectionScope) {
+		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+ConnectionScope+`"`)
+		apierror.Write(w, r, apierror.InsufficientScope(ConnectionScope))
+		return
+	}
+	if s.isStopping() {
+		http.Error(w, "stopping", http.StatusServiceUnavailable)
+		return
+	}
+	if !s.claim(token.ID) {
+		apierror.Write(w, r, apierror.LimitReached("a token has at most 5 connections open"))
+		return
+	}
+	defer s.release(token.ID)
+	s.upgrade(w, r, auth.Identity{Token: &token})
+}
+
+// upgrade takes the handshake of an authenticated identity, unless the pod holds as many connections as
+// it may, and serves the connection until it ends.
+func (s *Server) upgrade(w http.ResponseWriter, r *http.Request, identity auth.Identity) {
 	open := s.open.Add(1)
 	defer s.open.Add(-1)
 	if s.limit > 0 && open > s.limit {
@@ -323,6 +412,42 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.serve(conn, identity)
 }
 
+// claim takes one of the connections a token may hold at the pod, release gives it back.
+func (s *Server) claim(tokenID uuid.UUID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.perToken[tokenID] >= MaxConnectionsPerToken {
+		return false
+	}
+	s.perToken[tokenID]++
+	return true
+}
+
+func (s *Server) release(tokenID uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.perToken[tokenID]--
+	if s.perToken[tokenID] <= 0 {
+		delete(s.perToken, tokenID)
+	}
+}
+
+// key is what the connections of an identity are kept under: its session, or its token.
+func key(identity auth.Identity) uuid.UUID {
+	if identity.Token != nil {
+		return identity.Token.ID
+	}
+	return identity.SessionID
+}
+
+// active reports whether the session or the token of a connection still counts.
+func (s *Server) active(ctx context.Context, identity auth.Identity) (bool, error) {
+	if identity.Token != nil {
+		return s.tokens.Active(ctx, *identity.Token)
+	}
+	return s.sessions.Active(ctx, identity.SessionID)
+}
+
 // nextCheck spreads the checks of connections that were opened together: between half and one and a half
 // of the interval.
 func (s *Server) nextCheck() time.Duration {
@@ -331,11 +456,11 @@ func (s *Server) nextCheck() time.Duration {
 
 func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	defer func() { _ = conn.CloseNow() }()
-	if !s.add(identity.SessionID, conn) {
+	if !s.add(key(identity), conn) {
 		_ = conn.Close(websocket.StatusGoingAway, "server is restarting")
 		return
 	}
-	defer s.drop(identity.SessionID, conn)
+	defer s.drop(key(identity), conn)
 
 	// Reading takes the signals of the browser, answers pings and close frames, and ends ctx when the
 	// connection is gone.
@@ -344,9 +469,10 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	signals := make(chan signal, signalBacklog)
 	go read(ctx, gone, conn, signals)
 
-	// A session that ended between the lookup of the handshake and add found no connection to close.
+	// A session or token that ended between the lookup of the handshake and add found no connection to
+	// close.
 	checkCtx, cancel := context.WithTimeout(ctx, writeTimeout)
-	active, err := s.sessions.Active(checkCtx, identity.SessionID)
+	active, err := s.active(checkCtx, identity)
 	cancel()
 	if err == nil && !active {
 		_ = conn.Close(CloseSessionEnded, "session ended")
@@ -360,6 +486,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	// than kept deaf; the browser tries again. A read that only checks the first answer is no such case: the
 	// connection keeps what the first one said and asks again soon (behind).
 	listener := newClient(identity.AccountID)
+	listener.bot = identity.Token
 	defer s.hub.forget(listener)
 	defer s.presence.detach(listener)
 	limits := signalLimits{typing: newBucket(typingBurst, typingRate), watch: newBucket(watchBurst, watchRate)}
@@ -411,7 +538,7 @@ func (s *Server) serve(conn *websocket.Conn, identity auth.Identity) {
 	sessionOver := func() bool {
 		checkCtx, cancel := context.WithTimeout(ctx, writeTimeout)
 		defer cancel()
-		active, err := s.sessions.Active(checkCtx, identity.SessionID)
+		active, err := s.active(checkCtx, identity)
 		sessionUnknown = err != nil
 		return err == nil && !active
 	}
@@ -599,7 +726,12 @@ func keptWhatItKnew(ctx context.Context, err error) {
 func (s *Server) regroupOnce(ctx context.Context, listener *client) (joined, again bool, err error) {
 	loadCtx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
-	audience, err := s.audience.Of(loadCtx, listener.accountID)
+	var audience events.Audience
+	if listener.bot != nil {
+		audience, err = s.audience.OfBot(loadCtx, listener.bot.SpaceID, listener.bot.MemberID)
+	} else {
+		audience, err = s.audience.Of(loadCtx, listener.accountID)
+	}
 	if err != nil {
 		return false, false, err
 	}

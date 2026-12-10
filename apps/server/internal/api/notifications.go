@@ -16,7 +16,7 @@ func (s *Server) PutNotificationLevel(ctx context.Context, request openapi.PutNo
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	state, err := s.chat.SetNotificationLevel(ctx, who.AccountID, request.SpaceId, request.ConversationId, *request.Body)
+	state, err := s.chat.SetNotificationLevel(ctx, who.Principal(), request.SpaceId, request.ConversationId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (s *Server) GetNotification(ctx context.Context, request openapi.GetNotific
 	if err != nil {
 		return nil, err
 	}
-	notification, err := s.chat.GetNotification(ctx, who.AccountID, request.SpaceId, request.MessageId, who.Language)
+	notification, err := s.chat.GetNotification(ctx, who.Principal(), request.SpaceId, request.MessageId, who.Language)
 	if err != nil {
 		return nil, err
 	}

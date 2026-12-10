@@ -41,6 +41,13 @@ const (
 	MessageDeleted = "message.deleted"
 	// The scan found malware in an uploaded file; the system blocked it. Data names what was found.
 	FileBlocked = "file.blocked"
+	// Bots and their tokens (docs/specification.md 3.22). The target of a token's entry is the token; data
+	// names its bot and, when it was created, its scopes. No entry holds a token's secret.
+	BotCreated   = "bot.created"
+	BotUpdated   = "bot.updated"
+	BotRemoved   = "bot.removed"
+	TokenCreated = "token.created"
+	TokenRevoked = "token.revoked"
 )
 
 // Kinds of objects an entry can point at.
@@ -51,6 +58,7 @@ const (
 	TargetConversation = "conversation"
 	TargetMessage      = "message"
 	TargetFile         = "file"
+	TargetToken        = "token"
 )
 
 type Event struct {

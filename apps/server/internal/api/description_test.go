@@ -26,6 +26,15 @@ type Operation struct {
 	// Public is true for `security: []`.
 	Public     bool
 	ErrorCodes []string
+	// Scope is what a bot's token needs for the operation (x-scope); Token is "forbidden" for an operation
+	// closed to tokens (x-token). An operation that needs a session has exactly one of the two.
+	Scope string
+	Token string
+	// Internal is true for `x-stability: internal`: the operation stays out of the published description.
+	Internal bool
+	// SessionOnly is true for `security: [{session: []}]`: the operation names only the session cookie, not the
+	// token of a bot, in the form tools of third parties understand.
+	SessionOnly bool
 }
 
 // HandlerName is the name of the operation in the generated interface: the operationId with its first
@@ -70,6 +79,9 @@ func LoadDescription(t *testing.T) Description {
 				OperationID string                 `yaml:"operationId"`
 				Security    *[]map[string][]string `yaml:"security"`
 				ErrorCodes  []string               `yaml:"x-error-codes"`
+				Scope       string                 `yaml:"x-scope"`
+				Token       string                 `yaml:"x-token"`
+				Stability   string                 `yaml:"x-stability"`
 			}
 			if err := node.Decode(&op); err != nil {
 				t.Fatalf("%s %s: %v", method, path, err)
@@ -83,6 +95,11 @@ func LoadDescription(t *testing.T) Description {
 				Path:       path,
 				Public:     op.Security != nil && len(*op.Security) == 0,
 				ErrorCodes: op.ErrorCodes,
+				Scope:      op.Scope,
+				Token:      op.Token,
+				Internal:   op.Stability == "internal",
+				SessionOnly: op.Security != nil && len(*op.Security) == 1 && len((*op.Security)[0]) == 1 &&
+					(*op.Security)[0]["session"] != nil,
 			})
 		}
 	}

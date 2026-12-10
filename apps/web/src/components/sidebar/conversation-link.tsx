@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Archive, Ban, BellOff } from "lucide-react";
+import { Archive, Ban, BellOff, Bot } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { MemberPresence } from "@/components/members/member-presence";
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +55,12 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
       {conversation.kind === "private" && <span className="sr-only">{messages.conversation.kinds.private}</span>}
       {/* A muted conversation stays as readable as any other: it carries its icon and never stands out as unread. */}
       <span className={cn("truncate", (archived || inactive.length > 0) && "opacity-50")}>{name}</span>
+      {peer?.kind === "bot" && (
+        <>
+          <Bot aria-hidden="true" data-testid="conversation-link-bot" />
+          <span className="sr-only">{messages.members.bot}</span>
+        </>
+      )}
       {muted && (
         <>
           <BellOff aria-hidden="true" />

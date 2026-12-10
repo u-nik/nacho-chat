@@ -86,14 +86,25 @@ func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
 	outbox.Emit(events.ToAccount(*accountID), openapi.MembershipsChangedEvent{Type: openapi.MembershipsChanged})
 }
 
-// Actor is who asks for something.
+// Actor is who asks for something: a person through the account of their session, or a bot through one of
+// its tokens (Bot).
 type Actor struct {
 	AccountID uuid.UUID
+	// Bot is the member ID of a bot that acts through a token; uuid.Nil for a person.
+	Bot uuid.UUID
 	// Language is what the browser of the request prefers, "de" or "en". It only counts while the account
 	// has not chosen a language itself (languageOf).
 	Language string
 	// PlatformAdmin says whether the session of the request belongs to a platform admin.
 	PlatformAdmin bool
+}
+
+// Principal is who acts, as tenant.InSpace takes it.
+func (a Actor) Principal() tenant.Principal {
+	if a.Bot != uuid.Nil {
+		return tenant.Bot(a.Bot)
+	}
+	return tenant.Person(a.AccountID)
 }
 
 // languageOf returns the language the acting person reads: the one their account has chosen, otherwise
@@ -142,6 +153,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			MembersMayInvite:         space.MembersMayInvite,
 			MembersMayCreateChannels: space.MembersMayCreateChannels,
 			MembersMayMentionChannel: space.MembersMayMentionChannel,
+			MembersMayManageBots:     space.MembersMayManageBots,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,
 			SearchLanguage:           openapi.SearchLanguage(space.SearchLanguage),
 		},

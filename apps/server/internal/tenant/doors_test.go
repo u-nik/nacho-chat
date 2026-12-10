@@ -50,8 +50,10 @@ var doors = map[string][]string{
 		"internal/spaces/invitations.go: PreviewInvitation",
 	},
 	// Questions across spaces that the schema answers through functions, and the look at an invitation
-	// before anybody has signed in.
+	// before anybody has signed in. A bot's token names its space only once it is found
+	// (nacho_bot_of_token); everything the bot does then goes through InSpace as the bot.
 	"Unbound": {
+		"internal/auth/tokens.go: BotTokens.Lookup",
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
 		"internal/chat/file_jobs.go: queueWaitingScans",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",

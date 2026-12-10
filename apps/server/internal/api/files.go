@@ -21,7 +21,7 @@ func (s *Server) CreateFile(ctx context.Context, request openapi.CreateFileReque
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	upload, err := s.chat.CreateFile(ctx, who.AccountID, request.SpaceId, request.ConversationId, *request.Body)
+	upload, err := s.chat.CreateFile(ctx, who.Principal(), request.SpaceId, request.ConversationId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +36,7 @@ func (s *Server) GetFile(ctx context.Context, request openapi.GetFileRequestObje
 	if err != nil {
 		return nil, err
 	}
-	file, err := s.chat.GetFile(ctx, who.AccountID, request.SpaceId, request.FileId)
+	file, err := s.chat.GetFile(ctx, who.Principal(), request.SpaceId, request.FileId)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func (s *Server) DeleteFile(ctx context.Context, request openapi.DeleteFileReque
 	if err != nil {
 		return nil, err
 	}
-	if err := s.chat.DeleteFile(ctx, who.AccountID, request.SpaceId, request.FileId); err != nil {
+	if err := s.chat.DeleteFile(ctx, who.Principal(), request.SpaceId, request.FileId); err != nil {
 		return nil, err
 	}
 	return openapi.DeleteFile204Response{}, nil
@@ -59,7 +59,7 @@ func (s *Server) PutFileCompletion(ctx context.Context, request openapi.PutFileC
 	if err != nil {
 		return nil, err
 	}
-	file, err := s.chat.CompleteFile(ctx, who.AccountID, request.SpaceId, request.FileId)
+	file, err := s.chat.CompleteFile(ctx, who.Principal(), request.SpaceId, request.FileId)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (s *Server) GetFileContent(ctx context.Context, request openapi.GetFileCont
 	if request.Params.Variant != nil {
 		variant = *request.Params.Variant
 	}
-	address, lifetime, err := s.chat.FileContent(ctx, who.AccountID, request.SpaceId, request.FileId, variant)
+	address, lifetime, err := s.chat.FileContent(ctx, who.Principal(), request.SpaceId, request.FileId, variant)
 	if err != nil {
 		return nil, err
 	}

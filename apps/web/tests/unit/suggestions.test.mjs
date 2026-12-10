@@ -31,7 +31,23 @@ test("only whoever is active and has a name can be mentioned", () => {
     { id: "2", name: "Ben", status: "deactivated", avatarUrl: null },
     { id: "3", name: "", status: "active", avatarUrl: null },
   ];
-  assert.deepEqual(memberSuggestions(members), [{ kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada" }]);
+  assert.deepEqual(memberSuggestions(members), [
+    { kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada", bot: false },
+  ]);
+});
+
+test("a bot can be mentioned like anybody, and the list marks it", () => {
+  const members = [
+    { id: "1", kind: "person", name: "Ada", status: "active", avatarUrl: null },
+    { id: "2", kind: "bot", name: "Deploy", status: "active", avatarUrl: null },
+  ];
+  assert.deepEqual(
+    memberSuggestions(members).map((suggestion) => [suggestion.name, suggestion.bot]),
+    [
+      ["Ada", false],
+      ["Deploy", true],
+    ],
+  );
 });
 
 test("channels: own before others, matches at the start first, without direct messages and archived ones", () => {

@@ -1,4 +1,5 @@
 export type { Account, AccountDeletionCheck, AccountInvitation, LocaleSetting, ProfileDraft } from "./account";
+export type { Bot, BotToken, CreatedBotToken } from "./bot";
 export type {
   ChannelCreateDraft,
   ChannelDraft,
@@ -13,7 +14,7 @@ export type {
 } from "./conversation";
 export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
 export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
-export type { Member, MemberStatus, PresenceStatus } from "./member";
+export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
   Command,
   CommandReply,

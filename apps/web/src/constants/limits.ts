@@ -23,6 +23,12 @@ export const LIMITS = {
   pictureSourceSide: 1024,
   pictureSide: 256,
   searchQueryLength: 200,
+  botsPerSpace: 50,
+  botNameLength: 80,
+  botDescriptionLength: 250,
+  tokensPerBot: 10,
+  tokenNameLength: 80,
+  connectionsPerToken: 5,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -36,6 +42,9 @@ export const EMAIL_MAX_LENGTH = 255;
 export const INVITATION_TOKEN_LENGTH = 43;
 export const CHANNEL_NAME_INPUT_MAX_LENGTH = LIMITS.channelNameLength * 2;
 export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;
+export const BOT_NAME_INPUT_MAX_LENGTH = LIMITS.botNameLength * 2;
+export const BOT_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.botDescriptionLength * 2;
+export const TOKEN_NAME_INPUT_MAX_LENGTH = LIMITS.tokenNameLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

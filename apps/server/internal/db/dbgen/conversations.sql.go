@@ -18,6 +18,7 @@ select m.space_id, $1, m.id, $2
 from memberships m
 where m.space_id = $3
   and m.status in ('active', 'deactivated')
+  and m.kind = 'person'
 on conflict do nothing
 `
 
@@ -27,7 +28,8 @@ type AddActiveMembersToConversationParams struct {
 	SpaceID        uuid.UUID
 }
 
-// All members of the Space who do not belong to the channel yet; they start with the current state as read.
+// All people of the Space who do not belong to the channel yet; they start with the current state as read. A
+// bot joins only where somebody adds it, the main channel included (specification 3.22).
 func (q *Queries) AddActiveMembersToConversation(ctx context.Context, arg AddActiveMembersToConversationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addActiveMembersToConversation, arg.ConversationID, arg.LastReadSeq, arg.SpaceID)
 	if err != nil {
@@ -386,10 +388,11 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 }
 
 const getMemberRef = `-- name: GetMemberRef :one
-select m.id, m.status, m.role, a.avatar_id,
+select m.id, m.status, m.role, m.kind, a.avatar_id, b.picture_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = $1
   and m.id = $2
 `
@@ -400,11 +403,13 @@ type GetMemberRefParams struct {
 }
 
 type GetMemberRefRow struct {
-	ID       uuid.UUID
-	Status   string
-	Role     string
-	AvatarID *uuid.UUID
-	Name     string
+	ID        uuid.UUID
+	Status    string
+	Role      string
+	Kind      string
+	AvatarID  *uuid.UUID
+	PictureID *uuid.UUID
+	Name      string
 }
 
 func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (GetMemberRefRow, error) {
@@ -414,19 +419,60 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 		&i.ID,
 		&i.Status,
 		&i.Role,
+		&i.Kind,
 		&i.AvatarID,
+		&i.PictureID,
 		&i.Name,
 	)
 	return i, err
 }
 
+const listConversationIDsOfMember = `-- name: ListConversationIDsOfMember :many
+select cm.conversation_id
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+where cm.space_id = $1
+  and cm.member_id = $2
+  and c.deleted_at is null
+order by cm.conversation_id
+limit $3
+`
+
+type ListConversationIDsOfMemberParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	MaxRows  int32
+}
+
+// The conversations a member belongs to, as IDs: what the connections of a bot listen to.
+func (q *Queries) ListConversationIDsOfMember(ctx context.Context, arg ListConversationIDsOfMemberParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listConversationIDsOfMember, arg.SpaceID, arg.MemberID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var conversation_id uuid.UUID
+		if err := rows.Scan(&conversation_id); err != nil {
+			return nil, err
+		}
+		items = append(items, conversation_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversationMembers = `-- name: ListConversationMembers :many
-select m.id, m.status, m.role, cm.joined_at, a.avatar_id,
+select m.id, m.status, m.role, cm.joined_at, m.kind, a.avatar_id, b.picture_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where cm.space_id = $1
   and cm.conversation_id = $2
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($3::text, $4::uuid)
@@ -443,13 +489,15 @@ type ListConversationMembersParams struct {
 }
 
 type ListConversationMembersRow struct {
-	ID       uuid.UUID
-	Status   string
-	Role     string
-	JoinedAt time.Time
-	AvatarID *uuid.UUID
-	Name     string
-	SortName string
+	ID        uuid.UUID
+	Status    string
+	Role      string
+	JoinedAt  time.Time
+	Kind      string
+	AvatarID  *uuid.UUID
+	PictureID *uuid.UUID
+	Name      string
+	SortName  string
 }
 
 // The members of a conversation by the name they appear under, with their role in the Space.
@@ -473,7 +521,9 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.Status,
 			&i.Role,
 			&i.JoinedAt,
+			&i.Kind,
 			&i.AvatarID,
+			&i.PictureID,
 			&i.Name,
 			&i.SortName,
 		); err != nil {
@@ -632,11 +682,12 @@ func (q *Queries) ListOwnConversations(ctx context.Context, maxRows int32) ([]Li
 }
 
 const listParticipants = `-- name: ListParticipants :many
-select cm.conversation_id, m.id, m.status, a.avatar_id,
+select cm.conversation_id, m.id, m.status, m.kind, a.avatar_id, b.picture_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where cm.space_id = $1
   and cm.conversation_id = any ($2::uuid[])
 order by cm.conversation_id, m.id
@@ -651,7 +702,9 @@ type ListParticipantsRow struct {
 	ConversationID uuid.UUID
 	ID             uuid.UUID
 	Status         string
+	Kind           string
 	AvatarID       *uuid.UUID
+	PictureID      *uuid.UUID
 	Name           string
 }
 
@@ -669,7 +722,9 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 			&i.ConversationID,
 			&i.ID,
 			&i.Status,
+			&i.Kind,
 			&i.AvatarID,
+			&i.PictureID,
 			&i.Name,
 		); err != nil {
 			return nil, err

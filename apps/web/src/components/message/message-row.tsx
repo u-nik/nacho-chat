@@ -3,6 +3,7 @@ import { memo, useEffect, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { MessageAttachments } from "@/components/files/message-attachments";
+import { BotBadge } from "@/components/members/bot-badge";
 import { Button } from "@/components/ui/button";
 import { memberLabel } from "@/lib/members";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
@@ -132,6 +133,7 @@ export const MessageRow = memo(function MessageRow({
             <span className="truncate text-label" data-testid="message-author">
               {author}
             </span>
+            <BotBadge kind={message.author.kind} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
           </p>
         )}

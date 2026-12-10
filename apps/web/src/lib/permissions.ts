@@ -28,6 +28,12 @@ export function canInvite(role: Role, settings: { membersMayInvite: boolean }): 
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
 }
 
+// Bots and their tokens (3.22): owners and admins, members only with the Space's setting. A pod of the previous release
+// does not name the setting; then only owners and admins.
+export function canManageBots(role: Role, settings: { membersMayManageBots?: boolean }): boolean {
+  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayManageBots === true);
+}
+
 // `@channel` and `@here`: owners and admins always, members only with the Space's setting; in a direct message,
 // including one with several people, every person in it.
 export function canMentionChannel(
@@ -70,6 +76,8 @@ export interface MemberTarget {
   id: string;
   role: Role;
   status: MemberStatus;
+  // A pod of the previous release does not name it: a person.
+  kind?: components["schemas"]["MemberKind"];
 }
 
 export interface MemberActions {
@@ -85,7 +93,8 @@ export interface MemberActions {
 // Only the server knows whether the last owner is affected (`last_owner`): the list arrives page by page.
 export function memberActions(actor: MemberActor, target: MemberTarget): MemberActions {
   const self = actor.memberId === target.id;
-  if (target.status === "removed") {
+  // A bot is managed under "Integrations", by whoever may manage bots; the member list only shows it.
+  if (target.status === "removed" || target.kind === "bot") {
     return { roles: [], setStatus: false, remove: false, rename: false, leave: false };
   }
   const manages = canManageMember(actor.role, target.role);

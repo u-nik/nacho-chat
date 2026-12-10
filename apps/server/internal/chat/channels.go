@@ -62,7 +62,7 @@ type conversationCursor struct {
 
 // ListConversations returns a page of the conversations the member belongs to: channels and direct
 // messages, each with the read state.
-func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int) (openapi.ConversationList, error) {
+func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, cursor *string, limit *int) (openapi.ConversationList, error) {
 	list := openapi.ConversationList{Items: []openapi.Conversation{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -72,7 +72,7 @@ func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid
 	if err := page.Decode(cursor, &position); err != nil {
 		return list, err
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListConversationsOfMember(ctx, dbgen.ListConversationsOfMemberParams{
 			SpaceID:  spaceID,
 			MemberID: scope.Member.ID,
@@ -121,7 +121,7 @@ type channelCursor struct {
 
 // ListChannels returns a page of the public channels of a space by name, for browsing: also archived
 // ones and those the member has not joined. query narrows the list to names that contain it.
-func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int, query *string) (openapi.ConversationList, error) {
+func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, cursor *string, limit *int, query *string) (openapi.ConversationList, error) {
 	list := openapi.ConversationList{Items: []openapi.Conversation{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -144,7 +144,7 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 		// Names are lower case; whoever searches need not think of it.
 		search = strings.ToLower(strings.TrimSpace(*query))
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListPublicChannels(ctx, dbgen.ListPublicChannelsParams{
 			SpaceID:   spaceID,
 			MemberID:  scope.Member.ID,
@@ -184,9 +184,9 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 }
 
 // GetConversation returns a conversation the member can see.
-func (s *Service) GetConversation(ctx context.Context, accountID, spaceID, conversationID uuid.UUID) (openapi.Conversation, error) {
+func (s *Service) GetConversation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.Conversation, error) {
 	var result openapi.Conversation
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, own, err := find(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -199,7 +199,7 @@ func (s *Service) GetConversation(ctx context.Context, accountID, spaceID, conve
 
 // ChannelByName returns the channel of that name as the acting member sees it. A private channel is there
 // only for its members; whoever is not one gets the answer for a name nobody has.
-func (s *Service) ChannelByName(ctx context.Context, accountID, spaceID uuid.UUID, name string) (openapi.Conversation, error) {
+func (s *Service) ChannelByName(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, name string) (openapi.Conversation, error) {
 	var result openapi.Conversation
 	// Checked before the case is folded: folding turns bytes that are no text into a character that is.
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxChannelNameLength {
@@ -210,7 +210,7 @@ func (s *Service) ChannelByName(ctx context.Context, accountID, spaceID uuid.UUI
 	if !validChannelName(name) {
 		return result, apierror.NotFound()
 	}
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := scope.Queries.GetChannelByName(ctx, dbgen.GetChannelByNameParams{SpaceID: spaceID, Name: name})
 		own, err := visible(ctx, scope, conversation, err)
 		if err != nil {
@@ -267,7 +267,7 @@ func recordChannel(ctx context.Context, scope *tenant.Scope, action string, conv
 }
 
 // CreateChannel makes a channel and its creator the first member.
-func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUID, body openapi.ChannelCreate) (openapi.Conversation, error) {
+func (s *Service) CreateChannel(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, body openapi.ChannelCreate) (openapi.Conversation, error) {
 	fields := &validate.Fields{}
 	name := checkChannelName(fields, "name", body.Name)
 	topic, description := "", ""
@@ -290,7 +290,7 @@ func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUI
 	}
 
 	var result openapi.Conversation
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -487,7 +487,7 @@ func (s *Service) next(conversation dbgen.Conversation, update channelUpdate) (d
 
 // UpdateConversation changes a channel, based on the state the caller has read. Whoever sends a field
 // needs the right to change it, whether or not the value differs from what is stored.
-func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, ifMatch *string, body openapi.ConversationUpdate) (openapi.Conversation, error) {
+func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, ifMatch *string, body openapi.ConversationUpdate) (openapi.Conversation, error) {
 	update, err := readChannelUpdate(body)
 	if err != nil {
 		return openapi.Conversation{}, err
@@ -498,7 +498,7 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 	}
 
 	var result openapi.Conversation
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -629,8 +629,8 @@ func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 }
 
 // DeleteConversation deletes a channel.
-func (s *Service) DeleteConversation(ctx context.Context, accountID, spaceID, conversationID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+func (s *Service) DeleteConversation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}

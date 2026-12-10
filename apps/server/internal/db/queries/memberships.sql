@@ -5,6 +5,15 @@ where space_id = @space_id
   and account_id = @account_id
   and status = 'active';
 
+-- name: GetActiveBotMembership :one
+-- A bot acting through its token, which names the bot by its member ID.
+select id, role, away
+from memberships
+where space_id = @space_id
+  and id = @id
+  and kind = 'bot'
+  and status = 'active';
+
 -- name: GetMembershipOfAccount :one
 -- Locked like LockMember: rows that refer to the member do not wait for it.
 select id, role, status, away
@@ -19,16 +28,17 @@ values (@space_id, @id, @account_id, @role, 'active');
 
 -- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind, a.avatar_id, b.picture_id
 from memberships m
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = @space_id
   and m.id = @id;
 
 -- name: LockMember :one
 -- The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
 -- The ID of a member never changes, and the row is only deleted with the Space.
-select id, account_id, role, status, display_name
+select id, account_id, role, status, display_name, kind
 from memberships
 where space_id = @space_id
   and id = @id
@@ -43,10 +53,11 @@ for no key update;
 -- status, if not empty, only lets through members with this status; outside, if set, only those who do not
 -- belong to this conversation.
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind, a.avatar_id, b.picture_id,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
   and (@status::text = '' or m.status = @status::text)

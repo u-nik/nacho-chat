@@ -14,6 +14,7 @@ const SPACE = {
     membersMayInvite: false,
     membersMayCreateChannels: true,
     membersMayMentionChannel: true,
+    membersMayManageBots: false,
     invitationLinksEnabled: true,
     searchLanguage: "de",
   },
@@ -26,6 +27,7 @@ test("the form shows every setting: the switches and the search language", () =>
     "invitationLinksEnabled",
     "membersMayCreateChannels",
     "membersMayInvite",
+    "membersMayManageBots",
     "membersMayMentionChannel",
     "name",
     "searchLanguage",
@@ -40,6 +42,7 @@ test("if everything changes, everything goes to the server", () => {
     invitationLinksEnabled: false,
     membersMayCreateChannels: false,
     membersMayMentionChannel: false,
+    membersMayManageBots: true,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -51,6 +54,7 @@ test("if everything changes, everything goes to the server", () => {
       invitationLinksEnabled: false,
       membersMayCreateChannels: false,
       membersMayMentionChannel: false,
+      membersMayManageBots: true,
       searchLanguage: "en",
     },
   });
@@ -83,4 +87,9 @@ test("only what changed is sent, without whitespace at the edges", () => {
   assert.deepEqual(settingsUpdate({ icon: " " }), { icon: "" });
   assert.deepEqual(settingsUpdate({}), {});
   assert.deepEqual(settingsUpdate({ invitationLinksEnabled: false }), { settings: { invitationLinksEnabled: false } });
+});
+
+test("a space of a server that does not know bots yet leaves them to owners and admins", () => {
+  const { membersMayManageBots: _, ...older } = SPACE.settings;
+  assert.equal(settingsDraft({ ...SPACE, settings: older }).membersMayManageBots, false);
 });

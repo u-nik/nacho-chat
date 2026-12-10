@@ -40,7 +40,7 @@ func (s *Server) GetBootstrap(ctx context.Context, request openapi.GetBootstrapR
 	}
 	result := openapi.Bootstrap{Account: account, Spaces: spaceList, Unread: unread}
 	if request.Params.SpaceId != nil {
-		conversations, err := s.chat.ListConversations(ctx, who.AccountID, *request.Params.SpaceId, nil, nil)
+		conversations, err := s.chat.ListConversations(ctx, who.Principal(), *request.Params.SpaceId, nil, nil)
 		var refusal *apierror.Error
 		switch {
 		case errors.As(err, &refusal) && refusal.Code == apierror.CodeNotFound:
@@ -70,7 +70,7 @@ func (s *Server) ListConversations(ctx context.Context, request openapi.ListConv
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListConversations(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	list, err := s.chat.ListConversations(ctx, who.Principal(), request.SpaceId, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (s *Server) ListChannels(ctx context.Context, request openapi.ListChannelsR
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListChannels(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit, request.Params.Query)
+	list, err := s.chat.ListChannels(ctx, who.Principal(), request.SpaceId, request.Params.Cursor, request.Params.Limit, request.Params.Query)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (s *Server) CreateChannel(ctx context.Context, request openapi.CreateChanne
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	channel, err := s.chat.CreateChannel(ctx, who.AccountID, request.SpaceId, *request.Body)
+	channel, err := s.chat.CreateChannel(ctx, who.Principal(), request.SpaceId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (s *Server) OpenDirectConversation(ctx context.Context, request openapi.Ope
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	conversation, created, err := s.chat.OpenDirectConversation(ctx, who.AccountID, request.SpaceId, *request.Body)
+	conversation, created, err := s.chat.OpenDirectConversation(ctx, who.Principal(), request.SpaceId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (s *Server) GetConversation(ctx context.Context, request openapi.GetConvers
 	if err != nil {
 		return nil, err
 	}
-	conversation, err := s.chat.GetConversation(ctx, who.AccountID, request.SpaceId, request.ConversationId)
+	conversation, err := s.chat.GetConversation(ctx, who.Principal(), request.SpaceId, request.ConversationId)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func (s *Server) UpdateConversation(ctx context.Context, request openapi.UpdateC
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	conversation, err := s.chat.UpdateConversation(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.Params.IfMatch, *request.Body)
+	conversation, err := s.chat.UpdateConversation(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params.IfMatch, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (s *Server) DeleteConversation(ctx context.Context, request openapi.DeleteC
 	if err != nil {
 		return nil, err
 	}
-	if err := s.chat.DeleteConversation(ctx, who.AccountID, request.SpaceId, request.ConversationId); err != nil {
+	if err := s.chat.DeleteConversation(ctx, who.Principal(), request.SpaceId, request.ConversationId); err != nil {
 		return nil, err
 	}
 	return openapi.DeleteConversation204Response{}, nil
@@ -180,7 +180,7 @@ func (s *Server) ListConversationMembers(ctx context.Context, request openapi.Li
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListConversationMembers(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit)
+	list, err := s.chat.ListConversationMembers(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func (s *Server) PutConversationMember(ctx context.Context, request openapi.PutC
 	if err != nil {
 		return nil, err
 	}
-	member, added, err := s.chat.AddConversationMember(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MemberId)
+	member, added, err := s.chat.AddConversationMember(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MemberId)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func (s *Server) DeleteConversationMember(ctx context.Context, request openapi.D
 	if err != nil {
 		return nil, err
 	}
-	if err := s.chat.RemoveConversationMember(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MemberId); err != nil {
+	if err := s.chat.RemoveConversationMember(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MemberId); err != nil {
 		return nil, err
 	}
 	return openapi.DeleteConversationMember204Response{}, nil
@@ -221,7 +221,7 @@ func (s *Server) PutReadState(ctx context.Context, request openapi.PutReadStateR
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	state, err := s.chat.SetReadState(ctx, who.AccountID, request.SpaceId, request.ConversationId, *request.Body)
+	state, err := s.chat.SetReadState(ctx, who.Principal(), request.SpaceId, request.ConversationId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +233,7 @@ func (s *Server) ListMessages(ctx context.Context, request openapi.ListMessagesR
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListMessages(ctx, who.AccountID, request.SpaceId, request.ConversationId,
+	list, err := s.chat.ListMessages(ctx, who.Principal(), request.SpaceId, request.ConversationId,
 		request.Params.Before, request.Params.After, request.Params.Limit)
 	if err != nil {
 		return nil, err
@@ -249,7 +249,7 @@ func (s *Server) CreateMessage(ctx context.Context, request openapi.CreateMessag
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	message, created, err := s.chat.CreateMessage(ctx, who.AccountID, request.SpaceId, request.ConversationId, *request.Body)
+	message, created, err := s.chat.CreateMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +267,7 @@ func (s *Server) GetMessage(ctx context.Context, request openapi.GetMessageReque
 	if err != nil {
 		return nil, err
 	}
-	message, err := s.chat.GetMessage(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	message, err := s.chat.GetMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +282,7 @@ func (s *Server) UpdateMessage(ctx context.Context, request openapi.UpdateMessag
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	message, err := s.chat.UpdateMessage(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
+	message, err := s.chat.UpdateMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +294,7 @@ func (s *Server) DeleteMessage(ctx context.Context, request openapi.DeleteMessag
 	if err != nil {
 		return nil, err
 	}
-	if err := s.chat.DeleteMessage(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId); err != nil {
+	if err := s.chat.DeleteMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId); err != nil {
 		return nil, err
 	}
 	return openapi.DeleteMessage204Response{}, nil

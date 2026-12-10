@@ -28,6 +28,9 @@ type Member struct {
 	// Away says that the member has set themselves away by hand (docs/specification.md 3.13). No right
 	// depends on it; it is here because it is part of how members see their own membership.
 	Away bool
+	// Bot says that the member is a bot acting through a token (docs/specification.md 3.22). Its role is
+	// Member, and it has the rights of one; what only a person may do never reaches it.
+	Bot bool
 }
 
 // Settings are the parts of a space that widen or narrow what plain members may do.
@@ -35,6 +38,7 @@ type Settings struct {
 	MembersMayInvite         bool
 	MembersMayCreateChannels bool
 	MembersMayMentionChannel bool
+	MembersMayManageBots     bool
 }
 
 type Action int
@@ -55,6 +59,8 @@ const (
 	ManageChannels
 	// MentionChannel addresses everybody in a channel at once, with @channel or @here.
 	MentionChannel
+	// ManageBots creates, changes and removes bots and their tokens.
+	ManageBots
 )
 
 func (m Member) manages() bool {
@@ -76,6 +82,9 @@ func (m Member) Can(action Action, settings Settings) bool {
 		return m.manages()
 	case MentionChannel:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayMentionChannel)
+	case ManageBots:
+		// A bot never manages bots, whatever the space allows its members: no token creates another.
+		return !m.Bot && (m.manages() || (m.Role == RoleMember && settings.MembersMayManageBots))
 	default:
 		return false
 	}

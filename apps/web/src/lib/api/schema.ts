@@ -547,6 +547,151 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/bots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The bots of a Space
+         * @description Only for those who may manage bots: owners and admins, and members where the Space allows it
+         *     (`membersMayManageBots`). Removed bots do not appear. Every member sees the bots in the member list
+         *     anyway, with `kind: bot`.
+         */
+        get: operations["listBots"];
+        put?: never;
+        /**
+         * Create a bot
+         * @description A bot is a member of the Space without an account, with the role Member. It joins no channel on its
+         *     own, not even the main channel: whoever may add members to a channel adds it there. A Space has at
+         *     most `botsPerSpace` bots (`limit_reached`). The members learn of the new member through
+         *     `members.changed`.
+         */
+        post: operations["createBot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        /** A bot */
+        get: operations["getBot"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove a bot
+         * @description Its tokens end at once, including the WebSocket connections opened with them, and it leaves every
+         *     channel. Like a removed member, it stays the author of what it wrote. The members learn of it through
+         *     `members.changed`.
+         */
+        delete: operations["deleteBot"];
+        options?: never;
+        head?: never;
+        /** Change name and description of a bot */
+        patch: operations["updateBot"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the picture of a bot
+         * @description Like `putAccountAvatar`, for a bot. Members fetch it like the avatar of anybody else
+         *     (`getMemberAvatar`). The `etag` of the bot does not change.
+         */
+        put: operations["putBotPicture"];
+        post?: never;
+        /**
+         * Remove the picture of a bot
+         * @description Afterwards the initials of its name show. Without a picture the call changes nothing.
+         */
+        delete: operations["deleteBotPicture"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The tokens of a bot
+         * @description For those who may manage bots. Revoked tokens do not appear; expired ones do until they are revoked.
+         *     The secret of a token is never shown again.
+         */
+        get: operations["listBotTokens"];
+        put?: never;
+        /**
+         * Create a token for a bot
+         * @description The response is the only time the secret is shown; the server keeps only its hash. A bot has at most
+         *     `tokensPerBot` tokens that are neither revoked nor expired (`limit_reached`). `expiresAt`, if given,
+         *     lies in the future.
+         */
+        post: operations["createBotToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                tokenId: components["parameters"]["TokenId"];
+            };
+            cookie?: never;
+        };
+        /** A token of a bot, without its secret */
+        get: operations["getBotToken"];
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a token
+         * @description The token ends at once, including the WebSocket connections opened with it.
+         */
+        delete: operations["deleteBotToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitations/{token}": {
         parameters: {
             query?: never;
@@ -734,8 +879,8 @@ export interface paths {
          *
          *     A default channel can be neither archived nor made private (`default_channel`); the main channel only
          *     loses its rank when another one gets it (`main_channel`). `main: true` makes the channel a default
-         *     channel and adds all members of the Space; `addExistingMembers` does that when setting it as a default
-         *     channel. An archived channel accepts no change except restoring (`conversation_archived`). Direct
+         *     channel and adds all members of the Space except bots; `addExistingMembers` does that when setting it
+         *     as a default channel. An archived channel accepts no change except restoring (`conversation_archived`). Direct
          *     messages cannot be changed (`forbidden`).
          */
         patch: operations["updateConversation"];
@@ -788,7 +933,8 @@ export interface paths {
         /**
          * Leave a channel or remove someone
          * @description With their own member ID a member leaves the channel; owners and admins remove others. Nobody leaves
-         *     the main channel (`main_channel`), nor a direct message (`forbidden`). A member who does not belong to
+         *     the main channel (`main_channel`) except a bot, which is there only where somebody added it; nobody
+         *     leaves a direct message (`forbidden`). A member who does not belong to
          *     the channel is `not_found`. If the last member leaves a private channel, it is thereby deleted: nobody
          *     could enter it again.
          */
@@ -1547,6 +1693,8 @@ export interface components {
             membersMayCreateChannels: boolean;
             /** @description Members without the admin role may also use `@channel` and `@here`. */
             membersMayMentionChannel: boolean;
+            /** @description Members without the admin role may also create and remove bots and manage their tokens. */
+            membersMayManageBots: boolean;
             /** @description When switched off, invitation links can be neither created nor accepted. */
             invitationLinksEnabled: boolean;
             searchLanguage: components["schemas"]["SearchLanguage"];
@@ -1555,6 +1703,7 @@ export interface components {
             membersMayInvite?: boolean;
             membersMayCreateChannels?: boolean;
             membersMayMentionChannel?: boolean;
+            membersMayManageBots?: boolean;
             invitationLinksEnabled?: boolean;
             /**
              * @description After a change, the server rebuilds the search index of the Space in the background; until it is
@@ -1816,6 +1965,7 @@ export interface components {
         ExportedMember: {
             /** Format: uuid */
             id: string;
+            kind: components["schemas"]["MemberKind"];
             /** @description As with `Member`; empty for a deleted account. */
             name: string;
             displayName: string;
@@ -1912,9 +2062,16 @@ export interface components {
         };
         /** @enum {string} */
         MemberStatus: "active" | "deactivated" | "removed";
+        /**
+         * @description `person` is somebody with an account, `bot` a member without one that a script or a service acts as
+         *     through a token (`createBot`). Clients mark a bot as such wherever it appears.
+         * @enum {string}
+         */
+        MemberKind: "person" | "bot";
         Member: {
             /** Format: uuid */
             id: string;
+            kind: components["schemas"]["MemberKind"];
             role: components["schemas"]["Role"];
             status: components["schemas"]["MemberStatus"];
             /**
@@ -1947,6 +2104,81 @@ export interface components {
             displayName?: string;
             /** @description Manually away or back again; only for the member themselves. */
             away?: boolean;
+        };
+        Bot: {
+            /**
+             * Format: uuid
+             * @description The member ID of the bot; its messages name it as their author.
+             */
+            id: string;
+            etag: components["schemas"]["ETag"];
+            name: string;
+            /** @description What the bot is for; empty if nobody said. */
+            description: string;
+            /** @description As with `Member`; empty without a picture. */
+            avatarUrl: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        BotList: {
+            items: components["schemas"]["Bot"][];
+            nextCursor: string | null;
+        };
+        BotCreate: {
+            /** @description A name as for a person (5.7 of the specification); one line. */
+            name: string;
+            /** @description One line. */
+            description?: string;
+        };
+        BotUpdate: {
+            name?: string;
+            description?: string;
+        };
+        /**
+         * @description What a token may do: each operation names the one it needs in `x-scope`. A scope that writes does not
+         *     include the one that reads.
+         * @enum {string}
+         */
+        Scope: "spaces:read" | "members:read" | "conversations:read" | "conversations:write" | "messages:read" | "messages:write" | "reactions:write" | "files:read" | "files:write";
+        BotToken: {
+            /** Format: uuid */
+            id: string;
+            /** @description What the token is for, so that whoever revokes it knows which one. */
+            name: string;
+            scopes: components["schemas"]["Scope"][];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Empty for a token without expiry.
+             */
+            expiresAt: string | null;
+            /**
+             * Format: date-time
+             * @description The hour in which an operation of the API last accepted the token, rounded down to the hour; empty
+             *     for a token never used. A WebSocket connection does not count.
+             */
+            lastUsedAt: string | null;
+        };
+        BotTokenList: {
+            items: components["schemas"]["BotToken"][];
+        };
+        BotTokenCreate: {
+            name: string;
+            scopes: components["schemas"]["Scope"][];
+            /**
+             * Format: date-time
+             * @description Empty for a token without expiry; otherwise a moment in the future.
+             */
+            expiresAt?: string | null;
+        };
+        CreatedBotToken: {
+            token: components["schemas"]["BotToken"];
+            /**
+             * @description The value for `Authorization: Bearer …`. Shown only in this response; whoever loses it creates a
+             *     new token.
+             */
+            secret: string;
         };
         /** @enum {string} */
         InvitationKind: "email" | "link";
@@ -2038,6 +2270,7 @@ export interface components {
         MemberRef: {
             /** Format: uuid */
             id: string;
+            kind: components["schemas"]["MemberKind"];
             /** @description The name under which the member appears in the Space; empty if their account is deleted. */
             name: string;
             /** @description As on `Member`. */
@@ -2082,7 +2315,7 @@ export interface components {
             description: string;
             /** @description Default channel that new members of the Space join automatically. */
             isDefault: boolean;
-            /** @description The main channel of the Space, which everyone belongs to. */
+            /** @description The main channel of the Space, which every person belongs to; a bot only where added. */
             isMain: boolean;
             /** Format: date-time */
             archivedAt: string | null;
@@ -2726,7 +2959,8 @@ export interface components {
         };
         /**
          * @description The person is typing in a conversation they belong to. The client sends it at most every three seconds
-         *     while typing continues, and with `stopped` when the composer is emptied.
+         *     while typing continues, and with `stopped` when the composer is emptied. On the connection of a bot, it
+         *     counts only with the scope `messages:write`; otherwise it is dropped.
          */
         TypingSignal: {
             /** @enum {string} */
@@ -2745,7 +2979,8 @@ export interface components {
          *     the server knows something about. The client repeats it once per minute: this way it notices whose
          *     status has expired. The server accepts no more than `presenceWatchMembers` members, and of the reports
          *     of a connection five at once and, over time, one per second; anything beyond that is dropped without a
-         *     response.
+         *     response. On the connection of a bot, it counts only with the scope `members:read`; otherwise it is
+         *     dropped without a response.
          */
         PresenceWatchSignal: {
             /** @enum {string} */
@@ -2789,6 +3024,9 @@ export interface components {
         SpaceId: string;
         MemberId: string;
         InvitationId: string;
+        /** @description The member ID of the bot. */
+        BotId: string;
+        TokenId: string;
         ConversationId: string;
         MessageId: string;
         FileId: string;
@@ -3672,6 +3910,306 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Invitation"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBots: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the bots, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BotCreate"];
+            };
+        };
+        responses: {
+            /** @description The bot */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bot"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bot */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bot"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteBot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bot is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateBot: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BotUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed bot */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bot"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putBotPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The bot with the new picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bot"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteBotPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bot without a picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bot"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBotTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tokens, the newest first; at most `tokensPerBot` of them are valid at a time */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotTokenList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBotToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BotTokenCreate"];
+            };
+        };
+        responses: {
+            /** @description The token with its secret */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedBotToken"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBotToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                tokenId: components["parameters"]["TokenId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotToken"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteBotToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                tokenId: components["parameters"]["TokenId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token is no longer valid. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
