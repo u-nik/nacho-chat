@@ -224,22 +224,6 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
     }
   });
 
-  // The visible area shrinks when the on-screen keyboard opens: whoever was at the end stays there.
-  const resized = useEffectEvent(() => {
-    if (sticks.current) {
-      jumpToEnd();
-    }
-  });
-  useLayoutEffect(() => {
-    const scroller = scrollerRef.current;
-    if (scroller === null) {
-      return;
-    }
-    const observer = new ResizeObserver(() => resized());
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, []);
-
   const sent = useEffectEvent(jumpToEnd);
   const sentAt = useRef(lastQueuedAt);
   useLayoutEffect(() => {
@@ -249,9 +233,9 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
     }
   }, [lastQueuedAt]);
 
-  // The scroller changes its size without scrolling (a taller window, a composer that grows or shrinks): whoever
-  // follows the end stays there, and for everyone else what comes into view counts, so the effect below loads on when
-  // the end of what is loaded appears.
+  // The scroller changes its size without scrolling (a taller window, a composer that grows or shrinks, the on-screen
+  // keyboard that opens or closes): whoever follows the end stays there, and for everyone else what comes into view
+  // counts, so the effect below loads on when the end of what is loaded appears.
   const resized = useEffectEvent(() => {
     if (sticks.current) {
       toBottom();

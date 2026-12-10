@@ -5,9 +5,9 @@ import {
   createSpace,
   errorToast,
   expectInSpace,
+  expectLayersClosed,
   expectShell,
   holdReads,
-  expectLayersClosed,
   holdResponses,
   memberRow,
   openView,
@@ -26,9 +26,9 @@ import {
   mainChannel,
   memberOption,
   messageAt,
+  numbered,
   openConversation,
   openDirect,
-  numbered,
   openMessageMenu,
   ownMemberId,
   postMessages,
@@ -156,10 +156,7 @@ async function drag(page: Page, handle: Locator, by: number): Promise<void> {
   await page.mouse.up();
 }
 
-test("a reaction appears for both at once, can be taken back, and shows who reacted", async ({
-  page,
-  newSession,
-}) => {
+test("a reaction appears for both at once, can be taken back, and shows who reacted", async ({ page, newSession }) => {
   const { ben, bensPage } = await spaceWithTwo(page, newSession);
   const annas = await sendMessage(page, "Wer ist dabei?");
   const bens = messageAt(bensPage, 1);
@@ -423,8 +420,7 @@ test("a reply that arrives while the followed threads load for the first time is
 
   // Anna looks elsewhere in the Space and reads the thread on another device. The page hears of it, asks for the
   // counters again, as it does on `threads.changed`, and drops the threads of the conversation, which nobody shows.
-  const asksForCounters = () =>
-    page.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
+  const asksForCounters = () => page.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
   await openView(page, "members");
   const dropped = asksForCounters();
   await readThread(page, main, root, 1);
@@ -688,10 +684,7 @@ test("after an interruption a conversation does not open with the marks from bef
   await expect(summary).toHaveAttribute("data-unread", "0");
 });
 
-test("for whoever is removed from a channel, its thread stops counting at once", async ({
-  page,
-  newSession,
-}) => {
+test("for whoever is removed from a channel, its thread stops counting at once", async ({ page, newSession }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const side = await createChannel(page, space, `runde-${unique()}`);
@@ -798,12 +791,7 @@ test("in a narrow window the thread lies over the conversation, which stays in p
   await expect(history(page)).toHaveAttribute("data-probe", "stayed");
 });
 
-test("the permalink of a reply opens its thread and highlights it", async ({
-  page,
-  newSession,
-  context,
-  baseURL,
-}) => {
+test("the permalink of a reply opens its thread and highlights it", async ({ page, newSession, context, baseURL }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   await sendMessage(page, "Frage");
   await openThread(page, messageAt(page, 1));
@@ -1894,10 +1882,7 @@ test("whoever types is shown to the other below the history until they send or c
   await expect(notice).toHaveAttribute("data-typing", "false");
 });
 
-test("presence shows on members and direct messages and follows what the person sets", async ({
-  page,
-  newSession,
-}) => {
+test("presence shows on members and direct messages and follows what the person sets", async ({ page, newSession }) => {
   const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
 
@@ -1957,11 +1942,7 @@ test("column widths can be dragged and are remembered on the device", async ({ p
   await expect.poll(async () => Math.abs((await widthOf(thread(page))) - threadAfter)).toBeLessThan(2);
 });
 
-test("the quick switcher leads to conversations, people, channels, and Spaces", async ({
-  page,
-  newSession,
-  guard,
-}) => {
+test("the quick switcher leads to conversations, people, channels, and Spaces", async ({ page, newSession, guard }) => {
   const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
   const own = await createChannel(page, space, `eigener-${unique()}`);
   const foreign = await createChannel(bensPage, space, `fremder-${unique()}`);
@@ -2245,9 +2226,7 @@ test("a code block with a language is highlighted, one without stays plain", asy
   await expect(plain).toHaveAttribute("data-highlighted", "false");
 });
 
-test("emoji reach the composer through a keyword after a colon and through the picker", async ({
-  page,
-}) => {
+test("emoji reach the composer through a keyword after a colon and through the picker", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -2467,9 +2446,7 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(shortcut(page, "emoji.skinTones")).toBeVisible();
 });
 
-test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({
-  page,
-}) => {
+test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
