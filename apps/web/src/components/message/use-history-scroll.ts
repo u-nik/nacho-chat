@@ -53,10 +53,6 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const [opening] = useState(() => openingRow(rows, anchorId));
   const [positioned, setPositioned] = useState(false);
   const [atBottom, setAtBottom] = useState(false);
-  // The view follows the end of the conversation: it was brought there (on opening, by the jump to the end) or was at
-  // the bottom while the history reached the end, and has not left the bottom since. Whoever reaches the bottom of a
-  // range that stops earlier by scrolling reads the page that comes from where they are, like in a thread.
-  const [follows, setFollows] = useState(false);
   const [highlighted, setHighlighted] = useState(opening?.align === "center");
   // Whether the view was pinned to the end at the last scroll: if its height changes (the composer grows), it stays
   // there.
@@ -83,7 +79,10 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     overscan: HISTORY_LOAD_MARGIN_ROWS,
     paddingEnd: 12,
     anchorTo: "end",
-    followOnAppend: follows,
+    // Only what makes the range reach the end of the conversation: new messages, or the page that completes a jump to
+    // the end that arrived a message short. Whoever reaches the bottom of a range that stops earlier reads the page that
+    // comes from where they are, like in a thread.
+    followOnAppend: atEnd,
     scrollEndThreshold: HISTORY_END_THRESHOLD_PX,
   });
 
@@ -163,7 +162,6 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       if (count === 0 || (opening === null ? bottom : openingShown)) {
         pinned.current = bottom;
         setAtBottom(bottom);
-        setFollows(bottom && (atEnd || opening === null));
         setPositioned(true);
       }
       return;
@@ -179,7 +177,6 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       }
       settling.current = false;
     }
-    setFollows((was) => bottom && (atEnd || was));
     // One fetch after the other: the second would abort the first.
     if (idle && hasOlder && firstIndex <= HISTORY_LOAD_MARGIN_ROWS) {
       loadOlder();
@@ -194,8 +191,6 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     if (landed !== followed.current) {
       followed.current = landed;
       settling.current = true;
-      // If the range from the end is already a message short when it arrives, the view still follows what comes.
-      setFollows(true);
       virtualizer.scrollToEnd();
     }
   }, [landed, virtualizer]);

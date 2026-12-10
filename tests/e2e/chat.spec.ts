@@ -1055,6 +1055,57 @@ test("a permalink opens the history at its message", async ({ page, newSession, 
   await expect(bensPage.getByTestId("message-history")).toHaveCount(0);
 });
 
+test("a history that stops before its end leads there even with nothing unread, shows what loads next to it, and keeps the focus", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  // Anna writes everything herself: nothing is unread for her.
+  const posted = await postMessages(page, main, numbered(120));
+  const target = posted[19];
+  if (target === undefined) {
+    throw new Error("the messages were not created");
+  }
+  // The test holds back what the page loads after what is loaded, so that the notice about it stays.
+  const release = await holdReads(page, MESSAGE_LIST_PATH, (url) => url.searchParams.has("after"));
+  await page.goto(target.permalink);
+  await expectConversation(page, main.name);
+  const section = history(page);
+  await expect(section).toHaveAttribute("data-at-end", "false");
+  await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+  const jump = page.getByTestId("history-jump-latest");
+  await expect(jump).toBeVisible();
+  await expect(page.getByTestId("new-messages")).toHaveCount(0);
+
+  // Close to the end of what is loaded, the next page loads below it; the notice about it stands above the button.
+  // Short rows put the end of what is loaded close to the linked message already; otherwise a little scrolling does.
+  const loading = page.getByTestId("history-loading-newer");
+  await page.getByTestId("history-scroller").hover();
+  await expect(async () => {
+    if (!(await loading.isVisible())) {
+      await page.mouse.wheel(0, 64);
+    }
+    await expect(loading).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await expect(section).toHaveAttribute("data-at-bottom", "false");
+  await expect(jump).toBeVisible();
+  const notice = await loading.boundingBox();
+  const button = await jump.boundingBox();
+  expect((notice?.y ?? Number.NaN) + (notice?.height ?? Number.NaN)).toBeLessThanOrEqual(button?.y ?? Number.NaN);
+  await release();
+  await expect(loading).toHaveCount(0);
+
+  // With the keyboard: the end comes, the button goes, and the history has the focus it had.
+  await jump.focus();
+  await page.keyboard.press("Enter");
+  await expect(messageAt(page, 120)).toBeInViewport();
+  await expect(section).toHaveAttribute("data-at-end", "true");
+  await expect(section).toHaveAttribute("data-at-bottom", "true");
+  await expect(jump).toHaveCount(0);
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
+});
+
 test("a long history loads more upwards and keeps the position while doing so", async ({ page, newSession, guard }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   await postMessages(page, main, numbered(150));
