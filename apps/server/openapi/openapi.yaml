@@ -19,10 +19,11 @@ info:
     is ignored, and the request counts as one without a token. A request carries the cookie or a token, never
     both (`invalid_request`). A token request needs neither the CSRF header nor an allowed `Origin`, and its
     answer never sets a cookie. A token that is unknown, malformed, expired or revoked, or whose bot was
-    removed, is `unauthenticated`, and so is a request with two tokens. Each operation names the scope a token needs in `x-scope`; a token without
-    it gets `insufficient_scope`. What only a signed-in person may do is marked `x-token: forbidden` and
-    answers a token with `forbidden`. Inside its Space, a bot is a member with the role Member: it sees only
-    the conversations it belongs to, and the same permission checks apply as to a person.
+    removed, is `unauthenticated`, and so is a request with two tokens. Each operation names the scope a
+    token needs in `x-scope`; a token without it gets `insufficient_scope`. What only a signed-in person may
+    do is marked `x-token: forbidden` and answers a token with `forbidden`. Inside its Space, a bot is a
+    member with the role Member: it sees only the conversations it belongs to, public channels included, and
+    the same permission checks apply as to a person.
 
     Operations marked `x-stability: internal` are there for the web client alone and stay out of the
     description that is published with every release; every other operation is a contract with third parties.
@@ -1795,7 +1796,8 @@ paths:
         to (`membership` is then `null`). `query` narrows to names that contain the text, `id` to the channels
         named. Whoever reads a reference to a channel (`<#id>`) asks this way for the names of all channels a
         text names in one call: a private channel is missing from the answer, like one that does not exist or
-        no longer does, and like a channel of another Space.
+        no longer does, and like a channel of another Space. A bot's token gets only the channels the bot
+        belongs to.
       x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -1977,7 +1979,8 @@ paths:
       summary: A conversation
       description: |
         Visible are the conversations one belongs to and every public channel. Everything else is `not_found`,
-        including a private channel that exists.
+        including a private channel that exists. A bot sees only the conversations it belongs to, so for its
+        token a public channel it is not in is `not_found` too, on every route of the conversation.
       x-error-codes: [unauthenticated, not_found, insufficient_scope, internal]
       responses:
         "200":
@@ -2126,7 +2129,8 @@ paths:
       tags: [conversations]
       summary: Join a channel or add someone
       description: |
-        With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
+        With their own member ID a member joins a public channel; a bot does not join by itself, somebody adds
+        it. Whoever belongs to the channel adds others,
         and in public channels owners and admins do as well. Only active members of the Space are added
         (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
         message keeps its participants (`forbidden`). Whoever comes back to a channel follows no thread there
@@ -4992,7 +4996,9 @@ components:
         - files:write
       description: |
         What a token may do: each operation names the one it needs in `x-scope`. A scope that writes does not
-        include the one that reads.
+        include the one that reads. A change answers with what it changed, as it does for a person: reacting
+        and pinning answer with the message. They name the message by its ID, which a token learns by reading
+        (`messages:read`) or from what its bot wrote.
     BotToken:
       type: object
       required: [id, name, scopes, createdAt, expiresAt, lastUsedAt]

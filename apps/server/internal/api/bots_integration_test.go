@@ -201,6 +201,12 @@ func TestTheRoutesOfMembersDoNotReachABot(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, bot.Id), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("remove a bot as a member: status %d, body %q", got.status, got.body)
 	}
+	// Its picture is its picture as a member, but whoever manages bots sets it through the bot (putBotPicture):
+	// the picture of one's own in a Space is set by nobody else.
+	picture := asPNG(t, plain(32, 32, color.NRGBA{B: 200, A: 255}))
+	if got := a.setPicture(t, ada, memberPath(acme, bot.Id)+"/avatar", picture); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("set the picture of a bot as a member: status %d, body %q", got.status, got.body)
+	}
 	// Not even a pod of the previous release, which knows no bots, can make one more than a member or lock it out:
 	// nobody would see a deactivated bot to remove it.
 	if a.owner == nil {
@@ -606,11 +612,25 @@ func TestRemovingABotTakesItOutOfItsChannelsAndKeepsWhatItWrote(t *testing.T) {
 		t.Error("the new main channel left out a person")
 	}
 
+	// It belongs to a user group and has a picture; both go with the membership, as for a person.
+	crew := a.group(t, ada, acme, "crew", nil)
+	a.addToGroup(t, ada, acme, crew.Id, bot.Id, miaMember)
+	into[openapi.Bot](t, a.setPicture(t, ada, botPath(acme, bot.Id, "/picture"), asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))), http.StatusOK)
+
 	if got := a.call(t, ada, http.MethodDelete, botPath(acme, bot.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove the bot: status %d, body %q", got.status, got.body)
 	}
 	if n := a.count(t, "select count(*) from conversation_members where member_id = $1", bot.Id); n != 0 {
 		t.Errorf("the removed bot is still in %d conversations", n)
+	}
+	if got := a.groupMembers(t, ada, acme, crew.Id); !slices.Equal(got, []string{"Mia"}) {
+		t.Errorf("the group of the removed bot has %v", got)
+	}
+	if n := a.count(t, "select count(*) from member_avatars where member_id = $1", bot.Id); n != 0 {
+		t.Errorf("the removed bot keeps %d pictures", n)
+	}
+	if author := a.history(t, ada, acme, lounge.Id, "")[0].Author; author.AvatarUrl != nil {
+		t.Errorf("what the removed bot wrote shows a picture at %v", *author.AvatarUrl)
 	}
 	if n := a.count(t, "select count(*) from api_tokens where member_id = $1 and revoked_at is null", bot.Id); n != 0 {
 		t.Errorf("%d tokens of the removed bot still count", n)
@@ -635,6 +655,9 @@ func TestEveryOperationChecksTheScopeOfAToken(t *testing.T) {
 	a := newApp(t)
 	w := a.world(t)
 	ada := w.owner
+	// The tokens that lack one scope each belong to a bot of their own: a bot holds at most tokensPerBot, and
+	// the scope is checked before what the bot belongs to.
+	lacking := a.bot(t, ada, w.space, "Lacking")
 	without := map[string]string{}
 	for _, scope := range allScopes {
 		var others []string
@@ -643,7 +666,7 @@ func TestEveryOperationChecksTheScopeOfAToken(t *testing.T) {
 				others = append(others, other)
 			}
 		}
-		without[scope] = a.token(t, ada, w.space, w.bot.Id, others...).Secret
+		without[scope] = a.token(t, ada, w.space, lacking.Id, others...).Secret
 	}
 	operations := api.LoadDescription(t).Operations
 
@@ -721,9 +744,14 @@ func TestEveryOperationIsClosedToABotWhereItIsNoMember(t *testing.T) {
 	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(w.space, "/direct-conversations"),
 		object{"memberIds": []uuid.UUID{w.member}}), http.StatusCreated)
 	told := a.say(t, ada, w.space, direct.Id, "just you")
-	hidden := map[string]world{"a private channel": w, "a direct conversation": w}
+	// A bot sees only the conversations it belongs to, a public channel as well: it does not look around in
+	// one or join it by itself.
+	lounge := a.channel(t, ada, w.space, "lounge", nil)
+	chatted := a.say(t, ada, w.space, lounge.Id, "open to all")
+	hidden := map[string]world{"a private channel": w, "a direct conversation": w, "a public channel": w}
 	for name, target := range map[string]struct{ conversation, message uuid.UUID }{
 		"a private channel": {secret.Id, whispered.Id}, "a direct conversation": {direct.Id, told.Id},
+		"a public channel": {lounge.Id, chatted.Id},
 	} {
 		aimed := hidden[name]
 		aimed.channel, aimed.message = a.conversation(t, ada, w.space, target.conversation), target.message
@@ -775,6 +803,20 @@ func TestEveryOperationIsClosedToABotWhereItIsNoMember(t *testing.T) {
 	}
 	if after := a.fingerprint(t); after != before {
 		t.Error("requests of bots where they are no member changed something in the database")
+	}
+	// The list of channels to browse shows a bot only its own, also when it asks for one by its ID.
+	for _, query := range []string{"", "?id=" + lounge.Id.String()} {
+		channels := into[openapi.ConversationList](t, a.asBot(t, w.botSecret, http.MethodGet, spacePath(w.space, "/channels")+query, nil), http.StatusOK)
+		for _, channel := range channels.Items {
+			if channel.Membership == nil {
+				t.Errorf("the bot browses %q, which it does not belong to", channel.Name)
+			}
+		}
+	}
+	a.addTo(t, ada, w.space, lounge.Id, w.bot.Id)
+	channels := into[openapi.ConversationList](t, a.asBot(t, w.botSecret, http.MethodGet, spacePath(w.space, "/channels")+"?id="+lounge.Id.String(), nil), http.StatusOK)
+	if len(channels.Items) != 1 || channels.Items[0].Id != lounge.Id {
+		t.Errorf("the bot added to lounge browses %d channels", len(channels.Items))
 	}
 }
 
@@ -866,5 +908,36 @@ func TestABotSendsReactsReadsAndHearsEvents(t *testing.T) {
 	_, _, err = botTab.conn.Read(ctx)
 	if status := websocket.CloseStatus(err); status != realtime.CloseSessionEnded {
 		t.Fatalf("the connection of the revoked token ended with %v (%v), want %d", status, err, realtime.CloseSessionEnded)
+	}
+}
+
+// Pins are communication in a channel: a bot with pins:write pins and unpins, and with messages:read it
+// reads the list; everybody sees that a bot pinned.
+func TestABotPinsWithItsOwnScope(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Deploy")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	token := a.token(t, ada, acme, bot.Id, "messages:read", "pins:write").Secret
+	said := a.say(t, ada, acme, general.Id, "release notes")
+
+	pinned := into[openapi.Message](t, a.asBot(t, token, http.MethodPut, pinPath(acme, general.Id, said.Id), nil), http.StatusOK)
+	if pinned.Pinned == nil || pinned.Pinned.By.Id != bot.Id || pinned.Pinned.By.Kind != openapi.MemberKindBot {
+		t.Fatalf("the bot pinned %+v", pinned.Pinned)
+	}
+	listed := into[openapi.PinList](t, a.asBot(t, token, http.MethodGet, conversationPath(acme, general.Id, "/pins"), nil), http.StatusOK)
+	if len(listed.Items) != 1 || listed.Items[0].Id != said.Id {
+		t.Fatalf("the bot lists %d pins", len(listed.Items))
+	}
+	if got := a.pins(t, ada, acme, general.Id, ""); len(got.Items) != 1 || got.Items[0].Pinned.By.Kind != openapi.MemberKindBot {
+		t.Errorf("ada sees the pins %+v", got.Items)
+	}
+	if got := a.asBot(t, token, http.MethodDelete, pinPath(acme, general.Id, said.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("the bot unpins: status %d, body %q", got.status, got.body)
+	}
+	if got := a.pins(t, ada, acme, general.Id, ""); len(got.Items) != 0 {
+		t.Errorf("%d pins after the bot unpinned", len(got.Items))
 	}
 }

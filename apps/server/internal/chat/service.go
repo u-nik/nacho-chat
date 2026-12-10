@@ -197,7 +197,9 @@ func SeesConversation(kind string, member bool) bool {
 }
 
 // visible finishes loading a conversation for the acting member: it returns their membership, or
-// not_found for what they must not know about (SeesConversation).
+// not_found for what they must not know about (SeesConversation). A bot sees only the conversations it
+// belongs to, a public channel as well: somebody lets it in, it does not look around or join by itself
+// (docs/specification.md 3.22).
 func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, err error) (*dbgen.GetConversationMemberRow, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apierror.NotFound()
@@ -209,7 +211,7 @@ func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conver
 	if err != nil {
 		return nil, err
 	}
-	if !SeesConversation(conversation.Kind, own != nil) {
+	if !SeesConversation(conversation.Kind, own != nil) || (scope.Member.Bot && own == nil) {
 		return nil, apierror.NotFound()
 	}
 	return own, nil

@@ -1010,7 +1010,8 @@ export interface paths {
          *     to (`membership` is then `null`). `query` narrows to names that contain the text, `id` to the channels
          *     named. Whoever reads a reference to a channel (`<#id>`) asks this way for the names of all channels a
          *     text names in one call: a private channel is missing from the answer, like one that does not exist or
-         *     no longer does, and like a channel of another Space.
+         *     no longer does, and like a channel of another Space. A bot's token gets only the channels the bot
+         *     belongs to.
          */
         get: operations["listChannels"];
         put?: never;
@@ -1122,7 +1123,8 @@ export interface paths {
         /**
          * A conversation
          * @description Visible are the conversations one belongs to and every public channel. Everything else is `not_found`,
-         *     including a private channel that exists.
+         *     including a private channel that exists. A bot sees only the conversations it belongs to, so for its
+         *     token a public channel it is not in is `not_found` too, on every route of the conversation.
          */
         get: operations["getConversation"];
         put?: never;
@@ -1197,7 +1199,8 @@ export interface paths {
         get?: never;
         /**
          * Join a channel or add someone
-         * @description With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
+         * @description With their own member ID a member joins a public channel; a bot does not join by itself, somebody adds
+         *     it. Whoever belongs to the channel adds others,
          *     and in public channels owners and admins do as well. Only active members of the Space are added
          *     (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
          *     message keeps its participants (`forbidden`). Whoever comes back to a channel follows no thread there

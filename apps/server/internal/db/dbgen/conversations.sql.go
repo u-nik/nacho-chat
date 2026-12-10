@@ -865,9 +865,10 @@ where c.space_id = $2
   and c.deleted_at is null
   and ($3::text = '' or position($3::text in c.name) > 0)
   and (coalesce(cardinality($4::uuid[]), 0) = 0 or c.id = any($4::uuid[]))
-  and (c.name collate name_order, c.id) > ($5::text, $6::uuid)
+  and (not $5::boolean or cm.member_id is not null)
+  and (c.name collate name_order, c.id) > ($6::text, $7::uuid)
 order by c.name collate name_order, c.id
-limit $7
+limit $8
 `
 
 type ListPublicChannelsParams struct {
@@ -875,6 +876,7 @@ type ListPublicChannelsParams struct {
 	SpaceID    uuid.UUID
 	Search     string
 	ChannelIds []uuid.UUID
+	JoinedOnly bool
 	AfterName  string
 	AfterID    uuid.UUID
 	MaxRows    int32
@@ -888,13 +890,15 @@ type ListPublicChannelsRow struct {
 }
 
 // All public channels of a Space by name, including archived ones; with the read state where the member
-// belongs. A non-empty `channel_ids` narrows them to those IDs.
+// belongs. A non-empty `channel_ids` narrows them to those IDs, `joined_only` to those the member belongs
+// to (a bot's view).
 func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannelsParams) ([]ListPublicChannelsRow, error) {
 	rows, err := q.db.Query(ctx, listPublicChannels,
 		arg.MemberID,
 		arg.SpaceID,
 		arg.Search,
 		arg.ChannelIds,
+		arg.JoinedOnly,
 		arg.AfterName,
 		arg.AfterID,
 		arg.MaxRows,
