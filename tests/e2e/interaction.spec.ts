@@ -56,7 +56,7 @@ import {
   threadInput,
 } from "./support/interaction.ts";
 import { expectSignInPage, newPerson, signIn } from "./support/keycloak.ts";
-import { fakeBrowser, shownBy } from "./support/notifications.ts";
+import { fakeBrowser, recordIn, setLooking, shownIn, workerOf } from "./support/notifications.ts";
 import { unique } from "./support/unique.ts";
 
 // The request that runs a slash command.
@@ -1222,6 +1222,10 @@ test("a mention added while editing comes from the suggestion list and reaches t
   await fakeBrowser(bensPage, { access: "granted", focused: false });
   await bensPage.reload();
   await expectConversation(bensPage, main.name);
+  // The service worker shows the notifications (3.14); it records them here, and nobody sits in front of Ben's window.
+  const worker = await workerOf(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
   await openView(bensPage, "members");
   const link = conversationLink(bensPage, main.name);
   await sendMessage(page, "Kurze Frage");
@@ -1259,8 +1263,8 @@ test("a mention added while editing comes from the suggestion list and reaches t
   // Ben's counter and his notification follow without a reload.
   await expect(link).toHaveAttribute("data-mentions", "1");
   await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "1");
-  await expect.poll(() => shownBy(bensPage)).toHaveLength(1);
-  const [shown] = await shownBy(bensPage);
+  await expect.poll(() => shownIn(worker)).toHaveLength(1);
+  const [shown] = await shownIn(worker);
   expect(shown?.title).toBe(`${anna.name} in #${main.name} (${space.name})`);
   expect(shown?.body).toBe(`Kurze Frage an @${ben.name}`);
 
