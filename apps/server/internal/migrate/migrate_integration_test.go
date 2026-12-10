@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,7 +143,7 @@ func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 18); err != nil {
 		t.Fatalf("up after the version went missing: %v", err)
 	}
-	// The function that reads across all Spaces is not open to everyone, not even for a moment.
+	// In the end the function that reads across all Spaces is not open to everyone.
 	var public bool
 	if err := conn.QueryRowContext(ctx, "select has_function_privilege('public', 'nacho_spaces_with_unkeyed_reactions(integer)', 'execute')").Scan(&public); err != nil {
 		t.Fatal(err)
@@ -168,6 +170,71 @@ func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// What must not be seen half done goes to PostgreSQL as one statement, which it runs as one implicit transaction:
+// the function that reads across all Spaces with the revoke that closes it, and the update policy with its grant.
+func TestTheMigrationOfReactionKeysSendsWhatBelongsTogetherAtOnce(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	var sent []string
+	logger := slog.New(statementRecorder{sent: &sent})
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files, goose.WithVerbose(true), goose.WithSlog(logger))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down to 17: %v", err)
+	}
+	sent = nil
+	if _, err := provider.UpTo(ctx, 18); err != nil {
+		t.Fatalf("up to 18: %v", err)
+	}
+	together := func(parts ...string) bool {
+		for _, statement := range sent {
+			all := true
+			for _, part := range parts {
+				all = all && strings.Contains(statement, part)
+			}
+			if all {
+				return true
+			}
+		}
+		return false
+	}
+	if !together("create or replace function nacho_spaces_with_unkeyed_reactions", "revoke all on function nacho_spaces_with_unkeyed_reactions", "grant execute on function nacho_spaces_with_unkeyed_reactions") {
+		t.Errorf("the function that reads across all Spaces goes out apart from its revoke: %q", sent)
+	}
+	if !together("drop policy if exists reactions_update", "create policy reactions_update", "grant update (emoji, emoji_key)") {
+		t.Errorf("the update policy goes out apart from its grant: %q", sent)
+	}
+	if together("alter table reactions", "alter table accounts") {
+		t.Errorf("reactions and accounts change in one statement: %q", sent)
+	}
+}
+
+// statementRecorder keeps every statement goose reports it sends.
+type statementRecorder struct{ sent *[]string }
+
+func (statementRecorder) Enabled(context.Context, slog.Level) bool { return true }
+
+func (r statementRecorder) Handle(_ context.Context, record slog.Record) error {
+	record.Attrs(func(attr slog.Attr) bool {
+		if attr.Key == "statement" {
+			*r.sent = append(*r.sent, attr.Value.String())
+		}
+		return true
+	})
+	return nil
+}
+
+func (r statementRecorder) WithAttrs([]slog.Attr) slog.Handler { return r }
+
+func (r statementRecorder) WithGroup(string) slog.Handler { return r }
 
 // A request of the previous release that reads accounts and then reactions (a page of the history) does not deadlock
 // with migration 00018, which changes both tables: the migration holds neither while it waits for the other.

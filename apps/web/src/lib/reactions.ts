@@ -17,10 +17,8 @@ function carried(message: Pick<Message, "reactions">, emoji: string): Reaction |
   return message.reactions.find((reaction) => reaction.emoji === emoji);
 }
 
-// An event names who added or removed which emoji. If it was the person themselves (in another tab), this settles
-// whether they reacted that way. `before` is the message as the client held it until now. If the removed spelling is no
-// longer listed, another spelling of the same emoji that is listed alone would otherwise take over the removed
-// spelling's mark when the message is merged (`newerMessage`): it keeps its own instead.
+// An event about the person's own reaction settles whether they reacted that way. `before` is the cached message: a
+// spelling that outlives the removed one keeps its own mark instead of taking the removed one's in `newerMessage`.
 export function withOwnChange(
   message: Message,
   change: Schemas["ReactionChange"] | undefined,
