@@ -508,6 +508,7 @@ export const de = {
     discard: "Verwerfen",
     newTab: "(öffnet in einem neuen Tab)",
     unknownChannel: "unbekannter Channel",
+    hiddenChannel: "privater oder gelöschter Channel",
   },
   files: {
     attach: "Dateien anhängen",

@@ -3,6 +3,7 @@ import test from "node:test";
 import { MARKDOWN_DEPTH_MAX, MARKDOWN_LENGTH_MAX } from "../../src/constants/chat.ts";
 import {
   changeOf,
+  channelLookups,
   commandName,
   commandText,
   copiedMentions,
@@ -17,6 +18,7 @@ import {
   NO_MENTIONS,
   pickText,
   placePicks,
+  referencedChannels,
   splitMentions,
   submissionOf,
   trackMentions,
@@ -475,4 +477,20 @@ test("a command carries IDs only where its arguments name members and channels",
   // What the list does not know (not loaded yet, a typo) goes out with IDs: the server decides.
   assert.equal(commandText("/einladen @Ada", `/einladen <@${ANNA_ID}>`, commands), `/einladen <@${ANNA_ID}>`);
   assert.equal(commandText("/invite @Ada", `/invite <@${ANNA_ID}>`, []), `/invite <@${ANNA_ID}>`);
+});
+
+test("the channels a text refers to come once each and in the same order whatever the text's order", () => {
+  const first = "11111111-1111-4111-8111-111111111111";
+  const second = "22222222-2222-4222-8222-222222222222";
+  assert.deepEqual(referencedChannels(`see <#${second}>, <#${first}> and <#${second}> again`), [first, second]);
+  assert.deepEqual(referencedChannels(`<@${first}> is a member, not a channel`), []);
+  assert.deepEqual(referencedChannels("no references"), []);
+});
+
+test("what the person's list does not know of a text's channels is looked up together, a page at a time", () => {
+  const ids = ["a", "b", "c", "d", "e"];
+  assert.deepEqual(channelLookups(ids, new Set(["b", "d"]), 100), [["a", "c", "e"]], "one call for the whole text");
+  assert.deepEqual(channelLookups(ids, new Set(), 2), [["a", "b"], ["c", "d"], ["e"]]);
+  assert.deepEqual(channelLookups(ids, new Set(ids), 100), [], "nothing to ask when the list knows all of them");
+  assert.deepEqual(channelLookups([], new Set(), 100), []);
 });

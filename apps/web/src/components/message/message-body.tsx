@@ -2,7 +2,7 @@ import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
 import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
-import { mentionToken, splitMentions } from "@/lib/mentions";
+import { mentionToken, referencedChannels, splitMentions } from "@/lib/mentions";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -107,9 +107,10 @@ export const MessageBody = memo(function MessageBody({
   const spaceId = space.id;
   const slug = space.slug;
   const ownMemberId = space.membership.memberId;
+  const channels = useMemo(() => referencedChannels(body), [body]);
   const scope = useMemo<MentionScope>(
-    () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll }),
-    [spaceId, slug, ownMemberId, mentions, mentionsAll],
+    () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll, channels }),
+    [spaceId, slug, ownMemberId, mentions, mentionsAll, channels],
   );
   const plugins = useMemo(
     () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),

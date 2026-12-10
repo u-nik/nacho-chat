@@ -159,20 +159,24 @@ func (s *Service) List(ctx context.Context, actor spaces.Actor, spaceID uuid.UUI
 }
 
 func invalidText(code string) error {
-	return apierror.InvalidFields([]apierror.FieldError{{Field: "text", Code: code}})
+	return invalidField("text", code)
 }
 
-// parse splits the input into the name of the command and what follows it.
-func parse(text string) (name, args string, err error) {
+func invalidField(field, code string) error {
+	return apierror.InvalidFields([]apierror.FieldError{{Field: field, Code: code}})
+}
+
+// parse splits the input in field into the name of the command and what follows it.
+func parse(field, text string) (name, args string, err error) {
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
-		return "", "", invalidText(apierror.FieldInvalid)
+		return "", "", invalidField(field, apierror.FieldInvalid)
 	}
 	if utf8.RuneCountInString(text) > MaxCommandLength {
-		return "", "", invalidText(apierror.FieldTooLong)
+		return "", "", invalidField(field, apierror.FieldTooLong)
 	}
 	rest, ok := strings.CutPrefix(text, "/")
 	if !ok {
-		return "", "", invalidText(apierror.FieldInvalid)
+		return "", "", invalidField(field, apierror.FieldInvalid)
 	}
 	// The name ends at the first white space, also when that is the end of a line.
 	name = rest
@@ -180,17 +184,29 @@ func parse(text string) (name, args string, err error) {
 		name, args = rest[:end], rest[end:]
 	}
 	if name == "" {
-		return "", "", invalidText(apierror.FieldInvalid)
+		return "", "", invalidField(field, apierror.FieldInvalid)
 	}
 	return strings.ToLower(name), strings.TrimSpace(args), nil
 }
 
 // Run executes the command in text for the acting member, in the conversation whose input it was typed
 // into. A command that does not exist is refused; it is never stored as a message.
+//
+// The input comes twice where the client sends both: text with ids in place of the members and channels
+// chosen in it, plainText with their names, as the field shows them. The command decides which one it
+// reads, so that the client need not know the list of commands to send one (docs/specification.md 3.10).
 func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversationID uuid.UUID, body openapi.CommandRun) (openapi.CommandResult, error) {
-	name, args, err := parse(body.Text)
+	name, args, err := parse("text", body.Text)
 	if err != nil {
 		return openapi.CommandResult{}, err
+	}
+	plainName, plain := "", (*string)(nil)
+	if body.PlainText != nil {
+		var typed string
+		if plainName, typed, err = parse("plainText", *body.PlainText); err != nil {
+			return openapi.CommandResult{}, err
+		}
+		plain = &typed
 	}
 	// Who cannot see the conversation learns nothing about commands either.
 	conversation, err := s.chat.GetConversation(ctx, actor.AccountID, spaceID, conversationID)
@@ -200,6 +216,14 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 	known, ok := find(name)
 	if !ok {
 		return openapi.CommandResult{}, apierror.UnknownCommand()
+	}
+	// Both texts are the same input: one that names another command is no such pair.
+	if plain != nil && plainName != name {
+		return openapi.CommandResult{}, invalidField("plainText", apierror.FieldInvalid)
+	}
+	// What the list calls `mentions` decides: whatever reads no ids reads the input as typed.
+	if known.args != mentionArgs && plain != nil {
+		args = *plain
 	}
 	if known.args == noArgs && args != "" {
 		return openapi.CommandResult{}, invalidText(apierror.FieldInvalid)

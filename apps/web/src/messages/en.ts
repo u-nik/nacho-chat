@@ -482,6 +482,7 @@ export const en: Messages = {
     discard: "Discard",
     newTab: "(opens in a new tab)",
     unknownChannel: "unknown channel",
+    hiddenChannel: "private or deleted channel",
   },
   files: {
     attach: "Attach files",

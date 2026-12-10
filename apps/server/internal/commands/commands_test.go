@@ -30,7 +30,7 @@ func TestTheInputIsSplitIntoNameAndArguments(t *testing.T) {
 		"/shrug\tno idea":       {"shrug", "no idea"},
 		"//hello":               {"/hello", ""},
 	} {
-		name, args, err := parse(text)
+		name, args, err := parse("text", text)
 		if err != nil || name != want[0] || args != want[1] {
 			t.Errorf("parse(%q) = %q, %q, %v; want %q, %q", text, name, args, err, want[0], want[1])
 		}
@@ -45,13 +45,18 @@ func TestTheInputIsSplitIntoNameAndArguments(t *testing.T) {
 		"/me \x00": apierror.FieldInvalid,
 		"/me " + strings.Repeat("ü", MaxCommandLength): apierror.FieldTooLong,
 	} {
-		if _, _, err := parse(text); fieldCode(t, err) != want {
+		if _, _, err := parse("text", text); fieldCode(t, err) != want {
 			t.Errorf("parse(%.20q) blames the text with %q, want %q", text, fieldCode(t, err), want)
 		}
 	}
 	// The length counts characters, not bytes.
-	if _, _, err := parse("/me " + strings.Repeat("ü", MaxCommandLength-4)); err != nil {
+	if _, _, err := parse("text", "/me "+strings.Repeat("ü", MaxCommandLength-4)); err != nil {
 		t.Errorf("a command of the longest length: %v", err)
+	}
+	// The input as typed is checked the same way, and what is wrong with it is said about that field.
+	var refusal *apierror.Error
+	if _, _, err := parse("plainText", "topic"); !errors.As(err, &refusal) || len(refusal.Fields) != 1 || refusal.Fields[0].Field != "plainText" {
+		t.Errorf("a typed input without a slash: %v", err)
 	}
 }
 

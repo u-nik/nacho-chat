@@ -10,6 +10,7 @@ import { describeError, hasErrorCode } from "@/lib/api/errors";
 import { memberLabel } from "@/lib/members";
 import { memberQueries } from "@/lib/queries/members";
 import { stillMatching } from "@/lib/suggestions";
+import { useSettled } from "@/lib/use-settled";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
@@ -21,7 +22,7 @@ interface AuthorFilterProps {
 }
 
 // The "Written by" filter: the select offers the first members by name, and the search field above it narrows them down
-// on the server. Whoever is selected stays selectable, even if the search does not find them.
+// on the server once the typing rests. Whoever is selected stays selectable, even if the search does not find them.
 export function AuthorFilter({ space, value, onChange }: AuthorFilterProps) {
   const messages = useMessages();
   const texts = messages.search.filters;
@@ -29,9 +30,12 @@ export function AuthorFilter({ space, value, onChange }: AuthorFilterProps) {
   const selectRef = useRef<HTMLSelectElement>(null);
   const [search, setSearch] = useState("");
   const query = search.trim();
-  const found = useQuery({ ...memberQueries.authors(space.id, query), placeholderData: keepPreviousData });
+  const asked = useSettled(query);
+  // The typing has not rested yet: the server has not been asked for what is typed.
+  const waiting = asked !== query;
+  const found = useQuery({ ...memberQueries.authors(space.id, asked), placeholderData: keepPreviousData });
   const loaded = found.data?.items ?? [];
-  const members = found.isPlaceholderData ? stillMatching(loaded, query) : loaded;
+  const members = found.isPlaceholderData || waiting ? stillMatching(loaded, query) : loaded;
   const listed = value === "" || members.some((member) => member.id === value);
   // Whoever the URL names but no page of the select contains is fetched on their own by the select; this includes
   // whoever has left the Space.
@@ -61,7 +65,7 @@ export function AuthorFilter({ space, value, onChange }: AuthorFilterProps) {
         id={`${id}-by`}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        aria-busy={found.isFetching}
+        aria-busy={found.isFetching || waiting}
         data-testid="search-author"
       >
         <option value="">{texts.anyAuthor}</option>

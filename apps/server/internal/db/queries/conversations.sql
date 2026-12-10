@@ -109,7 +109,7 @@ limit @max_rows;
 
 -- name: ListPublicChannels :many
 -- All public channels of a Space by name, including archived ones; with the read state where the member
--- belongs.
+-- belongs. A non-empty `channel_ids` narrows them to those IDs.
 select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversations c
 left join conversation_members cm
@@ -118,6 +118,7 @@ where c.space_id = @space_id
   and c.kind = 'public'
   and c.deleted_at is null
   and (@search::text = '' or position(@search::text in c.name) > 0)
+  and (coalesce(cardinality(@channel_ids::uuid[]), 0) = 0 or c.id = any(@channel_ids::uuid[]))
   and (c.name collate name_order, c.id) > (@after_name::text, @after_id::uuid)
 order by c.name collate name_order, c.id
 limit @max_rows;

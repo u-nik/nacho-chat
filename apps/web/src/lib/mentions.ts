@@ -40,6 +40,29 @@ export function splitMentions(text: string): MentionPart[] {
   return parts;
 }
 
+// The channels a text refers to, each once and sorted: every row of the text that asks for them asks the same.
+export function referencedChannels(text: string): string[] {
+  const ids = new Set<string>();
+  for (const part of splitMentions(text)) {
+    if (part.kind === "conversation") {
+      ids.add(part.id);
+    }
+  }
+  return [...ids].sort();
+}
+
+// What is looked up of the channels a text refers to: whatever the person's list does not know, in groups of at most
+// `size`. A text thus asks once for all of them (specification 3.9); only a text with more references than a page holds
+// asks more than once.
+export function channelLookups(referenced: readonly string[], listed: ReadonlySet<string>, size: number): string[][] {
+  const unknown = referenced.filter((id) => !listed.has(id));
+  const groups: string[][] = [];
+  for (let start = 0; start < unknown.length; start += size) {
+    groups.push(unknown.slice(start, start + size));
+  }
+  return groups;
+}
+
 // The ID as it appears in the text.
 export function mentionToken(part: Exclude<MentionPart, { kind: "text" }>): string {
   switch (part.kind) {

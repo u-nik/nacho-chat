@@ -155,9 +155,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   (`aria-controls`, `aria-activedescendant`) therefore reads its `id` from the element.
 - The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`). Translation happens only in
   `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`); no component builds or reads IDs itself. They are rendered
-  through the Markdown plugin `markMentions` and the `Mention` component. Nothing is translated inside code
-  (`codeRanges` from `src/lib/markdown-syntax.ts`), and a command whose arguments know no mentions receives the text as
-  typed (`commandText`).
+  through the Markdown plugin `markMentions` and the `Mention` component. The channels a message refers to that the
+  person's list does not know are looked up together, one call per message (`conversationQueries.references`).
+  Nothing is translated inside code (`codeRanges` from `src/lib/markdown-syntax.ts`), and a command whose arguments
+  know no mentions receives the text as typed (`commandText`).
 - Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
   `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
   `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut `emoji.skinTones`
@@ -165,9 +166,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   reactions are compared by `emojiKey` from `src/lib/reactions.ts`, as the server compares them, never as text: a
   message may carry "❤" where the picker offers "❤️". An event and the take-back of one's own reaction name the spelling
   the message shows and change only that entry.
-- A list whose matches the server searches keeps showing the previous matches while typing continues
-  (`keepPreviousData`), but only as far as they still match what was typed (`stillMatching`): Enter must not insert
-  anything unrelated to what was typed.
+- A list whose matches the server searches asks only once the typing has rested (`useSettled` from
+  `src/lib/use-settled.ts`, `SEARCH_SETTLE_MS`): a burst of typing is one call, and the query function passes its
+  `signal` on, so that React Query aborts the call for the previous input. It keeps showing the previous matches while
+  typing continues (`keepPreviousData`), but only as far as they still match what was typed (`stillMatching`): Enter
+  must not insert anything unrelated to what was typed.
 - Resizable columns come from `src/components/ui/resizable.tsx` with `usePanelLayout`. The library also sets a column's
   `id` as `data-testid`: it therefore ends in `-column` and matches none of our own IDs.
 - Texts live in `src/messages/<language>.ts` as typed objects; every language must satisfy the same type, otherwise

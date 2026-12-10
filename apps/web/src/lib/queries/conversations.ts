@@ -57,6 +57,31 @@ export const conversationQueries = {
         return data;
       },
     ),
+  // Which of these channels the person can see, in one call: whatever the answer leaves out is private or no longer
+  // exists, and the server says no more (specification 3.5, 3.9). At most a page of IDs (`channelLookups`). The answer
+  // stays for the session; an event about channels reloads it like every list of them.
+  references: (spaceId: string, ids: readonly string[]) =>
+    queryOptions({
+      queryKey: $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId }, query: { id: [...ids] } } })
+        .queryKey,
+      queryFn: async ({ signal }) => {
+        const { data } = await api.GET(CHANNELS_PATH, {
+          params: { path: { spaceId }, query: { id: [...ids], limit: ids.length } },
+          signal,
+        });
+        if (data === undefined) {
+          throw clientError("unknown", "Response without body");
+        }
+        // A pod of the previous release does not know `id` and lists the Space's first channels instead: that says
+        // nothing about the ones asked for.
+        if (data.items.some((channel) => !ids.includes(channel.id))) {
+          throw clientError("unknown", "Channels that were not asked for");
+        }
+        return data;
+      },
+      staleTime: Number.POSITIVE_INFINITY,
+      gcTime: Number.POSITIVE_INFINITY,
+    }),
   members: (spaceId: string, conversationId: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", MEMBERS_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
@@ -73,21 +98,31 @@ export const conversationQueries = {
 export const conversationKeys = {
   // The lists of all Spaces: after an interruption, none that nobody is showing is valid any more.
   lists: () => ["get", CONVERSATIONS_PATH] as const,
-  // The public channels of a Space under every search.
+  // The public channels of a Space under every search, and every lookup of references.
   channels: (spaceId: string) => $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId } } }).queryKey,
+  // Every lookup of references in a Space (`conversationQueries.references`): an empty list of IDs is the start of
+  // every list.
+  references: (spaceId: string) =>
+    $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId }, query: { id: [] } } }).queryKey,
   // The members of all conversations: a member's name and status appear in every conversation the member belongs to.
   memberLists: () => ["get", MEMBERS_PATH] as const,
   // All conversations loaded individually.
   details: () => ["get", CONVERSATION_PATH] as const,
 };
 
-// A channel's name as far as the cache knows it: from the person's own list or loaded individually (that is how a
-// message that refers to the channel shows it).
+// A channel's name as far as the cache knows it: from the person's own list, loaded individually, or found by a lookup
+// of the references in a message (that is how a message that refers to the channel shows it).
 export function cachedChannelName(queryClient: QueryClient, spaceId: string, conversationId: string): string | null {
   const listed = queryClient
     .getQueryData(conversationQueries.list(spaceId).queryKey)
     ?.items.find((entry) => entry.id === conversationId);
-  const known = listed ?? queryClient.getQueryData(conversationQueries.detail(spaceId, conversationId).queryKey);
+  const known =
+    listed ??
+    queryClient.getQueryData(conversationQueries.detail(spaceId, conversationId).queryKey) ??
+    queryClient
+      .getQueriesData<ConversationList>({ queryKey: conversationKeys.references(spaceId) })
+      .flatMap(([, list]) => list?.items ?? [])
+      .find((entry) => entry.id === conversationId);
   return known?.name == null || known.name === "" ? null : known.name;
 }
 
