@@ -89,12 +89,15 @@ client's built files, also `task test:rollout`. CI runs all of these tasks excep
 
 release-please prepares every release (specification 7.5): each push to `main` updates the pull request
 `chore(main): release X.Y.Z` with the next version from the Conventional Commits since the last release, the changelog
-in `docs/changelog.md` and the version in `.infra/Chart.yaml`. `feat` raises the minor version, everything else the
-patch version, and below 1.0 a breaking change raises the minor version. Merging that pull request cuts the release:
-release-please creates the tag `vX.Y.Z` and a draft release with the changelog, and the tag starts `release.yml`, which
-publishes images, chart and JARs and attaches the files to the draft. The release notes are then written by hand
-(contract steps, the jobs they rely on, the supported Keycloak versions; specification 7.6) before the draft is
-published.
+in `docs/changelog.md` and the version in `.infra/Chart.yaml`. `feat` raises the minor version, `fix`, `perf` and
+`docs` the patch version, and below 1.0 a breaking change raises the minor version; commits of other types alone open
+no release pull request. Merging that pull request cuts the release: release-please creates the tag `vX.Y.Z` and a draft
+release with the changelog, and the tag starts `release.yml`, which publishes images, chart and JARs and attaches the
+files to the draft. The release notes are then written by hand (contract steps, the jobs they rely on, the supported
+Keycloak versions; specification 7.6) before the draft is published.
+
+- The release pull request is merged only once CI has passed on `main`, browser tests included: the tag, and with it
+  `release.yml`, follows the merge at once.
 
 - Pull requests are squash-merged with their title as the commit message, which is all that release-please reads: the
   title is a Conventional Commit (AGENTS.md). The repository allows only squash merging, with the pull request title
@@ -102,8 +105,8 @@ published.
 - release-please acts as a GitHub App, because a tag or pull request created with `GITHUB_TOKEN` starts no workflow.
   The App is installed on this repository with read and write access to contents, issues and pull requests; its
   client ID and private key are the repository secrets `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`.
-- A tag pushed by hand, such as a pre-release `v1.2.0-rc.1`, still publishes through `release.yml`, which then creates
-  the draft release itself.
+- Only a pre-release such as `v1.2.0-rc.1` is tagged by hand; `release.yml` then creates its draft release itself. A
+  version `vX.Y.Z` comes only from release-please, which would otherwise propose the same version again later.
 
 ## License
 

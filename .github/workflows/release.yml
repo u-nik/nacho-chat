@@ -3,7 +3,7 @@
 # keyless through the OIDC identity of this workflow, plus the theme and the captcha extension as JARs for an existing
 # Keycloak, signed as well. Chart and application share the version of the tag. The tag and a draft release with the
 # changelog come from release-please when its pull request is merged (release-please.yml); this workflow attaches its
-# files to that draft. A tag pushed by hand, such as a pre-release, gets a draft of its own. The release on GitHub
+# files to that draft. A pre-release tag, pushed by hand, gets a draft of its own. The release on GitHub
 # stays a draft: its notes name the contract steps of the release and the jobs they rely on (7.6), which only a person
 # writes.
 #
@@ -153,8 +153,8 @@ jobs:
             cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
           done
           sha256sum -- *.jar *.tgz > SHA256SUMS
-      # release-please created the draft along with the tag; it gets the files and the title. A tag pushed by hand
-      # has no release yet and gets a draft with notes generated from the commits.
+      # release-please created the draft along with the tag; it gets the files and the title. A pre-release tag pushed
+      # by hand has no release yet and gets a draft with notes generated from the commits.
       - name: Draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

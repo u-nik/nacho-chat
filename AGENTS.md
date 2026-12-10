@@ -33,7 +33,7 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
   chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/`.
-- `docs/`: specification and domain documentation.
+- `docs/`: specification, domain documentation and the changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
 - `.github/`: CI, the release workflows and release-please's configuration.
 
