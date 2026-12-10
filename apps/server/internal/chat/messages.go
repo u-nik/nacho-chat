@@ -257,6 +257,8 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
+	// scheduled is the scheduled message whose files go out with it; a message sent now takes none of those.
+	scheduled *uuid.UUID
 }
 
 // attachmentsIn returns the files a request names, none if it names none.
@@ -332,113 +334,50 @@ func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Mess
 	return nil
 }
 
-// Send stores a message and tells the conversation. It reports whether the message is new: the same one
-// arriving again, by the id its client gave it, returns the message there is.
-func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, post Post) (openapi.Message, bool, error) {
+// prepared is a post as far as it can be checked without the database: its text in the form it is stored in,
+// whom it mentions, and the id the message gets.
+type prepared struct {
+	Post
+	id    uuid.UUID
+	text  string
+	named mentioned
+}
+
+// preparePost checks a post as far as that goes without the database.
+func preparePost(post Post) (prepared, error) {
 	fields := &validate.Fields{}
 	text := fields.Text("body", post.Body, minBodyLength(len(post.Attachments)), MaxMessageLength)
 	if post.ClientID == uuid.Nil {
 		fields.Add("clientId", apierror.FieldRequired)
 	}
 	if err := fields.Err(); err != nil {
-		return openapi.Message{}, false, err
+		return prepared{}, err
 	}
 	if err := checkAttachments(post.Attachments); err != nil {
-		return openapi.Message{}, false, err
+		return prepared{}, err
 	}
-	kind := post.Kind
-	if kind == "" {
-		kind = openapi.Text
+	if post.Kind == "" {
+		post.Kind = openapi.Text
 	}
-	named := mentionsIn(text)
 	id, err := uuid.NewV7()
+	if err != nil {
+		return prepared{}, err
+	}
+	return prepared{Post: post, id: id, text: text, named: mentionsIn(text)}, nil
+}
+
+// Send stores a message and tells the conversation. It reports whether the message is new: the same one
+// arriving again, by the id its client gave it, returns the message there is.
+func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, post Post) (openapi.Message, bool, error) {
+	ready, err := preparePost(post)
 	if err != nil {
 		return openapi.Message{}, false, err
 	}
-
 	var result openapi.Message
 	var created bool
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		// The lock on the conversation puts its messages in a row: each gets the next sequence number, and
-		// the same message sent twice at once is stored once.
-		conversation, err := writable(ctx, scope, conversationID)
-		if err != nil {
-			return err
-		}
-		sent, err := scope.Queries.GetMessageByClientID(ctx, dbgen.GetMessageByClientIDParams{
-			SpaceID: spaceID, ConversationID: conversationID, AuthorID: scope.Member.ID, ClientID: post.ClientID,
-		})
-		if err == nil {
-			result, err = s.show(ctx, scope, sent)
-			return err
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("look up message of client: %w", err)
-		}
-		if err := mayMention(scope, conversation, named); err != nil {
-			return err
-		}
-		if conversation.ArchivedAt != nil {
-			return apierror.ConversationArchived()
-		}
-		var root *dbgen.Message
-		var seq int64
-		if post.ThreadRootID != nil {
-			if root, err = s.noteReply(ctx, scope, conversationID, *post.ThreadRootID); err != nil {
-				return err
-			}
-			seq = root.LastReplySeq
-		} else if seq, err = scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversationID}); err != nil {
-			return fmt.Errorf("assign sequence number: %w", err)
-		}
-		message, err := scope.Queries.CreateMessage(ctx, dbgen.CreateMessageParams{
-			SpaceID:        spaceID,
-			ID:             id,
-			ConversationID: conversationID,
-			Seq:            seq,
-			AuthorID:       scope.Member.ID,
-			ClientID:       post.ClientID,
-			Body:           text,
-			Kind:           string(kind),
-			ThreadRootID:   post.ThreadRootID,
-		})
-		if err != nil {
-			return fmt.Errorf("store message: %w", err)
-		}
-		if err := recordMentions(ctx, scope, message, named, false); err != nil {
-			return err
-		}
-		if err := attach(ctx, scope, message, post.Attachments); err != nil {
-			return err
-		}
-		// After its files: their names are searched with the text.
-		if err := index(ctx, scope, message.ID); err != nil {
-			return err
-		}
-		// Whom the message concerns is worked out after the commit, by worker (docs/specification.md 3.14).
-		if _, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyArgs{SpaceID: spaceID, MessageID: message.ID}, nil); err != nil {
-			return fmt.Errorf("queue notifications: %w", err)
-		}
-		if root == nil {
-			// Whoever says something has read what came before.
-			err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
-				SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: seq,
-			})
-			if err != nil {
-				return fmt.Errorf("set read state: %w", err)
-			}
-		} else if err := s.followReply(ctx, scope, *root, message, named); err != nil {
-			return err
-		}
-		if result, err = s.show(ctx, scope, message); err != nil {
-			return err
-		}
-		created = true
-		emitMessage(scope, openapi.MessageCreated, result, messageChange{})
-		if root != nil {
-			return s.threadMoved(ctx, scope, *root)
-		}
-		return nil
+		result, created, err = s.send(ctx, scope, conversationID, ready)
+		return err
 	})
 	return result, created, err
 }
@@ -448,6 +387,117 @@ func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID u
 type messageChange struct {
 	reaction *openapi.ReactionChange
 	pin      *openapi.PinChange
+}
+
+// sendRefusal is a refusal of send together with what it means for a scheduled message that fails at its time.
+type sendRefusal struct {
+	failure openapi.ScheduledMessageFailure
+	err     error
+}
+
+func (r *sendRefusal) Error() string { return r.err.Error() }
+func (r *sendRefusal) Unwrap() error { return r.err }
+
+// refusedAs names what a refusal of the API means for a scheduled message. Any other error stays as it is.
+func refusedAs(failure openapi.ScheduledMessageFailure, err error) error {
+	var refused *apierror.Error
+	if !errors.As(err, &refused) {
+		return err
+	}
+	return &sendRefusal{failure: failure, err: err}
+}
+
+// send is Send within a transaction of the member who sends: for a request, and for a scheduled message at its
+// time, which is sent as if its author sent it then (ScheduledSendWorker).
+func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, post prepared) (openapi.Message, bool, error) {
+	spaceID := scope.Space.ID
+	// The lock on the conversation puts its messages in a row: each gets the next sequence number, and the same
+	// message sent twice at once is stored once.
+	conversation, err := writable(ctx, scope, conversationID)
+	if err != nil {
+		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureNoAccess, err)
+	}
+	sent, err := scope.Queries.GetMessageByClientID(ctx, dbgen.GetMessageByClientIDParams{
+		SpaceID: spaceID, ConversationID: conversationID, AuthorID: scope.Member.ID, ClientID: post.ClientID,
+	})
+	if err == nil {
+		result, err := s.show(ctx, scope, sent)
+		return result, false, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return openapi.Message{}, false, fmt.Errorf("look up message of client: %w", err)
+	}
+	if err := mayMention(scope, conversation, post.named); err != nil {
+		// Too many members by name is a matter of the text; forbidden is everybody at once.
+		var refused *apierror.Error
+		if errors.As(err, &refused) && refused.Code == apierror.CodeForbidden {
+			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureMentionNotAllowed, err)
+		}
+		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureInvalid, err)
+	}
+	if conversation.ArchivedAt != nil {
+		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureArchived, apierror.ConversationArchived())
+	}
+	var root *dbgen.Message
+	var seq int64
+	if post.ThreadRootID != nil {
+		if root, err = s.noteReply(ctx, scope, conversationID, *post.ThreadRootID); err != nil {
+			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureThreadGone, err)
+		}
+		seq = root.LastReplySeq
+	} else if seq, err = scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversationID}); err != nil {
+		return openapi.Message{}, false, fmt.Errorf("assign sequence number: %w", err)
+	}
+	message, err := scope.Queries.CreateMessage(ctx, dbgen.CreateMessageParams{
+		SpaceID:        spaceID,
+		ID:             post.id,
+		ConversationID: conversationID,
+		Seq:            seq,
+		AuthorID:       scope.Member.ID,
+		ClientID:       post.ClientID,
+		Body:           post.text,
+		Kind:           string(post.Kind),
+		ThreadRootID:   post.ThreadRootID,
+	})
+	if err != nil {
+		return openapi.Message{}, false, fmt.Errorf("store message: %w", err)
+	}
+	if err := recordMentions(ctx, scope, message, post.named, false); err != nil {
+		return openapi.Message{}, false, err
+	}
+	if err := attach(ctx, scope, message, post.Attachments, post.scheduled); err != nil {
+		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureInvalid, err)
+	}
+	// After its files: their names are searched with the text.
+	if err := index(ctx, scope, message.ID); err != nil {
+		return openapi.Message{}, false, err
+	}
+	// Whom the message concerns is worked out after the commit, by worker (docs/specification.md 3.14).
+	if _, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyArgs{SpaceID: spaceID, MessageID: message.ID}, nil); err != nil {
+		return openapi.Message{}, false, fmt.Errorf("queue notifications: %w", err)
+	}
+	if root == nil {
+		// Whoever says something has read what came before.
+		err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
+			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: seq,
+		})
+		if err != nil {
+			return openapi.Message{}, false, fmt.Errorf("set read state: %w", err)
+		}
+	} else if err := s.followReply(ctx, scope, *root, message, post.named); err != nil {
+		return openapi.Message{}, false, err
+	}
+	result, err := s.show(ctx, scope, message)
+	if err != nil {
+		return openapi.Message{}, false, err
+	}
+	emitMessage(scope, openapi.MessageCreated, result, messageChange{})
+	if root != nil {
+		if err := s.threadMoved(ctx, scope, *root); err != nil {
+			return openapi.Message{}, false, err
+		}
+	}
+	return result, true, nil
 }
 
 // emitMessage tells the conversation about a message. The event goes to everybody there: what the message

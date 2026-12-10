@@ -188,6 +188,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewSpaceFilesPurgeWorker(deps.Store)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, chat.NewScheduledSendWorker(chatService)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, chat.NewSearchIndexWorker(chatService)); err != nil {
 		return nil, err
 	}

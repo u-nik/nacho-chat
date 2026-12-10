@@ -8,6 +8,7 @@ import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
+import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
   applyMessage,
@@ -47,6 +48,9 @@ export function reloadAfterInterruption(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({
     predicate: (query) => !LOCAL.includes(query.queryKey[0]) && !followed.includes(query),
   });
+  // Scheduled messages reload even where nobody shows them, as with their event: a failure in the meantime is told on
+  // every device (tellScheduledFailures).
+  void queryClient.invalidateQueries({ queryKey: scheduledKeys.lists(), refetchType: "all" });
 }
 
 // Whether the Space is in the person's list. In one they no longer belong to or are deactivated in, there is nothing to
@@ -211,6 +215,22 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
   });
 }
 
+// One of the person's scheduled messages in the Space is new, changed, sent, failed or deleted, perhaps on another device.
+// The list reloads even if nobody shows it right now: only then does this tab learn of a failure and report it
+// (watchScheduledFailures). A tab in the background fetches without retries and without waiting for the network to
+// count as online.
+function scheduledChanged(queryClient: QueryClient, spaceId: string): void {
+  if (!isMemberOf(queryClient, spaceId)) {
+    return;
+  }
+  const list = scheduledQueries.list(spaceId);
+  if (queryClient.getQueryState(list.queryKey) === undefined) {
+    void queryClient.prefetchQuery({ ...list, retry: false, networkMode: "always" });
+    return;
+  }
+  void queryClient.invalidateQueries({ queryKey: list.queryKey, exact: true, refetchType: "all" });
+}
+
 // The only place that transfers events into the query cache. `hello` carries nothing for the cache; ephemeral state
 // (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts) and a
 // toast reports `file.blocked` (blocked-file.ts); `message.updated` brings the file's new state.
@@ -260,6 +280,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "memberships.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
       void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+      return;
+    case "scheduled.changed":
+      scheduledChanged(queryClient, event.spaceId);
       return;
   }
 }

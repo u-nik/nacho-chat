@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import {
@@ -24,6 +25,7 @@ import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
 import { useEnterSends } from "./use-enter-sends";
 import { useRunCommand } from "./use-run-command";
+import { useScheduleMessage } from "./use-schedule-message";
 import { useSendMessage } from "./use-send-message";
 import { type OpenSuggestions, useSuggestionField } from "./use-suggestion-field";
 
@@ -50,11 +52,23 @@ interface Composer {
   // Enter sends; otherwise it starts a new line, and only the button sends.
   enterSends: boolean;
   suggestions: OpenSuggestions | null;
+  // Something is on its way that the field holds until the server has it (a command, a message for later): text and
+  // files stay as they are until then.
+  locked: boolean;
   command: {
     running: boolean;
     error: unknown;
     reply: CommandReply | null;
     dismissReply: () => void;
+  };
+  // "Send later": the text and the files go out at `at`.
+  schedule: {
+    // Whether the text can be scheduled at all: like sending, but not a command.
+    available: boolean;
+    run: (at: Date, onDone?: () => void) => void;
+    running: boolean;
+    error: unknown;
+    dismiss: () => void;
   };
 }
 
@@ -85,6 +99,11 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   };
 
   const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", mentions: NO_MENTIONS }));
+  // The files leave the field only once the server has the scheduled message: after an error everything is still there.
+  const scheduler = useScheduleMessage(space, conversationId, threadRootId, () => {
+    attachments.take();
+    store({ text: "", picks: [] });
+  });
   // The list says which command expects IDs in its arguments; it is needed as soon as one is in the field.
   const listWanted = storedText(text).startsWith("/");
   const commandList = useQuery({ ...commandQueries.list(spaceId), enabled: listWanted });
@@ -100,9 +119,11 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   // What the server would receive: this decides whether the text may go out. An ID is longer than the name it stands
   // for.
   const body = useMemo(() => storedText(encodeMentions(text, mentions.ranges, broadcast)), [text, mentions, broadcast]);
-  const running = command.running || queued;
+  const commandRunning = command.running || queued;
+  const running = commandRunning || scheduler.running;
   // A command carries no files: they stay on the field and do not hold it up.
-  const isCommand = submissionOf(body).kind === "command";
+  const submission = submissionOf(body);
+  const isCommand = submission.kind === "command";
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
     : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
@@ -138,13 +159,13 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     });
   }, [conversationId, threadRootId]);
 
+    scheduler.forget();
   // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
   // arguments mean.
   const runCommand = (encoded: string) => command.run(commandText(storedText(text), encoded, commands ?? []));
 
   const runQueued = useEffectEvent(() => {
     setQueued(false);
-    const submission = submissionOf(body);
     if (submission.kind === "command" && bodyProblem(body) === null) {
       runCommand(submission.text);
     }
@@ -159,7 +180,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     if (!canSend) {
       return;
     }
-    const submission = submissionOf(body);
+    scheduler.dismiss();
     if (submission.kind === "command") {
       if (listPending) {
         setQueued(true);
@@ -189,6 +210,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       store({ text: next, mentions: trackMentions(mentions, text, next, at) });
       if (next !== text) {
         command.forget();
+        scheduler.forget();
       }
     },
     copy: (start, end) => {
@@ -223,11 +245,26 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     remaining: remainingNearLimit(body),
     enterSends: sendsOnEnter,
     suggestions: field.suggestions,
+    locked: running,
     command: {
-      running,
+      running: commandRunning,
       error: command.error,
       reply: command.reply,
       dismissReply: command.clear,
+    },
+    schedule: {
+      available: canSend && !isCommand,
+      // The text goes out as it would on sending now: with the IDs of the mentions, and `//` as a literal `/`.
+      run: (at, onDone) => {
+        if (!canSend || submission.kind !== "message") {
+          return;
+        }
+        command.clear();
+        scheduler.schedule(submission.body, at, outgoingAttachments(attachments.items), onDone);
+      },
+      running: scheduler.running,
+      error: scheduler.error,
+      dismiss: scheduler.dismiss,
     },
   };
 }

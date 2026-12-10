@@ -77,25 +77,26 @@ type ConversationMember struct {
 }
 
 type File struct {
-	SpaceID         uuid.UUID
-	ID              uuid.UUID
-	ConversationID  *uuid.UUID
-	UploaderID      uuid.UUID
-	Name            string
-	Size            int64
-	MediaType       string
-	ObjectKey       string
-	Status          string
-	Unscanned       bool
-	Width           *int32
-	Height          *int32
-	ThumbnailKey    *string
-	ThumbnailWidth  *int32
-	ThumbnailHeight *int32
-	MessageID       *uuid.UUID
-	Position        *int32
-	DeletedAt       *time.Time
-	CreatedAt       time.Time
+	SpaceID            uuid.UUID
+	ID                 uuid.UUID
+	ConversationID     *uuid.UUID
+	UploaderID         uuid.UUID
+	Name               string
+	Size               int64
+	MediaType          string
+	ObjectKey          string
+	Status             string
+	Unscanned          bool
+	Width              *int32
+	Height             *int32
+	ThumbnailKey       *string
+	ThumbnailWidth     *int32
+	ThumbnailHeight    *int32
+	MessageID          *uuid.UUID
+	Position           *int32
+	DeletedAt          *time.Time
+	CreatedAt          time.Time
+	ScheduledMessageID *uuid.UUID
 }
 
 type Invitation struct {
@@ -233,6 +234,22 @@ type Reaction struct {
 	MemberID  uuid.UUID
 	CreatedAt time.Time
 	EmojiKey  *string
+}
+
+type ScheduledMessage struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	ThreadRootID   *uuid.UUID
+	AuthorID       uuid.UUID
+	ClientID       uuid.UUID
+	Body           string
+	SendAt         time.Time
+	State          string
+	Failure        *string
+	JobID          *int64
+	Version        int32
+	CreatedAt      time.Time
 }
 
 type Session struct {

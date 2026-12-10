@@ -55,6 +55,13 @@ test("messages have the same length limit when sending and editing", () => {
   assert.equal(schemas.MessageUpdate.properties.body.maxLength, LIMITS.messageLength);
 });
 
+test("a scheduled message takes what a message takes, now and when its text changes", () => {
+  assert.equal(schemas.ScheduledMessageCreate.properties.body.maxLength, LIMITS.messageLength);
+  assert.equal(schemas.ScheduledMessageUpdate.properties.body.maxLength, LIMITS.messageLength);
+  assert.equal(schemas.ScheduledMessageCreate.properties.attachments.maxItems, LIMITS.attachmentsPerMessage);
+  assert.equal(schemas.MessageCreate.properties.attachments.maxItems, LIMITS.attachmentsPerMessage);
+});
+
 test("name, topic and description of a channel have the same length limits when creating and updating", () => {
   for (const schema of [schemas.ChannelCreate, schemas.ConversationUpdate]) {
     assert.equal(schema.properties.name.maxLength, LIMITS.channelNameLength);

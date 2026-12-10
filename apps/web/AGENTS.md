@@ -282,7 +282,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `src/lib/queries/changes.ts`: it records in the cache what arrived for a query and could not be written there,
   because nothing is stored yet or what is stored does not show it (`docs/specification.md` 5.12). No second such place is added. `watchMuting` in `src/lib/queries/muting.ts` is not
   counting: per conversation list, it only remembers which conversations the list last showed as muted, to detect a
-  change, however the new state arrives.
+  change, however the new state arrives. `watchScheduledFailures` in `src/lib/queries/scheduled-failures.ts` does the
+  same for the failed messages of a list of scheduled messages.
 - Errors go through the `ERROR_POLICIES` catalog: it assigns each code a tone, a title and retryability. Components
   distinguish cases by `code`, never with `instanceof ApiError` or by HTTP status. A new code in the backend needs an
   entry in the catalog, otherwise `typecheck` fails. For API errors, show the `requestId` as a reference.

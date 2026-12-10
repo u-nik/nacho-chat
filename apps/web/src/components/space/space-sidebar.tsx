@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { MailPlus, Settings, TriangleAlert, Users } from "lucide-react";
 import { Area } from "@/components/layout/area";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
+import { ScheduledLink } from "@/components/sidebar/scheduled-link";
 import { SearchLink } from "@/components/sidebar/search-link";
 import { SIDEBAR_LINK } from "@/components/sidebar/sidebar-link";
 import { SwitcherButton } from "@/components/sidebar/switcher-button";
@@ -36,6 +37,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
           <SwitcherButton />
           <SearchLink space={space} />
           <ThreadsLink space={space} />
+          <ScheduledLink space={space} />
         </div>
         {/* The list fails on its own: the administration below it stays reachable. */}
         <Area

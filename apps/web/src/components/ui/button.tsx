@@ -20,17 +20,26 @@ export const buttonVariants = cva(
         icon: "size-8",
         // The buttons of the Space rail: only an icon, as large as a Space's icon.
         iconLg: "size-10",
+        // The narrow second half of a split button next to an `iconLg` one.
+        iconLgNarrow: "h-10 w-7 px-0",
+      },
+      // Two buttons that read as one, a split button: the first and the second half.
+      join: {
+        none: "",
+        start: "rounded-e-none",
+        end: "rounded-s-none border-s border-surface",
       },
     },
     defaultVariants: {
       variant: "primary",
       size: "md",
+      join: "none",
     },
   },
 );
 
 type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonVariants>;
 
-export function Button({ className, variant, size, type = "button", ...props }: ButtonProps) {
-  return <button type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+export function Button({ className, variant, size, join, type = "button", ...props }: ButtonProps) {
+  return <button type={type} className={cn(buttonVariants({ variant, size, join }), className)} {...props} />;
 }

@@ -1,5 +1,5 @@
 import { SendHorizontal, Smile } from "lucide-react";
-import { type DragEvent, useId, useState } from "react";
+import { type DragEvent, useId, useRef, useState } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -15,9 +15,13 @@ import { CharacterCounter } from "./character-counter";
 import { CommandReply } from "./command-reply";
 import { PendingAttachments } from "./pending-attachments";
 import { RefusedFiles } from "./refused-files";
+import { ScheduleDialog } from "./schedule-dialog";
+import { ScheduledNotice } from "./scheduled-notice";
+import { SendLaterMenu } from "./send-later-menu";
 import { SuggestionPopover } from "./suggestion-popover";
 import { TypingNotice } from "./typing-notice";
 import { useComposer } from "./use-composer";
+import { useScheduleErrorTexts } from "./use-schedule-error-texts";
 
 interface ComposerProps {
   space: Space;
@@ -32,7 +36,8 @@ function carriesFiles(event: DragEvent): boolean {
 
 // The composer below the history or below a thread: a text field with Markdown. `@`, `#`, `:` and a `/` at the start
 // open suggestion lists. Files are added through the paper clip, by dropping them on the field or by pasting. It stays
-// usable without a connection; whatever is sent then appears in the history as pending or failed.
+// usable without a connection; whatever is sent then appears in the history as pending or failed. Next to the send
+// button, "Send later" schedules the message instead.
 export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
@@ -42,150 +47,198 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const name = useConversationName(space)(conversation);
   const label = threadRootId === null ? texts.label(name) : messages.thread.composer;
   const composer = useComposer(space, conversation, threadRootId);
-  const { remaining, suggestions, command, attachments } = composer;
+  const { remaining, suggestions, command, attachments, schedule, locked } = composer;
   const tooLong = remaining !== null && remaining < 0;
+  const inThread = threadRootId !== null;
+  const scheduleErrorTexts = useScheduleErrorTexts(schedule.error, inThread);
+  // "Custom time …" is open; its errors show in the dialog, not below the field.
+  const [picking, setPicking] = useState(false);
+  // The dialog closes after scheduling: work continues in the emptied field.
+  const scheduled = useRef(false);
+  const focusInput = () => composer.inputRef.current?.focus();
   // A file is hovering over the field.
   const [dragging, setDragging] = useState(false);
   // In a narrow window the suggestion list rises from the composer as a sheet over the history, the width of the
   // column; next to it, it is a popover at the caret's line.
   const sheet = !useWideLayout();
   return (
-    <form
-      className="relative flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-1 pb-3 data-[dragging=true]:bg-surface-raised md:px-6"
-      onSubmit={(event) => {
-        event.preventDefault();
-        composer.submit();
-      }}
-      onDragOver={(event) => {
-        if (carriesFiles(event)) {
+    <>
+      <form
+        className="relative flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-1 pb-3 data-[dragging=true]:bg-surface-raised md:px-6"
+        onSubmit={(event) => {
           event.preventDefault();
-          event.dataTransfer.dropEffect = command.running ? "none" : "copy";
-          setDragging(!command.running);
-        }
-      }}
-      onDragLeave={(event) => {
-        // The pointer leaves the field, not just one of its parts.
-        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
-          setDragging(false);
-        }
-      }}
-      onDrop={(event) => {
-        if (carriesFiles(event)) {
-          event.preventDefault();
-          setDragging(false);
-          if (!command.running) {
-            attachments.add([...event.dataTransfer.files]);
+          composer.submit();
+        }}
+        onDragOver={(event) => {
+          if (carriesFiles(event)) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = locked ? "none" : "copy";
+            setDragging(!locked);
           }
-        }
-      }}
-      data-testid="composer"
-      data-thread={threadRootId !== null}
-      data-broadcast={composer.broadcast}
-      data-dragging={dragging}
-    >
-      <TypingNotice
-        place={{ spaceId: space.id, conversationId: conversation.id, threadRootId }}
-        ownMemberId={space.membership.memberId}
-      />
-      {command.reply !== null && <CommandReply space={space} reply={command.reply} onDismiss={command.dismissReply} />}
-      {command.error != null && (
-        <ErrorNote
-          error={command.error}
-          overrides={{ invalid_request: texts.command.failed }}
-          testId="composer-command-error"
-        />
-      )}
-      {dragging && (
-        <p className="text-caption text-muted" data-testid="composer-drop-hint">
-          {messages.files.dropHere}
-        </p>
-      )}
-      <RefusedFiles refused={attachments.refused} onDismiss={attachments.dismissRefused} />
-      <PendingAttachments
-        items={attachments.items}
-        locked={command.running}
-        onRetry={attachments.retry}
-        onRemove={attachments.remove}
-      />
-      <SuggestionPopover
-        suggestions={suggestions}
-        inputRef={composer.inputRef}
-        onIds={composer.onIds}
-        side="top"
-        sheet={sheet}
+        }}
+        onDragLeave={(event) => {
+          // The pointer leaves the field, not just one of its parts.
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+            setDragging(false);
+          }
+        }}
+        onDrop={(event) => {
+          if (carriesFiles(event)) {
+            event.preventDefault();
+            setDragging(false);
+            if (!locked) {
+              attachments.add([...event.dataTransfer.files]);
+            }
+          }
+        }}
+        data-testid="composer"
+        data-thread={threadRootId !== null}
+        data-broadcast={composer.broadcast}
+        data-dragging={dragging}
       >
-        <div className="flex items-end gap-2">
-          <AttachButton disabled={command.running} onFiles={attachments.add} />
-          <label htmlFor={id} className="sr-only">
-            {label}
-          </label>
-          <PopoverAnchor asChild>
-            {/* No length limit on the field: the server counts the text without whitespace at the edges, the field
+        {!inThread && <ScheduledNotice space={space} conversationId={conversation.id} />}
+        <TypingNotice
+          place={{ spaceId: space.id, conversationId: conversation.id, threadRootId }}
+          ownMemberId={space.membership.memberId}
+        />
+        {command.reply !== null && (
+          <CommandReply space={space} reply={command.reply} onDismiss={command.dismissReply} />
+        )}
+        {command.error != null && (
+          <ErrorNote
+            error={command.error}
+            overrides={{ invalid_request: texts.command.failed }}
+            testId="composer-command-error"
+          />
+        )}
+        {schedule.error != null && !picking && (
+          <ErrorNote error={schedule.error} overrides={scheduleErrorTexts} testId="composer-schedule-error" />
+        )}
+        {dragging && (
+          <p className="text-caption text-muted" data-testid="composer-drop-hint">
+            {messages.files.dropHere}
+          </p>
+        )}
+        <RefusedFiles refused={attachments.refused} onDismiss={attachments.dismissRefused} />
+        <PendingAttachments
+          items={attachments.items}
+          locked={locked}
+          onRetry={attachments.retry}
+          onRemove={attachments.remove}
+        />
+        <SuggestionPopover
+          suggestions={suggestions}
+          inputRef={composer.inputRef}
+          onIds={composer.onIds}
+          side="top"
+          sheet={sheet}
+        >
+          <div className="flex items-end gap-2">
+            <AttachButton disabled={locked} onFiles={attachments.add} />
+            <label htmlFor={id} className="sr-only">
+              {label}
+            </label>
+            <PopoverAnchor asChild>
+              {/* No length limit on the field: the server counts the text without whitespace at the edges, the field
                 would count it. */}
-            <Textarea
-              ref={composer.inputRef}
-              id={id}
-              rows={1}
-              value={composer.text}
-              placeholder={label}
-              readOnly={command.running}
-              aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
-              aria-invalid={tooLong ? true : undefined}
-              {...composer.fieldProps}
-              className="max-h-60 min-h-10 flex-1 resize-none pointer-coarse:min-h-touch"
-              onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
-              onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-              onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-              onKeyDown={composer.onKeyDown}
-              onPaste={(event) => {
-                const clipboard = event.clipboardData;
-                const files = [...clipboard.files];
-                if (
-                  !command.running &&
-                  pasteCarriesFiles(
-                    files.length,
-                    clipboard.getData("text/plain"),
-                    clipboard.types.includes("text/html"),
-                  )
-                ) {
-                  event.preventDefault();
-                  attachments.add(files);
-                }
+              <Textarea
+                ref={composer.inputRef}
+                id={id}
+                rows={1}
+                value={composer.text}
+                placeholder={label}
+                readOnly={locked}
+                aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
+                aria-invalid={tooLong ? true : undefined}
+                {...composer.fieldProps}
+                className="max-h-60 min-h-10 flex-1 resize-none pointer-coarse:min-h-touch"
+                onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
+                onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
+                onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
+                onKeyDown={composer.onKeyDown}
+                onPaste={(event) => {
+                  const clipboard = event.clipboardData;
+                  const files = [...clipboard.files];
+                  if (
+                    !locked &&
+                    pasteCarriesFiles(
+                      files.length,
+                      clipboard.getData("text/plain"),
+                      clipboard.types.includes("text/html"),
+                    )
+                  ) {
+                    event.preventDefault();
+                    attachments.add(files);
+                  }
+                }}
+                data-testid="composer-input"
+              />
+            </PopoverAnchor>
+            <EmojiPicker
+              label={texts.emoji}
+              size="iconLg"
+              // What is on its way no longer changes: the field is then disabled, and so is the picker.
+              disabled={locked}
+              onPick={composer.insertEmoji}
+              // The emoji is in the field: work continues there, not at the button.
+              onClosed={(event) => {
+                event.preventDefault();
+                composer.inputRef.current?.focus();
               }}
-              data-testid="composer-input"
-            />
-          </PopoverAnchor>
-          <EmojiPicker
-            label={texts.emoji}
-            size="iconLg"
-            // What is on its way no longer changes: the field is then disabled, and so is the picker.
-            disabled={command.running}
-            onPick={composer.insertEmoji}
-            // The emoji is in the field: work continues there, not at the button.
-            onClosed={(event) => {
-              event.preventDefault();
-              composer.inputRef.current?.focus();
-            }}
-            testId="composer-emoji"
-          >
-            <Smile aria-hidden="true" />
-          </EmojiPicker>
-          <Button
-            type="submit"
-            size="iconLg"
-            aria-label={texts.send}
-            title={texts.send}
-            disabled={!composer.canSend}
-            data-testid="composer-send"
-          >
-            <SendHorizontal aria-hidden="true" />
-          </Button>
-        </div>
-      </SuggestionPopover>
-      <p id={hintId} className="sr-only">
-        {composer.enterSends ? texts.hint : texts.hintTouch}
-      </p>
-      {remaining !== null && <CharacterCounter id={counterId} remaining={remaining} testId="composer-counter" />}
-    </form>
+              testId="composer-emoji"
+            >
+              <Smile aria-hidden="true" />
+            </EmojiPicker>
+            <div className="flex">
+              <Button
+                type="submit"
+                size="iconLg"
+                aria-label={texts.send}
+                title={texts.send}
+                disabled={!composer.canSend}
+                join="start"
+                data-testid="composer-send"
+              >
+                <SendHorizontal aria-hidden="true" />
+              </Button>
+              <SendLaterMenu
+                disabled={!schedule.available}
+                onPick={(at) => schedule.run(at)}
+                onCustom={() => {
+                  schedule.dismiss();
+                  setPicking(true);
+                }}
+                onPicked={focusInput}
+              />
+            </div>
+          </div>
+        </SuggestionPopover>
+        <p id={hintId} className="sr-only">
+          {composer.enterSends ? texts.hint : texts.hintTouch}
+        </p>
+        {remaining !== null && <CharacterCounter id={counterId} remaining={remaining} testId="composer-counter" />}
+      </form>
+      <ScheduleDialog
+        open={picking}
+        onOpenChange={(open) => {
+          setPicking(open);
+          if (!open) {
+            schedule.dismiss();
+          }
+        }}
+        schedule={schedule}
+        inThread={inThread}
+        onScheduled={() => {
+          scheduled.current = true;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (scheduled.current) {
+            scheduled.current = false;
+            event.preventDefault();
+            focusInput();
+          }
+        }}
+      />
+    </>
   );
 }

@@ -11,6 +11,7 @@ import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
 import { announce } from "./notifier";
 import { usePresenceStore } from "./presence-store";
+import { tellScheduledFailures } from "./scheduled";
 import { signals } from "./signals";
 import { useRealtimeStore } from "./store";
 import { useTypingStore } from "./typing-store";
@@ -52,6 +53,10 @@ export function useRealtime(): void {
 
     let greeted = false;
 
+    const stopTelling = tellScheduledFailures(
+      queryClient,
+      (slug) => void navigate({ to: "/s/$slug/scheduled", params: { slug } }),
+    );
     const stop = connectRealtime(SOCKET_PATH, {
       onStatus: (status) => {
         setStatus(status);
@@ -119,6 +124,7 @@ export function useRealtime(): void {
     });
     return () => {
       stop();
+      stopTelling();
       signals.disconnected();
     };
   }, [queryClient, navigate, router, setStatus, setServerBuild]);

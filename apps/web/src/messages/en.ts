@@ -14,6 +14,8 @@ const files = (count: number) => (plural.select(count) === "one" ? `${count} fil
 const hits = (count: number) => (plural.select(count) === "one" ? `${count} hit` : `${count} hits`);
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
+const scheduledMessages = (count: number) =>
+  plural.select(count) === "one" ? `${count} scheduled message` : `${count} scheduled messages`;
 
 function channelLock(field: ChannelField, lock: ChannelLock): string {
   switch (lock) {
@@ -643,6 +645,87 @@ export const en: Messages = {
     pinFailed: "The message was not pinned",
     unpinFailed: "The message is still pinned",
     limit: (max) => `A conversation has at most ${max} pinned messages. Unpin one of them first.`,
+  },
+  scheduled: {
+    title: "Scheduled",
+    description: "Your messages in this space that go out later; the next one comes first.",
+    count: (total, failed) =>
+      failed > 0 ? `${scheduledMessages(total)}, ${failed} of them not sent` : scheduledMessages(total),
+    empty: {
+      title: "Nothing scheduled",
+      text: "“Send later” next to the send button schedules a message for later.",
+    },
+    inConversation: (count) => `${scheduledMessages(count)} in this conversation`,
+    scheduledFor: (when) => `Scheduled for ${when}`,
+    dueAt: (when) => `Was due ${when}`,
+    reply: "Reply in a thread",
+    unknownConversation: "A conversation you no longer see",
+    notSent: "Not sent",
+    failures: {
+      not_member: "You were no longer active in this space.",
+      no_access: "You no longer belonged to the conversation.",
+      archived: "The channel was archived.",
+      mention_not_allowed: "You were no longer allowed to use @channel and @here there.",
+      thread_gone: "The message you reply to was deleted.",
+      invalid:
+        "The text or the files no longer passed the checks for sending, for example a file the virus scan blocked.",
+      error: "The server could not send it.",
+    },
+    newTime: "Pick a new time to send it after all.",
+    files: "Files",
+    edit: "Edit text",
+    reschedule: "Change time",
+    sendNow: "Send now",
+    delete: "Delete",
+    editDialog: {
+      title: "Edit scheduled message",
+      description: "The new text goes out at the scheduled time; the files stay as they are.",
+      label: "Text",
+      gone: "This message is no longer scheduled: it was sent or deleted in the meantime.",
+      saved: "Text saved",
+    },
+    rescheduleDialog: {
+      title: "Change time",
+      description: "The message goes out at the new time.",
+      submit: "Save time",
+      saved: (when) => `Now scheduled for ${when}`,
+    },
+    sending: "The message is being sent now",
+    sendNowFailed: "The message was not sent",
+    deleteFailed: "The scheduled message was not deleted",
+    confirmDelete: {
+      title: "Delete scheduled message?",
+      text: "Its text and its files will be gone. This cannot be undone.",
+      confirm: "Delete",
+    },
+    deleted: "Scheduled message deleted",
+    failedNotice: "A scheduled message was not sent",
+    show: "Show",
+    limit: (max) => `You already have ${max} scheduled messages in this space. Send or delete some first.`,
+    later: {
+      label: "Send later",
+      inOneHour: "In one hour",
+      tomorrowAt: (time) => `Tomorrow at ${time}`,
+      weekdayAt: (weekday, time) => `${weekday} at ${time}`,
+      custom: "Custom time …",
+      failed: "The message was not scheduled.",
+      threadGone: "The message you reply to no longer exists.",
+    },
+    picker: {
+      title: "Send later",
+      description: "Pick when the message goes out.",
+      date: "Date",
+      time: "Time",
+      zone: (zone) => `In your time zone, ${zone}.`,
+      submit: "Schedule",
+      submitting: "Scheduling …",
+      problems: (days) => ({
+        invalid: "Please enter a date and a time.",
+        too_soon: "Pick a time at least one minute from now.",
+        too_late: `Pick a time at most ${days} days from now.`,
+      }),
+      bounds: (days) => `Pick a time between one minute and ${days} days from now.`,
+    },
   },
   search: {
     title: "Search",

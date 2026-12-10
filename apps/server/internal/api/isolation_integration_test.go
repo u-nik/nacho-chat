@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,6 +30,8 @@ type world struct {
 	message uuid.UUID
 	// file was sent in the channel.
 	file uuid.UUID
+	// scheduled is a message the owner scheduled in the channel.
+	scheduled uuid.UUID
 	// pushEndpoint is an address at a push service the server calls.
 	pushEndpoint string
 	// picture is an image the space takes as its icon. The space has one, and so has the member, as the
@@ -47,6 +50,7 @@ func (a *app) world(t *testing.T) world {
 	message := a.say(t, ada, acme, channel.Id, "hello")
 	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("for everybody here"))
 	a.sayWith(t, ada, acme, channel.Id, "see the notes", file.Id)
+	scheduled := a.schedule(t, ada, acme, channel.Id, object{"body": "later"})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
@@ -54,7 +58,7 @@ func (a *app) world(t *testing.T) world {
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
-		channel: channel, message: message.Id, file: file.Id, pushEndpoint: a.pushes.endpoint("planted"),
+		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
 		picture: picture,
 	}
 }
@@ -93,6 +97,8 @@ func (w world) bodies() map[string]struct {
 		"putThreadReadState":     {body: object{"lastReadSeq": 0}},
 		"runCommand":             {body: object{"clientId": uuid.NewString(), "text": "/me planted"}},
 		"createFile":             {body: object{"name": "planted.txt", "size": 7}},
+		"createScheduledMessage": {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
+		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
 	}
@@ -111,6 +117,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{conversationId}", w.channel.Id.String(),
 		"{messageId}", w.message.String(),
 		"{fileId}", w.file.String(),
+		"{scheduledMessageId}", w.scheduled.String(),
 		"{emoji}", "%F0%9F%91%8D",
 	).Replace(pattern)
 }
@@ -170,6 +177,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'mention ' || t::text from mentions t
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
+			union all select 'scheduled ' || t::text from scheduled_messages t
 			union all select 'search ' || t::text from message_search t
 			union all select 'notification ' || t::text from notifications t
 			union all select 'push subscription ' || t::text from push_subscriptions t

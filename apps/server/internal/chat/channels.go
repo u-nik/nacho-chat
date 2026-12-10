@@ -646,10 +646,13 @@ func demoteMain(ctx context.Context, scope *tenant.Scope) error {
 }
 
 // discard takes a channel out of use for good: it is gone for everybody at once, and a job removes it
-// together with what was said in it.
-func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, conversationID uuid.UUID) error {
+// together with what was said in it. What was to be sent there later goes at once; its authors hear of it.
+func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, conversationID uuid.UUID) error {
 	if err := queries.MarkConversationDeleted(ctx, dbgen.MarkConversationDeletedParams{SpaceID: spaceID, ID: conversationID}); err != nil {
 		return fmt.Errorf("delete channel: %w", err)
+	}
+	if err := dropScheduledOfConversation(ctx, queries, outbox, spaceID, conversationID); err != nil {
+		return err
 	}
 	if _, err := s.jobs.InsertTx(ctx, tx, PurgeArgs{SpaceID: spaceID, ConversationID: conversationID}, nil); err != nil {
 		return fmt.Errorf("queue removal of channel: %w", err)
@@ -673,7 +676,7 @@ func (s *Service) DeleteConversation(ctx context.Context, accountID, spaceID, co
 		if conversation.IsDefault {
 			return apierror.DefaultChannel()
 		}
-		if err := s.discard(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
+		if err := s.discard(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, conversationID); err != nil {
 			return err
 		}
 		if err := recordChannel(ctx, scope, audit.ChannelDeleted, conversationID, nil); err != nil {

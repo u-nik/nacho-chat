@@ -168,17 +168,19 @@ func checkAttachments(ids []uuid.UUID) error {
 
 // attach hangs files on a message that was just stored. Only files count that the acting member uploaded
 // for this conversation, confirmed, and has not sent yet, and none the scan blocked; one that does not
-// takes the message back.
-func attach(ctx context.Context, scope *tenant.Scope, message dbgen.Message, ids []uuid.UUID) error {
+// takes the message back. scheduled is the scheduled message the files wait with, nil for a message sent
+// now: each takes only its own.
+func attach(ctx context.Context, scope *tenant.Scope, message dbgen.Message, ids []uuid.UUID, scheduled *uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	attached, err := scope.Queries.AttachFiles(ctx, dbgen.AttachFilesParams{
-		SpaceID:        message.SpaceID,
-		MessageID:      &message.ID,
-		FileIds:        ids,
-		ConversationID: &message.ConversationID,
-		UploaderID:     scope.Member.ID,
+		SpaceID:            message.SpaceID,
+		MessageID:          &message.ID,
+		FileIds:            ids,
+		ConversationID:     &message.ConversationID,
+		UploaderID:         scope.Member.ID,
+		ScheduledMessageID: scheduled,
 	})
 	if err != nil {
 		return fmt.Errorf("attach files: %w", err)

@@ -287,13 +287,92 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterPin = page[len(page)-1].MessageID
 	}
 	w.End()
+	w.Array("scheduledMessages")
+	afterAt, afterID := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), uuid.Nil
+	for {
+		var page []openapi.ExportedScheduledMessage
+		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+			var err error
+			page, err = exportScheduled(ctx, scope, author, afterAt, afterID)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for _, scheduled := range page {
+			w.Value("", scheduled)
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterAt, afterID = page[len(page)-1].SendAt, page[len(page)-1].Id
+	}
+	w.End()
 	w.End()
 	return w.Err()
 }
 
+// exportScheduled reads a page of the member's scheduled messages after (afterAt, afterID), with their files.
+func exportScheduled(ctx context.Context, scope *tenant.Scope, author uuid.UUID, afterAt time.Time, afterID uuid.UUID) ([]openapi.ExportedScheduledMessage, error) {
+	queries, spaceID := scope.Queries, scope.Space.ID
+	rows, err := queries.ListScheduledMessagesOfMember(ctx, dbgen.ListScheduledMessagesOfMemberParams{
+		SpaceID: spaceID, AuthorID: author, AfterAt: afterAt, AfterID: afterID, MaxRows: exportPage,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list scheduled messages: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	fileRows, err := queries.ListFilesOfScheduledMessages(ctx, dbgen.ListFilesOfScheduledMessagesParams{SpaceID: spaceID, ScheduledMessageIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list files of scheduled messages: %w", err)
+	}
+	files := map[uuid.UUID][]openapi.ExportedFile{}
+	for _, row := range fileRows {
+		files[*row.ScheduledMessageID] = append(files[*row.ScheduledMessageID], exportedFile(scope.Space, row))
+	}
+	page := make([]openapi.ExportedScheduledMessage, len(rows))
+	for i, row := range rows {
+		page[i] = openapi.ExportedScheduledMessage{
+			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Body: row.Body,
+			SendAt: row.SendAt, State: openapi.ScheduledMessageState(row.State), CreatedAt: row.CreatedAt,
+			Files: files[row.ID],
+		}
+		if row.Failure != nil {
+			failure := openapi.ScheduledMessageFailure(*row.Failure)
+			page[i].Failure = &failure
+		}
+		if page[i].Files == nil {
+			page[i].Files = []openapi.ExportedFile{}
+		}
+	}
+	return page, nil
+}
+
+// exportedFile is a file as an export lists it. It has an address only while it can be fetched there:
+// released, and in a space that is not deleted (getFileContent).
+func exportedFile(space dbgen.Space, row dbgen.File) openapi.ExportedFile {
+	file := openapi.ExportedFile{
+		Id: row.ID, Name: row.Name, Size: row.Size, MediaType: row.MediaType, Status: openapi.FileStatus(row.Status),
+		UploaderId: row.UploaderID, CreatedAt: row.CreatedAt,
+	}
+	if chat.Downloadable(row.Status) && space.DeletedAt == nil {
+		address := urls.FileContent(space.ID.String(), row.ID.String(), false)
+		file.ContentPath = &address
+	}
+	return file
+}
+
 // exportMessages reads a page of the messages and replies in conversations of the scope's space, with
-// their reactions and files; with author only those of this member. A file has an address only while it
-// can be fetched there: released, and in a space that is not deleted (getFileContent).
+// their reactions and files; with author only those of this member.
 func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uuid.UUID, author *uuid.UUID, after uuid.UUID) ([]openapi.ExportedMessage, error) {
 	queries, spaceID := scope.Queries, scope.Space.ID
 	rows, err := queries.ListMessagesForExport(ctx, dbgen.ListMessagesForExportParams{
@@ -338,15 +417,7 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 		if row.MessageID == nil {
 			continue
 		}
-		file := openapi.ExportedFile{
-			Id: row.ID, Name: row.Name, Size: row.Size, MediaType: row.MediaType, Status: openapi.FileStatus(row.Status),
-			UploaderId: row.UploaderID, CreatedAt: row.CreatedAt,
-		}
-		if chat.Downloadable(row.Status) && scope.Space.DeletedAt == nil {
-			address := urls.FileContent(spaceID.String(), row.ID.String(), false)
-			file.ContentPath = &address
-		}
-		files[*row.MessageID] = append(files[*row.MessageID], file)
+		files[*row.MessageID] = append(files[*row.MessageID], exportedFile(scope.Space, row))
 	}
 	page := make([]openapi.ExportedMessage, len(rows))
 	for i, row := range rows {
