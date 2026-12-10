@@ -1,6 +1,6 @@
 -- +goose Up
 
--- Link previews (specification 3.19). A Space can switch them off; a constant default rewrites no rows.
+-- Link previews (specification 3.20). A Space can switch them off; a constant default rewrites no rows.
 alter table spaces add column link_previews boolean not null default true;
 
 -- The preview of one of the first three links of a message. position is the place of the link among
@@ -67,8 +67,9 @@ create policy link_preview_budgets_update on link_preview_budgets for update
 grant select, insert, update on link_preview_budgets to nacho_app;
 
 -- Pictures of previews that no longer belong to one, and the pictures a job is about to store. An object
--- is never removed right away (specification 7.4): file_cleanup removes it 30 days later, unless a preview
--- still shows it; previews of the same address share their picture for a day after the fetch.
+-- is never removed right away (specification 7.4): file_cleanup removes it 30 days after it was last noted,
+-- unless a preview still shows it; previews of the same address share their picture for a day after the
+-- fetch.
 create table link_preview_images_removed (
     space_id   uuid        not null references spaces (id) on delete cascade,
     object_key text        not null,
@@ -84,10 +85,13 @@ create policy link_preview_images_removed_select on link_preview_images_removed 
     using (space_id = nacho_space());
 create policy link_preview_images_removed_insert on link_preview_images_removed for insert
     with check (space_id = nacho_space());
+-- Noting a picture again moves its moment forward.
+create policy link_preview_images_removed_update on link_preview_images_removed for update
+    using (space_id = nacho_space()) with check (space_id = nacho_space());
 create policy link_preview_images_removed_delete on link_preview_images_removed for delete
     using (space_id = nacho_space());
 
-grant select, insert, delete on link_preview_images_removed to nacho_app;
+grant select, insert, update, delete on link_preview_images_removed to nacho_app;
 
 -- Spaces with pictures of previews that were removed before removed_before; worker then removes their
 -- objects per Space.

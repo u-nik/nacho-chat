@@ -1,4 +1,4 @@
-# A web site for the browser tests of link previews (docs/specification.md 3.19): worker fetches its pages as
+# A web site for the browser tests of link previews (docs/specification.md 3.20): worker fetches its pages as
 # it fetches those of the internet. For the local kind cluster only. The guard refuses addresses inside the
 # cluster; dev/values.local.yaml names this one host in outbound.internalHosts, under its full name, the way an
 # installation lets in an intranet. The Service listens on port 80, the only HTTP port the guard calls.

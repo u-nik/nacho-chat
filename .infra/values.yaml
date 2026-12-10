@@ -315,14 +315,14 @@ push:
   # in lower case, without scheme, port and path. Every entry also allows the names below it.
   extraHosts: []
 
-# Link previews (docs/specification.md 3.19): worker fetches the page behind the first three links of a
+# Link previews (docs/specification.md 3.20): worker fetches the page behind the first three links of a
 # message and shows title, description, site name and a picture under it. A Space can switch them off in
 # its settings; enabled: false switches them off for the whole installation, for clusters without a way to
 # the internet.
 linkPreviews:
   enabled: true
 
-# Calls to addresses that come from members, today the links of messages (docs/specification.md 3.19). Only
+# Calls to addresses that come from members, today the links of messages (docs/specification.md 3.20). Only
 # http and https on ports 80 and 443; addresses inside the cluster and private networks are refused. Every
 # list holds host names in lower case, without scheme, port and path; allowHosts and denyHosts also match
 # the names below an entry. The installation's own hosts are always denied.

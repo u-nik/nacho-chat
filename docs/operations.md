@@ -305,7 +305,7 @@ happens only after a while or never: there, whoever installed it installs it ane
 ## Link previews
 
 For the first three links of a message, `worker` fetches the page and shows its title, description, site name and
-picture under the message (specification 3.19). These are the only calls of the installation to addresses that members
+picture under the message (specification 3.20). These are the only calls of the installation to addresses that members
 write, and they go through one guard (`internal/outbound`): only `http` and `https` on ports 80 and 443, no credentials
 in the address, and never to an address inside the cluster or a private network, which the guard checks at the moment
 it connects. At most three redirects, five seconds, 1 MiB of a page and 5 MiB of a picture per call; at most 60 pages per

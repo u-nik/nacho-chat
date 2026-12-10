@@ -3106,7 +3106,7 @@ components:
         linkPreviews:
           type: boolean
           description: |
-            Links in new and edited messages get a preview (specification 3.19). Switched off, no page is
+            Links in new and edited messages get a preview (specification 3.20). Switched off, no page is
             fetched any more, also not for links still waiting; previews already shown stay. Where the
             installation has switched previews off (`linkPreviews` in the public configuration), the setting
             has no effect.
@@ -4549,7 +4549,7 @@ components:
           nullable: true
     LinkPreview:
       type: object
-      description: What a page says about itself, fetched by the server once (specification 3.19).
+      description: What a page says about itself, fetched by the server once (specification 3.20).
       required: [position, url, host, title, description, siteName, image]
       properties:
         position:

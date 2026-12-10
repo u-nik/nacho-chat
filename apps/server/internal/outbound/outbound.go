@@ -1,5 +1,5 @@
 // Package outbound is the only way a role calls an address that comes from users: today the links of
-// messages, later the custom commands and webhooks of a Space (docs/specification.md 3.10, 3.19). Web
+// messages, later the custom commands and webhooks of a Space (docs/specification.md 3.10, 3.20). Web
 // Push keeps its own, stricter list of push services (internal/push).
 //
 // What it calls: http and https on ports 80 and 443, without credentials in the address, at a host the
@@ -32,12 +32,13 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"golang.org/x/net/idna"
 )
 
 const (
-	// UserAgent is how every call introduces itself: a site that wants nothing to do with previews can
-	// refuse it by name.
-	UserAgent = "Mozilla/5.0 (compatible; Nacho link preview)"
+	// UserAgent is how every call introduces itself: a site that wants nothing to do with Nacho can refuse
+	// it by name.
+	UserAgent = "Mozilla/5.0 (compatible; Nacho)"
 	// Timeout is how long one call may take in all: connecting, redirects and reading the body.
 	Timeout = 5 * time.Second
 	// MaxRedirects is how often a call follows a redirect.
@@ -181,6 +182,9 @@ func (c *Client) Collect(ch chan<- prometheus.Metric) { c.calls.Collect(ch) }
 func normalized(hosts []string) []string {
 	var out []string
 	for _, host := range hosts {
+		if ascii, err := idna.Lookup.ToASCII(strings.TrimSpace(host)); err == nil {
+			host = ascii
+		}
 		if host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), "."); host != "" {
 			out = append(out, host)
 		}
@@ -198,17 +202,19 @@ func below(host string, names []string) bool {
 	return false
 }
 
-// hostOf is the host of an address as the lists compare it: lower case, without a final dot.
+// hostOf is the host of an address as the lists compare it and as net/http connects to it: in the ASCII
+// form of internationalized names (IDNA), lower case, without a final dot. A name in full-width letters is
+// the same host as in ASCII. Empty if the name has no such form.
 func hostOf(address *url.URL) string {
-	return strings.TrimSuffix(strings.ToLower(address.Hostname()), ".")
+	host, err := idna.Lookup.ToASCII(address.Hostname())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
-// Check reports whether an address may be called at all, before anything is resolved: ErrRefused if not.
+// check reports whether an address may be called at all, before anything is resolved: ErrRefused if not.
 // Where the name leads is checked only when connecting.
-func (c *Client) Check(address *url.URL) error {
-	return c.check(address)
-}
-
 func (c *Client) check(address *url.URL) error {
 	if address.Scheme != "http" && address.Scheme != "https" {
 		return fmt.Errorf("%w: scheme", ErrRefused)
@@ -218,7 +224,7 @@ func (c *Client) check(address *url.URL) error {
 	}
 	host := hostOf(address)
 	if host == "" {
-		return fmt.Errorf("%w: no host", ErrRefused)
+		return fmt.Errorf("%w: no host or none in ASCII", ErrRefused)
 	}
 	if port := address.Port(); port != "" && !slices.Contains(c.ports, port) {
 		return fmt.Errorf("%w: port", ErrRefused)
@@ -292,8 +298,6 @@ type Answer struct {
 	MediaType string
 	Charset   string
 	Body      []byte
-	// Cut says that the body went on beyond what was read.
-	Cut bool
 }
 
 // Request names what to call and how much to read of it.
@@ -358,7 +362,7 @@ func (c *Client) get(ctx context.Context, request Request) (Answer, int, error) 
 		if !request.Cut {
 			return Answer{}, response.StatusCode, ErrTooLarge
 		}
-		answer.Body, answer.Cut = body[:request.Limit], true
+		answer.Body = body[:request.Limit]
 	}
 	if mediaType, params, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err == nil {
 		answer.MediaType, answer.Charset = mediaType, params["charset"]

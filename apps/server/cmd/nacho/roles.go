@@ -395,7 +395,7 @@ func runWorker(ctx context.Context) error {
 }
 
 // outboundClient is how worker calls addresses from users. The installation itself is never one of them:
-// neither the application nor its object storage nor its Keycloak (docs/specification.md 3.19).
+// neither the application nor its object storage nor its Keycloak (docs/specification.md 3.20).
 func outboundClient(cfg config.Worker) *outbound.Client {
 	own := []string{cfg.PublicURL.Hostname(), cfg.ObjectStore.PublicURL.Hostname()}
 	if issuer, err := url.Parse(cfg.OIDC.IssuerURL); err == nil && issuer.Hostname() != "" {

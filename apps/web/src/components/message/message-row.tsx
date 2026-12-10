@@ -221,7 +221,7 @@ export const MessageRow = memo(function MessageRow({
             archived || message.author.id !== ownMemberId
               ? null
               : // The card with the focused button goes: focus moves to the message's menu.
-                (position) => handlers.removePreview(message, position, () => menuRef.current?.focus())
+                (preview) => handlers.removePreview(message, preview, () => menuRef.current?.focus())
           }
         />
         <MessageReactions message={message} canReact={!archived} onToggle={(emoji) => handlers.react(message, emoji)} />

@@ -130,7 +130,7 @@ func previewPath(space openapi.Space, conversation, message uuid.UUID, position 
 
 // A link shows its preview for everybody in the conversation, without a reload: the page is fetched once,
 // its picture goes through the code of thumbnails and comes from the object store after the check of
-// who asks (docs/specification.md 3.19).
+// who asks (docs/specification.md 3.20).
 func TestALinkShowsItsPreviewForEveryoneInTheConversation(t *testing.T) {
 	a := newApp(t)
 	pages := a.site(t)
@@ -499,13 +499,58 @@ func TestThePicturesOfPreviewsGoWithTheirMessage(t *testing.T) {
 	if n := a.count(t, "select count(*) from link_preview_images_removed"); n != 0 {
 		t.Errorf("%d notes are left after the cleanup", n)
 	}
-	// When the last preview that shows it goes, the picture is noted again, and goes 30 days later.
+	// When the last preview that shows it goes, the picture is noted again, from now on: also where an older
+	// note of it is still there, as of a preview that went a month ago.
+	a.sql(t, "insert into link_preview_images_removed (space_id, object_key, removed_at) values ($1, $2, now() - interval '31 days')", acme.Id, shared)
 	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, channel.Id, second.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("delete: status %d", got.status)
+	}
+	if n := a.count(t, "select count(*) from link_preview_images_removed where object_key = $1 and removed_at > now() - interval '1 hour'", shared); n != 1 {
+		t.Fatal("the picture is not noted anew when its last preview goes")
+	}
+	cleanup()
+	if !a.stored(t, shared) {
+		t.Error("the shared picture is gone the moment its last preview went")
 	}
 	a.sql(t, "update link_preview_images_removed set removed_at = now() - interval '31 days'")
 	cleanup()
 	if a.stored(t, shared) {
-		t.Error("the shared picture is still stored after the last message that showed it went")
+		t.Error("the shared picture is still stored 31 days after the last message that showed it went")
+	}
+}
+
+// In an archived channel everything stays as it is, the previews too.
+func TestAPreviewInAnArchivedChannelStays(t *testing.T) {
+	a := newApp(t)
+	pages := a.site(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	town := a.channel(t, ada, acme, "town", nil)
+	sent := a.say(t, ada, acme, town.Id, "<"+pages.url("/article")+">")
+	a.startWorker(t)
+	a.settled(t, sent.Id)
+	into[openapi.Conversation](t, a.patchChannel(t, ada, acme, a.conversation(t, ada, acme, town.Id), object{"archived": true}), http.StatusOK)
+	if got := a.call(t, ada, http.MethodDelete, previewPath(acme, town.Id, sent.Id, "0"), nil); !got.failed(t, http.StatusConflict, "conversation_archived") {
+		t.Errorf("removing a preview in an archived channel: status %d, body %q", got.status, got.body)
+	}
+	if shown := previewsIn(a.message(t, ada, acme, town.Id, sent.Id)); len(shown) != 1 {
+		t.Errorf("the preview in the archived channel is %+v", shown)
+	}
+}
+
+// A link whose job the queue gave up waits for good, until an edit that keeps the link brings it another.
+func TestAnEditBringsALinkStillWaitingAnotherJob(t *testing.T) {
+	a := newApp(t)
+	pages := a.site(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	sent := a.say(t, ada, acme, channel.Id, "<"+pages.url("/article")+">")
+	a.sql(t, "delete from river.river_job where kind = 'link_preview'")
+	a.call(t, ada, http.MethodPatch, messagePath(acme, channel.Id, sent.Id), object{"body": "Now with words <" + pages.url("/article") + ">"})
+	a.startWorker(t)
+	a.settled(t, sent.Id)
+	if states := a.previewStates(t, sent.Id); states != "ready" {
+		t.Errorf("after the edit: %q", states)
 	}
 }

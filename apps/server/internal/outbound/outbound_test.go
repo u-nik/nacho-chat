@@ -101,7 +101,7 @@ func TestCheckRefusesWhatIsNotAPage(t *testing.T) {
 		"https://www.blocked.example/": true,
 		"https://notblocked.example/":  false,
 	} {
-		err := client.Check(mustURL(t, raw))
+		err := client.check(mustURL(t, raw))
 		if refused != errors.Is(err, ErrRefused) {
 			t.Errorf("%s: refused %v, got %v", raw, refused, err)
 		}
@@ -118,7 +118,7 @@ func TestAnAllowListLetsOnlyItsHostsThrough(t *testing.T) {
 		"https://notexample.com/":         true,
 		"https://example.com.example.org": true,
 	} {
-		err := client.Check(mustURL(t, raw))
+		err := client.check(mustURL(t, raw))
 		if refused != errors.Is(err, ErrRefused) {
 			t.Errorf("%s: refused %v, got %v", raw, refused, err)
 		}
@@ -150,7 +150,7 @@ func TestAPageIsFetchedWithAFixedUserAgentAndNoCookies(t *testing.T) {
 	if !second.Load() || answer.URL.Path != "/page" {
 		t.Fatalf("followed to %v", answer.URL)
 	}
-	if answer.MediaType != "text/html" || answer.Charset != "ISO-8859-1" || string(answer.Body) != "<title>Hi</title>" || answer.Cut {
+	if answer.MediaType != "text/html" || answer.Charset != "ISO-8859-1" || string(answer.Body) != "<title>Hi</title>" {
 		t.Fatalf("answer %+v", answer)
 	}
 }
@@ -273,8 +273,8 @@ func TestABodyBeyondTheLimit(t *testing.T) {
 			t.Errorf("%s whole: %v", path, err)
 		}
 		answer, err := get(client, address, 1024, true)
-		if err != nil || len(answer.Body) != 1024 || !answer.Cut {
-			t.Errorf("%s cut: %d bytes, cut %v, %v", path, len(answer.Body), answer.Cut, err)
+		if err != nil || len(answer.Body) != 1024 {
+			t.Errorf("%s cut: %d bytes, %v", path, len(answer.Body), err)
 		}
 	}
 }
@@ -354,7 +354,23 @@ func TestThroughAProxyAnAddressWrittenAsANumberIsStillChecked(t *testing.T) {
 		"http://8.8.8.8/":           false,
 		"https://example.com:8443/": true,
 	} {
-		if err := client.Check(mustURL(t, raw)); refused != errors.Is(err, ErrRefused) {
+		if err := client.check(mustURL(t, raw)); refused != errors.Is(err, ErrRefused) {
+			t.Errorf("%s: refused %v, got %v", raw, refused, err)
+		}
+	}
+}
+
+func TestAnInternationalNameIsJudgedAsItIsCalled(t *testing.T) {
+	client := New(Config{DenyHosts: []string{"app.nacho.example", "bücher.example"}, Proxy: mustURL(t, "http://proxy.internal:3128")})
+	for raw, refused := range map[string]bool{
+		"https://ａｐｐ.nacho.example/":     true, // full-width letters, the same host
+		"https://APP.nacho.example/":     true,
+		"https://xn--bcher-kva.example/": true, // the ASCII form of a listed name
+		"https://bücher.example/":        true,
+		"http://１２７.０.０.１/":              true, // full-width digits, through the proxy
+		"https://bucher.example/":        false,
+	} {
+		if err := client.check(mustURL(t, raw)); refused != errors.Is(err, ErrRefused) {
 			t.Errorf("%s: refused %v, got %v", raw, refused, err)
 		}
 	}

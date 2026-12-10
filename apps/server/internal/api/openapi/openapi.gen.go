@@ -1786,7 +1786,7 @@ type InvitedSpace struct {
 	Name    string  `json:"name"`
 }
 
-// LinkPreview What a page says about itself, fetched by the server once (specification 3.19).
+// LinkPreview What a page says about itself, fetched by the server once (specification 3.20).
 type LinkPreview struct {
 	Description string `json:"description"`
 
@@ -2533,7 +2533,7 @@ type SpaceSettings struct {
 	// InvitationLinksEnabled When switched off, invitation links can be neither created nor accepted.
 	InvitationLinksEnabled bool `json:"invitationLinksEnabled"`
 
-	// LinkPreviews Links in new and edited messages get a preview (specification 3.19). Switched off, no page is
+	// LinkPreviews Links in new and edited messages get a preview (specification 3.20). Switched off, no page is
 	// fetched any more, also not for links still waiting; previews already shown stay. Where the
 	// installation has switched previews off (`linkPreviews` in the public configuration), the setting
 	// has no effect.

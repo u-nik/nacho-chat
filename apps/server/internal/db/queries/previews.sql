@@ -7,13 +7,6 @@ where space_id = @space_id
   and state = 'ready'
 order by message_id, position;
 
--- name: ListPreviewsOfMessage :many
-select *
-from link_previews
-where space_id = @space_id
-  and message_id = @message_id
-order by link_previews.position;
-
 -- name: GetPreview :one
 select *
 from link_previews
@@ -45,7 +38,7 @@ insert into link_preview_images_removed (space_id, object_key)
 select removed.space_id, removed.image_key
 from removed
 where removed.image_key is not null
-on conflict do nothing;
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
 
 -- name: MarkPreviewRemoved :exec
 -- Whoever wrote the message took the preview away: the row stays without what it showed.
@@ -98,12 +91,15 @@ where space_id = @space_id
 
 -- name: LockMessageOfPreviews :one
 -- The job locks the message before its previews, as an edit and a deletion do; it takes no lock on the
--- conversation.
-select *
-from messages
-where space_id = @space_id
-  and id = @id
-for update;
+-- conversation. A message of a deleted channel is none: the purge has noted the pictures of its previews
+-- already, and a picture noted after that would be lost.
+select m.*
+from messages m
+         join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
+where m.space_id = @space_id
+  and m.id = @id
+  and c.deleted_at is null
+for update of m;
 
 -- name: SpendPreviewBudget :one
 -- Counts one fetch against the minute of the Space and returns the minute with what it has used, this
@@ -122,12 +118,19 @@ returning window_start, used;
 -- name: NotePreviewImagesRemoved :exec
 insert into link_preview_images_removed (space_id, object_key)
 select @space_id, unnest(@object_keys::text[])
-on conflict do nothing;
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
 
 -- name: ForgetRemovedPreviewImages :exec
 delete from link_preview_images_removed
 where space_id = @space_id
   and object_key = any (@object_keys::text[]);
+
+-- name: ForgetPreviewImagesRemovedBefore :exec
+-- What the cleanup has dealt with; a picture noted again in the meantime keeps its new note.
+delete from link_preview_images_removed
+where space_id = @space_id
+  and object_key = any (@object_keys::text[])
+  and removed_at < @removed_before;
 
 -- name: NotePreviewImagesOfConversationRemoved :exec
 -- Before a deleted channel goes for good: the pictures of its previews are noted for removal.
@@ -138,7 +141,7 @@ from link_previews l
 where l.space_id = @space_id
   and m.conversation_id = @conversation_id
   and l.image_key is not null
-on conflict do nothing;
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
 
 -- name: SpacesWithPreviewImagesToRemove :many
 select nacho_spaces_with_preview_images_to_remove(@removed_before, @max_rows)::uuid as id;

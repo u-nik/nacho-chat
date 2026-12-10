@@ -1609,7 +1609,7 @@ export interface components {
             invitationLinksEnabled: boolean;
             searchLanguage: components["schemas"]["SearchLanguage"];
             /**
-             * @description Links in new and edited messages get a preview (specification 3.19). Switched off, no page is
+             * @description Links in new and edited messages get a preview (specification 3.20). Switched off, no page is
              *     fetched any more, also not for links still waiting; previews already shown stay. Where the
              *     installation has switched previews off (`linkPreviews` in the public configuration), the setting
              *     has no effect.
@@ -2323,7 +2323,7 @@ export interface components {
             /** @description Address of the message in the web client, for copying. */
             permalink: string;
         };
-        /** @description What a page says about itself, fetched by the server once (specification 3.19). */
+        /** @description What a page says about itself, fetched by the server once (specification 3.20). */
         LinkPreview: {
             /** @description Place of the link among the first three links of the text, from 0; it names the preview in `deleteLinkPreview`. */
             position: number;

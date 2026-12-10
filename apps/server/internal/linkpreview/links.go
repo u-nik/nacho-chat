@@ -1,5 +1,5 @@
 // Package linkpreview reads what a link preview needs: the links of a message (outside of code) and what
-// a page says about itself (docs/specification.md 3.19). It calls nothing itself; internal/outbound does
+// a page says about itself (docs/specification.md 3.20). It calls nothing itself; internal/outbound does
 // that.
 package linkpreview
 
@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 // MaxURLLength is how long a link may be to get a preview, in bytes.
@@ -55,8 +57,10 @@ func previewable(raw string, own func(host string) bool) (string, bool) {
 	if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.User != nil || address.Opaque != "" {
 		return "", false
 	}
-	host := strings.TrimSuffix(strings.ToLower(address.Hostname()), ".")
-	if host == "" || (own != nil && own(host)) {
+	// The host as net/http connects to it: a name in full-width letters is the same host as in ASCII.
+	host, err := idna.Lookup.ToASCII(address.Hostname())
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if err != nil || host == "" || (own != nil && own(host)) {
 		return "", false
 	}
 	// Ports and the rest are the guard's to judge when the page is fetched (internal/outbound): such a link
@@ -154,7 +158,7 @@ var (
 	// inlineLink is the target of [text](target), with or without angle brackets.
 	inlineLink = regexp.MustCompile(`\]\(\s*(?:<([^<>\n]*)>|([^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*))`)
 	// literal is a link without markup as GitHub's Markdown recognizes it: a scheme or www. and a domain.
-	literal = regexp.MustCompile(`(?i:https?://)[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+[^\s<]*|(?i:www\.)[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*[^\s<]*`)
+	literal = regexp.MustCompile(`(?i:https?://|www\.)[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*[^\s<]*`)
 )
 
 // linksIn returns the links of a paragraph in the order they stand, without those in inline code. A link

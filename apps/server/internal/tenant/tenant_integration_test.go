@@ -348,6 +348,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update link_previews set title = 'taken over' where space_id = $1",
 			"delete from link_previews where space_id = $1",
 			"update link_preview_budgets set used = 99 where space_id = $1",
+			"update link_preview_images_removed set removed_at = now() where space_id = $1",
 			"delete from link_preview_images_removed where space_id = $1",
 			"delete from mentions where space_id = $1",
 			"delete from conversation_members where space_id = $1",

@@ -212,7 +212,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- if and (ne $role "realtime") (not $.Values.linkPreviews.enabled) }}
-            # Link previews are switched off for the installation (docs/specification.md 3.19).
+            # Link previews are switched off for the installation (docs/specification.md 3.20).
             - name: NACHO_LINK_PREVIEWS
               value: "false"
             {{- end }}

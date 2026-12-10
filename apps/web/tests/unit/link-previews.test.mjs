@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { previewName, shownPreviews } from "../../src/lib/link-previews.ts";
+import { previewName, previewPosition, shownPreviews } from "../../src/lib/link-previews.ts";
 
 const PREVIEW = {
   position: 0,
@@ -31,4 +31,17 @@ test("a preview is named by its title, else its site, else its host", () => {
   assert.equal(previewName(PREVIEW), "An article");
   assert.equal(previewName({ ...PREVIEW, title: "" }), "Example");
   assert.equal(previewName({ ...PREVIEW, title: "", siteName: "" }), "example.com");
+});
+
+test("the place of a preview is looked up by its link: an edit may have moved it or taken it away", () => {
+  const moved = {
+    ...MESSAGE,
+    previews: [
+      { ...PREVIEW, url: "https://example.com/new" },
+      { ...PREVIEW, position: 1 },
+    ],
+  };
+  assert.equal(previewPosition(MESSAGE, PREVIEW.url), 0);
+  assert.equal(previewPosition(moved, PREVIEW.url), 1);
+  assert.equal(previewPosition({ ...MESSAGE, previews: [] }, PREVIEW.url), null);
 });

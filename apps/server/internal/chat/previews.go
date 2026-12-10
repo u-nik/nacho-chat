@@ -26,7 +26,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
-// Link previews (docs/specification.md 3.19).
+// Link previews (docs/specification.md 3.20).
 const (
 	// MaxPreviewsPerMessage is for how many links of a message worker fetches a preview.
 	MaxPreviewsPerMessage = 3
@@ -114,10 +114,13 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 				break
 			}
 		}
-		if !found {
-			if !s.previews || !scope.Space.LinkPreviews {
-				continue
-			}
+		switch {
+		case !found && (!s.previews || !scope.Space.LinkPreviews):
+			continue
+		case !found:
+			waiting = true
+		case row.State == statePending && s.previews && scope.Space.LinkPreviews:
+			// Still waiting, perhaps for a job the queue gave up: the edit brings it another.
 			waiting = true
 		}
 		if err := scope.Queries.InsertPreview(ctx, row); err != nil {
@@ -218,7 +221,8 @@ func (s *Service) RemoveLinkPreview(ctx context.Context, accountID, spaceID, con
 		if message.DeletedAt != nil {
 			return apierror.NotFound()
 		}
-		if message.AuthorID != scope.Member.ID {
+		// The preview belongs to the text: whoever may edit it decides about it.
+		if !scope.Member.CanEditMessage(message.AuthorID) {
 			return apierror.Forbidden()
 		}
 		if conversation.ArchivedAt != nil {
@@ -563,11 +567,14 @@ func (s *Service) removeRemovedPreviewImages(ctx context.Context, spaceID uuid.U
 		images, err = scope.Queries.ListPreviewImagesToRemove(ctx, dbgen.ListPreviewImagesToRemoveParams{SpaceID: spaceID, RemovedBefore: removedBefore, MaxRows: fileCleanupBatch})
 		return err
 	})
-	if errors.Is(err, tenant.ErrSpaceGone) || len(images) == 0 {
+	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("list pictures of previews to remove: %w", err)
+	}
+	if len(images) == 0 {
+		return nil
 	}
 	keys := make([]string, 0, len(images))
 	for _, image := range images {
@@ -580,7 +587,7 @@ func (s *Service) removeRemovedPreviewImages(ctx context.Context, spaceID uuid.U
 		keys = append(keys, image.ObjectKey)
 	}
 	err = s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
-		return scope.Queries.ForgetRemovedPreviewImages(ctx, dbgen.ForgetRemovedPreviewImagesParams{SpaceID: spaceID, ObjectKeys: keys})
+		return scope.Queries.ForgetPreviewImagesRemovedBefore(ctx, dbgen.ForgetPreviewImagesRemovedBeforeParams{SpaceID: spaceID, ObjectKeys: keys, RemovedBefore: removedBefore})
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil

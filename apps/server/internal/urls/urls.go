@@ -45,7 +45,7 @@ func (p *Public) WebSocketOrigin() string {
 }
 
 // Owns reports whether host is the application's or lies below it: a link there leads into the
-// installation itself and gets no preview (docs/specification.md 3.19).
+// installation itself and gets no preview (docs/specification.md 3.20).
 func (p *Public) Owns(host string) bool {
 	own := strings.ToLower(p.base.Hostname())
 	host = strings.TrimSuffix(strings.ToLower(host), ".")

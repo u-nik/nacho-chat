@@ -153,6 +153,40 @@ function parsePinChange(value: unknown): Schemas["PinChange"] | undefined {
   return { memberId: value.memberId, added: value.added, pinCount: value.pinCount };
 }
 
+// A message's link previews (specification 3.20). One that cannot be read is dropped; the message stays.
+function parsePreviews(value: unknown): Schemas["LinkPreview"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const previews: Schemas["LinkPreview"][] = [];
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      !isSeq(entry.position, 0) ||
+      typeof entry.url !== "string" ||
+      typeof entry.host !== "string" ||
+      typeof entry.title !== "string" ||
+      typeof entry.description !== "string" ||
+      typeof entry.siteName !== "string"
+    ) {
+      continue;
+    }
+    const image = isRecord(entry.image) ? entry.image : null;
+    const imageSize = parseSize(image);
+    previews.push({
+      position: entry.position,
+      url: entry.url,
+      host: entry.host,
+      title: entry.title,
+      description: entry.description,
+      siteName: entry.siteName,
+      image:
+        image !== null && imageSize !== null && typeof image.url === "string" ? { url: image.url, ...imageSize } : null,
+    });
+  }
+  return previews;
+}
+
 function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {
   if (!isRecord(value) || !isId(value.emoji) || !isId(value.memberId) || typeof value.added !== "boolean") {
     return undefined;
@@ -160,8 +194,8 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
   return { emoji: value.emoji, memberId: value.memberId, added: value.added };
 }
 
-// What came with M3 and M4 (kind, mentions, reactions, thread, revision, files) and later (pin) is missing in events
-// from an older server and then gets the value of a message without any of it.
+// What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews) is missing
+// in events from an older server and then gets the value of a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -195,6 +229,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     threadRootId: isId(value.threadRootId) ? value.threadRootId : null,
     thread: parseThread(value.thread),
     attachments: parseFiles(value.attachments),
+    previews: parsePreviews(value.previews),
     revision: isSeq(value.revision, 1) ? value.revision : 1,
     editedAt: value.editedAt,
     deletedAt: value.deletedAt,

@@ -51,6 +51,25 @@ func (q *Queries) FindPreviewResult(ctx context.Context, arg FindPreviewResultPa
 	return i, err
 }
 
+const forgetPreviewImagesRemovedBefore = `-- name: ForgetPreviewImagesRemovedBefore :exec
+delete from link_preview_images_removed
+where space_id = $1
+  and object_key = any ($2::text[])
+  and removed_at < $3
+`
+
+type ForgetPreviewImagesRemovedBeforeParams struct {
+	SpaceID       uuid.UUID
+	ObjectKeys    []string
+	RemovedBefore time.Time
+}
+
+// What the cleanup has dealt with; a picture noted again in the meantime keeps its new note.
+func (q *Queries) ForgetPreviewImagesRemovedBefore(ctx context.Context, arg ForgetPreviewImagesRemovedBeforeParams) error {
+	_, err := q.db.Exec(ctx, forgetPreviewImagesRemovedBefore, arg.SpaceID, arg.ObjectKeys, arg.RemovedBefore)
+	return err
+}
+
 const forgetRemovedPreviewImages = `-- name: ForgetRemovedPreviewImages :exec
 delete from link_preview_images_removed
 where space_id = $1
@@ -235,53 +254,6 @@ func (q *Queries) ListPreviewImagesToRemove(ctx context.Context, arg ListPreview
 	return items, nil
 }
 
-const listPreviewsOfMessage = `-- name: ListPreviewsOfMessage :many
-select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, created_at
-from link_previews
-where space_id = $1
-  and message_id = $2
-order by link_previews.position
-`
-
-type ListPreviewsOfMessageParams struct {
-	SpaceID   uuid.UUID
-	MessageID uuid.UUID
-}
-
-func (q *Queries) ListPreviewsOfMessage(ctx context.Context, arg ListPreviewsOfMessageParams) ([]LinkPreview, error) {
-	rows, err := q.db.Query(ctx, listPreviewsOfMessage, arg.SpaceID, arg.MessageID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LinkPreview
-	for rows.Next() {
-		var i LinkPreview
-		if err := rows.Scan(
-			&i.SpaceID,
-			&i.MessageID,
-			&i.Position,
-			&i.Url,
-			&i.State,
-			&i.Title,
-			&i.Description,
-			&i.SiteName,
-			&i.ImageKey,
-			&i.ImageWidth,
-			&i.ImageHeight,
-			&i.FetchedAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listShownPreviews = `-- name: ListShownPreviews :many
 select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, created_at
 from link_previews
@@ -332,11 +304,13 @@ func (q *Queries) ListShownPreviews(ctx context.Context, arg ListShownPreviewsPa
 }
 
 const lockMessageOfPreviews = `-- name: LockMessageOfPreviews :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
-from messages
-where space_id = $1
-  and id = $2
-for update
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed
+from messages m
+         join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
+where m.space_id = $1
+  and m.id = $2
+  and c.deleted_at is null
+for update of m
 `
 
 type LockMessageOfPreviewsParams struct {
@@ -345,7 +319,8 @@ type LockMessageOfPreviewsParams struct {
 }
 
 // The job locks the message before its previews, as an edit and a deletion do; it takes no lock on the
-// conversation.
+// conversation. A message of a deleted channel is none: the purge has noted the pictures of its previews
+// already, and a picture noted after that would be lost.
 func (q *Queries) LockMessageOfPreviews(ctx context.Context, arg LockMessageOfPreviewsParams) (Message, error) {
 	row := q.db.QueryRow(ctx, lockMessageOfPreviews, arg.SpaceID, arg.ID)
 	var i Message
@@ -457,7 +432,7 @@ from link_previews l
 where l.space_id = $1
   and m.conversation_id = $2
   and l.image_key is not null
-on conflict do nothing
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
 type NotePreviewImagesOfConversationRemovedParams struct {
@@ -474,7 +449,7 @@ func (q *Queries) NotePreviewImagesOfConversationRemoved(ctx context.Context, ar
 const notePreviewImagesRemoved = `-- name: NotePreviewImagesRemoved :exec
 insert into link_preview_images_removed (space_id, object_key)
 select $1, unnest($2::text[])
-on conflict do nothing
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
 type NotePreviewImagesRemovedParams struct {
@@ -497,7 +472,7 @@ insert into link_preview_images_removed (space_id, object_key)
 select removed.space_id, removed.image_key
 from removed
 where removed.image_key is not null
-on conflict do nothing
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
 type RemovePreviewsOfMessageParams struct {

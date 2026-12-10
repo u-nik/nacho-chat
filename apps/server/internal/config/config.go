@@ -165,7 +165,7 @@ type Worker struct {
 	// Installation is who may register, which the e-mail of an invitation tells, and who may create Spaces.
 	Installation installation.Settings
 	// LinkPreviews is the switch of the installation for link previews; Outbound is how worker calls the
-	// pages (docs/specification.md 3.19).
+	// pages (docs/specification.md 3.20).
 	LinkPreviews bool
 	Outbound     Outbound
 }
