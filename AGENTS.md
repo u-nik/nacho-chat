@@ -128,18 +128,18 @@ findings:
   without their conversation, several at once in the order of their ID and with `for no key update`. This works because
   editing, deleting and reacting each lock only one message: a cycle in which both wait for each other cannot arise this
   way. The link preview job likewise locks one message without its conversation, and before its previews, as editing and
-  deleting do. Whoever creates rows that reference a conversation and a message without changing them (notifications)
-  holds both in this order with `for key share`: this shows whether they still exist and holds up only whoever locks
-  them with `for update`. Sending locks the conversation that way and therefore waits until such a short transaction
-  ends, just as that transaction in turn waits for sending; the two never wait for each other mutually. After that, the
-  transaction holds the memberships of the notified members with `for share` and so waits for a removal that is in
-  progress. This works because no path locks more than one member and none locks a conversation or message with `for
-  update` only after a member. A transaction enqueues unique jobs (`UniqueOpts`) sorted by their key and in one
-  statement (`InsertManyTx`): enqueueing locks the job that already exists for it.
-- Whatever calls an address that a member wrote (the link of a message, later a custom command or a webhook) goes
-  through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
-  connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
-  (specification 3.20, 5.9).
+  deleting do. The purge of a deleted channel locks the channel and then all its messages in the order of their ID,
+  before anything else. Whoever creates rows that reference a conversation and a message without changing them
+  (notifications) holds both in this order with `for key share`: this shows whether they still exist and holds up only
+  whoever locks them with `for update`. Sending locks the conversation that way and therefore waits until such a short
+  transaction ends, just as that transaction in turn waits for sending; the two never wait for each other mutually.
+  After that, the transaction holds the memberships of the notified members with `for share` and so waits for a removal
+  that is in progress. This works because no path locks more than one member and none locks a conversation or message
+  with `for update` only after a member. A transaction enqueues unique jobs (`UniqueOpts`) sorted by their key and in
+  one statement (`InsertManyTx`): enqueueing locks the job that already exists for it. - Whatever calls an address that
+  a member wrote (the link of a message, later a custom command or a webhook) goes through `internal/outbound` and
+  nothing else: it refuses everything inside the cluster and private networks when it connects. Logs and errors name
+  only host and status. Web Push keeps its own, stricter list of push services (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`) check permissions and input and
   return the types of the API description; the handlers in `internal/api` only translate between HTTP and these
   calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never the

@@ -188,6 +188,38 @@ func (q *Queries) GetPreview(ctx context.Context, arg GetPreviewParams) (LinkPre
 	return i, err
 }
 
+const heldPreviewSince = `-- name: HeldPreviewSince :one
+select claimed_at
+from link_previews
+where space_id = $1
+  and message_id = $2
+  and state = 'pending'
+  and claimed_by <> $3
+  and claimed_at >= $4
+order by claimed_at
+limit 1
+`
+
+type HeldPreviewSinceParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	JobID     *int64
+	Stale     *time.Time
+}
+
+// When another job took the oldest waiting preview of the message that it still holds; no row if none.
+func (q *Queries) HeldPreviewSince(ctx context.Context, arg HeldPreviewSinceParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, heldPreviewSince,
+		arg.SpaceID,
+		arg.MessageID,
+		arg.JobID,
+		arg.Stale,
+	)
+	var claimed_at *time.Time
+	err := row.Scan(&claimed_at)
+	return claimed_at, err
+}
+
 const insertPreview = `-- name: InsertPreview :exec
 insert into link_previews (space_id, message_id, position, url, state, title, description, site_name, image_key,
                            image_width, image_height, fetched_at, claimed_by, claimed_at)
@@ -328,6 +360,25 @@ func (q *Queries) ListShownPreviews(ctx context.Context, arg ListShownPreviewsPa
 	return items, nil
 }
 
+const lockDeletedConversation = `-- name: LockDeletedConversation :exec
+select 1
+from conversations
+where space_id = $1
+  and id = $2
+for update
+`
+
+type LockDeletedConversationParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// The purge holds the deleted channel before its messages, in the order every transaction locks them.
+func (q *Queries) LockDeletedConversation(ctx context.Context, arg LockDeletedConversationParams) error {
+	_, err := q.db.Exec(ctx, lockDeletedConversation, arg.SpaceID, arg.ID)
+	return err
+}
+
 const lockMessageOfPreviews = `-- name: LockMessageOfPreviews :one
 select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed
 from messages m
@@ -377,6 +428,7 @@ select 1
 from messages
 where space_id = $1
   and conversation_id = $2
+order by id
 for update
 `
 
@@ -386,7 +438,8 @@ type LockMessagesOfConversationParams struct {
 }
 
 // Before a deleted channel goes for good: whoever notes a picture on one of its messages right now is waited
-// for, as the removal of the messages would wait for them.
+// for, as the removal of the messages would wait for them. In the order of their ID, as the search index
+// jobs lock several messages.
 func (q *Queries) LockMessagesOfConversation(ctx context.Context, arg LockMessagesOfConversationParams) error {
 	_, err := q.db.Exec(ctx, lockMessagesOfConversation, arg.SpaceID, arg.ConversationID)
 	return err

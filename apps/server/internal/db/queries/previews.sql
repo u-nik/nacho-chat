@@ -66,6 +66,18 @@ where space_id = @space_id
   and (claimed_by is null or claimed_by = @job_id or claimed_at < @stale)
 returning *;
 
+-- name: HeldPreviewSince :one
+-- When another job took the oldest waiting preview of the message that it still holds; no row if none.
+select claimed_at
+from link_previews
+where space_id = @space_id
+  and message_id = @message_id
+  and state = 'pending'
+  and claimed_by <> @job_id
+  and claimed_at >= @stale
+order by claimed_at
+limit 1;
+
 -- name: FindPreviewResult :one
 -- An earlier fetch of the same address in the Space, no older than since: something to show first.
 select *
@@ -136,13 +148,23 @@ where space_id = @space_id
   and object_key = any (@object_keys::text[])
   and removed_at < @removed_before;
 
+-- name: LockDeletedConversation :exec
+-- The purge holds the deleted channel before its messages, in the order every transaction locks them.
+select 1
+from conversations
+where space_id = @space_id
+  and id = @id
+for update;
+
 -- name: LockMessagesOfConversation :exec
 -- Before a deleted channel goes for good: whoever notes a picture on one of its messages right now is waited
--- for, as the removal of the messages would wait for them.
+-- for, as the removal of the messages would wait for them. In the order of their ID, as the search index
+-- jobs lock several messages.
 select 1
 from messages
 where space_id = @space_id
   and conversation_id = @conversation_id
+order by id
 for update;
 
 -- name: NotePreviewImagesOfConversationRemoved :exec

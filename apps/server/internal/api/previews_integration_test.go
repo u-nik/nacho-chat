@@ -559,8 +559,8 @@ func TestAnEditBringsALinkStillWaitingAnotherJob(t *testing.T) {
 }
 
 // A link that a job holds is left alone by a second job for the same message, also one queued by an edit
-// that keeps the link: the page is fetched once. Once the first job has been away long enough, another one
-// takes the link over.
+// that keeps the link: the page is fetched once. The second job comes back when the hold runs out, and if
+// the first job has gone away by then (given up by the queue), it takes the link over.
 func TestASecondJobLeavesALinkHeldByAnotherAlone(t *testing.T) {
 	a := newApp(t)
 	pages := a.site(t)
@@ -575,18 +575,74 @@ func TestASecondJobLeavesALinkHeldByAnotherAlone(t *testing.T) {
 		t.Fatal("the edit dropped the hold of the other job")
 	}
 	a.startWorker(t)
-	eventually(t, "both jobs to finish", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'link_preview' and state = 'completed'") == 2
+	eventually(t, "both jobs to wait for the hold to run out", func() bool {
+		return a.count(t, `select count(*) from river.river_job
+			where kind = 'link_preview' and state = 'scheduled' and scheduled_at > now() + interval '90 seconds'`) == 2
 	})
 	if a.previewStates(t, sent.Id) != "pending" || pages.hitsOf("/article") != 0 {
 		t.Fatalf("a link another job holds: state %q, %d fetches", a.previewStates(t, sent.Id), pages.hitsOf("/article"))
 	}
-	// That job has been away for longer than a run takes: the next job takes the link over.
+	// The holder is gone and its hold ran out; the jobs come back without waiting the two minutes here.
 	a.sql(t, "update link_previews set claimed_at = now() - interval '3 minutes' where message_id = $1", sent.Id)
-	a.call(t, ada, http.MethodPatch, messagePath(acme, channel.Id, sent.Id), object{"body": "Do read <" + pages.url("/article") + ">"})
+	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'link_preview' and state = 'scheduled'")
+	// One of them takes the link over; the other finds it held or done, and fetches nothing.
 	a.settled(t, sent.Id)
 	if a.previewStates(t, sent.Id) != "ready" || pages.hitsOf("/article") != 1 {
 		t.Errorf("after the holder went away: state %q, %d fetches", a.previewStates(t, sent.Id), pages.hitsOf("/article"))
+	}
+}
+
+// The purge of a channel waits for a job that shows a picture on one of its messages at that moment, and
+// notes that picture for removal as well: otherwise the object would stay until the Space goes.
+func TestThePurgeOfAChannelWaitsForAPictureBeingShown(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	doomed := a.channel(t, ada, acme, "doomed", nil)
+	sent := a.say(t, ada, acme, doomed.Id, "<https://example.com/a>")
+	a.sql(t, "delete from river.river_job where kind = 'link_preview'")
+	// The job has noted the picture before storing it, as it does.
+	key := "spaces/" + acme.Id.String() + "/previews/0123456789abcdef0123456789abcdef-preview.jpg"
+	a.sql(t, "insert into link_preview_images_removed (space_id, object_key) values ($1, $2)", acme.Id, key)
+	// Its note transaction: it holds the message, shows the picture and drops the note, and has not
+	// committed yet.
+	ctx := t.Context()
+	tx, err := a.database.Owner(t).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, step := range []struct {
+		statement string
+		args      []any
+	}{
+		{"select 1 from messages where id = $1 for update", []any{sent.Id}},
+		{"update link_previews set state = 'ready', title = 'A page', fetched_at = now(), image_key = $2 where message_id = $1", []any{sent.Id, key}},
+		{"delete from link_preview_images_removed where object_key = $1", []any{key}},
+	} {
+		if _, err := tx.Exec(ctx, step.statement, step.args...); err != nil {
+			t.Fatalf("%s: %v", step.statement, err)
+		}
+	}
+	var xid string
+	if err := tx.QueryRow(ctx, "select pg_current_xact_id()::xid::text").Scan(&xid); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, doomed.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete channel: status %d, body %q", got.status, got.body)
+	}
+	a.startWorker(t)
+	eventually(t, "the purge to wait for the job", func() bool {
+		return a.count(t, "select count(*) from pg_locks where locktype = 'transactionid' and transactionid::text = $1 and not granted", xid) > 0
+	})
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the removal of the channel", func() bool {
+		return a.count(t, "select count(*) from conversations where id = $1", doomed.Id) == 0
+	})
+	if n := a.count(t, "select count(*) from link_preview_images_removed where object_key = $1", key); n != 1 {
+		t.Error("the picture shown while the channel was purged is noted nowhere")
 	}
 }
 

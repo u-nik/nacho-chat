@@ -372,6 +372,29 @@ func (w *LinkPreviewWorker) Work(ctx context.Context, job *river.Job[LinkPreview
 			return err
 		}
 	}
+	// What another job holds is left to it; should that job be gone (given up by the queue, its pod
+	// away), this one comes back when the hold runs out and takes over.
+	var held *time.Time
+	stale := w.service.now().Add(-claimLifetime)
+	err = w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		var err error
+		held, err = scope.Queries.HeldPreviewSince(ctx, dbgen.HeldPreviewSinceParams{
+			SpaceID: args.SpaceID, MessageID: args.MessageID, JobID: &job.ID, Stale: &stale,
+		})
+		if isNoRows(err) {
+			return nil
+		}
+		return err
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("look for previews another job holds: %w", err)
+	}
+	if held != nil {
+		return river.JobSnooze(max(held.Add(claimLifetime).Sub(w.service.now()), 0) + time.Second)
+	}
 	return nil
 }
 
