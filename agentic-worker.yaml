@@ -116,7 +116,8 @@ prompt: |
   - Comment on the issue with a link to the pull request.
 
   ## If you cannot finish
-  Tests stay red, the push is rejected or there is a technical blocker: comment on the issue with the cause and the current state, then set the status to "{{.status.failed}}". Do not open a pull request with half-finished work.
+  - Tests stay red, the push is rejected or there is a technical blocker: comment on the issue with the cause and the current state, then set the status to "{{.status.failed}}". Do not open a pull request with half-finished work.
+  - If your issue builds on top of another issue or depends on it, mention the dependency and ensure the other issue is resolved first. Set the "is-blocked-by" relationship in the GitHub issue and set the status to "{{.status.ready}}".
 
   ## Limits
   - Never push to the default branch, never merge, never force-push.
