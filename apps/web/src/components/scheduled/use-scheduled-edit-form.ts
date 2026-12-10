@@ -6,6 +6,7 @@ import { type RecordForm, useRecordForm } from "@/components/form/use-record-for
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { bodyProblem, remainingNearLimit } from "@/lib/composer";
+import { trackMentions } from "@/lib/mentions";
 import { editedBody, type MessageEdit, startedEdit } from "@/lib/message-edit";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { scheduledQueries } from "@/lib/queries/scheduled";
@@ -22,7 +23,9 @@ interface TextDraft extends Record<string, unknown> {
 
 interface ScheduledEditForm {
   form: RecordForm<ScheduledMessage, TextDraft>;
-  setText: (text: string) => void;
+  // `caret` is where the caret is after the change: the names in the field keep their IDs while the text around them
+  // changes.
+  setText: (text: string, caret: number | null) => void;
   submit: (event: FormEvent) => void;
   busy: boolean;
   conflict: boolean;
@@ -57,13 +60,14 @@ export function useScheduledEditForm(
     return edit;
   };
   const form = useRecordForm(record, (message): TextDraft => ({ text: decode(message).text }));
+  // Where the field names people and channels, followed through every change of the text.
+  const [mentions, setMentions] = useState(() => decode(record).mentions);
   const [checked, setChecked] = useState(false);
   const listKey = scheduledQueries.list(space.id).queryKey;
   const { text } = form.draft;
-  const { picks } = decode(record);
   const body = useMemo(
-    () => editedBody({ messageId: record.id, text, picks }, broadcast),
-    [record.id, text, picks, broadcast],
+    () => editedBody({ messageId: record.id, text, mentions }, broadcast),
+    [record.id, text, mentions, broadcast],
   );
 
   const mutation = $api.useMutation("patch", SCHEDULED_MESSAGE_PATH, {
@@ -98,14 +102,16 @@ export function useScheduledEditForm(
         clearError();
         setChecked(false);
         form.discard();
+        setMentions(decode(record).mentions);
       },
       rebase: () => {
         clearError();
         form.rebase();
       },
     },
-    setText: (next) => {
+    setText: (next, caret) => {
       clearError();
+      setMentions((current) => trackMentions(current, text, next, caret));
       form.setField("text", next);
     },
     submit: (event) => {

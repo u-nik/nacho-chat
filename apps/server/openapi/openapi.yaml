@@ -3167,6 +3167,11 @@ components:
           description: The messages the account pinned, including those of others.
           items:
             $ref: "#/components/schemas/ExportedOwnPin"
+        scheduledMessages:
+          type: array
+          description: What the account has scheduled and the server has not sent yet, pending or failed; by time.
+          items:
+            $ref: "#/components/schemas/ExportedScheduledMessage"
     ExportedOwnPin:
       type: object
       required: [messageId, conversationId, pinnedAt]
@@ -3180,11 +3185,6 @@ components:
         pinnedAt:
           type: string
           format: date-time
-        scheduledMessages:
-          type: array
-          description: What the account has scheduled and the server has not sent yet, pending or failed; by time.
-          items:
-            $ref: "#/components/schemas/ExportedScheduledMessage"
     ExportedScheduledMessage:
       type: object
       required: [id, conversationId, threadRootId, body, sendAt, state, failure, files, createdAt]

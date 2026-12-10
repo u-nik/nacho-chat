@@ -102,7 +102,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   // The files leave the field only once the server has the scheduled message: after an error everything is still there.
   const scheduler = useScheduleMessage(space, conversationId, threadRootId, () => {
     attachments.take();
-    store({ text: "", picks: [] });
+    store({ text: "", mentions: NO_MENTIONS });
   });
   // The list says which command expects IDs in its arguments; it is needed as soon as one is in the field.
   const listWanted = storedText(text).startsWith("/");
@@ -159,7 +159,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     });
   }, [conversationId, threadRootId]);
 
-    scheduler.forget();
+  scheduler.forget();
   // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
   // arguments mean.
   const runCommand = (encoded: string) => command.run(commandText(storedText(text), encoded, commands ?? []));

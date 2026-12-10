@@ -61,7 +61,7 @@ export function ScheduledEditForm({ space, current, opened, broadcast }: Schedul
               value={form.draft.text}
               readOnly={gone}
               className="max-h-80 resize-y"
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => setText(event.target.value, event.target.selectionStart)}
               data-testid="scheduled-edit-input"
             />
           )}
