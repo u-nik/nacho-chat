@@ -33,6 +33,7 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"create a channel, members may only invite", authz.CreateChannel, authz.Settings{MembersMayInvite: true}, true, true, false},
 		{"invite, members may only create channels", authz.Invite, authz.Settings{MembersMayCreateChannels: true}, true, true, false},
 		{"manage channels", authz.ManageChannels, open, true, true, false},
+		{"clean up private channels of others", authz.CleanUpPrivateChannels, open, true, false, false},
 		{"address a whole channel, members may", authz.MentionChannel, authz.Settings{MembersMayMentionChannel: true}, true, true, true},
 		{"address a whole channel, members may not", authz.MentionChannel, open, true, true, false},
 		{"an action nobody defined", authz.Action(999), open, false, false, false},

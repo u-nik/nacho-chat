@@ -171,12 +171,19 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	return list, err
 }
 
-// GetMember returns one member, also one that has been removed: messages keep pointing at it.
+// GetMember returns one member, also one that has been removed: messages keep pointing at it. Whoever may
+// remove the member, and the member itself, also learns how many private channels removing, deactivating or
+// leaving would delete or leave without an active member: the web client says so before it asks
+// (docs/specification.md 3.5).
 func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (openapi.Member, error) {
 	var view openapi.Member
 	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		var err error
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
+		if err != nil {
+			return err
+		}
+		view.PrivateChannelsAsOnlyMember, view.PrivateChannelsAsOnlyActiveMember, err = chat.PrivateChannelsLeftBehind(ctx, scope, view)
 		return err
 	})
 	return view, err

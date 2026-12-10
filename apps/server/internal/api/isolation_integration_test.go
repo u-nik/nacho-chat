@@ -287,6 +287,12 @@ func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
 	}
 }
 
+// pastTheMembership are the operations on a conversation that are meant for somebody who does not belong to
+// it: owners clean up private channels nobody active is left in (docs/specification.md 3.5). Everybody
+// else is refused before the conversation is looked for, so that the refusal is the same whether it exists
+// or not. private_channels_integration_test.go checks what owners get.
+var pastTheMembership = map[string]bool{"deletePrivateChannel": true}
+
 // Inside a space the same holds for what is not everybody's: a private channel and a direct conversation
 // are there for who is in them, and for nobody else they do not exist, whatever role they hold in the
 // space. A new operation under /conversations/{conversationId} is covered the moment it enters the
@@ -327,9 +333,13 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 		if op.Method != http.MethodGet {
 			header = a.writing()
 		}
+		status, code := http.StatusNotFound, "not_found"
+		if pastTheMembership[op.ID] {
+			status, code = http.StatusForbidden, "forbidden"
+		}
 		// What a conversation that does not exist answers; nobody must be able to tell the difference.
 		nowhere := a.send(t, sam.client, nothing, op, w.space.Id, samMember, header)
-		if !nowhere.failed(t, http.StatusNotFound, "not_found") {
+		if !nowhere.failed(t, status, code) {
 			t.Errorf("%s on a conversation that does not exist: status %d, body %q", op.ID, nowhere.status, nowhere.body)
 			continue
 		}
@@ -337,8 +347,8 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 			// Aimed at somebody who is in it, and at oneself: to get in, or to be told one is not.
 			for _, member := range []uuid.UUID{w.member, samMember} {
 				got := a.send(t, sam.client, aimed, op, w.space.Id, member, header)
-				if !got.failed(t, http.StatusNotFound, "not_found") {
-					t.Errorf("%s on %s by an admin who is not in it: status %d, body %q, want 404 not_found", op.ID, name, got.status, got.body)
+				if !got.failed(t, status, code) {
+					t.Errorf("%s on %s by an admin who is not in it: status %d, body %q, want %d %s", op.ID, name, got.status, got.body, status, code)
 					continue
 				}
 				if withoutRequestID(t, got.body) != withoutRequestID(t, nowhere.body) {

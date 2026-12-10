@@ -71,3 +71,13 @@ export function withMember(value: unknown, member: MemberLook): unknown {
   }
   return changed ?? value;
 }
+
+// A confirmation before somebody goes: its text, followed by what that means for private channels, if anything. Without
+// a number (a server that does not count yet) or with none to report, the text stays as it is.
+export function withConsequence(
+  text: string,
+  count: number | undefined,
+  consequence: (count: number) => string,
+): string {
+  return count === undefined || count <= 0 ? text : `${text} ${consequence(count)}`;
+}

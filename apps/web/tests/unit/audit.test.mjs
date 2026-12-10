@@ -97,6 +97,11 @@ test("the system, a deleted account and what is gone appear as such", () => {
     auditSentence(event("channel.deleted", { target: hidden }), texts),
     `Ada deleted the channel ${hidden.id}`,
   );
+  // The cleanup of private channels says why the channel went.
+  assert.equal(
+    auditSentence(event("channel.deleted", { target: hidden, data: { reason: "orphaned" } }), texts),
+    `Ada deleted the private channel ${hidden.id}, which had no active member left`,
+  );
   const removed = event("member.removed", { target: { ...BEN, name: null }, data: { role: "member" } });
   assert.equal(auditSentence(removed, texts), `Ada removed ${BEN.id} from the space`);
 });

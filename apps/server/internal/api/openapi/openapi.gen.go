@@ -1049,7 +1049,8 @@ type AuditEvent struct {
 	// - `channel.created`: `kind`, `public` or `private`.
 	// - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
 	//   `default`, `main`).
-	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
+	//   `orphaned` if an owner cleaned up a private channel without an active member (3.5).
 	// - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
 	//   added at once.
 	// - `channel.member_removed`: `member`.
@@ -1838,7 +1839,18 @@ type Member struct {
 	// account.
 	// Empty for a deleted account.
 	Name string `json:"name"`
-	Role Role   `json:"role"`
+
+	// PrivateChannelsAsOnlyActiveMember How many private channels have no member but this one who is active in the Space: deactivating the
+	// member leaves them without an active member, and owners can then delete them
+	// (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
+	PrivateChannelsAsOnlyActiveMember *int `json:"privateChannelsAsOnlyActiveMember,omitempty"`
+
+	// PrivateChannelsAsOnlyMember How many private channels have no member but this one: removing the member, or the member leaving,
+	// deletes them with everything in them. Only in `getMember`, for whoever may remove the member (an
+	// owner, an admin unless the member is an owner) and in the member's own entry, and not for a removed
+	// member. A number without names.
+	PrivateChannelsAsOnlyMember *int `json:"privateChannelsAsOnlyMember,omitempty"`
+	Role                        Role `json:"role"`
 
 	// SpaceAvatar Whether the member has a picture of their own in this Space (`putMemberAvatar`); otherwise
 	// `avatarUrl` names the avatar of their account.
@@ -2217,6 +2229,28 @@ type PresenceWatchSignal struct {
 
 // PresenceWatchSignalType defines model for PresenceWatchSignal.Type.
 type PresenceWatchSignalType string
+
+// PrivateChannel A private channel as an owner who does not belong to it sees it: no topic, no description, no member
+// names, no content.
+type PrivateChannel struct {
+	// ActiveMemberCount Members of the channel who are active in the Space. With 0, the channel is orphaned.
+	ActiveMemberCount int                `json:"activeMemberCount"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	Id                openapi_types.UUID `json:"id"`
+
+	// LastMessageAt When the newest message of its history was written; replies in threads do not count. `null` without messages.
+	LastMessageAt *time.Time `json:"lastMessageAt"`
+
+	// MemberCount Members of the channel, deactivated ones included.
+	MemberCount int    `json:"memberCount"`
+	Name        string `json:"name"`
+}
+
+// PrivateChannelList defines model for PrivateChannelList.
+type PrivateChannelList struct {
+	Items      []PrivateChannel `json:"items"`
+	NextCursor *string          `json:"nextCursor"`
+}
 
 // PushConfiguration defines model for PushConfiguration.
 type PushConfiguration struct {
@@ -3007,6 +3041,15 @@ type SearchMessagesParams struct {
 	HasFile *bool `form:"hasFile,omitempty" json:"hasFile,omitempty"`
 }
 
+// ListPrivateChannelsParams defines parameters for ListPrivateChannels.
+type ListPrivateChannelsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListScheduledMessagesParams defines parameters for ListScheduledMessages.
 type ListScheduledMessagesParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -3358,6 +3401,12 @@ type ServerInterface interface {
 	// GetNotification What the notification about a message shows
 	// (GET /api/v1/spaces/{spaceId}/notifications/{messageId})
 	GetNotification(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId)
+	// ListPrivateChannels Private channels the owner does not belong to
+	// (GET /api/v1/spaces/{spaceId}/private-channels)
+	ListPrivateChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListPrivateChannelsParams)
+	// DeletePrivateChannel Delete an orphaned private channel
+	// (DELETE /api/v1/spaces/{spaceId}/private-channels/{conversationId})
+	DeletePrivateChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// ListScheduledMessages One's own scheduled messages
 	// (GET /api/v1/spaces/{spaceId}/scheduled-messages)
 	ListScheduledMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListScheduledMessagesParams)
@@ -6859,6 +6908,96 @@ func (siw *ServerInterfaceWrapper) GetNotification(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListPrivateChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListPrivateChannels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPrivateChannelsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPrivateChannels(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePrivateChannel operation middleware
+func (siw *ServerInterfaceWrapper) DeletePrivateChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePrivateChannel(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListScheduledMessages operation middleware
 func (siw *ServerInterfaceWrapper) ListScheduledMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -7288,6 +7427,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations", wrapper.ListConversations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.ListChannels)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.CreateChannel)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/private-channels", wrapper.ListPrivateChannels)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/private-channels/{conversationId}", wrapper.DeletePrivateChannel)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/direct-conversations", wrapper.OpenDirectConversation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.DeleteConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.GetConversation)
@@ -11297,6 +11438,80 @@ func (response GetNotificationdefaultJSONResponse) VisitGetNotificationResponse(
 	return err
 }
 
+type ListPrivateChannelsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListPrivateChannelsParams
+}
+
+type ListPrivateChannelsResponseObject interface {
+	VisitListPrivateChannelsResponse(w http.ResponseWriter) error
+}
+
+type ListPrivateChannels200JSONResponse PrivateChannelList
+
+func (response ListPrivateChannels200JSONResponse) VisitListPrivateChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPrivateChannelsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListPrivateChannelsdefaultJSONResponse) VisitListPrivateChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePrivateChannelRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type DeletePrivateChannelResponseObject interface {
+	VisitDeletePrivateChannelResponse(w http.ResponseWriter) error
+}
+
+type DeletePrivateChannel204Response struct {
+}
+
+func (response DeletePrivateChannel204Response) VisitDeletePrivateChannelResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePrivateChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePrivateChanneldefaultJSONResponse) VisitDeletePrivateChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListScheduledMessagesRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListScheduledMessagesParams
@@ -11819,6 +12034,12 @@ type StrictServerInterface interface {
 	// GetNotification What the notification about a message shows
 	// (GET /api/v1/spaces/{spaceId}/notifications/{messageId})
 	GetNotification(ctx context.Context, request GetNotificationRequestObject) (GetNotificationResponseObject, error)
+	// ListPrivateChannels Private channels the owner does not belong to
+	// (GET /api/v1/spaces/{spaceId}/private-channels)
+	ListPrivateChannels(ctx context.Context, request ListPrivateChannelsRequestObject) (ListPrivateChannelsResponseObject, error)
+	// DeletePrivateChannel Delete an orphaned private channel
+	// (DELETE /api/v1/spaces/{spaceId}/private-channels/{conversationId})
+	DeletePrivateChannel(ctx context.Context, request DeletePrivateChannelRequestObject) (DeletePrivateChannelResponseObject, error)
 	// ListScheduledMessages One's own scheduled messages
 	// (GET /api/v1/spaces/{spaceId}/scheduled-messages)
 	ListScheduledMessages(ctx context.Context, request ListScheduledMessagesRequestObject) (ListScheduledMessagesResponseObject, error)
@@ -14317,6 +14538,60 @@ func (sh *strictHandler) GetNotification(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetNotificationResponseObject); ok {
 		if err := validResponse.VisitGetNotificationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPrivateChannels operation middleware
+func (sh *strictHandler) ListPrivateChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListPrivateChannelsParams) {
+	var request ListPrivateChannelsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPrivateChannels(ctx, request.(ListPrivateChannelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPrivateChannels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPrivateChannelsResponseObject); ok {
+		if err := validResponse.VisitListPrivateChannelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePrivateChannel operation middleware
+func (sh *strictHandler) DeletePrivateChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request DeletePrivateChannelRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePrivateChannel(ctx, request.(DeletePrivateChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePrivateChannel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePrivateChannelResponseObject); ok {
+		if err := validResponse.VisitDeletePrivateChannelResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
