@@ -261,7 +261,7 @@ func (w *FileScanWorker) block(ctx context.Context, file dbgen.File, found strin
 			return err
 		}
 		scope.Emit(events.ToMember(file.SpaceID, blocked.UploaderID), openapi.FileBlockedEvent{
-			Type: openapi.FileBlocked, SpaceId: file.SpaceID, ConversationId: blocked.ConversationID,
+			Type: openapi.FileBlockedEventTypeFileBlocked, SpaceId: file.SpaceID, ConversationId: blocked.ConversationID,
 			FileId: blocked.ID,
 		})
 		return nil

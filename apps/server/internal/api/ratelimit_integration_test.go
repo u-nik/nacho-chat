@@ -96,6 +96,33 @@ func TestReadingTheMemberListToTheEndIsOneLookAtIt(t *testing.T) {
 	}
 }
 
+// The audit log counts in the bucket of the member list, every page of it: an owner loads each page on
+// request, and nobody reads the log to its end in one go (docs/specification.md 5.7).
+func TestTheAuditLogCountsInTheBucketOfTheMemberList(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	a.channel(t, ada, acme, "news", nil)
+	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{
+		ratelimit.Members:     {Burst: 2, Every: time.Hour},
+		ratelimit.MemberPages: {Burst: 10, Every: time.Hour},
+	}, nil))
+
+	first := into[openapi.AuditEventList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/audit-events?limit=1"), nil), http.StatusOK)
+	if first.NextCursor == nil {
+		t.Fatal("a page of one holds the whole log")
+	}
+	following := spacePath(acme, "/audit-events?limit=1&cursor=", *first.NextCursor)
+	if page := a.call(t, ada, http.MethodGet, following, nil); page.status != http.StatusOK {
+		t.Fatalf("second page: status %d, body %q", page.status, page.body)
+	}
+	for _, path := range []string{following, spacePath(acme, "/members")} {
+		if braked := a.call(t, ada, http.MethodGet, path, nil); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") {
+			t.Errorf("%s after two pages of the log: status %d, body %q", path, braked.status, braked.body)
+		}
+	}
+}
+
 // Rare actions are counted exactly where they are stored. A member announces at most 200 files an hour in
 // a space, whatever became of them: taking one back does not give its place back. Waiting helps, so the
 // answer is rate_limited and says how long: until the oldest of the 200 is an hour old.

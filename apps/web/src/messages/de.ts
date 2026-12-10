@@ -1,6 +1,8 @@
+import type { AuditGroup } from "@/constants/audit";
 import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { RefusalReason } from "@/lib/attachments";
+import type { AuditParts } from "@/lib/audit";
 import type { LoginFailedReason } from "@/lib/auth";
 import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Waiting } from "@/lib/conversations";
@@ -10,6 +12,7 @@ import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { ConnectionStatus } from "@/lib/realtime/store";
 import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
+  AuditAction,
   ConversationKind,
   EmojiSkinTone,
   LocaleSetting,
@@ -33,6 +36,8 @@ const reactions = (count: number) => (plural.select(count) === "one" ? `${count}
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
 const hits = (count: number) => `${count} Treffer`;
+const entries = (count: number) => (plural.select(count) === "one" ? `${count} Eintrag` : `${count} Einträge`);
+const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
 const scheduledMessages = (count: number) =>
@@ -169,6 +174,7 @@ export const de = {
     title: "Kein Zugriff",
     settings: "Die Einstellungen eines Space ändern nur Owner und Admins.",
     invitations: "In diesem Space laden nur Owner und Admins ein.",
+    auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -1064,6 +1070,11 @@ export const de = {
       languages: { de: "Deutsch", en: "Englisch" } satisfies Record<SearchLanguage, string>,
     },
     saved: "Einstellungen gespeichert",
+    auditLog: {
+      title: "Audit-Protokoll",
+      text: "Wer Mitglieder, Rollen, Einladungen, Channels und Einstellungen geändert hat und wann. Das Protokoll zu lesen, steht nicht darin.",
+      open: "Audit-Protokoll öffnen",
+    },
     export: {
       title: "Export",
       text: "Eine JSON-Datei mit Einstellungen, Mitgliedern und Audit-Protokoll, mit den öffentlichen Channels und den Konversationen, denen du angehörst, samt Nachrichten. Dateien stehen darin als Verweise. Jeder Export steht im Audit-Protokoll.",
@@ -1086,6 +1097,168 @@ export const de = {
       deleted: (name: string) => `${name} ist gelöscht`,
       deleteFailed: "Der Space wurde nicht gelöscht",
     },
+  },
+  audit: {
+    title: "Audit-Protokoll",
+    description: "Wer in diesem Space was geändert hat und wann.",
+    refresh: "Aktualisieren",
+    pending: "Das Protokoll wird geladen …",
+    entries: "Einträge",
+    count: (count: number, more: boolean) => (more ? `${entries(count)}, weitere folgen` : entries(count)),
+    empty: {
+      title: "Keine Einträge",
+      text: "Das Protokoll ist noch leer.",
+      filtered: "Kein Eintrag passt zu den Filtern. Ohne Filter gibt es vielleicht welche.",
+    },
+    filters: {
+      title: "Protokoll einengen",
+      action: "Aktion",
+      anyAction: "Alle Aktionen",
+      customActions: (count: number) => `${count} ausgewählte Aktionen`,
+      groups: {
+        space: "Space",
+        members: "Mitglieder",
+        invitations: "Einladungen",
+        channels: "Channels",
+        content: "Nachrichten und Dateien",
+      } satisfies Record<AuditGroup, string>,
+      wholeGroup: {
+        space: "Alles zum Space",
+        members: "Alles zu Mitgliedern",
+        invitations: "Alles zu Einladungen",
+        channels: "Alles zu Channels",
+        content: "Alles zu Nachrichten und Dateien",
+      } satisfies Record<AuditGroup, string>,
+      actions: {
+        "space.created": "Space angelegt",
+        "space.updated": "Einstellungen geändert",
+        "space.deleted": "Space gelöscht",
+        "space.restored": "Space wiederhergestellt",
+        "space.exported": "Space exportiert",
+        "member.joined": "Beigetreten",
+        "member.role_changed": "Rolle geändert",
+        "member.deactivated": "Deaktiviert",
+        "member.reactivated": "Wieder aktiviert",
+        "member.removed": "Aus dem Space entfernt",
+        "member.left": "Space verlassen",
+        "invitation.created": "Eingeladen",
+        "invitation.renewed": "Einladung erneut gesendet",
+        "invitation.revoked": "Einladung zurückgezogen",
+        "channel.created": "Channel angelegt",
+        "channel.updated": "Channel geändert",
+        "channel.deleted": "Channel gelöscht",
+        "channel.member_added": "Zu einem Channel hinzugefügt",
+        "channel.member_removed": "Aus einem Channel entfernt",
+        "message.deleted": "Nachricht gelöscht",
+        "file.blocked": "Datei gesperrt",
+      } satisfies Record<AuditAction, string>,
+      actor: {
+        label: "Ausgeführt von",
+        search: "Mitglied suchen",
+        searchPlaceholder: "Name",
+        any: "Allen",
+        unknown: "Jemand anderem",
+        more: "Es gibt weitere; das Suchfeld grenzt die Auswahl ein.",
+        listFailed: "Die Mitglieder für „Ausgeführt von“ wurden nicht geladen",
+        oneFailed: "Wer unter „Ausgeführt von“ gewählt ist, wurde nicht geladen",
+      },
+      since: "Von",
+      until: "Bis",
+      reset: "Filter zurücksetzen",
+    },
+    open: {
+      conversation: "Zum Channel",
+      message: "Zur Nachricht",
+    },
+    // Wer gehandelt hat, wenn es niemand war; steht am Satzanfang.
+    system: "Das System",
+    // Steht nach „in“.
+    directConversation: "einer Direktnachricht",
+    fields: {
+      name: "Name",
+      icon: "Icon",
+      iconImage: "Bild als Icon",
+      "settings.searchLanguage": "Suchsprache",
+      "settings.membersMayInvite": "Mitglieder dürfen einladen",
+      "settings.invitationLinksEnabled": "Einladungslinks",
+      "settings.membersMayCreateChannels": "Mitglieder dürfen Channels anlegen",
+      "settings.membersMayMentionChannel": "@channel und @here für Mitglieder",
+      topic: "Thema",
+      description: "Beschreibung",
+      private: "Sichtbarkeit",
+      archived: "Archivierung",
+      default: "Standard-Channel",
+      main: "Haupt-Channel",
+    },
+    list: (items: readonly string[]) => list.format(items),
+    // Ein Satz je Aktion, aus dem, was der Eintrag nennt (AuditParts).
+    actions: {
+      "space.created": ({ actor }) => `${actor} hat den Space angelegt`,
+      "space.updated": ({ actor, changed }) =>
+        changed === ""
+          ? `${actor} hat die Einstellungen geändert`
+          : `${actor} hat die Einstellungen geändert: ${changed}`,
+      "space.deleted": ({ actor }) => `${actor} hat den Space gelöscht`,
+      "space.restored": ({ actor }) => `${actor} hat den Space wiederhergestellt`,
+      "space.exported": ({ actor }) => `${actor} hat den Space exportiert`,
+      "member.joined": ({ target }) => `${target} ist dem Space beigetreten`,
+      "member.role_changed": ({ actor, target, from, to }) =>
+        `${actor} hat die Rolle von ${target} von „${from}“ auf „${to}“ geändert`,
+      "member.deactivated": ({ actor, target }) => `${actor} hat ${target} deaktiviert`,
+      "member.reactivated": ({ actor, target }) => `${actor} hat ${target} wieder aktiviert`,
+      "member.removed": ({ actor, target }) => `${actor} hat ${target} aus dem Space entfernt`,
+      "member.left": ({ target, reason }) =>
+        reason === "account_deleted"
+          ? `${target} hat den Space verlassen, weil das Konto gelöscht wurde`
+          : `${target} hat den Space verlassen`,
+      "invitation.created": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} hat einen Einladungslink erzeugt`;
+        }
+        return invitee === null
+          ? `${actor} hat jemanden per E-Mail eingeladen`
+          : `${actor} hat ${invitee} per E-Mail eingeladen`;
+      },
+      "invitation.renewed": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} hat einen Einladungslink erneuert`;
+        }
+        return invitee === null
+          ? `${actor} hat eine Einladung erneut gesendet`
+          : `${actor} hat die Einladung an ${invitee} erneut gesendet`;
+      },
+      "invitation.revoked": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} hat einen Einladungslink zurückgezogen`;
+        }
+        return invitee === null
+          ? `${actor} hat eine Einladung zurückgezogen`
+          : `${actor} hat die Einladung an ${invitee} zurückgezogen`;
+      },
+      "channel.created": ({ actor, target, kind }) =>
+        kind === "private"
+          ? `${actor} hat den privaten Channel ${target} angelegt`
+          : `${actor} hat den Channel ${target} angelegt`,
+      "channel.updated": ({ actor, target, changed }) =>
+        changed === "" ? `${actor} hat ${target} geändert` : `${actor} hat ${target} geändert: ${changed}`,
+      "channel.deleted": ({ actor, target, reason }) =>
+        reason === "empty"
+          ? `Der Channel ${target} wurde gelöscht, weil ihm kein Mitglied mehr angehörte`
+          : `${actor} hat den Channel ${target} gelöscht`,
+      "channel.member_added": ({ actor, target, member, all, count }) =>
+        all
+          ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`
+          : `${actor} hat ${member} zu ${target} hinzugefügt`,
+      "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
+      "message.deleted": ({ actor, author, conversation }) =>
+        `${actor} hat eine Nachricht von ${author} in ${conversation} gelöscht`,
+      "file.blocked": ({ target, signature }) =>
+        signature === ""
+          ? `Die Virenprüfung hat die Datei ${target} gesperrt`
+          : `Die Virenprüfung hat die Datei ${target} gesperrt: ${signature}`,
+    } satisfies Record<AuditAction, (parts: AuditParts) => string>,
+    // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
+    unknown: (actor: string, code: string) => `${actor}: ${code}`,
   },
   invitation: {
     title: (space: string) => `Einladung zu ${space}`,

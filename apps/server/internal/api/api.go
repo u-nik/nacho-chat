@@ -83,6 +83,7 @@ var limitedOperations = map[string]ratelimit.Class{
 	"PutPin":                 ratelimit.Reactions,
 	"DeletePin":              ratelimit.Reactions,
 	"ListMembers":            ratelimit.Members,
+	"ListAuditEvents":        ratelimit.Members,
 	"PutAccountAvatar":       ratelimit.Pictures,
 	"DeleteAccountAvatar":    ratelimit.Pictures,
 	"PutSpaceIcon":           ratelimit.Pictures,
@@ -98,10 +99,11 @@ var limitedOperations = map[string]ratelimit.Class{
 	"GetSpaceExport":         ratelimit.Exports,
 }
 
-// followingPages are the classes whose pages after the first go in a bucket of their own: reading the member
-// list of a large space to the end is one look at it, not a hundred actions.
-var followingPages = map[ratelimit.Class]ratelimit.Class{
-	ratelimit.Members: ratelimit.MemberPages,
+// followingPages are the operations whose pages after the first go in a bucket of their own: reading the
+// member list of a large space to the end is one look at it, not a hundred actions. The audit log shares the
+// class of the member list, but each of its pages is loaded on request and counts there.
+var followingPages = map[string]ratelimit.Class{
+	"ListMembers": ratelimit.MemberPages,
 }
 
 // followingPage tells a page after the first of a plain list: one with a cursor and without a search. An
@@ -199,7 +201,7 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			return nil, err
 		}
 		if class, limited := limitedOperations[operationID]; limited && g.limits != nil {
-			if pages, ok := followingPages[class]; ok && followingPage(r) {
+			if pages, ok := followingPages[operationID]; ok && followingPage(r) {
 				class = pages
 			}
 			if allowed, wait := g.limits.Allow(class, identity.AccountID.String()); !allowed {

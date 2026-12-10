@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { parse } from "yaml";
+import { AUDIT_ACTIONS, AUDIT_GROUPS } from "../../src/constants/audit.ts";
+import {
+  actionChoice,
+  actionsOfChoice,
+  auditAddress,
+  auditFilterCount,
+  auditLink,
+  auditRequest,
+  auditSentence,
+} from "../../src/lib/audit.ts";
+import { de } from "../../src/messages/de.ts";
+import { en } from "../../src/messages/en.ts";
+
+const spec = parse(readFileSync(new URL("../../../server/openapi/openapi.yaml", import.meta.url), "utf8"));
+const ACTIONS = spec.components.schemas.AuditAction.enum;
+const CATALOGS = { de, en };
+
+// What a sentence needs from a catalog, as the log puts it together.
+function words(messages) {
+  const texts = messages.audit;
+  return {
+    system: texts.system,
+    deletedAccount: messages.members.deletedAccount,
+    directConversation: texts.directConversation,
+    roles: messages.roles,
+    fields: texts.fields,
+    list: texts.list,
+    actions: texts.actions,
+    unknown: texts.unknown,
+  };
+}
+
+const ADA = { type: "member", id: "0190aaaa-0000-7000-8000-000000000001", name: "Ada" };
+const BEN = { type: "member", id: "0190aaaa-0000-7000-8000-000000000002", name: "Ben" };
+
+function event(action, overrides = {}) {
+  return {
+    id: "0190bbbb-0000-7000-8000-000000000001",
+    action,
+    actor: ADA,
+    target: null,
+    data: {},
+    related: [],
+    createdAt: "2026-12-10T12:00:00Z",
+    ...overrides,
+  };
+}
+
+test("every action of the API description has a sentence and a name in both catalogs", () => {
+  for (const [language, messages] of Object.entries(CATALOGS)) {
+    assert.deepEqual(Object.keys(messages.audit.actions).sort(), [...ACTIONS].sort(), language);
+    assert.deepEqual(Object.keys(messages.audit.filters.actions).sort(), [...ACTIONS].sort(), language);
+    for (const action of ACTIONS) {
+      const sentence = auditSentence(event(action, { target: BEN }), words(messages));
+      assert.equal(typeof sentence, "string", `${language} ${action}`);
+      assert.notEqual(sentence, "", `${language} ${action}`);
+    }
+  }
+});
+
+test("every action is in exactly one group of the filter", () => {
+  assert.deepEqual([...AUDIT_ACTIONS].sort(), [...ACTIONS].sort());
+  assert.equal(new Set(AUDIT_ACTIONS).size, AUDIT_ACTIONS.length);
+  for (const messages of Object.values(CATALOGS)) {
+    assert.deepEqual(Object.keys(messages.audit.filters.groups), Object.keys(AUDIT_GROUPS));
+    assert.deepEqual(Object.keys(messages.audit.filters.wholeGroup), Object.keys(AUDIT_GROUPS));
+  }
+});
+
+test("a role change names who, whom and both roles", () => {
+  const change = event("member.role_changed", { target: BEN, data: { from: "member", to: "admin" } });
+  assert.equal(auditSentence(change, words(en)), "Ada changed Ben’s role from Member to Admin");
+  assert.equal(auditSentence(change, words(de)), "Ada hat die Rolle von Ben von „Mitglied“ auf „Admin“ geändert");
+});
+
+test("the system, a deleted account and what is gone appear as such", () => {
+  const texts = words(en);
+  const blocked = event("file.blocked", {
+    actor: null,
+    target: { type: "file", id: "0190cccc-0000-7000-8000-000000000001", name: "eicar.com" },
+    data: { signature: "Eicar-Signature" },
+  });
+  assert.equal(auditSentence(blocked, texts), "The virus scan blocked the file eicar.com: Eicar-Signature");
+  const left = event("member.left", {
+    actor: { ...BEN, name: "" },
+    target: { ...BEN, name: "" },
+    data: { role: "member", reason: "account_deleted" },
+  });
+  assert.equal(auditSentence(left, texts), "Deleted user left the space because the account was deleted");
+  // A private channel the owner does not belong to, or one that is gone: by its ID.
+  const hidden = { type: "conversation", id: "0190dddd-0000-7000-8000-000000000001", name: null };
+  assert.equal(
+    auditSentence(event("channel.deleted", { target: hidden }), texts),
+    `Ada deleted the channel ${hidden.id}`,
+  );
+  const removed = event("member.removed", { target: { ...BEN, name: null }, data: { role: "member" } });
+  assert.equal(auditSentence(removed, texts), `Ada removed ${BEN.id} from the space`);
+});
+
+test("what the data names comes from the related objects", () => {
+  const texts = words(en);
+  const channel = { type: "conversation", id: "0190dddd-0000-7000-8000-000000000002", name: "general" };
+  const deleted = event("message.deleted", {
+    target: { type: "message", id: "0190eeee-0000-7000-8000-000000000001", name: "", conversationId: channel.id },
+    data: { author: BEN.id, conversation: channel.id },
+    related: [BEN, channel],
+  });
+  assert.equal(auditSentence(deleted, texts), "Ada deleted a message by Ben in #general");
+  const direct = { ...channel, name: "" };
+  assert.equal(
+    auditSentence({ ...deleted, related: [BEN, direct] }, texts),
+    "Ada deleted a message by Ben in a direct message",
+  );
+  const added = event("channel.member_added", { target: channel, data: { member: BEN.id }, related: [BEN] });
+  assert.equal(auditSentence(added, texts), "Ada added Ben to #general");
+  const all = event("channel.member_added", { target: channel, data: { all: true, count: 3 } });
+  assert.equal(auditSentence(all, texts), "Ada added 3 members of the space to #general");
+});
+
+test("changed fields appear as a list in the reader's language", () => {
+  const updated = event("space.updated", { data: { changed: ["name", "settings.membersMayInvite"] } });
+  assert.equal(auditSentence(updated, words(en)), "Ada changed the settings: name and members may invite");
+  assert.equal(
+    auditSentence(updated, words(de)),
+    "Ada hat die Einstellungen geändert: Name und Mitglieder dürfen einladen",
+  );
+});
+
+test("invitations: by address while it exists, a link as a link", () => {
+  const texts = words(en);
+  const email = { type: "invitation", id: "0190ffff-0000-7000-8000-000000000001", name: "ben@example.com" };
+  assert.equal(
+    auditSentence(event("invitation.created", { target: email, data: { kind: "email" } }), texts),
+    "Ada invited ben@example.com by email",
+  );
+  assert.equal(
+    auditSentence(event("invitation.created", { target: { ...email, name: null }, data: { kind: "email" } }), texts),
+    "Ada invited somebody by email",
+  );
+  // Revoking does not record the kind; the invitation still tells it.
+  assert.equal(
+    auditSentence(event("invitation.revoked", { target: { ...email, name: "" } }), texts),
+    "Ada revoked an invitation link",
+  );
+});
+
+test("an action the client does not know appears by its code", () => {
+  assert.equal(auditSentence(event("space.renamed_twice"), words(en)), "Ada: space.renamed_twice");
+  assert.equal(
+    auditSentence(event("space.renamed_twice", { actor: null }), words(de)),
+    "Das System: space.renamed_twice",
+  );
+});
+
+test("a link only where the target exists and may be seen", () => {
+  const channel = { type: "conversation", id: "c1", name: "general" };
+  assert.deepEqual(auditLink(event("channel.created", { target: channel })), {
+    kind: "conversation",
+    conversationId: "c1",
+  });
+  assert.equal(auditLink(event("channel.created", { target: { ...channel, name: null } })), null);
+  assert.deepEqual(
+    auditLink(event("message.deleted", { target: { type: "message", id: "m1", name: "", conversationId: "c1" } })),
+    { kind: "message", conversationId: "c1", messageId: "m1" },
+  );
+  assert.deepEqual(
+    auditLink(
+      event("file.blocked", {
+        target: { type: "file", id: "f1", name: "a.pdf", conversationId: "c1", messageId: "m1" },
+      }),
+    ),
+    { kind: "message", conversationId: "c1", messageId: "m1" },
+  );
+  assert.equal(auditLink(event("file.blocked", { target: { type: "file", id: "f1", name: null } })), null);
+  assert.equal(auditLink(event("member.removed", { target: BEN })), null);
+  assert.equal(auditLink(event("space.exported", { target: { type: "space", id: "s1", name: "Acme" } })), null);
+});
+
+test("the address keeps only what narrows the log", () => {
+  assert.deepEqual(
+    auditAddress({
+      action: ["member.removed", "nonsense", "member.joined", "member.removed"],
+      actor: "",
+      since: "2026-02-31",
+    }),
+    { action: ["member.joined", "member.removed"] },
+  );
+  assert.equal(auditFilterCount({ actor: "a1", until: "2026-12-10" }), 2);
+  assert.equal(auditFilterCount({}), 0);
+});
+
+test("the request asks for the whole days, until including the last", () => {
+  const request = auditRequest({ action: ["member.removed"], actor: "a1", since: "2026-12-01", until: "2026-12-10" });
+  assert.deepEqual(request.action, ["member.removed"]);
+  assert.equal(request.actor, "a1");
+  assert.equal(request.since, new Date(2026, 11, 1).toISOString());
+  assert.equal(request.until, new Date(2026, 11, 11).toISOString());
+  assert.deepEqual(auditRequest({}), {});
+});
+
+test("the action select shows all, a group, one action or a selection of the URL", () => {
+  assert.equal(actionChoice(undefined), "");
+  assert.equal(actionChoice([...AUDIT_GROUPS.invitations].reverse()), "group:invitations");
+  assert.equal(actionChoice(["member.removed"]), "member.removed");
+  assert.equal(actionChoice(["member.removed", "space.created"]), "custom");
+  assert.deepEqual(actionsOfChoice("group:content", undefined), ["message.deleted", "file.blocked"]);
+  assert.deepEqual(actionsOfChoice("member.left", ["space.created"]), ["member.left"]);
+  assert.deepEqual(actionsOfChoice("custom", ["a", "b"]), ["a", "b"]);
+  assert.equal(actionsOfChoice("", ["space.created"]), undefined);
+  assert.equal(actionsOfChoice("group:nonsense", undefined), undefined);
+});

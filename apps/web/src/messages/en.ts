@@ -12,6 +12,8 @@ const reactions = (count: number) => (plural.select(count) === "one" ? `${count}
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} file` : `${count} files`);
 const hits = (count: number) => (plural.select(count) === "one" ? `${count} hit` : `${count} hits`);
+const entries = (count: number) => (plural.select(count) === "one" ? `${count} entry` : `${count} entries`);
+const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
 const scheduledMessages = (count: number) =>
@@ -144,6 +146,7 @@ export const en: Messages = {
     title: "No access",
     settings: "Only owners and admins change the settings of a space.",
     invitations: "Only owners and admins invite people to this space.",
+    auditLog: "Only owners read the audit log of a space.",
   },
   loading: "Loading …",
   discard: {
@@ -1025,6 +1028,11 @@ export const en: Messages = {
       languages: { de: "German", en: "English" },
     },
     saved: "Settings saved",
+    auditLog: {
+      title: "Audit log",
+      text: "Who changed members, roles, invitations, channels and settings, and when. Reading the log is not recorded in it.",
+      open: "Open audit log",
+    },
     export: {
       title: "Export",
       text: "A JSON file with settings, members and the audit log, with the public channels and the conversations you belong to, including their messages. Files appear as references. Every export is recorded in the audit log.",
@@ -1047,6 +1055,155 @@ export const en: Messages = {
       deleted: (name) => `${name} is deleted`,
       deleteFailed: "The space was not deleted",
     },
+  },
+  audit: {
+    title: "Audit log",
+    description: "Who changed what in this space, and when.",
+    refresh: "Refresh",
+    pending: "Loading the log …",
+    entries: "Entries",
+    count: (count, more) => (more ? `${entries(count)}, more to come` : entries(count)),
+    empty: {
+      title: "No entries",
+      text: "The log is still empty.",
+      filtered: "No entry matches the filters. There may be some without them.",
+    },
+    filters: {
+      title: "Narrow the log",
+      action: "Action",
+      anyAction: "All actions",
+      customActions: (count) => `${count} selected actions`,
+      groups: {
+        space: "Space",
+        members: "Members",
+        invitations: "Invitations",
+        channels: "Channels",
+        content: "Messages and files",
+      },
+      wholeGroup: {
+        space: "Everything about the space",
+        members: "Everything about members",
+        invitations: "Everything about invitations",
+        channels: "Everything about channels",
+        content: "Everything about messages and files",
+      },
+      actions: {
+        "space.created": "Space created",
+        "space.updated": "Settings changed",
+        "space.deleted": "Space deleted",
+        "space.restored": "Space restored",
+        "space.exported": "Space exported",
+        "member.joined": "Joined",
+        "member.role_changed": "Role changed",
+        "member.deactivated": "Deactivated",
+        "member.reactivated": "Reactivated",
+        "member.removed": "Removed from the space",
+        "member.left": "Left the space",
+        "invitation.created": "Invited",
+        "invitation.renewed": "Invitation sent again",
+        "invitation.revoked": "Invitation revoked",
+        "channel.created": "Channel created",
+        "channel.updated": "Channel changed",
+        "channel.deleted": "Channel deleted",
+        "channel.member_added": "Added to a channel",
+        "channel.member_removed": "Removed from a channel",
+        "message.deleted": "Message deleted",
+        "file.blocked": "File blocked",
+      },
+      actor: {
+        label: "Done by",
+        search: "Search members",
+        searchPlaceholder: "Name",
+        any: "Anybody",
+        unknown: "Somebody else",
+        more: "There are more; the search field narrows the choice.",
+        listFailed: "The members for “Done by” were not loaded",
+        oneFailed: "Who is chosen under “Done by” was not loaded",
+      },
+      since: "From",
+      until: "To",
+      reset: "Reset filters",
+    },
+    open: {
+      conversation: "Go to channel",
+      message: "Go to message",
+    },
+    system: "The system",
+    directConversation: "a direct message",
+    fields: {
+      name: "name",
+      icon: "icon",
+      iconImage: "image as icon",
+      "settings.searchLanguage": "search language",
+      "settings.membersMayInvite": "members may invite",
+      "settings.invitationLinksEnabled": "invitation links",
+      "settings.membersMayCreateChannels": "members may create channels",
+      "settings.membersMayMentionChannel": "@channel and @here for members",
+      topic: "topic",
+      description: "description",
+      private: "visibility",
+      archived: "archiving",
+      default: "default channel",
+      main: "main channel",
+    },
+    list: (items) => list.format(items),
+    actions: {
+      "space.created": ({ actor }) => `${actor} created the space`,
+      "space.updated": ({ actor, changed }) =>
+        changed === "" ? `${actor} changed the settings` : `${actor} changed the settings: ${changed}`,
+      "space.deleted": ({ actor }) => `${actor} deleted the space`,
+      "space.restored": ({ actor }) => `${actor} restored the space`,
+      "space.exported": ({ actor }) => `${actor} exported the space`,
+      "member.joined": ({ target }) => `${target} joined the space`,
+      "member.role_changed": ({ actor, target, from, to }) => `${actor} changed ${target}’s role from ${from} to ${to}`,
+      "member.deactivated": ({ actor, target }) => `${actor} deactivated ${target}`,
+      "member.reactivated": ({ actor, target }) => `${actor} reactivated ${target}`,
+      "member.removed": ({ actor, target }) => `${actor} removed ${target} from the space`,
+      "member.left": ({ target, reason }) =>
+        reason === "account_deleted"
+          ? `${target} left the space because the account was deleted`
+          : `${target} left the space`,
+      "invitation.created": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} created an invitation link`;
+        }
+        return invitee === null ? `${actor} invited somebody by email` : `${actor} invited ${invitee} by email`;
+      },
+      "invitation.renewed": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} renewed an invitation link`;
+        }
+        return invitee === null
+          ? `${actor} sent an invitation again`
+          : `${actor} sent the invitation to ${invitee} again`;
+      },
+      "invitation.revoked": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} revoked an invitation link`;
+        }
+        return invitee === null ? `${actor} revoked an invitation` : `${actor} revoked the invitation to ${invitee}`;
+      },
+      "channel.created": ({ actor, target, kind }) =>
+        kind === "private"
+          ? `${actor} created the private channel ${target}`
+          : `${actor} created the channel ${target}`,
+      "channel.updated": ({ actor, target, changed }) =>
+        changed === "" ? `${actor} changed ${target}` : `${actor} changed ${target}: ${changed}`,
+      "channel.deleted": ({ actor, target, reason }) =>
+        reason === "empty"
+          ? `The channel ${target} was deleted because no member was left`
+          : `${actor} deleted the channel ${target}`,
+      "channel.member_added": ({ actor, target, member, all, count }) =>
+        all ? `${actor} added ${members(count)} of the space to ${target}` : `${actor} added ${member} to ${target}`,
+      "channel.member_removed": ({ actor, target, member }) => `${actor} removed ${member} from ${target}`,
+      "message.deleted": ({ actor, author, conversation }) =>
+        `${actor} deleted a message by ${author} in ${conversation}`,
+      "file.blocked": ({ target, signature }) =>
+        signature === ""
+          ? `The virus scan blocked the file ${target}`
+          : `The virus scan blocked the file ${target}: ${signature}`,
+    },
+    unknown: (actor, code) => `${actor}: ${code}`,
   },
   invitation: {
     title: (space) => `Invitation to ${space}`,

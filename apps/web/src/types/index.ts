@@ -6,6 +6,7 @@ export type {
   LocaleSetting,
   ProfileDraft,
 } from "./account";
+export type { AuditAction, AuditEvent, AuditEventList, AuditObject } from "./audit";
 export type {
   ChannelCreateDraft,
   ChannelDraft,

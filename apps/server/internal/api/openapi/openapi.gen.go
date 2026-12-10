@@ -63,6 +63,111 @@ func (e ActivitySignalType) Valid() bool {
 	}
 }
 
+// Defines values for AuditAction.
+const (
+	AuditActionChannelCreated       AuditAction = "channel.created"
+	AuditActionChannelDeleted       AuditAction = "channel.deleted"
+	AuditActionChannelMemberAdded   AuditAction = "channel.member_added"
+	AuditActionChannelMemberRemoved AuditAction = "channel.member_removed"
+	AuditActionChannelUpdated       AuditAction = "channel.updated"
+	AuditActionFileBlocked          AuditAction = "file.blocked"
+	AuditActionInvitationCreated    AuditAction = "invitation.created"
+	AuditActionInvitationRenewed    AuditAction = "invitation.renewed"
+	AuditActionInvitationRevoked    AuditAction = "invitation.revoked"
+	AuditActionMemberDeactivated    AuditAction = "member.deactivated"
+	AuditActionMemberJoined         AuditAction = "member.joined"
+	AuditActionMemberLeft           AuditAction = "member.left"
+	AuditActionMemberReactivated    AuditAction = "member.reactivated"
+	AuditActionMemberRemoved        AuditAction = "member.removed"
+	AuditActionMemberRoleChanged    AuditAction = "member.role_changed"
+	AuditActionMessageDeleted       AuditAction = "message.deleted"
+	AuditActionSpaceCreated         AuditAction = "space.created"
+	AuditActionSpaceDeleted         AuditAction = "space.deleted"
+	AuditActionSpaceExported        AuditAction = "space.exported"
+	AuditActionSpaceRestored        AuditAction = "space.restored"
+	AuditActionSpaceUpdated         AuditAction = "space.updated"
+)
+
+// Valid indicates whether the value is a known member of the AuditAction enum.
+func (e AuditAction) Valid() bool {
+	switch e {
+	case AuditActionChannelCreated:
+		return true
+	case AuditActionChannelDeleted:
+		return true
+	case AuditActionChannelMemberAdded:
+		return true
+	case AuditActionChannelMemberRemoved:
+		return true
+	case AuditActionChannelUpdated:
+		return true
+	case AuditActionFileBlocked:
+		return true
+	case AuditActionInvitationCreated:
+		return true
+	case AuditActionInvitationRenewed:
+		return true
+	case AuditActionInvitationRevoked:
+		return true
+	case AuditActionMemberDeactivated:
+		return true
+	case AuditActionMemberJoined:
+		return true
+	case AuditActionMemberLeft:
+		return true
+	case AuditActionMemberReactivated:
+		return true
+	case AuditActionMemberRemoved:
+		return true
+	case AuditActionMemberRoleChanged:
+		return true
+	case AuditActionMessageDeleted:
+		return true
+	case AuditActionSpaceCreated:
+		return true
+	case AuditActionSpaceDeleted:
+		return true
+	case AuditActionSpaceExported:
+		return true
+	case AuditActionSpaceRestored:
+		return true
+	case AuditActionSpaceUpdated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditObjectType.
+const (
+	AuditObjectTypeConversation AuditObjectType = "conversation"
+	AuditObjectTypeFile         AuditObjectType = "file"
+	AuditObjectTypeInvitation   AuditObjectType = "invitation"
+	AuditObjectTypeMember       AuditObjectType = "member"
+	AuditObjectTypeMessage      AuditObjectType = "message"
+	AuditObjectTypeSpace        AuditObjectType = "space"
+)
+
+// Valid indicates whether the value is a known member of the AuditObjectType enum.
+func (e AuditObjectType) Valid() bool {
+	switch e {
+	case AuditObjectTypeConversation:
+		return true
+	case AuditObjectTypeFile:
+		return true
+	case AuditObjectTypeInvitation:
+		return true
+	case AuditObjectTypeMember:
+		return true
+	case AuditObjectTypeMessage:
+		return true
+	case AuditObjectTypeSpace:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConversationChangedEventType.
 const (
 	ConversationChanged ConversationChangedEventType = "conversation.changed"
@@ -167,13 +272,13 @@ func (e ExportedPictureMediaType) Valid() bool {
 
 // Defines values for FileBlockedEventType.
 const (
-	FileBlocked FileBlockedEventType = "file.blocked"
+	FileBlockedEventTypeFileBlocked FileBlockedEventType = "file.blocked"
 )
 
 // Valid indicates whether the value is a known member of the FileBlockedEventType enum.
 func (e FileBlockedEventType) Valid() bool {
 	switch e {
-	case FileBlocked:
+	case FileBlockedEventTypeFileBlocked:
 		return true
 	default:
 		return false
@@ -913,6 +1018,74 @@ type ActivitySignal struct {
 
 // ActivitySignalType defines model for ActivitySignal.Type.
 type ActivitySignalType string
+
+// AuditAction What an entry of the audit log records. The list grows with the application; a client shows an action
+// it does not know by its code.
+type AuditAction string
+
+// AuditEvent An entry of the audit log.
+type AuditEvent struct {
+	// Action What an entry of the audit log records. The list grows with the application; a client shows an action
+	// it does not know by its code.
+	Action AuditAction `json:"action"`
+
+	// Actor The member who acted (`member`); empty if the system acted.
+	Actor     *AuditObject `json:"actor"`
+	CreatedAt time.Time    `json:"createdAt"`
+
+	// Data What the action changed, without personal data, as in the export. Members and objects appear in it
+	// by ID, each with an entry in `related`:
+	//
+	// - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
+	//   `settings.…`).
+	// - `member.joined`: `invitation`, the invitation that was used.
+	// - `member.role_changed`: `from` and `to`, the roles.
+	// - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
+	//   account was deleted.
+	// - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`.
+	// - `channel.created`: `kind`, `public` or `private`.
+	// - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
+	//   `default`, `main`).
+	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+	// - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
+	//   added at once.
+	// - `channel.member_removed`: `member`.
+	// - `message.deleted`: `conversation` and `author`.
+	// - `file.blocked`: `signature`, what the virus scan found.
+	Data map[string]any     `json:"data"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// Related The members and objects that `data` names by ID, like the target.
+	Related []AuditObject `json:"related"`
+
+	// Target What the action was aimed at.
+	Target *AuditObject `json:"target"`
+}
+
+// AuditEventList defines model for AuditEventList.
+type AuditEventList struct {
+	Items      []AuditEvent `json:"items"`
+	NextCursor *string      `json:"nextCursor"`
+}
+
+// AuditObject A member or an object that an entry of the audit log names, with its name as it is now.
+type AuditObject struct {
+	// ConversationId For a message and a file the owner can see, the conversation it is in.
+	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
+	Id             openapi_types.UUID  `json:"id"`
+
+	// MessageId For a file the owner can see, the message it is attached to; missing before it is sent.
+	MessageId *openapi_types.UUID `json:"messageId,omitempty"`
+
+	// Name The name as it is now; for an invitation by email, its address. Empty for what has no name of its
+	// own: a member whose account was deleted, a direct conversation, a message, an invitation link.
+	// Missing if the object no longer exists or the owner may not see it; it then appears by its ID only.
+	Name *string         `json:"name"`
+	Type AuditObjectType `json:"type"`
+}
+
+// AuditObjectType defines model for AuditObjectType.
+type AuditObjectType string
 
 // Bootstrap defines model for Bootstrap.
 type Bootstrap struct {
@@ -2596,6 +2769,27 @@ type UpdateSpaceParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
+// ListAuditEventsParams defines parameters for ListAuditEvents.
+type ListAuditEventsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Action Only entries of these actions.
+	Action *[]AuditAction `form:"action,omitempty" json:"action,omitempty"`
+
+	// Actor Only what this member did.
+	Actor *openapi_types.UUID `form:"actor,omitempty" json:"actor,omitempty"`
+
+	// Since Only entries from this point in time on.
+	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
+
+	// Until Only entries before this point in time.
+	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
+}
+
 // ListChannelsParams defines parameters for ListChannels.
 type ListChannelsParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -2924,6 +3118,9 @@ type ServerInterface interface {
 	// UpdateSpace Change name, icon and settings
 	// (PATCH /api/v1/spaces/{spaceId})
 	UpdateSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params UpdateSpaceParams)
+	// ListAuditEvents The audit log of the Space
+	// (GET /api/v1/spaces/{spaceId}/audit-events)
+	ListAuditEvents(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListAuditEventsParams)
 	// ListChannels Public channels to browse
 	// (GET /api/v1/spaces/{spaceId}/channels)
 	ListChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListChannelsParams)
@@ -3782,6 +3979,113 @@ func (siw *ServerInterfaceWrapper) UpdateSpace(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateSpace(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuditEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditEventsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", r.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "action"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "actor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor", r.URL.Query(), &params.Actor, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "actor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "actor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "until" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "until", r.URL.Query(), &params.Until, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "until"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "until", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuditEvents(w, r, spaceId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6782,6 +7086,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/deletion", wrapper.GetSpaceDeletion)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/deletion", wrapper.PutSpaceDeletion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/export", wrapper.GetSpaceExport)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/audit-events", wrapper.ListAuditEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members", wrapper.ListMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.DeleteMember)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.GetMember)
@@ -8020,6 +8325,46 @@ type UpdateSpacedefaultJSONResponse struct {
 }
 
 func (response UpdateSpacedefaultJSONResponse) VisitUpdateSpaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEventsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListAuditEventsParams
+}
+
+type ListAuditEventsResponseObject interface {
+	VisitListAuditEventsResponse(w http.ResponseWriter) error
+}
+
+type ListAuditEvents200JSONResponse AuditEventList
+
+func (response ListAuditEvents200JSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEventsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListAuditEventsdefaultJSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -11005,6 +11350,9 @@ type StrictServerInterface interface {
 	// UpdateSpace Change name, icon and settings
 	// (PATCH /api/v1/spaces/{spaceId})
 	UpdateSpace(ctx context.Context, request UpdateSpaceRequestObject) (UpdateSpaceResponseObject, error)
+	// ListAuditEvents The audit log of the Space
+	// (GET /api/v1/spaces/{spaceId}/audit-events)
+	ListAuditEvents(ctx context.Context, request ListAuditEventsRequestObject) (ListAuditEventsResponseObject, error)
 	// ListChannels Public channels to browse
 	// (GET /api/v1/spaces/{spaceId}/channels)
 	ListChannels(ctx context.Context, request ListChannelsRequestObject) (ListChannelsResponseObject, error)
@@ -11900,6 +12248,33 @@ func (sh *strictHandler) UpdateSpace(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateSpaceResponseObject); ok {
 		if err := validResponse.VisitUpdateSpaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuditEvents operation middleware
+func (sh *strictHandler) ListAuditEvents(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListAuditEventsParams) {
+	var request ListAuditEventsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAuditEvents(ctx, request.(ListAuditEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuditEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuditEventsResponseObject); ok {
+		if err := validResponse.VisitListAuditEventsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

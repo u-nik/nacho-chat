@@ -439,6 +439,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The audit log of the Space
+         * @description Owners only, like the export, which contains the log as well. Who changed what and when, the newest
+         *     entry first. The cursor is the position of the last entry of a page: entries recorded in the meantime
+         *     neither repeat nor hide entries on the following pages.
+         *
+         *     An entry names the member who acted, or none where the system acted (`file.blocked`). The member, the
+         *     target and the further objects that `data` names by ID (`related`) carry their name as it is now, as
+         *     long as they exist and the owner may see them. A private channel or direct conversation the owner does
+         *     not belong to appears by its ID only, and so does whatever has been deleted since. `data` is what the
+         *     export contains as well.
+         *
+         *     `action` (repeated for several), `actor`, `since` and `until` narrow the list; as in the search, `since`
+         *     includes its moment and `until` excludes it. Reading the log is not recorded, an export still is. No
+         *     event announces new entries: a client loads the list when the log is opened and on request.
+         */
+        get: operations["listAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/members": {
         parameters: {
             query?: never;
@@ -2200,6 +2234,78 @@ export interface components {
             };
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description What an entry of the audit log records. The list grows with the application; a client shows an action
+         *     it does not know by its code.
+         * @enum {string}
+         */
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "message.deleted" | "file.blocked";
+        /** @enum {string} */
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file";
+        /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
+        AuditObject: {
+            type: components["schemas"]["AuditObjectType"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The name as it is now; for an invitation by email, its address. Empty for what has no name of its
+             *     own: a member whose account was deleted, a direct conversation, a message, an invitation link.
+             *     Missing if the object no longer exists or the owner may not see it; it then appears by its ID only.
+             */
+            name: string | null;
+            /**
+             * Format: uuid
+             * @description For a message and a file the owner can see, the conversation it is in.
+             */
+            conversationId?: string;
+            /**
+             * Format: uuid
+             * @description For a file the owner can see, the message it is attached to; missing before it is sent.
+             */
+            messageId?: string;
+        };
+        /** @description An entry of the audit log. */
+        AuditEvent: {
+            /** Format: uuid */
+            id: string;
+            action: components["schemas"]["AuditAction"];
+            /** @description The member who acted (`member`); empty if the system acted. */
+            actor: components["schemas"]["AuditObject"] | null;
+            /** @description What the action was aimed at. */
+            target: components["schemas"]["AuditObject"] | null;
+            /**
+             * @description What the action changed, without personal data, as in the export. Members and objects appear in it
+             *     by ID, each with an entry in `related`:
+             *
+             *     - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
+             *       `settings.…`).
+             *     - `member.joined`: `invitation`, the invitation that was used.
+             *     - `member.role_changed`: `from` and `to`, the roles.
+             *     - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
+             *       account was deleted.
+             *     - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`.
+             *     - `channel.created`: `kind`, `public` or `private`.
+             *     - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
+             *       `default`, `main`).
+             *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+             *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
+             *       added at once.
+             *     - `channel.member_removed`: `member`.
+             *     - `message.deleted`: `conversation` and `author`.
+             *     - `file.blocked`: `signature`, what the virus scan found.
+             */
+            data: {
+                [key: string]: unknown;
+            };
+            /** @description The members and objects that `data` names by ID, like the target. */
+            related: components["schemas"]["AuditObject"][];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AuditEventList: {
+            items: components["schemas"]["AuditEvent"][];
+            nextCursor: string | null;
         };
         SpaceDeletionRequest: {
             /** @description The slug of the Space, as confirmation. */
@@ -4009,6 +4115,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpaceExport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAuditEvents: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Only entries of these actions. */
+                action?: components["schemas"]["AuditAction"][];
+                /** @description Only what this member did. */
+                actor?: string;
+                /** @description Only entries from this point in time on. */
+                since?: string;
+                /** @description Only entries before this point in time. */
+                until?: string;
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the audit log */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventList"];
                 };
             };
             default: components["responses"]["Error"];

@@ -60,3 +60,294 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 	)
 	return err
 }
+
+const listAuditConversations = `-- name: ListAuditConversations :many
+select c.id, c.kind, c.name, c.deleted_at,
+       exists (select 1 from conversation_members cm
+               where cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1) as joined
+from conversations c
+where c.space_id = $2
+  and c.id = any ($3::uuid[])
+`
+
+type ListAuditConversationsParams struct {
+	MemberID uuid.UUID
+	SpaceID  uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type ListAuditConversationsRow struct {
+	ID        uuid.UUID
+	Kind      string
+	Name      *string
+	DeletedAt *time.Time
+	Joined    bool
+}
+
+// Conversations that entries of the audit log name, as they are now, and whether @member_id belongs to them.
+func (q *Queries) ListAuditConversations(ctx context.Context, arg ListAuditConversationsParams) ([]ListAuditConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listAuditConversations, arg.MemberID, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditConversationsRow
+	for rows.Next() {
+		var i ListAuditConversationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.DeletedAt,
+			&i.Joined,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditEvents = `-- name: ListAuditEvents :many
+select id, actor_id, action, target_type, target_id, data, created_at
+from audit_events
+where space_id = $1
+  and ($2::timestamptz is null
+       or (created_at, id) < ($2::timestamptz, $3::uuid))
+  and (coalesce(cardinality($4::text[]), 0) = 0 or action = any ($4::text[]))
+  and ($5::uuid is null or actor_id = $5)
+  and ($6::timestamptz is null or created_at >= $6)
+  and ($7::timestamptz is null or created_at < $7)
+order by created_at desc, id desc
+limit $8
+`
+
+type ListAuditEventsParams struct {
+	SpaceID  uuid.UUID
+	BeforeAt *time.Time
+	BeforeID uuid.UUID
+	Actions  []string
+	ActorID  *uuid.UUID
+	Since    *time.Time
+	Until    *time.Time
+	MaxRows  int32
+}
+
+type ListAuditEventsRow struct {
+	ID         uuid.UUID
+	ActorID    *uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   *uuid.UUID
+	Data       []byte
+	CreatedAt  time.Time
+}
+
+// A page of the audit log, the newest entry first. before_at and before_id are the position of the last entry
+// of the previous page; without them the page starts with the newest entry. No actions means every action.
+// The index on Space and time serves the order and the time span.
+func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error) {
+	rows, err := q.db.Query(ctx, listAuditEvents,
+		arg.SpaceID,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Actions,
+		arg.ActorID,
+		arg.Since,
+		arg.Until,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditEventsRow
+	for rows.Next() {
+		var i ListAuditEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditFiles = `-- name: ListAuditFiles :many
+select id, conversation_id, message_id, uploader_id, name, deleted_at
+from files
+where space_id = $1
+  and id = any ($2::uuid[])
+`
+
+type ListAuditFilesParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+type ListAuditFilesRow struct {
+	ID             uuid.UUID
+	ConversationID *uuid.UUID
+	MessageID      *uuid.UUID
+	UploaderID     uuid.UUID
+	Name           string
+	DeletedAt      *time.Time
+}
+
+// Files that entries of the audit log name, with where they are.
+func (q *Queries) ListAuditFiles(ctx context.Context, arg ListAuditFilesParams) ([]ListAuditFilesRow, error) {
+	rows, err := q.db.Query(ctx, listAuditFiles, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditFilesRow
+	for rows.Next() {
+		var i ListAuditFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConversationID,
+			&i.MessageID,
+			&i.UploaderID,
+			&i.Name,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditInvitations = `-- name: ListAuditInvitations :many
+select id, kind, coalesce(email, '') as email
+from invitations
+where space_id = $1
+  and id = any ($2::uuid[])
+`
+
+type ListAuditInvitationsParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+type ListAuditInvitationsRow struct {
+	ID    uuid.UUID
+	Kind  string
+	Email string
+}
+
+// Invitations that entries of the audit log name, as long as they have not been cleaned up.
+func (q *Queries) ListAuditInvitations(ctx context.Context, arg ListAuditInvitationsParams) ([]ListAuditInvitationsRow, error) {
+	rows, err := q.db.Query(ctx, listAuditInvitations, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditInvitationsRow
+	for rows.Next() {
+		var i ListAuditInvitationsRow
+		if err := rows.Scan(&i.ID, &i.Kind, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditMembers = `-- name: ListAuditMembers :many
+select m.id, m.display_name, coalesce(a.name, '') as account_name
+from memberships m
+left join accounts a on a.id = m.account_id
+where m.space_id = $1
+  and m.id = any ($2::uuid[])
+`
+
+type ListAuditMembersParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+type ListAuditMembersRow struct {
+	ID          uuid.UUID
+	DisplayName string
+	AccountName string
+}
+
+// Members that entries of the audit log name, as they are now: removed ones as well, whose entry stays.
+func (q *Queries) ListAuditMembers(ctx context.Context, arg ListAuditMembersParams) ([]ListAuditMembersRow, error) {
+	rows, err := q.db.Query(ctx, listAuditMembers, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditMembersRow
+	for rows.Next() {
+		var i ListAuditMembersRow
+		if err := rows.Scan(&i.ID, &i.DisplayName, &i.AccountName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditMessages = `-- name: ListAuditMessages :many
+select id, conversation_id
+from messages
+where space_id = $1
+  and id = any ($2::uuid[])
+`
+
+type ListAuditMessagesParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+type ListAuditMessagesRow struct {
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+}
+
+// Messages that entries of the audit log name, with their conversation; a deleted one keeps its place.
+func (q *Queries) ListAuditMessages(ctx context.Context, arg ListAuditMessagesParams) ([]ListAuditMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listAuditMessages, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditMessagesRow
+	for rows.Next() {
+		var i ListAuditMessagesRow
+		if err := rows.Scan(&i.ID, &i.ConversationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

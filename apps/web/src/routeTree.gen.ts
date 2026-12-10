@@ -18,6 +18,7 @@ import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
+import { Route as AppSSlugAuditLogRouteImport } from './routes/_app/s/$slug/audit-log'
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
@@ -71,6 +72,11 @@ const AppSSlugRouteRoute = AppSSlugRouteRouteImport.update({
 const AppSSlugIndexRoute = AppSSlugIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugAuditLogRoute = AppSSlugAuditLogRouteImport.update({
+  id: '/audit-log',
+  path: '/audit-log',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
 const AppSSlugChannelsRoute = AppSSlugChannelsRouteImport.update({
@@ -135,6 +141,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AppAccountRoute
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
   '/account': typeof AppAccountRoute
   '/': typeof AppIndexRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
+  '/_app/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
@@ -197,6 +206,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/s/$slug'
     | '/invitations/$token'
+    | '/s/$slug/audit-log'
     | '/s/$slug/channels'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
@@ -216,6 +226,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/'
     | '/invitations/$token'
+    | '/s/$slug/audit-log'
     | '/s/$slug/channels'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
@@ -236,6 +247,7 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/s/$slug'
     | '/_app/invitations/$token'
+    | '/_app/s/$slug/audit-log'
     | '/_app/s/$slug/channels'
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
@@ -319,6 +331,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/s/$slug/'
       preLoaderRoute: typeof AppSSlugIndexRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/audit-log': {
+      id: '/_app/s/$slug/audit-log'
+      path: '/audit-log'
+      fullPath: '/s/$slug/audit-log'
+      preLoaderRoute: typeof AppSSlugAuditLogRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
     '/_app/s/$slug/channels': {
@@ -412,6 +431,7 @@ const AppSSlugCConversationIdRouteRouteWithChildren =
   )
 
 interface AppSSlugRouteRouteChildren {
+  AppSSlugAuditLogRoute: typeof AppSSlugAuditLogRoute
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
@@ -424,6 +444,7 @@ interface AppSSlugRouteRouteChildren {
 }
 
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
+  AppSSlugAuditLogRoute: AppSSlugAuditLogRoute,
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,

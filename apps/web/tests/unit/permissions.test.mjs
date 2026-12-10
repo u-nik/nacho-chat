@@ -16,6 +16,7 @@ import {
   canManageMember,
   canMentionChannel,
   canRemoveFile,
+  canReadAuditLog,
   canRenameChannel,
   hasMemberActions,
   isDemotion,
@@ -34,6 +35,7 @@ test("owners and admins change the settings, only owners delete and export", () 
   assert.deepEqual(ROLES.map(canEditSpaceSettings), [true, true, false]);
   assert.deepEqual(ROLES.map(canDeleteSpace), [true, false, false]);
   assert.deepEqual(ROLES.map(canExportSpace), [true, false, false]);
+  assert.deepEqual(ROLES.map(canReadAuditLog), [true, false, false]);
 });
 
 test("members invite only if the Space allows it", () => {
