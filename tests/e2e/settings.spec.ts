@@ -76,6 +76,8 @@ test("saving a Space's settings", async ({ page }) => {
   await expect(page.getByTestId("setting-invitationLinksEnabled")).toBeVisible();
   await expect(page.getByTestId("setting-membersMayCreateChannels")).toBeVisible();
   await expect(page.getByTestId("setting-membersMayMentionChannel")).toBeVisible();
+  // Link previews are on in a new Space, where the installation offers them (dev/values.local.yaml).
+  await expect(page.getByTestId("setting-linkPreviews")).toHaveAttribute("aria-checked", "true");
 
   const renamed = { ...space, name: `${space.name} neu` };
   await expect(page.getByTestId("settings-save")).toBeDisabled();
@@ -108,7 +110,9 @@ test("saving a Space's settings", async ({ page }) => {
   // The save did not touch at the server what stayed unchanged.
   const after = await settingsAtServer(page, space.slug);
   expect(after).toEqual({ ...before, membersMayInvite: true, invitationLinksEnabled: false });
-  expect(Object.keys(after)).toEqual(expect.arrayContaining(["membersMayCreateChannels", "membersMayMentionChannel"]));
+  expect(Object.keys(after)).toEqual(
+    expect.arrayContaining(["membersMayCreateChannels", "membersMayMentionChannel", "linkPreviews"]),
+  );
 
   // The disabled invitation links take effect in the "Invitations" view.
   await openView(page, "invitations");

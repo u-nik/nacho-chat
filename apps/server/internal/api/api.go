@@ -76,6 +76,7 @@ var limitedOperations = map[string]ratelimit.Class{
 	"CreateScheduledMessage": ratelimit.Messages,
 	"UpdateScheduledMessage": ratelimit.Messages,
 	"DeleteScheduledMessage": ratelimit.Messages,
+	"DeleteLinkPreview":      ratelimit.Messages,
 	"RunCommand":             ratelimit.Commands,
 	"SearchMessages":         ratelimit.Search,
 	"PutReaction":            ratelimit.Reactions,

@@ -529,6 +529,19 @@ export const de = {
     unknownChannel: "unbekannter Channel",
     hiddenChannel: "privater oder gelöschter Channel",
   },
+  linkPreviews: {
+    list: "Vorschauen der Links",
+    label: (name: string) => `Vorschau: ${name}`,
+    remove: (name: string) => `Vorschau von ${name} entfernen`,
+    removeShort: "Vorschau entfernen",
+    removeFailed: "Die Vorschau wurde nicht entfernt",
+    confirmRemove: {
+      title: "Vorschau entfernen?",
+      description:
+        "Die Vorschau verschwindet für alle und kommt auch nach dem Bearbeiten nicht zurück. Der Link bleibt im Text.",
+      confirm: "Entfernen",
+    },
+  },
   files: {
     attach: "Dateien anhängen",
     pending: "Angehängte Dateien",
@@ -1044,6 +1057,7 @@ export const de = {
     picture: "Bild als Icon",
     pictureHint: "Hat Vorrang vor dem Emoji. Nacho schneidet es quadratisch zu.",
     rights: "Rechte der Mitglieder",
+    messages: "Nachrichten",
     switches: {
       membersMayInvite: {
         label: "Mitglieder dürfen einladen",
@@ -1060,6 +1074,10 @@ export const de = {
       membersMayMentionChannel: {
         label: "Mitglieder dürfen @channel und @here verwenden",
         hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel. In Direktnachrichten darf es jede Person.",
+      },
+      linkPreviews: {
+        label: "Vorschauen für Links",
+        hint: "Nacho ruft die Seite hinter den ersten drei Links einer Nachricht auf und zeigt Titel, Beschreibung und Bild darunter.",
       },
     },
     search: {

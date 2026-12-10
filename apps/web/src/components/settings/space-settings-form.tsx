@@ -5,12 +5,12 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { Section } from "@/components/layout/section";
 import { SpaceIcon } from "@/components/space/space-icon";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Switch } from "@/components/ui/switch";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
-import { SEARCH_LANGUAGES, SETTING_SWITCHES } from "@/constants/space";
+import { MESSAGE_SWITCHES, RIGHT_SWITCHES, SEARCH_LANGUAGES } from "@/constants/space";
+import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
+import { SettingSwitches } from "./setting-switches";
 import { SpacePicture } from "./space-picture";
 import { useSpaceSettingsForm } from "./use-space-settings-form";
 
@@ -79,26 +79,21 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
           </FormField>
         </Section>
         <Section title={texts.rights}>
-          <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
-            {SETTING_SWITCHES.map((key) => (
-              <li key={key} className="flex items-center justify-between gap-4 p-4">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <Label htmlFor={`setting-${key}`}>{texts.switches[key].label}</Label>
-                  <p id={`setting-${key}-hint`} className="text-caption text-muted">
-                    {texts.switches[key].hint}
-                  </p>
-                </div>
-                <Switch
-                  id={`setting-${key}`}
-                  aria-describedby={`setting-${key}-hint`}
-                  checked={form.draft[key]}
-                  onCheckedChange={(checked) => form.setField(key, checked)}
-                  data-testid={`setting-${key}`}
-                />
-              </li>
-            ))}
-          </ul>
+          <SettingSwitches
+            keys={RIGHT_SWITCHES}
+            values={form.draft}
+            onChange={(key, checked) => form.setField(key, checked)}
+          />
         </Section>
+        {publicConfig.linkPreviews && (
+          <Section title={texts.messages}>
+            <SettingSwitches
+              keys={MESSAGE_SWITCHES}
+              values={form.draft}
+              onChange={(key, checked) => form.setField(key, checked)}
+            />
+          </Section>
+        )}
         <Section title={texts.search.title}>
           <FormField label={texts.search.language} hint={texts.search.languageHint}>
             {(control) => (

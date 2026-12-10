@@ -11,6 +11,8 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     invitationLinksEnabled: space.settings.invitationLinksEnabled,
     membersMayCreateChannels: space.settings.membersMayCreateChannels,
     membersMayMentionChannel: space.settings.membersMayMentionChannel,
+    // A pod of the previous release does not name it; it is on by default.
+    linkPreviews: space.settings.linkPreviews !== false,
     searchLanguage: space.settings.searchLanguage,
   };
 }

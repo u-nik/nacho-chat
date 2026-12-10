@@ -5,6 +5,7 @@ import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
+import { previewPosition } from "@/lib/link-previews";
 import { memberLabel } from "@/lib/members";
 import { copiedMentions, type MentionPick, type Trigger } from "@/lib/mentions";
 import { closedEdit, editedBody, type MessageEdit, pickedEdit, startedEdit, typedEdit } from "@/lib/message-edit";
@@ -17,7 +18,7 @@ import { applyMessage, cachedMessage, pinsChanged, reloadConversation } from "@/
 import { threadQueries } from "@/lib/queries/threads";
 import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
 import { type Messages, useMessages } from "@/messages";
-import type { FileAttachment, Message } from "@/types";
+import type { FileAttachment, LinkPreview, Message } from "@/types";
 
 const MESSAGE_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}";
 const REACTION_PATH = `${MESSAGE_PATH}/reactions/{emoji}` as const;
@@ -34,6 +35,7 @@ function deleteInstead(texts: Messages["files"], file: FileAttachment): Promise<
   });
 }
 const PIN_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}";
+const PREVIEW_PATH = `${MESSAGE_PATH}/previews/{position}` as const;
 
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
@@ -67,6 +69,8 @@ export interface MessageActionHandlers {
   showReactions: (message: Message) => void;
   // Pins the message for everyone in the conversation or takes the pin off.
   togglePin: (message: Message) => void;
+  // Removes the preview of a link of one's own message, after asking; done follows once it is gone.
+  removePreview: (message: Message, preview: LinkPreview, done: () => void) => void;
   // Opens the message's thread; null where it already sits in its thread.
   openThread: ((message: Message) => void) | null;
 }
@@ -280,6 +284,12 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     onError: (_error, variables) => reload(variables.params.path),
   });
 
+  const { mutate: dropPreview } = $api.useMutation("delete", PREVIEW_PATH, {
+    meta: { errorToast: messages.linkPreviews.removeFailed },
+    onSuccess: (message, variables) => applyMessage(queryClient, variables.params.path.spaceId, message, false),
+    onError: (_error, variables) => reload(variables.params.path),
+  });
+
   const handlers = useMemo<MessageActionHandlers>(() => {
     const texts = messages.message;
     const target = (message: Message) => ({ params: { path: { spaceId, conversationId, messageId: message.id } } });
@@ -399,6 +409,27 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           unpin(target(message));
         }
       },
+      removePreview: async (message, preview, done) => {
+        const confirmed = await alert({
+          title: messages.linkPreviews.confirmRemove.title,
+          description: messages.linkPreviews.confirmRemove.description,
+          confirm: messages.linkPreviews.confirmRemove.confirm,
+        });
+        if (!confirmed) {
+          return;
+        }
+        // An edit elsewhere may have moved the link while the question was open: its place is looked up now.
+        const current = cachedMessage(queryClient, spaceId, conversationId, message.id, threadRootId);
+        const position = previewPosition(current ?? message, preview.url);
+        if (position === null) {
+          done();
+          return;
+        }
+        dropPreview(
+          { params: { path: { spaceId, conversationId, messageId: message.id, position } } },
+          { onSuccess: done },
+        );
+      },
       openThread,
     };
   }, [
@@ -416,7 +447,9 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     removeReaction,
     pin,
     unpin,
+    dropPreview,
     resetEdit,
+    threadRootId,
   ]);
 
   const editBody = useMemo(() => (edit === null ? null : editedBody(edit, broadcast)), [edit, broadcast]);

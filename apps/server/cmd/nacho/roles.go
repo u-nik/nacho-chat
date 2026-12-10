@@ -4,8 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,6 +26,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
+	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
@@ -175,7 +178,7 @@ func runAPI(ctx context.Context) error {
 	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
 	assets := web.NewAssets(store)
 	registry.MustRegister(assets)
-	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, assets)
+	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, cfg.LinkPreviews, assets)
 	if err != nil {
 		return err
 	}
@@ -187,6 +190,10 @@ func runAPI(ctx context.Context) error {
 	// Until the bucket exists, it tries again.
 	go site.Publish(ctx)
 	chatService := chat.NewService(tenants, jobs, public, store)
+	if cfg.LinkPreviews {
+		// api notes which links wait for their preview; worker fetches them.
+		chatService.LinkPreviews(nil)
+	}
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, cfg.Installation)
 	// api only hands out the public key and checks addresses; worker sends.
 	pusher, err := pushSender(cfg.Push, public)
@@ -339,6 +346,14 @@ func runWorker(ctx context.Context) error {
 		slog.Warn("no virus scanner: uploaded files are released as not checked")
 	}
 	store := objectStore(cfg.ObjectStore)
+	var previews chat.Fetcher
+	if cfg.LinkPreviews {
+		caller := outboundClient(cfg)
+		registry.MustRegister(caller)
+		previews = caller
+	} else {
+		slog.Info("link previews switched off")
+	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
 		Directory:        auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret),
@@ -353,6 +368,7 @@ func runWorker(ctx context.Context) error {
 		Push:         pusher,
 		Scanner:      scanner,
 		Installation: cfg.Installation,
+		Previews:     previews,
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
 			Port:     cfg.Mail.Port,
@@ -376,6 +392,22 @@ func runWorker(ctx context.Context) error {
 	group.Go(func() error { return httpx.Serve(groupCtx, internal, shutdownGrace) })
 	group.Go(func() error { return worker.Run(groupCtx, client) })
 	return group.Wait()
+}
+
+// outboundClient is how worker calls addresses from users. The installation itself is never one of them:
+// neither the application nor its object storage nor its Keycloak (docs/specification.md 3.20).
+func outboundClient(cfg config.Worker) *outbound.Client {
+	own := []string{cfg.PublicURL.Hostname(), cfg.ObjectStore.PublicURL.Hostname()}
+	if issuer, err := url.Parse(cfg.OIDC.IssuerURL); err == nil && issuer.Hostname() != "" {
+		own = append(own, issuer.Hostname())
+	}
+	return outbound.New(outbound.Config{
+		AllowHosts:    cfg.Outbound.AllowHosts,
+		DenyHosts:     append(slices.Clone(cfg.Outbound.DenyHosts), own...),
+		InternalHosts: cfg.Outbound.InternalHosts,
+		BlockedRanges: cfg.Outbound.BlockedRanges,
+		Proxy:         cfg.Outbound.Proxy,
+	})
 }
 
 func runMigrate(ctx context.Context) error {

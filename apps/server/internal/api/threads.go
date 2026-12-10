@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
@@ -192,4 +193,32 @@ func (s *Server) DeletePin(ctx context.Context, request openapi.DeletePinRequest
 		return nil, err
 	}
 	return openapi.DeletePin204Response{}, nil
+}
+
+func (s *Server) DeleteLinkPreview(ctx context.Context, request openapi.DeleteLinkPreviewRequestObject) (openapi.DeleteLinkPreviewResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message, err := s.chat.RemoveLinkPreview(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, request.Position)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.DeleteLinkPreview200JSONResponse(message), nil
+}
+
+func (s *Server) GetLinkPreviewImage(ctx context.Context, request openapi.GetLinkPreviewImageRequestObject) (openapi.GetLinkPreviewImageResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	address, lifetime, err := s.chat.LinkPreviewImage(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, request.Position)
+	if err != nil {
+		return nil, err
+	}
+	// As for the preview of a file: the redirect is the same for a while and only for this browser.
+	return openapi.GetLinkPreviewImage303Response{Headers: openapi.GetLinkPreviewImage303ResponseHeaders{
+		Location:     address,
+		CacheControl: "private, max-age=" + strconv.Itoa(int(lifetime.Seconds())),
+	}}, nil
 }

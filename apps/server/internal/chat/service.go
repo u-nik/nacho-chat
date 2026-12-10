@@ -68,6 +68,10 @@ type Service struct {
 	public  *urls.Public
 	store   Store
 	now     func() time.Time
+	// previews is the switch of the installation for link previews; fetcher calls their pages, in worker
+	// only (LinkPreviews).
+	previews bool
+	fetcher  Fetcher
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public, store Store) *Service {

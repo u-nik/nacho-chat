@@ -114,6 +114,36 @@ type Invitation struct {
 	CreatedAt     time.Time
 }
 
+type LinkPreview struct {
+	SpaceID     uuid.UUID
+	MessageID   uuid.UUID
+	Position    int16
+	Url         string
+	State       string
+	Title       string
+	Description string
+	SiteName    string
+	ImageKey    *string
+	ImageWidth  *int32
+	ImageHeight *int32
+	FetchedAt   *time.Time
+	ClaimedBy   *int64
+	ClaimedAt   *time.Time
+	CreatedAt   time.Time
+}
+
+type LinkPreviewBudget struct {
+	SpaceID     uuid.UUID
+	WindowStart time.Time
+	Used        int32
+}
+
+type LinkPreviewImagesRemoved struct {
+	SpaceID   uuid.UUID
+	ObjectKey string
+	RemovedAt time.Time
+}
+
 type MemberAvatar struct {
 	SpaceID   uuid.UUID
 	MemberID  uuid.UUID
@@ -285,6 +315,7 @@ type Space struct {
 	FileQuota                int64
 	SearchLanguage           string
 	IconImageID              *uuid.UUID
+	LinkPreviews             bool
 }
 
 type SpaceIcon struct {

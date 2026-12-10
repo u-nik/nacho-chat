@@ -344,3 +344,14 @@ func TestAThreadIsReadUpToWhereItsFollowerIs(t *testing.T) {
 		t.Errorf("a thread read up to 3 of 5 = %+v", got)
 	}
 }
+
+func TestThePictureOfAPreviewIsNamedByItsRandomName(t *testing.T) {
+	for key, want := range map[string]string{
+		"spaces/0190b7f6-0000-7000-8000-000000000001/previews/0123456789abcdef0123456789abcdef-preview.jpg": "0123456789abcdef0123456789abcdef",
+		"spaces/0190b7f6-0000-7000-8000-000000000001/previews/fedcba9876543210fedcba9876543210-preview.png": "fedcba9876543210fedcba9876543210",
+	} {
+		if got := imageVersion(key); got != want {
+			t.Errorf("%s: %q, want %q", key, got, want)
+		}
+	}
+}

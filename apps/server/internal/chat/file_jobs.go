@@ -453,6 +453,24 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 			break
 		}
 	}
+	// The pictures of link previews that went with their message or link stay as long as deleted files.
+	var withPictures []uuid.UUID
+	err = s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		var err error
+		withPictures, err = queries.SpacesWithPreviewImagesToRemove(ctx, dbgen.SpacesWithPreviewImagesToRemoveParams{RemovedBefore: deletedBefore, MaxRows: fileCleanupSpaces})
+		return err
+	})
+	if err != nil {
+		return errors.Join(append(failed, fmt.Errorf("list spaces with pictures of previews to remove: %w", err))...)
+	}
+	for _, spaceID := range withPictures {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := s.removeRemovedPreviewImages(ctx, spaceID, deletedBefore); err != nil {
+			failed = append(failed, fmt.Errorf("remove pictures of previews of space %s: %w", spaceID, err))
+		}
+	}
 	// What failed is tried again with the next run; it did not hold up the others.
 	return errors.Join(failed...)
 }

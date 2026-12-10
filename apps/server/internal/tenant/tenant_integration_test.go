@@ -87,6 +87,9 @@ func newWorld(t *testing.T) *world {
 		exec("insert into audit_events (space_id, id, action) values ($1, $2, 'space.created')", spaceID, id(t))
 		// The bytes stand for a picture; the table checks only that there are some.
 		exec("insert into space_icons (space_id, id, media_type, data) values ($1, $2, 'image/png', '\\x89504e47'::bytea)", spaceID, id(t))
+		// What worker keeps about link previews of the space: the minute of its fetches and a picture to remove.
+		exec("insert into link_preview_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
+		exec("insert into link_preview_images_removed (space_id, object_key) values ($1, $2)", spaceID, "spaces/"+spaceID.String()+"/previews/gone")
 		return spaceID
 	}
 	member := func(spaceID, accountID uuid.UUID, role, status string) uuid.UUID {
@@ -148,6 +151,8 @@ func newWorld(t *testing.T) *world {
 			exec(`insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, status, message_id, position)
 			      values ($1, $2, $3, $4, 'notes.txt', 5, $5, 'released', $6, 1)`,
 				spaceID, id(t), conversationID, members[0], "spaces/"+spaceID.String()+"/"+id(t).String(), messageID)
+			exec(`insert into link_previews (space_id, message_id, position, url, state, title, fetched_at)
+			      values ($1, $2, 0, 'https://example.com/', 'ready', 'Example', now())`, spaceID, messageID)
 		}
 		// Whoever writes has read.
 		exec("update conversation_members set last_read_seq = $4 where space_id = $1 and conversation_id = $2 and member_id = $3",
@@ -312,6 +317,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"spaces": 1, "memberships": 3, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 4, "messages": 3,
 			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 1, "pinned_messages": 2,
+			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -339,6 +345,11 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from notifications where space_id = $1",
 			"delete from reactions where space_id = $1",
 			"delete from pinned_messages where space_id = $1",
+			"update link_previews set title = 'taken over' where space_id = $1",
+			"delete from link_previews where space_id = $1",
+			"update link_preview_budgets set used = 99 where space_id = $1",
+			"update link_preview_images_removed set removed_at = now() where space_id = $1",
+			"delete from link_preview_images_removed where space_id = $1",
 			"delete from mentions where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
@@ -429,6 +440,16 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 				SpaceID: w.globex, RootID: id(t), MemberID: w.eveInGlobex, ConversationID: w.globexGeneral,
 			})
 			return err
+		},
+		"link preview": func(scope *tenant.Scope) error {
+			return scope.Queries.InsertPreview(ctx, dbgen.InsertPreviewParams{SpaceID: w.globex, MessageID: id(t), Url: "https://example.com/", State: "pending"})
+		},
+		"fetch counted against another space": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.SpendPreviewBudget(ctx, dbgen.SpendPreviewBudgetParams{SpaceID: w.globex, Now: time.Now(), MinuteAgo: time.Now().Add(-time.Minute)})
+			return err
+		},
+		"picture of a preview to remove": func(scope *tenant.Scope) error {
+			return scope.Queries.NotePreviewImagesRemoved(ctx, dbgen.NotePreviewImagesRemovedParams{SpaceID: w.globex, ObjectKeys: []string{"spaces/x/previews/y"}})
 		},
 		"moving a message over": func(scope *tenant.Scope) error {
 			_, err := scope.Tx.Exec(ctx, "update messages set space_id = $1 where space_id = $2", w.globex, w.acme)

@@ -1786,6 +1786,36 @@ type InvitedSpace struct {
 	Name    string  `json:"name"`
 }
 
+// LinkPreview What a page says about itself, fetched by the server once (specification 3.20).
+type LinkPreview struct {
+	Description string `json:"description"`
+
+	// Host Host of the link, for display.
+	Host  string            `json:"host"`
+	Image *LinkPreviewImage `json:"image"`
+
+	// Position Place of the link among the first three links of the text, from 0; it names the preview in `deleteLinkPreview`.
+	Position int `json:"position"`
+
+	// SiteName Name of the site; empty if the page does not say.
+	SiteName string `json:"siteName"`
+
+	// Title Title of the page; empty if it has none but a description.
+	Title string `json:"title"`
+
+	// Url The link as the text has it.
+	Url string `json:"url"`
+}
+
+// LinkPreviewImage defines model for LinkPreviewImage.
+type LinkPreviewImage struct {
+	Height int `json:"height"`
+
+	// Url Address of the picture (`getLinkPreviewImage`), relative to the application.
+	Url   string `json:"url"`
+	Width int    `json:"width"`
+}
+
 // Locale Language of the interface and the emails; `auto` follows the browser.
 type Locale string
 
@@ -1931,6 +1961,12 @@ type Message struct {
 	// Pinned Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
 	// pod of an earlier release; a client then takes the message as not pinned as well.
 	Pinned *MessagePin `json:"pinned"`
+
+	// Previews Previews of the first three links in the text, in the order of the links, only those with
+	// something to show; empty for a deleted message. A pod of the previous release leaves the field out.
+	// When a preview is ready or removed, `revision` increases, and the conversation hears
+	// `message.updated`.
+	Previews *[]LinkPreview `json:"previews,omitempty"`
 
 	// Reactions One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20.
 	Reactions []Reaction `json:"reactions"`
@@ -2495,7 +2531,13 @@ type SpaceMembership struct {
 // SpaceSettings defines model for SpaceSettings.
 type SpaceSettings struct {
 	// InvitationLinksEnabled When switched off, invitation links can be neither created nor accepted.
-	InvitationLinksEnabled   bool `json:"invitationLinksEnabled"`
+	InvitationLinksEnabled bool `json:"invitationLinksEnabled"`
+
+	// LinkPreviews Links in new and edited messages get a preview (specification 3.20). Switched off, no page is
+	// fetched any more, also not for links still waiting; previews already shown stay. Where the
+	// installation has switched previews off (`linkPreviews` in the public configuration), the setting
+	// has no effect.
+	LinkPreviews             bool `json:"linkPreviews"`
 	MembersMayCreateChannels bool `json:"membersMayCreateChannels"`
 
 	// MembersMayInvite Members without the admin role may also invite.
@@ -2512,6 +2554,7 @@ type SpaceSettings struct {
 // SpaceSettingsUpdate defines model for SpaceSettingsUpdate.
 type SpaceSettingsUpdate struct {
 	InvitationLinksEnabled   *bool `json:"invitationLinksEnabled,omitempty"`
+	LinkPreviews             *bool `json:"linkPreviews,omitempty"`
 	MembersMayCreateChannels *bool `json:"membersMayCreateChannels,omitempty"`
 	MembersMayInvite         *bool `json:"membersMayInvite,omitempty"`
 	MembersMayMentionChannel *bool `json:"membersMayMentionChannel,omitempty"`
@@ -2690,6 +2733,9 @@ type MessageId = openapi_types.UUID
 // PictureVersion defines model for PictureVersion.
 type PictureVersion = openapi_types.UUID
 
+// PreviewPosition defines model for PreviewPosition.
+type PreviewPosition = int
+
 // ScheduledMessageId defines model for ScheduledMessageId.
 type ScheduledMessageId = openapi_types.UUID
 
@@ -2847,6 +2893,11 @@ type ListMessagesParams struct {
 
 	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetLinkPreviewImageParams defines parameters for GetLinkPreviewImage.
+type GetLinkPreviewImageParams struct {
+	V *string `form:"v,omitempty" json:"v,omitempty"`
 }
 
 // ListReactionsParams defines parameters for ListReactions.
@@ -3178,6 +3229,12 @@ type ServerInterface interface {
 	// UpdateMessage Edit one's own message
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	UpdateMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// DeleteLinkPreview Remove the preview of a link
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position})
+	DeleteLinkPreview(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition)
+	// GetLinkPreviewImage Picture of a link preview
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}/image)
+	GetLinkPreviewImage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition, params GetLinkPreviewImageParams)
 	// ListReactions Who reacted to a message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions)
 	ListReactions(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, params ListReactionsParams)
@@ -4875,6 +4932,128 @@ func (siw *ServerInterfaceWrapper) UpdateMessage(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMessage(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteLinkPreview operation middleware
+func (siw *ServerInterfaceWrapper) DeleteLinkPreview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "position" -------------
+	var position PreviewPosition
+
+	err = runtime.BindStyledParameterWithOptions("simple", "position", r.PathValue("position"), &position, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "position", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteLinkPreview(w, r, spaceId, conversationId, messageId, position)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLinkPreviewImage operation middleware
+func (siw *ServerInterfaceWrapper) GetLinkPreviewImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "position" -------------
+	var position PreviewPosition
+
+	err = runtime.BindStyledParameterWithOptions("simple", "position", r.PathValue("position"), &position, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "position", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLinkPreviewImageParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLinkPreviewImage(w, r, spaceId, conversationId, messageId, position, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7135,6 +7314,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins", wrapper.ListPins)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.DeletePin)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.PutPin)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}", wrapper.DeleteLinkPreview)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}/image", wrapper.GetLinkPreviewImage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/files", wrapper.CreateFile)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.DeleteFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.GetFile)
@@ -9151,6 +9332,105 @@ type UpdateMessagedefaultJSONResponse struct {
 }
 
 func (response UpdateMessagedefaultJSONResponse) VisitUpdateMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLinkPreviewRequestObject struct {
+	SpaceId        SpaceId         `json:"spaceId"`
+	ConversationId ConversationId  `json:"conversationId"`
+	MessageId      MessageId       `json:"messageId"`
+	Position       PreviewPosition `json:"position"`
+}
+
+type DeleteLinkPreviewResponseObject interface {
+	VisitDeleteLinkPreviewResponse(w http.ResponseWriter) error
+}
+
+type DeleteLinkPreview200JSONResponse Message
+
+func (response DeleteLinkPreview200JSONResponse) VisitDeleteLinkPreviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLinkPreviewdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteLinkPreviewdefaultJSONResponse) VisitDeleteLinkPreviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLinkPreviewImageRequestObject struct {
+	SpaceId        SpaceId         `json:"spaceId"`
+	ConversationId ConversationId  `json:"conversationId"`
+	MessageId      MessageId       `json:"messageId"`
+	Position       PreviewPosition `json:"position"`
+	Params         GetLinkPreviewImageParams
+}
+
+type GetLinkPreviewImageResponseObject interface {
+	VisitGetLinkPreviewImageResponse(w http.ResponseWriter) error
+}
+
+type GetLinkPreviewImage303ResponseHeaders struct {
+	CacheControl string
+	Location     string
+}
+
+type GetLinkPreviewImage303Response struct {
+	Headers GetLinkPreviewImage303ResponseHeaders
+}
+
+func (response GetLinkPreviewImage303Response) VisitGetLinkPreviewImageResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(303)
+	return nil
+}
+
+type GetLinkPreviewImagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetLinkPreviewImagedefaultJSONResponse) VisitGetLinkPreviewImageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -11410,6 +11690,12 @@ type StrictServerInterface interface {
 	// UpdateMessage Edit one's own message
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	UpdateMessage(ctx context.Context, request UpdateMessageRequestObject) (UpdateMessageResponseObject, error)
+	// DeleteLinkPreview Remove the preview of a link
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position})
+	DeleteLinkPreview(ctx context.Context, request DeleteLinkPreviewRequestObject) (DeleteLinkPreviewResponseObject, error)
+	// GetLinkPreviewImage Picture of a link preview
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}/image)
+	GetLinkPreviewImage(ctx context.Context, request GetLinkPreviewImageRequestObject) (GetLinkPreviewImageResponseObject, error)
 	// ListReactions Who reacted to a message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions)
 	ListReactions(ctx context.Context, request ListReactionsRequestObject) (ListReactionsResponseObject, error)
@@ -12788,6 +13074,65 @@ func (sh *strictHandler) UpdateMessage(w http.ResponseWriter, r *http.Request, s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMessageResponseObject); ok {
 		if err := validResponse.VisitUpdateMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteLinkPreview operation middleware
+func (sh *strictHandler) DeleteLinkPreview(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition) {
+	var request DeleteLinkPreviewRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+	request.Position = position
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteLinkPreview(ctx, request.(DeleteLinkPreviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteLinkPreview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteLinkPreviewResponseObject); ok {
+		if err := validResponse.VisitDeleteLinkPreviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLinkPreviewImage operation middleware
+func (sh *strictHandler) GetLinkPreviewImage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition, params GetLinkPreviewImageParams) {
+	var request GetLinkPreviewImageRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+	request.Position = position
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetLinkPreviewImage(ctx, request.(GetLinkPreviewImageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLinkPreviewImage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLinkPreviewImageResponseObject); ok {
+		if err := validResponse.VisitGetLinkPreviewImageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

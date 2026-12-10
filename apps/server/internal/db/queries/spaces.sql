@@ -53,6 +53,7 @@ set name                        = coalesce(sqlc.narg('name'), name),
     members_may_create_channels = coalesce(sqlc.narg('members_may_create_channels'), members_may_create_channels),
     members_may_mention_channel = coalesce(sqlc.narg('members_may_mention_channel'), members_may_mention_channel),
     invitation_links_enabled    = coalesce(sqlc.narg('invitation_links_enabled'), invitation_links_enabled),
+    link_previews               = coalesce(sqlc.narg('link_previews'), link_previews),
     search_language             = coalesce(sqlc.narg('search_language'), search_language),
     version                     = version + 1,
     updated_at                  = now()

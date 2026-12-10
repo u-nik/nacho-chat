@@ -67,6 +67,10 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 	if err != nil {
 		return nil, err
 	}
+	previews, err := linkPreviewsOf(ctx, scope, messages)
+	if err != nil {
+		return nil, err
+	}
 	summaries, err := scope.Queries.SummarizeReactions(ctx, dbgen.SummarizeReactionsParams{
 		SpaceID: scope.Space.ID, MessageIds: messageIDs, MemberID: scope.Member.ID,
 	})
@@ -115,6 +119,11 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 		if pin, ok := pins[message.ID]; ok && message.DeletedAt == nil {
 			view.Pinned = &openapi.MessagePin{By: members[pin.PinnedBy], At: pin.PinnedAt}
 		}
+		shown := []openapi.LinkPreview{}
+		if own := previews[message.ID]; own != nil {
+			shown = own
+		}
+		view.Previews = &shown
 		if message.ReplyCount > 0 && message.LastReplyAt != nil {
 			summary := openapi.ThreadSummary{
 				ReplyCount:   int(message.ReplyCount),
@@ -468,6 +477,9 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err := attach(ctx, scope, message, post.Attachments, post.scheduled); err != nil {
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureInvalid, err)
 	}
+	if err := s.notePreviews(ctx, scope, message, true); err != nil {
+		return openapi.Message{}, false, err
+	}
 	// After its files: their names are searched with the text.
 	if err := index(ctx, scope, message.ID); err != nil {
 		return openapi.Message{}, false, err
@@ -600,6 +612,10 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 			if err := index(ctx, scope, message.ID); err != nil {
 				return err
 			}
+			// Previews of links that are gone go, new links get theirs.
+			if err := s.notePreviews(ctx, scope, message, false); err != nil {
+				return err
+			}
 		}
 		if result, err = s.show(ctx, scope, message); err != nil {
 			return err
@@ -686,6 +702,10 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 		}
 		if err := scope.Queries.DeleteNotificationsOfMessage(ctx, dbgen.DeleteNotificationsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 			return fmt.Errorf("remove notifications: %w", err)
+		}
+		// So are the previews of its links, which say what the text linked to.
+		if err := scope.Queries.RemovePreviewsOfMessage(ctx, dbgen.RemovePreviewsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+			return fmt.Errorf("remove previews: %w", err)
 		}
 		// Its files are gone for everybody at once; their objects stay for a while (DeletedFileRetention).
 		if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {

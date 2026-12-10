@@ -1253,6 +1253,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+                /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
+                position: components["parameters"]["PreviewPosition"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove the preview of a link
+         * @description Only whoever wrote the message. The preview stays removed, also when the message is edited and keeps
+         *     the link; the message counts a new revision, and the conversation hears `message.updated`. Removing
+         *     it again changes nothing. A position without a link is `not_found`, as is a deleted message. In an
+         *     archived channel everything stays as it is (`conversation_archived`).
+         */
+        delete: operations["deleteLinkPreview"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+                /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
+                position: components["parameters"]["PreviewPosition"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Picture of a link preview
+         * @description Redirects to a signed, short-lived address in the object storage, like `getFileContent` for a
+         *     thumbnail: only for whoever reads the conversation, and `not_found` while the preview has no picture.
+         *     The picture was made by the server, a JPEG or PNG. `v` in the address names the picture; the route
+         *     does not need it, but a browser keeps a new picture apart from an old one.
+         */
+        get: operations["getLinkPreviewImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/files": {
         parameters: {
             query?: never;
@@ -1872,12 +1930,20 @@ export interface components {
             /** @description When switched off, invitation links can be neither created nor accepted. */
             invitationLinksEnabled: boolean;
             searchLanguage: components["schemas"]["SearchLanguage"];
+            /**
+             * @description Links in new and edited messages get a preview (specification 3.20). Switched off, no page is
+             *     fetched any more, also not for links still waiting; previews already shown stay. Where the
+             *     installation has switched previews off (`linkPreviews` in the public configuration), the setting
+             *     has no effect.
+             */
+            linkPreviews: boolean;
         };
         SpaceSettingsUpdate: {
             membersMayInvite?: boolean;
             membersMayCreateChannels?: boolean;
             membersMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
+            linkPreviews?: boolean;
             /**
              * @description After a change, the server rebuilds the search index of the Space in the background; until it is
              *     done, the search finds older messages only under the word forms that both languages treat the
@@ -2695,6 +2761,13 @@ export interface components {
              */
             attachments: components["schemas"]["File"][];
             /**
+             * @description Previews of the first three links in the text, in the order of the links, only those with
+             *     something to show; empty for a deleted message. A pod of the previous release leaves the field out.
+             *     When a preview is ready or removed, `revision` increases, and the conversation hears
+             *     `message.updated`.
+             */
+            previews?: components["schemas"]["LinkPreview"][];
+            /**
              * Format: uuid
              * @description For a reply, the message it replies to.
              */
@@ -2730,6 +2803,27 @@ export interface components {
             /** @description Each message carries `pinned`. */
             items: components["schemas"]["Message"][];
             nextCursor: string | null;
+        };
+        /** @description What a page says about itself, fetched by the server once (specification 3.20). */
+        LinkPreview: {
+            /** @description Place of the link among the first three links of the text, from 0; it names the preview in `deleteLinkPreview`. */
+            position: number;
+            /** @description The link as the text has it. */
+            url: string;
+            /** @description Host of the link, for display. */
+            host: string;
+            /** @description Title of the page; empty if it has none but a description. */
+            title: string;
+            description: string;
+            /** @description Name of the site; empty if the page does not say. */
+            siteName: string;
+            image: components["schemas"]["LinkPreviewImage"] | null;
+        };
+        LinkPreviewImage: {
+            /** @description Address of the picture (`getLinkPreviewImage`), relative to the application. */
+            url: string;
+            width: number;
+            height: number;
         };
         MessageList: {
             items: components["schemas"]["Message"][];
@@ -3435,6 +3529,8 @@ export interface components {
         InvitationId: string;
         ConversationId: string;
         MessageId: string;
+        /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
+        PreviewPosition: number;
         FileId: string;
         ScheduledMessageId: string;
         /** @description An emoji, built like the icon of a Space. */
@@ -5325,6 +5421,64 @@ export interface operations {
             /** @description The message is not pinned. */
             204: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteLinkPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+                /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
+                position: components["parameters"]["PreviewPosition"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message without the preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getLinkPreviewImage: {
+        parameters: {
+            query?: {
+                v?: string;
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+                /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
+                position: components["parameters"]["PreviewPosition"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the object storage */
+            303: {
+                headers: {
+                    /** @description The signed address. */
+                    Location: string;
+                    /** @description How long a browser may keep the redirect. */
+                    "Cache-Control": string;
                     [name: string]: unknown;
                 };
                 content?: never;

@@ -17,6 +17,7 @@ function message(overrides = {}) {
     threadRootId: null,
     thread: null,
     attachments: [],
+    previews: [],
     revision: 1,
     editedAt: null,
     deletedAt: null,
@@ -76,9 +77,20 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions, files and pins may be missing: an older server does not send it", () => {
-  const { kind, mentions, mentionsAll, reactions, threadRootId, thread, attachments, revision, pinned, ...old } =
-    message();
+test("what came with threads, reactions, mentions, files, pins and link previews may be missing: an older server does not send it", () => {
+  const {
+    kind,
+    mentions,
+    mentionsAll,
+    reactions,
+    threadRootId,
+    thread,
+    attachments,
+    previews,
+    revision,
+    pinned,
+    ...old
+  } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
   assert.deepEqual(event?.message, message());
 });
@@ -423,4 +435,37 @@ test("invitations.changed names the Space whose invitations changed, or none for
   assert.deepEqual(parse({ type: "invitations.changed" }), { type: "invitations.changed" });
   assert.equal(parse({ type: "invitations.changed", spaceId: "" }), null);
   assert.equal(parse({ type: "invitations.changed", spaceId: 5 }), null);
+});
+
+test("a message carries its link previews; one that cannot be read is dropped, a partial picture too", () => {
+  const preview = (overrides = {}) => ({
+    position: 0,
+    url: "https://example.com/a",
+    host: "example.com",
+    title: "A page",
+    description: "About it",
+    siteName: "Example",
+    image: { url: "/api/v1/spaces/s1/conversations/c1/messages/n1/previews/0/image?v=ab", width: 720, height: 378 },
+    ...overrides,
+  });
+  const event = parse({
+    type: "message.updated",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({
+      previews: [
+        { ...preview(), extra: true },
+        preview({ position: 1, image: { url: "/x", width: 0, height: 10 } }),
+        preview({ position: -1 }),
+        preview({ position: 2, title: 7 }),
+        "https://example.com/b",
+      ],
+    }),
+  });
+  assert.deepEqual(event?.message.previews, [preview(), preview({ position: 1, image: null })]);
+  assert.deepEqual(
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ previews: "keine" }) })
+      ?.message.previews,
+    [],
+  );
 });

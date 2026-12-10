@@ -53,6 +53,12 @@ push:
   extraHosts:
     - push.nacho.localhost
 
+# The page server of the browser tests (dev/manifests/pages.yaml) lies inside the cluster, where the guard lets
+# nobody else in.
+outbound:
+  internalHosts:
+    - nacho-pages.nacho.svc.cluster.local
+
 objectStore:
   # `task web`: the Vite server serves the client on port 5173; uploads go into the cluster.
   extraUploadOrigins:

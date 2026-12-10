@@ -17,6 +17,7 @@ import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
 import { MessageBody } from "./message-body";
 import { MessageEditor } from "./message-editor";
+import { MessageLinkPreviews } from "./message-link-previews";
 import { MessageMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
 import { MessageTime } from "./message-time";
@@ -214,6 +215,15 @@ export const MessageRow = memo(function MessageRow({
         )}
         {/* While editing, the field lists the files. */}
         {!editing && <MessageAttachments attachments={message.attachments} onRemove={removeFile} />}
+        <MessageLinkPreviews
+          message={message}
+          onRemove={
+            archived || message.author.id !== ownMemberId
+              ? null
+              : // The card with the focused button goes: focus moves to the message's menu.
+                (preview) => handlers.removePreview(message, preview, () => menuRef.current?.focus())
+          }
+        />
         <MessageReactions message={message} canReact={!archived} onToggle={(emoji) => handlers.react(message, emoji)} />
         {openThread !== null && <ThreadSummary message={message} unread={unreadReplies} onOpen={openThread} />}
       </div>

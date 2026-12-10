@@ -315,6 +315,32 @@ push:
   # in lower case, without scheme, port and path. Every entry also allows the names below it.
   extraHosts: []
 
+# Link previews (docs/specification.md 3.20): worker fetches the page behind the first three links of a
+# message and shows title, description, site name and a picture under it. A Space can switch them off in
+# its settings; enabled: false switches them off for the whole installation, for clusters without a way to
+# the internet.
+linkPreviews:
+  enabled: true
+
+# Calls to addresses that come from members, today the links of messages (docs/specification.md 3.20). Only
+# http and https on ports 80 and 443; addresses inside the cluster and private networks are refused. Every
+# list holds host names in lower case, without scheme, port and path; allowHosts and denyHosts also match
+# the names below an entry. The installation's own hosts are always denied.
+outbound:
+  # If not empty, the only hosts that are called.
+  allowHosts: []
+  # Hosts that are never called.
+  denyHosts: []
+  # Hosts whose addresses may lie in the refused ranges, exactly these names: an intranet the operating team
+  # trusts. Locally the page server of the browser tests.
+  internalHosts: []
+  # Address ranges refused in addition to the private and other non-public ones: the pod and service ranges
+  # of the cluster where they are public addresses, for example ["34.118.224.0/20"].
+  blockedRanges: []
+  # An HTTP proxy for every call, for example http://proxy.internal:3128; empty for direct calls. With a
+  # proxy, it resolves names and connects: then it must refuse addresses inside the network itself.
+  proxy: ""
+
 # Object storage for files (S3 interface, docs/specification.md 5.10). When enabled, the chart brings
 # RustFS, reachable for browsers under hosts.files; api creates the bucket and registers from which
 # origins browsers may upload. For this, the ingress controller must let requests of up to 100 MB through and
